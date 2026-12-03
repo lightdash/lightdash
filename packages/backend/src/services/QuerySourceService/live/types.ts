@@ -12,6 +12,11 @@ import type {
 } from '@lightdash/common';
 import type { z } from 'zod';
 import type {
+    LiveCatalog,
+    LiveCatalogColumn,
+    LiveCatalogTable,
+} from './catalog/catalog';
+import type {
     LiveCompiledRequest,
     LiveDimensionDefinition,
     LiveExploreDefinition,
@@ -130,6 +135,15 @@ export type LiveExtension = {
      * made from it.
      */
     explores?: LiveExploreDefinition[];
+    /**
+     * What the scan adds to the catalog, for an integration with one: the
+     * tables behind `explores`, and more columns for declared tables, by
+     * table name. A column keyed like a declared one is left out.
+     */
+    catalog?: {
+        tables?: LiveCatalogTable[];
+        columns?: Record<string, LiveCatalogColumn[]>;
+    };
 };
 
 /**
@@ -142,6 +156,12 @@ export type LiveExtension = {
  * has them with `defineLiveModel`.
  */
 export type LiveModel<C extends ApiConnectorType = ApiConnectorType> = {
+    /**
+     * The tables every source has, with their columns and rules. With one,
+     * `explores` are its default models built over it; write such a model
+     * with `defineLiveCatalogModel`.
+     */
+    catalog?: LiveCatalog;
     /**
      * The explores every source has, each with its fixed name. The first
      * one's field edits are stored under bare field names. Empty for an

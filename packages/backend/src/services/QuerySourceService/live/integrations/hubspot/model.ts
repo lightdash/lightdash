@@ -7,19 +7,27 @@ import {
     HUBSPOT_OWNERS_PATH,
     HUBSPOT_SCHEMAS_PATH,
     MetricType,
+    type HubspotObject,
 } from '@lightdash/common';
 import { z } from 'zod';
 import {
     ADDITIVE,
-    defineLiveModel,
-    dimension,
-    metric,
+    buildLiveExploreDefinition,
+    buildLiveExploreDefinitions,
+    column,
+    defineLiveCatalogModel,
     pickLiveFields,
+    toLiveColumnKey,
     toLiveModelName,
-    withFieldsOffByDefault,
-    type LiveDimensionDefinition,
+    toUniqueLiveColumnKeys,
+    type LiveCatalog,
+    type LiveCatalogColumn,
+    type LiveCatalogTable,
+    type LiveDefaultModel,
     type LiveExploreDefinition,
     type LiveModel,
+    type LiveModelDimension,
+    type LiveModelMetric,
     type LiveRuntime,
 } from '../../sdk';
 import {
@@ -75,405 +83,246 @@ const withPresence = (operators: FilterOperator[]) => [
     ...HUBSPOT_PRESENCE_FILTERS,
 ];
 
-export const HUBSPOT_DEALS_EXPLORE: LiveExploreDefinition = {
-    name: 'deals',
-    label: 'Deals',
-    description: 'Deals in HubSpot, one row per record, with their properties.',
-    aiHint: `Read live from HubSpot search, one row per record; listing reads at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')} records. Count is HubSpot's search total for the filters (one call, any size) and cannot be split by any field: query Count alone with filters, or list records without Count. At most ${HUBSPOT_MAX_FILTERS} filters per query. Dropdown properties come as two fields: the internal value and the label HubSpot shows; filter the label field with labels and the internal-value field with internal values. Checkbox (multi-select) values are separated by semicolons. Text 'contains' matches whole words or part of a word. Most hs_ properties start hidden. Pipelines and stages also come as two fields, the ID and the name HubSpot shows, and so do owners and teams once the token can read owners (otherwise they show IDs only), so no merge is needed for names; the Pipeline stages explore adds stage order, probability and whether a stage is closed.`,
-    maxDimensions: null,
-    maxMetrics: null,
-    dateRange: null,
-    // The shared check only sees the declared fields here; compile refuses Count
-    // with a scanned property, which the explore's rules don't name.
-    incompatible: [
-        {
-            fields: ['count'],
-            with: ['record_id', 'created_at', 'updated_at'],
-            reason: "HubSpot search returns one total, so Count can't be split by a field. Filter by the field instead, or list records without Count.",
-            selectedOnly: true,
-        },
-    ],
-    dimensions: [
-        dimension({
-            name: 'record_id',
-            apiName: 'id',
-            label: 'Record ID',
-            type: DimensionType.STRING,
-            filterOperators: HUBSPOT_CHOICE_FILTERS,
-            description: "HubSpot's ID for the record.",
-        }),
-        dimension({
-            name: 'created_at',
-            apiName: 'createdAt',
-            label: 'Create Date',
-            type: DimensionType.TIMESTAMP,
-            filterOperators: HUBSPOT_DATE_FILTERS,
-            description: 'When the record was created, in UTC.',
-        }),
-        dimension({
-            name: 'updated_at',
-            apiName: 'updatedAt',
-            label: 'Last Modified Date',
-            type: DimensionType.TIMESTAMP,
-            filterOperators: HUBSPOT_DATE_FILTERS,
-            description: 'When the record last changed, in UTC.',
-        }),
-    ],
-    metrics: [
-        metric({
-            name: 'count',
-            apiName: 'total',
-            label: 'Count',
-            type: MetricType.NUMBER,
-            filterOperators: [],
-            description: 'Number of deals that match the filters.',
-            aiHint: "HubSpot's search total: cannot be split by any field. Query it alone with filters, or list records without it.",
-            aggregation: ADDITIVE,
-        }),
-    ],
-};
-
-export const HUBSPOT_CONTACTS_EXPLORE: LiveExploreDefinition = {
-    name: 'contacts',
-    label: 'Contacts',
-    description:
-        'Contacts in HubSpot, one row per record, with their properties.',
-    aiHint: `Read live from HubSpot search, one row per record; listing reads at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')} records. Count is HubSpot's search total for the filters (one call, any size) and cannot be split by any field: query Count alone with filters, or list records without Count. At most ${HUBSPOT_MAX_FILTERS} filters per query. Dropdown properties come as two fields: the internal value and the label HubSpot shows; filter the label field with labels and the internal-value field with internal values. Checkbox (multi-select) values are separated by semicolons. Text 'contains' matches whole words or part of a word. Most hs_ properties start hidden. Pipelines and stages also come as two fields, the ID and the name HubSpot shows, and so do owners and teams once the token can read owners (otherwise they show IDs only), so no merge is needed for names; the Pipeline stages explore adds stage order, probability and whether a stage is closed.`,
-    maxDimensions: null,
-    maxMetrics: null,
-    dateRange: null,
-    // The shared check only sees the declared fields here; compile refuses Count
-    // with a scanned property, which the explore's rules don't name.
-    incompatible: [
-        {
-            fields: ['count'],
-            with: ['record_id', 'created_at', 'updated_at'],
-            reason: "HubSpot search returns one total, so Count can't be split by a field. Filter by the field instead, or list records without Count.",
-            selectedOnly: true,
-        },
-    ],
-    dimensions: [
-        dimension({
-            name: 'record_id',
-            apiName: 'id',
-            label: 'Record ID',
-            type: DimensionType.STRING,
-            filterOperators: HUBSPOT_CHOICE_FILTERS,
-            description: "HubSpot's ID for the record.",
-        }),
-        dimension({
-            name: 'created_at',
-            apiName: 'createdAt',
-            label: 'Create Date',
-            type: DimensionType.TIMESTAMP,
-            filterOperators: HUBSPOT_DATE_FILTERS,
-            description: 'When the record was created, in UTC.',
-        }),
-        dimension({
-            name: 'updated_at',
-            apiName: 'updatedAt',
-            label: 'Last Modified Date',
-            type: DimensionType.TIMESTAMP,
-            filterOperators: HUBSPOT_DATE_FILTERS,
-            description: 'When the record last changed, in UTC.',
-        }),
-    ],
-    metrics: [
-        metric({
-            name: 'count',
-            apiName: 'total',
-            label: 'Count',
-            type: MetricType.NUMBER,
-            filterOperators: [],
-            description: 'Number of contacts that match the filters.',
-            aiHint: "HubSpot's search total: cannot be split by any field. Query it alone with filters, or list records without it.",
-            aggregation: ADDITIVE,
-        }),
-    ],
-};
-
-export const HUBSPOT_COMPANIES_EXPLORE: LiveExploreDefinition = {
-    name: 'companies',
-    label: 'Companies',
-    description:
-        'Companies in HubSpot, one row per record, with their properties.',
-    aiHint: `Read live from HubSpot search, one row per record; listing reads at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')} records. Count is HubSpot's search total for the filters (one call, any size) and cannot be split by any field: query Count alone with filters, or list records without Count. At most ${HUBSPOT_MAX_FILTERS} filters per query. Dropdown properties come as two fields: the internal value and the label HubSpot shows; filter the label field with labels and the internal-value field with internal values. Checkbox (multi-select) values are separated by semicolons. Text 'contains' matches whole words or part of a word. Most hs_ properties start hidden. Pipelines and stages also come as two fields, the ID and the name HubSpot shows, and so do owners and teams once the token can read owners (otherwise they show IDs only), so no merge is needed for names; the Pipeline stages explore adds stage order, probability and whether a stage is closed.`,
-    maxDimensions: null,
-    maxMetrics: null,
-    dateRange: null,
-    // The shared check only sees the declared fields here; compile refuses Count
-    // with a scanned property, which the explore's rules don't name.
-    incompatible: [
-        {
-            fields: ['count'],
-            with: ['record_id', 'created_at', 'updated_at'],
-            reason: "HubSpot search returns one total, so Count can't be split by a field. Filter by the field instead, or list records without Count.",
-            selectedOnly: true,
-        },
-    ],
-    dimensions: [
-        dimension({
-            name: 'record_id',
-            apiName: 'id',
-            label: 'Record ID',
-            type: DimensionType.STRING,
-            filterOperators: HUBSPOT_CHOICE_FILTERS,
-            description: "HubSpot's ID for the record.",
-        }),
-        dimension({
-            name: 'created_at',
-            apiName: 'createdAt',
-            label: 'Create Date',
-            type: DimensionType.TIMESTAMP,
-            filterOperators: HUBSPOT_DATE_FILTERS,
-            description: 'When the record was created, in UTC.',
-        }),
-        dimension({
-            name: 'updated_at',
-            apiName: 'updatedAt',
-            label: 'Last Modified Date',
-            type: DimensionType.TIMESTAMP,
-            filterOperators: HUBSPOT_DATE_FILTERS,
-            description: 'When the record last changed, in UTC.',
-        }),
-    ],
-    metrics: [
-        metric({
-            name: 'count',
-            apiName: 'total',
-            label: 'Count',
-            type: MetricType.NUMBER,
-            filterOperators: [],
-            description: 'Number of companies that match the filters.',
-            aiHint: "HubSpot's search total: cannot be split by any field. Query it alone with filters, or list records without it.",
-            aggregation: ADDITIVE,
-        }),
-    ],
-};
-
-export const HUBSPOT_TICKETS_EXPLORE: LiveExploreDefinition = {
-    name: 'tickets',
-    label: 'Tickets',
-    description:
-        'Tickets in HubSpot, one row per record, with their properties.',
-    aiHint: `Read live from HubSpot search, one row per record; listing reads at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')} records. Count is HubSpot's search total for the filters (one call, any size) and cannot be split by any field: query Count alone with filters, or list records without Count. At most ${HUBSPOT_MAX_FILTERS} filters per query. Dropdown properties come as two fields: the internal value and the label HubSpot shows; filter the label field with labels and the internal-value field with internal values. Checkbox (multi-select) values are separated by semicolons. Text 'contains' matches whole words or part of a word. Most hs_ properties start hidden. Pipelines and stages also come as two fields, the ID and the name HubSpot shows, and so do owners and teams once the token can read owners (otherwise they show IDs only), so no merge is needed for names; the Pipeline stages explore adds stage order, probability and whether a stage is closed.`,
-    maxDimensions: null,
-    maxMetrics: null,
-    dateRange: null,
-    // The shared check only sees the declared fields here; compile refuses Count
-    // with a scanned property, which the explore's rules don't name.
-    incompatible: [
-        {
-            fields: ['count'],
-            with: ['record_id', 'created_at', 'updated_at'],
-            reason: "HubSpot search returns one total, so Count can't be split by a field. Filter by the field instead, or list records without Count.",
-            selectedOnly: true,
-        },
-    ],
-    dimensions: [
-        dimension({
-            name: 'record_id',
-            apiName: 'id',
-            label: 'Record ID',
-            type: DimensionType.STRING,
-            filterOperators: HUBSPOT_CHOICE_FILTERS,
-            description: "HubSpot's ID for the record.",
-        }),
-        dimension({
-            name: 'created_at',
-            apiName: 'createdAt',
-            label: 'Create Date',
-            type: DimensionType.TIMESTAMP,
-            filterOperators: HUBSPOT_DATE_FILTERS,
-            description: 'When the record was created, in UTC.',
-        }),
-        dimension({
-            name: 'updated_at',
-            apiName: 'updatedAt',
-            label: 'Last Modified Date',
-            type: DimensionType.TIMESTAMP,
-            filterOperators: HUBSPOT_DATE_FILTERS,
-            description: 'When the record last changed, in UTC.',
-        }),
-    ],
-    metrics: [
-        metric({
-            name: 'count',
-            apiName: 'total',
-            label: 'Count',
-            type: MetricType.NUMBER,
-            filterOperators: [],
-            description: 'Number of tickets that match the filters.',
-            aiHint: "HubSpot's search total: cannot be split by any field. Query it alone with filters, or list records without it.",
-            aggregation: ADDITIVE,
-        }),
-    ],
-};
-
-export const HUBSPOT_LEADS_EXPLORE: LiveExploreDefinition = {
-    name: 'leads',
-    label: 'Leads',
-    description: 'Leads in HubSpot, one row per record, with their properties.',
-    aiHint: `Read live from HubSpot search, one row per record; listing reads at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')} records. Count is HubSpot's search total for the filters (one call, any size) and cannot be split by any field: query Count alone with filters, or list records without Count. At most ${HUBSPOT_MAX_FILTERS} filters per query. Dropdown properties come as two fields: the internal value and the label HubSpot shows; filter the label field with labels and the internal-value field with internal values. Checkbox (multi-select) values are separated by semicolons. Text 'contains' matches whole words or part of a word. Most hs_ properties start hidden. Pipelines and stages also come as two fields, the ID and the name HubSpot shows, and so do owners and teams once the token can read owners (otherwise they show IDs only), so no merge is needed for names; the Pipeline stages explore adds stage order, probability and whether a stage is closed.`,
-    maxDimensions: null,
-    maxMetrics: null,
-    dateRange: null,
-    // The shared check only sees the declared fields here; compile refuses Count
-    // with a scanned property, which the explore's rules don't name.
-    incompatible: [
-        {
-            fields: ['count'],
-            with: ['record_id', 'created_at', 'updated_at'],
-            reason: "HubSpot search returns one total, so Count can't be split by a field. Filter by the field instead, or list records without Count.",
-            selectedOnly: true,
-        },
-    ],
-    dimensions: [
-        dimension({
-            name: 'record_id',
-            apiName: 'id',
-            label: 'Record ID',
-            type: DimensionType.STRING,
-            filterOperators: HUBSPOT_CHOICE_FILTERS,
-            description: "HubSpot's ID for the record.",
-        }),
-        dimension({
-            name: 'created_at',
-            apiName: 'createdAt',
-            label: 'Create Date',
-            type: DimensionType.TIMESTAMP,
-            filterOperators: HUBSPOT_DATE_FILTERS,
-            description: 'When the record was created, in UTC.',
-        }),
-        dimension({
-            name: 'updated_at',
-            apiName: 'updatedAt',
-            label: 'Last Modified Date',
-            type: DimensionType.TIMESTAMP,
-            filterOperators: HUBSPOT_DATE_FILTERS,
-            description: 'When the record last changed, in UTC.',
-        }),
-    ],
-    metrics: [
-        metric({
-            name: 'count',
-            apiName: 'total',
-            label: 'Count',
-            type: MetricType.NUMBER,
-            filterOperators: [],
-            description: 'Number of leads that match the filters.',
-            aiHint: "HubSpot's search total: cannot be split by any field. Query it alone with filters, or list records without it.",
-            aggregation: ADDITIVE,
-        }),
-    ],
-};
+/** The columns every object's table has: the record's ID and dates, and HubSpot search's total. */
+const RECORD_COLUMNS = [
+    column({
+        vendorKey: 'id',
+        type: DimensionType.STRING,
+        filterOperators: HUBSPOT_CHOICE_FILTERS,
+    }),
+    column({
+        vendorKey: 'createdAt',
+        type: DimensionType.TIMESTAMP,
+        filterOperators: HUBSPOT_DATE_FILTERS,
+    }),
+    column({
+        vendorKey: 'updatedAt',
+        type: DimensionType.TIMESTAMP,
+        filterOperators: HUBSPOT_DATE_FILTERS,
+    }),
+    column({
+        vendorKey: 'total',
+        type: DimensionType.NUMBER,
+        filterOperators: [],
+        // HubSpot search's total counts the matching records
+        regroup: ADDITIVE,
+    }),
+];
 
 /**
- * Every deal and ticket pipeline with its stages, one row per stage, from
- * HubSpot's pipelines API: one call per object. Records hold stage and
- * pipeline ids, so this explains them and can be merged with them.
+ * One object's table, read through HubSpot search. Its rules only see the
+ * declared columns; compile refuses the total with a scanned property too.
  */
-export const HUBSPOT_PIPELINE_STAGES_EXPLORE: LiveExploreDefinition = {
+const toHubspotObjectTable = (
+    name: string,
+    apiName?: string,
+): LiveCatalogTable => ({
+    name,
+    ...(apiName !== undefined ? { apiName } : {}),
+    maxDimensions: null,
+    maxMetrics: null,
+    dateRange: null,
+    incompatible: [
+        {
+            columns: ['total'],
+            with: ['id', 'created_at', 'updated_at'],
+            reason: "HubSpot search returns one total, so Count can't be split by a field. Filter by the field instead, or list records without Count.",
+            selectedOnly: true,
+        },
+    ],
+    columns: RECORD_COLUMNS,
+});
+
+/** What HubSpot offers: each CRM object's records, then its pipelines and stages. */
+export const HUBSPOT_CATALOG: LiveCatalog = {
+    kind: 'records',
+    tables: [
+        ...HUBSPOT_OBJECTS.map((object) => toHubspotObjectTable(object)),
+        {
+            name: 'pipeline_stages',
+            maxDimensions: null,
+            maxMetrics: null,
+            dateRange: null,
+            incompatible: [],
+            columns: [
+                column({
+                    vendorKey: 'objectType',
+                    type: DimensionType.STRING,
+                    filterOperators: HUBSPOT_CHOICE_FILTERS,
+                }),
+                column({
+                    vendorKey: 'pipelineId',
+                    type: DimensionType.STRING,
+                    filterOperators: [],
+                }),
+                column({
+                    vendorKey: 'pipelineLabel',
+                    type: DimensionType.STRING,
+                    filterOperators: [],
+                }),
+                column({
+                    vendorKey: 'pipelineDisplayOrder',
+                    type: DimensionType.NUMBER,
+                    filterOperators: [],
+                }),
+                column({
+                    vendorKey: 'stageId',
+                    type: DimensionType.STRING,
+                    filterOperators: [],
+                }),
+                column({
+                    vendorKey: 'stageLabel',
+                    type: DimensionType.STRING,
+                    filterOperators: [],
+                }),
+                column({
+                    vendorKey: 'stageDisplayOrder',
+                    type: DimensionType.NUMBER,
+                    filterOperators: [],
+                }),
+                column({
+                    vendorKey: 'probability',
+                    type: DimensionType.NUMBER,
+                    filterOperators: [],
+                }),
+                column({
+                    vendorKey: 'isClosed',
+                    type: DimensionType.BOOLEAN,
+                    filterOperators: [],
+                }),
+            ],
+        },
+    ],
+};
+
+const OBJECT_AI_HINT = `Read live from HubSpot search, one row per record; listing reads at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')} records. Count is HubSpot's search total for the filters (one call, any size) and cannot be split by any field: query Count alone with filters, or list records without Count. At most ${HUBSPOT_MAX_FILTERS} filters per query. Dropdown properties come as two fields: the internal value and the label HubSpot shows; filter the label field with labels and the internal-value field with internal values. Checkbox (multi-select) values are separated by semicolons. Text 'contains' matches whole words or part of a word. Most hs_ properties start hidden. Pipelines and stages also come as two fields, the ID and the name HubSpot shows, and so do owners and teams once the token can read owners (otherwise they show IDs only), so no merge is needed for names; the Pipeline stages explore adds stage order, probability and whether a stage is closed.`;
+
+/** The record's ID and dates, as every object's model names them. */
+const RECORD_DIMENSIONS: LiveModelDimension[] = [
+    {
+        name: 'record_id',
+        column: 'id',
+        label: 'Record ID',
+        description: "HubSpot's ID for the record.",
+    },
+    {
+        column: 'created_at',
+        label: 'Create Date',
+        description: 'When the record was created, in UTC.',
+    },
+    {
+        column: 'updated_at',
+        label: 'Last Modified Date',
+        description: 'When the record last changed, in UTC.',
+    },
+];
+
+/** HubSpot search's total, as Count. */
+const toCountMetric = (description: string): LiveModelMetric => ({
+    name: 'count',
+    column: 'total',
+    label: 'Count',
+    type: MetricType.NUMBER,
+    description,
+    aiHint: "HubSpot's search total: cannot be split by any field. Query it alone with filters, or list records without it.",
+});
+
+/** One CRM object's default model, named like its table. */
+const toHubspotObjectModel = (object: HubspotObject): LiveDefaultModel => {
+    const label = `${object.charAt(0).toUpperCase()}${object.slice(1)}`;
+    return {
+        name: object,
+        table: object,
+        label,
+        description: `${label} in HubSpot, one row per record, with their properties.`,
+        aiHint: OBJECT_AI_HINT,
+        dimensions: RECORD_DIMENSIONS,
+        metrics: [toCountMetric(`Number of ${object} that match the filters.`)],
+    };
+};
+
+const HUBSPOT_PIPELINE_STAGES_MODEL: LiveDefaultModel = {
     name: 'pipeline_stages',
+    table: 'pipeline_stages',
     label: 'Pipeline stages',
     description:
         'Deal and ticket pipelines in HubSpot and their stages, one row per stage, with the names HubSpot shows.',
     aiHint: 'Use to translate IDs: Stage ID matches Deal Stage (internal value) on deals and Ticket status (internal value) on tickets; Pipeline ID matches Pipeline (internal value). Filter Object to Deals or Tickets to read only one. No metrics; count rows if needed.',
-    maxDimensions: null,
-    maxMetrics: null,
-    dateRange: null,
-    incompatible: [],
     dimensions: [
-        dimension({
-            name: 'object_type',
-            apiName: 'objectType',
+        {
+            column: 'object_type',
             label: 'Object',
-            type: DimensionType.STRING,
-            filterOperators: HUBSPOT_CHOICE_FILTERS,
             description: 'Object the pipeline belongs to: Deals or Tickets.',
-        }),
-        dimension({
-            name: 'pipeline_id',
-            apiName: 'pipelineId',
+        },
+        {
+            column: 'pipeline_id',
             label: 'Pipeline ID',
-            type: DimensionType.STRING,
-            filterOperators: [],
             description: "Pipeline's internal ID, as records store it.",
             aiHint: 'Matches Pipeline (internal value) on deals and tickets.',
-        }),
-        dimension({
-            name: 'pipeline_label',
-            apiName: 'pipelineLabel',
+        },
+        {
+            column: 'pipeline_label',
             label: 'Pipeline',
-            type: DimensionType.STRING,
-            filterOperators: [],
             description: 'Pipeline name as HubSpot shows it.',
-        }),
-        dimension({
-            name: 'pipeline_display_order',
-            apiName: 'pipelineDisplayOrder',
+        },
+        {
+            column: 'pipeline_display_order',
             label: 'Pipeline order',
-            type: DimensionType.NUMBER,
-            filterOperators: [],
             description:
                 "Pipeline's display order in HubSpot; lower comes first.",
-        }),
-        dimension({
-            name: 'stage_id',
-            apiName: 'stageId',
+        },
+        {
+            column: 'stage_id',
             label: 'Stage ID',
-            type: DimensionType.STRING,
-            filterOperators: [],
             description: "Stage's internal ID, as records store it.",
             aiHint: 'Matches Deal Stage (internal value) on deals and Ticket status (internal value) on tickets.',
-        }),
-        dimension({
-            name: 'stage_label',
-            apiName: 'stageLabel',
+        },
+        {
+            column: 'stage_label',
             label: 'Stage',
-            type: DimensionType.STRING,
-            filterOperators: [],
             description: 'Stage name as HubSpot shows it.',
-        }),
-        dimension({
-            name: 'stage_display_order',
-            apiName: 'stageDisplayOrder',
+        },
+        {
+            column: 'stage_display_order',
             label: 'Stage order',
-            type: DimensionType.NUMBER,
-            filterOperators: [],
             description:
                 "Stage's display order in its pipeline; lower comes first.",
-        }),
-        dimension({
-            name: 'probability',
+        },
+        {
+            column: 'probability',
             label: 'Deal probability',
-            type: DimensionType.NUMBER,
-            filterOperators: [],
             description:
                 'For deal stages, the probability that a deal in this stage closes as won, from 0 to 1. Empty for ticket stages.',
-        }),
-        dimension({
-            name: 'is_closed',
-            apiName: 'isClosed',
+        },
+        {
+            column: 'is_closed',
             label: 'Is closed',
-            type: DimensionType.BOOLEAN,
-            filterOperators: [],
             description:
                 'Whether records in this stage are closed: won or lost deals, or closed tickets.',
-        }),
+        },
     ],
     metrics: [],
 };
 
 /** Deals first: an integration's first explore is its main one. */
-export const HUBSPOT_EXPLORES = [
+export const HUBSPOT_MODELS = [
+    ...HUBSPOT_OBJECTS.map(toHubspotObjectModel),
+    HUBSPOT_PIPELINE_STAGES_MODEL,
+];
+
+export const HUBSPOT_EXPLORES = buildLiveExploreDefinitions(
+    HUBSPOT_CATALOG,
+    HUBSPOT_MODELS,
+);
+
+export const [
     HUBSPOT_DEALS_EXPLORE,
     HUBSPOT_CONTACTS_EXPLORE,
     HUBSPOT_COMPANIES_EXPLORE,
     HUBSPOT_TICKETS_EXPLORE,
     HUBSPOT_LEADS_EXPLORE,
     HUBSPOT_PIPELINE_STAGES_EXPLORE,
-] as const;
+] = HUBSPOT_EXPLORES;
 
 /** Properties the declared fields already read. */
 const DECLARED_PROPERTIES = new Set([
@@ -789,18 +638,20 @@ const toIdLabels = (
 const NO_OWNER_LABELS: HubspotOwnerLabels = { owners: {}, teams: {} };
 
 /**
- * Adds a dimension per property of the object, people's own before
- * HubSpot's hs_ ones. Owner and team properties get names from the owners
- * a scan read. Unknown types and unreadable lists add nothing.
+ * A column and a dimension per property of the object, people's own before
+ * HubSpot's hs_ ones; a dropdown, owner or team property adds a column of
+ * the labels HubSpot shows. Owner and team properties get names from the
+ * owners a scan read. Unknown types and unreadable lists add nothing.
+ * Column keys come from the property's name, after the `taken` ones.
  */
-export const withHubspotPropertyFields = <D extends LiveExploreDefinition>(
-    definition: D,
+export const toHubspotPropertyColumns = (
     properties: unknown,
     ownerLabels: HubspotOwnerLabels = NO_OWNER_LABELS,
-): D => {
+    taken: Iterable<string> = [],
+): { columns: LiveCatalogColumn[]; dimensions: LiveModelDimension[] } => {
     const parsed = propertiesSchema.safeParse(properties);
     if (!parsed.success) {
-        return definition;
+        return { columns: [], dimensions: [] };
     }
     const kept = parsed.data.results.filter(
         ({ name, type, hidden }) =>
@@ -817,51 +668,165 @@ export const withHubspotPropertyFields = <D extends LiveExploreDefinition>(
         ...RESERVED_NAMES,
         ...scanned.map(({ name }) => toDimensionName(name)),
     ]);
-    const dimensions = scanned.flatMap(
-        (property): LiveDimensionDefinition[] => {
+    const keys = new Set(taken);
+    const toColumn = (
+        vendorKey: string,
+        rules: Pick<LiveCatalogColumn, 'type' | 'filterOperators'>,
+    ) => {
+        const [key] = toUniqueLiveColumnKeys([vendorKey], keys);
+        keys.add(key);
+        return column({ key, vendorKey, ...rules });
+    };
+    return scanned.reduce<{
+        columns: LiveCatalogColumn[];
+        dimensions: LiveModelDimension[];
+    }>(
+        (result, property) => {
             const idLabels = toIdLabels(property, ownerLabels);
             const aiHint = idLabels
                 ? hintIds(property)
                 : hintProperty(property);
-            const raw: LiveDimensionDefinition = {
+            const onByDefault = isHubspotSystemField(property.name)
+                ? { onByDefault: false }
+                : {};
+            const raw = toColumn(property.name, PROPERTY_RULES[property.type]);
+            const rawDimension: LiveModelDimension = {
                 name: toDimensionName(property.name),
-                apiName: property.name,
+                column: raw.key,
                 label: property.label,
                 description: describeProperty(property),
                 ...(aiHint ? { aiHint } : {}),
-                ...PROPERTY_RULES[property.type],
+                ...onByDefault,
             };
-            const labelName = `${raw.name}_label`;
+            const labelName = `${rawDimension.name}_label`;
             const valueLabels = idLabels ?? toValueLabels(property);
             if (!valueLabels || names.has(labelName)) {
-                return [raw];
+                return {
+                    columns: [...result.columns, raw],
+                    dimensions: [...result.dimensions, rawDimension],
+                };
             }
             names.add(labelName);
-            return [
-                {
-                    ...raw,
-                    // The label field takes HubSpot's own name for it
-                    label: `${property.label} (internal value)`,
-                },
-                {
-                    name: labelName,
-                    apiName: `${property.name}${HUBSPOT_LABEL_SUFFIX}`,
-                    label: property.label,
-                    description: idLabels
-                        ? `${property.label} as HubSpot shows it, using the name rather than the ID.`
-                        : `${property.label} as HubSpot shows it, using the option's label rather than its internal value.`,
-                    aiHint: hintLabels(property, valueLabels),
-                    type: DimensionType.STRING,
-                    filterOperators: withPresence(HUBSPOT_CHOICE_FILTERS),
-                    valueLabels,
-                },
-            ];
+            const labels = toColumn(`${property.name}${HUBSPOT_LABEL_SUFFIX}`, {
+                type: DimensionType.STRING,
+                filterOperators: withPresence(HUBSPOT_CHOICE_FILTERS),
+            });
+            return {
+                columns: [...result.columns, raw, labels],
+                dimensions: [
+                    ...result.dimensions,
+                    {
+                        ...rawDimension,
+                        // The label field takes HubSpot's own name for it
+                        label: `${property.label} (internal value)`,
+                    },
+                    {
+                        name: labelName,
+                        column: labels.key,
+                        label: property.label,
+                        description: idLabels
+                            ? `${property.label} as HubSpot shows it, using the name rather than the ID.`
+                            : `${property.label} as HubSpot shows it, using the option's label rather than its internal value.`,
+                        aiHint: hintLabels(property, valueLabels),
+                        valueLabels,
+                        ...onByDefault,
+                    },
+                ],
+            };
+        },
+        { columns: [], dimensions: [] },
+    );
+};
+
+/**
+ * The object's explore with a dimension per property after its own (see
+ * `toHubspotPropertyColumns`); the vendor's hs_ ones start off.
+ */
+export const withHubspotPropertyFields = <D extends LiveExploreDefinition>(
+    definition: D,
+    properties: unknown,
+    ownerLabels: HubspotOwnerLabels = NO_OWNER_LABELS,
+): D => {
+    const { columns, dimensions } = toHubspotPropertyColumns(
+        properties,
+        ownerLabels,
+        [...definition.dimensions, ...definition.metrics].map(
+            (field) => field.column ?? toLiveColumnKey(field.apiName),
+        ),
+    );
+    if (columns.length === 0) {
+        return definition;
+    }
+    const scanned = buildLiveExploreDefinition(
+        {
+            name: definition.table ?? definition.name,
+            columns,
+            maxDimensions: null,
+            maxMetrics: null,
+            dateRange: null,
+            incompatible: [],
+        },
+        {
+            name: definition.name,
+            table: definition.table ?? definition.name,
+            label: definition.label,
+            description: definition.description,
+            dimensions,
+            metrics: [],
         },
     );
     return {
         ...definition,
-        dimensions: [...definition.dimensions, ...dimensions],
+        dimensions: [...definition.dimensions, ...scanned.dimensions],
     };
+};
+
+/**
+ * A custom object's table and default model, named from the object's
+ * internal name, which HubSpot never changes: the record's ID and dates, a
+ * Count, and a field per property, dropdowns with their labels. The model
+ * starts off, so an admin turns on the objects people need.
+ */
+export const toHubspotCustomObjectTable = (
+    { objectTypeId, name, label, properties }: HubspotCustomObject,
+    ownerLabels?: HubspotOwnerLabels,
+): { table: LiveCatalogTable; model: LiveDefaultModel } => {
+    const tableName = toLiveModelName(name);
+    const declared = toHubspotObjectTable(tableName, objectTypeId);
+    const scanned = toHubspotPropertyColumns(
+        properties,
+        ownerLabels,
+        declared.columns.map(({ key }) => key),
+    );
+    return {
+        table: {
+            ...declared,
+            columns: [...declared.columns, ...scanned.columns],
+        },
+        model: {
+            name: tableName,
+            table: tableName,
+            onByDefault: false,
+            label,
+            description: `${label}, a HubSpot custom object, one row per record, with their properties.`,
+            aiHint: `Read live from HubSpot search, one row per record; listing reads at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')} records. Count is HubSpot's search total for the filters (one call, any size) and cannot be split by any field: query Count alone with filters, or list records without Count. At most ${HUBSPOT_MAX_FILTERS} filters per query. Dropdown properties come as two fields: the internal value and the label HubSpot shows. Owner properties also come as two fields, the ID and the owner's name, once the token can read owners. Checkbox (multi-select) values are separated by semicolons. Text 'contains' matches whole words or part of a word.`,
+            dimensions: [...RECORD_DIMENSIONS, ...scanned.dimensions],
+            metrics: [
+                toCountMetric(
+                    `Number of ${label} records that match the filters.`,
+                ),
+            ],
+        },
+    };
+};
+
+/** A custom object's explore: its default model over its table. */
+export const toHubspotCustomObjectExplore = (
+    object: HubspotCustomObject,
+    ownerLabels?: HubspotOwnerLabels,
+): LiveExploreDefinition => {
+    const { table, model } = toHubspotCustomObjectTable(object, ownerLabels);
+    return buildLiveExploreDefinition(table, model);
 };
 
 const OWNERS_PAGE_SIZE = 500;
@@ -983,81 +948,6 @@ const scanHubspotCustomObjects = async (
 };
 
 /**
- * A custom object's explore, named from the object's internal name, which
- * HubSpot never changes: the record's ID and dates, a Count, and a field
- * per property, dropdowns with their labels. It starts off, so an admin
- * turns on the objects people need.
- */
-export const toHubspotCustomObjectExplore = (
-    { objectTypeId, name, label, properties }: HubspotCustomObject,
-    ownerLabels?: HubspotOwnerLabels,
-): LiveExploreDefinition => {
-    const definition: LiveExploreDefinition = {
-        name: toLiveModelName(name),
-        apiName: objectTypeId,
-        onByDefault: false,
-        label,
-        description: `${label}, a HubSpot custom object, one row per record, with their properties.`,
-        aiHint: `Read live from HubSpot search, one row per record; listing reads at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')} records. Count is HubSpot's search total for the filters (one call, any size) and cannot be split by any field: query Count alone with filters, or list records without Count. At most ${HUBSPOT_MAX_FILTERS} filters per query. Dropdown properties come as two fields: the internal value and the label HubSpot shows. Owner properties also come as two fields, the ID and the owner's name, once the token can read owners. Checkbox (multi-select) values are separated by semicolons. Text 'contains' matches whole words or part of a word.`,
-        maxDimensions: null,
-        maxMetrics: null,
-        dateRange: null,
-        incompatible: [
-            {
-                fields: ['count'],
-                with: ['record_id', 'created_at', 'updated_at'],
-                reason: "HubSpot search returns one total, so Count can't be split by a field. Filter by the field instead, or list records without Count.",
-                selectedOnly: true,
-            },
-        ],
-        dimensions: [
-            dimension({
-                name: 'record_id',
-                apiName: 'id',
-                label: 'Record ID',
-                type: DimensionType.STRING,
-                filterOperators: HUBSPOT_CHOICE_FILTERS,
-                description: "HubSpot's ID for the record.",
-            }),
-            dimension({
-                name: 'created_at',
-                apiName: 'createdAt',
-                label: 'Create Date',
-                type: DimensionType.TIMESTAMP,
-                filterOperators: HUBSPOT_DATE_FILTERS,
-                description: 'When the record was created, in UTC.',
-            }),
-            dimension({
-                name: 'updated_at',
-                apiName: 'updatedAt',
-                label: 'Last Modified Date',
-                type: DimensionType.TIMESTAMP,
-                filterOperators: HUBSPOT_DATE_FILTERS,
-                description: 'When the record last changed, in UTC.',
-            }),
-        ],
-        metrics: [
-            metric({
-                name: 'count',
-                apiName: 'total',
-                label: 'Count',
-                type: MetricType.NUMBER,
-                filterOperators: [],
-                description: `Number of ${label} records that match the filters.`,
-                aiHint: "HubSpot's search total: cannot be split by any field. Query it alone with filters, or list records without it.",
-                // HubSpot search's total counts the matching records
-                aggregation: ADDITIVE,
-            }),
-        ],
-    };
-    return withFieldsOffByDefault(
-        definition,
-        withHubspotPropertyFields(definition, properties, ownerLabels),
-        isHubspotSystemField,
-    );
-};
-
-/**
  * Reads each object's properties, which become its explore's fields: one
  * call per object. An object the token can't read is left out, so the others
  * still build and querying it says which scope is missing. Then reads the
@@ -1113,9 +1003,10 @@ export const scanHubspotProperties = async ({
 };
 
 export const hubspotModel: LiveModel<ApiConnectorType.HUBSPOT> =
-    defineLiveModel({
-        explores: HUBSPOT_EXPLORES,
-        // Every object's explore gets the properties the account has
+    defineLiveCatalogModel({
+        catalog: HUBSPOT_CATALOG,
+        models: HUBSPOT_MODELS,
+        // Every object's table gets the properties the account has
         scan: scanHubspotProperties,
         metadata: z.object({
             properties: z.record(
@@ -1131,31 +1022,51 @@ export const hubspotModel: LiveModel<ApiConnectorType.HUBSPOT> =
         }),
         extend: ({ properties, owners, customObjects }) => {
             const ownerLabels = toHubspotOwnerLabels(owners);
-            return {
-                fields: Object.fromEntries(
-                    HUBSPOT_EXPLORES.map((definition) => [
-                        definition.name,
-                        pickLiveFields(
-                            withFieldsOffByDefault(
-                                definition,
-                                withHubspotPropertyFields(
-                                    definition,
-                                    readHubspotProperties(
-                                        properties,
-                                        definition.name,
-                                    ),
-                                    ownerLabels,
-                                ),
-                                isHubspotSystemField,
-                            ),
-                        ),
-                    ]),
+            const scanned = HUBSPOT_OBJECTS.map((object) => ({
+                object,
+                ...toHubspotPropertyColumns(
+                    readHubspotProperties(properties, object),
+                    ownerLabels,
+                    RECORD_COLUMNS.map(({ key }) => key),
                 ),
-                // Then one explore per custom object
-                explores: (customObjects ?? []).flatMap((object) =>
-                    object
-                        ? [toHubspotCustomObjectExplore(object, ownerLabels)]
-                        : [],
+            }));
+            // Then a table per custom object
+            const custom = (customObjects ?? []).flatMap((object) =>
+                object ? [toHubspotCustomObjectTable(object, ownerLabels)] : [],
+            );
+            return {
+                catalog: {
+                    columns: Object.fromEntries(
+                        scanned.map(({ object, columns }) => [object, columns]),
+                    ),
+                    tables: custom.map(({ table }) => table),
+                },
+                fields: Object.fromEntries(
+                    scanned.map(({ object, columns, dimensions }) => {
+                        const table = toHubspotObjectTable(object);
+                        const model = toHubspotObjectModel(object);
+                        return [
+                            object,
+                            pickLiveFields(
+                                buildLiveExploreDefinition(
+                                    {
+                                        ...table,
+                                        columns: [...table.columns, ...columns],
+                                    },
+                                    {
+                                        ...model,
+                                        dimensions: [
+                                            ...model.dimensions,
+                                            ...dimensions,
+                                        ],
+                                    },
+                                ),
+                            ),
+                        ];
+                    }),
+                ),
+                explores: custom.map(({ table, model }) =>
+                    buildLiveExploreDefinition(table, model),
                 ),
             };
         },

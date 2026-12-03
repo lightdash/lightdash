@@ -9,6 +9,7 @@
 export {
     ALL_PUSHDOWN_REFUSED,
     assertMaxRows,
+    defineLiveCatalogModel,
     defineLiveIntegration,
     defineLiveModel,
     formatTestCount,
@@ -38,6 +39,22 @@ export type {
     LiveRuntime,
     LiveTestSummary,
 } from './types';
+
+// The catalog and its default models
+export {
+    buildLiveExploreDefinition,
+    buildLiveExploreDefinitions,
+    column,
+    toLiveColumnKey,
+    toUniqueLiveColumnKeys,
+    type LiveCatalog,
+    type LiveCatalogColumn,
+    type LiveCatalogTable,
+    type LiveColumnRegroup,
+    type LiveDefaultModel,
+    type LiveModelDimension,
+    type LiveModelMetric,
+} from './catalog/catalog';
 
 // Explores and fields
 export {
