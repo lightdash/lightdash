@@ -415,3 +415,73 @@ describe('Snowflake AI service account form', () => {
         expect(save()).toBeDisabled();
     });
 });
+
+describe('Snowflake AI service account form key feedback', () => {
+    const generated = generateKeyPairSync('rsa', { modulusLength: 2048 })
+        .privateKey.export({ format: 'pem', type: 'pkcs8' })
+        .toString()
+        .trim();
+    const keyBody = generated
+        .split('\n')
+        .filter((line) => !line.startsWith('-----'))
+        .join('\n');
+    const fillWithKey = (key: string) => {
+        change('User', 'submitted_user');
+        change('Role', 'submitted_role');
+        change('Warehouse', 'warehouse');
+        fireEvent.click(screen.getByLabelText('Paste key'));
+        change('Private key', key);
+    };
+    it.each([
+        ['without its BEGIN and END lines', keyBody],
+        ['with its line breaks removed', generated.replace(/\n/g, '')],
+        ['with literal \\n sequences', generated.replace(/\n/g, '\\n')],
+    ])('accepts a key pasted %s and sends it unchanged', async (_, key) => {
+        setup();
+        fillWithKey(key);
+        fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+        await screen.findByRole('status');
+        expect(
+            JSON.parse(mockedLightdashApi.mock.calls[0][0].body as string)
+                .credentials.privateKey,
+        ).toBe(key);
+    });
+    it.each([
+        [
+            'text that is not a key',
+            'not a key',
+            'including the -----BEGIN PRIVATE KEY----- and -----END PRIVATE KEY----- lines',
+        ],
+        [
+            'an empty PEM envelope',
+            '-----BEGIN PRIVATE KEY-----\n   \n-----END PRIVATE KEY-----',
+            'including the -----BEGIN PRIVATE KEY----- and -----END PRIVATE KEY----- lines',
+        ],
+        [
+            'a public key',
+            '-----BEGIN PUBLIC KEY-----\nYWJj\n-----END PUBLIC KEY-----',
+            'This is a public key.',
+        ],
+    ])('tells the user why %s cannot be tested or saved', (_, key, message) => {
+        setup();
+        fillWithKey(key);
+        for (const name of ['Test', 'Test and save']) {
+            fireEvent.click(screen.getByRole('button', { name }));
+            expect(screen.getByText(message, { exact: false })).toBeVisible();
+        }
+        expect(sharedLightdashApi).not.toHaveBeenCalled();
+        expect(sharedLightdashApi.response).not.toHaveBeenCalled();
+    });
+    it('lists every missing field when the empty form is submitted', () => {
+        setup();
+        fireEvent.click(save());
+        for (const message of [
+            'Enter a user.',
+            'Upload or paste the private key.',
+            'Enter a role.',
+            'Enter a warehouse.',
+        ])
+            expect(screen.getByText(message)).toBeVisible();
+        expect(sharedLightdashApi.response).not.toHaveBeenCalled();
+    });
+});

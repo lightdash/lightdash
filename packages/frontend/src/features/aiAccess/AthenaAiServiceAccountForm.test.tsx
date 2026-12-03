@@ -324,3 +324,44 @@ describe('Athena AI service account form', () => {
         );
     });
 });
+
+describe('Athena AI service account form feedback', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mockedLightdashApi.mockResolvedValue(verification);
+    });
+    it.each([
+        ['S3 results location', 'https://bucket/results'],
+        ['S3 data location (optional)', 's3://bucket/path#fragment'],
+    ])(
+        'tells the user why an invalid %s blocks Test and save',
+        (label, value) => {
+            setup();
+            fill();
+            fireEvent.change(screen.getByLabelText(label, { exact: false }), {
+                target: { value },
+            });
+            for (const name of ['Test', 'Test and save']) {
+                fireEvent.click(screen.getByRole('button', { name }));
+                expect(
+                    screen.getByText('Enter an S3 location such as', {
+                        exact: false,
+                    }),
+                ).toBeVisible();
+            }
+            expect(sharedLightdashApi).not.toHaveBeenCalled();
+            expect(sharedLightdashApi.response).not.toHaveBeenCalled();
+        },
+    );
+    it('lists every missing field when the empty form is submitted', () => {
+        setup();
+        fireEvent.click(screen.getByRole('button', { name: 'Test and save' }));
+        for (const message of [
+            'Enter an access key ID.',
+            'Enter a secret access key.',
+            'Enter a workgroup.',
+        ])
+            expect(screen.getByText(message)).toBeVisible();
+        expect(sharedLightdashApi.response).not.toHaveBeenCalled();
+    });
+});
