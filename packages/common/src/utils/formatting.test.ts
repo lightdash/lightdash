@@ -2996,7 +2996,7 @@ describe('Formatting', () => {
         ['2024-05-25T00:00:00.000Z', DimensionType.DATE, '2024-05-25'],
         ['2024-05-25', DimensionType.DATE, '2024-05-25'],
         ['["2024-05-25"]', DimensionType.DATE, '["2024-05-25"]'],
-        [null, DimensionType.DATE, null],
+        ['100', DimensionType.DATE, '100'],
         [
             '2024-05-25T00:00:00.000Z',
             DimensionType.TIMESTAMP,

@@ -356,11 +356,10 @@ export const formatDateWithPattern = (
 export const formatRawDateValue = (
     value: unknown,
     type: DimensionType | undefined,
-): unknown => {
-    if (type !== DimensionType.DATE || !isMomentInput(value)) return value;
-    const formatted = formatDate(value, TimeFrames.DAY, true);
-    return formatted === 'NaT' ? value : formatted;
-};
+): unknown =>
+    type === DimensionType.DATE && isTimestampString(value)
+        ? formatDate(value, TimeFrames.DAY, true)
+        : value;
 
 export const parseDate = (
     str: string,

@@ -79,7 +79,7 @@ export const useVirtualTable = ({
             return [];
         const sample = rows.slice(0, COLUMN_WIDTH_SAMPLE_ROWS);
         const padding = isCompact ? compactPadding : undefined;
-        const dataColumns = headers.map(({ id }) => {
+        const dataColumns = headers.map(({ id, column }) => {
             const fieldId = `field:${id}`;
             if (sample.some((row) => getJsonCellValue(row[id]))) {
                 return { id: fieldId, width: MAX_COLUMN_WIDTH };
@@ -88,8 +88,8 @@ export const useVirtualTable = ({
             const label = [config?.aggregation, config?.label || id]
                 .filter(Boolean)
                 .join(' ');
-            const values = sample.map((row) => {
-                const value = formatRawDateValue(row[id], columnTypes?.[id]);
+            const values = sample.map((row, index) => {
+                const value = column.accessorFn?.(row, index);
                 if (isCompact && value == null) return 'null';
                 return formatRowValueFromWarehouse(value);
             });

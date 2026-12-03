@@ -378,6 +378,8 @@ export class PieChartDataModel {
             return {};
         }
 
+        const columnTypes = this.resultsRunner.getColumnTypes();
+
         const spec = {
             legend: {
                 show: true,
@@ -433,9 +435,7 @@ export class PieChartDataModel {
                             name: firstIndexColumn?.reference
                                 ? formatRawDateValue(
                                       result[firstIndexColumn.reference],
-                                      this.resultsRunner.getColumnTypes()[
-                                          firstIndexColumn.reference
-                                      ],
+                                      columnTypes[firstIndexColumn.reference],
                                   )
                                 : '-',
                             groupId: firstIndexColumn?.reference,
