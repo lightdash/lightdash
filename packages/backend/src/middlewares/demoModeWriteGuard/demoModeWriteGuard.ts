@@ -98,10 +98,11 @@ export const DEMO_MODE_ALLOWED_WRITES: readonly DemoAllowedWrite[] = [
         path: '/api/v1/projects/:projectUuid/aiAgents/:agentUuid/threads/:threadUuid/generate-title',
     },
 
-    // Not seen: data apps. Opening an app records its view outcome; an app
-    // runs its queries through the query routes above, may ask the AI
-    // analysis prompt, and may keep per-viewer state. Shared app state stays
-    // refused: one visitor would change what every visitor sees.
+    // Not seen: data apps. Opening an app records its view outcome, and an
+    // app runs its queries through the query routes above or asks the AI
+    // analysis prompt (both on the app SDK's own route allow list). App state
+    // writes stay refused: every visitor is the same user, so one visitor's
+    // state would show for all of them.
     {
         method: 'POST',
         path: '/api/v1/ee/projects/:projectUuid/apps/:appUuid/versions/:version/view-outcome',
@@ -109,14 +110,6 @@ export const DEMO_MODE_ALLOWED_WRITES: readonly DemoAllowedWrite[] = [
     {
         method: 'POST',
         path: '/api/v2/projects/:projectUuid/apps/:appUuid/analysis/prompt',
-    },
-    {
-        method: 'PUT',
-        path: '/api/v1/ee/projects/:projectUuid/apps/:appUuid/state/user/:key',
-    },
-    {
-        method: 'DELETE',
-        path: '/api/v1/ee/projects/:projectUuid/apps/:appUuid/state/user/:key',
     },
 ];
 
