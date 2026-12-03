@@ -1,4 +1,4 @@
-import { ExploreType } from '@lightdash/common';
+import { boundExploreName, ExploreType } from '@lightdash/common';
 import { planPlainExploreNameOwners } from './plainExploreNameOwners';
 
 const sources = [
@@ -98,5 +98,43 @@ describe('planPlainExploreNameOwners', () => {
             payments: { sourceUuid: 'crm-uuid', sourceName: 'crm' },
             invoices: { sourceUuid: 'billing-uuid', sourceName: 'billing' },
         });
+    });
+
+    it('takes the owner of a cached explore whose model name is longer than an explore name can be', () => {
+        const longModelName = `wide_${'x'.repeat(300)}`;
+        const owners = planPlainExploreNameOwners({
+            primarySourceUuid: 'primary-uuid',
+            sources,
+            allocations: [],
+            cachedExplores: [
+                cached(
+                    boundExploreName(longModelName),
+                    'crm-uuid',
+                    longModelName,
+                ),
+            ],
+        });
+
+        expect(Object.fromEntries(owners)).toEqual({
+            [longModelName]: { sourceUuid: 'crm-uuid', sourceName: 'crm' },
+        });
+    });
+
+    it('gives no owner to a cached explore with a qualified name for a long model name', () => {
+        const longModelName = `wide_${'x'.repeat(300)}`;
+        const owners = planPlainExploreNameOwners({
+            primarySourceUuid: 'primary-uuid',
+            sources,
+            allocations: [],
+            cachedExplores: [
+                cached(
+                    boundExploreName(`crm__${longModelName}`),
+                    'crm-uuid',
+                    longModelName,
+                ),
+            ],
+        });
+
+        expect(owners.size).toBe(0);
     });
 });
