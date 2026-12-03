@@ -859,7 +859,8 @@ The flag is a one-way switch for a project in one of these states:
 - the first source is bound to a connection that is not the original;
 - an additional source is a Lightdash YAML source;
 - an additional source is in GitLab, Azure DevOps, dbt Cloud or a local dbt
-  folder. The message names the place.
+  folder. The message names the place;
+- an additional source is a source that the Lightdash CLI deploys.
 
 With the flag off, a refresh of such a project fails at the start with a
 message that names the flag. Nothing is deleted. The sources list of a project
@@ -869,8 +870,8 @@ sources, so the name of the removed first source is free.
 With the flag on, an additional source can be in GitHub, Bitbucket, GitLab,
 Azure DevOps, dbt Cloud or a local dbt folder. With the flag off, an additional
 source can be in GitHub or Bitbucket only, and the sources API refuses the
-other places with the same message as before. A CLI source ("none") and an
-uploaded manifest keep their own rules.
+other places with the same message as before. An uploaded manifest keeps its
+own rule.
 
 A source in one of the new places has the same checks as a project's own
 connection of that type, and these limits:
@@ -928,6 +929,54 @@ its own is a CLI project: the refresh fails with "This project has no model
 sources. Add a source in project settings, or deploy with the Lightdash CLI."
 and deletes nothing. With the flag off, the refresh error and the CLI text do
 not change.
+
+With the flag on, a project can have sources that the Lightdash CLI deploys
+("CLI sources"). A CLI source is a row in `project_dbt_sources` with the dbt
+connection `{ type: 'none' }`. The sources API creates one with
+`POST /api/v1/projects/{projectUuid}/dbt-sources` and the body
+`{ "name": "<source name>", "dbtConnection": { "type": "none" } }`. The source
+stores only its type and its warehouse location: the API drops a target,
+selector, environment variables and `hideRefreshButton`. The sources list and
+the source read return `type: 'none'`. With the flag off, the API refuses a CLI
+source with the same message as for the other places.
+
+- **Deploy.** `lightdash deploy --source <source name>` puts the explores on
+  the CLI source, also the first time, when the source has no explores yet. A
+  later deploy from the same dbt project finds the source from its saved
+  explores, so it needs no `--source`. A deploy keeps the explores of every
+  other source, pulled or deployed by the CLI. When a deploy matches no source,
+  the error says to add a CLI source in project settings and deploy with
+  `--source <source name>`.
+- **Refresh.** "Refresh dbt" and "Test & deploy" do not fetch a CLI source.
+  They compile the other sources and keep the explores of each CLI source,
+  with no warning. A pulled model that joins a model of a CLI source gets the
+  warning "Join ... was skipped because source "<source name>" inventory is
+  unavailable". When the CLI deploys every source of the project, the refresh
+  fails before it saves: "The Lightdash CLI deploys every source of this
+  project, so there is nothing to refresh. Run "lightdash deploy --source
+  <source name>" to update its explores." Nothing is deleted.
+- **Compile state.** A project with no dbt connection of its own whose only
+  sources are CLI sources is a CLI project for the refresh and for previews: a
+  preview of it copies the upstream explores.
+- **Removal.** The removal of a CLI source deletes its explores and the record
+  of its explore names, as for any source.
+
+CLI sources have these limits:
+
+- After a rename of a CLI source, its explores carry the old source name
+  until the next deploy. The source id on them stays correct, so a refresh, a
+  deploy and a removal still find them.
+- The first deploy to a CLI source needs `--source`, so a person runs it. An
+  agent connection cannot name a source.
+- A pulled model cannot join a model of a CLI source. The server has the
+  explores of a CLI source, not its models.
+- A deploy still replaces the project-wide settings: tags, parameters,
+  defaults, table groups and project context. The last writer wins.
+- A deploy to a pulled source is still accepted. The next refresh replaces
+  those explores.
+- A preview of a project that also has pulled sources has the CLI source and
+  no explores for it, until someone deploys to the preview.
+- A partial deploy to a project with sources is still refused.
 
 Preview environments turn the flag on by default, like most flags; see
 [Feature flags in preview environments](preview-feature-flags.md). Turn it off

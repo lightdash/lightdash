@@ -92,7 +92,8 @@ export class ProjectDbtSourcesService extends BaseService {
         if (type === DbtProjectType.GITHUB || type === DbtProjectType.BITBUCKET)
             return;
         if (
-            isPerSourceCompileSourceType(type) &&
+            (isPerSourceCompileSourceType(type) ||
+                type === DbtProjectType.NONE) &&
             (await this.isIndividualDbtSourceCompileEnabled(
                 account,
                 organizationUuid,
@@ -186,6 +187,8 @@ export class ProjectDbtSourcesService extends BaseService {
                     );
                 return { ...dbtConnection, api_key: apiKey };
             }
+            case DbtProjectType.NONE:
+                return { type: DbtProjectType.NONE };
             default:
                 return dbtConnection;
         }

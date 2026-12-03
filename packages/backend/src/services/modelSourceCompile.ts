@@ -45,18 +45,23 @@ export const serverCompilesModelSources = (
 export const loadModelSourceCompileState = async (
     models: {
         featureFlagModel: Pick<FeatureFlagModel, 'get'>;
-        projectDbtSourcesModel: Pick<ProjectDbtSourcesModel, 'hasSources'>;
+        projectDbtSourcesModel: Pick<
+            ProjectDbtSourcesModel,
+            'hasSources' | 'hasServerCompiledSources'
+        >;
     },
     {
         projectUuid,
         dbtConnectionType,
         userUuid,
         organizationUuid,
+        includeCliDeployedSources = false,
     }: {
         projectUuid: string;
         dbtConnectionType: DbtProjectType;
         userUuid: string;
         organizationUuid: string;
+        includeCliDeployedSources?: boolean;
     },
 ): Promise<ModelSourceCompileState> => {
     if (dbtConnectionType !== DbtProjectType.NONE) return 'project_connection';
@@ -69,6 +74,10 @@ export const loadModelSourceCompileState = async (
         individualDbtSourceCompileEnabled: enabled,
         hasModelSources:
             enabled &&
-            (await models.projectDbtSourcesModel.hasSources(projectUuid)),
+            (includeCliDeployedSources
+                ? await models.projectDbtSourcesModel.hasSources(projectUuid)
+                : await models.projectDbtSourcesModel.hasServerCompiledSources(
+                      projectUuid,
+                  )),
     });
 };

@@ -6442,6 +6442,7 @@ describe('ProjectService', () => {
         const previewServiceWithSources = (
             individualDbtSourceCompile: boolean,
             hasSources: boolean,
+            hasServerCompiledSources = hasSources,
         ) => {
             const previewService = getMockedProjectService(
                 lightdashConfigWithGoogleOAuthMock,
@@ -6463,6 +6464,9 @@ describe('ProjectService', () => {
                     } as unknown as FeatureFlagModel,
                     projectDbtSourcesModel: {
                         hasSources: vi.fn(async () => hasSources),
+                        hasServerCompiledSources: vi.fn(
+                            async () => hasServerCompiledSources,
+                        ),
                     } as unknown as ProjectDbtSourcesModel,
                 },
             );
@@ -6498,10 +6502,26 @@ describe('ProjectService', () => {
         });
 
         test.each([
-            ['the flag is off', false, true, upstreamProject, 1],
-            ['the preview has no sources', true, false, upstreamProject, 1],
+            ['the flag is off', false, true, true, upstreamProject, 1],
+            [
+                'the preview has no sources',
+                true,
+                false,
+                false,
+                upstreamProject,
+                1,
+            ],
+            [
+                'the Lightdash CLI deploys every source of the preview',
+                true,
+                true,
+                false,
+                upstreamProject,
+                1,
+            ],
             [
                 'the upstream compiles from its own dbt connection',
+                true,
                 true,
                 true,
                 {
@@ -6516,6 +6536,7 @@ describe('ProjectService', () => {
                 _label,
                 individualDbtSourceCompile,
                 hasSources,
+                hasServerCompiledSources,
                 upstream,
                 upstreamReads,
             ) => {
@@ -6523,6 +6544,7 @@ describe('ProjectService', () => {
                     previewServiceWithSources(
                         individualDbtSourceCompile,
                         hasSources,
+                        hasServerCompiledSources,
                     );
                 const get = projectModel.get as import('vitest').Mock;
                 get.mockResolvedValueOnce(nonePreviewProject);
@@ -17441,7 +17463,14 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
         name,
         isPrimary: false,
         precedence: 1,
-        dbtConnection: { type: DbtProjectType.NONE },
+        dbtConnection: {
+            type: DbtProjectType.GITHUB,
+            authorization_method: 'personal_access_token',
+            personal_access_token: '',
+            repository: `acme/${name}`,
+            branch: 'main',
+            project_sub_path: '/',
+        },
         warehouseLocation,
         hasCredentialError: false,
         createdAt: new Date('2026-08-16T00:00:00.000Z'),
@@ -17914,7 +17943,13 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                         },
                     },
                 };
-                const failedConfig = { type: DbtProjectType.NONE } as const;
+                const failedConfig = {
+                    type: DbtProjectType.GITHUB,
+                    authorization_method: 'personal_access_token',
+                    repository: 'acme/failed',
+                    branch: 'main',
+                    project_sub_path: '/',
+                } as const;
                 vi.spyOn(
                     projectService,
                     'buildSourceAdapter',
@@ -18528,12 +18563,10 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
             const sourceC = {
                 ...buildSource('source-c'),
                 precedence: 2,
-                dbtConnection: { type: DbtProjectType.NONE } as const,
             };
             const sourceB = {
                 ...buildSource('source-b'),
                 precedence: 1,
-                dbtConnection: { type: DbtProjectType.NONE } as const,
             };
             const buildFullRecordingAdapter = (
                 name: string,
@@ -18769,6 +18802,147 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 expect(none.getDbtManifest).not.toHaveBeenCalled();
                 expect(none.compileAllExplores).not.toHaveBeenCalled();
                 expect(none.prepareExploreStream).not.toHaveBeenCalled();
+            });
+
+            describe('with a source that the Lightdash CLI deploys', () => {
+                const cliSource = (): ProjectDbtSource => ({
+                    ...buildSource('marketing_cli'),
+                    precedence: 2,
+                    dbtConnection: { type: DbtProjectType.NONE },
+                });
+                const buildServiceWithoutStoredSources = () => {
+                    const projectService = buildService(2);
+                    withIndividualCompile(projectService);
+                    (
+                        projectService as unknown as {
+                            projectDbtSourcesModel: unknown;
+                        }
+                    ).projectDbtSourcesModel = {
+                        syncPrimarySource: vi.fn(async () => undefined),
+                        getAllSourcesWithBindings: vi.fn(async () => []),
+                    };
+                    return projectService;
+                };
+                const noneProjectPrimary = (none: ProjectAdapter) => ({
+                    ...primary,
+                    cachedWarehouse: {
+                        warehouseCatalog: {},
+                        warehouseTables: {},
+                        onWarehouseCatalogChange: vi.fn(),
+                    },
+                    adapter: none,
+                    connection: {
+                        ...primary.connection,
+                        deriveClient: () => ({
+                            ...warehouseClientMock,
+                            getCatalog: vi.fn(async () => ({
+                                analytics: {
+                                    public: {
+                                        customers: {
+                                            id: DimensionType.NUMBER,
+                                        },
+                                    },
+                                },
+                            })),
+                        }),
+                    },
+                });
+
+                it('compiles the pulled source and keeps the explores of the CLI source', async () => {
+                    const projectService = buildServiceWithoutStoredSources();
+                    const joiningManifest = sourceManifest();
+                    (
+                        joiningManifest.nodes[
+                            'model.pkg_b.customers'
+                        ] as DbtRawModelNode
+                    ).meta = {
+                        joins: [
+                            {
+                                join: 'marketing_cli__campaigns',
+                                alias: 'campaigns',
+                                sql_on: '${customers.id} = ${campaigns.id}',
+                            },
+                        ],
+                    };
+                    const buildSourceAdapter = vi
+                        .spyOn(projectService, 'buildSourceAdapter')
+                        .mockResolvedValue(
+                            buildAdapterWithManifest(joiningManifest),
+                        );
+                    const pulledSource = buildSource('source-b');
+                    const none = noneAdapter();
+
+                    const resolved =
+                        await projectService.buildMergedManifestAdapter({
+                            ...baseArgs,
+                            primary: noneProjectPrimary(none.adapter),
+                            sources: [pulledSource, cliSource()],
+                        });
+                    const explores = (await (
+                        resolved.adapter as DbtBaseProjectAdapter
+                    ).compileAllExplores(
+                        undefined,
+                        false,
+                        true,
+                        true,
+                    )) as Explore[];
+
+                    expect(
+                        buildSourceAdapter.mock.calls.map(([config]) => config),
+                    ).toEqual([pulledSource.dbtConnection]);
+                    expect(resolved.connectionWarnings).toEqual([]);
+                    expect(resolved.failedDbtSourceUuids).toEqual([
+                        'primary-source-uuid',
+                        'marketing_cli-uuid',
+                    ]);
+                    expect(
+                        resolved.exploreNaming?.refreshedSourceUuids,
+                    ).toEqual(['source-b-uuid']);
+                    expect(
+                        explores.map((explore) => ({
+                            joinedTables: explore.joinedTables,
+                            warnings: explore.warnings?.map(
+                                ({ message }) => message,
+                            ),
+                        })),
+                    ).toEqual([
+                        {
+                            joinedTables: [],
+                            warnings: [
+                                'Join "campaigns" to table "marketing_cli__campaigns" was skipped because source "marketing_cli" inventory is unavailable.',
+                            ],
+                        },
+                    ]);
+                });
+
+                it('refuses the refresh before anything is saved when the CLI deploys every source', async () => {
+                    const projectService = buildServiceWithoutStoredSources();
+                    const buildSourceAdapter = vi.spyOn(
+                        projectService,
+                        'buildSourceAdapter',
+                    );
+                    const none = noneAdapter();
+
+                    await expect(
+                        projectService.buildMergedManifestAdapter({
+                            ...baseArgs,
+                            primary: noneProjectPrimary(none.adapter),
+                            sources: [cliSource()],
+                        }),
+                    ).rejects.toThrow(
+                        new ParameterError(
+                            'The Lightdash CLI deploys every source of this project, so there is nothing to refresh. Run "lightdash deploy --source <source name>" to update its explores.',
+                        ),
+                    );
+                    expect(buildSourceAdapter).not.toHaveBeenCalled();
+                    expect(none.getDbtManifest).not.toHaveBeenCalled();
+                    expect(
+                        projectModel.upsertMergedManifest,
+                    ).not.toHaveBeenCalled();
+                    expect(
+                        projectModel.deleteMergedManifest,
+                    ).not.toHaveBeenCalled();
+                });
             });
 
             it('keeps the none adapter error when it has no sources left', async () => {
@@ -19251,7 +19425,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
         expect(buildSourceAdapter).toHaveBeenCalledTimes(2);
         expect(buildSourceAdapter).toHaveBeenNthCalledWith(
             1,
-            { type: DbtProjectType.NONE },
+            expect.objectContaining({ type: DbtProjectType.GITHUB }),
             warehouseLocation,
             'org-uuid',
             expect.objectContaining({

@@ -38,13 +38,19 @@ export type SourceManifest = {
 export const compileGroupAvailability = (
     sources: readonly { projectDbtSourceUuid: string; name: string }[],
     failedSourceUuids: readonly string[],
+    cliDeployedSources: readonly {
+        projectDbtSourceUuid: string;
+        name: string;
+    }[] = [],
 ): DbtJoinAvailability =>
     Object.freeze({
         unavailableSources: Object.freeze(
-            sources
-                .filter((source) =>
+            [
+                ...sources.filter((source) =>
                     failedSourceUuids.includes(source.projectDbtSourceUuid),
-                )
+                ),
+                ...cliDeployedSources,
+            ]
                 .map((source) =>
                     Object.freeze({
                         sourceUuid: source.projectDbtSourceUuid,
