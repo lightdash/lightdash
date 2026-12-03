@@ -87,9 +87,12 @@ describe('runPageTool', () => {
 
     it('hands view filters to the dashboard that is open', async () => {
         const received: unknown[] = [];
-        const withdraw = registerDashboardFiltersHandler((args) => {
-            received.push(args);
-            return { ok: true, summary: 'Filters now in effect' };
+        const withdraw = registerDashboardFiltersHandler({
+            describe: () => 'unused',
+            apply: (args) => {
+                received.push(args);
+                return { ok: true, summary: 'Filters now in effect' };
+            },
         });
         const { environment } = makeEnvironment();
 
@@ -102,10 +105,10 @@ describe('runPageTool', () => {
     });
 
     it('says no dashboard is open once the dashboard is gone', async () => {
-        const withdraw = registerDashboardFiltersHandler(() => ({
-            ok: true,
-            summary: 'unused',
-        }));
+        const withdraw = registerDashboardFiltersHandler({
+            describe: () => 'unused',
+            apply: () => ({ ok: true, summary: 'unused' }),
+        });
         withdraw();
         const { environment } = makeEnvironment();
 
@@ -115,11 +118,24 @@ describe('runPageTool', () => {
         expect(result.error).toContain('does not have a dashboard open');
     });
 
+    it('keeps a long refusal short enough for the server to accept', async () => {
+        const withdraw = registerDashboardFiltersHandler({
+            describe: () => 'unused',
+            apply: () => ({ ok: false, error: 'x'.repeat(5000) }),
+        });
+        const { environment } = makeEnvironment();
+
+        const result = await runPageTool(filterCall, environment);
+        withdraw();
+
+        expect(result.error).toHaveLength(2000);
+    });
+
     it('passes on why the dashboard refused the filters', async () => {
-        const withdraw = registerDashboardFiltersHandler(() => ({
-            ok: false,
-            error: 'The filter is locked.',
-        }));
+        const withdraw = registerDashboardFiltersHandler({
+            describe: () => 'unused',
+            apply: () => ({ ok: false, error: 'The filter is locked.' }),
+        });
         const { environment } = makeEnvironment();
 
         const result = await runPageTool(filterCall, environment);
@@ -129,5 +145,30 @@ describe('runPageTool', () => {
             status: 'error',
             error: 'The filter is locked.',
         });
+    });
+
+    it("tells the agent a dashboard's filters when it lands on or reads one", async () => {
+        document.body.innerHTML = '<main><h1>Healthcare Stats</h1></main>';
+        const withdraw = registerDashboardFiltersHandler({
+            describe: () => 'Filters this dashboard has:\n- Visit month',
+            apply: () => ({ ok: true, summary: 'unused' }),
+        });
+        const { environment } = makeEnvironment();
+
+        const moved = await runPageTool(
+            { toolName: 'navigateTo', toolArgs: { path: '/projects/p1/d' } },
+            environment,
+        );
+        const read = await runPageTool(
+            { toolName: 'readPage', toolArgs: {} },
+            environment,
+        );
+        withdraw();
+
+        expect(moved.page?.outline).toBe(
+            'Filters this dashboard has:\n- Visit month',
+        );
+        expect(read.page?.outline).toContain('heading "Healthcare Stats"');
+        expect(read.page?.outline).toContain('- Visit month');
     });
 });

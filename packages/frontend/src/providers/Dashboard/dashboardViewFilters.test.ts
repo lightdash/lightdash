@@ -11,6 +11,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
     describeDashboardFilters,
+    describeFilterOptions,
     planDashboardViewFilters,
 } from './dashboardViewFilters';
 
@@ -169,6 +170,40 @@ describe('planDashboardViewFilters', () => {
     });
 });
 
+describe('describeFilterOptions', () => {
+    it("names the dashboard's filters and the other fields that can be filtered", () => {
+        const text = describeFilterOptions(
+            filters([
+                rule('orders_order_date_month', {
+                    label: 'Visit month',
+                    disabled: true,
+                    values: [],
+                }),
+            ]),
+            filters([]),
+            {
+                orders_status: statusField,
+                orders_order_date_month: statusField,
+            },
+        );
+
+        expect(text).toContain(
+            '- Visit month (orders_order_date_month) not set',
+        );
+        expect(text).toContain(
+            'Other fields that can be filtered here: orders_status',
+        );
+    });
+
+    it('says so when the dashboard has no filters of its own', () => {
+        expect(
+            describeFilterOptions(filters([]), filters([]), {
+                orders_status: statusField,
+            }),
+        ).toContain('This dashboard has no filters of its own.');
+    });
+});
+
 describe('describeDashboardFilters', () => {
     it("lists the dashboard's filters and the viewer's own", () => {
         const text = describeDashboardFilters(
@@ -185,6 +220,15 @@ describe('describeDashboardFilters', () => {
     it('says a filter waiting for a value is not set', () => {
         const text = describeDashboardFilters(
             filters([rule('orders_status', { disabled: true, values: [] })]),
+            filters([]),
+        );
+
+        expect(text).toContain('- orders_status not set');
+    });
+
+    it('treats a filter with no values as not set', () => {
+        const text = describeDashboardFilters(
+            filters([rule('orders_status', { values: [] })]),
             filters([]),
         );
 

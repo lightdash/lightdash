@@ -6,6 +6,14 @@ export const PAGE_TOOLS_IGNORE_ATTRIBUTE = 'data-agent-page-ignore';
 const MAX_OUTLINE_LENGTH = 6000;
 const MAX_NAME_LENGTH = 120;
 // Longer runs of the same kind of item show this many, then a count.
+// Only items that repeat by nature: controls and links are each worth their line.
+const REPEATING_ROLES = new Set([
+    'row',
+    'listitem',
+    'option',
+    'treeitem',
+    'menuitem',
+]);
 const REPEAT_THRESHOLD = 8;
 const REPEATS_SHOWN = 5;
 const SUMMARY_ROLES = new Set(['heading', 'tab', 'table', 'grid', 'dialog']);
@@ -323,7 +331,7 @@ const note = (text: string): SnapshotNode => ({ kind: 'text', text });
 const collapseRepeats = (nodes: SnapshotNode[]): SnapshotNode[] => {
     const countByRole = nodes.reduce<Map<string, number>>(
         (counts, node) =>
-            node.kind === 'element' && node.role !== 'heading'
+            node.kind === 'element' && REPEATING_ROLES.has(node.role)
                 ? counts.set(node.role, (counts.get(node.role) ?? 0) + 1)
                 : counts,
         new Map(),

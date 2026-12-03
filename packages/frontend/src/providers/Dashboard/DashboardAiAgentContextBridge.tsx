@@ -46,6 +46,7 @@ import {
 } from './dashboardAiAgentChangePlanner';
 import {
     describeDashboardFilters,
+    describeFilterOptions,
     planDashboardViewFilters,
 } from './dashboardViewFilters';
 import { useDashboardAiAgentRuntimeOverrides } from './useDashboardAiAgentRuntimeOverrides';
@@ -457,44 +458,62 @@ const DashboardAiAgentContextBridge = () => {
     // Lets Ask AI filter this dashboard for the viewer, the way the filter bar does.
     useEffect(
         () =>
-            registerDashboardFiltersHandler(({ filters }) => {
-                if (isEditMode) {
+            registerDashboardFiltersHandler({
+                describe: () => {
+                    const state = dashboardStore.getState();
+                    return describeFilterOptions(
+                        selectDashboardFilters(state),
+                        selectRawTemporaryFilters(state),
+                        {},
+                    );
+                },
+                apply: ({ filters }) => {
+                    if (isEditMode) {
+                        return {
+                            ok: false,
+                            error: 'The dashboard is being edited. View filters apply in view mode only.',
+                        };
+                    }
+                    const state = dashboardStore.getState();
+                    const savedFilters = selectDashboardFilters(state);
+                    const temporaryFilters = selectRawTemporaryFilters(state);
+                    const fieldsById = selectAllFilterableFieldsMap(state);
+                    const plan = planDashboardViewFilters({
+                        requested: filters,
+                        savedFilters,
+                        temporaryFilters,
+                        fieldsById,
+                        fieldsByTileUuid:
+                            selectFilterableFieldsByTileUuid(state) ?? {},
+                        activeTabUuid,
+                        hasTabs: (selectDashboardTabs(state)?.length ?? 0) > 0,
+                    });
+                    if (!plan.ok) {
+                        return {
+                            ok: false,
+                            error: `${plan.error}\n${describeFilterOptions(savedFilters, temporaryFilters, fieldsById)}`,
+                        };
+                    }
+                    plan.updates.forEach(({ filter, index, isTemporary }) =>
+                        updateDimensionDashboardFilter(
+                            filter,
+                            index,
+                            isTemporary,
+                            false,
+                        ),
+                    );
+                    plan.additions.forEach((filter) =>
+                        addDimensionDashboardFilter(filter, true),
+                    );
+                    const next = dashboardStore.getState();
                     return {
-                        ok: false,
-                        error: 'The dashboard is being edited. View filters apply in view mode only.',
+                        ok: true,
+                        summary: describeDashboardFilters(
+                            selectDashboardFilters(next),
+                            selectRawTemporaryFilters(next),
+                        ),
                     };
-                }
-                const state = dashboardStore.getState();
-                const plan = planDashboardViewFilters({
-                    requested: filters,
-                    savedFilters: selectDashboardFilters(state),
-                    temporaryFilters: selectRawTemporaryFilters(state),
-                    fieldsById: selectAllFilterableFieldsMap(state),
-                    fieldsByTileUuid:
-                        selectFilterableFieldsByTileUuid(state) ?? {},
-                    activeTabUuid,
-                    hasTabs: (selectDashboardTabs(state)?.length ?? 0) > 0,
-                });
-                if (!plan.ok) return plan;
-                plan.updates.forEach(({ filter, index, isTemporary }) =>
-                    updateDimensionDashboardFilter(
-                        filter,
-                        index,
-                        isTemporary,
-                        false,
-                    ),
-                );
-                plan.additions.forEach((filter) =>
-                    addDimensionDashboardFilter(filter, true),
-                );
-                const next = dashboardStore.getState();
-                return {
-                    ok: true,
-                    summary: describeDashboardFilters(
-                        selectDashboardFilters(next),
-                        selectRawTemporaryFilters(next),
-                    ),
-                };
+                },
             }),
         [
             activeTabUuid,
