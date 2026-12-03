@@ -1,3 +1,10 @@
+## [3.507.1](https://github.com/lightdash/lightdash/compare/3.507.0...3.507.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ai:** require manage:AiAgent permission for agent evaluations ([#33984](https://github.com/lightdash/lightdash/issues/33984)) ([c72a7fb](https://github.com/lightdash/lightdash/commit/c72a7fbd007d891500660c86a2b5b84c5bfc7491))
+
 # [3.507.0](https://github.com/lightdash/lightdash/compare/3.506.2...3.507.0) (2026-12-03)
 
 
