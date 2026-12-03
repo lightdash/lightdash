@@ -324,7 +324,8 @@ const CASES: Case[] = [
                 },
             ],
         }),
-        // Reports sources bin over the vendor's rows, so only custom SQL refuses
+        // Reports sources check only the custom dimensions a query selects,
+        // as the warehouse compiles only those; this one isn't selected
         expected: Object.fromEntries(
             Object.entries(
                 reportApisOnly(
@@ -334,9 +335,7 @@ const CASES: Case[] = [
                 connector,
                 getLiveIntegration(connector as ApiConnectorType).kind ===
                 'reports'
-                    ? [
-                          "Custom SQL dimensions can't run on live sources yet. Remove custom from the query.",
-                      ]
+                    ? []
                     : messages,
             ]),
         ),

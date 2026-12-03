@@ -518,7 +518,7 @@ describe('getApiSourceQueryIssues with declared capabilities', () => {
             expect(
                 issues(
                     query({
-                        dimensions: ['sql_dimension', 'buckets'],
+                        dimensions: ['sql_dimension', 'buckets', 'unknown_bin'],
                         filters: {
                             dimensions: {
                                 id: 'root',
@@ -576,6 +576,12 @@ describe('getApiSourceQueryIssues with declared capabilities', () => {
                     ],
                 ]),
             );
+        });
+
+        test('bins only the custom dimensions the query selects', () => {
+            const metricQuery = query({ customDimensions: [bin()] });
+            expect(issues(metricQuery)).toEqual([]);
+            expect(getApiSourceLocalBins(local, metricQuery)).toEqual([]);
         });
 
         test('keeps refusing every custom dimension where the source refuses them', () => {

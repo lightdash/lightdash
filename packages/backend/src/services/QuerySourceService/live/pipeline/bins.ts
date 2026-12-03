@@ -49,7 +49,14 @@ const matches = (value: string, { matchType, value: rule }: GroupValueRule) => {
  */
 export const toLiveBin = (bin: CustomBinDimension, value: unknown): LiveBin => {
     if (value === null || value === undefined) {
-        return { label: null, order: null };
+        // The warehouse sorts a null after every range, in either direction
+        return {
+            label: null,
+            order:
+                bin.binType === BinType.CUSTOM_RANGE
+                    ? bin.customRange.length
+                    : null,
+        };
     }
     switch (bin.binType) {
         case BinType.FIXED_WIDTH: {

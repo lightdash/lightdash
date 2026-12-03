@@ -160,6 +160,17 @@ describe("planLiveQuery with bins the vendor can't group by", () => {
         });
     });
 
+    it("passes the query through when its bin isn't selected", () => {
+        const pipeline = plan(
+            binned({
+                dimensions: [field('country')],
+                metrics: [field('unique_users')],
+                sorts: [],
+            }),
+        );
+        expect(pipeline.compose.kind).toBe('pass_through');
+    });
+
     it("refuses a metric that can't be combined across the binned dimension", () => {
         expect(() =>
             plan(binned({ metrics: [field('unique_users')] })),

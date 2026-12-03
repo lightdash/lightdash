@@ -185,13 +185,19 @@ export const isApiSourceLocalBin = (
     customDimension.type === CustomDimensionType.BIN &&
     customDimension.binType !== BinType.FIXED_NUMBER;
 
-/** The custom dimensions Lightdash bins over the API's rows for `metricQuery`. */
+/** Custom dimensions the query selects; the rest are only kept with the chart. */
+const getSelectedCustomDimensions = (metricQuery: MetricQuery) =>
+    (metricQuery.customDimensions ?? []).filter(({ id }) =>
+        metricQuery.dimensions.includes(id),
+    );
+
+/** The selected custom dimensions Lightdash bins over the API's rows. */
 export const getApiSourceLocalBins = (
     apiSource: ApiSourceExplore,
     metricQuery: MetricQuery,
 ): CustomBinDimension[] =>
     getApiSourceCapabilities(apiSource).pushdown.customDimensions === 'local'
-        ? (metricQuery.customDimensions ?? []).filter(isApiSourceLocalBin)
+        ? getSelectedCustomDimensions(metricQuery).filter(isApiSourceLocalBin)
         : [];
 
 /**
@@ -846,7 +852,9 @@ const getLocalCustomDimensionIssues = (
     itemsMap: ItemsMap = {},
 ): ApiSourceQueryIssue[] => {
     if (pushdown.customDimensions !== 'local') return [];
+    // Filters can name a bin the query doesn't select
     const customDimensions = metricQuery.customDimensions ?? [];
+    const selected = getSelectedCustomDimensions(metricQuery);
     const binIds = new Set(
         customDimensions.filter(isApiSourceLocalBin).map(({ id }) => id),
     );
@@ -855,44 +863,42 @@ const getLocalCustomDimensionIssues = (
         getFilterFieldIds(metricQuery).filter((fieldId) => binIds.has(fieldId)),
     );
     return [
-        ...customDimensions.flatMap(
-            (customDimension): ApiSourceQueryIssue[] => {
-                if (customDimension.type === CustomDimensionType.SQL) {
-                    return [
-                        {
-                            code,
-                            fieldId: customDimension.id,
-                            message: `Custom SQL dimensions can't run on live sources yet. Remove ${customDimension.name} from the query.`,
-                        },
-                    ];
-                }
-                if (customDimension.binType === BinType.FIXED_NUMBER) {
-                    return [
-                        {
-                            code,
-                            fieldId: customDimension.id,
-                            message: `${customDimension.name} bins by a number of buckets, which live sources can't run. Bin by width or custom ranges instead.`,
-                        },
-                    ];
-                }
-                const { dimensionId } = customDimension;
-                const isGroupable =
-                    !!getFieldRule(apiSource, dimensionId) &&
-                    !(
-                        Object.hasOwn(itemsMap, dimensionId) &&
-                        isMetricItem(itemsMap[dimensionId])
-                    );
-                return isGroupable
-                    ? []
-                    : [
-                          {
-                              code,
-                              fieldId: customDimension.id,
-                              message: `${customDimension.name} bins ${names.field(customDimension.dimensionId)}, which this live source can't group by.`,
-                          },
-                      ];
-            },
-        ),
+        ...selected.flatMap((customDimension): ApiSourceQueryIssue[] => {
+            if (customDimension.type === CustomDimensionType.SQL) {
+                return [
+                    {
+                        code,
+                        fieldId: customDimension.id,
+                        message: `Custom SQL dimensions can't run on live sources yet. Remove ${customDimension.name} from the query.`,
+                    },
+                ];
+            }
+            if (customDimension.binType === BinType.FIXED_NUMBER) {
+                return [
+                    {
+                        code,
+                        fieldId: customDimension.id,
+                        message: `${customDimension.name} bins by a number of buckets, which live sources can't run. Bin by width or custom ranges instead.`,
+                    },
+                ];
+            }
+            const { dimensionId } = customDimension;
+            const isGroupable =
+                !!getFieldRule(apiSource, dimensionId) &&
+                !(
+                    Object.hasOwn(itemsMap, dimensionId) &&
+                    isMetricItem(itemsMap[dimensionId])
+                );
+            return isGroupable
+                ? []
+                : [
+                      {
+                          code,
+                          fieldId: customDimension.id,
+                          message: `${customDimension.name} bins ${names.field(customDimension.dimensionId)}, which this live source can't group by.`,
+                      },
+                  ];
+        }),
         ...[...filtered].map((fieldId) => ({
             code,
             fieldId,

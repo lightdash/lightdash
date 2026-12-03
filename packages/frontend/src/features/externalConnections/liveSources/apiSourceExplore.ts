@@ -55,6 +55,22 @@ export const useIsRefusedOnLiveSource = (
 };
 
 /**
+ * Whether the explore is a live source whose API can't run `feature`
+ * itself, even where Lightdash runs it over the API's rows (custom SQL
+ * dimensions refuse where bins run locally); false for any other explore.
+ */
+export const useIsNotNativeOnLiveSource = (
+    exploreName: string | undefined,
+    feature: keyof ApiSourceCapabilities['pushdown'],
+): boolean => {
+    const apiSource = useApiSourceExplore(exploreName);
+    return (
+        apiSource !== null &&
+        getApiSourceCapabilities(apiSource).pushdown[feature] !== 'native'
+    );
+};
+
+/**
  * The operators a live source runs on `field`, or null when any
  * operator goes: no live source, no field yet, or a table calculation,
  * which the table calculation pushdown rules cover instead.

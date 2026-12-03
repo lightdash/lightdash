@@ -40,6 +40,8 @@ describe('toLiveBin', () => {
         expect(toLiveBin(bin, 3)).toEqual({ label: '<10', order: 0 });
         expect(toLiveBin(bin, 10)).toEqual({ label: '10-100', order: 1 });
         expect(toLiveBin(bin, 250)).toEqual({ label: '≥100', order: 2 });
+        // After every range, as the warehouse's order column puts it
+        expect(toLiveBin(bin, null)).toEqual({ label: null, order: 3 });
     });
 
     it('groups values by the first matching group, the rest as Other', () => {
