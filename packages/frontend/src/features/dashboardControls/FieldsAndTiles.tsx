@@ -4,6 +4,7 @@ import { useMemo, type FC } from 'react';
 import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
 import {
     selectActiveTabUuid,
+    selectAllFilterableCustomDimensions,
     selectDashboardTabs,
     selectDashboardTiles,
     selectSqlChartTilesMetadata,
@@ -41,6 +42,8 @@ export const FieldsAndTiles: FC = () => {
     const sqlChartTilesMetadata = useDashboardSelector(
         selectSqlChartTilesMetadata,
     );
+    const customDimensions =
+        useDashboardSelector(selectAllFilterableCustomDimensions) ?? NO_FIELDS;
 
     const tiles = useMemo(() => dashboardTiles ?? [], [dashboardTiles]);
     const availableTileFilters = filterableFieldsByTileUuid ?? NO_TILE_FIELDS;
@@ -48,8 +51,8 @@ export const FieldsAndTiles: FC = () => {
     const metrics = allFilterableMetrics ?? NO_FIELDS;
     // What the shipped "Add filter" lists: every time grain is its own field
     const starterFields = useMemo(
-        () => [...dimensions, ...metrics],
-        [dimensions, metrics],
+        () => [...dimensions, ...customDimensions, ...metrics],
+        [dimensions, customDimensions, metrics],
     );
     const sqlColumnOptions = useMemo(
         () => getUniqueSqlColumns(sqlChartTilesMetadata),

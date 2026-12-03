@@ -20284,6 +20284,13 @@ const models: TsoaRoute.Models = {
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                savedQueryCustomDimensionFilters: {
+                    ref: 'Record_string.number-Array_',
+                },
+                allFilterableCustomDimensions: {
+                    dataType: 'array',
+                    array: { dataType: 'refObject', ref: 'CustomSqlDimension' },
+                },
                 sourcesByTile: {
                     dataType: 'nestedObjectLiteral',
                     nestedProperties: {},
@@ -31403,6 +31410,7 @@ const models: TsoaRoute.Models = {
                 {
                     dataType: 'nestedObjectLiteral',
                     nestedProperties: {
+                        savedChartUuid: { dataType: 'string' },
                         forceRefresh: { dataType: 'boolean' },
                         filters: { ref: 'AndFilterGroup' },
                         limit: { dataType: 'double' },

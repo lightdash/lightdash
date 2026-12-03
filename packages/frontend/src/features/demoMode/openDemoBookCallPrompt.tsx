@@ -9,9 +9,10 @@ const MODAL_ID = 'demo-book-call';
 /**
  * Opens the book-a-call prompt in place of an action the demo can't carry
  * out. It's app-level (Mantine's modals manager), so it outlives the menu or
- * popover the action was clicked in.
+ * popover the action was clicked in. Without an action it names no feature.
+ * Repeat opens share one id, so one close dismisses them all.
  */
-export const openDemoBookCallPrompt = (action: DemoGatedAction) => {
+export const openDemoBookCallPrompt = (action: DemoGatedAction | null) => {
     const close = () => modals.close(MODAL_ID);
     modals.open({
         modalId: MODAL_ID,

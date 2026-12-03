@@ -12,17 +12,57 @@ import {
     Input,
     PasswordInput,
     SegmentedControl,
+    SimpleGrid,
     Stack,
     Text,
     Textarea,
     TextInput,
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
+import { IconUpload } from '@tabler/icons-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import Callout from '../../components/common/Callout';
+import MantineIcon from '../../components/common/MantineIcon';
 import MantineModal from '../../components/common/MantineModal';
 import { useSaveAiServiceAccount, useTestAiServiceAccount } from './api';
 import { getSnowflakeAiPrincipal } from './snowflakeAiPrincipal';
+import classes from './SnowflakeAiServiceAccountForm.module.css';
+
+const PRIVATE_KEY_LABELS = [
+    'PRIVATE KEY',
+    'ENCRYPTED PRIVATE KEY',
+    'RSA PRIVATE KEY',
+];
+
+const PRIVATE_KEY_FORMAT_MESSAGE =
+    'Paste the whole private key, including the -----BEGIN PRIVATE KEY----- and -----END PRIVATE KEY----- lines.';
+
+const getPrivateKeyError = (value: string): string | null => {
+    const key = value
+        .trim()
+        .replace(/^(["'])([\s\S]*)\1$/, '$2')
+        .replace(/\\r\\n|\\n|\\r/g, '\n')
+        .trim();
+    if (!key) return 'Upload or paste the private key.';
+    if (/-----BEGIN (?:RSA )?PUBLIC KEY-----/.test(key))
+        return 'This is a public key. Use the private key that pairs with it.';
+    if (key.includes('-----BEGIN OPENSSH PRIVATE KEY-----'))
+        return 'OpenSSH private keys are not supported. Export the key as a PKCS#8 .p8 file.';
+    const envelope = key.match(
+        /-----BEGIN ([A-Z ]+)-----([\s\S]*?)-----END ([A-Z ]+)-----/,
+    );
+    if (envelope) {
+        const [, begin, body, end] = envelope;
+        return PRIVATE_KEY_LABELS.includes(begin) &&
+            begin === end &&
+            body.trim()
+            ? null
+            : PRIVATE_KEY_FORMAT_MESSAGE;
+    }
+    return /^MII[A-Za-z0-9+/]+={0,2}$/.test(key.replace(/\s+/g, ''))
+        ? null
+        : PRIVATE_KEY_FORMAT_MESSAGE;
+};
 
 const SnowflakeAiServiceAccountFeedback = ({
     result,
@@ -84,6 +124,7 @@ export const SnowflakeAiServiceAccountForm = ({
             role: '',
             warehouse: '',
         },
+        validateInputOnBlur: true,
         onValuesChange: () => {
             test.reset();
             save.reset();
@@ -92,12 +133,7 @@ export const SnowflakeAiServiceAccountForm = ({
             user: (value) => (value.trim() ? null : 'Enter a user.'),
             role: (value) => (value.trim() ? null : 'Enter a role.'),
             warehouse: (value) => (value.trim() ? null : 'Enter a warehouse.'),
-            privateKey: (value) =>
-                /^-----BEGIN (PRIVATE KEY|ENCRYPTED PRIVATE KEY|RSA PRIVATE KEY)-----\s+\S[\s\S]*?\s+-----END \1-----$/.test(
-                    value.trim(),
-                )
-                    ? null
-                    : 'Enter a PEM private key.',
+            privateKey: getPrivateKeyError,
         },
     });
     useEffect(
@@ -167,7 +203,7 @@ export const SnowflakeAiServiceAccountForm = ({
                 save.isLoading ? 'Checking and saving…' : 'Test and save'
             }
             confirmLoading={save.isLoading}
-            confirmDisabled={busy || reading || !form.isValid()}
+            confirmDisabled={busy || reading}
             onConfirm={() => {
                 if (form.validate().hasErrors || busy || reading) return;
                 save.mutate(credentials(), {
@@ -188,7 +224,7 @@ export const SnowflakeAiServiceAccountForm = ({
             actions={
                 <Button
                     variant="default"
-                    disabled={busy || reading || !form.isValid()}
+                    disabled={busy || reading}
                     loading={test.isLoading}
                     onClick={() => {
                         if (!form.validate().hasErrors)
@@ -202,6 +238,7 @@ export const SnowflakeAiServiceAccountForm = ({
             <Stack gap="sm">
                 <TextInput
                     label="User"
+                    autoComplete="off"
                     required
                     disabled={busy}
                     {...form.getInputProps('user')}
@@ -210,6 +247,8 @@ export const SnowflakeAiServiceAccountForm = ({
                     <Stack gap="xs">
                         <SegmentedControl
                             aria-label="Private key input"
+                            size="xs"
+                            w="fit-content"
                             value={mode}
                             disabled={busy}
                             data={[
@@ -226,6 +265,13 @@ export const SnowflakeAiServiceAccountForm = ({
                                 id={privateKeyId}
                                 required
                                 accept=".p8,.pem"
+                                placeholder="Choose a .p8 or .pem file"
+                                leftSection={
+                                    <MantineIcon
+                                        icon={IconUpload}
+                                        color="dimmed"
+                                    />
+                                }
                                 value={file}
                                 onChange={readFile}
                                 disabled={busy}
@@ -236,36 +282,44 @@ export const SnowflakeAiServiceAccountForm = ({
                             <Textarea
                                 id={privateKeyId}
                                 required
-                                minRows={5}
+                                autosize
+                                minRows={4}
+                                maxRows={6}
+                                spellCheck={false}
+                                autoComplete="off"
+                                placeholder={
+                                    '-----BEGIN PRIVATE KEY-----\n…\n-----END PRIVATE KEY-----'
+                                }
+                                classNames={{ input: classes.keyInput }}
                                 disabled={busy}
                                 {...form.getInputProps('privateKey')}
                             />
                         )}
                     </Stack>
                 </Input.Wrapper>
-                {fileError && (
-                    <Callout variant="danger" role="alert">
-                        {fileError}
-                    </Callout>
-                )}
                 <PasswordInput
                     label="Passphrase (optional)"
+                    description="Only needed for an encrypted key."
                     autoComplete="new-password"
                     disabled={busy}
                     {...form.getInputProps('privateKeyPass')}
                 />
-                <TextInput
-                    label="Role"
-                    required
-                    disabled={busy}
-                    {...form.getInputProps('role')}
-                />
-                <TextInput
-                    label="Warehouse"
-                    required
-                    disabled={busy}
-                    {...form.getInputProps('warehouse')}
-                />
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+                    <TextInput
+                        label="Role"
+                        autoComplete="off"
+                        required
+                        disabled={busy}
+                        {...form.getInputProps('role')}
+                    />
+                    <TextInput
+                        label="Warehouse"
+                        autoComplete="off"
+                        required
+                        disabled={busy}
+                        {...form.getInputProps('warehouse')}
+                    />
+                </SimpleGrid>
                 <SnowflakeAiServiceAccountFeedback
                     result={test.data ?? null}
                     error={save.error ?? test.error}

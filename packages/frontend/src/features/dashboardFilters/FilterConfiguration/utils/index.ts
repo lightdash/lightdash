@@ -20,6 +20,7 @@ import {
     type DashboardFilterRule,
     type DashboardTile,
     type Dimension,
+    type CustomSqlDimension,
     type Field,
     type FilterRule,
     type ResultColumn,
@@ -514,15 +515,17 @@ export const hasSavedFilterValueChanged = (
 
 // A tile's fields the filter's field can map to, closest first: the same
 // type, then the same name, then the field itself. All of them without a field
-export const getTileFieldOptions = <T extends Field>(
-    field: Field | undefined,
+export const getTileFieldOptions = <T extends Field | CustomSqlDimension>(
+    field: Field | CustomSqlDimension | undefined,
     filters: T[] | undefined,
 ): T[] | undefined => {
     if (!field) return filters;
     const sortFieldsByMatch = (
-        fieldMatcher: (a: Field) => (b: Field) => boolean,
-        a: Field,
-        b: Field,
+        fieldMatcher: (
+            a: Field | CustomSqlDimension,
+        ) => (b: Field | CustomSqlDimension) => boolean,
+        a: Field | CustomSqlDimension,
+        b: Field | CustomSqlDimension,
     ) => {
         const matchA = fieldMatcher(field)(a);
         const matchB = fieldMatcher(field)(b);

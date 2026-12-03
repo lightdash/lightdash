@@ -87,6 +87,7 @@ import {
     type ComposerChartOwner,
     type CreateBigqueryCredentials,
     type CreateEmbedJwt,
+    type CustomSqlDimension,
     type DashboardDAO,
     type DashboardParameterControl,
     type Document,
@@ -18026,6 +18027,118 @@ describe('AsyncQueryService', () => {
         });
     });
 
+    describe('executeAsyncDashboardChartQuery with chart custom SQL dimensions', () => {
+        const authorizedAccount = {
+            ...sessionAccount,
+            user: {
+                ...sessionAccount.user,
+                ability: new Ability<PossibleAbilities>([
+                    { subject: 'Project', action: ['view'] },
+                    { subject: 'SavedChart', action: ['view'] },
+                    { subject: 'Dashboard', action: ['view'] },
+                ]),
+            },
+        } as unknown as Account;
+
+        const customDimension = {
+            id: 'region_group',
+            name: 'Region group',
+            table: 'a',
+            type: CustomDimensionType.SQL as const,
+            sql: '${a.dim1}',
+            dimensionType: DimensionType.STRING,
+        };
+        const rule = {
+            id: 'custom-rule',
+            target: { fieldId: 'region_group', tableName: 'a' },
+            operator: FilterOperator.EQUALS,
+            values: ['north'],
+            label: undefined,
+        };
+
+        const runTile = async (customDimensions: CustomSqlDimension[]) => {
+            const chart = {
+                uuid: 'chartUuid',
+                name: 'Chart',
+                organizationUuid: projectSummary.organizationUuid,
+                projectUuid,
+                spaceUuid: 'spaceUuid',
+                dashboardUuid: null,
+                tableName: validExplore.name,
+                metricQuery: { ...metricQueryMock, customDimensions },
+                parameters: undefined,
+                pivotConfig: undefined,
+                chartConfig: { type: ChartType.TABLE },
+            };
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                savedChartModel: {
+                    get: vi.fn(async () => chart),
+                } as unknown as SavedChartModel,
+                analyticsModel: {
+                    addChartViewEvent: vi.fn(async () => {}),
+                } as unknown as AnalyticsModel,
+                spaceModel: {
+                    getSpaceSummary: vi.fn(async () => ({
+                        uuid: 'spaceUuid',
+                        organizationUuid: projectSummary.organizationUuid,
+                        projectUuid,
+                    })),
+                } as unknown as SpaceModel,
+                dashboardModel: {
+                    getDashboardParameterStateByIdOrSlug: vi.fn(async () => ({
+                        parameters: undefined,
+                        parameterControls: undefined,
+                    })),
+                } as unknown as DashboardModel,
+            });
+            service.getExploreWithUserAccessControls = vi
+                .fn()
+                .mockResolvedValue({
+                    explore: validExplore,
+                    userAccessControls: {
+                        userAttributes: {},
+                        intrinsicUserAttributes: {},
+                    },
+                });
+            // Stops the run once the tile query is built
+            const prepareSpy = vi.fn().mockRejectedValue(new Error('stop'));
+            (service as AnyType).prepareMetricQueryAsyncQueryArgs = prepareSpy;
+
+            await expect(
+                service.executeAsyncDashboardChartQuery({
+                    account: authorizedAccount,
+                    projectUuid,
+                    tileUuid: 'tile-1',
+                    chartUuid: chart.uuid,
+                    dashboardUuid: 'dashboard-uuid',
+                    dashboardFilters: {
+                        dimensions: [rule],
+                        metrics: [],
+                        tableCalculations: [],
+                    },
+                    dashboardSorts: [],
+                    context: QueryExecutionContext.DASHBOARD,
+                    invalidateCache: false,
+                    limit: undefined,
+                    parameters: undefined,
+                    pivotResults: false,
+                }),
+            ).rejects.toThrow('stop');
+            const { metricQuery } = prepareSpy.mock.calls[0][0];
+            return getFilterRulesFromGroup(metricQuery.filters.dimensions).map(
+                (filter) => filter.target.fieldId,
+            );
+        };
+
+        test('applies the filter to a tile whose chart defines the dimension', async () => {
+            expect(await runTile([customDimension])).toContain('region_group');
+        });
+
+        test('drops the filter for a tile whose chart lacks the dimension', async () => {
+            expect(await runTile([])).not.toContain('region_group');
+        });
+    });
+
     describe('executeAsyncDashboardChartQuery with a merged chart', () => {
         const authorizedAccount = {
             ...sessionAccount,
@@ -23997,6 +24110,174 @@ describe('embedded field value search dashboard scoping', () => {
             { region: 'viewer-override' },
             undefined,
         );
+    });
+
+    describe('a chart custom SQL dimension', () => {
+        const customDimension = {
+            id: 'a_tier',
+            name: 'tier',
+            table: 'a',
+            type: CustomDimensionType.SQL,
+            sql: "CASE WHEN ${a.dim1} > 1 THEN 'high' ELSE 'low' END",
+            dimensionType: DimensionType.STRING,
+        } as const;
+
+        const withChart = (chartOnDashboard = true) => {
+            const fixture = buildFieldValueSearchService();
+            const internals = fixture.service as AnyType;
+            const getChart = vi.fn(async () => ({
+                uuid: 'tile-chart-uuid',
+                projectUuid,
+                organizationUuid: projectSummary.organizationUuid,
+                spaceUuid: 'space-uuid',
+                dashboardUuid: null,
+                name: 'Tiered chart',
+                tableName: validExplore.name,
+                metricQuery: {
+                    ...metricQueryMock,
+                    exploreName: validExplore.name,
+                    customDimensions: [customDimension],
+                },
+            }));
+            internals.savedChartModel.get = getChart;
+            internals.permissionsService = new PermissionsService({
+                dashboardModel: {
+                    savedChartExistsInDashboard: vi.fn(
+                        async () => chartOnDashboard,
+                    ),
+                } as unknown as DashboardModel,
+            });
+            const assertCustomSql = vi.spyOn(
+                internals,
+                'assertCustomSqlAuthorizedForQuery',
+            );
+            return { ...fixture, getChart, assertCustomSql };
+        };
+
+        const chartViewer = () => {
+            const account = buildAccount() as AnyType;
+            account.user.ability = new Ability<PossibleAbilities>([
+                { subject: 'Project', action: 'view' },
+                { subject: 'SavedChart', action: 'view' },
+            ]);
+            return account as Account;
+        };
+
+        const searchCustomDimension = (
+            service: AsyncQueryService,
+            account: Account,
+            fieldId: string = customDimension.id,
+        ) =>
+            service.executeAsyncFieldValueSearch({
+                account,
+                projectUuid,
+                table: customDimension.table,
+                fieldId,
+                search: 'hi',
+                limit: 10,
+                filters: undefined,
+                forceRefresh: false,
+                invalidateCache: false,
+                savedChartUuid: 'tile-chart-uuid',
+            } as never);
+
+        test('queries the stored custom dimension, not client SQL', async () => {
+            const { service, execute, assertCustomSql } = withChart();
+            await searchCustomDimension(service, chartViewer());
+            const { metricQuery } = (service as AnyType)
+                .prepareMetricQueryAsyncQueryArgs.mock.calls[0][0];
+            expect(metricQuery).toMatchObject({
+                exploreName: validExplore.name,
+                dimensions: [customDimension.id],
+                customDimensions: [customDimension],
+                sorts: [{ fieldId: customDimension.id, descending: false }],
+            });
+            expect(execute).toHaveBeenCalled();
+            // Server-built SQL from a stored chart skips the custom SQL gate
+            expect(assertCustomSql).not.toHaveBeenCalled();
+        });
+
+        test('keeps the table row filter from user attributes in the compiled SQL', async () => {
+            const { service, execute } = withChart();
+            const internals = service as AnyType;
+            internals.prepareMetricQueryAsyncQueryArgs = (
+                AsyncQueryService.prototype as AnyType
+            ).prepareMetricQueryAsyncQueryArgs;
+            internals.getUserAttributes = vi.fn(async () => ({
+                userAttributes: { tenant_id: ['tenant-42'] },
+                intrinsicUserAttributes: {},
+            }));
+            const sqlWhere = '"a".tenant = ${lightdash.attributes.tenant_id}';
+            const findExplore = vi
+                .spyOn(internals.projectModel, 'findExploreByTableName')
+                .mockResolvedValue({
+                    ...validExplore,
+                    tables: {
+                        ...validExplore.tables,
+                        a: {
+                            ...validExplore.tables.a,
+                            sqlWhere,
+                            uncompiledSqlWhere: sqlWhere,
+                        },
+                    },
+                });
+            try {
+                await searchCustomDimension(service, chartViewer());
+            } finally {
+                findExplore.mockRestore();
+            }
+            const executedSql = execute.mock.calls[0][0].queryComposer.getSql({
+                columnLimit: lightdashConfigMock.pivotTable.maxColumnLimit,
+            });
+            expect(executedSql).toMatch(
+                /WHERE[\s\S]*"a"\.tenant = 'tenant-42'/,
+            );
+            expect(executedSql).toContain("THEN 'high'");
+        });
+
+        test('refuses a registered user who cannot view the chart', async () => {
+            const { service, execute } = withChart();
+            await expect(
+                searchCustomDimension(service, sessionAccount),
+            ).rejects.toThrow(ForbiddenError);
+            expect(execute).not.toHaveBeenCalled();
+        });
+
+        test('returns not found for an id the chart does not define', async () => {
+            const { service, execute } = withChart();
+            await expect(
+                searchCustomDimension(service, chartViewer(), 'a_missing'),
+            ).rejects.toThrow(NotFoundError);
+            expect(execute).not.toHaveBeenCalled();
+        });
+
+        test('allows an embed whose dashboard holds the chart', async () => {
+            const { service, execute } = withChart(true);
+            await searchCustomDimension(service, buildDashboardEmbedAccount());
+            expect(execute).toHaveBeenCalled();
+        });
+
+        test('refuses an embed whose dashboard does not hold the chart', async () => {
+            const { service, execute, getChart } = withChart(false);
+            await expect(
+                searchCustomDimension(service, buildDashboardEmbedAccount()),
+            ).rejects.toThrow(ForbiddenError);
+            expect(getChart).not.toHaveBeenCalled();
+            expect(execute).not.toHaveBeenCalled();
+        });
+
+        test('leaves a search without a chart on the explore field path', async () => {
+            const { service, getChart } = withChart();
+            await runSearch(service, sessionAccount, {
+                table: 'a',
+                fieldId: 'a_dim1',
+            });
+            expect(getChart).not.toHaveBeenCalled();
+            const { metricQuery } = (service as AnyType)
+                .prepareMetricQueryAsyncQueryArgs.mock.calls[0][0];
+            expect(metricQuery.dimensions).toEqual(['a_dim1']);
+            expect(metricQuery.customDimensions).toBeUndefined();
+        });
     });
 });
 

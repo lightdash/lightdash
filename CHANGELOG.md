@@ -1,3 +1,44 @@
+## [3.512.3](https://github.com/lightdash/lightdash/compare/3.512.2...3.512.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **dashboards:** make the actions menu items respond to clicks ([#34048](https://github.com/lightdash/lightdash/issues/34048)) ([eae8992](https://github.com/lightdash/lightdash/commit/eae89922f5b7f7f6b96a9ca8a15ad90d29f7bc96))
+
+## [3.512.2](https://github.com/lightdash/lightdash/compare/3.512.1...3.512.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **dashboard-controls:** stop filter pills clipping g, p and y ([#34047](https://github.com/lightdash/lightdash/issues/34047)) ([590b5a4](https://github.com/lightdash/lightdash/commit/590b5a4fa58982a1701c762918d89d952f3e1a69))
+
+## [3.512.1](https://github.com/lightdash/lightdash/compare/3.512.0...3.512.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **merge-queries:** keep a chart's merge when its edit page is opened directly ([#34038](https://github.com/lightdash/lightdash/issues/34038)) ([1f9c5c7](https://github.com/lightdash/lightdash/commit/1f9c5c79dfc08dec90d9193ccef22e506149a05e))
+
+# [3.512.0](https://github.com/lightdash/lightdash/compare/3.511.0...3.512.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **agent-identity:** explain why the shared agent account form cannot continue ([#34009](https://github.com/lightdash/lightdash/issues/34009)) ([e6769f5](https://github.com/lightdash/lightdash/commit/e6769f511b801826cb3737a08b8464eb7c63c630))
+
+
+### Features
+
+* **dashboard-filters:** filter dashboards on chart custom SQL dimensions ([#33894](https://github.com/lightdash/lightdash/issues/33894)) ([7faeea5](https://github.com/lightdash/lightdash/commit/7faeea5caf7bd9c98bd4ae206948f581b684df25))
+* **semantic-studio:** refresh the project and open compilation history from the Published menu ([#34040](https://github.com/lightdash/lightdash/issues/34040)) ([d032d2f](https://github.com/lightdash/lightdash/commit/d032d2feddada8e3a327b3f872f4f9c183841984))
+
+# [3.511.0](https://github.com/lightdash/lightdash/compare/3.510.0...3.511.0) (2026-12-03)
+
+
+### Features
+
+* show the book-a-call prompt for every write refused in demo mode ([#33974](https://github.com/lightdash/lightdash/issues/33974)) ([14fb780](https://github.com/lightdash/lightdash/commit/14fb78035245ae52eb16519e8502b5cac1a4f31c))
+
 # [3.510.0](https://github.com/lightdash/lightdash/compare/3.509.2...3.510.0) (2026-12-03)
 
 
