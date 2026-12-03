@@ -77,7 +77,9 @@ export type QueuedDuckdbQueryClaim =
     | {
           kind: 'claimed';
           queryHistory: QueryHistory;
-          previousStatus: QueryHistoryStatus;
+          previousStatus:
+              | QueryHistoryStatus.PENDING
+              | QueryHistoryStatus.QUEUED;
           duckdbExecution: DuckdbExecutionSpec | null;
           isPreviewProject: boolean;
           projectExists: boolean;
@@ -86,7 +88,7 @@ export type QueuedDuckdbQueryClaim =
     | { kind: 'not_queued' | 'expired'; queryHistory: QueryHistory };
 
 type ClaimedDuckdbQueryRow = DbQueryHistory & {
-    previous_status: QueryHistoryStatus;
+    previous_status: QueryHistoryStatus.PENDING | QueryHistoryStatus.QUEUED;
     project_exists: boolean;
     project_type: DbProject['project_type'] | null;
     provisioning_source: DbProject['provisioning_source'];
@@ -984,7 +986,7 @@ export class QueryHistoryModel {
         return result ? convertDbQueryHistoryToQueryHistory(result) : undefined;
     }
 
-    async getManyByQueryUuids(
+    async findManyByQueryUuids(
         queryUuids: string[],
     ): Promise<Record<string, QueryHistory>> {
         if (queryUuids.length === 0) return {};

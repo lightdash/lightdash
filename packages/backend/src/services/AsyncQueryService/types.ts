@@ -591,7 +591,7 @@ export type BoundDuckdbQueryReferences = {
     aiSignInCredentialUuid?: string;
     referenceCtes: string[];
     resultFileUris: string[];
-    resultFileKeys: {
+    resultFiles: {
         key: string;
         tableName: string;
         storageClient: S3ResultsFileStorageClient;
@@ -625,5 +625,4 @@ export type RunDuckdbQueryArgs = {
     cacheKey: string;
     context: QueryExecutionContext;
     claimedHistory?: QueryHistory;
-    abortSignal?: AbortSignal;
 };

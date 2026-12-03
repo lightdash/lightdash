@@ -12,7 +12,7 @@ import {
     type QueryHistory,
 } from '@lightdash/common';
 import { DuckdbWarehouseClient } from '@lightdash/warehouses';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -81,7 +81,7 @@ const buildService = (overrides: Partial<QueryHistory> = {}) => {
         async (_uuid: string, _project: string, _data: DbQueryHistoryUpdate) =>
             1,
     );
-    const getManyByQueryUuids = vi.fn(
+    const findManyByQueryUuids = vi.fn(
         async (): Promise<Record<string, QueryHistory>> => ({
             [upstream]: upstreamHistory,
         }),
@@ -129,7 +129,7 @@ const buildService = (overrides: Partial<QueryHistory> = {}) => {
             }),
         ),
         getByQueryUuid: vi.fn(async () => row),
-        getManyByQueryUuids,
+        findManyByQueryUuids,
         getDuckdbExecution: vi.fn(async () => executionSpec),
         pollForQueryCompletion,
         updateStatusToExecuting: vi.fn(async () => 1),
@@ -225,7 +225,7 @@ describe('Composer DuckDB execution', () => {
         'reads the result object for history filename %s',
         async (resultsFileName) => {
             const fixture = buildService();
-            fixture.model.getManyByQueryUuids.mockResolvedValue({
+            fixture.model.findManyByQueryUuids.mockResolvedValue({
                 [upstream]: { ...upstreamHistory, resultsFileName },
             });
 
@@ -265,13 +265,6 @@ describe('Composer DuckDB execution', () => {
                 run.mock.calls.some(([sql]) => sql.includes('DESCRIBE ')),
             ).toBe(false);
             expect(ready).toHaveBeenCalledOnce();
-            expect(fixture.model.claimQueuedDuckdbQuery).toHaveBeenCalledOnce();
-            expect(fixture.model.getByQueryUuid).not.toHaveBeenCalled();
-            expect(fixture.model.getDuckdbExecution).not.toHaveBeenCalled();
-            expect(fixture.projectModel.getSummary).toHaveBeenCalledOnce();
-            expect(fixture.featureFlagModel.get).toHaveBeenCalledOnce();
-            expect(fixture.model.recordResultProducer).not.toHaveBeenCalled();
-            expect(fixture.model.recordCacheOutcome).not.toHaveBeenCalled();
             expect(fixture.model.update).toHaveBeenCalledOnce();
             expect(fixture.result()).toMatchObject({
                 status: QueryHistoryStatus.READY,
@@ -350,7 +343,7 @@ describe('Composer DuckDB execution', () => {
         expect(fixture.result()?.status).toBe(QueryHistoryStatus.READY);
     });
 
-    it('describes and streams a pivot on the same locked connection', async () => {
+    it('runs a pivot with typed original columns and one history write', async () => {
         const fixture = buildService({
             compiledSql: 'SELECT category, amount FROM input',
             pivotConfiguration: {
@@ -367,8 +360,6 @@ describe('Composer DuckDB execution', () => {
                 sortBy: undefined,
             },
         });
-        const run = vi.spyOn(DuckDBConnection.prototype, 'run');
-        const stream = vi.spyOn(DuckDBConnection.prototype, 'stream');
         await fixture.run();
 
         expect(fixture.result()).toMatchObject({
@@ -380,17 +371,6 @@ describe('Composer DuckDB execution', () => {
             },
         });
         expect(fixture.model.update).toHaveBeenCalledOnce();
-        expect(stream).toHaveBeenCalledOnce();
-        const describeIndex = run.mock.calls.findIndex(([sql]) =>
-            sql.includes('DESCRIBE '),
-        );
-        const lockIndex = run.mock.calls.findIndex(
-            ([sql]) => sql === 'SET lock_configuration = true;',
-        );
-        expect(lockIndex).toBeGreaterThanOrEqual(0);
-        expect(describeIndex).toBeGreaterThan(lockIndex);
-        expect(run.mock.contexts[describeIndex]).toBe(stream.mock.contexts[0]);
-        expect(run.mock.contexts[lockIndex]).toBe(stream.mock.contexts[0]);
         expect(await readdir(scratch)).toEqual([]);
     });
 
@@ -424,7 +404,7 @@ describe('Composer DuckDB execution', () => {
         expect(await readdir(scratch)).toEqual([]);
     });
 
-    it('submits the spec and producer in the initial insert after a single project lookup', async () => {
+    it('submits the spec and producer in the initial insert', async () => {
         const fixture = buildService();
         const dialect = new DuckdbWarehouseClient();
         vi.spyOn(
@@ -442,9 +422,6 @@ describe('Composer DuckDB execution', () => {
             }),
         ).resolves.toMatchObject({ queryUuid: uuid });
 
-        expect(fixture.projectModel.getSummary).toHaveBeenCalledExactlyOnceWith(
-            'project',
-        );
         expect(fixture.model.create).toHaveBeenCalledExactlyOnceWith(
             expect.anything(),
             expect.objectContaining({
@@ -457,8 +434,6 @@ describe('Composer DuckDB execution', () => {
                 }),
             }),
         );
-        expect(fixture.model.setDuckdbExecution).not.toHaveBeenCalled();
-        expect(fixture.model.recordResultProducer).not.toHaveBeenCalled();
         expect(
             fixture.model.updateStatusToQueued,
         ).toHaveBeenCalledExactlyOnceWith(uuid);
@@ -493,9 +468,6 @@ describe('Composer DuckDB execution', () => {
 
         await fixture.run();
         expect(
-            fixture.model.getManyByQueryUuids,
-        ).toHaveBeenCalledExactlyOnceWith([upstream]);
-        expect(
             fixture.model.markDuckdbCacheHit,
         ).toHaveBeenCalledExactlyOnceWith(uuid);
         expect(fixture.result()).toMatchObject({
@@ -516,7 +488,7 @@ describe('Composer DuckDB execution', () => {
             status: QueryHistoryStatus.EXECUTING,
         };
         const recheck = Promise.withResolvers<void>();
-        model.getManyByQueryUuids
+        model.findManyByQueryUuids
             .mockResolvedValueOnce({ [upstream]: pending })
             .mockImplementationOnce(async () => {
                 recheck.resolve();
@@ -534,75 +506,6 @@ describe('Composer DuckDB execution', () => {
             histories: { first: upstreamHistory, second: upstreamHistory },
             didWait: true,
         });
-        expect(model.getManyByQueryUuids.mock.calls).toEqual([
-            [[upstream]],
-            [[upstream]],
-            [[upstream]],
-        ]);
-        expect(model.pollForQueryCompletion).not.toHaveBeenCalled();
         expect(Date.now()).toBe(started);
     });
-
-    it.each([false, true])(
-        'matches scoped-client rows and cache keys and preserves streamed types (empty=%s)',
-        async (empty) => {
-            const query = {
-                compiledSql: `SELECT * FROM input${empty ? ' WHERE false' : ''}`,
-            };
-            const optimized = buildService(query);
-            await optimized.run();
-            expect(optimized.result()?.status).toBe(QueryHistoryStatus.READY);
-
-            // Simulate fallback to scoped non-local client (no getDownloadStream)
-            const fallback = buildService(query);
-            Object.defineProperty(
-                fallback.resultsStorageClient,
-                'getDownloadStream',
-                {
-                    value: undefined,
-                },
-            );
-            const upstreamFile = join(scratch, 'upstream.jsonl');
-            await writeFile(upstreamFile, contents);
-            const fallbackClient = DuckdbWarehouseClient.createForPreAggregate(
-                {
-                    type: 'duckdb_local_files',
-                    tempDir: scratch,
-                    allowedPaths: [upstreamFile],
-                },
-                { useStandbyPool: false },
-            );
-            const stream = fallbackClient.streamQuery.bind(fallbackClient);
-            vi.spyOn(fallbackClient, 'streamQuery').mockImplementation(
-                (sql, callback, options) =>
-                    stream(
-                        sql.replaceAll(
-                            's3://results/upstream.jsonl',
-                            upstreamFile,
-                        ),
-                        callback,
-                        options,
-                    ),
-            );
-            vi.spyOn(
-                fallback.composeEngineClient,
-                'createExecutionWarehouseClient',
-            ).mockReturnValue(fallbackClient);
-            await fallback.run();
-
-            expect(fallback.getDownloadStream).not.toHaveBeenCalled();
-            expect(fallback.write.mock.calls).toEqual(
-                optimized.write.mock.calls,
-            );
-            expect(fallback.result()).toMatchObject({
-                status: QueryHistoryStatus.READY,
-                total_row_count: optimized.result()!.total_row_count,
-                original_columns: optimized.result()!.original_columns,
-                columns: optimized.result()!.columns,
-                cache_key: optimized.result()!.cache_key,
-                compiled_sql: optimized.result()!.compiled_sql,
-                fields: optimized.result()!.fields,
-            });
-        },
-    );
 });

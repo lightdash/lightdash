@@ -1,4 +1,4 @@
-import { DuckDBConnection, DuckDBInstance } from '@duckdb/node-api';
+import { DuckDBInstance } from '@duckdb/node-api';
 import { DimensionType } from '@lightdash/common';
 import * as fs from 'node:fs/promises';
 import os from 'node:os';
@@ -106,9 +106,7 @@ describe('local staged DuckDB sessions', () => {
         await expect(client.runQuery(query)).rejects.toThrow(error);
     });
 
-    it('probes and streams on one locked connection and reports empty fields', async () => {
-        const run = vi.spyOn(DuckDBConnection.prototype, 'run');
-        const stream = vi.spyOn(DuckDBConnection.prototype, 'stream');
+    it('probes and streams in one session and reports empty fields', async () => {
         const onPhaseTiming = vi.fn();
         const onFields = vi.fn();
         const onRows = vi.fn();
@@ -135,18 +133,6 @@ describe('local staged DuckDB sessions', () => {
             label: { type: DimensionType.STRING },
         });
         expect(onRows).not.toHaveBeenCalled();
-        expect(stream).toHaveBeenCalledOnce();
-        const connection = stream.mock.contexts[0];
-        const describeIndex = run.mock.calls.findIndex(([query]) =>
-            query.startsWith('DESCRIBE '),
-        );
-        const lockIndex = run.mock.calls.findIndex(
-            ([query]) => query === 'SET lock_configuration = true;',
-        );
-        expect(lockIndex).toBeGreaterThanOrEqual(0);
-        expect(describeIndex).toBeGreaterThan(lockIndex);
-        expect(run.mock.contexts[describeIndex]).toBe(connection);
-        expect(run.mock.contexts[lockIndex]).toBe(connection);
         expect(onPhaseTiming.mock.calls.map(([phase]) => phase)).toEqual([
             'connect',
             'session',

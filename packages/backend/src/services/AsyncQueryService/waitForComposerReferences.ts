@@ -10,36 +10,20 @@ export async function waitForComposerReferences({
     model,
     notifier,
     timeoutMs,
-    abortSignal,
     referenceError,
 }: {
     uuids: string[];
-    model: Pick<QueryHistoryModel, 'getManyByQueryUuids' | 'getByQueryUuid'>;
+    model: Pick<QueryHistoryModel, 'findManyByQueryUuids'>;
     notifier: QueryCompletionNotifier;
     timeoutMs: number;
-    abortSignal?: AbortSignal;
     referenceError: (uuid: string, error: Error) => Error;
 }) {
     const pending = new Set(uuids);
     const ready = new Map<string, QueryHistory>();
     const deadline = Date.now() + timeoutMs;
     const refresh = async () => {
-        abortSignal?.throwIfAborted();
         const ids = [...pending];
-        const rows =
-            typeof model.getManyByQueryUuids === 'function'
-                ? await model.getManyByQueryUuids(ids)
-                : Object.fromEntries(
-                      await Promise.all(
-                          ids.map(
-                              async (uuid) =>
-                                  [
-                                      uuid,
-                                      await model.getByQueryUuid(uuid),
-                                  ] as const,
-                          ),
-                      ),
-                  );
+        const rows = await model.findManyByQueryUuids(ids);
         ids.forEach((uuid) => {
             const row = rows[uuid];
             switch (row?.status) {
@@ -72,14 +56,12 @@ export async function waitForComposerReferences({
     const unsubscribe = [...pending].map((uuid) =>
         notifier.subscribe(uuid, onWake),
     );
-    abortSignal?.addEventListener('abort', onWake);
     try {
         for (;;) {
             // Subscribe before the recheck to cover completion between reads.
             // eslint-disable-next-line no-await-in-loop
             await refresh();
             if (pending.size === 0) return { ready, didWait: true };
-            abortSignal?.throwIfAborted();
             const remaining = deadline - Date.now();
             if (remaining <= 0) {
                 throw referenceError(
@@ -99,6 +81,5 @@ export async function waitForComposerReferences({
         }
     } finally {
         unsubscribe.forEach((stop) => stop());
-        abortSignal?.removeEventListener('abort', onWake);
     }
 }

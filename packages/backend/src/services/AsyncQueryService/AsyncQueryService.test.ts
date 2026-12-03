@@ -36,6 +36,7 @@ import {
     ForbiddenError,
     getAgentClientLabel,
     getAiExecutionCredentialUuid,
+    getErrorMessage,
     getFilterRulesFromGroup,
     getIntrinsicUserAttributeRegex,
     getItemMap,
@@ -325,6 +326,7 @@ import {
     type PreAggregateExecutionResolution,
     type PreAggregateStrategy,
 } from './PreAggregateStrategy';
+import { QueryCompletionNotifier } from './QueryCompletionNotifier';
 import {
     getSchedulerPollingOptions,
     type DownloadAsyncQueryResultsArgs,
@@ -559,6 +561,8 @@ const inMemoryDuckdbHistory = ({
                 _account: Account,
                 args: Parameters<QueryHistoryModel['create']>[1],
             ) => {
+                if (args.duckdbExecution)
+                    specs.set(queryUuid, args.duckdbExecution);
                 rows.set(queryUuid, {
                     ...args,
                     queryUuid,
@@ -616,6 +620,68 @@ const enabledResultsCacheProjectModel = {
         ttlSeconds: 86400,
     })),
 } as unknown as ProjectModel;
+
+/** Fixtures describe a row once; the batched reads the DuckDB path makes answer from it. */
+const withDuckdbQueryReads = (model: QueryHistoryModel): QueryHistoryModel => {
+    const claimQueuedDuckdbQuery = vi.fn<
+        QueryHistoryModel['claimQueuedDuckdbQuery']
+    >(async (queryUuid, queueTimeoutMs) => {
+        const row = await model.getByQueryUuid(queryUuid);
+        if (!row) return { kind: 'not_found', queryHistory: null };
+        if (
+            row.status !== QueryHistoryStatus.PENDING &&
+            row.status !== QueryHistoryStatus.QUEUED
+        )
+            return { kind: 'not_queued', queryHistory: row };
+        if (Date.now() - row.createdAt.getTime() > queueTimeoutMs)
+            return { kind: 'expired', queryHistory: row };
+        const previousStatus = row.status;
+        if ((await model.updateStatusToExecuting(queryUuid)) === 0)
+            return { kind: 'not_queued', queryHistory: row };
+        return {
+            kind: 'claimed',
+            queryHistory: row,
+            previousStatus,
+            duckdbExecution: await model.getDuckdbExecution(queryUuid),
+            isPreviewProject: false,
+            projectExists: true,
+        };
+    });
+    const findManyByQueryUuids = vi.fn<
+        QueryHistoryModel['findManyByQueryUuids']
+    >(async (queryUuids) =>
+        Object.fromEntries(
+            await Promise.all(
+                queryUuids.map(async (queryUuid) => [
+                    queryUuid,
+                    await model
+                        .pollForQueryCompletion({
+                            queryUuid,
+                            account: null,
+                            projectUuid,
+                        })
+                        .then(
+                            (row) => ({
+                                ...row,
+                                status: QueryHistoryStatus.READY,
+                            }),
+                            (error) => ({
+                                queryUuid,
+                                status: QueryHistoryStatus.ERROR,
+                                error: getErrorMessage(error),
+                            }),
+                        ),
+                ]),
+            ),
+        ),
+    );
+    return Object.assign(model, {
+        claimQueuedDuckdbQuery:
+            model.claimQueuedDuckdbQuery ?? claimQueuedDuckdbQuery,
+        findManyByQueryUuids:
+            model.findManyByQueryUuids ?? findManyByQueryUuids,
+    });
+};
 
 const getMockedAsyncQueryService = (
     lightdashConfig: LightdashConfig,
@@ -864,7 +930,25 @@ const getMockedAsyncQueryService = (
             })),
         userOAuthGrantsModel:
             overrides.userOAuthGrantsModel ?? ({} as UserOAuthGrantsModel),
+        queryCompletionNotifier: new QueryCompletionNotifier(),
     });
+    withDuckdbQueryReads(service.queryHistoryModel);
+    const { composeEngineClient, resultsStorageClient } =
+        service as unknown as {
+            composeEngineClient: ComposeEngineClient;
+            resultsStorageClient: S3ResultsFileStorageClient;
+        };
+    // Staged sessions run on the engine client the fixture supplies
+    composeEngineClient.createLocalStagedExecutionWarehouseClient = vi.fn(
+        () =>
+            composeEngineClient.createExecutionWarehouseClient({
+                storage: 'results',
+                scope: null,
+            }) as warehouses.DuckdbWarehouseClient,
+    );
+    resultsStorageClient.getDownloadStream ??= vi.fn(async () =>
+        Readable.from(['{}']),
+    );
     return service;
 };
 
@@ -3652,10 +3736,11 @@ describe('AsyncQueryService', () => {
                     client: warehouseClientMock,
                     executionSource: 'composer_duckdb',
                 },
-                query: expect.stringContaining(
-                    "read_json('s3://mock_bucket/referenced-results.jsonl'",
-                ),
+                query: expect.stringMatching(/read_json\('[^']+0\.jsonl'/),
             });
+            expect(
+                service.resultsStorageClient.getDownloadStream,
+            ).toHaveBeenCalledExactlyOnceWith('referenced-results');
         });
 
         test('refuses a compose SQL query naming the missing results storage', async () => {
@@ -3685,14 +3770,8 @@ describe('AsyncQueryService', () => {
         });
 
         test('a compose SQL query runs on a session scoped to exactly the results it references', async () => {
-            const createExecutionWarehouseClient = vi.fn(
-                () => warehouseClientMock,
-            );
             const service = getMockedAsyncQueryService(lightdashConfigMock, {
                 featureFlagModel: composeFlags,
-                composeEngineClient: {
-                    createExecutionWarehouseClient,
-                } as unknown as ComposeEngineClient,
                 queryHistoryModel: inMemoryDuckdbHistory({
                     queryUuid: 'queryUuid',
                     account: sessionAccount,
@@ -3723,18 +3802,17 @@ describe('AsyncQueryService', () => {
                 expect(runAsyncWarehouseSpy).toHaveBeenCalledTimes(1),
             );
 
-            // The shared session is built once, for the dialect and to refuse
-            // a missing results storage up front; the run, rebuilt from the
-            // row, gets its own, scoped to the one file the query reads
-            expect(createExecutionWarehouseClient.mock.calls).toEqual([
-                [{ storage: 'results', scope: null }],
-                [
-                    {
-                        storage: 'results',
-                        scope: ['s3://mock_bucket/referenced-results.jsonl'],
-                    },
-                ],
-            ]);
+            expect(
+                service['composeEngineClient']
+                    .createLocalStagedExecutionWarehouseClient,
+            ).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({
+                    allowedPaths: [expect.stringMatching(/0\.jsonl$/)],
+                }),
+            );
+            expect(
+                service.resultsStorageClient.getDownloadStream,
+            ).toHaveBeenCalledExactlyOnceWith('referenced-results');
         });
 
         test('a compose SQL query asked to refresh records the refresh on its execution', async () => {
@@ -3995,43 +4073,31 @@ describe('AsyncQueryService', () => {
                     usedParameters: { region: 'EU' },
                     pivotConfiguration: null,
                     compiledSql: 'SELECT * FROM orders ORDER BY 1',
+                    duckdbExecution: {
+                        references: {
+                            orders: referencedQueryHistory.queryUuid,
+                        },
+                        engine: 'scopedToReferencedResults',
+                        columns: { mode: 'supplied' },
+                        guard,
+                        storedCompiledSql: null,
+                        referenceLabels: {},
+                        invalidateCache: false,
+                        cacheHit: false,
+                        refusal: null,
+                    },
+                    // Known before the run, so a read of the unfinished row
+                    // never takes it for a warehouse query
+                    resultProducer: {
+                        version: 1,
+                        authMethod: 'session',
+                        warehouseConnectionUuid: null,
+                        credentialOwner: { kind: 'derived' },
+                        entitlementFingerprint: null,
+                        agentIdentity: null,
+                    },
                 }),
             );
-            // The run rebuilds itself from the row and the spec set on it
-            expect(
-                service.queryHistoryModel.setDuckdbExecution,
-            ).toHaveBeenCalledWith('join-uuid', {
-                references: { orders: referencedQueryHistory.queryUuid },
-                engine: 'scopedToReferencedResults',
-                columns: { mode: 'supplied' },
-                guard,
-                storedCompiledSql: null,
-                referenceLabels: {},
-                invalidateCache: false,
-                cacheHit: false,
-                refusal: null,
-            });
-            // Known before the run, so a read of the unfinished row never
-            // takes it for a warehouse query
-            expect(
-                service.queryHistoryModel.recordResultProducer,
-            ).toHaveBeenCalledWith(
-                'join-uuid',
-                projectUuid,
-                sessionAccount.user.id,
-                {
-                    version: 1,
-                    authMethod: 'session',
-                    warehouseConnectionUuid: null,
-                    credentialOwner: { kind: 'derived' },
-                    entitlementFingerprint: null,
-                    agentIdentity: null,
-                },
-            );
-            expect(
-                vi.mocked(service.queryHistoryModel.recordResultProducer).mock
-                    .invocationCallOrder[0],
-            ).toBeLessThan(runDuckdbQuery.mock.invocationCallOrder[0]);
             expect(
                 service.queryHistoryModel.updateStatusToExecuting,
             ).toHaveBeenCalledWith('join-uuid');
@@ -20383,14 +20449,21 @@ describe('runDuckdbQuery', () => {
             }),
         );
 
-        expect(createExecutionWarehouseClient).toHaveBeenCalledTimes(1);
-        expect(createExecutionWarehouseClient).toHaveBeenCalledWith({
-            storage: 'results',
-            scope: [
-                's3://results-bucket/leg-a-results.jsonl',
-                's3://results-bucket/leg-b-results.jsonl',
-            ],
-        });
+        expect(
+            vi.mocked(service.resultsStorageClient.getDownloadStream).mock
+                .calls,
+        ).toEqual([['leg-a-results'], ['leg-b-results']]);
+        expect(
+            service['composeEngineClient']
+                .createLocalStagedExecutionWarehouseClient,
+        ).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                allowedPaths: [
+                    expect.stringMatching(/0\.jsonl$/),
+                    expect.stringMatching(/1\.jsonl$/),
+                ],
+            }),
+        );
         expect(runWarehouseQuery).toHaveBeenCalledTimes(1);
         expect(
             runWarehouseQuery.mock.calls[0][0].warehouseClientOverride,
@@ -20880,6 +20953,7 @@ describe('runDuckdbQuery', () => {
 
         it('never runs once its references complete', async () => {
             const {
+                service,
                 run,
                 runWarehouseQuery,
                 lookupCachedResultsFile,
@@ -20887,6 +20961,14 @@ describe('runDuckdbQuery', () => {
                 getByQueryUuid,
             } = buildService(cachedResults);
             getByQueryUuid.mockResolvedValue(cancelledRow);
+            vi.mocked(
+                service.queryHistoryModel.findManyByQueryUuids,
+            ).mockResolvedValueOnce({
+                'leg-uuid': {
+                    ...legHistory(1),
+                    status: QueryHistoryStatus.EXECUTING,
+                },
+            });
 
             await run(baseArgs({ references: queryReferences }));
 
@@ -21879,12 +21961,10 @@ describe('executeAsyncMergeQuery on the compose engine', () => {
             create.mock.calls[0][1].originalColumns,
         );
         expect(executed.fieldsMap).toEqual(outcome.query.fields);
-        expect(executed.query).toContain(
-            `read_json_auto('s3://results-bucket/${legQueryUuidBySourceId.a}.jsonl')`,
-        );
-        expect(executed.query).toContain(
-            `read_json_auto('s3://results-bucket/${legQueryUuidBySourceId.b}.jsonl')`,
-        );
+        expect(
+            vi.mocked(service.resultsStorageClient.getDownloadStream).mock
+                .calls,
+        ).toEqual([[legQueryUuidBySourceId.a], [legQueryUuidBySourceId.b]]);
         await drainMergeEvents(trackAccount, 1);
     });
 
@@ -22808,7 +22888,7 @@ describe('DuckDB source queries on the worker', () => {
         });
 
         expect(submission.queryUuid).toBe('join-uuid');
-        const { setDuckdbExecution, updateStatusToQueued } =
+        const { create, updateStatusToQueued } =
             service.queryHistoryModel as unknown as ReturnType<
                 typeof inMemoryDuckdbHistory
             >;
@@ -22822,9 +22902,9 @@ describe('DuckDB source queries on the worker', () => {
             }),
         });
         // The spec is on the row before the worker can pick it up
-        expect(setDuckdbExecution.mock.invocationCallOrder[0]).toBeLessThan(
-            enqueue.mock.invocationCallOrder[0],
-        );
+        expect(create.mock.calls[0][1].duckdbExecution).toMatchObject({
+            references: { merge_source_0: referencedQueryHistory.queryUuid },
+        });
         expect(updateStatusToQueued).toHaveBeenCalledWith('join-uuid');
         expect(runDuckdbQuery).not.toHaveBeenCalled();
     });
@@ -23093,11 +23173,9 @@ describe('DuckDB source queries on the worker', () => {
         ).rejects.toThrow(NotFoundError);
 
         expect(model.updateStatusToExecuting).toHaveBeenCalledWith('join-uuid');
-        expect(model.updateStatusToError).toHaveBeenCalledWith(
+        expect(model.updateClaimedQueryToError).toHaveBeenCalledWith(
             'join-uuid',
-            projectUuid,
             expect.stringContaining('DuckDB execution spec not found'),
-            expect.objectContaining({ user: { id: sessionAccount.user.id } }),
         );
         expect(runDuckdbQuery).not.toHaveBeenCalled();
     });
@@ -27430,8 +27508,16 @@ describe('fresh execution producer to result reader', () => {
                         args.requestParameters.resultProducer,
                     ).toBeUndefined();
                     const queryUuid = `00000000-0000-4000-8000-${String(rows.size).padStart(12, '0')}`;
+                    if (args.duckdbExecution)
+                        specs.set(queryUuid, args.duckdbExecution);
                     rows.set(queryUuid, {
                         ...args,
+                        requestParameters: args.resultProducer
+                            ? {
+                                  ...args.requestParameters,
+                                  resultProducer: args.resultProducer,
+                              }
+                            : args.requestParameters,
                         agentIdentity: args.agentIdentity ?? null,
                         queryUuid,
                         status: QueryHistoryStatus.PENDING,
@@ -27718,11 +27804,10 @@ describe('fresh execution producer to result reader', () => {
             } as unknown as SshTunnel<CreateWarehouseCredentials>,
             tunnelConnectMs: null,
         });
-        Object.assign(service, {
-            composeEngineClient: {
-                createExecutionWarehouseClient: vi.fn(() => client),
-            },
-        });
+        vi.spyOn(
+            service['composeEngineClient'],
+            'createExecutionWarehouseClient',
+        ).mockReturnValue(client);
         vi.mocked(
             service.resultsStorageClient.createUploadStream,
         ).mockImplementation((fileName) => {
@@ -32257,14 +32342,19 @@ describe('fresh execution producer to result reader', () => {
         (['warehouse', 'pre-aggregate', 'duckdb'] as const).flatMap((kind) =>
             [
                 'claim validation',
-                'rebuild history',
-                'usage',
-                'wrapper history',
-                'wrapper validation',
                 'result access',
+                // One statement claims a DuckDB query and reads what it runs on
                 ...(kind === 'duckdb'
-                    ? ['duckdb spec']
-                    : ['overrides', 'override lookup', 'executor flag']),
+                    ? []
+                    : [
+                          'rebuild history',
+                          'usage',
+                          'wrapper history',
+                          'wrapper validation',
+                          'overrides',
+                          'override lookup',
+                          'executor flag',
+                      ]),
             ].map((failure) => ({ kind, failure })),
         ),
     )(
@@ -32341,10 +32431,6 @@ describe('fresh execution producer to result reader', () => {
                         f.service.projectModel.getExploreFromCache,
                     ).mockRejectedValueOnce(error);
                 }
-                if (failure === 'duckdb spec')
-                    vi.mocked(
-                        f.service.queryHistoryModel.getDuckdbExecution,
-                    ).mockRejectedValueOnce(error);
                 if (failure === 'result access')
                     vi.spyOn(
                         f.service,
@@ -32380,6 +32466,7 @@ describe('fresh execution producer to result reader', () => {
                     working: vi.fn(),
                 } as unknown as JsMsg;
                 const worker = new NatsWorker({
+                    queryCompletionNotifier: new QueryCompletionNotifier(),
                     natsClient: {} as never,
                     asyncQueryService: f.service,
                     queryHistoryModel: f.service.queryHistoryModel,

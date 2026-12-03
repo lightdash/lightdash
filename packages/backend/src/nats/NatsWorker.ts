@@ -56,8 +56,7 @@ type NatsWorkerArgs = {
     queryHistoryModel: QueryHistoryModel;
     streams: NatsWorkerStream[];
     workerConcurrency: number;
-    duckdbWaitHeadroom?: number;
-    queryCompletionNotifier?: QueryCompletionNotifier;
+    queryCompletionNotifier: QueryCompletionNotifier;
     resolveOrganizationName?: OrganizationNameResolver;
 };
 
@@ -86,9 +85,10 @@ export class NatsWorker {
 
     private readonly duckdbWaitHeadroom: number;
 
-    private readonly queryCompletionNotifier?: QueryCompletionNotifier;
+    private readonly queryCompletionNotifier: QueryCompletionNotifier;
 
-    private readonly runMaterialization: ReturnType<typeof pLimit>;
+    /** Headroom loops only add room for DuckDB queries to wait in */
+    private readonly runWithinConcurrency: ReturnType<typeof pLimit>;
 
     private readonly resolveOrganizationName: OrganizationNameResolver;
 
@@ -106,10 +106,9 @@ export class NatsWorker {
         this.asyncQueryService = args.asyncQueryService;
         this.queryHistoryModel = args.queryHistoryModel;
         this.workerConcurrency = args.workerConcurrency;
-        this.duckdbWaitHeadroom =
-            args.duckdbWaitHeadroom ?? Math.max(args.workerConcurrency * 3, 24);
+        this.duckdbWaitHeadroom = Math.max(args.workerConcurrency * 3, 24);
         this.queryCompletionNotifier = args.queryCompletionNotifier;
-        this.runMaterialization = pLimit(this.workerConcurrency);
+        this.runWithinConcurrency = pLimit(this.workerConcurrency);
         this.resolveOrganizationName =
             args.resolveOrganizationName ?? noopOrganizationNameResolver;
         this.activeConfigs = args.streams
@@ -328,6 +327,7 @@ export class NatsWorker {
             jobMetadata,
         );
 
+        const isDuckdbQuery = isDuckdbQuerySubject(message.subject);
         try {
             const run = () =>
                 continueTrace(
@@ -354,18 +354,12 @@ export class NatsWorker {
                                     },
                                 },
                                 async () => {
-                                    if (
-                                        !isDuckdbQuerySubject(
-                                            message.subject,
-                                        ) ||
-                                        typeof this.queryHistoryModel
-                                            .claimQueuedDuckdbQuery !==
-                                            'function'
-                                    ) {
-                                        await this.applyQuerySentryContext(
+                                    const sentryContext =
+                                        this.applyQuerySentryContext(
                                             parsed.payload.queryUuid,
                                         );
-                                    }
+                                    // A DuckDB query does not wait for its tags
+                                    if (!isDuckdbQuery) await sentryContext;
                                     return runQuery(
                                         parsed.payload.queryUuid,
                                         workerLabel,
@@ -376,10 +370,10 @@ export class NatsWorker {
                         ),
                 );
             const didRun = await NatsWorker.runWithAckProgress(message, () =>
-                message.subject ===
-                STREAM_CONFIGS['pre-aggregate']?.subjects.materialization
-                    ? this.runMaterialization(run)
-                    : run(),
+                isDuckdbQuery ||
+                message.subject === STREAM_CONFIGS.warehouse.subjects.query
+                    ? run()
+                    : this.runWithinConcurrency(run),
             );
 
             if (!didRun) {
@@ -426,7 +420,7 @@ export class NatsWorker {
                     UNCLAIMED_QUERY_ERROR,
                 );
             if (updated > 0) {
-                this.queryCompletionNotifier?.notify(queryUuid);
+                this.queryCompletionNotifier.notify(queryUuid);
             }
         } catch (error) {
             Logger.error('NATS query status write failed', {

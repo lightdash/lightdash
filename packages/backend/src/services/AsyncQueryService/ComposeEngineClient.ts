@@ -243,11 +243,9 @@ export class ComposeEngineClient {
     createLocalStagedExecutionWarehouseClient({
         allowedPaths,
         tempDir,
-        useStandbyPool,
     }: {
         allowedPaths: readonly string[];
         tempDir: string;
-        useStandbyPool?: boolean;
     }): DuckdbWarehouseClient {
         return DuckdbWarehouseClient.createForPreAggregate(
             { type: 'duckdb_local_files', allowedPaths, tempDir },
@@ -260,7 +258,6 @@ export class ComposeEngineClient {
                         this.sharedResourceLimits?.threads ??
                         SCOPED_SESSION_RESOURCE_LIMITS.threads,
                 },
-                useStandbyPool,
                 logger: Logger,
             },
         );

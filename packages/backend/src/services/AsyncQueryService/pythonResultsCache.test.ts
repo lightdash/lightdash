@@ -30,6 +30,7 @@ import type {
     PythonSandboxRunArgs,
     PythonSandboxRunResult,
 } from './python/PythonSandboxRunner';
+import { QueryCompletionNotifier } from './QueryCompletionNotifier';
 
 const { projectUuid, organizationUuid } = projectSummary;
 const ordersUuid = '0b7c9c62-4b6e-4b1a-9c3e-4f6a0c8d2e11';
@@ -98,8 +99,10 @@ const buildHarness = ({
             },
         ),
         get: vi.fn(async (queryUuid: string) => rows.get(queryUuid)),
-        pollForQueryCompletion: vi.fn(
-            async ({ queryUuid }: { queryUuid: string }) => rows.get(queryUuid),
+        findManyByQueryUuids: vi.fn(async (queryUuids: string[]) =>
+            Object.fromEntries(
+                queryUuids.map((queryUuid) => [queryUuid, rows.get(queryUuid)]),
+            ),
         ),
         recordResultProducer: vi.fn(),
         recordCacheOutcome: vi.fn(),
@@ -233,6 +236,7 @@ const buildHarness = ({
         ),
     };
     const service = new AsyncQueryService({
+        queryCompletionNotifier: new QueryCompletionNotifier(),
         lightdashConfig: lightdashConfigMock,
         analytics: analyticsMock,
         queryHistoryModel,

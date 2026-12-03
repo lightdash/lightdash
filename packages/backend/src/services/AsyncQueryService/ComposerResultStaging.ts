@@ -79,7 +79,6 @@ const fileOptions = { mode: 0o600, flag: 'wx' } as const;
 export async function stageComposerResults(
     storage: ResultsStorage,
     keys: readonly string[],
-    { useCache = true }: { useCache?: boolean } = {},
 ) {
     const started = performance.now();
     const tempDir = await mkdtemp(join(tmpdir(), 'composer-results-'));
@@ -109,10 +108,9 @@ export async function stageComposerResults(
         await Promise.all(
             Object.entries(localPathByFileName).map(
                 async ([fileName, path]) => {
-                    const cacheKey =
-                        useCache && bucket
-                            ? `${storageId}/${bucket}/${fileName}`
-                            : null;
+                    const cacheKey = bucket
+                        ? `${storageId}/${bucket}/${fileName}`
+                        : null;
                     const cached = cacheKey
                         ? getCachedBytes(cacheKey)
                         : undefined;

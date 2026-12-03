@@ -107,7 +107,7 @@ describe('stageComposerResults', () => {
         expect(await readdir(scratch)).toEqual([]);
     });
 
-    it('reuses cached bytes per bucket until expiry and bypasses the cache on request', async () => {
+    it('reuses cached bytes per bucket until expiry', async () => {
         await (await stageComposerResults(storage, ['a'])).cleanup();
         const hit = await stageComposerResults(storage, ['a']);
         expect(hit.stats).toMatchObject({
@@ -124,10 +124,7 @@ describe('stageComposerResults', () => {
                 ['a'],
             )
         ).cleanup();
-        await (
-            await stageComposerResults(storage, ['a'], { useCache: false })
-        ).cleanup();
-        expect(getDownloadStream).toHaveBeenCalledTimes(3);
+        expect(getDownloadStream).toHaveBeenCalledTimes(2);
         expect(getComposerResultStagingCacheStats()).toEqual({
             entries: 2,
             totalBytes: contents.length * 2,
@@ -137,7 +134,7 @@ describe('stageComposerResults', () => {
 
         vi.setSystemTime(Date.now() + 5 * 60 * 1000 + 100);
         await (await stageComposerResults(storage, ['a'])).cleanup();
-        expect(getDownloadStream).toHaveBeenCalledTimes(4);
+        expect(getDownloadStream).toHaveBeenCalledTimes(3);
         expect(getComposerResultStagingCacheStats().entries).toBe(1);
     });
 
