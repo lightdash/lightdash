@@ -243,6 +243,77 @@ describe('bare join names across sources', () => {
         ]);
     });
 
+    it('says the model is not available when the join names a readable source that lacks it, while another source cannot be read', async () => {
+        const orders = joining('sales', 'crm__no_such_model');
+        const explores = await compile([orders, node('crm', 'customers')], {
+            plainExploreNameOwners: owners([]),
+            joinAvailability: unavailable('cli_a'),
+        });
+        const explore = exploreOf(explores, orders);
+
+        expect(explore.joinedTables).toEqual([]);
+        expect(explore.warnings).toEqual([
+            {
+                type: InlineErrorType.MISSING_TABLE,
+                message:
+                    'Join "crm__no_such_model" to table "crm__no_such_model" was skipped because the model is not available in this project. Check that the model exists, is included by the project\'s tags/selector, and compiles successfully, then refresh the project.',
+            },
+        ]);
+    });
+
+    it('names the sources it cannot read without placing the model in them when no readable source has a bare name', async () => {
+        const orders = joining('sales', 'payments');
+        const explores = await compile([orders, node('crm', 'customers')], {
+            plainExploreNameOwners: owners([]),
+            joinAvailability: unavailable('cli_b', 'cli_a'),
+        });
+        const explore = exploreOf(explores, orders);
+
+        expect(explore.joinedTables).toEqual([]);
+        expect(explore.warnings).toEqual([
+            {
+                type: InlineErrorType.MISSING_TABLE,
+                message:
+                    'Join "payments" to table "payments" was skipped because no source that Lightdash can read has the model, and Lightdash cannot read the models of these sources: cli_a, cli_b.',
+            },
+        ]);
+    });
+
+    it('skips a bare join to a model of another source that holds no plain name yet while a source cannot be read', async () => {
+        const orders = joining('sales', 'customers');
+        const explores = await compile([orders, node('crm', 'customers')], {
+            plainExploreNameOwners: owners([]),
+            joinAvailability: unavailable('cli_a'),
+        });
+        const explore = exploreOf(explores, orders);
+
+        expect(explore.joinedTables).toEqual([]);
+        expect(explore.warnings).toEqual([
+            {
+                type: InlineErrorType.MISSING_TABLE,
+                message:
+                    'Join "customers" to table "customers" was skipped because the bare model name can also match a model in these sources, whose models Lightdash cannot read: cli_a. Use one of: crm__customers.',
+            },
+        ]);
+    });
+
+    it('keeps the unavailable inventory reason without plain name owners', async () => {
+        const orders = joining('sales', 'crm__no_such_model');
+        const explores = await compile([orders, node('crm', 'customers')], {
+            joinAvailability: unavailable('offline'),
+        });
+        const explore = exploreOf(explores, orders);
+
+        expect(explore.joinedTables).toEqual([]);
+        expect(explore.warnings).toEqual([
+            {
+                type: InlineErrorType.MISSING_TABLE,
+                message:
+                    'Join "crm__no_such_model" to table "crm__no_such_model" was skipped because source inventory is unavailable: offline.',
+            },
+        ]);
+    });
+
     it('adds no warning without plain name owners when the joining source has the model', async () => {
         const orders = joining('sales', 'customers');
         const explores = await compile([
