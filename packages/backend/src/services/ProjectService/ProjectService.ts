@@ -582,7 +582,10 @@ import {
 } from '../MultiConnectionCompiler/MultiConnectionCompiler';
 import { resolveOrganizationExportLimits } from '../OrganizationSettingsService/resolveExportLimits';
 import { type PermissionsService } from '../PermissionsService/PermissionsService';
-import { assertFlagOffCompileSupported } from '../perSourceCompileState';
+import {
+    assertFlagOffCompileSupported,
+    assertFlagOffPreviewCopySupported,
+} from '../perSourceCompileState';
 import { assertLiveQuery } from '../QuerySourceService/live/explores/definition';
 import {
     getSingleLiveFetch,
@@ -14333,6 +14336,25 @@ export class ProjectService
         });
     }
 
+    private async assertPreviewCopiesUpstreamWithFlagOff(
+        userUuid: string,
+        organizationUuid: string,
+        projectUuid: string,
+    ): Promise<void> {
+        if (
+            await this.isIndividualDbtSourceCompileEnabled(
+                userUuid,
+                organizationUuid,
+            )
+        )
+            return;
+        assertFlagOffPreviewCopySupported(
+            await this.projectDbtSourcesModel.getAllSourcesWithBindings(
+                projectUuid,
+            ),
+        );
+    }
+
     private async removeProjectDbtSourceWhenDisconnected(
         userUuid: string,
         savedProject: Pick<
@@ -14431,6 +14453,11 @@ export class ProjectService
                 user,
             ))
         ) {
+            await this.assertPreviewCopiesUpstreamWithFlagOff(
+                user.userUuid,
+                project.organizationUuid,
+                projectUuid,
+            );
             const { upstreamProjectUuid } = project;
             const multiUpstreamExplores = await this.getMultiUpstreamExplores(
                 upstreamProjectUuid,
