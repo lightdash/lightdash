@@ -190,10 +190,12 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
                 dashboardCommentsCheck,
             },
         });
-        return {
-            store: createDashboardStore(initial.state),
-            urlRestoreErrors: initial.urlRestoreErrors,
-        };
+        const created = createDashboardStore(initial.state);
+        // Tiles wait from their first render until DashboardParametersSync answers
+        created.dispatch(
+            dashboardParametersActions.setProjectDataDefaultDefinitions(null),
+        );
+        return { store: created, urlRestoreErrors: initial.urlRestoreErrors };
     });
 
     // Embedded dashboards will not be using this query hook to load the dashboard,

@@ -112,6 +112,7 @@ export const useDashboardChartReadyQuery = (
     const {
         dashboardValues: parameterValues,
         excludedParameterKeys,
+        dataDefaultValues,
         isLoadingDataDefaults,
     } = useTileDashboardParameterInputs(tileUuid, appliedParameterValues);
     const addParameterReferences = useDashboardContext(
@@ -320,14 +321,18 @@ export const useDashboardChartReadyQuery = (
         hasADateDimension || referencesDateZoomReservedParam;
 
     const chartParameterValues = useMemo(() => {
+        // The data defaults it sends key the query as they are, before and after it reports its references
         if (!tileParameterReferences || !tileParameterReferences[tileUuid])
-            return {};
-        return Object.fromEntries(
-            Object.entries(parameterValues).filter(([key]) =>
-                tileParameterReferences[tileUuid].includes(key),
+            return dataDefaultValues;
+        return {
+            ...dataDefaultValues,
+            ...Object.fromEntries(
+                Object.entries(parameterValues).filter(([key]) =>
+                    tileParameterReferences[tileUuid].includes(key),
+                ),
             ),
-        );
-    }, [parameterValues, tileParameterReferences, tileUuid]);
+        };
+    }, [parameterValues, dataDefaultValues, tileParameterReferences, tileUuid]);
 
     // dateZoomApplied comes from the query response — the backend is the
     // single source of truth for whether zoom was actually applied.

@@ -336,44 +336,49 @@ const NO_TILE_DATA_DEFAULTS: {
     values: ParametersValuesMap;
     isLoading: boolean;
 } = { values: {}, isLoading: false };
+const LOADING_TILE_DATA_DEFAULTS: typeof NO_TILE_DATA_DEFAULTS = {
+    values: {},
+    isLoading: true,
+};
 
 /**
- * The data defaults one tile's queries take: for each key it has no dashboard,
- * chart-saved or virtual-view value for. `isLoading` while such a key is still
- * looked up, so the tile can wait instead of running twice.
+ * The data defaults one tile's queries take: for each key it has no dashboard
+ * value for, as a static default would apply. `isLoading` while such a key is
+ * still looked up, so the tile can wait instead of running twice.
  */
 // ts-unused-exports:disable-next-line
 export const selectTileParameterDataDefaults = (
     state: DashboardStoreState,
     tileUuid: string,
 ): typeof NO_TILE_DATA_DEFAULTS => {
+    if (state.parameters.areProjectDataDefaultsLoading)
+        return LOADING_TILE_DATA_DEFAULTS;
     const definitions = selectRawParameterDefinitions(state);
     const dataDefaultKeys = Object.keys(definitions).filter(
         (key) => definitions[key].default_from_dimension !== undefined,
     );
     if (dataDefaultKeys.length === 0) return NO_TILE_DATA_DEFAULTS;
-    const references = selectTileParameterReferences(state);
-    const overrides = getDashboardTileParameterOverrides({
-        ...getTileDashboardParameterInputs({
+    const dashboardValues = omitDisallowedParameterValues(
+        getTileDashboardParameterInputs({
             controlInputs: selectParameterControlInputs(state),
             tileUuid,
-            tileParameterReferences: references,
+            tileParameterReferences: selectTileParameterReferences(state),
             dashboardValues: selectAppliedParameterValues(state),
-        }),
-        chartSavedValues: selectTileChartSavedParameters(state)[tileUuid] ?? {},
-        definitions,
-    });
-    const virtual = omitDisallowedParameterValues(
-        selectTileVirtualViewSavedParameters(state)[tileUuid] ?? {},
+        }).dashboardValues,
         definitions,
     );
+    // Until the tile's references are known (a failed run reports none), any key may be its own
+    const references =
+        selectTileQueryParameterReferences(state)[tileUuid] ??
+        selectTileListedParameterReferences(state)[tileUuid];
+    const keptKeys = state.parameters.tileKeptDataDefaultKeys[tileUuid];
     const dataDefaults = selectParameterDataDefaults(state);
-    // Before the tile reports its references, any of them may be its own
     const openKeys = dataDefaultKeys.filter(
         (key) =>
-            overrides[key] === undefined &&
-            virtual[key] === undefined &&
-            (references[tileUuid]?.includes(key) ?? true),
+            dashboardValues[key] === undefined &&
+            (references === undefined ||
+                references.includes(key) ||
+                keptKeys?.includes(key)),
     );
     return {
         values: Object.fromEntries(

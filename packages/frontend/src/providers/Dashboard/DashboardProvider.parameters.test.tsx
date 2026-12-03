@@ -17,6 +17,10 @@ import useDashboardContext from './useDashboardContext';
 const mocks = vi.hoisted(() => ({
     dispatchEmbedEvent: vi.fn(),
     embedMode: undefined as string | undefined,
+    allProjectParameters: {} as {
+        data?: Record<string, unknown>;
+        isInitialLoading?: boolean;
+    },
 }));
 vi.mock('../../ee/providers/Embed/useEmbed', () => ({
     default: () => ({
@@ -42,7 +46,8 @@ vi.mock('../../features/comments', () => ({
     useGetComments: () => ({ data: undefined }),
 }));
 vi.mock('../../features/parameters', () => ({
-    useParameters: () => ({ data: undefined }),
+    useParameters: (_projectUuid: unknown, names: string[] | undefined) =>
+        names === undefined ? mocks.allProjectParameters : { data: undefined },
 }));
 vi.mock('../../features/parameters/hooks/useParameterDataDefaults', () => {
     const none = {};
@@ -72,6 +77,7 @@ const renderParameters = (
             ...useDashboardContext((context) => context),
             dispatch: useDashboardDispatch(),
             search: useLocation().search,
+            parameterState: useDashboardSelector((state) => state.parameters),
             controlPicks: useDashboardSelector(selectParameterControlPicks),
             parameterPicks: useDashboardSelector(selectParameterPicks),
         }),
@@ -99,6 +105,47 @@ afterEach(() => {
     cleanup();
     mocks.dispatchEmbedEvent.mockClear();
     mocks.embedMode = undefined;
+    mocks.allProjectParameters = {};
+});
+
+describe("the project's data defaults", () => {
+    const asOf = {
+        label: 'As of',
+        default_from_dimension: {
+            model: 'orders',
+            dimension: 'order_date',
+            aggregate: 'max',
+        },
+    };
+
+    it('holds the tiles while the definitions load, then registers only those with a data default', () => {
+        mocks.allProjectParameters = { isInitialLoading: true };
+        const { result, rerender } = renderParameters();
+        expect(result.current.parameterState).toMatchObject({
+            areProjectDataDefaultsLoading: true,
+            parameterDefinitions: {},
+        });
+
+        mocks.allProjectParameters = {
+            data: { as_of: asOf, region: { label: 'Region' } },
+        };
+        rerender();
+        expect(result.current.parameterState).toMatchObject({
+            areProjectDataDefaultsLoading: false,
+            parameterDefinitions: { as_of: asOf },
+        });
+        expect(
+            result.current.parameterState.parameterDefinitions,
+        ).not.toHaveProperty('region');
+    });
+
+    it('holds no tile when the definitions cannot be read', () => {
+        const { result } = renderParameters();
+        expect(result.current.parameterState).toMatchObject({
+            areProjectDataDefaultsLoading: false,
+            parameterDefinitions: {},
+        });
+    });
 });
 
 describe('ParameterChanged embed event', () => {

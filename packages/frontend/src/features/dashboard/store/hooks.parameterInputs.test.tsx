@@ -1,4 +1,4 @@
-import { type Dashboard } from '@lightdash/common';
+import { type Dashboard, type ParametersValuesMap } from '@lightdash/common';
 import { renderHook } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -18,8 +18,10 @@ const render = (
     withControls: boolean,
     dataDefaults: ParameterDataDefaults = {},
     references = ['region'],
+    tileChartSavedParameters: Record<string, ParametersValuesMap> = {},
 ) => {
     const store = createDashboardTestStore({
+        tileChartSavedParameters,
         parameterValues: { region: 'EU' },
         source: { queryDashboard: { uuid: 'dashboard' } as Dashboard },
         tileParameterReferences: { tile: references },
@@ -93,6 +95,20 @@ describe('useTileDashboardParameterInputs', () => {
             });
         },
     );
+
+    it("sends a data default over the tile's own saved value, as a static default", () => {
+        expect(
+            render(
+                true,
+                { as_of: { status: 'ready', value: '2026-03-04' } },
+                ['as_of'],
+                { tile: { as_of: '2020-01-01' } },
+            ),
+        ).toMatchObject({
+            dashboardValues: { as_of: '2026-03-04' },
+            dataDefaultValues: { as_of: '2026-03-04' },
+        });
+    });
 
     it('reports no resolution with the flag off', () => {
         flag.enabled = false;

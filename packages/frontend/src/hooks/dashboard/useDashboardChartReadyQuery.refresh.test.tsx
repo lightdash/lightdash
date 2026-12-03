@@ -1,4 +1,4 @@
-import { type SavedChart } from '@lightdash/common';
+import { type ParameterDefinitions, type SavedChart } from '@lightdash/common';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { type FC, type PropsWithChildren } from 'react';
@@ -16,6 +16,7 @@ import { useDashboardRefresh } from './useDashboardRefresh';
 const mocks = vi.hoisted(() => ({
     lightdashApi: vi.fn(),
     explore: { name: 'orders', tables: {} } as Record<string, unknown>,
+    addParameterReferences: (_tileUuid: string, _references: string[]) => {},
 }));
 
 const chart = {
@@ -64,7 +65,8 @@ vi.mock('../../providers/Dashboard/useDashboardContext', () => ({
             dashboard: { uuid: 'dashboard-uuid' },
             projectUuid: 'project-uuid',
             includeUnpublishedDraft: false,
-            addParameterReferences: () => {},
+            addParameterReferences: (tileUuid: string, references: string[]) =>
+                mocks.addParameterReferences(tileUuid, references),
             setTileChartSavedParameters: () => {},
             setTilesWithDateZoomApplied: () => {},
             addParameterDefinitions: () => {},
@@ -127,30 +129,37 @@ describe('useDashboardChartReadyQuery refresh', () => {
         expect(tileQueriesSent().slice(sentOnLoad)).toEqual([true, true, true]);
     });
 
-    it('waits for a data default, then runs once with it', async () => {
+    const asOf = {
+        label: 'As of',
+        type: 'date' as const,
+        default_from_dimension: {
+            model: 'orders',
+            dimension: 'order_date',
+            aggregate: 'max' as const,
+        },
+    };
+    const renderTile = (
+        parameterReferences: string[],
+        projectDataDefaults: ParameterDefinitions | null = {},
+    ) => {
         mocks.lightdashApi.mockReset();
-        mocks.lightdashApi.mockResolvedValue({ queryUuid: 'query-uuid' });
-        const asOf = {
-            label: 'As of',
-            type: 'date' as const,
-            default_from_dimension: {
-                model: 'orders',
-                dimension: 'order_date',
-                aggregate: 'max' as const,
-            },
-        };
-        mocks.explore = {
-            name: 'orders',
-            tables: {
-                orders: {
-                    name: 'orders',
-                    dimensions: {},
-                    metrics: {},
-                    parameters: { as_of: asOf },
-                },
-            },
-        };
+        mocks.lightdashApi.mockResolvedValue({
+            queryUuid: 'query-uuid',
+            parameterReferences,
+        });
         const store = createDashboardTestStore();
+        store.dispatch(
+            dashboardParametersActions.setProjectDataDefaultDefinitions(
+                projectDataDefaults,
+            ),
+        );
+        mocks.addParameterReferences = (tileUuid, references) =>
+            store.dispatch(
+                dashboardParametersActions.addParameterReferences({
+                    tileUuid,
+                    references,
+                }),
+            );
         const queryClient = createQueryClient({ queries: { retry: false } });
         const wrapper: FC<PropsWithChildren> = ({ children }) => (
             <QueryClientProvider client={queryClient}>
@@ -163,6 +172,29 @@ describe('useDashboardChartReadyQuery refresh', () => {
             () => useDashboardChartReadyQuery('tile-uuid', 'chart-uuid'),
             { wrapper },
         );
+        return { store, result };
+    };
+    const sentParameters = () =>
+        mocks.lightdashApi.mock.calls
+            .filter(([sent]) => sent.url.endsWith('/query/dashboard-chart'))
+            .map(([sent]) => JSON.parse(sent.body).parameters);
+    // Long enough for a second request to show up
+    const settle = () =>
+        act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    it('waits for a data default, then runs once with it', async () => {
+        mocks.explore = {
+            name: 'orders',
+            tables: {
+                orders: {
+                    name: 'orders',
+                    dimensions: {},
+                    metrics: {},
+                    parameters: { as_of: asOf },
+                },
+            },
+        };
+        const { store, result } = renderTile(['orders.as_of']);
         // Its definitions land, then the lookup answers
         act(() => {
             store.dispatch(
@@ -182,12 +214,47 @@ describe('useDashboardChartReadyQuery refresh', () => {
             );
         });
         await waitFor(() => expect(result.current.isSuccess).toBe(true));
-        expect(tileQueriesSent()).toHaveLength(1);
-        const [request] = mocks.lightdashApi.mock.calls.find(([sent]) =>
-            sent.url.endsWith('/query/dashboard-chart'),
-        )!;
-        expect(JSON.parse(request.body).parameters).toEqual({
-            'orders.as_of': '2026-09-01',
-        });
+        // Reporting its references does not run it again
+        await settle();
+        expect(sentParameters()).toEqual([{ 'orders.as_of': '2026-09-01' }]);
+    });
+
+    it.each<[string, string[]]>([
+        ['references', ['as_of']],
+        ['does not reference', []],
+    ])(
+        "waits for the project's data defaults, then runs once with one it %s",
+        async (_, references) => {
+            mocks.explore = { name: 'orders', tables: {} };
+            const { store, result } = renderTile(references, null);
+            await settle();
+            expect(sentParameters()).toEqual([]);
+
+            act(() => {
+                store.dispatch(
+                    dashboardParametersActions.setProjectDataDefaultDefinitions(
+                        {
+                            as_of: asOf,
+                        },
+                    ),
+                );
+                store.dispatch(
+                    dashboardParametersActions.setParameterDataDefaults({
+                        as_of: { status: 'ready', value: '2026-09-01' },
+                    }),
+                );
+            });
+            await waitFor(() => expect(result.current.isSuccess).toBe(true));
+            await settle();
+            expect(sentParameters()).toEqual([{ as_of: '2026-09-01' }]);
+        },
+    );
+
+    it('runs as before in a project without data defaults', async () => {
+        mocks.explore = { name: 'orders', tables: {} };
+        const { result } = renderTile([]);
+        await waitFor(() => expect(result.current.isSuccess).toBe(true));
+        await settle();
+        expect(sentParameters()).toEqual([{}]);
     });
 });

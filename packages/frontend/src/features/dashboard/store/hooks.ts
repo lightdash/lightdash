@@ -288,6 +288,7 @@ export const useTileDashboardParameterInputs = (
                 dashboardValues: exportInputs.parameters,
                 excludedKeys: exportInputs.excludedParameterKeys,
                 excludedParameterKeys: exportInputs.excludedParameterKeys,
+                dataDefaultValues: {},
                 isLoadingDataDefaults: false,
             };
         const inputs = getTileDashboardParameterInputs({
@@ -309,6 +310,7 @@ export const useTileDashboardParameterInputs = (
             // Sent with the values so the server uses this resolution as is; absent without controls
             excludedParameterKeys:
                 controlInputs === null ? undefined : excludedKeys,
+            dataDefaultValues: dataDefaults.values,
             isLoadingDataDefaults: dataDefaults.isLoading,
         };
     }, [

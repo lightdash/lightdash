@@ -1,4 +1,4 @@
-import { isEqual } from 'es-toolkit/compat';
+import { isEqual, pickBy } from 'es-toolkit/compat';
 import { useEffect, useMemo, useRef, type FC } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { LightdashEventType } from '../../ee/features/embed/events/types';
@@ -215,6 +215,30 @@ const DashboardParametersSync: FC<Props> = ({ projectUuid, isEditMode }) => {
             );
         }
     }, [projectParameters, dispatch]);
+
+    // Asked up front: a tile reports what it references only after its first run
+    const { data: allProjectParameters, isInitialLoading } = useParameters(
+        projectUuid,
+        undefined,
+    );
+    const projectDataDefaultDefinitions = useMemo(
+        () =>
+            isInitialLoading
+                ? null
+                : pickBy(
+                      allProjectParameters ?? {},
+                      (definition) =>
+                          definition.default_from_dimension !== undefined,
+                  ),
+        [allProjectParameters, isInitialLoading],
+    );
+    useEffect(() => {
+        dispatch(
+            dashboardParametersActions.setProjectDataDefaultDefinitions(
+                projectDataDefaultDefinitions,
+            ),
+        );
+    }, [projectDataDefaultDefinitions, dispatch]);
 
     // Mirrored like the definitions: tiles and controls read them under every other value
     const dataDefaults = useParameterDataDefaults({

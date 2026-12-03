@@ -30,6 +30,10 @@ export type DashboardParametersState = {
     parameterDefinitions: ParameterDefinitions;
     /** Looked-up values of `default_from_dimension` parameters: read under every other value, never saved */
     parameterDataDefaults: ParameterDataDefaults;
+    /** Tiles wait while the project's `default_from_dimension` parameters are not known yet */
+    areProjectDataDefaultsLoading: boolean;
+    /** Data defaults known when a tile first reported its references: it sent them, so it keeps them */
+    tileKeptDataDefaultKeys: Record<string, string[]>;
     parameterLabelOverrides: LanguageMap['parameters'];
     /** Each tile's references: its query's once it reports them, else the listed ones */
     tileParameterReferences: Record<string, string[]>;
@@ -71,6 +75,8 @@ export const initialDashboardParametersState: DashboardParametersState = {
     hasParameterOrderChanged: false,
     parameterDefinitions: {},
     parameterDataDefaults: {},
+    areProjectDataDefaultsLoading: false,
+    tileKeptDataDefaultKeys: {},
     parameterLabelOverrides: undefined,
     tileParameterReferences: {},
     tileQueryParameterReferences: {},
@@ -140,6 +146,10 @@ export const dashboardParametersActions = {
     ),
     addParameterDefinitions: createAction<ParameterDefinitions>(
         'dashboardParameters/addParameterDefinitions',
+    ),
+    /** The project's `default_from_dimension` parameters; null while they load */
+    setProjectDataDefaultDefinitions: createAction<ParameterDefinitions | null>(
+        'dashboardParameters/setProjectDataDefaultDefinitions',
     ),
     setParameterDataDefaults: createAction<ParameterDataDefaults>(
         'dashboardParameters/setParameterDataDefaults',
@@ -517,6 +527,20 @@ export const dashboardParametersReducer = (
             },
         };
     }
+    if (
+        dashboardParametersActions.setProjectDataDefaultDefinitions.match(
+            action,
+        )
+    ) {
+        return {
+            ...state,
+            areProjectDataDefaultsLoading: action.payload === null,
+            parameterDefinitions: {
+                ...state.parameterDefinitions,
+                ...action.payload,
+            },
+        };
+    }
     if (dashboardParametersActions.setParameterDataDefaults.match(action)) {
         return isEqual(state.parameterDataDefaults, action.payload)
             ? state
@@ -531,6 +555,20 @@ export const dashboardParametersReducer = (
         const { tileUuid, references } = action.payload;
         return {
             ...state,
+            // Listed or reported before, its references already narrowed what it sent
+            tileKeptDataDefaultKeys:
+                tileUuid in state.tileParameterReferences
+                    ? state.tileKeptDataDefaultKeys
+                    : {
+                          ...state.tileKeptDataDefaultKeys,
+                          [tileUuid]: Object.keys(
+                              state.parameterDefinitions,
+                          ).filter(
+                              (key) =>
+                                  state.parameterDefinitions[key]
+                                      .default_from_dimension !== undefined,
+                          ),
+                      },
             tileQueryParameterReferences: {
                 ...state.tileQueryParameterReferences,
                 [tileUuid]: references,

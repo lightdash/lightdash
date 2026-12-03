@@ -16,6 +16,8 @@ import { initialDashboardDateZoomState } from './dashboardDateZoomReducer';
 import { initialDashboardEditState } from './dashboardEditReducer';
 import { initialDashboardFiltersState } from './dashboardFiltersReducer';
 import {
+    dashboardParametersActions,
+    dashboardParametersReducer,
     initialDashboardParametersState,
     type DashboardParametersState,
 } from './dashboardParametersReducer';
@@ -790,18 +792,6 @@ describe('parameter data defaults', () => {
     it.each([
         ['a pick', { parameters: picked }],
         ['a saved dashboard value', { savedParameters: picked }],
-        [
-            'a chart-saved value',
-            { tileChartSavedParameters: { 'tile-1': { as_of: '2020-01-01' } } },
-        ],
-        [
-            'a virtual-view saved value',
-            {
-                tileVirtualViewSavedParameters: {
-                    'tile-1': { as_of: '2020-01-01' },
-                },
-            },
-        ],
     ])('%s wins over it', (_, own) => {
         expect(
             selectTileParameterDataDefaults(
@@ -809,6 +799,81 @@ describe('parameter data defaults', () => {
                 'tile-1',
             ),
         ).toEqual({ values: {}, isLoading: false });
+    });
+
+    it("wins over the tile's own saved values, whenever they register", () => {
+        const before = selectTileParameterDataDefaults(
+            stateWith(base),
+            'tile-1',
+        );
+        const after = selectTileParameterDataDefaults(
+            stateWith({
+                ...base,
+                tileChartSavedParameters: { 'tile-1': { as_of: '2020-01-01' } },
+                tileVirtualViewSavedParameters: {
+                    'tile-1': { as_of: '2020-01-01' },
+                },
+            }),
+            'tile-1',
+        );
+        expect(before.values).toEqual({ as_of: '2026-03-04' });
+        expect(after).toEqual(before);
+    });
+
+    it("waits until the project's data defaults are known", () => {
+        expect(
+            selectTileParameterDataDefaults(
+                stateWith({ areProjectDataDefaultsLoading: true }),
+                'tile-1',
+            ),
+        ).toEqual({ values: {}, isLoading: true });
+    });
+
+    it('keeps what a tile sent before it reported its references, so reporting them changes nothing', () => {
+        const report = (parameters: Partial<DashboardParametersState>) =>
+            stateWith(
+                dashboardParametersReducer(
+                    { ...initialDashboardParametersState, ...parameters },
+                    dashboardParametersActions.addParameterReferences({
+                        tileUuid: 'tile-1',
+                        references: ['region'],
+                    }),
+                ),
+            );
+        const unreported = {
+            ...base,
+            tileParameterReferences: {},
+            tileQueryParameterReferences: {},
+        };
+        expect(
+            selectTileParameterDataDefaults(report(unreported), 'tile-1'),
+        ).toEqual(
+            selectTileParameterDataDefaults(stateWith(unreported), 'tile-1'),
+        );
+        // Listed references already narrowed what it sent
+        expect(
+            selectTileParameterDataDefaults(
+                report({
+                    ...unreported,
+                    tileParameterReferences: { 'tile-1': ['region'] },
+                    tileListedParameterReferences: { 'tile-1': ['region'] },
+                }),
+                'tile-1',
+            ).values,
+        ).toEqual({});
+    });
+
+    it('still fills a tile whose run failed without reporting references', () => {
+        expect(
+            selectTileParameterDataDefaults(
+                stateWith({
+                    ...base,
+                    tileParameterReferences: { 'tile-1': [] },
+                    tileQueryParameterReferences: { 'tile-1': null },
+                }),
+                'tile-1',
+            ).values,
+        ).toEqual({ as_of: '2026-03-04' });
     });
 
     it('shows a pick or a saved value instead of it', () => {
@@ -869,6 +934,7 @@ describe('parameter data defaults', () => {
                     ...base,
                     parameterDataDefaults: {},
                     tileParameterReferences: { 'tile-1': ['region'] },
+                    tileQueryParameterReferences: { 'tile-1': ['region'] },
                 }),
                 'tile-1',
             ).isLoading,
