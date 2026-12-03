@@ -5,6 +5,7 @@ import {
 } from '@lightdash/common';
 import {
     IconArrowRight,
+    IconFilter,
     IconBooks,
     IconChartDots3,
     IconChartHistogram,
@@ -87,6 +88,7 @@ export const getToolIcon = (toolName: AiAgentToolName) => {
         askUser: IconMessages,
         readPage: IconEye,
         navigateTo: IconArrowRight,
+        setDashboardFilters: IconFilter,
         syncDbtProject: IconRefresh,
         exploreRepo: IconTerminal2,
         discoverRepos: IconFolders,

@@ -1,11 +1,13 @@
 import {
     assertUnreachable,
     toolNavigateToArgsSchema,
+    toolSetDashboardFiltersArgsSchema,
     type PageState,
     type PageToolBrowserResult,
     type PageToolName,
 } from '@lightdash/common';
 import { getPageTitle } from '../../../../components/common/documentTitleStore';
+import { getDashboardFiltersHandler } from './dashboardFiltersHandler';
 import { buildPageOutline } from './pageSnapshot';
 
 export type PageToolCall = { toolName: PageToolName; toolArgs: unknown };
@@ -76,6 +78,19 @@ const navigateTo = async (
     return success(null);
 };
 
+const setDashboardFilters = (toolArgs: unknown): PageToolBrowserResult => {
+    const parsed = toolSetDashboardFiltersArgsSchema.safeParse(toolArgs);
+    if (!parsed.success) return failure('Invalid filters.');
+    const handler = getDashboardFiltersHandler();
+    if (!handler) {
+        return failure(
+            'The user does not have a dashboard open. Take them to one first.',
+        );
+    }
+    const outcome = handler(parsed.data);
+    return outcome.ok ? success(outcome.summary) : failure(outcome.error);
+};
+
 /** Carries out one page tool call in this tab. */
 export const runPageTool = async (
     { toolName, toolArgs }: PageToolCall,
@@ -87,6 +102,8 @@ export const runPageTool = async (
                 return success(buildPageOutline(document.body));
             case 'navigateTo':
                 return await navigateTo(toolArgs, environment);
+            case 'setDashboardFilters':
+                return setDashboardFilters(toolArgs);
             default:
                 return assertUnreachable(toolName, 'Unknown page tool');
         }

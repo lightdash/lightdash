@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { registerDashboardFiltersHandler } from './dashboardFiltersHandler';
 import { runPageTool, type PageToolEnvironment } from './runPageTool';
 
 const makeEnvironment = (): {
@@ -69,4 +70,64 @@ describe('runPageTool', () => {
             expect(navigations).toEqual([]);
         },
     );
+
+    const filterCall = {
+        toolName: 'setDashboardFilters' as const,
+        toolArgs: {
+            filters: [
+                {
+                    fieldId: 'orders_status',
+                    operator: 'equals',
+                    values: ['completed'],
+                    settings: null,
+                },
+            ],
+        },
+    };
+
+    it('hands view filters to the dashboard that is open', async () => {
+        const received: unknown[] = [];
+        const withdraw = registerDashboardFiltersHandler((args) => {
+            received.push(args);
+            return { ok: true, summary: 'Filters now in effect' };
+        });
+        const { environment } = makeEnvironment();
+
+        const result = await runPageTool(filterCall, environment);
+        withdraw();
+
+        expect(received).toEqual([filterCall.toolArgs]);
+        expect(result.status).toBe('success');
+        expect(result.page?.outline).toBe('Filters now in effect');
+    });
+
+    it('says no dashboard is open once the dashboard is gone', async () => {
+        const withdraw = registerDashboardFiltersHandler(() => ({
+            ok: true,
+            summary: 'unused',
+        }));
+        withdraw();
+        const { environment } = makeEnvironment();
+
+        const result = await runPageTool(filterCall, environment);
+
+        expect(result.status).toBe('error');
+        expect(result.error).toContain('does not have a dashboard open');
+    });
+
+    it('passes on why the dashboard refused the filters', async () => {
+        const withdraw = registerDashboardFiltersHandler(() => ({
+            ok: false,
+            error: 'The filter is locked.',
+        }));
+        const { environment } = makeEnvironment();
+
+        const result = await runPageTool(filterCall, environment);
+        withdraw();
+
+        expect(result).toMatchObject({
+            status: 'error',
+            error: 'The filter is locked.',
+        });
+    });
 });

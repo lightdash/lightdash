@@ -44,6 +44,9 @@ describe('AiAgentService.createPinnedContextMessage open page', () => {
         expect(content).toContain(
             '- The dashboard "Executive dashboard" in this list is the page the person has open now',
         );
+        expect(content).toContain(
+            'answer it with setDashboardFilters, which saves nothing',
+        );
     });
 
     it('describes the page on its own when the pinned dashboard is a different one', () => {
@@ -60,6 +63,7 @@ describe('AiAgentService.createPinnedContextMessage open page', () => {
             'which they have open now: "Saved charts" (path: /projects/p1/saved)',
         );
         expect(content).toContain('    - table (12 rows)');
+        expect(content).not.toContain('setDashboardFilters');
     });
 });
 
