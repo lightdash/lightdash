@@ -1,3 +1,10 @@
+## [3.505.2](https://github.com/lightdash/lightdash/compare/3.505.1...3.505.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ai-agent:** scope embedded agent queries to the embed viewer's attributes ([#33969](https://github.com/lightdash/lightdash/issues/33969)) ([79d2078](https://github.com/lightdash/lightdash/commit/79d20786e9dc8b4e9a38af048ce9987fe114ddba))
+
 ## [3.505.1](https://github.com/lightdash/lightdash/compare/3.505.0...3.505.1) (2026-12-03)
 
 
