@@ -1,3 +1,10 @@
+## [3.506.1](https://github.com/lightdash/lightdash/compare/3.506.0...3.506.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **dashboards:** keep date parts out of date zoom ([#33975](https://github.com/lightdash/lightdash/issues/33975)) ([116c0ed](https://github.com/lightdash/lightdash/commit/116c0edf37cc53b131637cca28a3ecb303106a79))
+
 # [3.506.0](https://github.com/lightdash/lightdash/compare/3.505.2...3.506.0) (2026-12-03)
 
 
