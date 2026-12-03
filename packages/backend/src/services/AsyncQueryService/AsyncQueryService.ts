@@ -16117,8 +16117,6 @@ export class AsyncQueryService extends ProjectService {
         const staged: Awaited<ReturnType<typeof stageComposerResults>>[] = [];
         const localCtes = new Map<string, string>();
         const started = performance.now();
-        let cacheHits = 0;
-        let cacheMisses = 0;
         let downloadedBytes = 0;
         try {
             for (const [storage, files] of byStorage) {
@@ -16128,8 +16126,6 @@ export class AsyncQueryService extends ProjectService {
                     files.map(({ key }) => key),
                 );
                 staged.push(batch);
-                cacheHits += batch.stats.cacheHits;
-                cacheMisses += batch.stats.cacheMisses;
                 downloadedBytes += batch.stats.downloadedBytes;
                 files.forEach(({ tableName, key, columns }) => {
                     const select = getJsonlReferenceSelect(
@@ -16144,8 +16140,6 @@ export class AsyncQueryService extends ProjectService {
             }
             span.setAttributes({
                 'lightdash.stagingMs': performance.now() - started,
-                'lightdash.stagingCacheHits': cacheHits,
-                'lightdash.stagingCacheMisses': cacheMisses,
                 'lightdash.stagingBytes': downloadedBytes,
             });
             const client =

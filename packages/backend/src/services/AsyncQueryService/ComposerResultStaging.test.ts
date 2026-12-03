@@ -7,24 +7,19 @@ import { PassThrough, Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { S3ResultsFileStorageClient } from '../../clients/ResultsFileStorageClients/S3ResultsFileStorageClient';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
-import {
-    clearComposerResultStagingCache,
-    getComposerResultStagingCacheStats,
-    stageComposerResults,
-} from './ComposerResultStaging';
+import { stageComposerResults } from './ComposerResultStaging';
 
 describe('stageComposerResults', () => {
     const contents = Buffer.from('{"value":1}\n');
     const getDownloadStream = vi.fn(async (_key: string) =>
         Readable.from([contents]),
     );
-    const storage = { configuration: { bucket: 'results' }, getDownloadStream };
+    const storage = { getDownloadStream };
     let scratch: string;
 
     beforeEach(async () => {
         scratch = await mkdtemp(join(tmpdir(), 'composer-results-test-'));
         vi.stubEnv('TMPDIR', scratch);
-        clearComposerResultStagingCache();
         getDownloadStream.mockReset();
         getDownloadStream.mockImplementation(async () =>
             Readable.from([contents]),
@@ -34,8 +29,6 @@ describe('stageComposerResults', () => {
     afterEach(async () => {
         vi.restoreAllMocks();
         vi.unstubAllEnvs();
-        vi.useRealTimers();
-        clearComposerResultStagingCache();
         await rm(scratch, { recursive: true, force: true });
     });
 
@@ -96,75 +89,14 @@ describe('stageComposerResults', () => {
         expect((await stat(result.tempDir)).mode % 0o10000).toBe(0o700);
         expect((await stat(result.stagedFiles[0])).mode % 0o10000).toBe(0o600);
         expect(await readFile(result.stagedFiles[0])).toEqual(contents);
-        expect(result.stats).toMatchObject({
-            cacheHits: 0,
-            cacheMisses: 2,
-            downloadedBytes: contents.length * 2,
-        });
+        expect(result.stats.downloadedBytes).toBe(contents.length * 2);
 
         await result.cleanup();
         await result.cleanup();
         expect(await readdir(scratch)).toEqual([]);
     });
 
-    it('reuses cached bytes per bucket until expiry', async () => {
-        await (await stageComposerResults(storage, ['a'])).cleanup();
-        const hit = await stageComposerResults(storage, ['a']);
-        expect(hit.stats).toMatchObject({
-            cacheHits: 1,
-            cacheMisses: 0,
-            downloadedBytes: 0,
-        });
-        expect(await readFile(hit.localPathByKey.a)).toEqual(contents);
-        await hit.cleanup();
-
-        await (
-            await stageComposerResults(
-                { ...storage, configuration: { bucket: 'other' } },
-                ['a'],
-            )
-        ).cleanup();
-        expect(getDownloadStream).toHaveBeenCalledTimes(2);
-        expect(getComposerResultStagingCacheStats()).toEqual({
-            entries: 2,
-            totalBytes: contents.length * 2,
-            hits: 1,
-            misses: 2,
-        });
-
-        vi.setSystemTime(Date.now() + 5 * 60 * 1000 + 100);
-        await (await stageComposerResults(storage, ['a'])).cleanup();
-        expect(getDownloadStream).toHaveBeenCalledTimes(3);
-        expect(getComposerResultStagingCacheStats().entries).toBe(1);
-    });
-
-    it('evicts the least recently used entry when the byte budget is full', async () => {
-        const entry = Buffer.alloc(2 * 1024 * 1024);
-        getDownloadStream.mockImplementation(async () =>
-            Readable.from([entry]),
-        );
-        await (await stageComposerResults(storage, ['0'])).cleanup();
-        await (await stageComposerResults(storage, ['1'])).cleanup();
-        await (
-            await stageComposerResults(
-                storage,
-                Array.from({ length: 30 }, (_, i) => String(i + 2)),
-            )
-        ).cleanup();
-        await (await stageComposerResults(storage, ['0'])).cleanup();
-        await (await stageComposerResults(storage, ['32'])).cleanup();
-
-        expect(getComposerResultStagingCacheStats()).toMatchObject({
-            entries: 32,
-            totalBytes: 64 * 1024 * 1024,
-        });
-        const result = await stageComposerResults(storage, ['0', '1']);
-        expect(result.stats).toMatchObject({ cacheHits: 1, cacheMisses: 1 });
-        expect(getDownloadStream.mock.lastCall).toEqual(['1']);
-        await result.cleanup();
-    });
-
-    it('writes oversized results before the stream ends and omits them from the cache', async () => {
+    it('writes to disk before the download ends', async () => {
         const stream = new PassThrough();
         getDownloadStream.mockResolvedValueOnce(stream);
         const staging = stageComposerResults(storage, ['large']);
@@ -186,7 +118,6 @@ describe('stageComposerResults', () => {
         expect(await readFile(result.localPathByKey.large)).toEqual(
             Buffer.concat([prefix, contents, contents]),
         );
-        expect(getComposerResultStagingCacheStats().entries).toBe(0);
         await result.cleanup();
     });
 

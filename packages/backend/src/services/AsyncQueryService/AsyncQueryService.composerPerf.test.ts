@@ -24,7 +24,6 @@ import type { QueuedDuckdbQueryClaim } from '../../models/QueryHistoryModel/Quer
 import type { CacheLookupResult } from '../CacheService/types';
 import { AsyncQueryService } from './AsyncQueryService';
 import { ComposeEngineClient } from './ComposeEngineClient';
-import { clearComposerResultStagingCache } from './ComposerResultStaging';
 import { QueryCompletionNotifier } from './QueryCompletionNotifier';
 
 const context = QueryExecutionContext.SQL_RUNNER;
@@ -215,7 +214,6 @@ describe('Composer DuckDB execution', () => {
         vi.useRealTimers();
         vi.restoreAllMocks();
         vi.unstubAllEnvs();
-        clearComposerResultStagingCache();
         await DuckdbWarehouseClient.closeStandbyPool();
         await rm(scratch, { recursive: true, force: true });
     });
