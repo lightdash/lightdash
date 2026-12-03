@@ -2591,7 +2591,7 @@ export class SchedulerModel {
                     `COALESCE(${SchedulerTableName}.saved_chart_uuid, ${SchedulerTableName}.saved_sql_uuid, ${SchedulerTableName}.app_uuid, ${SchedulerTableName}.dashboard_uuid) as resource_uuid`,
                 ),
                 this.database.raw(
-                    `COALESCE(${SavedChartsTableName}.name, ${SavedSqlTableName}.name, ${DashboardsTableName}.name) as resource_name`,
+                    `COALESCE(${SavedChartsTableName}.name, ${SavedSqlTableName}.name, ${DashboardsTableName}.name, ${AppsTableName}.name) as resource_name`,
                 ),
                 `${SchedulerTableName}.created_by as created_by_user_uuid`,
                 this.database.raw(
@@ -2684,6 +2684,13 @@ export class SchedulerModel {
                     '=',
                     `${SchedulerTableName}.saved_sql_uuid`,
                 ).andOnNull(`${SavedSqlTableName}.deleted_at`);
+            })
+            .leftJoin(AppsTableName, function nonDeletedAppJoin() {
+                this.on(
+                    `${AppsTableName}.app_id`,
+                    '=',
+                    `${SchedulerTableName}.app_uuid`,
+                ).andOnNull(`${AppsTableName}.deleted_at`);
             });
 
         // Wrap runsQuery as a subquery so we can filter/sort on computed columns like run_status
@@ -2845,7 +2852,7 @@ export class SchedulerModel {
                     `COALESCE(${SchedulerTableName}.saved_chart_uuid, ${SchedulerTableName}.saved_sql_uuid, ${SchedulerTableName}.app_uuid, ${SchedulerTableName}.dashboard_uuid) as resource_uuid`,
                 ),
                 this.database.raw(
-                    `COALESCE(${SavedChartsTableName}.name, ${SavedSqlTableName}.name, ${DashboardsTableName}.name) as resource_name`,
+                    `COALESCE(${SavedChartsTableName}.name, ${SavedSqlTableName}.name, ${DashboardsTableName}.name, ${AppsTableName}.name) as resource_name`,
                 ),
                 `${SchedulerTableName}.created_by as created_by_user_uuid`,
                 this.database.raw(
@@ -2882,6 +2889,13 @@ export class SchedulerModel {
                     '=',
                     `${SchedulerTableName}.saved_sql_uuid`,
                 ).andOnNull(`${SavedSqlTableName}.deleted_at`);
+            })
+            .leftJoin(AppsTableName, function nonDeletedAppJoin() {
+                this.on(
+                    `${AppsTableName}.app_id`,
+                    '=',
+                    `${SchedulerTableName}.app_uuid`,
+                ).andOnNull(`${AppsTableName}.deleted_at`);
             })
             .where(`${SchedulerLogTableName}.job_id`, runId)
             .whereRaw(

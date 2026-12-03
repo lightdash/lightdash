@@ -9,6 +9,13 @@ import classes from './SchedulerDeliveryModal.module.css';
 export const SchedulerNextRuns: FC = () => {
     const form = useSchedulerFormContext();
     const { cron, timezone } = form.values;
+    return <NextRunsPreview cron={cron} timezone={timezone} />;
+};
+
+export const NextRunsPreview: FC<{ cron: string; timezone?: string }> = ({
+    cron,
+    timezone,
+}) => {
     const projectUuid = useProjectUuid();
     const { data: project } = useProject(projectUuid);
     const effectiveTimezone = timezone || project?.schedulerTimezone;

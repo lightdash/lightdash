@@ -115,6 +115,7 @@ const dashboardSummary = {
 };
 
 const schedulerModel = {
+    getRunsForSchedulers: vi.fn(),
     getScheduler: vi.fn(async () => chartSchedulerInPrivateSpace),
     getSchedulerAndTargets: vi.fn(async () => dashboardScheduler),
 };
@@ -240,6 +241,74 @@ describe('SchedulerService', () => {
             },
             'email',
         );
+    });
+
+    describe('getSingleSchedulerRuns', () => {
+        const scheduler = { ...chartSchedulerInPrivateSpace, targets: [] };
+        const viewer = {
+            subject: 'SavedChart',
+            action: 'view',
+            conditions: { projectUuid },
+        } as const;
+        it('queries only the requested scheduler when the caller can view the chart and manage the scheduler', async () => {
+            schedulerModel.getSchedulerAndTargets.mockResolvedValueOnce(
+                scheduler,
+            );
+            const user = buildUser([
+                viewer,
+                {
+                    subject: 'ScheduledDeliveries',
+                    action: 'manage',
+                    conditions: { projectUuid, userUuid: scheduler.createdBy },
+                },
+            ]);
+            await service.getSingleSchedulerRuns(
+                user,
+                scheduler.schedulerUuid,
+                { page: 2, pageSize: 5 },
+            );
+            expect(
+                schedulerModel.getRunsForSchedulers,
+            ).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({
+                    schedulers: [scheduler],
+                    paginateArgs: { page: 2, pageSize: 5 },
+                }),
+            );
+        });
+        it('requires management of the scheduler owner even with chart access', async () => {
+            schedulerModel.getSchedulerAndTargets.mockResolvedValueOnce(
+                scheduler,
+            );
+            const user = buildUser([
+                viewer,
+                {
+                    subject: 'ScheduledDeliveries',
+                    action: 'manage',
+                    conditions: { projectUuid, userUuid: 'another-owner' },
+                },
+            ]);
+            await expect(
+                service.getSingleSchedulerRuns(user, scheduler.schedulerUuid),
+            ).rejects.toThrow(ForbiddenError);
+            expect(schedulerModel.getRunsForSchedulers).not.toHaveBeenCalled();
+        });
+        it('requires access to the underlying resource', async () => {
+            schedulerModel.getSchedulerAndTargets.mockResolvedValueOnce(
+                scheduler,
+            );
+            const user = buildUser([
+                {
+                    subject: 'ScheduledDeliveries',
+                    action: 'manage',
+                    conditions: { projectUuid },
+                },
+            ]);
+            await expect(
+                service.getSingleSchedulerRuns(user, scheduler.schedulerUuid),
+            ).rejects.toThrow(ForbiddenError);
+            expect(schedulerModel.getRunsForSchedulers).not.toHaveBeenCalled();
+        });
     });
 
     describe('getSchedulerProjectContext', () => {

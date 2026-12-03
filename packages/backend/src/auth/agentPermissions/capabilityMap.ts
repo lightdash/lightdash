@@ -2002,6 +2002,9 @@ export const REST_OPERATION_CAPABILITIES = {
     'SchedulerController.getJobs': [AgentCapability.ReadDiscover],
     'SchedulerController.getLogs': [AgentCapability.ReadDiscover],
     'SchedulerController.getRunLogs': [AgentCapability.ReadDiscover],
+    'SchedulerController.getSingleSchedulerRuns': [
+        AgentCapability.ReadDiscover,
+    ],
     'SchedulerController.getRuns': [AgentCapability.ReadDiscover],
     'SchedulerController.getSchedulerStatus': [AgentCapability.ReadDiscover],
     'SchedulerController.getSchedulers': [AgentCapability.ReadDiscover],

@@ -4,6 +4,7 @@ import {
     PartialFailureType,
     SchedulerFormat,
     SchedulerJobStatus,
+    SchedulerResourceType,
     type BatchDeliveryResult,
     type PartialFailure,
     type SchedulerRun,
@@ -28,7 +29,11 @@ import {
 } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import { useMemo, type ComponentProps, type FC } from 'react';
-import { BarChartIcon, DashboardIcon } from '../common/ContentIcons';
+import {
+    BarChartIcon,
+    DashboardIcon,
+    DataAppIcon,
+} from '../common/ContentIcons';
 import MantineIcon from '../common/MantineIcon';
 import MantineModal from '../common/MantineModal';
 import classes from './RunDetailsModal.module.css';
@@ -39,6 +44,19 @@ import {
     getLogStatusIconWithoutTooltip,
     getSchedulerIconRaw,
 } from './SchedulersViewUtils';
+
+const resourcePresentation = {
+    [SchedulerResourceType.CHART]: { icon: BarChartIcon, label: 'Chart' },
+    [SchedulerResourceType.DASHBOARD]: {
+        icon: DashboardIcon,
+        label: 'Dashboard',
+    },
+    [SchedulerResourceType.SQL_CHART]: {
+        icon: BarChartIcon,
+        label: 'SQL chart',
+    },
+    [SchedulerResourceType.APP]: { icon: DataAppIcon, label: 'Data app' },
+};
 
 type JobSummary = {
     jobId: string;
@@ -865,17 +883,17 @@ const RunDetailsModal: FC<RunDetailsModalProps> = ({
                             <Group gap={4}>
                                 <MantineIcon
                                     icon={
-                                        run.resourceType === 'chart'
-                                            ? BarChartIcon
-                                            : DashboardIcon
+                                        resourcePresentation[run.resourceType]
+                                            .icon
                                     }
                                     size="sm"
                                     color="dimmed"
                                 />
                                 <Text fz="xs" c="dimmed">
-                                    {run.resourceType === 'chart'
-                                        ? 'Chart'
-                                        : 'Dashboard'}
+                                    {
+                                        resourcePresentation[run.resourceType]
+                                            .label
+                                    }
                                 </Text>
                             </Group>
                             <Text fz="sm" fw={500}>
