@@ -1,4 +1,5 @@
 import { type AnyType } from '../types/any';
+import { type DimensionType } from '../types/field';
 import { type RawResultRow } from '../types/results';
 import { type ChartKind } from '../types/savedCharts';
 import { type SqlRunnerQuery, type SqlRunnerSortBy } from '../types/sqlRunner';
@@ -87,10 +88,6 @@ export class TableDataModel {
         return this.columnsConfig;
     }
 
-    static getColumnsAccessorFn(column: string) {
-        return (row: RawResultRow) => row[column];
-    }
-
     mergeConfig(chartKind: ChartKind.TABLE): VizTableConfig {
         return {
             type: chartKind,
@@ -126,11 +123,13 @@ export class TableDataModel {
         | {
               columns: string[];
               rows: RawResultRow[];
+              columnTypes: Record<string, DimensionType>;
           }
         | undefined {
         return {
             columns: this.getColumns(),
             rows: this.getRows(),
+            columnTypes: this.resultsRunner.getColumnTypes(),
         };
     }
 

@@ -17,6 +17,7 @@ import {
     getCustomFormatFromLegacy,
 } from '../utils/formatting';
 import {
+    getColumnTypes,
     type PivotChartData,
     type PivotChartLayout,
     type VizBigNumberConditionalRule,
@@ -299,7 +300,11 @@ export class BigNumberDataModel {
     }
 
     getPivotedTableData():
-        | { columns: string[]; rows: RawResultRow[] }
+        | {
+              columns: string[];
+              rows: RawResultRow[];
+              columnTypes: Record<string, DimensionType>;
+          }
         | undefined {
         const transformedData = this.pivotedChartData;
         if (!transformedData) {
@@ -308,6 +313,7 @@ export class BigNumberDataModel {
         return {
             columns: Object.keys(transformedData.results[0] ?? {}),
             rows: transformedData.results,
+            columnTypes: getColumnTypes(transformedData.columns),
         };
     }
 

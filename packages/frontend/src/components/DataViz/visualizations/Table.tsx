@@ -9,7 +9,7 @@ import { ResultsTable } from './ChartDataTable';
 
 type TableProps = Omit<
     ComponentProps<typeof ResultsTable>,
-    'columnNames' | 'rows' | 'meta' | 'showGroupColumnTooltip'
+    'columnNames' | 'rows' | 'columnTypes' | 'meta' | 'showGroupColumnTooltip'
 > & {
     columnsConfig: VizColumnsConfig;
     resultsRunner: IResultsRunner;
@@ -32,6 +32,7 @@ export const Table = ({
             columnNames,
             rows,
             columnsConfig: config,
+            columnTypes: resultsRunner.getColumnTypes(),
             meta: {
                 columnsConfig: config,
                 columnStats: barColumns.length

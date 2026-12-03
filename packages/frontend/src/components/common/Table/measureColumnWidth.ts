@@ -8,14 +8,20 @@ const canvas =
         ? undefined
         : new OffscreenCanvas(1, 1).getContext('2d');
 
-function textWidth(text: string, bold: boolean, fontSize = 13): number {
+function textWidth(
+    text: string,
+    bold: boolean,
+    fontSize = 13,
+    fontFamily = 'Inter, sans-serif',
+): number {
     if (!canvas) return text.length * (bold ? 8 : 7);
-    canvas.font = `${bold ? 600 : 400} ${fontSize}px Inter, sans-serif`;
+    canvas.font = `${bold ? 600 : 400} ${fontSize}px ${fontFamily}`;
     return canvas.measureText(text).width;
 }
 
 // Total horizontal padding of a standard Table header and body cell.
 const tablePadding = { header: 22, body: 17 };
+export const compactPadding = { header: 24, body: 24 };
 
 export function measureColumnWidth(
     label: string,
@@ -30,6 +36,24 @@ export function measureColumnWidth(
         width = Math.max(width, measureValue(value) + padding.body);
     }
     return Math.min(MAX_COLUMN_WIDTH, Math.ceil(width));
+}
+
+// The compact grid renders 14px headers over 12px values, both monospace.
+export function measureCompactColumn(
+    headers: readonly string[],
+    values: readonly string[],
+    fontFamily: string,
+): number {
+    const headerWidths = headers.map((header) =>
+        textWidth(header, false, 14, fontFamily),
+    );
+    return measureColumnWidth(
+        '',
+        values,
+        Math.max(...headerWidths),
+        compactPadding,
+        (value) => textWidth(value, false, 12, fontFamily),
+    );
 }
 
 export function getRowNumberWidth(
@@ -78,7 +102,7 @@ function wrappedLines(words: number[], available: number, space: number) {
 }
 
 // Inter's tabular digits and hyphen occupy 0.65em and 0.76em. Canvas 2D uses proportional glyphs.
-function tabularValueWidth(value: string) {
+export function tabularValueWidth(value: string) {
     let tabularWidth = 0;
     const proportional = value.replace(/[0-9-]/g, (glyph) => {
         tabularWidth += glyph === '-' ? 0.76 : 0.65;
