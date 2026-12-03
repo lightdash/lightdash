@@ -2245,6 +2245,7 @@ export const getAgentTools = (
                 runAsyncQuery: dependencies.runDraftQuery,
                 maxLimit: args.maxQueryLimit,
                 maxContextRows: args.maxContextRows,
+                filterTimezone: args.filterTimezone,
             }),
         syncDbtProject: () =>
             getSyncDbtProject({

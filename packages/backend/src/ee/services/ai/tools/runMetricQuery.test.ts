@@ -1,4 +1,10 @@
-import { toolRunMetricQueryOutputSchema } from '@lightdash/common';
+import {
+    DimensionType,
+    FilterOperator,
+    FilterType,
+    getTotalFilterRules,
+    toolRunMetricQueryOutputSchema,
+} from '@lightdash/common';
 import * as Sentry from '@sentry/node';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -30,6 +36,7 @@ describe('metric query intent review', () => {
                 cacheMetadata: { cacheHit: false },
             });
             const tool = getRunMetricQuery({
+                filterTimezone: null,
                 agentContext: new AgentContext([validExplore]),
                 getExplore: async () => validExplore,
                 decisions,
@@ -89,6 +96,7 @@ describe('metric query intent review', () => {
             cacheMetadata: { cacheHit: false },
         });
         const tool = getRunMetricQuery({
+            filterTimezone: null,
             agentContext: new AgentContext([validExplore]),
             getExplore: async () => validExplore,
             runAsyncQuery,
@@ -151,6 +159,7 @@ const executeTool = async (
     maxContextRows = 100,
 ) => {
     const metricQueryTool = getRunMetricQuery({
+        filterTimezone: null,
         runAsyncQuery,
         maxLimit: 500,
         maxContextRows,
@@ -317,5 +326,79 @@ describe('getRunMetricQuery', () => {
         expect(toolRunMetricQueryOutputSchema.safeParse(output).success).toBe(
             true,
         );
+    });
+});
+
+describe('date-only filters on timestamp fields', () => {
+    const tableA = validExplore.tables.a;
+    const timestampExplore = {
+        ...validExplore,
+        tables: {
+            ...validExplore.tables,
+            a: {
+                ...tableA,
+                dimensions: {
+                    ...tableA.dimensions,
+                    created_at: {
+                        ...tableA.dimensions.dim1,
+                        type: DimensionType.TIMESTAMP,
+                        name: 'created_at',
+                        label: 'Created at',
+                    },
+                },
+            },
+        },
+    };
+
+    const runWithRange = async (filterTimezone: string | null) => {
+        const runAsyncQuery = vi.fn<RunAsyncQueryFn>().mockResolvedValue({
+            queryUuid: 'query',
+            rows: [{ a_dim1: 'one', a_met1: 1 }],
+            fields: queryFields,
+            cacheMetadata: { cacheHit: false },
+            executionStats: null,
+        });
+        const tool = getRunMetricQuery({
+            runAsyncQuery,
+            maxLimit: 500,
+            maxContextRows: 100,
+            agentContext: new AgentContext([timestampExplore]),
+            getExplore: async () => timestampExplore,
+            filterTimezone,
+        });
+        await tool.execute!(
+            {
+                ...toolInput,
+                filters: {
+                    type: 'and',
+                    dimensions: [
+                        {
+                            fieldId: 'a_created_at',
+                            fieldType: DimensionType.TIMESTAMP,
+                            fieldFilterType: FilterType.DATE,
+                            operator: FilterOperator.IN_BETWEEN,
+                            values: ['2025-01-01', '2025-01-31'],
+                        },
+                    ],
+                    metrics: null,
+                    tableCalculations: null,
+                },
+            },
+            { messages: [], toolCallId: 'tool-call-1', context: {} },
+        );
+        const [query] = runAsyncQuery.mock.calls[0];
+        return getTotalFilterRules(query.filters).map((rule) => rule.values);
+    };
+
+    it('reads the range as calendar days in the project time zone', async () => {
+        expect(await runWithRange('Asia/Tokyo')).toEqual([
+            ['2024-12-31T15:00:00.000Z', '2025-01-31T14:59:59.999Z'],
+        ]);
+    });
+
+    it('reads the range in UTC without a time zone', async () => {
+        expect(await runWithRange(null)).toEqual([
+            ['2025-01-01T00:00:00.000Z', '2025-01-31T23:59:59.999Z'],
+        ]);
     });
 });

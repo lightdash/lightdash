@@ -517,6 +517,102 @@ describe('getRunQuery', () => {
         );
     });
 
+    it('runs and persists structured date-only timestamp bounds as project-zone instants', async () => {
+        const tableA = validExplore.tables.a;
+        const timestampExplore: Explore = {
+            ...validExplore,
+            tables: {
+                ...validExplore.tables,
+                a: {
+                    ...tableA,
+                    dimensions: {
+                        ...tableA.dimensions,
+                        created_at: {
+                            ...tableA.dimensions.dim1,
+                            type: DimensionType.TIMESTAMP,
+                            name: 'created_at',
+                            label: 'Created at',
+                        },
+                    },
+                },
+            },
+        };
+        const createOrUpdateArtifact = vi.fn().mockResolvedValue(undefined);
+        const runAsyncQuery = vi.fn<RunAsyncQueryFn>().mockResolvedValue({
+            queryUuid: '11111111-1111-4111-8111-111111111111',
+            rows: [{ a_dim1: 'one', a_met1: 1 }],
+            cacheMetadata: { cacheHit: false },
+            fields: {},
+            executionStats: null,
+        });
+        const queryTool = getRunQuery({
+            filterTimezone: 'Asia/Tokyo',
+            agentContext: new AgentContext([timestampExplore]),
+            updateProgress: vi.fn().mockResolvedValue(undefined),
+            runAsyncQuery,
+            enableFilterExpressions: false,
+            projectParameterDefinitions: {},
+            queryTimezone: 'UTC',
+            getPrompt: vi.fn().mockResolvedValue(makePrompt()),
+            sendFile: vi.fn().mockResolvedValue(undefined),
+            createOrUpdateArtifact,
+            maxLimit: 500,
+            maxContextRows: Number.POSITIVE_INFINITY,
+            exposeQueryUuid: false,
+            enableDataAccess: true,
+            slackLinksOnly: false,
+            resolveCustomChartType: vi.fn().mockResolvedValue(null),
+            exportCustomChartTypeImage: vi.fn() as ExportCustomChartTypeImageFn,
+        });
+        const rangeRule = {
+            fieldId: 'a_created_at',
+            fieldType: DimensionType.TIMESTAMP as const,
+            fieldFilterType: FilterType.DATE as const,
+            operator: FilterOperator.IN_BETWEEN as const,
+            values: ['2025-01-01', '2025-01-31'],
+        };
+
+        await queryTool.execute!(
+            {
+                ...toolInput,
+                queryConfig: {
+                    ...toolInput.queryConfig,
+                    filters: {
+                        type: 'and' as const,
+                        dimensions: [rangeRule],
+                        metrics: null,
+                        tableCalculations: null,
+                    },
+                },
+            },
+            { messages: [], toolCallId: 'tool-call-1', context: {} },
+        );
+
+        const tokyoJanuary = [
+            '2024-12-31T15:00:00.000Z',
+            '2025-01-31T14:59:59.999Z',
+        ];
+        const [query] = runAsyncQuery.mock.calls[0];
+        expect(
+            getTotalFilterRules(query.filters).map((rule) => rule.values),
+        ).toEqual([tokyoJanuary]);
+        expect(createOrUpdateArtifact).toHaveBeenCalledWith(
+            expect.objectContaining({
+                vizConfig: expect.objectContaining({
+                    config: expect.objectContaining({
+                        queryConfig: expect.objectContaining({
+                            filters: expect.objectContaining({
+                                dimensions: [
+                                    { ...rangeRule, values: tokyoJanuary },
+                                ],
+                            }),
+                        }),
+                    }),
+                }),
+            }),
+        );
+    });
+
     it('keeps data answers as a table artifact without configuring a chart', async () => {
         const createOrUpdateArtifact = vi.fn().mockResolvedValue(undefined);
         const runAsyncQuery: RunAsyncQueryFn = vi.fn().mockResolvedValue({

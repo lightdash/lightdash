@@ -11,6 +11,7 @@ import {
 } from '../customMetrics';
 import { getFieldIdSchema } from '../fieldId';
 import { filtersSchemaTransformed, filtersSchemaV2 } from '../filters';
+import { TIMESTAMP_DATE_ONLY_FILTER_GUIDANCE } from '../filters/dateFilters';
 import {
     baseOutputMetadataSchema,
     structuredToolOutputSchema,
@@ -100,7 +101,7 @@ export const toolRunMetricQueryArgsSchema = createToolSchema()
         filters: filtersSchemaV2
             .nullable()
             .describe(
-                'Filters to apply to the query. Filtered fields must exist in the selected explore or should be referenced from the custom metrics.',
+                `Filters to apply to the query. Filtered fields must exist in the selected explore or should be referenced from the custom metrics. ${TIMESTAMP_DATE_ONLY_FILTER_GUIDANCE}`,
             ),
     })
     .build();

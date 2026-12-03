@@ -232,6 +232,7 @@ const buildService = ({
         executeMetricQueryAndGetResults: vi.fn().mockResolvedValue({
             rows: [],
         }),
+        getAiFilterTimezone: vi.fn().mockResolvedValue(null),
     };
     const spacePermissionService = { resolveAccess: vi.fn() };
     const userModel = {

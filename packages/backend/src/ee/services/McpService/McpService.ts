@@ -115,6 +115,7 @@ import {
     toComposerNodeColumns,
     toolRenderChartArgsSchemaTransformed,
     ToolRenderChartArgsTransformed,
+    toolRunQueryArgsSchemaPersisted,
     toolRunQueryArgsSchemaTransformed,
     ToolRunQueryCustomChartTypeConfig,
     toolRunQueryExpressionArgsSchemaV2Mcp,
@@ -247,6 +248,7 @@ import { getSearchFieldValues } from '../ai/tools/searchFieldValues';
 import { formatToolJsonOutput } from '../ai/tools/toolOutputFormat';
 import type { DocumentContentResult } from '../ai/types/aiAgentDependencies';
 import { toAbsoluteHref } from '../ai/utils/absoluteHref';
+import { anchorStructuredFilterDates } from '../ai/utils/anchorStructuredFilterDates';
 import {
     getQueryTimezoneIfNeeded,
     renderAppliedParameters,
@@ -4647,6 +4649,11 @@ export class McpService extends BaseService {
                         const deadlineMs =
                             Date.now() + McpService.getMcpQueryWaitMs(extra);
                         const { account, user } = McpService.getAccount(ctx);
+                        const filterTimezone =
+                            await this.projectService.getAiFilterTimezone(
+                                user,
+                                projectUuid,
+                            );
                         let queryTool: ToolRunQueryArgsTransformed;
                         if (queryTools.filterExpressionsEnabled) {
                             const expressionToolArgs =
@@ -4673,11 +4680,7 @@ export class McpService extends BaseService {
                                                 table: exploreName,
                                             }),
                                         ),
-                                    timezone:
-                                        await this.projectService.getAiFilterTimezone(
-                                            user,
-                                            projectUuid,
-                                        ),
+                                    timezone: filterTimezone,
                                 });
                             if (!resolution.success) {
                                 return runMetricQueryTool.result.error(
@@ -4688,10 +4691,31 @@ export class McpService extends BaseService {
                             }
                             queryTool = resolution.data.transformed;
                         } else {
-                            queryTool =
-                                toolRunQueryArgsSchemaTransformed.parse(
+                            const structuredArgs =
+                                toolRunQueryArgsSchemaPersisted.parse(
                                     argsWithProject,
                                 );
+                            const toolsRuntime = await this.getToolsRuntime(
+                                ctx,
+                                projectUuid,
+                                args.agentUuid,
+                            );
+                            const explore = unwrapMcpRuntimeResult(
+                                await toolsRuntime.getExplore({
+                                    table: structuredArgs.queryConfig
+                                        .exploreName,
+                                }),
+                            );
+                            queryTool = toolRunQueryArgsSchemaTransformed.parse(
+                                {
+                                    ...structuredArgs,
+                                    queryConfig: anchorStructuredFilterDates(
+                                        structuredArgs.queryConfig,
+                                        explore,
+                                        filterTimezone,
+                                    ),
+                                },
+                            );
                         }
                         const {
                             query,

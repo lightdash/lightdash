@@ -2110,6 +2110,7 @@ export class ManagedAgentService extends BaseService {
             projectParameterDefinitions,
             queryTimezone,
             fastDecisions,
+            filterTimezone,
         ] = await Promise.all([
             exploresRead,
             parametersRead,
@@ -2118,6 +2119,7 @@ export class ManagedAgentService extends BaseService {
                 organizationUuid,
                 projectUuid,
             ),
+            this.asyncQueryService.getAiFilterTimezone(actor, projectUuid),
         ]);
         const verifiedFieldUsage = await runtime
             .getVerifiedFieldUsage()
@@ -2170,6 +2172,7 @@ export class ManagedAgentService extends BaseService {
                 runAsyncQuery: runtime.runAsyncQuery,
                 maxLimit: maxQueryLimit,
                 maxContextRows: AI_AGENT_MAX_CONTEXT_ROWS,
+                filterTimezone,
             }),
             searchFieldValues: getSearchFieldValues({
                 searchFieldValues: runtime.searchFieldValues,

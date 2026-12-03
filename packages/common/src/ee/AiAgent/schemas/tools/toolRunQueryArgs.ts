@@ -9,6 +9,7 @@ import {
 import { type ToolDescriptionContext } from '../defineTool';
 import { getFieldIdSchema } from '../fieldId';
 import { filtersSchemaTransformed, filtersSchemaV2 } from '../filters';
+import { TIMESTAMP_DATE_ONLY_FILTER_GUIDANCE } from '../filters/dateFilters';
 import {
     baseOutputMetadataSchema,
     structuredToolOutputSchema,
@@ -97,7 +98,8 @@ const queryConfigSchemaV2 = queryConfigBaseSchema.extend({
     filters: filtersSchemaV2
         .nullable()
         .describe(
-            '`type` sets how rules combine within each category; dimensions, metrics and tableCalculations always combine with each other by AND. `or` makes every rule in a category optional, so a non-date filter beside alternative date ranges is silently dropped. For several periods at one granularity (e.g. "Mar or May 2025"), keep `and` with one `equals` rule on the date field at that grain and a value per period (`2025-03-01`, `2025-05-01`). Use `or`, with one `inBetween` per range, only when arbitrary date ranges (e.g. "Mar 1–6 vs Apr 1–6") are the sole dimension filters.',
+            '`type` sets how rules combine within each category; dimensions, metrics and tableCalculations always combine with each other by AND. `or` makes every rule in a category optional, so a non-date filter beside alternative date ranges is silently dropped. For several periods at one granularity (e.g. "Mar or May 2025"), keep `and` with one `equals` rule on the date field at that grain and a value per period (`2025-03-01`, `2025-05-01`). Use `or`, with one `inBetween` per range, only when arbitrary date ranges (e.g. "Mar 1–6 vs Apr 1–6") are the sole dimension filters.' +
+                ` ${TIMESTAMP_DATE_ONLY_FILTER_GUIDANCE}`,
         ),
 });
 
