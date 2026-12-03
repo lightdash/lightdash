@@ -65,10 +65,14 @@ export const planPlainExploreNameOwners = ({
             isUserManagedExplore({
                 type: (explore.type ?? undefined) as ExploreType | undefined,
             }) ||
-            (explore.modelName !== null && explore.modelName !== explore.name)
+            (explore.modelName !== null &&
+                boundExploreName(explore.modelName) !== explore.name)
         )
             return;
-        setOwner(explore.name, explore.sourceUuid ?? primarySourceUuid);
+        setOwner(
+            explore.modelName ?? explore.name,
+            explore.sourceUuid ?? primarySourceUuid,
+        );
     });
     return owners;
 };
