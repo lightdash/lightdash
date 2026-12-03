@@ -67,9 +67,8 @@ import { VERSION } from '../version';
 type TraceSpanOptions = Parameters<typeof Sentry.startSpan>[0];
 
 /**
- * The span handed to traceSpan callbacks. Both the OTel span and the Sentry
- * span satisfy this surface, so call sites work in either mode.
- * No `end`: traceSpan ends the span when the callback settles.
+ * Span handed to traceSpan callbacks; OTel and Sentry spans both satisfy it.
+ * traceSpan ends the span when the callback settles, so there is no `end`.
  */
 export type TraceSpan = Pick<
     OtelSpan,
