@@ -1,3 +1,10 @@
+## [3.512.4](https://github.com/lightdash/lightdash/compare/3.512.3...3.512.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* let charts with unselected custom metrics hit pre-aggregates ([#34036](https://github.com/lightdash/lightdash/issues/34036)) ([c2e9f67](https://github.com/lightdash/lightdash/commit/c2e9f6781104dbd77f7d8707f8371ea1bc8e8837))
+
 ## [3.512.3](https://github.com/lightdash/lightdash/compare/3.512.2...3.512.3) (2026-12-03)
 
 

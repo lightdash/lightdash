@@ -1,8 +1,8 @@
 {
   "schemaVersion": "2",
-  "version": "3.512.3",
-  "previousVersion": "3.512.2",
-  "releaseDate": "2026-12-03T17:56:28.991Z",
+  "version": "3.512.4",
+  "previousVersion": "3.512.3",
+  "releaseDate": "2026-12-03T20:06:50.027Z",
   "migrations": {
     "present": false,
     "count": 0,
