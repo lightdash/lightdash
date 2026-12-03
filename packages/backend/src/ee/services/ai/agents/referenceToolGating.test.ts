@@ -30,6 +30,9 @@ const tools = () => ({
     runSql: tool({ inputSchema: z.object({}) }),
     editDbtProject: tool({ inputSchema: z.object({}) }),
     loadSkill: tool({ inputSchema: z.object({}) }),
+    readPage: tool({ inputSchema: z.object({}) }),
+    actOnPage: tool({ inputSchema: z.object({}) }),
+    navigateTo: tool({ inputSchema: z.object({}) }),
 });
 
 describe('intent toolbox', () => {
@@ -48,6 +51,7 @@ describe('intent toolbox', () => {
                             'getKnowledgeDocumentContent',
                             'findContent',
                             'readContent',
+                            'readPage',
                         ]);
                         return {
                             content: [
@@ -179,6 +183,33 @@ describe('intent toolbox', () => {
         expect(
             createIntentToolGate(tools(), 'repository_change').activeTools(),
         ).not.toContain('generateVisualization');
+    });
+});
+
+describe('turns about the app', () => {
+    it('starts with the tools that read, operate and move between pages, and no data tools', () => {
+        const active = createIntentToolGate(tools(), 'app_page').activeTools();
+        expect(active).toEqual(
+            expect.arrayContaining([
+                'readPage',
+                'actOnPage',
+                'navigateTo',
+                'loadSkill',
+                'loadAgentTools',
+            ]),
+        );
+        expect(active).not.toContain('runQuery');
+        expect(active).not.toContain('generateVisualization');
+    });
+
+    it('lets a data turn read the open page but not act on it', () => {
+        const active = createIntentToolGate(
+            tools(),
+            'data_answer',
+        ).activeTools();
+        expect(active).toContain('readPage');
+        expect(active).not.toContain('actOnPage');
+        expect(active).not.toContain('navigateTo');
     });
 });
 

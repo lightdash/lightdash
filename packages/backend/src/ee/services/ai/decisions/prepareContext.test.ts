@@ -241,6 +241,80 @@ describe('context preloading', () => {
         expect(context?.turnIntent).toBe(intent);
     });
 
+    it('offers the app turn type only when the chat can work on the open page', async () => {
+        const criteria: Record<string, unknown>[] = [];
+        const { args, dependencies, request } = setup();
+        args.availableSkills = [];
+        args.knowledgeDocuments = [];
+        args.messageHistory = [
+            { role: 'user', content: 'Take me to scheduled deliveries' },
+        ];
+        request.mockImplementation(async (_, init) => {
+            const body = JSON.parse(init?.body as string);
+            criteria.push(body.questions.turnIntent.criteria);
+            return Response.json({
+                model: 'test',
+                answers: { turnIntent: choice('other') },
+            });
+        });
+
+        await prepareRelevantContext(args, dependencies, {
+            loadAgentTools: getLoadAgentTools(),
+        } as unknown as ToolSet);
+        await prepareRelevantContext(args, dependencies, {
+            loadAgentTools: getLoadAgentTools(),
+            navigateTo: {},
+        } as unknown as ToolSet);
+
+        const [withoutPage, withPage] = criteria;
+        expect(withoutPage).not.toHaveProperty('app_page');
+        expect(withPage).toHaveProperty('app_page');
+    });
+
+    it('hands an app turn the guide to the app without a tool call', async () => {
+        const { args, dependencies, request, loadSkill } = setup();
+        args.availableSkills = [
+            {
+                name: 'using-the-app',
+                description: 'Find your way in the app',
+                resources: [],
+                source: 'builtIn',
+            },
+        ];
+        args.knowledgeDocuments = [];
+        args.messageHistory = [
+            { role: 'user', content: 'Take me to scheduled deliveries' },
+        ];
+        request.mockImplementation(async () =>
+            Response.json({
+                model: 'test',
+                answers: {
+                    turnIntent: choice('app_page'),
+                    skill: choice('none'),
+                    needsSkill: { type: 'noul', noul: 0.01 },
+                },
+            }),
+        );
+        loadSkill.mockResolvedValue({
+            name: 'using-the-app',
+            body: 'Scheduled deliveries live under project settings.',
+        });
+
+        const context = await prepareRelevantContext(args, dependencies, {
+            loadAgentTools: getLoadAgentTools(),
+            loadSkill: {},
+            navigateTo: {},
+        } as unknown as ToolSet);
+
+        expect(context?.turnIntent).toBe('app_page');
+        expect(loadSkill).toHaveBeenCalledWith('using-the-app', {
+            arguments: null,
+        });
+        expect(context?.content).toContain(
+            'Scheduled deliveries live under project settings.',
+        );
+    });
+
     it('omits disabled data app actions from the classifier', async () => {
         const { args, dependencies, request } = setup();
         args.availableSkills = [];
