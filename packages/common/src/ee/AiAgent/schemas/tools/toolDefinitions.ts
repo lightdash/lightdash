@@ -308,13 +308,10 @@ import {
     toolLoadSkillOutputSchema,
 } from './toolLoadSkillArgs';
 import {
-    ACT_ON_PAGE_TOOL_NAME,
     NAVIGATE_TO_TOOL_NAME,
     READ_PAGE_TOOL_NAME,
-    TOOL_ACT_ON_PAGE_DESCRIPTION,
     TOOL_NAVIGATE_TO_DESCRIPTION,
     TOOL_READ_PAGE_DESCRIPTION,
-    toolActOnPageArgsSchema,
     toolNavigateToArgsSchema,
     toolPageOutputSchema,
     toolReadPageArgsSchema,
@@ -1139,20 +1136,6 @@ export const readPageToolDefinition: ToolDefinitionWithoutMcpOutput<
     description: TOOL_READ_PAGE_DESCRIPTION,
     availability: ['agent'],
     inputSchema: toolReadPageArgsSchema,
-    agent: { outputSchema: toolPageOutputSchema },
-});
-
-export const actOnPageToolDefinition: ToolDefinitionWithoutMcpOutput<
-    'actOnPage',
-    typeof toolActOnPageArgsSchema,
-    typeof toolActOnPageArgsSchema,
-    typeof toolPageOutputSchema
-> = defineTool({
-    name: ACT_ON_PAGE_TOOL_NAME,
-    title: 'Act on page',
-    description: TOOL_ACT_ON_PAGE_DESCRIPTION,
-    availability: ['agent'],
-    inputSchema: toolActOnPageArgsSchema,
     agent: { outputSchema: toolPageOutputSchema },
 });
 
@@ -2183,7 +2166,6 @@ type AgentToolDefinitionsByName = {
     updateUserName: typeof updateUserNameToolDefinition;
     askUser: typeof askUserToolDefinition;
     readPage: typeof readPageToolDefinition;
-    actOnPage: typeof actOnPageToolDefinition;
     navigateTo: typeof navigateToToolDefinition;
     runContentQuery: typeof runContentQueryToolDefinition;
     listContent: typeof listContentToolDefinition;
@@ -2256,7 +2238,6 @@ export const agentToolDefinitionsByName: AgentToolDefinitionsByName = {
     updateUserName: updateUserNameToolDefinition,
     askUser: askUserToolDefinition,
     readPage: readPageToolDefinition,
-    actOnPage: actOnPageToolDefinition,
     navigateTo: navigateToToolDefinition,
     runContentQuery: runContentQueryToolDefinition,
     listContent: listContentToolDefinition,
@@ -2336,7 +2317,6 @@ export const builtInToolDefinitions: readonly ToolDefinitionInstance[] = [
     updateUserNameToolDefinition,
     askUserToolDefinition,
     readPageToolDefinition,
-    actOnPageToolDefinition,
     navigateToToolDefinition,
     runContentQueryToolDefinition,
     listContentToolDefinition,

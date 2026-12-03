@@ -464,6 +464,8 @@ export type AiPromptContextItemInput =
           type: 'page';
           path: string;
           title: string;
+          // What the page showed at a glance; null when it was not read.
+          summary: string | null;
       };
 
 export type AiPromptContextInput = AiPromptContextItemInput[];
@@ -660,6 +662,8 @@ export type AiPromptContextItem =
           type: 'page';
           path: string;
           title: string;
+          // What the page showed at a glance; null when it was not read.
+          summary: string | null;
       }
     | {
           type: 'design';

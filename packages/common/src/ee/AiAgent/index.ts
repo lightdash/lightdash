@@ -992,7 +992,7 @@ export type ApiAiAgentSqlApprovalRequest = {
 export type ApiAiAgentPageToolResultRequest = {
     status: 'success' | 'error';
     error: string | null;
-    page: { path: string; title: string; outline: string } | null;
+    page: { path: string; title: string; outline: string | null } | null;
 };
 
 export type ApiAiAgentThreadStreamRequest = {

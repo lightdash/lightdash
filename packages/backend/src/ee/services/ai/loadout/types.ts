@@ -45,7 +45,6 @@ export const AGENT_TOOL_NAMES = [
     'updateUserName',
     'askUser',
     'readPage',
-    'actOnPage',
     'navigateTo',
     'readContent',
     'editContent',

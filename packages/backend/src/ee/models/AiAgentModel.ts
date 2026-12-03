@@ -101,6 +101,7 @@ import {
     KnexPaginatedData,
     NotFoundError,
     NotImplementedError,
+    PAGE_SUMMARY_MAX_LENGTH,
     ParameterError,
     parseAiArtifactChartConfig,
     ProjectType,
@@ -197,6 +198,7 @@ import {
     AiPromptDataAppSnapshot,
     AiPromptDecisionTableName,
     AiPromptInterruptTableName,
+    AiPromptPageSnapshot,
     AiPromptSkillSnapshot,
     AiPromptSteerTableName,
     AiPromptTableName,
@@ -7889,6 +7891,13 @@ export class AiAgentModel {
                         entity_uuid: null,
                         entity_ref: ctx.path,
                         display_name: ctx.title,
+                        runtime_overrides: {
+                            summary:
+                                ctx.summary?.slice(
+                                    0,
+                                    PAGE_SUMMARY_MAX_LENGTH,
+                                ) ?? null,
+                        } satisfies AiPromptPageSnapshot,
                     };
                 case 'design':
                     return {
@@ -8562,6 +8571,9 @@ export class AiAgentModel {
                     type: 'page',
                     path: row.entity_ref,
                     title: row.display_name ?? '',
+                    summary:
+                        (row.runtime_overrides as AiPromptPageSnapshot | null)
+                            ?.summary ?? null,
                 };
             case 'design': {
                 const designUuid = requireEntityUuid();

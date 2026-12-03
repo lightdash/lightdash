@@ -43,7 +43,6 @@ const TOOL_NAME_TO_DB_TOOL_NAME = {
     updateUserName: 'update_user_name',
     askUser: 'ask_user',
     readPage: 'read_page',
-    actOnPage: 'act_on_page',
     navigateTo: 'navigate_to',
     loadSkill: 'load_skill',
     generateHashes: 'generate_hashes',

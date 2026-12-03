@@ -1,153 +1,72 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-    runPageTool,
-    type PageRefs,
-    type PageToolEnvironment,
-} from './runPageTool';
+import { runPageTool, type PageToolEnvironment } from './runPageTool';
 
-type Recorded = { navigations: string[]; confirmations: string[] };
-
-const makeEnvironment = (
-    agrees: boolean,
-): { environment: PageToolEnvironment; recorded: Recorded } => {
-    const recorded: Recorded = { navigations: [], confirmations: [] };
-    const store: { refs: PageRefs } = { refs: new Map() };
+const makeEnvironment = (): {
+    environment: PageToolEnvironment;
+    navigations: string[];
+} => {
+    const navigations: string[] = [];
     return {
-        recorded,
+        navigations,
         environment: {
             navigate: (path) => {
-                recorded.navigations.push(path);
-            },
-            confirm: async (label) => {
-                recorded.confirmations.push(label);
-                return agrees;
+                navigations.push(path);
+                window.history.pushState(null, '', path);
             },
             settle: async () => {},
-            getRefs: () => store.refs,
-            setRefs: (refs) => {
-                store.refs = refs;
-            },
         },
     };
 };
 
-const mountButton = (label: string): { clicks: string[] } => {
-    document.body.innerHTML = `<button>${label}</button>`;
-    const clicks: string[] = [];
-    document
-        .querySelector('button')
-        ?.addEventListener('click', () => clicks.push(label));
-    return { clicks };
-};
-
-const click = { action: 'click', ref: 'e1', value: null };
-
 afterEach(() => {
     document.body.innerHTML = '';
+    window.history.pushState(null, '', '/');
 });
 
 describe('runPageTool', () => {
-    it('reads the page and then acts on a ref from that reading', async () => {
-        const { clicks } = mountButton('Next tab');
-        const { environment } = makeEnvironment(true);
+    it('reads what the page shows', async () => {
+        document.body.innerHTML = '<main><h1>Saved charts</h1></main>';
+        const { environment } = makeEnvironment();
 
         const read = await runPageTool(
             { toolName: 'readPage', toolArgs: {} },
             environment,
         );
-        const acted = await runPageTool(
-            { toolName: 'actOnPage', toolArgs: click },
-            environment,
-        );
 
-        expect(read.page?.outline).toBe('- button "Next tab" [ref=e1]');
-        expect(acted.status).toBe('success');
-        expect(clicks).toEqual(['Next tab']);
+        expect(read.status).toBe('success');
+        expect(read.page?.outline).toContain('heading "Saved charts"');
     });
 
-    it('asks the person before a click that deletes something', async () => {
-        const { clicks } = mountButton('Delete dashboard');
-        const { environment, recorded } = makeEnvironment(true);
-        await runPageTool({ toolName: 'readPage', toolArgs: {} }, environment);
+    it('takes the user to an app page without reading it', async () => {
+        document.body.innerHTML = '<main><h1>Saved charts</h1></main>';
+        const { environment, navigations } = makeEnvironment();
 
-        await runPageTool(
-            { toolName: 'actOnPage', toolArgs: click },
-            environment,
-        );
-
-        expect(recorded.confirmations).toEqual(['Delete dashboard']);
-        expect(clicks).toEqual(['Delete dashboard']);
-    });
-
-    it('does nothing when the person declines', async () => {
-        const { clicks } = mountButton('Delete dashboard');
-        const { environment } = makeEnvironment(false);
-        await runPageTool({ toolName: 'readPage', toolArgs: {} }, environment);
-
-        const result = await runPageTool(
-            { toolName: 'actOnPage', toolArgs: click },
-            environment,
-        );
-
-        expect(result.status).toBe('error');
-        expect(result.error).toContain('declined');
-        expect(clicks).toEqual([]);
-    });
-
-    it('does not ask before an ordinary click', async () => {
-        mountButton('Next tab');
-        const { environment, recorded } = makeEnvironment(true);
-        await runPageTool({ toolName: 'readPage', toolArgs: {} }, environment);
-
-        await runPageTool(
-            { toolName: 'actOnPage', toolArgs: click },
-            environment,
-        );
-
-        expect(recorded.confirmations).toEqual([]);
-    });
-
-    it('will not follow a link that leaves the app', async () => {
-        document.body.innerHTML = `<a href="https://example.com/elsewhere">Docs</a>`;
-        const { environment } = makeEnvironment(true);
-        await runPageTool({ toolName: 'readPage', toolArgs: {} }, environment);
-
-        const result = await runPageTool(
-            { toolName: 'actOnPage', toolArgs: click },
-            environment,
-        );
-
-        expect(result.status).toBe('error');
-        expect(result.error).toContain('leaves the app');
-    });
-
-    it('takes the person to an app path', async () => {
-        const { environment, recorded } = makeEnvironment(true);
-
-        const result = await runPageTool(
+        const moved = await runPageTool(
             {
                 toolName: 'navigateTo',
-                toolArgs: { path: '/projects/p1/dashboards' },
+                toolArgs: { path: '/projects/p1/saved' },
             },
             environment,
         );
 
-        expect(result.status).toBe('success');
-        expect(recorded.navigations).toEqual(['/projects/p1/dashboards']);
+        expect(navigations).toEqual(['/projects/p1/saved']);
+        expect(moved.status).toBe('success');
+        expect(moved.page?.path).toBe('/projects/p1/saved');
+        expect(moved.page?.outline).toBeNull();
     });
 
     it.each(['https://example.com', '//example.com', 'projects/p1'])(
-        'refuses to navigate to %s',
+        'refuses to leave the app for %s',
         async (path) => {
-            const { environment, recorded } = makeEnvironment(true);
+            const { environment, navigations } = makeEnvironment();
 
-            const result = await runPageTool(
+            const moved = await runPageTool(
                 { toolName: 'navigateTo', toolArgs: { path } },
                 environment,
             );
 
-            expect(result.status).toBe('error');
-            expect(recorded.navigations).toEqual([]);
+            expect(moved.status).toBe('error');
+            expect(navigations).toEqual([]);
         },
     );
 });

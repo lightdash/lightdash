@@ -38,6 +38,7 @@ describe('AiAgentService.createPinnedContextMessage open page', () => {
                 type: 'page',
                 path: '/projects/p1/dashboards/dashboard-1/view',
                 title: 'Executive dashboard',
+                summary: null,
             },
         ]);
         expect(content).toContain(
@@ -48,11 +49,17 @@ describe('AiAgentService.createPinnedContextMessage open page', () => {
     it('describes the page on its own when the pinned dashboard is a different one', () => {
         const content = buildMessage([
             dashboard,
-            { type: 'page', path: '/projects/p1/saved', title: 'Saved charts' },
+            {
+                type: 'page',
+                path: '/projects/p1/saved',
+                title: 'Saved charts',
+                summary: '- heading "Saved charts"\n- table (12 rows)',
+            },
         ]);
         expect(content).toContain(
             'which they have open now: "Saved charts" (path: /projects/p1/saved)',
         );
+        expect(content).toContain('    - table (12 rows)');
     });
 });
 

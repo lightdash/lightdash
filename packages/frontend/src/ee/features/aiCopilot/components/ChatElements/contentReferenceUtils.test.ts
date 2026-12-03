@@ -20,7 +20,12 @@ describe('contentReferenceUtils', () => {
 
     it('leaves a typed word alone when it is the title of the attached page', () => {
         const result = buildContentReferenceSegments('open the Charts list', [
-            { type: 'page', path: '/projects/p1/saved', title: 'Charts' },
+            {
+                type: 'page',
+                path: '/projects/p1/saved',
+                title: 'Charts',
+                summary: null,
+            },
         ]);
         expect(result.segments).toEqual([
             { type: 'text', text: 'open the Charts list' },
@@ -31,7 +36,12 @@ describe('contentReferenceUtils', () => {
     it('tells two attached pages apart by their path', () => {
         const keys = ['/projects/p1/saved', '/projects/p1/dashboards'].map(
             (path) =>
-                getPromptContextItemKey({ type: 'page', path, title: 'Page' }),
+                getPromptContextItemKey({
+                    type: 'page',
+                    path,
+                    title: 'Page',
+                    summary: null,
+                }),
         );
         expect(new Set(keys).size).toBe(2);
     });

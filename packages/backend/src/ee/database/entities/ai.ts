@@ -649,6 +649,11 @@ export type AiPromptDataAppSnapshot = {
     version: number | null;
 };
 
+// What the open page showed at a glance, stored in runtime_overrides.
+export type AiPromptPageSnapshot = {
+    summary: string | null;
+};
+
 export type DbAiPromptContext = {
     ai_prompt_context_uuid: string;
     ai_prompt_uuid: string;
@@ -671,6 +676,7 @@ export type DbAiPromptContext = {
         | AiPromptComposerNodeSnapshot
         | AiPromptDataAppRestoreSnapshot
         | AiPromptDataAppSnapshot
+        | AiPromptPageSnapshot
         | AiPromptSkillSnapshot
         | null;
     created_at: Date;

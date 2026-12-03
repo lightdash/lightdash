@@ -5,7 +5,7 @@ import { toPageToolOutput } from './pageTools';
 const page = {
     path: '/projects/p1/dashboards/d1',
     title: 'Sales overview',
-    outline: '- button "Add filter" [ref=e1]',
+    outline: '- button "Add filter"',
 };
 
 describe('toPageToolOutput', () => {
@@ -19,21 +19,33 @@ describe('toPageToolOutput', () => {
         expect(toolPageOutputSchema.safeParse(output).success).toBe(true);
         expect(output.metadata.status).toBe('success');
         expect(output.structuredContent).toEqual(page);
-        expect(output.result).toContain('- button "Add filter" [ref=e1]');
+        expect(output.result).toContain('- button "Add filter"');
         expect(output.result).toContain('/projects/p1/dashboards/d1');
     });
 
-    it('reports a failed action together with the page as it is now', () => {
+    it('reports where a navigation landed without the content of the page', () => {
+        const output = toPageToolOutput({
+            status: 'success',
+            error: null,
+            page: { ...page, outline: null },
+        });
+
+        expect(toolPageOutputSchema.safeParse(output).success).toBe(true);
+        expect(output.result).toBe(
+            'Page: /projects/p1/dashboards/d1\nTitle: Sales overview',
+        );
+    });
+
+    it('passes on why the page could not do it', () => {
         const output = toPageToolOutput({
             status: 'error',
-            error: 'The user declined. Nothing was changed.',
-            page,
+            error: 'path must be an app path starting with "/".',
+            page: null,
         });
 
         expect(toolPageOutputSchema.safeParse(output).success).toBe(true);
         expect(output.metadata.status).toBe('error');
-        expect(output.result).toContain('The user declined');
-        expect(output.result).toContain('- button "Add filter" [ref=e1]');
+        expect(output.result).toContain('app path');
     });
 
     it('tells the model not to retry when the tab never answered', () => {

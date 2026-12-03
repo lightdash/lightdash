@@ -29,7 +29,6 @@ const TOOLS_WITHOUT_DESCRIPTION = [
     'updateUserName',
     'askUser',
     'readPage',
-    'actOnPage',
     'navigateTo',
     'syncDbtProject',
     'runMetricQuery',

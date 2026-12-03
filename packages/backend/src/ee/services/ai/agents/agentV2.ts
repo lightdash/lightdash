@@ -144,7 +144,7 @@ import { getLoadMcpTools } from '../tools/loadMcpTools';
 import { getLoadProjectContext } from '../tools/loadProjectContext';
 import { getLoadedSkillKeys, getLoadSkill } from '../tools/loadSkill';
 import { getProjectContextSearchEntries } from '../tools/memoryProjectContext';
-import { getActOnPage, getNavigateTo, getReadPage } from '../tools/pageTools';
+import { getNavigateTo, getReadPage } from '../tools/pageTools';
 import { getRead } from '../tools/read';
 import { getReadAttachments } from '../tools/readAttachments';
 import { getReadContent } from '../tools/readContent';
@@ -2015,10 +2015,6 @@ export const getAgentTools = (
         askUser: () => getAskUser(),
         readPage: () =>
             getReadPage({
-                takePageToolResult: dependencies.takePageToolResult,
-            }),
-        actOnPage: () =>
-            getActOnPage({
                 takePageToolResult: dependencies.takePageToolResult,
             }),
         navigateTo: () =>

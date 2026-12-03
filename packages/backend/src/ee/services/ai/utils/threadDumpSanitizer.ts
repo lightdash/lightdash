@@ -82,7 +82,6 @@ const DUMP_TOOL_RESULT_POLICIES = {
     readAttachments: 'omit',
     // a page outline quotes whatever the page displays, data values included
     readPage: 'omit',
-    actOnPage: 'omit',
     navigateTo: 'omit',
     exploreRepo: 'omit',
     getPullRequestDiff: 'omit',

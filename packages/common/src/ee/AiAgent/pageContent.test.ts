@@ -20,6 +20,7 @@ const pageOf = (path: string): AiPromptContextItemInput => ({
     type: 'page',
     path,
     title: 'Some title',
+    summary: null,
 });
 
 describe('getPageContentRef', () => {

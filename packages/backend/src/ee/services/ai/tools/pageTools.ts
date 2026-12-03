@@ -1,5 +1,4 @@
 import {
-    actOnPageToolDefinition,
     isSlackPrompt,
     navigateToToolDefinition,
     readPageToolDefinition,
@@ -26,8 +25,8 @@ type PageToolOutput =
     | ExecuteStructuredToolResult<PageState>
     | ExecuteToolErrorResult;
 
-// Long enough for the user to answer a confirmation in their tab.
-const PAGE_TOOL_TIMEOUT_MS = 2 * 60 * 1000;
+// A page that is still loading settles within a few seconds.
+const PAGE_TOOL_TIMEOUT_MS = 30 * 1000;
 
 const NO_REPORT =
     'The page did not answer. The user may have closed or left the tab; tell them what you were about to do instead of retrying.';
@@ -49,7 +48,11 @@ export const canOfferPageTools = (
     executionMode === 'standard';
 
 const renderPage = ({ path, title, outline }: PageState): string =>
-    `Page: ${path}\nTitle: ${title}\n\n${outline}`;
+    [
+        `Page: ${path}`,
+        `Title: ${title}`,
+        ...(outline ? ['', outline] : []),
+    ].join('\n');
 
 export const toPageToolOutput = (
     report: PageToolBrowserResult | null,
@@ -78,14 +81,6 @@ const waitForPage =
 export const getReadPage = (dependencies: Dependencies) =>
     tool({
         ...readPageToolDefinition.for('agent'),
-        execute: async (_input, { toolCallId }) =>
-            waitForPage(dependencies)(toolCallId),
-        toModelOutput: ({ output }) => toModelOutput(output),
-    });
-
-export const getActOnPage = (dependencies: Dependencies) =>
-    tool({
-        ...actOnPageToolDefinition.for('agent'),
         execute: async (_input, { toolCallId }) =>
             waitForPage(dependencies)(toolCallId),
         toModelOutput: ({ output }) => toModelOutput(output),

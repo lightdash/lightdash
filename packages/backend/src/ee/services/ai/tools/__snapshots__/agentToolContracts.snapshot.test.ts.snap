@@ -27553,7 +27553,6 @@ exports[`AI agent tool contracts > matches the shared agent tool definition name
   "updateUserName",
   "askUser",
   "readPage",
-  "actOnPage",
   "navigateTo",
   "runContentQuery",
   "listContent",

@@ -132,7 +132,7 @@ export const useLauncherNextPromptContext = ({
             if (isPageContextDismissed) return withPinned;
             const curated = curateContext(withPinned);
             if (!canWorkOnPage) return curated;
-            const page = { type: 'page' as const, ...openPage };
+            const page = { type: 'page' as const, ...openPage, summary: null };
             // Like the dashboard on screen, the chart goes out once per thread.
             const isChartKnown =
                 findPageContentItem(openPage.path, [

@@ -27,7 +27,6 @@
         "writeback"
     ],
     "toolNames": [
-        "actOnPage",
         "analyzeFieldImpact",
         "askUser",
         "closePullRequest",
