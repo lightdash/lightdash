@@ -1,5 +1,6 @@
 import { combineManifestSources } from '../dbt/manifest';
 import { isLightdashYamlModelNode, SupportedDbtAdapter } from '../types/dbt';
+import { ParseError } from '../types/errors';
 import { DimensionType } from '../types/field';
 import type { LightdashModel } from '../types/lightdashModel';
 import {
@@ -87,6 +88,36 @@ describe('convertLightdashModelsToDbtManifest', () => {
             adapter_type: SupportedDbtAdapter.POSTGRES,
             project_name: 'lightdash_yaml_acme_analytics',
         });
+    });
+
+    it('refuses a dimension name that would replace the prototype of the columns object', () => {
+        expect(() =>
+            convertLightdashModelsToDbtManifest({
+                models: [
+                    {
+                        ...model('orders'),
+                        dimensions: [
+                            {
+                                name: 'id',
+                                type: DimensionType.NUMBER,
+                                sql: '${TABLE}.id',
+                            },
+                            {
+                                name: '__proto__',
+                                type: DimensionType.STRING,
+                                sql: '${TABLE}.status',
+                            },
+                        ],
+                    },
+                ],
+                adapterType: SupportedDbtAdapter.POSTGRES,
+                projectName: 'lightdash_yaml_acme_analytics',
+            }),
+        ).toThrow(
+            new ParseError(
+                'Invalid Lightdash model in models/orders.yml: the dimension name "__proto__" is reserved. Rename the dimension.',
+            ),
+        );
     });
 });
 
