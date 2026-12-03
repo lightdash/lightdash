@@ -1,8 +1,10 @@
 import { DimensionType, FilterOperator } from '@lightdash/common';
 import { z } from 'zod';
 import {
-    type LiveDimensionDefinition,
-    type LiveExploreDefinition,
+    column,
+    toUniqueLiveColumnKeys,
+    type LiveCatalogColumn,
+    type LiveModelDimension,
     type LiveRuntime,
 } from '../../sdk';
 import { PylonAccessError } from './api';
@@ -26,8 +28,8 @@ export const readPylonCustomFieldSlug = (apiName: string): string | null =>
         : null;
 
 /** Whether a column is a custom field a request may ask for. */
-export const isPylonCustomFieldColumn = (column: string) => {
-    const slug = readPylonCustomFieldSlug(column);
+export const isPylonCustomFieldColumn = (requested: string) => {
+    const slug = readPylonCustomFieldSlug(requested);
     return slug !== null && isPylonCustomFieldSlug(slug);
 };
 
@@ -319,17 +321,19 @@ const toFieldName = (slug: string, reserved: ReadonlySet<string>) => {
 };
 
 /**
- * The definition with a dimension per custom field it doesn't declare.
- * Each is named after its slug, or prefixed when that is taken; unknown
- * types add nothing.
+ * A column and a dimension per custom field the explore doesn't declare.
+ * Each dimension is named after its slug, or prefixed when that is taken,
+ * and each column key comes from its API name, after the `taken` ones;
+ * unknown types add nothing.
  */
-export const withPylonCustomFields = <D extends LiveExploreDefinition>(
-    definition: D,
+export const toPylonCustomFieldColumns = (
+    explore: string,
     fields: PylonCustomField[] | undefined,
-): D => {
-    const taken = new Set(definition.dimensions.map(({ name }) => name));
-    const declaredSlugs = DECLARED_CUSTOM_FIELDS[definition.name] ?? [];
-    const dimensions = (fields ?? [])
+    taken: { names: Iterable<string>; keys: Iterable<string> },
+): { columns: LiveCatalogColumn[]; dimensions: LiveModelDimension[] } => {
+    const names = new Set(taken.names);
+    const declaredSlugs = DECLARED_CUSTOM_FIELDS[explore] ?? [];
+    const kept = (fields ?? [])
         .filter(
             ({ slug, type }) =>
                 isPylonCustomFieldSlug(slug) &&
@@ -337,11 +341,22 @@ export const withPylonCustomFields = <D extends LiveExploreDefinition>(
                 !declaredSlugs.includes(slug),
         )
         .slice(0, MAX_CUSTOM_FIELDS)
-        .flatMap((field): LiveDimensionDefinition[] => {
+        .flatMap((field) => {
+            const name = toFieldName(field.slug, names);
+            if (names.has(name)) return [];
+            names.add(name);
+            return [{ field, name }];
+        });
+    const keys = toUniqueLiveColumnKeys(
+        kept.map(({ field }) => toPylonCustomFieldApiName(field.slug)),
+        taken.keys,
+    );
+    return kept.reduce<{
+        columns: LiveCatalogColumn[];
+        dimensions: LiveModelDimension[];
+    }>(
+        (result, { field, name }, index) => {
             const rule = CUSTOM_FIELD_RULES[field.type];
-            const name = toFieldName(field.slug, taken);
-            if (taken.has(name)) return [];
-            taken.add(name);
             const aiHint = [
                 rule.isList
                     ? 'Several values are joined with commas; "is" keeps records with any of them.'
@@ -350,22 +365,30 @@ export const withPylonCustomFields = <D extends LiveExploreDefinition>(
             ]
                 .filter(Boolean)
                 .join(' ');
-            return [
-                {
-                    name,
-                    apiName: toPylonCustomFieldApiName(field.slug),
-                    label: field.label.trim() || field.slug,
-                    description:
-                        field.description?.trim() ||
-                        `The ${field.label.trim() || field.slug} custom field in Pylon.`,
-                    ...(aiHint ? { aiHint } : {}),
-                    type: rule.type,
-                    filterOperators: rule.filterOperators,
-                },
-            ];
-        });
-    return {
-        ...definition,
-        dimensions: [...definition.dimensions, ...dimensions],
-    };
+            return {
+                columns: [
+                    ...result.columns,
+                    column({
+                        key: keys[index],
+                        vendorKey: toPylonCustomFieldApiName(field.slug),
+                        type: rule.type,
+                        filterOperators: rule.filterOperators,
+                    }),
+                ],
+                dimensions: [
+                    ...result.dimensions,
+                    {
+                        name,
+                        column: keys[index],
+                        label: field.label.trim() || field.slug,
+                        description:
+                            field.description?.trim() ||
+                            `The ${field.label.trim() || field.slug} custom field in Pylon.`,
+                        ...(aiHint ? { aiHint } : {}),
+                    },
+                ],
+            };
+        },
+        { columns: [], dimensions: [] },
+    );
 };

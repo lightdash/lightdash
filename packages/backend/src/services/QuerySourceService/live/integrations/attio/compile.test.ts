@@ -166,7 +166,7 @@ describe('Attio explores', () => {
             ['users', 'Users'],
             ['workspaces', 'Workspaces'],
         ]);
-        expect(attioIntegration.model.explores).toBe(ATTIO_EXPLORES);
+        expect(attioIntegration.model.explores).toStrictEqual(ATTIO_EXPLORES);
     });
 
     it('reads each object from its explore name', () => {

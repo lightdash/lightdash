@@ -6,12 +6,19 @@ import {
 } from '@lightdash/common';
 import { z } from 'zod';
 import {
-    defineLiveModel,
-    dimension,
+    buildLiveExploreDefinition,
+    buildLiveExploreDefinitions,
+    column,
+    defineLiveCatalogModel,
     toLiveModelName,
-    type LiveDimensionDefinition,
+    toUniqueLiveColumnKeys,
+    type LiveCatalog,
+    type LiveCatalogColumn,
+    type LiveCatalogTable,
+    type LiveDefaultModel,
     type LiveExploreDefinition,
     type LiveModel,
+    type LiveModelDimension,
     type LiveRuntime,
 } from '../../sdk';
 
@@ -72,23 +79,31 @@ const RECORDS_AI_HINT =
     'Read live from the Airtable Web API, one row per record of the table. There are no metrics: count, sum or average by aggregating rows, e.g. count records per week of Created time. Filters, sorts and the row limit run in Airtable; one query reads at most 4,999 records, so filter large tables. Linked records read as record ids, lookups as the looked-up values, people as their names.';
 
 /** Every record's id and creation time, which Airtable sends beside its fields. */
-const RECORD_DIMENSIONS: LiveDimensionDefinition[] = [
-    dimension({
-        name: 'record_id',
-        apiName: AIRTABLE_RECORD_ID,
-        label: 'Record ID',
+const RECORD_COLUMNS: LiveCatalogColumn[] = [
+    column({
+        vendorKey: AIRTABLE_RECORD_ID,
         type: DimensionType.STRING,
         filterOperators: [...VALUE_FILTERS],
-        description: "The record's Airtable id, rec followed by 14 characters.",
     }),
-    dimension({
-        name: 'created_time',
-        apiName: AIRTABLE_CREATED_TIME,
-        label: 'Created time',
+    column({
+        vendorKey: AIRTABLE_CREATED_TIME,
         type: DimensionType.TIMESTAMP,
         filterOperators: AIRTABLE_TIMESTAMP_FILTERS,
-        description: 'When the record was created, in UTC.',
     }),
+];
+
+const RECORD_DIMENSIONS: LiveModelDimension[] = [
+    {
+        name: 'record_id',
+        column: 'id',
+        label: 'Record ID',
+        description: "The record's Airtable id, rec followed by 14 characters.",
+    },
+    {
+        column: 'created_time',
+        label: 'Created time',
+        description: 'When the record was created, in UTC.',
+    },
 ];
 
 /** The base schema's keys for one table, as the tables explore reads them. */
@@ -101,66 +116,97 @@ export const AIRTABLE_TABLE_COLUMNS = {
 } as const;
 
 /**
- * The tables of the base, one row each, from the base schema. Every source
- * has it; each table's records are an explore of their own.
+ * What Airtable offers every source: the tables of the base, from the base
+ * schema. Each table's records are a table of their own, from the scan.
  */
-export const AIRTABLE_TABLES_EXPLORE: LiveExploreDefinition = {
+export const AIRTABLE_CATALOG: LiveCatalog = {
+    kind: 'records',
+    tables: [
+        {
+            name: 'tables',
+            maxDimensions: null,
+            maxMetrics: null,
+            dateRange: null,
+            incompatible: [],
+            columns: [
+                column({
+                    vendorKey: AIRTABLE_TABLE_COLUMNS.id,
+                    type: DimensionType.STRING,
+                    filterOperators: [],
+                }),
+                column({
+                    vendorKey: AIRTABLE_TABLE_COLUMNS.name,
+                    type: DimensionType.STRING,
+                    filterOperators: [],
+                }),
+                column({
+                    vendorKey: AIRTABLE_TABLE_COLUMNS.description,
+                    type: DimensionType.STRING,
+                    filterOperators: [],
+                }),
+                column({
+                    vendorKey: AIRTABLE_TABLE_COLUMNS.primaryField,
+                    type: DimensionType.STRING,
+                    filterOperators: [],
+                }),
+                column({
+                    vendorKey: AIRTABLE_TABLE_COLUMNS.fieldCount,
+                    type: DimensionType.NUMBER,
+                    filterOperators: [],
+                }),
+            ],
+        },
+    ],
+};
+
+/** The tables of the base, one row each. */
+const AIRTABLE_TABLES_MODEL: LiveDefaultModel = {
     name: 'tables',
+    table: 'tables',
     label: 'Tables',
     description:
         'The tables of an Airtable base, one row per table, with their primary field and number of fields.',
     aiHint: "Lists the base's tables; read a table's records from its own explore. Filters and sorts run in Lightdash.",
-    maxDimensions: null,
-    maxMetrics: null,
-    dateRange: null,
-    incompatible: [],
     dimensions: [
-        dimension({
+        {
             name: 'table_id',
-            apiName: AIRTABLE_TABLE_COLUMNS.id,
+            column: 'id',
             label: 'Table ID',
-            type: DimensionType.STRING,
-            filterOperators: [],
             description:
                 "The table's Airtable id, tbl followed by 14 characters.",
-        }),
-        dimension({
-            name: 'name',
-            apiName: AIRTABLE_TABLE_COLUMNS.name,
+        },
+        {
+            column: 'name',
             label: 'Name',
-            type: DimensionType.STRING,
-            filterOperators: [],
             description: 'The name of the table.',
-        }),
-        dimension({
-            name: 'description',
-            apiName: AIRTABLE_TABLE_COLUMNS.description,
+        },
+        {
+            column: 'description',
             label: 'Description',
-            type: DimensionType.STRING,
-            filterOperators: [],
             description: "The table's description in Airtable.",
-        }),
-        dimension({
-            name: 'primary_field',
-            apiName: AIRTABLE_TABLE_COLUMNS.primaryField,
+        },
+        {
+            column: 'primary_field',
             label: 'Primary field',
-            type: DimensionType.STRING,
-            filterOperators: [],
             description: "The name of the table's primary field.",
-        }),
-        dimension({
-            name: 'field_count',
-            apiName: AIRTABLE_TABLE_COLUMNS.fieldCount,
+        },
+        {
+            column: 'field_count',
             label: 'Fields',
-            type: DimensionType.NUMBER,
-            filterOperators: [],
             description: 'How many fields the table has.',
-        }),
+        },
     ],
     metrics: [],
 };
 
-export const AIRTABLE_EXPLORES = [AIRTABLE_TABLES_EXPLORE] as const;
+export const AIRTABLE_MODELS = [AIRTABLE_TABLES_MODEL];
+
+export const AIRTABLE_EXPLORES = buildLiveExploreDefinitions(
+    AIRTABLE_CATALOG,
+    AIRTABLE_MODELS,
+);
+
+export const [AIRTABLE_TABLES_EXPLORE] = AIRTABLE_EXPLORES;
 
 const fieldSchema = z.object({
     id: z.string(),
@@ -211,7 +257,7 @@ const TIMESTAMP_TYPES = new Set([
 /** Fields with no value to read. */
 const SKIPPED_TYPES = new Set(['button']);
 
-type FieldRules = Pick<LiveDimensionDefinition, 'type' | 'filterOperators'>;
+type FieldRules = Pick<LiveCatalogColumn, 'type' | 'filterOperators'>;
 
 const toFieldRules = (type: string): FieldRules => {
     if (NUMBER_TYPES.has(type)) {
@@ -269,48 +315,83 @@ const getReadableFields = (fields: AirtableField[]) =>
         .slice(0, AIRTABLE_MAX_FIELDS);
 
 /**
- * One table's explore: its records, with the record id, creation time and
- * one dimension per readable field. Named from the table's id, which
- * survives renames; on from the start, since the tables are the base.
+ * One table's catalog table and default model: its records, with the record
+ * id, creation time and a column and dimension per readable field. Named
+ * from the table's id, which survives renames; on from the start, since the
+ * tables are the base.
  */
-export const toAirtableTableExplore = (
+export const toAirtableRecordsTable = (
     table: AirtableTable,
-): LiveExploreDefinition => {
-    const taken = new Set(RECORD_DIMENSIONS.map(({ name }) => name));
-    const fields = getReadableFields(table.fields).map(
-        (field): LiveDimensionDefinition => {
-            const base = toBaseFieldName(field.name);
-            let name = base;
-            for (let suffix = 2; taken.has(name); suffix += 1) {
-                name = `${base}_${suffix}`;
-            }
-            taken.add(name);
-            return dimension({
-                name,
-                apiName: field.name,
-                label: field.name,
+): { table: LiveCatalogTable; model: LiveDefaultModel } => {
+    const readable = getReadableFields(table.fields);
+    const keys = toUniqueLiveColumnKeys(
+        readable.map(({ name }) => name),
+        RECORD_COLUMNS.map(({ key }) => key),
+    );
+    const taken = new Set(
+        RECORD_DIMENSIONS.map(({ name, column: key }) => name ?? key),
+    );
+    const scanned = readable.map((field, index) => {
+        const base = toBaseFieldName(field.name);
+        let name = base;
+        for (let suffix = 2; taken.has(name); suffix += 1) {
+            name = `${base}_${suffix}`;
+        }
+        taken.add(name);
+        const key = keys[index];
+        return {
+            column: column({
+                key,
+                vendorKey: field.name,
                 ...toFieldRules(getValueType(field)),
+            }),
+            dimension: {
+                ...(name !== key ? { name } : {}),
+                column: key,
+                label: field.name,
                 description:
                     field.description?.trim() ||
                     `${field.name} (${field.type})`,
-            });
-        },
-    );
+            },
+        };
+    });
+    const name = toLiveModelName(table.id);
     return {
-        name: toLiveModelName(table.id),
-        apiName: table.id,
-        label: table.name,
-        description:
-            table.description?.trim() ||
-            `Records of the ${table.name} table in an Airtable base, read live through the Airtable Web API, one row per record.`,
-        aiHint: RECORDS_AI_HINT,
-        maxDimensions: null,
-        maxMetrics: null,
-        dateRange: null,
-        incompatible: [],
-        dimensions: [...RECORD_DIMENSIONS, ...fields],
-        metrics: [],
+        table: {
+            name,
+            apiName: table.id,
+            maxDimensions: null,
+            maxMetrics: null,
+            dateRange: null,
+            incompatible: [],
+            columns: [
+                ...RECORD_COLUMNS,
+                ...scanned.map(({ column: col }) => col),
+            ],
+        },
+        model: {
+            name,
+            table: name,
+            label: table.name,
+            description:
+                table.description?.trim() ||
+                `Records of the ${table.name} table in an Airtable base, read live through the Airtable Web API, one row per record.`,
+            aiHint: RECORDS_AI_HINT,
+            dimensions: [
+                ...RECORD_DIMENSIONS,
+                ...scanned.map(({ dimension }) => dimension),
+            ],
+            metrics: [],
+        },
     };
+};
+
+/** One table's explore: its default model over its catalog table. */
+export const toAirtableTableExplore = (
+    table: AirtableTable,
+): LiveExploreDefinition => {
+    const { table: catalogTable, model } = toAirtableRecordsTable(table);
+    return buildLiveExploreDefinition(catalogTable, model);
 };
 
 const tablesSchema = z.object({ tables: z.array(z.unknown()) });
@@ -336,13 +417,20 @@ export const readAirtableBase = async ({
 
 /** The tables explore, then one explore per table of the base. */
 export const airtableModel: LiveModel<ApiConnectorType.AIRTABLE> =
-    defineLiveModel({
-        explores: AIRTABLE_EXPLORES,
+    defineLiveCatalogModel({
+        catalog: AIRTABLE_CATALOG,
+        models: AIRTABLE_MODELS,
         scan: async (args) => ({ tables: await readAirtableBase(args) }),
         metadata: z.object({
             tables: z.array(airtableTableSchema).catch([]),
         }),
-        extend: ({ tables }) => ({
-            explores: tables.map(toAirtableTableExplore),
-        }),
+        extend: ({ tables }) => {
+            const scanned = tables.map(toAirtableRecordsTable);
+            return {
+                catalog: { tables: scanned.map(({ table }) => table) },
+                explores: scanned.map(({ table, model }) =>
+                    buildLiveExploreDefinition(table, model),
+                ),
+            };
+        },
     });

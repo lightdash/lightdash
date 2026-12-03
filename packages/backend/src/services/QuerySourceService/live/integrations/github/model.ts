@@ -6,9 +6,13 @@ import {
 } from '@lightdash/common';
 import {
     ADDITIVE,
-    dimension,
-    metric,
-    type LiveExploreDefinition,
+    buildLiveExploreDefinitions,
+    column,
+    defineLiveCatalogModel,
+    type LiveCatalog,
+    type LiveCatalogColumn,
+    type LiveCatalogTable,
+    type LiveDefaultModel,
     type LiveModel,
 } from '../../sdk';
 
@@ -46,366 +50,416 @@ export const GITHUB_DATE_FILTERS = [
     FilterOperator.LESS_THAN_OR_EQUAL,
 ];
 
-export const GITHUB_PULL_REQUESTS_EXPLORE: LiveExploreDefinition = {
-    name: 'pull_requests',
-    label: 'Pull requests',
-    description: 'Pull requests in one GitHub repository.',
-    aiHint: "Read live from GitHub search. Count is GitHub's total for the filters and cannot be split by any dimension: query Count alone with filters, or list rows without Count. Listing reads at most 1,000 pull requests. Text filters match whole words. Dates are UTC days.",
+/** The columns pull requests and issues share, from GitHub search. */
+const SEARCH_COLUMNS: LiveCatalogColumn[] = [
+    column({
+        vendorKey: 'number',
+        type: DimensionType.NUMBER,
+        filterOperators: [],
+    }),
+    column({
+        vendorKey: 'title',
+        type: DimensionType.STRING,
+        filterOperators: GITHUB_TEXT_FILTERS,
+    }),
+    column({
+        vendorKey: 'url',
+        type: DimensionType.STRING,
+        filterOperators: [],
+    }),
+    column({
+        vendorKey: 'author',
+        type: DimensionType.STRING,
+        filterOperators: GITHUB_VALUE_FILTERS,
+    }),
+    column({
+        vendorKey: 'assignee',
+        type: DimensionType.STRING,
+        filterOperators: GITHUB_VALUE_FILTERS,
+    }),
+    column({
+        vendorKey: 'labels',
+        type: DimensionType.STRING,
+        filterOperators: GITHUB_VALUE_FILTERS,
+    }),
+    column({
+        vendorKey: 'comments',
+        type: DimensionType.NUMBER,
+        filterOperators: GITHUB_NUMBER_FILTERS,
+    }),
+    column({
+        vendorKey: 'created_at',
+        type: DimensionType.DATE,
+        filterOperators: GITHUB_DATE_FILTERS,
+    }),
+    column({
+        vendorKey: 'updated_at',
+        type: DimensionType.DATE,
+        filterOperators: GITHUB_DATE_FILTERS,
+    }),
+    column({
+        vendorKey: 'closed_at',
+        type: DimensionType.DATE,
+        filterOperators: GITHUB_DATE_FILTERS,
+    }),
+    column({
+        vendorKey: 'search',
+        type: DimensionType.STRING,
+        filterOperators: GITHUB_TEXT_FILTERS,
+    }),
+    column({
+        vendorKey: 'state',
+        type: DimensionType.STRING,
+        filterOperators: GITHUB_STATE_FILTERS,
+    }),
+];
+
+/** GitHub search's total for the filters. */
+const TOTAL_COUNT_COLUMN = column({
+    vendorKey: 'total_count',
+    type: DimensionType.NUMBER,
+    filterOperators: [],
+    regroup: ADDITIVE,
+});
+
+/** A table read through GitHub search: its total can't be split by a column. */
+const toSearchTable = (
+    name: string,
+    columns: LiveCatalogColumn[],
+): LiveCatalogTable => ({
+    name,
     maxDimensions: null,
     maxMetrics: null,
     dateRange: null,
     incompatible: [
         {
-            fields: ['count'],
-            with: [
-                'number',
-                'title',
-                'url',
-                'author',
-                'assignee',
-                'labels',
-                'comments',
-                'created_at',
-                'updated_at',
-                'closed_at',
-                'search',
-                'state',
-                'draft',
-                'merged_at',
-            ],
+            columns: [TOTAL_COUNT_COLUMN.key],
+            with: columns.map(({ key }) => key),
             reason: "GitHub search returns one total, so Count can't be split by a dimension. Filter by it instead, or list rows without Count.",
             selectedOnly: true,
         },
     ],
-    dimensions: [
-        dimension({
-            name: 'number',
-            label: 'Number',
-            type: DimensionType.NUMBER,
-            filterOperators: [],
-            description: 'The pull request number in the repository.',
-        }),
-        dimension({
-            name: 'title',
-            label: 'Title',
-            type: DimensionType.STRING,
-            filterOperators: GITHUB_TEXT_FILTERS,
-            description: 'Title of the pull request.',
-            aiHint: 'Text filters match whole words only (GitHub search).',
-        }),
-        dimension({
-            name: 'url',
-            label: 'URL',
-            type: DimensionType.STRING,
-            filterOperators: [],
-            description: 'Link to the pull request on GitHub.',
-        }),
-        dimension({
-            name: 'author',
-            label: 'Author',
-            type: DimensionType.STRING,
-            filterOperators: GITHUB_VALUE_FILTERS,
-            description:
-                'GitHub username of the person who opened the pull request.',
-        }),
-        dimension({
-            name: 'assignee',
-            label: 'Assignee',
-            type: DimensionType.STRING,
-            filterOperators: GITHUB_VALUE_FILTERS,
-            description:
-                'GitHub username of the first person assigned to the pull request.',
-            aiHint: 'Only the first assignee is shown; filtering by it matches any assignee.',
-        }),
-        dimension({
-            name: 'labels',
-            label: 'Labels',
-            type: DimensionType.STRING,
-            filterOperators: GITHUB_VALUE_FILTERS,
-            description: 'Labels on the pull request, separated by commas.',
-            aiHint: '"Is" keeps pull requests that have the label.',
-        }),
-        dimension({
-            name: 'comments',
-            label: 'Comments',
-            type: DimensionType.NUMBER,
-            filterOperators: GITHUB_NUMBER_FILTERS,
-            description: 'Number of comments.',
-        }),
-        dimension({
-            name: 'created_at',
-            label: 'Created',
-            type: DimensionType.DATE,
-            filterOperators: GITHUB_DATE_FILTERS,
-            description: 'Day the pull request was opened, in UTC.',
-        }),
-        dimension({
-            name: 'updated_at',
-            label: 'Updated',
-            type: DimensionType.DATE,
-            filterOperators: GITHUB_DATE_FILTERS,
-            description: 'Day the pull request last changed, in UTC.',
-        }),
-        dimension({
-            name: 'closed_at',
-            label: 'Closed',
-            type: DimensionType.DATE,
-            filterOperators: GITHUB_DATE_FILTERS,
-            description: 'Day the pull request was closed, in UTC.',
-        }),
-        dimension({
-            name: 'search',
-            label: 'Search text',
-            type: DimensionType.STRING,
-            filterOperators: GITHUB_TEXT_FILTERS,
-            description: 'Words to look for in the title or description.',
-            aiHint: 'Filter only: matches whole words. Empty when selected.',
-        }),
-        dimension({
-            name: 'state',
-            label: 'State',
-            type: DimensionType.STRING,
-            filterOperators: GITHUB_STATE_FILTERS,
-            description:
-                'Whether the pull request is open, merged, or closed without merging.',
-            aiHint: 'Filter with equals only.',
-        }),
-        dimension({
-            name: 'draft',
-            label: 'Draft',
-            type: DimensionType.BOOLEAN,
-            filterOperators: GITHUB_BOOLEAN_FILTERS,
-            description: 'Whether the pull request is a draft.',
-        }),
-        dimension({
-            name: 'merged_at',
-            label: 'Merged',
-            type: DimensionType.DATE,
-            filterOperators: GITHUB_DATE_FILTERS,
-            description: 'Day the pull request was merged, in UTC.',
-        }),
-    ],
-    metrics: [
-        metric({
-            name: 'count',
-            apiName: 'total_count',
-            label: 'Count',
-            type: MetricType.NUMBER,
-            filterOperators: [],
-            description: 'Number of pull requests that match the filters.',
-            aiHint: "Comes from GitHub search's total, so it cannot be split by any dimension: use it alone (with filters) or list rows without it.",
-            aggregation: ADDITIVE,
-        }),
+    columns: [...columns, TOTAL_COUNT_COLUMN],
+});
+
+/** What GitHub offers: one repository's pull requests, issues and contributors. */
+export const GITHUB_CATALOG: LiveCatalog = {
+    kind: 'records',
+    tables: [
+        toSearchTable('pull_requests', [
+            ...SEARCH_COLUMNS,
+            column({
+                vendorKey: 'draft',
+                type: DimensionType.BOOLEAN,
+                filterOperators: GITHUB_BOOLEAN_FILTERS,
+            }),
+            column({
+                vendorKey: 'merged_at',
+                type: DimensionType.DATE,
+                filterOperators: GITHUB_DATE_FILTERS,
+            }),
+        ]),
+        toSearchTable('issues', [
+            ...SEARCH_COLUMNS,
+            column({
+                vendorKey: 'state_reason',
+                type: DimensionType.STRING,
+                filterOperators: GITHUB_STATE_FILTERS,
+            }),
+        ]),
+        {
+            name: 'contributors',
+            maxDimensions: null,
+            maxMetrics: null,
+            dateRange: null,
+            incompatible: [],
+            columns: [
+                column({
+                    vendorKey: 'author',
+                    type: DimensionType.STRING,
+                    filterOperators: GITHUB_VALUE_FILTERS,
+                }),
+                column({
+                    vendorKey: 'week',
+                    type: DimensionType.DATE,
+                    filterOperators: GITHUB_DATE_FILTERS,
+                }),
+                column({
+                    vendorKey: 'commits',
+                    type: DimensionType.NUMBER,
+                    filterOperators: [],
+                    regroup: ADDITIVE,
+                }),
+                column({
+                    vendorKey: 'additions',
+                    type: DimensionType.NUMBER,
+                    filterOperators: [],
+                    regroup: ADDITIVE,
+                }),
+                column({
+                    vendorKey: 'deletions',
+                    type: DimensionType.NUMBER,
+                    filterOperators: [],
+                    regroup: ADDITIVE,
+                }),
+            ],
+        },
     ],
 };
 
-export const GITHUB_ISSUES_EXPLORE: LiveExploreDefinition = {
+const COUNT_AI_HINT =
+    "Comes from GitHub search's total, so it cannot be split by any dimension: use it alone (with filters) or list rows without it.";
+
+const GITHUB_PULL_REQUESTS_MODEL: LiveDefaultModel = {
+    name: 'pull_requests',
+    table: 'pull_requests',
+    label: 'Pull requests',
+    description: 'Pull requests in one GitHub repository.',
+    aiHint: "Read live from GitHub search. Count is GitHub's total for the filters and cannot be split by any dimension: query Count alone with filters, or list rows without Count. Listing reads at most 1,000 pull requests. Text filters match whole words. Dates are UTC days.",
+    dimensions: [
+        {
+            column: 'number',
+            label: 'Number',
+            description: 'The pull request number in the repository.',
+        },
+        {
+            column: 'title',
+            label: 'Title',
+            description: 'Title of the pull request.',
+            aiHint: 'Text filters match whole words only (GitHub search).',
+        },
+        {
+            column: 'url',
+            label: 'URL',
+            description: 'Link to the pull request on GitHub.',
+        },
+        {
+            column: 'author',
+            label: 'Author',
+            description:
+                'GitHub username of the person who opened the pull request.',
+        },
+        {
+            column: 'assignee',
+            label: 'Assignee',
+            description:
+                'GitHub username of the first person assigned to the pull request.',
+            aiHint: 'Only the first assignee is shown; filtering by it matches any assignee.',
+        },
+        {
+            column: 'labels',
+            label: 'Labels',
+            description: 'Labels on the pull request, separated by commas.',
+            aiHint: '"Is" keeps pull requests that have the label.',
+        },
+        {
+            column: 'comments',
+            label: 'Comments',
+            description: 'Number of comments.',
+        },
+        {
+            column: 'created_at',
+            label: 'Created',
+            description: 'Day the pull request was opened, in UTC.',
+        },
+        {
+            column: 'updated_at',
+            label: 'Updated',
+            description: 'Day the pull request last changed, in UTC.',
+        },
+        {
+            column: 'closed_at',
+            label: 'Closed',
+            description: 'Day the pull request was closed, in UTC.',
+        },
+        {
+            column: 'search',
+            label: 'Search text',
+            description: 'Words to look for in the title or description.',
+            aiHint: 'Filter only: matches whole words. Empty when selected.',
+        },
+        {
+            column: 'state',
+            label: 'State',
+            description:
+                'Whether the pull request is open, merged, or closed without merging.',
+            aiHint: 'Filter with equals only.',
+        },
+        {
+            column: 'draft',
+            label: 'Draft',
+            description: 'Whether the pull request is a draft.',
+        },
+        {
+            column: 'merged_at',
+            label: 'Merged',
+            description: 'Day the pull request was merged, in UTC.',
+        },
+    ],
+    metrics: [
+        {
+            name: 'count',
+            column: 'total_count',
+            label: 'Count',
+            type: MetricType.NUMBER,
+            description: 'Number of pull requests that match the filters.',
+            aiHint: COUNT_AI_HINT,
+        },
+    ],
+};
+
+const GITHUB_ISSUES_MODEL: LiveDefaultModel = {
     name: 'issues',
+    table: 'issues',
     label: 'Issues',
     description:
         'Issues in one GitHub repository, not including pull requests.',
     aiHint: "Read live from GitHub search. Count is GitHub's total for the filters and cannot be split by any dimension: query Count alone with filters, or list rows without Count. Listing reads at most 1,000 issues. Text filters match whole words. Dates are UTC days.",
-    maxDimensions: null,
-    maxMetrics: null,
-    dateRange: null,
-    incompatible: [
-        {
-            fields: ['count'],
-            with: [
-                'number',
-                'title',
-                'url',
-                'author',
-                'assignee',
-                'labels',
-                'comments',
-                'created_at',
-                'updated_at',
-                'closed_at',
-                'search',
-                'state',
-                'state_reason',
-            ],
-            reason: "GitHub search returns one total, so Count can't be split by a dimension. Filter by it instead, or list rows without Count.",
-            selectedOnly: true,
-        },
-    ],
     dimensions: [
-        dimension({
-            name: 'number',
+        {
+            column: 'number',
             label: 'Number',
-            type: DimensionType.NUMBER,
-            filterOperators: [],
             description: 'The issue number in the repository.',
-        }),
-        dimension({
-            name: 'title',
+        },
+        {
+            column: 'title',
             label: 'Title',
-            type: DimensionType.STRING,
-            filterOperators: GITHUB_TEXT_FILTERS,
             description: 'Title of the issue.',
             aiHint: 'Text filters match whole words only (GitHub search).',
-        }),
-        dimension({
-            name: 'url',
+        },
+        {
+            column: 'url',
             label: 'URL',
-            type: DimensionType.STRING,
-            filterOperators: [],
             description: 'Link to the issue on GitHub.',
-        }),
-        dimension({
-            name: 'author',
+        },
+        {
+            column: 'author',
             label: 'Author',
-            type: DimensionType.STRING,
-            filterOperators: GITHUB_VALUE_FILTERS,
             description: 'GitHub username of the person who opened the issue.',
-        }),
-        dimension({
-            name: 'assignee',
+        },
+        {
+            column: 'assignee',
             label: 'Assignee',
-            type: DimensionType.STRING,
-            filterOperators: GITHUB_VALUE_FILTERS,
             description:
                 'GitHub username of the first person assigned to the issue.',
             aiHint: 'Only the first assignee is shown; filtering by it matches any assignee.',
-        }),
-        dimension({
-            name: 'labels',
+        },
+        {
+            column: 'labels',
             label: 'Labels',
-            type: DimensionType.STRING,
-            filterOperators: GITHUB_VALUE_FILTERS,
             description: 'Labels on the issue, separated by commas.',
             aiHint: '"Is" keeps issues that have the label.',
-        }),
-        dimension({
-            name: 'comments',
+        },
+        {
+            column: 'comments',
             label: 'Comments',
-            type: DimensionType.NUMBER,
-            filterOperators: GITHUB_NUMBER_FILTERS,
             description: 'Number of comments.',
-        }),
-        dimension({
-            name: 'created_at',
+        },
+        {
+            column: 'created_at',
             label: 'Created',
-            type: DimensionType.DATE,
-            filterOperators: GITHUB_DATE_FILTERS,
             description: 'Day the issue was opened, in UTC.',
-        }),
-        dimension({
-            name: 'updated_at',
+        },
+        {
+            column: 'updated_at',
             label: 'Updated',
-            type: DimensionType.DATE,
-            filterOperators: GITHUB_DATE_FILTERS,
             description: 'Day the issue last changed, in UTC.',
-        }),
-        dimension({
-            name: 'closed_at',
+        },
+        {
+            column: 'closed_at',
             label: 'Closed',
-            type: DimensionType.DATE,
-            filterOperators: GITHUB_DATE_FILTERS,
             description: 'Day the issue was closed, in UTC.',
-        }),
-        dimension({
-            name: 'search',
+        },
+        {
+            column: 'search',
             label: 'Search text',
-            type: DimensionType.STRING,
-            filterOperators: GITHUB_TEXT_FILTERS,
             description: 'Words to look for in the title or description.',
             aiHint: 'Filter only: matches whole words. Empty when selected.',
-        }),
-        dimension({
-            name: 'state',
+        },
+        {
+            column: 'state',
             label: 'State',
-            type: DimensionType.STRING,
-            filterOperators: GITHUB_STATE_FILTERS,
             description: 'Whether the issue is open or closed.',
             aiHint: 'Filter with equals only.',
-        }),
-        dimension({
-            name: 'state_reason',
+        },
+        {
+            column: 'state_reason',
             label: 'State reason',
-            type: DimensionType.STRING,
-            filterOperators: GITHUB_STATE_FILTERS,
             description:
                 'Why a closed issue was closed: completed, not_planned, duplicate or reopened.',
-        }),
+        },
     ],
     metrics: [
-        metric({
+        {
             name: 'count',
-            apiName: 'total_count',
+            column: 'total_count',
             label: 'Count',
             type: MetricType.NUMBER,
-            filterOperators: [],
             description: 'Number of issues that match the filters.',
-            aiHint: "Comes from GitHub search's total, so it cannot be split by any dimension: use it alone (with filters) or list rows without it.",
-            aggregation: ADDITIVE,
-        }),
+            aiHint: COUNT_AI_HINT,
+        },
     ],
 };
 
-export const GITHUB_CONTRIBUTORS_EXPLORE: LiveExploreDefinition = {
+const GITHUB_CONTRIBUTORS_MODEL: LiveDefaultModel = {
     name: 'contributors',
+    table: 'contributors',
     label: 'Contributors',
     description:
         "Weekly commits, lines added and lines deleted per author on the repository's default branch.",
     aiHint: "From GitHub's contributor statistics: covers only the top 100 contributors, weeks start on Sunday (UTC), and Lines added and Lines deleted are 0 for repositories with 10,000 or more commits. Without a Week filter it returns the full history; filter Week to choose the weeks. GitHub may compute statistics in the background on first request.",
-    maxDimensions: null,
-    maxMetrics: null,
-    dateRange: null,
-    incompatible: [],
     dimensions: [
-        dimension({
-            name: 'author',
+        {
+            column: 'author',
             label: 'Author',
-            type: DimensionType.STRING,
-            filterOperators: GITHUB_VALUE_FILTERS,
             description: 'GitHub username of the commit author.',
-        }),
-        dimension({
-            name: 'week',
+        },
+        {
+            column: 'week',
             label: 'Week',
-            type: DimensionType.DATE,
-            filterOperators: GITHUB_DATE_FILTERS,
             description: 'Week of the commits, shown as its Sunday, in UTC.',
-        }),
+        },
     ],
     metrics: [
-        metric({
-            name: 'commits',
+        {
+            column: 'commits',
             label: 'Commits',
             type: MetricType.NUMBER,
-            filterOperators: [],
             description: 'Number of commits on the default branch.',
-            aggregation: ADDITIVE,
-        }),
-        metric({
-            name: 'additions',
+        },
+        {
+            column: 'additions',
             label: 'Lines added',
             type: MetricType.NUMBER,
-            filterOperators: [],
             description: 'Number of lines added.',
             aiHint: 'GitHub reports 0 for repositories with 10,000 or more commits.',
-            aggregation: ADDITIVE,
-        }),
-        metric({
-            name: 'deletions',
+        },
+        {
+            column: 'deletions',
             label: 'Lines deleted',
             type: MetricType.NUMBER,
-            filterOperators: [],
             description: 'Number of lines deleted.',
             aiHint: 'GitHub reports 0 for repositories with 10,000 or more commits.',
-            aggregation: ADDITIVE,
-        }),
+        },
     ],
 };
 
-export const GITHUB_EXPLORES = [
+export const GITHUB_MODELS = [
+    GITHUB_PULL_REQUESTS_MODEL,
+    GITHUB_ISSUES_MODEL,
+    GITHUB_CONTRIBUTORS_MODEL,
+];
+
+export const GITHUB_EXPLORES = buildLiveExploreDefinitions(
+    GITHUB_CATALOG,
+    GITHUB_MODELS,
+);
+
+export const [
     GITHUB_PULL_REQUESTS_EXPLORE,
     GITHUB_ISSUES_EXPLORE,
     GITHUB_CONTRIBUTORS_EXPLORE,
-] as const;
+] = GITHUB_EXPLORES;
 
-export const githubModel: LiveModel<ApiConnectorType.GITHUB> = {
-    explores: GITHUB_EXPLORES,
-};
+export const githubModel: LiveModel<ApiConnectorType.GITHUB> =
+    defineLiveCatalogModel({ catalog: GITHUB_CATALOG, models: GITHUB_MODELS });

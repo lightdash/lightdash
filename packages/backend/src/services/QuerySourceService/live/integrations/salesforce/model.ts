@@ -13,16 +13,22 @@ import {
 import { z } from 'zod';
 import {
     ADDITIVE,
-    defineLiveModel,
-    dimension,
-    metric,
+    buildLiveExploreDefinition,
+    buildLiveExploreDefinitions,
+    column,
+    defineLiveCatalogModel,
     pickLiveFields,
+    toLiveColumnKey,
     toLiveModelName,
-    withFieldsOffByDefault,
-    type LiveDimensionDefinition,
+    toUniqueLiveColumnKeys,
+    type LiveCatalog,
+    type LiveCatalogColumn,
+    type LiveCatalogTable,
+    type LiveDefaultModel,
     type LiveExploreDefinition,
-    type LiveMetricDefinition,
     type LiveModel,
+    type LiveModelDimension,
+    type LiveModelMetric,
     type LiveRuntime,
 } from '../../sdk';
 import {
@@ -91,136 +97,6 @@ export const SALESFORCE_METRIC_FILTERS = [
     FilterOperator.IN_BETWEEN,
 ];
 
-/** What every object's explore reads: how its rows come back. */
-const SALESFORCE_RECORDS_HINT = `Read live with SOQL. With a metric, Salesforce groups and totals the records itself and returns at most ${SALESFORCE_MAX_AGGREGATE_ROWS.toLocaleString('en-US')} rows in one call. Without a metric it lists records, at most ${SALESFORCE_MAX_RECORD_ROWS.toLocaleString('en-US')} per query. Date and time fields group by day, month, quarter or year (UTC); filter the base date field, not its grains. Long text, multi-select picklists and decimal fields are not offered as dimensions. Lookup fields have a companion "<name> name" field read through the lookup. Picklist values are listed in the field's description.`;
-
-/** An explore of one object's records, with the fields every record has. */
-const toSalesforceRecordsExplore = ({
-    name,
-    label,
-    description,
-}: Pick<
-    LiveExploreDefinition,
-    'name' | 'label' | 'description'
->): LiveExploreDefinition => ({
-    name,
-    label,
-    description,
-    aiHint: SALESFORCE_RECORDS_HINT,
-    maxDimensions: null,
-    maxMetrics: null,
-    dateRange: null,
-    incompatible: [],
-    dimensions: [
-        dimension({
-            name: 'record_id',
-            apiName: 'Id',
-            label: 'Record ID',
-            type: DimensionType.STRING,
-            filterOperators: [FilterOperator.EQUALS, FilterOperator.NOT_EQUALS],
-            description: "Salesforce's 18-character ID for the record.",
-        }),
-        dimension({
-            name: 'created_at',
-            apiName: 'CreatedDate',
-            label: 'Created',
-            type: DimensionType.TIMESTAMP,
-            filterOperators: SALESFORCE_DATE_FILTERS,
-            description: 'When the record was created, in UTC.',
-            aiHint: 'Listed as is; with a metric it groups by day, month, quarter or year.',
-        }),
-        dimension({
-            name: 'created_at_day',
-            apiName: 'DAY_ONLY(CreatedDate)',
-            label: 'Created day',
-            type: DimensionType.DATE,
-            filterOperators: SALESFORCE_DATE_FILTERS,
-            description: 'Day the record was created, in UTC.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.DAY },
-        }),
-        dimension({
-            name: 'created_at_month',
-            apiName: 'CALENDAR_MONTH(CreatedDate)',
-            label: 'Created month',
-            type: DimensionType.DATE,
-            filterOperators: [],
-            description:
-                'Month the record was created, shown as its first day, in UTC.',
-            aiHint: 'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.MONTH },
-        }),
-        dimension({
-            name: 'created_at_quarter',
-            apiName: 'CALENDAR_QUARTER(CreatedDate)',
-            label: 'Created quarter',
-            type: DimensionType.DATE,
-            filterOperators: [],
-            description:
-                'Quarter the record was created, shown as its first day, in UTC.',
-            aiHint: 'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.QUARTER },
-        }),
-        dimension({
-            name: 'created_at_year',
-            apiName: 'CALENDAR_YEAR(CreatedDate)',
-            label: 'Created year',
-            type: DimensionType.DATE,
-            filterOperators: [],
-            description:
-                'Year the record was created, shown as its first day, in UTC.',
-            aiHint: 'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.',
-            timeInterval: { base: 'created_at', grain: TimeFrames.YEAR },
-        }),
-    ],
-    metrics: [
-        metric({
-            name: 'count',
-            apiName: 'COUNT(Id)',
-            label: 'Count',
-            type: MetricType.COUNT,
-            filterOperators: SALESFORCE_METRIC_FILTERS,
-            description: 'Number of records that match.',
-            aiHint: 'Counted by Salesforce in one call, whatever the number of records.',
-            aggregation: ADDITIVE,
-        }),
-    ],
-});
-
-export const SALESFORCE_OPPORTUNITIES_EXPLORE = toSalesforceRecordsExplore({
-    name: 'opportunities',
-    label: 'Opportunities',
-    description:
-        'Opportunities in Salesforce, one row per opportunity, with their fields.',
-});
-
-export const SALESFORCE_ACCOUNTS_EXPLORE = toSalesforceRecordsExplore({
-    name: 'accounts',
-    label: 'Accounts',
-    description:
-        'Accounts in Salesforce, one row per account, with their fields.',
-});
-
-export const SALESFORCE_LEADS_EXPLORE = toSalesforceRecordsExplore({
-    name: 'leads',
-    label: 'Leads',
-    description: 'Leads in Salesforce, one row per lead, with their fields.',
-});
-
-export const SALESFORCE_CONTACTS_EXPLORE = toSalesforceRecordsExplore({
-    name: 'contacts',
-    label: 'Contacts',
-    description:
-        'Contacts in Salesforce, one row per contact, with their fields.',
-});
-
-/** Opportunities first: an integration's first explore is its main one. */
-export const SALESFORCE_EXPLORES = [
-    SALESFORCE_OPPORTUNITIES_EXPLORE,
-    SALESFORCE_ACCOUNTS_EXPLORE,
-    SALESFORCE_LEADS_EXPLORE,
-    SALESFORCE_CONTACTS_EXPLORE,
-] as const;
-
 /** The coarser grains of a date, each a SOQL date function. */
 const GRAINS = [
     {
@@ -243,8 +119,174 @@ const GRAINS = [
     },
 ] as const;
 
+/** The columns every object's table has: the record's ID, when it was created, and Salesforce's count. */
+const RECORD_COLUMNS = [
+    column({
+        vendorKey: 'Id',
+        type: DimensionType.STRING,
+        filterOperators: [FilterOperator.EQUALS, FilterOperator.NOT_EQUALS],
+    }),
+    column({
+        vendorKey: 'CreatedDate',
+        type: DimensionType.TIMESTAMP,
+        filterOperators: SALESFORCE_DATE_FILTERS,
+    }),
+    column({
+        vendorKey: 'DAY_ONLY(CreatedDate)',
+        type: DimensionType.DATE,
+        filterOperators: SALESFORCE_DATE_FILTERS,
+        grain: { column: 'created_date', grain: TimeFrames.DAY },
+    }),
+    ...GRAINS.map(({ fn, grain }) =>
+        column({
+            vendorKey: `${fn}(CreatedDate)`,
+            type: DimensionType.DATE,
+            filterOperators: [],
+            grain: { column: 'created_date', grain },
+        }),
+    ),
+    column({
+        vendorKey: 'COUNT(Id)',
+        type: DimensionType.NUMBER,
+        filterOperators: SALESFORCE_METRIC_FILTERS,
+        regroup: ADDITIVE,
+    }),
+];
+
+/** One object's table of records, read with SOQL. */
+const toSalesforceRecordsTable = (
+    name: string,
+    apiName?: string,
+): LiveCatalogTable => ({
+    name,
+    ...(apiName !== undefined ? { apiName } : {}),
+    maxDimensions: null,
+    maxMetrics: null,
+    dateRange: null,
+    incompatible: [],
+    columns: RECORD_COLUMNS,
+});
+
+/** The declared objects' tables, named like their explores. */
+const SALESFORCE_TABLE_NAMES = [
+    'opportunities',
+    'accounts',
+    'leads',
+    'contacts',
+] as const;
+
+/** What Salesforce offers: each declared object's records. */
+export const SALESFORCE_CATALOG: LiveCatalog = {
+    kind: 'records',
+    tables: SALESFORCE_TABLE_NAMES.map((name) =>
+        toSalesforceRecordsTable(name),
+    ),
+};
+
+/** What every object's explore reads: how its rows come back. */
+const SALESFORCE_RECORDS_HINT = `Read live with SOQL. With a metric, Salesforce groups and totals the records itself and returns at most ${SALESFORCE_MAX_AGGREGATE_ROWS.toLocaleString('en-US')} rows in one call. Without a metric it lists records, at most ${SALESFORCE_MAX_RECORD_ROWS.toLocaleString('en-US')} per query. Date and time fields group by day, month, quarter or year (UTC); filter the base date field, not its grains. Long text, multi-select picklists and decimal fields are not offered as dimensions. Lookup fields have a companion "<name> name" field read through the lookup. Picklist values are listed in the field's description.`;
+
 const GRAIN_AI_HINT =
     'Salesforce groups it with CALENDAR_* functions in UTC. Filter the base date field, not this one.';
+
+/** The record's ID and when it was created, as every object's model names them. */
+const RECORD_DIMENSIONS: LiveModelDimension[] = [
+    {
+        name: 'record_id',
+        column: 'id',
+        label: 'Record ID',
+        description: "Salesforce's 18-character ID for the record.",
+    },
+    {
+        name: 'created_at',
+        column: 'created_date',
+        label: 'Created',
+        description: 'When the record was created, in UTC.',
+        aiHint: 'Listed as is; with a metric it groups by day, month, quarter or year.',
+    },
+    {
+        name: 'created_at_day',
+        column: 'day_only_created_date',
+        label: 'Created day',
+        description: 'Day the record was created, in UTC.',
+    },
+    ...GRAINS.map(({ suffix, fn, label }): LiveModelDimension => ({
+        name: `created_at_${suffix}`,
+        column: toLiveColumnKey(`${fn}(CreatedDate)`),
+        label: `Created ${label}`,
+        description: `${label.charAt(0).toUpperCase()}${label.slice(1)} the record was created, shown as its first day, in UTC.`,
+        aiHint: GRAIN_AI_HINT,
+    })),
+];
+
+const RECORD_METRICS: LiveModelMetric[] = [
+    {
+        name: 'count',
+        column: 'count_id',
+        label: 'Count',
+        type: MetricType.COUNT,
+        description: 'Number of records that match.',
+        aiHint: 'Counted by Salesforce in one call, whatever the number of records.',
+    },
+];
+
+/** A default model of one object's records, with the fields every record has. */
+const toSalesforceRecordsModel = ({
+    name,
+    label,
+    description,
+}: Pick<
+    LiveDefaultModel,
+    'name' | 'label' | 'description'
+>): LiveDefaultModel => ({
+    name,
+    table: name,
+    label,
+    description,
+    aiHint: SALESFORCE_RECORDS_HINT,
+    dimensions: RECORD_DIMENSIONS,
+    metrics: RECORD_METRICS,
+});
+
+/** Opportunities first: an integration's first explore is its main one. */
+export const SALESFORCE_MODELS = [
+    toSalesforceRecordsModel({
+        name: 'opportunities',
+        label: 'Opportunities',
+        description:
+            'Opportunities in Salesforce, one row per opportunity, with their fields.',
+    }),
+    toSalesforceRecordsModel({
+        name: 'accounts',
+        label: 'Accounts',
+        description:
+            'Accounts in Salesforce, one row per account, with their fields.',
+    }),
+    toSalesforceRecordsModel({
+        name: 'leads',
+        label: 'Leads',
+        description:
+            'Leads in Salesforce, one row per lead, with their fields.',
+    }),
+    toSalesforceRecordsModel({
+        name: 'contacts',
+        label: 'Contacts',
+        description:
+            'Contacts in Salesforce, one row per contact, with their fields.',
+    }),
+];
+
+export const SALESFORCE_EXPLORES = buildLiveExploreDefinitions(
+    SALESFORCE_CATALOG,
+    SALESFORCE_MODELS,
+);
+
+export const [
+    SALESFORCE_OPPORTUNITIES_EXPLORE,
+    SALESFORCE_ACCOUNTS_EXPLORE,
+    SALESFORCE_LEADS_EXPLORE,
+    SALESFORCE_CONTACTS_EXPLORE,
+] = SALESFORCE_EXPLORES;
 
 /** One object's describe from a scan; anything else reads as none. */
 export const readSalesforceDescribe = (
@@ -388,7 +430,7 @@ const describeValues = (field: DescribeField) => {
 const describe = (
     field: DescribeField,
     extra = '',
-): Pick<LiveDimensionDefinition, 'description' | 'aiHint'> => {
+): Pick<LiveModelDimension, 'description' | 'aiHint'> => {
     const values = describeValues(field);
     return {
         description: [
@@ -410,10 +452,35 @@ const describe = (
     };
 };
 
-const textFilters = (field: DescribeField, operators: FilterOperator[]) =>
-    field.filterable === false ? [] : operators;
+/** A column a describe adds and the dimension over it, before its key is set. */
+type ScannedDimension = {
+    column: Omit<LiveCatalogColumn, 'key' | 'grain'>;
+    /** The grain Salesforce groups it by, of a day dimension: itself when `day` is absent. */
+    grain?: { day?: ScannedDimension; grain: TimeFrames };
+    field: Omit<LiveModelDimension, 'column'>;
+};
 
-const toDimensions = (field: DescribeField): LiveDimensionDefinition[] => {
+/** A column a describe adds and the metric over it, before its key is set. */
+type ScannedMetric = {
+    column: Omit<LiveCatalogColumn, 'key'>;
+    field: Omit<LiveModelMetric, 'column'>;
+};
+
+/** A dimension of the field itself, filtered only when Salesforce can. */
+const toFieldDimension = (
+    field: DescribeField,
+    type: DimensionType,
+    operators: FilterOperator[],
+): ScannedDimension => ({
+    column: {
+        vendorKey: field.name,
+        type,
+        filterOperators: field.filterable === false ? [] : operators,
+    },
+    field: { name: toName(field.name), label: field.label, ...describe(field) },
+});
+
+const toDimensions = (field: DescribeField): ScannedDimension[] => {
     const { name: apiName, label, type } = field;
     switch (type) {
         case 'string':
@@ -423,50 +490,32 @@ const toDimensions = (field: DescribeField): LiveDimensionDefinition[] => {
         case 'combobox':
             return field.groupable
                 ? [
-                      {
-                          name: toName(apiName),
-                          apiName,
-                          label,
-                          ...describe(field),
-                          type: DimensionType.STRING,
-                          filterOperators: textFilters(
-                              field,
-                              SALESFORCE_TEXT_FILTERS,
-                          ),
-                      },
+                      toFieldDimension(
+                          field,
+                          DimensionType.STRING,
+                          SALESFORCE_TEXT_FILTERS,
+                      ),
                   ]
                 : [];
         case 'picklist':
         case 'id':
             return field.groupable
                 ? [
-                      {
-                          name: toName(apiName),
-                          apiName,
-                          label,
-                          ...describe(field),
-                          type: DimensionType.STRING,
-                          filterOperators: textFilters(
-                              field,
-                              SALESFORCE_CHOICE_FILTERS,
-                          ),
-                      },
+                      toFieldDimension(
+                          field,
+                          DimensionType.STRING,
+                          SALESFORCE_CHOICE_FILTERS,
+                      ),
                   ]
                 : [];
         case 'reference': {
-            const ids: LiveDimensionDefinition[] = field.groupable
+            const ids = field.groupable
                 ? [
-                      {
-                          name: toName(apiName),
-                          apiName,
-                          label,
-                          ...describe(field),
-                          type: DimensionType.STRING,
-                          filterOperators: textFilters(
-                              field,
-                              SALESFORCE_CHOICE_FILTERS,
-                          ),
-                      },
+                      toFieldDimension(
+                          field,
+                          DimensionType.STRING,
+                          SALESFORCE_CHOICE_FILTERS,
+                      ),
                   ]
                 : [];
             const { relationshipName, referenceTo = [] } = field;
@@ -479,48 +528,40 @@ const toDimensions = (field: DescribeField): LiveDimensionDefinition[] => {
             return [
                 ...ids,
                 {
-                    name: toName(relationshipName, 'name'),
-                    apiName: `${relationshipName}.Name`,
-                    label: `${label.replace(/ ID$/, '')} name`,
-                    description: `Name of the ${referenceTo.join(
-                        ' or ',
-                    )} in ${field.label}.`,
-                    aiHint: 'Read through the lookup relationship.',
-                    type: DimensionType.STRING,
-                    filterOperators: SALESFORCE_TEXT_FILTERS,
+                    column: {
+                        vendorKey: `${relationshipName}.Name`,
+                        type: DimensionType.STRING,
+                        filterOperators: SALESFORCE_TEXT_FILTERS,
+                    },
+                    field: {
+                        name: toName(relationshipName, 'name'),
+                        label: `${label.replace(/ ID$/, '')} name`,
+                        description: `Name of the ${referenceTo.join(
+                            ' or ',
+                        )} in ${field.label}.`,
+                        aiHint: 'Read through the lookup relationship.',
+                    },
                 },
             ];
         }
         case 'boolean':
             return field.groupable
                 ? [
-                      {
-                          name: toName(apiName),
-                          apiName,
-                          label,
-                          ...describe(field),
-                          type: DimensionType.BOOLEAN,
-                          filterOperators:
-                              field.filterable === false
-                                  ? []
-                                  : SALESFORCE_BOOLEAN_FILTERS,
-                      },
+                      toFieldDimension(
+                          field,
+                          DimensionType.BOOLEAN,
+                          SALESFORCE_BOOLEAN_FILTERS,
+                      ),
                   ]
                 : [];
         case 'int':
             return field.groupable
                 ? [
-                      {
-                          name: toName(apiName),
-                          apiName,
-                          label,
-                          ...describe(field),
-                          type: DimensionType.NUMBER,
-                          filterOperators: textFilters(
-                              field,
-                              SALESFORCE_NUMBER_FILTERS,
-                          ),
-                      },
+                      toFieldDimension(
+                          field,
+                          DimensionType.NUMBER,
+                          SALESFORCE_NUMBER_FILTERS,
+                      ),
                   ]
                 : [];
         case 'date':
@@ -530,39 +571,47 @@ const toDimensions = (field: DescribeField): LiveDimensionDefinition[] => {
             if (field.calculated || (!isDatetime && !field.groupable)) {
                 return [];
             }
-            const day = toName(apiName);
-            return [
-                {
-                    name: day,
-                    apiName: isDatetime ? `DAY_ONLY(${apiName})` : apiName,
+            const day: ScannedDimension = {
+                column: {
+                    vendorKey: isDatetime ? `DAY_ONLY(${apiName})` : apiName,
+                    type: DimensionType.DATE,
+                    filterOperators:
+                        field.filterable === false
+                            ? []
+                            : SALESFORCE_DATE_FILTERS,
+                },
+                // The day is its own finest grain, grouped with the coarser ones
+                grain: { grain: TimeFrames.DAY },
+                field: {
+                    name: toName(apiName),
                     label,
                     ...describe(
                         field,
                         isDatetime ? 'Shown as the day, in UTC.' : '',
                     ),
-                    type: DimensionType.DATE,
-                    filterOperators: textFilters(
-                        field,
-                        SALESFORCE_DATE_FILTERS,
-                    ),
-                    // The day is its own finest grain, grouped with the coarser ones
-                    timeInterval: { base: day, grain: TimeFrames.DAY },
                 },
+            };
+            return [
+                day,
                 ...GRAINS.map(
                     ({
                         suffix,
                         fn,
                         label: grainLabel,
                         grain,
-                    }): LiveDimensionDefinition => ({
-                        name: toName(apiName, suffix),
-                        apiName: `${fn}(${apiName})`,
-                        label: `${label} ${grainLabel}`,
-                        description: `${label} by ${grainLabel}, shown as the period's first day, in UTC.`,
-                        aiHint: GRAIN_AI_HINT,
-                        type: DimensionType.DATE,
-                        filterOperators: [],
-                        timeInterval: { base: day, grain },
+                    }): ScannedDimension => ({
+                        column: {
+                            vendorKey: `${fn}(${apiName})`,
+                            type: DimensionType.DATE,
+                            filterOperators: [],
+                        },
+                        grain: { day, grain },
+                        field: {
+                            name: toName(apiName, suffix),
+                            label: `${label} ${grainLabel}`,
+                            description: `${label} by ${grainLabel}, shown as the period's first day, in UTC.`,
+                            aiHint: GRAIN_AI_HINT,
+                        },
                     }),
                 ),
             ];
@@ -581,36 +630,51 @@ const AGGREGATES = [
 
 const NUMERIC_TYPES = new Set(['int', 'double', 'currency', 'percent']);
 
-const toMetrics = (field: DescribeField): LiveMetricDefinition[] =>
+const toMetrics = (field: DescribeField): ScannedMetric[] =>
     NUMERIC_TYPES.has(field.type) && field.aggregatable
         ? AGGREGATES.filter(
               // A total of percentages means nothing
               ({ fn }) => !(fn === 'SUM' && field.type === 'percent'),
           ).map(({ fn, suffix, type, label }) => ({
-              name: toName(field.name, suffix),
-              apiName: `${fn}(${field.name})`,
-              label: `${label} ${field.label}`,
-              description: `${label} ${field.label} of the matching records.`,
-              aiHint: `Computed by Salesforce (${fn}); sum is not offered for percent fields.`,
-              type,
-              filterOperators: SALESFORCE_METRIC_FILTERS,
+              column: {
+                  vendorKey: `${fn}(${field.name})`,
+                  type: DimensionType.NUMBER,
+                  filterOperators: SALESFORCE_METRIC_FILTERS,
+              },
+              field: {
+                  name: toName(field.name, suffix),
+                  label: `${label} ${field.label}`,
+                  description: `${label} ${field.label} of the matching records.`,
+                  aiHint: `Computed by Salesforce (${fn}); sum is not offered for percent fields.`,
+                  type,
+              },
           }))
         : [];
 
+/** System fields, and minimums and maximums, start off. */
+const toOnByDefault = (vendorKey: string) =>
+    isSalesforceSystemField(vendorKey) ? { onByDefault: false } : {};
+
 /**
- * Adds the object's own fields from its describe: a dimension per field
- * Salesforce can group by, day/month/quarter/year for dates, the name
- * behind each lookup, and sum/average/min/max for numbers. Fields it can't
- * group (long text, multi-select picklists, decimals) are left out of
- * dimensions so every dimension works with metrics too.
+ * The columns an object's describe adds, with the fields over them: a
+ * dimension per field Salesforce can group by, day/month/quarter/year for
+ * dates, the name behind each lookup, and sum/average/min/max for numbers.
+ * Fields it can't group (long text, multi-select picklists, decimals) are
+ * left out of dimensions so every dimension works with metrics too. Column
+ * keys come from the vendor keys, after the `taken` ones. An unreadable
+ * describe adds nothing.
  */
-export const withSalesforceFields = <D extends LiveExploreDefinition>(
-    definition: D,
+export const toSalesforceFieldColumns = (
     describeBody: unknown,
-): D => {
+    taken: Iterable<string>,
+): {
+    columns: LiveCatalogColumn[];
+    dimensions: LiveModelDimension[];
+    metrics: LiveModelMetric[];
+} => {
     const parsed = describeSchema.safeParse(describeBody);
     if (!parsed.success) {
-        return definition;
+        return { columns: [], dimensions: [], metrics: [] };
     }
     const fields = parsed.data.fields.filter(
         ({ name, deprecatedAndHidden }) =>
@@ -628,10 +692,102 @@ export const withSalesforceFields = <D extends LiveExploreDefinition>(
     const metrics = people
         .flatMap(toMetrics)
         .slice(0, Math.max(0, MAX_SCANNED_FIELDS - dimensions.length));
+    const keys = toUniqueLiveColumnKeys(
+        [...dimensions, ...metrics].map(
+            ({ column: { vendorKey } }) => vendorKey,
+        ),
+        taken,
+    );
+    const metricKeys = keys.slice(dimensions.length);
+    return {
+        columns: [
+            ...dimensions.map(({ column: scanned, grain }, index) =>
+                column({
+                    ...scanned,
+                    key: keys[index],
+                    ...(grain
+                        ? {
+                              grain: {
+                                  column: grain.day
+                                      ? keys[dimensions.indexOf(grain.day)]
+                                      : keys[index],
+                                  grain: grain.grain,
+                              },
+                          }
+                        : {}),
+                }),
+            ),
+            ...metrics.map(({ column: scanned }, index) =>
+                column({ ...scanned, key: metricKeys[index] }),
+            ),
+        ],
+        dimensions: dimensions.map(({ column: scanned, field }, index) => ({
+            ...field,
+            column: keys[index],
+            ...toOnByDefault(scanned.vendorKey),
+        })),
+        metrics: metrics.map(({ column: scanned, field }, index) => ({
+            ...field,
+            column: metricKeys[index],
+            ...toOnByDefault(scanned.vendorKey),
+        })),
+    };
+};
+
+/**
+ * The explore with the fields its object's describe lists after its own
+ * (see `toSalesforceFieldColumns`); system fields start off.
+ */
+export const withSalesforceFields = <D extends LiveExploreDefinition>(
+    definition: D,
+    describeBody: unknown,
+): D => {
+    const { columns, dimensions, metrics } = toSalesforceFieldColumns(
+        describeBody,
+        [...definition.dimensions, ...definition.metrics].map(
+            (field) => field.column ?? toLiveColumnKey(field.apiName),
+        ),
+    );
+    if (columns.length === 0) {
+        return definition;
+    }
+    const table = definition.table ?? definition.name;
+    const scanned = buildLiveExploreDefinition(
+        { ...toSalesforceRecordsTable(table), columns },
+        {
+            name: definition.name,
+            table,
+            label: definition.label,
+            description: definition.description,
+            dimensions,
+            metrics,
+        },
+    );
     return {
         ...definition,
-        dimensions: [...definition.dimensions, ...dimensions],
-        metrics: [...definition.metrics, ...metrics],
+        dimensions: [...definition.dimensions, ...scanned.dimensions],
+        metrics: [...definition.metrics, ...scanned.metrics],
+    };
+};
+
+/** An object's table and default model, with the columns and fields its describe adds. */
+const withSalesforceDescribe = (
+    table: LiveCatalogTable,
+    model: LiveDefaultModel,
+    describeBody: unknown,
+) => {
+    const scanned = toSalesforceFieldColumns(
+        describeBody,
+        table.columns.map(({ key }) => key),
+    );
+    return {
+        columns: scanned.columns,
+        table: { ...table, columns: [...table.columns, ...scanned.columns] },
+        model: {
+            ...model,
+            dimensions: [...model.dimensions, ...scanned.dimensions],
+            metrics: [...model.metrics, ...scanned.metrics],
+        },
     };
 };
 
@@ -885,37 +1041,46 @@ const toDiscoveredExploreName = (apiName: string) =>
     toLiveModelName(apiName.replace(/([a-z0-9])([A-Z])/g, '$1_$2'));
 
 /**
- * A discovered object's explore: the fields every record has, then one per
- * field its describe lists. It starts off, so an admin turns on the objects
- * people need.
+ * A discovered object's table and default model: the columns every record
+ * has, then one per field its describe lists. The model starts off, so an
+ * admin turns on the objects people need.
  */
-export const toSalesforceDiscoveredExplore = (
+export const toSalesforceDiscoveredTable = (
     { name, label, custom }: SalesforceDiscoveredObject,
     describeBody: unknown,
-): LiveExploreDefinition => {
-    const definition: LiveExploreDefinition = {
-        ...toSalesforceRecordsExplore({
-            name: toDiscoveredExploreName(name),
-            label,
-            description: `${label} in Salesforce${
-                custom ? ' (a custom object)' : ''
-            }, one row per record, with their fields.`,
-        }),
-        apiName: name,
-        onByDefault: false,
-    };
-    return withFieldsOffByDefault(
-        definition,
-        withSalesforceFields(definition, describeBody),
-        isSalesforceSystemField,
+) => {
+    const tableName = toDiscoveredExploreName(name);
+    return withSalesforceDescribe(
+        toSalesforceRecordsTable(tableName, name),
+        {
+            ...toSalesforceRecordsModel({
+                name: tableName,
+                label,
+                description: `${label} in Salesforce${
+                    custom ? ' (a custom object)' : ''
+                }, one row per record, with their fields.`,
+            }),
+            onByDefault: false,
+        },
+        describeBody,
     );
 };
 
+/** A discovered object's explore: its default model over its table. */
+export const toSalesforceDiscoveredExplore = (
+    object: SalesforceDiscoveredObject,
+    describeBody: unknown,
+): LiveExploreDefinition => {
+    const { table, model } = toSalesforceDiscoveredTable(object, describeBody);
+    return buildLiveExploreDefinition(table, model);
+};
+
 export const salesforceModel: LiveModel<ApiConnectorType.SALESFORCE> =
-    defineLiveModel({
-        explores: SALESFORCE_EXPLORES,
-        // Every object's explore gets the fields the org has, and each
-        // discovered object adds an explore
+    defineLiveCatalogModel({
+        catalog: SALESFORCE_CATALOG,
+        models: SALESFORCE_MODELS,
+        // Every object's table gets the fields the org has, and each
+        // discovered object adds a table
         scan: scanSalesforceDescribe,
         metadata: z.object({
             objects: z.record(
@@ -928,32 +1093,46 @@ export const salesforceModel: LiveModel<ApiConnectorType.SALESFORCE> =
                 .optional()
                 .catch(undefined),
         }),
-        extend: ({ objects, discovered = [] }) => ({
-            fields: Object.fromEntries(
-                SALESFORCE_EXPLORES.map((definition) => [
-                    definition.name,
-                    pickLiveFields(
-                        withFieldsOffByDefault(
-                            definition,
-                            withSalesforceFields(
-                                definition,
-                                readSalesforceDescribe(
-                                    objects,
-                                    toSalesforceObject(definition.name),
-                                ),
-                            ),
-                            isSalesforceSystemField,
-                        ),
+        extend: ({ objects, discovered = [] }) => {
+            const declared = SALESFORCE_MODELS.map((model) =>
+                withSalesforceDescribe(
+                    toSalesforceRecordsTable(model.table),
+                    model,
+                    readSalesforceDescribe(
+                        objects,
+                        toSalesforceObject(model.name),
                     ),
-                ]),
-            ),
-            explores: discovered.flatMap((object) => {
+                ),
+            );
+            const found = discovered.flatMap((object) => {
                 const describeBody = object
                     ? readSalesforceDescribe(objects, object.name)
                     : undefined;
                 return object && describeBody
-                    ? [toSalesforceDiscoveredExplore(object, describeBody)]
+                    ? [toSalesforceDiscoveredTable(object, describeBody)]
                     : [];
-            }),
-        }),
+            });
+            return {
+                catalog: {
+                    columns: Object.fromEntries(
+                        declared.map(({ table, columns }) => [
+                            table.name,
+                            columns,
+                        ]),
+                    ),
+                    tables: found.map(({ table }) => table),
+                },
+                fields: Object.fromEntries(
+                    declared.map(({ table, model }) => [
+                        model.name,
+                        pickLiveFields(
+                            buildLiveExploreDefinition(table, model),
+                        ),
+                    ]),
+                ),
+                explores: found.map(({ table, model }) =>
+                    buildLiveExploreDefinition(table, model),
+                ),
+            };
+        },
     });
