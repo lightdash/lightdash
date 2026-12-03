@@ -20,6 +20,7 @@ const REFERENCE_TOOLS = new Set([
     'grepFields',
     'getMetadata',
     'searchSemanticLayer',
+    'readPage',
 ]);
 
 const DATA_ANSWER_TOOLS = new Set([
@@ -95,6 +96,13 @@ const REPOSITORY_CHANGE_TOOLS = new Set([
     'generateUuids',
 ]);
 
+const APP_PAGE_TOOLS = new Set([
+    ...REFERENCE_TOOLS,
+    'loadSkill',
+    'actOnPage',
+    'navigateTo',
+]);
+
 export const toolsForIntent = (
     intent: TurnIntent | null,
 ): Set<string> | null => {
@@ -118,6 +126,8 @@ export const toolsForIntent = (
             return DOCUMENT_WRITE_TOOLS;
         case 'repository_change':
             return REPOSITORY_CHANGE_TOOLS;
+        case 'app_page':
+            return APP_PAGE_TOOLS;
         case 'other':
         case null:
             return null;
