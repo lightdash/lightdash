@@ -202,9 +202,6 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
             throw new NotFoundError(`No models found`);
         }
 
-        const lightdashProjectConfig =
-            await this.getLightdashProjectConfig(trackingParams);
-
         const dbtModels = prepared.flatMap(({ validModels }) => validModels);
         const typedModels =
             dbtModels.length > 0
@@ -240,34 +237,40 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
         const { warehouseClient, joinAvailability, plainExploreNameOwners } =
             this;
 
-        const sourceExplores = prepared.map(({ source }) => {
-            const ownModels = typedModelsBySource.get(source.dbtSourceUuid);
-            if (ownModels === undefined) return null;
-            return iterateExplores(
-                ownModels,
-                loadSources,
-                adapterType,
-                warehouseClient,
-                lightdashProjectConfig,
-                {
-                    disableTimestampConversion,
-                    allowPartialCompilation,
-                    postProcessors: explorePostProcessors,
-                    deferExploreNaming,
-                    modelInventory,
-                    joinAvailability,
-                    plainExploreNameOwners,
-                    unavailableModels,
-                    allowCrossSourceJoinFallback:
-                        source.manifest.lightdash_model_inventory_complete !==
-                        false,
-                    joinOnlyModels: [...typedModelsBySource.entries()].flatMap(
-                        ([sourceUuid, models]) =>
+        const readProjectConfig = () =>
+            this.getLightdashProjectConfig(trackingParams);
+        const sourceExplores = (
+            lightdashProjectConfig: LightdashProjectConfig,
+        ) =>
+            prepared.map(({ source }) => {
+                const ownModels = typedModelsBySource.get(source.dbtSourceUuid);
+                if (ownModels === undefined) return null;
+                return iterateExplores(
+                    ownModels,
+                    loadSources,
+                    adapterType,
+                    warehouseClient,
+                    lightdashProjectConfig,
+                    {
+                        disableTimestampConversion,
+                        allowPartialCompilation,
+                        postProcessors: explorePostProcessors,
+                        deferExploreNaming,
+                        modelInventory,
+                        joinAvailability,
+                        plainExploreNameOwners,
+                        unavailableModels,
+                        allowCrossSourceJoinFallback:
+                            source.manifest
+                                .lightdash_model_inventory_complete !== false,
+                        joinOnlyModels: [
+                            ...typedModelsBySource.entries(),
+                        ].flatMap(([sourceUuid, models]) =>
                             sourceUuid === source.dbtSourceUuid ? [] : models,
-                    ),
-                },
-            );
-        });
+                        ),
+                    },
+                );
+            });
         const failedExplores = prepared.flatMap((entry) =>
             DbtBaseProjectAdapter.nameFailedExplores(
                 entry.failedExplores,
@@ -276,7 +279,7 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
             ),
         );
         return (async function* mergedSourceExplores() {
-            for (const explores of sourceExplores) {
+            for (const explores of sourceExplores(await readProjectConfig())) {
                 if (explores !== null) yield* explores;
             }
             yield* failedExplores;

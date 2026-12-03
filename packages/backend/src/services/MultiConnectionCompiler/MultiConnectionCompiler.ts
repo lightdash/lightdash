@@ -127,6 +127,10 @@ type CompiledExtraGroup = {
     sourceManifests: SourceManifest[];
 };
 
+type PreparedExtraGroup = Omit<CompiledExtraGroup, 'explores'> & {
+    compileExplores: () => Promise<(Explore | ExploreError)[]>;
+};
+
 type MultiConnectionCompilerArguments = {
     warehouseClientFactory: WarehouseClientFactory;
     projectModel: ProjectModel;
@@ -397,7 +401,7 @@ export class MultiConnectionCompiler {
         lifecycle?: Parameters<
             typeof MultiConnectionCompiler.fetchSourceManifests
         >[6];
-    }): Promise<CompiledExtraGroup | null> {
+    }): Promise<PreparedExtraGroup | null> {
         const credentials = await loadExtraCredentials(
             plan.warehouseConnectionUuid,
         );
@@ -475,18 +479,36 @@ export class MultiConnectionCompiler {
                           selectedModelIds,
                       });
                 const sources = modelSources(manifest);
-                const explores = (
-                    await adapter.compileAllExplores(
+                let compileExplores: PreparedExtraGroup['compileExplores'];
+                if (adapter instanceof DbtSourceSetProjectAdapter) {
+                    const exploreStream = await adapter.prepareExploreStream(
                         trackingParams,
                         false,
                         true,
                         true,
-                    )
-                ).map((explore) => withErrorSource(explore, sources));
+                    );
+                    compileExplores = async () => {
+                        const explores: (Explore | ExploreError)[] = [];
+                        for await (const explore of exploreStream) {
+                            explores.push(withErrorSource(explore, sources));
+                        }
+                        return explores;
+                    };
+                } else {
+                    const explores = (
+                        await adapter.compileAllExplores(
+                            trackingParams,
+                            false,
+                            true,
+                            true,
+                        )
+                    ).map((explore) => withErrorSource(explore, sources));
+                    compileExplores = async () => explores;
+                }
                 return {
                     plan,
                     sourceManifests,
-                    explores,
+                    compileExplores,
                     modelNames: [
                         ...getModelsFromManifest(manifest).map(
                             (model) => model.name,
@@ -731,6 +753,84 @@ export class MultiConnectionCompiler {
 
         const compiledExtraGroups: CompiledExtraGroup[] = [];
         const failedConnectionUuids: string[] = [];
+        const keepPreviousExplores = async (
+            extraPlan: CompileGroupPlan & { warehouseConnectionUuid: string },
+            error: unknown,
+            loadedWarehouseType: CreateWarehouseCredentials['type'] | null,
+        ) => {
+            let extraWarehouseType = loadedWarehouseType;
+            if (error instanceof ExtraConnectionCheckError) throw error.refusal;
+            if (
+                error instanceof ManifestCollisionError ||
+                isFatalSourceFailure(error)
+            )
+                throw error;
+            failedConnectionUuids.push(extraPlan.warehouseConnectionUuid);
+            if (analytics) {
+                if (extraWarehouseType === null) {
+                    try {
+                        extraWarehouseType =
+                            (
+                                await this.projectModel.getWarehouseConnectionsMetadata(
+                                    projectUuid,
+                                )
+                            ).find(
+                                (connection) =>
+                                    connection.warehouseConnectionUuid ===
+                                    extraPlan.warehouseConnectionUuid,
+                            )?.warehouseType ?? null;
+                    } catch (metadataError) {
+                        Logger.warn(
+                            'Failed to resolve the extra connection warehouse type',
+                            metadataError,
+                        );
+                    }
+                }
+                try {
+                    const organizationId =
+                        trackingParams?.organizationUuid ??
+                        (await this.projectModel.getSummary(projectUuid))
+                            .organizationUuid;
+                    analytics.track({
+                        event: 'warehouse_connection.compile_warning',
+                        ...(trackingParams?.userUuid
+                            ? { userId: trackingParams.userUuid }
+                            : {
+                                  anonymousId: LightdashAnalytics.anonymousId,
+                              }),
+                        properties: {
+                            organizationId,
+                            projectId: projectUuid,
+                            warehouseConnectionId:
+                                extraPlan.warehouseConnectionUuid,
+                            connectionKind: 'extra',
+                            warehouseType: extraWarehouseType,
+                            connectionCount: 1 + extraPlans.length,
+                            credentialSource: null,
+                            reason: 'extra_connection_failed',
+                            outcome: 'previous_explores_kept',
+                        },
+                    });
+                } catch {
+                    Logger.warn(
+                        'Failed to track extra connection compile warning',
+                    );
+                }
+            }
+            const warning = `Connection "${
+                extraPlan.connectionName
+            }" failed to compile, so its previous explores are kept: ${secretValues.mask(
+                getErrorMessage(error),
+            )}`;
+            warnings.push(warning);
+            Logger.warn(
+                `dbt.compile.connectionCarriedForward projectUuid=${projectUuid} warehouseConnectionUuid=${extraPlan.warehouseConnectionUuid}: ${warning}`,
+            );
+        };
+        const preparedExtraGroups: {
+            group: PreparedExtraGroup;
+            warehouseType: CreateWarehouseCredentials['type'] | null;
+        }[] = [];
         await extraPlans.reduce(async (previous, plan) => {
             await previous;
             const extraPlan = plan as CompileGroupPlan & {
@@ -740,7 +840,7 @@ export class MultiConnectionCompiler {
             let extraWarehouseType: CreateWarehouseCredentials['type'] | null =
                 null;
             try {
-                const compiledGroup = await this.compileExtraGroup({
+                const preparedGroup = await this.compileExtraGroup({
                     projectUuid,
                     context,
                     plan: extraPlan,
@@ -761,79 +861,48 @@ export class MultiConnectionCompiler {
                     plainExploreNameOwners,
                     cliDeployedSources,
                 });
-                if (compiledGroup) compiledExtraGroups.push(compiledGroup);
+                if (preparedGroup)
+                    preparedExtraGroups.push({
+                        group: preparedGroup,
+                        warehouseType: extraWarehouseType,
+                    });
             } catch (error) {
-                if (error instanceof ExtraConnectionCheckError)
-                    throw error.refusal;
-                if (
-                    error instanceof ManifestCollisionError ||
-                    isFatalSourceFailure(error)
-                )
-                    throw error;
-                failedConnectionUuids.push(extraPlan.warehouseConnectionUuid);
-                if (analytics) {
-                    if (extraWarehouseType === null) {
-                        try {
-                            extraWarehouseType =
-                                (
-                                    await this.projectModel.getWarehouseConnectionsMetadata(
-                                        projectUuid,
-                                    )
-                                ).find(
-                                    (connection) =>
-                                        connection.warehouseConnectionUuid ===
-                                        extraPlan.warehouseConnectionUuid,
-                                )?.warehouseType ?? null;
-                        } catch (metadataError) {
-                            Logger.warn(
-                                'Failed to resolve the extra connection warehouse type',
-                                metadataError,
-                            );
-                        }
-                    }
-                    try {
-                        const organizationId =
-                            trackingParams?.organizationUuid ??
-                            (await this.projectModel.getSummary(projectUuid))
-                                .organizationUuid;
-                        analytics.track({
-                            event: 'warehouse_connection.compile_warning',
-                            ...(trackingParams?.userUuid
-                                ? { userId: trackingParams.userUuid }
-                                : {
-                                      anonymousId:
-                                          LightdashAnalytics.anonymousId,
-                                  }),
-                            properties: {
-                                organizationId,
-                                projectId: projectUuid,
-                                warehouseConnectionId:
-                                    extraPlan.warehouseConnectionUuid,
-                                connectionKind: 'extra',
-                                warehouseType: extraWarehouseType,
-                                connectionCount: 1 + extraPlans.length,
-                                credentialSource: null,
-                                reason: 'extra_connection_failed',
-                                outcome: 'previous_explores_kept',
-                            },
-                        });
-                    } catch {
-                        Logger.warn(
-                            'Failed to track extra connection compile warning',
-                        );
-                    }
-                }
-                const warning = `Connection "${
-                    extraPlan.connectionName
-                }" failed to compile, so its previous explores are kept: ${secretValues.mask(
-                    getErrorMessage(error),
-                )}`;
-                warnings.push(warning);
-                Logger.warn(
-                    `dbt.compile.connectionCarriedForward projectUuid=${projectUuid} warehouseConnectionUuid=${extraPlan.warehouseConnectionUuid}: ${warning}`,
+                projectFiles.unregister(
+                    extraPlan.sources.map(
+                        (source) => source.projectDbtSourceUuid,
+                    ),
+                );
+                await keepPreviousExplores(
+                    extraPlan,
+                    error,
+                    extraWarehouseType,
                 );
             }
         }, Promise.resolve());
+        await preparedExtraGroups.reduce(
+            async (previous, { group, warehouseType }) => {
+                await previous;
+                const { compileExplores, ...compiledGroup } = group;
+                try {
+                    compiledExtraGroups.push({
+                        ...compiledGroup,
+                        explores: await compileExplores(),
+                    });
+                } catch (error) {
+                    projectFiles.unregister(
+                        group.plan.sources.map(
+                            (source) => source.projectDbtSourceUuid,
+                        ),
+                    );
+                    await keepPreviousExplores(
+                        group.plan,
+                        error,
+                        warehouseType,
+                    );
+                }
+            },
+            Promise.resolve(),
+        );
 
         const extraBindings = new Map(
             compiledExtraGroups.flatMap((group) =>

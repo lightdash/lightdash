@@ -778,8 +778,12 @@ With the flag on, the primary source is no longer special in three places:
   categories, parameters, custom granularities, table groups and defaults are
   unioned by key. When two sources define a key with different values, the
   source with the lowest precedence wins and the compile reports a warning. A
-  source without a config file does not take part. With the flag off, the
-  config comes from the primary source only.
+  source without a config file does not take part. An empty section counts as
+  absent. Every source compiles with the config merged from all sources of the
+  compile, on every warehouse connection, and the project saves that same
+  config. A source that fails in a compile, alone or with its whole
+  connection, gives no config and no project context to that compile. With the
+  flag off, the config comes from the primary source only.
 - **Failure.** A primary source that fails to load is skipped like any other
   source and keeps its explores from the last successful refresh. The compile
   fails only when no source compiles. With the flag off, a failure of the
