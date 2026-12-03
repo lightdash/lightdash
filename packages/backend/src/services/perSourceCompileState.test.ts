@@ -95,6 +95,15 @@ describe('getPerSourceCompileState', () => {
             sources: [source(), source({ dbtConnection })],
             expected: 'sourceInAnotherPlace',
         })),
+        {
+            name: 'an additional source that the Lightdash CLI deploys',
+            dbtConnectionType: DbtProjectType.GITHUB,
+            sources: [
+                source(),
+                source({ dbtConnection: { type: DbtProjectType.NONE } }),
+            ],
+            expected: 'cliDeployedSource',
+        },
     ])('finds $name', ({ dbtConnectionType, sources, expected }) => {
         expect(getPerSourceCompileState({ dbtConnectionType, sources })).toBe(
             expected,
@@ -163,6 +172,22 @@ describe('assertFlagOffCompileSupported', () => {
             );
         },
     );
+
+    test('names a source that the Lightdash CLI deploys as the reason', () => {
+        expect(() =>
+            assertFlagOffCompileSupported({
+                dbtConnectionType: DbtProjectType.GITHUB,
+                sources: [
+                    source(),
+                    source({ dbtConnection: { type: DbtProjectType.NONE } }),
+                ],
+            }),
+        ).toThrow(
+            new ParameterError(
+                'This project uses per-source compile because it has a source that the Lightdash CLI deploys. Turn on the feature flag "individual-dbt-source-compile" to refresh it.',
+            ),
+        );
+    });
 
     test('accepts a project in none of the states', () => {
         expect(() =>

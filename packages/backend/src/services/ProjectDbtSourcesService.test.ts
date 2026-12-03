@@ -2089,7 +2089,6 @@ describe('ProjectDbtSourcesService', () => {
             });
 
             it.each([
-                ['a CLI project', { type: DbtProjectType.NONE }],
                 [
                     'an uploaded manifest',
                     {
@@ -2472,6 +2471,194 @@ describe('ProjectDbtSourcesService', () => {
                     repository: null,
                     branch: null,
                     projectSubPath: null,
+                });
+            });
+        });
+    });
+    describe('a source that the Lightdash CLI deploys', () => {
+        const cliConnection = { type: DbtProjectType.NONE } as const;
+        const storedCliSource = {
+            projectDbtSourceUuid: sourceUuid,
+            projectUuid,
+            name: 'marketing_cli',
+            isPrimary: false,
+            precedence: 1,
+            dbtConnection: cliConnection,
+            warehouseLocation: EMPTY_WAREHOUSE_LOCATION,
+            hasCredentialError: false,
+        };
+
+        describe('with individual dbt source compile off', () => {
+            it('refuses a CLI source with the same message as today', async () => {
+                await expect(
+                    getService().createProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        { name: 'marketing_cli', dbtConnection: cliConnection },
+                    ),
+                ).rejects.toThrow(
+                    new ParameterError(
+                        'Additional dbt sources currently support GitHub and Bitbucket connections only',
+                    ),
+                );
+                expect(
+                    projectDbtSourcesModel.createSource,
+                ).not.toHaveBeenCalled();
+            });
+
+            it('refuses to move a source to the CLI with the same message as today', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue({
+                    ...storedCliSource,
+                    dbtConnection: githubConnection,
+                } as never);
+
+                await expect(
+                    getService().updateProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        sourceUuid,
+                        { dbtConnection: cliConnection },
+                    ),
+                ).rejects.toThrow(
+                    new ParameterError(
+                        'Additional dbt sources currently support GitHub and Bitbucket connections only',
+                    ),
+                );
+                expect(
+                    projectDbtSourcesModel.updateSource,
+                ).not.toHaveBeenCalled();
+            });
+        });
+
+        describe('with individual dbt source compile on', () => {
+            beforeEach(() => {
+                individualDbtSourceCompile.enabled = true;
+                projectDbtSourcesModel.getSource.mockReset();
+            });
+
+            it('adds a CLI source that stores only its type', async () => {
+                projectDbtSourcesModel.createSource.mockResolvedValue(
+                    storedCliSource as never,
+                );
+
+                const created = await getService().createProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    {
+                        name: 'marketing_cli',
+                        dbtConnection: {
+                            type: DbtProjectType.NONE,
+                            target: 'prod',
+                            selector: 'tag:daily',
+                            environment: [{ key: 'DBT_ENV', value: 'prod' }],
+                            hideRefreshButton: true,
+                        },
+                    },
+                );
+
+                expect(
+                    projectDbtSourcesModel.createSource,
+                ).toHaveBeenCalledWith(
+                    projectUuid,
+                    expect.objectContaining({
+                        name: 'marketing_cli',
+                        dbtConnection: { type: DbtProjectType.NONE },
+                    }),
+                );
+                expect(created.type).toBe(DbtProjectType.NONE);
+            });
+
+            it('moves a GitHub source to the CLI', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue({
+                    ...storedCliSource,
+                    dbtConnection: githubConnection,
+                } as never);
+                projectDbtSourcesModel.updateSource.mockResolvedValue(
+                    storedCliSource as never,
+                );
+
+                await getService().updateProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                    {
+                        dbtConnection: {
+                            type: DbtProjectType.NONE,
+                            target: 'prod',
+                        },
+                    },
+                );
+
+                expect(
+                    projectDbtSourcesModel.updateSource,
+                ).toHaveBeenCalledWith(
+                    sourceUuid,
+                    expect.objectContaining({
+                        dbtConnection: { type: DbtProjectType.NONE },
+                    }),
+                );
+            });
+
+            it('lists a CLI source with type none', async () => {
+                projectDbtSourcesModel.getSources.mockResolvedValue([
+                    storedCliSource,
+                ] as never);
+
+                const sources = await getService().getProjectDbtSources(
+                    adminAccount,
+                    projectUuid,
+                );
+
+                expect(
+                    sources.find(
+                        (source) => source.projectDbtSourceUuid === sourceUuid,
+                    ),
+                ).toEqual(
+                    expect.objectContaining({
+                        name: 'marketing_cli',
+                        type: DbtProjectType.NONE,
+                        repository: null,
+                    }),
+                );
+            });
+
+            it('removes a CLI source with its explores and names', async () => {
+                projectModel.get.mockResolvedValue({
+                    projectUuid,
+                    dbtConnection: { type: DbtProjectType.NONE },
+                } as never);
+                projectDbtSourcesModel.getSources.mockResolvedValue([
+                    storedCliSource,
+                ] as never);
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    storedCliSource as never,
+                );
+
+                await getService().deleteProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                );
+
+                expect(
+                    projectModel.removeDbtSourceAndItsExplores,
+                ).toHaveBeenCalledWith(projectUuid, sourceUuid, 'additional');
+            });
+
+            it('reads a CLI source with its type', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    storedCliSource as never,
+                );
+
+                const source = await getService().getProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                );
+
+                expect(source.type).toBe(DbtProjectType.NONE);
+                expect(source.dbtConnection).toEqual({
+                    type: DbtProjectType.NONE,
                 });
             });
         });

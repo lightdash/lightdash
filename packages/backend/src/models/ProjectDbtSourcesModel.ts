@@ -144,6 +144,18 @@ export class ProjectDbtSourcesModel {
         return row !== undefined;
     }
 
+    async hasServerCompiledSources(projectUuid: string): Promise<boolean> {
+        const row = await this.database(ProjectDbtSourcesTableName)
+            .where('project_uuid', projectUuid)
+            .where('is_primary', false)
+            .whereRaw('?? IS DISTINCT FROM ?', [
+                'dbt_connection_type',
+                DbtProjectType.NONE,
+            ])
+            .first();
+        return row !== undefined;
+    }
+
     async copySources(
         sourceProjectUuid: string,
         targetProjectUuid: string,
