@@ -796,8 +796,18 @@ With the flag on, the primary source is no longer special in three places:
   absent. Every source compiles with the config merged from all sources of the
   compile, on every warehouse connection, and the project saves that same
   config. A source that fails in a compile, alone or with its whole
-  connection, gives no config and no project context to that compile. With the
-  flag off, the config comes from the primary source only.
+  connection, gives none of its new config and no project context to that
+  compile. Its config from the last successful refresh stays in use: when at
+  least one source is skipped, the compile reads the config that the project
+  saved last (spotlight categories, parameters, table groups and defaults) and
+  uses each key that no source of this compile defines. A source of this
+  compile always wins over a saved key. When no source is skipped, the saved
+  config is not read, so a key that a source removes from its file goes away,
+  and the config of a removed source goes away. The warning for the skipped
+  source or connection says that its project config from the last successful
+  refresh is still in use. The project does not save custom granularities,
+  so a skipped source's custom granularities are not kept. With the flag off,
+  the config comes from the primary source only.
 - **Failure.** A primary source that fails to load is skipped like any other
   source and keeps its explores from the last successful refresh. The compile
   fails only when no source compiles. With the flag off, a failure of the

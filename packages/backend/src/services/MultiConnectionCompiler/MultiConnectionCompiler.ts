@@ -13,6 +13,7 @@ import {
     type DbtManifest,
     type Explore,
     type ExploreError,
+    type LightdashProjectConfig,
     type PlainExploreNameOwners,
     type SupportedDbtVersions,
     type WarehouseCatalog,
@@ -189,6 +190,7 @@ class ExtraConnectionCheckError extends Error {
 type MultiConnectionCompileInput = SourceDiskLifecycle & {
     onSourceWarning?: (warning: string) => Promise<void>;
     secretValues?: CompileSecretValues;
+    loadLastSavedProjectConfig?: () => Promise<LightdashProjectConfig>;
     projectUuid: string;
     context: ConnectionContext;
     primary: PrimaryCompileInput;
@@ -647,6 +649,7 @@ export class MultiConnectionCompiler {
         dbtSources,
         onSourceWarning = async () => {},
         secretValues = new CompileSecretValues(),
+        loadLastSavedProjectConfig,
     }: MultiConnectionCompileInput): Promise<MultiConnectionCompilation> {
         const listedDbtSources = compileSourcesIndividually
             ? dbtSources
@@ -668,6 +671,7 @@ export class MultiConnectionCompiler {
             compileSourcesIndividually ? null : identity.dbtSourceUuid,
             onSourceWarning,
             secretValues,
+            loadLastSavedProjectConfig !== undefined,
         );
         const lifecycle = { isolation, releaseSourceDisk };
         const projectFiles = new SourceProjectFilesRegistry();
@@ -819,9 +823,11 @@ export class MultiConnectionCompiler {
             }
             const warning = `Connection "${
                 extraPlan.connectionName
-            }" failed to compile, so its previous explores are kept: ${secretValues.mask(
-                getErrorMessage(error),
-            )}`;
+            }" failed to compile, so its previous explores are kept${
+                loadLastSavedProjectConfig
+                    ? ' and the project config of its sources from the last successful refresh is still in use'
+                    : ''
+            }: ${secretValues.mask(getErrorMessage(error))}`;
             warnings.push(warning);
             Logger.warn(
                 `dbt.compile.connectionCarriedForward projectUuid=${projectUuid} warehouseConnectionUuid=${extraPlan.warehouseConnectionUuid}: ${warning}`,
@@ -879,6 +885,21 @@ export class MultiConnectionCompiler {
                 );
             }
         }, Promise.resolve());
+        let lastSavedConfigKept = false;
+        const keepLastSavedConfigOfSkippedSources = async () => {
+            if (
+                lastSavedConfigKept ||
+                !loadLastSavedProjectConfig ||
+                (isolation.failedSourceUuids.length === 0 &&
+                    failedConnectionUuids.length === 0)
+            )
+                return;
+            lastSavedConfigKept = true;
+            projectFiles.keepLastSavedConfig(
+                await loadLastSavedProjectConfig(),
+            );
+        };
+        await keepLastSavedConfigOfSkippedSources();
         await preparedExtraGroups.reduce(
             async (previous, { group, warehouseType }) => {
                 await previous;
@@ -899,6 +920,7 @@ export class MultiConnectionCompiler {
                         error,
                         warehouseType,
                     );
+                    await keepLastSavedConfigOfSkippedSources();
                 }
             },
             Promise.resolve(),

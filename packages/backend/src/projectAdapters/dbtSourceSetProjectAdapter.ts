@@ -68,6 +68,7 @@ type DbtSourceSetProjectAdapterArgs = {
     analytics?: LightdashAnalytics;
     dbtProjectDir?: string;
     projectFiles?: SourceProjectFilesRegistry;
+    lastSavedProjectConfig?: LightdashProjectConfig;
     allowNoSources?: boolean;
     nameSingleSource?: boolean;
 };
@@ -89,6 +90,7 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
         analytics,
         dbtProjectDir,
         projectFiles,
+        lastSavedProjectConfig,
         allowNoSources = false,
         nameSingleSource = false,
     }: DbtSourceSetProjectAdapterArgs) {
@@ -111,6 +113,8 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
         });
         this.projectFiles = projectFiles ?? new SourceProjectFilesRegistry();
         this.projectFiles.register(this.sources);
+        if (lastSavedProjectConfig)
+            this.projectFiles.keepLastSavedConfig(lastSavedProjectConfig);
         this.plainExploreNameOwners = plainExploreNameOwners;
     }
 
