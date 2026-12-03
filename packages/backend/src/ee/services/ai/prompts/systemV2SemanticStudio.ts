@@ -4,6 +4,10 @@ import {
     readLibraryPath,
     type ReadLibraryToolName,
 } from '../tools/readLibraries';
+import {
+    getMetricQueryFilterExpressionGuidanceSection,
+    getValueSearchFilterExpressionGuidanceSection,
+} from './filterGuidance';
 import { getRepoFsSection } from './systemV2RepoFs';
 
 /** How the prompt names a lookup: its own tool, or, for the builder that saves, its function inside read. */
@@ -39,7 +43,10 @@ const getModelling = (grain: string) => `## Modelling
 - Give a metric the format its values need: a currency for money, a percent for a ratio, and two decimals for an average.`;
 
 /** What a Studio thread can do, read once from its loadout and Studio's status. */
-export type SemanticStudioTurn =
+export type SemanticStudioTurn = {
+    /** The filter expression grammar for the thread's value search and metric query; null when it has neither. */
+    filterSection: string | null;
+} & (
     | {
           /** A project that keeps a draft, changed through proposals. */
           kind: 'draft';
@@ -57,13 +64,17 @@ export type SemanticStudioTurn =
           projectMap: string | null;
           /** The repository sections the loadout adds. */
           sections: string[];
-      };
+      }
+);
 
 type DbtStudioTurn = Extract<SemanticStudioTurn, { kind: 'dbt' }>;
 
 /** A Studio thread that keeps a draft was given draft tools; any other is a dbt thread, and only it reads the repository. */
 export const getSemanticStudioTurn = (
-    loadout: Pick<Loadout, 'toolNames' | 'promptSections'>,
+    loadout: Pick<
+        Loadout,
+        'toolNames' | 'withheldToolNames' | 'promptSections'
+    >,
     args: {
         drafts: boolean;
         projectMap: string | null;
@@ -72,16 +83,29 @@ export const getSemanticStudioTurn = (
     },
 ): SemanticStudioTurn => {
     const { promptSections } = loadout;
-    const { builder, canRunMetrics, canDraftContext } =
+    const { builder, canRunMetrics, canDraftContext, canSearchValues } =
         getStudioAbilities(loadout);
+    const valueSearch = canSearchValues
+        ? lookup(builder, 'searchFieldValues')
+        : null;
+    const getFilterSection = (): string | null => {
+        if (canRunMetrics)
+            return getMetricQueryFilterExpressionGuidanceSection(valueSearch);
+        return valueSearch
+            ? getValueSearchFilterExpressionGuidanceSection(valueSearch)
+            : null;
+    };
+    const filterSection = getFilterSection();
     if (args.drafts) {
         return {
+            filterSection,
             kind: 'draft',
             canQueryDraft: canRunMetrics,
             canDraftContext,
         };
     }
     return {
+        filterSection,
         kind: 'dbt',
         mode: builder ? 'build' : 'propose',
         projectMap: args.projectMap,
@@ -269,6 +293,7 @@ export const getSemanticStudioSystemPrompt = ({
     return [
         `You are ${agentName}, working beside a person in Semantic Studio, the page where they read and change this project's semantic layer. You help them understand a model and change it. Today is ${date}.`,
         ...getWorkflowSections(),
+        studio.filterSection ?? '',
         instructions,
         projectContext ? `## Project context\n${projectContext}` : '',
     ]

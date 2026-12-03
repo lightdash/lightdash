@@ -107,6 +107,7 @@ const runAsk = async (prompt: string, rejectWith: string | null) => {
             projectContext: null,
             warehouse: { type: 'duckdb', schema: 'public' },
             studio: {
+                filterSection: null,
                 kind: 'draft',
                 canQueryDraft: false,
                 canDraftContext: false,

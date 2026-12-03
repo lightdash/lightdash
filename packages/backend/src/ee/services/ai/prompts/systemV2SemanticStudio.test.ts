@@ -16,6 +16,7 @@ import {
 } from './systemV2SemanticStudio';
 
 const studio = {
+    filterSection: null,
     kind: 'dbt',
     mode: 'build',
     projectMap: null,
@@ -32,6 +33,7 @@ const base = {
 };
 
 const draft = {
+    filterSection: null,
     kind: 'draft',
     canQueryDraft: false,
     canDraftContext: false,
@@ -179,6 +181,76 @@ describe('getSemanticStudioSystemPrompt', () => {
                 studio: { ...draft, canQueryDraft: true },
             }),
         ).toContain('runMetricQuery');
+    });
+
+    it.each<{
+        thread: string;
+        drafts: boolean;
+        toolNames: AgentToolName[];
+        withheldToolNames: AgentToolName[];
+        names: string[];
+    }>([
+        {
+            thread: 'a draft that runs metrics',
+            drafts: true,
+            toolNames: ['runMetricQuery', 'searchFieldValues'],
+            withheldToolNames: [],
+            names: ['`runMetricQuery`', 'of searchFieldValues '],
+        },
+        {
+            thread: 'a dbt thread that searches values',
+            drafts: false,
+            toolNames: ['searchFieldValues'],
+            withheldToolNames: [],
+            names: ['of searchFieldValues ', 'OR is not supported'],
+        },
+        {
+            thread: 'a builder that searches values inside read',
+            drafts: false,
+            toolNames: ['read'],
+            withheldToolNames: ['searchFieldValues'],
+            names: ['of layer.values in read '],
+        },
+    ])(
+        'teaches filter expressions to $thread',
+        ({ drafts, toolNames, withheldToolNames, names }) => {
+            const prompt = getSemanticStudioSystemPrompt({
+                ...base,
+                studio: getSemanticStudioTurn(
+                    {
+                        toolNames: new Set(toolNames),
+                        withheldToolNames: new Set(withheldToolNames),
+                        promptSections: new Set(),
+                    },
+                    {
+                        drafts,
+                        projectMap: null,
+                        repoFsRoot: null,
+                        repoFsSupportsCodeSearch: false,
+                    },
+                ),
+            });
+            expect(prompt).toContain('## Filter expressions');
+            names.forEach((name) => expect(prompt).toContain(name));
+        },
+    );
+
+    it('leaves filter expressions out when the thread reads no data', () => {
+        expect(
+            getSemanticStudioTurn(
+                {
+                    toolNames: new Set<AgentToolName>(),
+                    withheldToolNames: new Set<AgentToolName>(),
+                    promptSections: new Set(),
+                },
+                {
+                    drafts: true,
+                    projectMap: null,
+                    repoFsRoot: null,
+                    repoFsSupportsCodeSearch: false,
+                },
+            ).filterSection,
+        ).toBeNull();
     });
 
     it('ends the turn on the card only once the request is finished', () => {

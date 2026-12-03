@@ -33,9 +33,11 @@ import {
     type FilterExpressionParseError,
     type FilterExpressionSpan,
     type Filters,
+    type TableCalcsSchema,
     type ToolRunQueryArgsTransformed,
     type ToolRunQueryExpressionArgs,
     type ToolRunQueryExpressionResolvedArgs,
+    type TransformedCustomMetric,
 } from '@lightdash/common';
 import { z } from 'zod';
 import { populateCustomMetricsSQL } from '../populateCustomMetricsSQL';
@@ -57,7 +59,7 @@ type ExpressionQueryConfig = {
     exploreName: string;
     customMetrics: ToolRunQueryExpressionArgs['queryConfig']['customMetrics'];
     filters: ToolRunQueryExpressionArgs['queryConfig']['filters'];
-    tableCalculations?: ToolRunQueryExpressionArgs['queryConfig']['tableCalculations'];
+    tableCalculations?: TableCalcsSchema;
 };
 
 type ResolutionResult<T> =
@@ -2224,6 +2226,29 @@ const resolveQueryConfig = ({
     return success({
         customMetrics: customMetricsResult.data.raw,
         filters: filtersResult.data,
+    });
+};
+
+// For a metric query outside the run-query envelope (runMetricQuery).
+export const resolveMetricQueryFilterExpressions = ({
+    queryConfig,
+    explore,
+}: {
+    queryConfig: ExpressionQueryConfig;
+    explore: Explore;
+}): ResolutionResult<{
+    customMetrics: TransformedCustomMetric[] | null;
+    filters: Filters;
+}> => {
+    const result = resolveQueryConfig({ queryConfig, explore });
+    if (!result.success) return result;
+    return success({
+        customMetrics: customMetricsSchemaTransformed.parse(
+            result.data.customMetrics,
+        ),
+        filters: filterExpressionResolvedFiltersSchemaTransformed.parse(
+            result.data.filters,
+        ),
     });
 };
 

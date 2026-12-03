@@ -1,4 +1,8 @@
-import { toolRunMetricQueryOutputSchema } from '@lightdash/common';
+import {
+    FilterOperator,
+    toolRunMetricQueryOutputSchema,
+    type ToolRunMetricQueryArgs,
+} from '@lightdash/common';
 import * as Sentry from '@sentry/node';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -127,7 +131,7 @@ vi.mock('@sentry/node', async (importOriginal) => {
     return { ...actual, captureException: vi.fn() };
 });
 
-const toolInput = {
+const toolInput: ToolRunMetricQueryArgs = {
     vizConfig: {
         exploreName: validExplore.name,
         dimensions: metricQueryMock.dimensions,
@@ -147,7 +151,7 @@ const queryFields = {
 
 const executeTool = async (
     runAsyncQuery: RunAsyncQueryFn,
-    input: typeof toolInput = toolInput,
+    input: ToolRunMetricQueryArgs = toolInput,
     maxContextRows = 100,
 ) => {
     const metricQueryTool = getRunMetricQuery({
@@ -299,6 +303,59 @@ describe('getRunMetricQuery', () => {
             true,
         );
         expect(Sentry.captureException).toHaveBeenCalled();
+    });
+
+    it('resolves filter expressions into the query filters', async () => {
+        const runAsyncQuery = vi.fn<RunAsyncQueryFn>().mockResolvedValue({
+            queryUuid: '11111111-1111-4111-8111-111111111111',
+            rows: [{ a_dim1: 'one', a_met1: 1 }],
+            cacheMetadata: { cacheHit: false },
+            fields: queryFields,
+            executionStats: null,
+        });
+
+        const output = await executeTool(runAsyncQuery, {
+            ...toolInput,
+            filters: {
+                dimensions: 'a_dim1 equals="one"',
+                metrics: null,
+                tableCalculations: null,
+            },
+        });
+
+        expect(output.metadata).toMatchObject({ status: 'success' });
+        expect(runAsyncQuery.mock.calls[0]?.[0].filters).toMatchObject({
+            dimensions: {
+                and: [
+                    {
+                        target: { fieldId: 'a_dim1' },
+                        operator: FilterOperator.EQUALS,
+                        values: ['one'],
+                    },
+                ],
+            },
+        });
+    });
+
+    it('returns the filter expression error without running the query', async () => {
+        const runAsyncQuery = vi.fn<RunAsyncQueryFn>();
+
+        const output = await executeTool(runAsyncQuery, {
+            ...toolInput,
+            filters: {
+                dimensions: 'a_unknown equals="one"',
+                metrics: null,
+                tableCalculations: null,
+            },
+        });
+
+        expect(runAsyncQuery).not.toHaveBeenCalled();
+        expect(output.metadata).toMatchObject({ status: 'error' });
+        expect(output.result).toContain('a_unknown');
+        expect(output.structuredContent).toEqual({ error: output.result });
+        expect(toolRunMetricQueryOutputSchema.safeParse(output).success).toBe(
+            true,
+        );
     });
 
     it('mirrors validation failures without running the query', async () => {
