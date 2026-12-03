@@ -1,3 +1,10 @@
+# [3.501.0](https://github.com/lightdash/lightdash/compare/3.500.0...3.501.0) (2026-12-03)
+
+
+### Features
+
+* show create and export actions as a book-a-call prompt in demo mode ([#33954](https://github.com/lightdash/lightdash/issues/33954)) ([95d5c10](https://github.com/lightdash/lightdash/commit/95d5c10c6ef6c7ba49bdd55ebca147b688200aac))
+
 # [3.500.0](https://github.com/lightdash/lightdash/compare/3.499.0...3.500.0) (2026-12-03)
 
 
