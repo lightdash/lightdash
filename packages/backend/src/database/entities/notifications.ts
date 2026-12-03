@@ -1,6 +1,7 @@
 import {
     type NotificationAiCreditAllowance,
     type NotificationAiReview,
+    type NotificationChannelId,
     type NotificationContentReview,
     type NotificationInApp,
 } from '@lightdash/common';
@@ -61,4 +62,22 @@ export type NotificationsTable = Knex.CompositeTableType<
     DbNotifications,
     DbNotificationsInsertComment,
     DbNotificationsUpdate
+>;
+
+export const NotificationMessagesTableName = 'notification_messages';
+
+type DbNotificationMessage = {
+    notification_uuid: string;
+    channel: NotificationChannelId;
+    organization_uuid: string;
+    user_uuid: string;
+    status: 'sent' | 'skipped' | 'failed';
+    status_reason: string | null;
+    created_at: Date;
+};
+
+export type NotificationMessagesTable = Knex.CompositeTableType<
+    DbNotificationMessage,
+    Omit<DbNotificationMessage, 'created_at'>,
+    Pick<DbNotificationMessage, 'status' | 'status_reason'>
 >;

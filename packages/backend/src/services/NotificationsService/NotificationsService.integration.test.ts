@@ -1,21 +1,41 @@
 import { Ability } from '@casl/ability';
 import {
+    DashboardTileTypes,
     ForbiddenError,
+    NotFoundError,
     NotificationCategory,
     NotificationChannelId,
     SEED_ORG_1,
+    SEED_ORG_1_ADMIN,
+    SEED_ORG_1_EDITOR,
+    SEED_ORG_1_VIEWER,
     SEED_ORG_2,
+    type DashboardDAO,
+    type HandleNotificationEventPayload,
+    type LightdashUser,
+    type NotificationEvent,
     type PossibleAbilities,
     type SessionAccount,
+    type SessionUser,
 } from '@lightdash/common';
 import knex, { type Knex } from 'knex';
 import { fromSession } from '../../auth/account/account';
 import { defaultSessionUser } from '../../auth/account/account.mock';
+import { NotificationPreferencesTableName } from '../../database/entities/notificationPreferences';
+import { NotificationMessagesTableName } from '../../database/entities/notifications';
 import { NotificationPreferencesModel } from '../../models/NotificationPreferencesModel';
 import { NotificationsModel } from '../../models/NotificationsModel/NotificationsModel';
+import { createCommentNotificationLoader } from '../CommentService/createCommentNotificationLoader';
+import type {
+    NotificationChannel,
+    NotificationContent,
+} from './channels/NotificationChannel';
 import { NotificationsService } from './NotificationsService';
 
 const ORGANIZATION = SEED_ORG_1.organization_uuid;
+const AUTHOR = SEED_ORG_1_ADMIN.user_uuid;
+const EDITOR = SEED_ORG_1_EDITOR.user_uuid;
+const VIEWER = SEED_ORG_1_VIEWER.user_uuid;
 
 const accountIn = (
     organizationUuid: string,
@@ -42,9 +62,74 @@ const commentEmails = (enabled: boolean) => ({
     enabled,
 });
 
+const commentMentioning = (
+    ...userUuids: string[]
+): NotificationEvent<NotificationCategory.COMMENTS> => ({
+    category: NotificationCategory.COMMENTS,
+    eventKey: 'comment:comment',
+    organizationUuid: ORGANIZATION,
+    projectUuid: 'project',
+    actorUserUuid: AUTHOR,
+    source: {
+        commentUuid: 'comment',
+        dashboardUuid: 'dashboard',
+        dashboardTileUuid: 'tile',
+    },
+    recipients: userUuids.map((userUuid) => ({ userUuid, reason: 'mention' })),
+});
+
+const createDashboard = (tabUuid: string | undefined) =>
+    ({
+        uuid: 'dashboard',
+        name: 'Weekly revenue',
+        organizationUuid: ORGANIZATION,
+        projectUuid: 'project',
+        spaceUuid: 'space',
+        tiles: [
+            {
+                uuid: 'tile',
+                type: DashboardTileTypes.SAVED_CHART,
+                properties: {
+                    title: '',
+                    savedChartUuid: 'chart',
+                    chartName: 'Orders',
+                },
+                x: 0,
+                y: 0,
+                w: 1,
+                h: 1,
+                tabUuid,
+            },
+        ],
+    }) as Partial<DashboardDAO> as DashboardDAO;
+
+class RecordingChannel implements NotificationChannel {
+    available = true;
+
+    failsFor: string | null = null;
+
+    sent: { userUuid: string; items: NotificationContent[] }[] = [];
+
+    async isAvailable() {
+        return this.available;
+    }
+
+    async send({ userUuid }: SessionUser, items: NotificationContent[]) {
+        if (userUuid === this.failsFor) throw new Error('Mailbox is full');
+        this.sent.push({ userUuid, items });
+        return { status: 'sent' as const };
+    }
+}
+
 let database: Knex;
 let transaction: Knex.Transaction;
 let service: NotificationsService;
+let channel: RecordingChannel;
+let queuedEvents: NotificationEvent[];
+let queueIsDown: boolean;
+let dashboard: DashboardDAO;
+let deleted: { comment: boolean; dashboard: boolean };
+let withoutAccess: Set<string>;
 
 beforeAll(() => {
     if (!process.env.PGDATABASE && !process.env.PGCONNECTIONURI) {
@@ -65,11 +150,82 @@ beforeAll(() => {
 
 beforeEach(async () => {
     transaction = await database.transaction();
+    channel = new RecordingChannel();
+    queuedEvents = [];
+    queueIsDown = false;
+    dashboard = createDashboard('tab');
+    deleted = { comment: false, dashboard: false };
+    withoutAccess = new Set();
     service = new NotificationsService({
         notificationsModel: new NotificationsModel({ database: transaction }),
         notificationPreferencesModel: new NotificationPreferencesModel({
             database: transaction,
         }),
+        schedulerClient: {
+            scheduleTask: async (_task, payload) => {
+                if (queueIsDown) throw new Error('Queue is down');
+                queuedEvents.push(
+                    (payload as HandleNotificationEventPayload).event,
+                );
+                return { jobId: 'job' };
+            },
+        },
+        loaders: {
+            [NotificationCategory.COMMENTS]: createCommentNotificationLoader({
+                commentModel: {
+                    getComment: async () => {
+                        if (deleted.comment) throw new NotFoundError('Deleted');
+                        return {
+                            userUuid: AUTHOR,
+                            dashboardTileUuid: 'tile',
+                            replyTo: null,
+                            mentions: [],
+                            text: 'Is this right?',
+                        };
+                    },
+                },
+                dashboardModel: {
+                    getByIdOrSlug: async () => {
+                        if (deleted.dashboard)
+                            throw new NotFoundError('Deleted');
+                        return dashboard;
+                    },
+                },
+                userModel: {
+                    getUserDetailsByUuid: async () =>
+                        ({
+                            firstName: 'Ada',
+                            lastName: 'Lovelace',
+                        }) as LightdashUser,
+                    findSessionUserAndOrgByUuid: async (userUuid) => ({
+                        ...defaultSessionUser,
+                        userUuid,
+                        ability: new Ability<PossibleAbilities>(
+                            withoutAccess.has(userUuid)
+                                ? [{ subject: 'Space', action: 'view' }]
+                                : [
+                                      { subject: 'Space', action: 'view' },
+                                      {
+                                          subject: 'DashboardComments',
+                                          action: 'view',
+                                      },
+                                  ],
+                        ),
+                    }),
+                },
+                spacePermissionService: {
+                    resolveAccess: async () => ({
+                        organizationUuid: ORGANIZATION,
+                        projectUuid: 'project',
+                        inheritsFromOrgOrProject: true,
+                        access: [],
+                        admins: [],
+                        directOnly: false,
+                    }),
+                },
+            }),
+        },
+        channels: { [NotificationChannelId.EMAIL]: channel },
     });
 });
 
@@ -82,24 +238,28 @@ afterAll(async () => {
 });
 
 describe('organization notification preferences', () => {
+    const preferences = (enabled: boolean, available = true) => [
+        { ...commentEmails(enabled), available },
+    ];
+
     it('are off until an admin turns them on, for that organization only', async () => {
-        expect(await service.getOrganizationPreferences(admin)).toEqual([
-            commentEmails(false),
-        ]);
+        expect(await service.getOrganizationPreferences(admin)).toEqual(
+            preferences(false),
+        );
 
         await service.updateOrganizationPreference(admin, commentEmails(true));
 
-        expect(await service.getOrganizationPreferences(admin)).toEqual([
-            commentEmails(true),
-        ]);
+        expect(await service.getOrganizationPreferences(admin)).toEqual(
+            preferences(true),
+        );
         expect(
             await service.getOrganizationPreferences(
                 accountIn(SEED_ORG_2.organization_uuid, { canManage: true }),
             ),
-        ).toEqual([commentEmails(false)]);
+        ).toEqual(preferences(false));
     });
 
-    it('can be turned off again', async () => {
+    it('keep one row when the same preference is saved again', async () => {
         await service.updateOrganizationPreference(admin, commentEmails(true));
 
         expect(
@@ -107,7 +267,40 @@ describe('organization notification preferences', () => {
                 admin,
                 commentEmails(false),
             ),
-        ).toEqual([commentEmails(false)]);
+        ).toEqual(preferences(false));
+        expect(
+            await transaction(NotificationPreferencesTableName).where({
+                organization_uuid: ORGANIZATION,
+            }),
+        ).toHaveLength(1);
+    });
+
+    it.each([
+        { category: null, reason: null },
+        { category: null, reason: 'mention' },
+        { category: NotificationCategory.COMMENTS, reason: null },
+        { category: NotificationCategory.COMMENTS, reason: 'mention' },
+    ])('cannot be stored twice for %o', async (row) => {
+        const insert = () =>
+            transaction(NotificationPreferencesTableName).insert({
+                ...row,
+                scope_type: 'organization',
+                scope_uuid: ORGANIZATION,
+                organization_uuid: ORGANIZATION,
+                channel: NotificationChannelId.EMAIL,
+                enabled: true,
+            });
+        await insert();
+
+        await expect(insert()).rejects.toThrow('duplicate key');
+    });
+
+    it('say when the channel is not available', async () => {
+        channel.available = false;
+
+        expect(await service.getOrganizationPreferences(admin)).toEqual(
+            preferences(false, false),
+        );
     });
 
     it('can only be read and changed by someone who manages the organization', async () => {
@@ -119,8 +312,154 @@ describe('organization notification preferences', () => {
         await expect(
             service.updateOrganizationPreference(member, commentEmails(true)),
         ).rejects.toThrow(ForbiddenError);
-        expect(await service.getOrganizationPreferences(admin)).toEqual([
-            commentEmails(false),
+        expect(await service.getOrganizationPreferences(admin)).toEqual(
+            preferences(false),
+        );
+    });
+});
+
+describe('comment notifications', () => {
+    const turnOnCommentEmails = () =>
+        service.updateOrganizationPreference(admin, commentEmails(true));
+
+    const runQueuedJobs = () =>
+        Promise.all(queuedEvents.map((event) => service.handleEvent(event)));
+
+    const sentTo = () => channel.sent.map(({ userUuid }) => userUuid).sort();
+
+    const storedStatuses = async () =>
+        Object.fromEntries(
+            (
+                await transaction(NotificationMessagesTableName).where({
+                    organization_uuid: ORGANIZATION,
+                })
+            ).map((row) => [row.user_uuid, row.status]),
+        );
+
+    it('sends nothing while the organization preference is off', async () => {
+        await service.raise(commentMentioning(EDITOR));
+        await runQueuedJobs();
+
+        expect(sentTo()).toEqual([]);
+        expect(await storedStatuses()).toEqual({});
+    });
+
+    it('sends one message to each mentioned user', async () => {
+        await turnOnCommentEmails();
+        await service.raise(commentMentioning(EDITOR, VIEWER, VIEWER));
+        await runQueuedJobs();
+
+        expect(sentTo()).toEqual([EDITOR, VIEWER].sort());
+        expect(channel.sent[0].items).toEqual([
+            {
+                title: 'Ada Lovelace mentioned you in "Weekly revenue"',
+                body: 'Is this right?',
+                subject: {
+                    type: 'dashboardTile',
+                    dashboardName: 'Weekly revenue',
+                    tileName: 'Orders',
+                },
+                link: {
+                    label: 'View comment',
+                    path: '/projects/project/dashboards/dashboard/view/tabs/tab?tileUuid=tile',
+                },
+            },
         ]);
+        expect(await storedStatuses()).toEqual({
+            [EDITOR]: 'sent',
+            [VIEWER]: 'sent',
+        });
+    });
+
+    it('links to the dashboard itself when the tile has no tab', async () => {
+        dashboard = createDashboard(undefined);
+        await turnOnCommentEmails();
+        await service.raise(commentMentioning(EDITOR));
+        await runQueuedJobs();
+
+        expect(channel.sent[0].items[0].link.path).toBe(
+            '/projects/project/dashboards/dashboard/view?tileUuid=tile',
+        );
+    });
+
+    it('does not send again when the job is retried', async () => {
+        await turnOnCommentEmails();
+        await service.raise(commentMentioning(EDITOR));
+        await runQueuedJobs();
+        await runQueuedJobs();
+
+        expect(sentTo()).toEqual([EDITOR]);
+        expect(await storedStatuses()).toEqual({ [EDITOR]: 'sent' });
+    });
+
+    it('does not notify authors who mention themselves', async () => {
+        await turnOnCommentEmails();
+        await service.raise(commentMentioning(AUTHOR, EDITOR));
+        await runQueuedJobs();
+
+        expect(sentTo()).toEqual([EDITOR]);
+        expect(await storedStatuses()).toEqual({ [EDITOR]: 'sent' });
+    });
+
+    it.each<[string, () => void]>([
+        [
+            'the recipient lost access to comments',
+            () => {
+                withoutAccess.add(EDITOR);
+            },
+        ],
+        [
+            'the comment was deleted',
+            () => {
+                deleted.comment = true;
+            },
+        ],
+        [
+            'the dashboard was deleted',
+            () => {
+                deleted.dashboard = true;
+            },
+        ],
+        [
+            'the tile was removed',
+            () => {
+                dashboard = { ...dashboard, tiles: [] };
+            },
+        ],
+        [
+            'the channel is not available',
+            () => {
+                channel.available = false;
+            },
+        ],
+    ])('skips the message when %s before the job runs', async (_, change) => {
+        await turnOnCommentEmails();
+        await service.raise(commentMentioning(EDITOR));
+        change();
+        await runQueuedJobs();
+
+        expect(sentTo()).toEqual([]);
+        expect(await storedStatuses()).toEqual({ [EDITOR]: 'skipped' });
+    });
+
+    it('still reaches the other recipients when one send fails', async () => {
+        await turnOnCommentEmails();
+        channel.failsFor = EDITOR;
+        await service.raise(commentMentioning(EDITOR, VIEWER));
+        await runQueuedJobs();
+
+        expect(sentTo()).toEqual([VIEWER]);
+        expect(await storedStatuses()).toEqual({
+            [EDITOR]: 'failed',
+            [VIEWER]: 'sent',
+        });
+    });
+
+    it('does not fail the caller when the queue is down', async () => {
+        queueIsDown = true;
+
+        await expect(
+            service.raise(commentMentioning(EDITOR)),
+        ).resolves.toBeUndefined();
     });
 });

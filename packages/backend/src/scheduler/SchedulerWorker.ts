@@ -1086,6 +1086,9 @@ export class SchedulerWorker extends SchedulerTask {
 
     protected getFullTaskList(): TypedTaskList {
         return {
+            [SCHEDULER_TASKS.HANDLE_NOTIFICATION_EVENT]: async (payload) => {
+                await this.notificationsService.handleEvent(payload.event);
+            },
             [SCHEDULER_TASKS.NOTIFY_SHEETS_PAUSE_IN_APP]: async (payload) => {
                 await this.schedulerService.deliverSheetsFailureNotice({
                     ...payload,

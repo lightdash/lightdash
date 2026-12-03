@@ -1,4 +1,9 @@
-import { BulkActionable, MissingConfigError } from '@lightdash/common';
+import {
+    BulkActionable,
+    MissingConfigError,
+    NotificationCategory,
+    NotificationChannelId,
+} from '@lightdash/common';
 import { Knex } from 'knex';
 import { LightdashAnalytics } from '../analytics/LightdashAnalytics';
 import { AgentConnectionGrantResourceResolver } from '../auth/agentConnectionGrants/AgentConnectionGrantResourceResolver';
@@ -45,6 +50,7 @@ import { CatalogService } from './CatalogService/CatalogService';
 import { CiService } from './CiService/CiService';
 import { CoderService } from './CoderService/CoderService';
 import { CommentService } from './CommentService/CommentService';
+import { createCommentNotificationLoader } from './CommentService/createCommentNotificationLoader';
 import { ComposerChartService } from './ComposerChartService/ComposerChartService';
 import { ContentAsCodeWritebackService } from './ContentAsCodeWritebackService/ContentAsCodeWritebackService';
 import { ContentService } from './ContentService/ContentService';
@@ -77,6 +83,7 @@ import { LinearAppService } from './LinearAppService/LinearAppService';
 import { MetricsExplorerService } from './MetricsExplorerService/MetricsExplorerService';
 import { MobileAppService } from './MobileAppService/MobileAppService';
 import { MobileSignInService } from './MobileSignInService/MobileSignInService';
+import { EmailChannel } from './NotificationsService/channels/EmailChannel';
 import { NotificationsService } from './NotificationsService/NotificationsService';
 import { ManagedSignInService } from './OAuthService/managedSignIn/ManagedSignInService';
 import { OAuthService } from './OAuthService/OAuthService';
@@ -780,6 +787,23 @@ export class ServiceRepository
                     notificationsModel: this.models.getNotificationsModel(),
                     notificationPreferencesModel:
                         this.models.getNotificationPreferencesModel(),
+                    schedulerClient: this.clients.getSchedulerClient(),
+                    loaders: {
+                        [NotificationCategory.COMMENTS]:
+                            createCommentNotificationLoader({
+                                commentModel: this.models.getCommentModel(),
+                                dashboardModel: this.models.getDashboardModel(),
+                                userModel: this.models.getUserModel(),
+                                spacePermissionService:
+                                    this.getSpacePermissionService(),
+                            }),
+                    },
+                    channels: {
+                        [NotificationChannelId.EMAIL]: new EmailChannel({
+                            emailClient: this.clients.getEmailClient(),
+                            siteUrl: this.context.lightdashConfig.siteUrl,
+                        }),
+                    },
                 }),
         );
     }

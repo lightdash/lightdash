@@ -350,7 +350,13 @@ export class CommentModel {
 
     async getComment(dashboardUuid: string, commentId: string) {
         const result = await this.database(DashboardTileCommentsTableName)
-            .select('user_uuid', 'dashboard_tile_uuid', 'reply_to', 'mentions')
+            .select(
+                'user_uuid',
+                'dashboard_tile_uuid',
+                'reply_to',
+                'mentions',
+                'text',
+            )
             .where('comment_id', commentId)
             .whereExists(this.getDashboardCommentExistsQuery(dashboardUuid))
             .first();
@@ -362,6 +368,7 @@ export class CommentModel {
             dashboardTileUuid: result.dashboard_tile_uuid,
             replyTo: result.reply_to,
             mentions: result.mentions,
+            text: result.text,
         };
     }
 

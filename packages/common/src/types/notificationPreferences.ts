@@ -13,7 +13,12 @@ export type NotificationPreference = {
     enabled: boolean;
 };
 
+export type OrganizationNotificationPreference = NotificationPreference & {
+    /** Whether the channel is set up, so turning it on has an effect. */
+    available: boolean;
+};
+
 export type ApiNotificationPreferencesResponse = {
     status: 'ok';
-    results: NotificationPreference[];
+    results: OrganizationNotificationPreference[];
 };
