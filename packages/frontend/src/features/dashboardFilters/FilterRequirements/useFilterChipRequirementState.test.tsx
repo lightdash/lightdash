@@ -77,7 +77,6 @@ describe('useFilterChipRequirementState', () => {
         const state = renderState(rule);
 
         expect(state).toEqual({
-            showRequirementIcon: true,
             isRequirementUnmet: true,
             requirementTooltip: SINGLE_TOOLTIP,
         });
@@ -106,7 +105,6 @@ describe('useFilterChipRequirementState', () => {
         const state = renderState(rule);
 
         expect(state).toEqual({
-            showRequirementIcon: true,
             isRequirementUnmet: false,
             requirementTooltip: SINGLE_TOOLTIP,
         });
@@ -118,13 +116,12 @@ describe('useFilterChipRequirementState', () => {
         const state = renderState(rule);
 
         expect(state).toEqual({
-            showRequirementIcon: true,
             isRequirementUnmet: true,
             requirementTooltip: GROUP_TOOLTIP,
         });
     });
 
-    it('group member not in any unmet group shows the icon but is met', () => {
+    it('group member not in any unmet group is met', () => {
         const rule = buildRule({ requiredGroupId: 'group-1' });
         // Another group's member is unmet; this rule's group is satisfied
         setDashboardDimensionFilters([
@@ -139,15 +136,13 @@ describe('useFilterChipRequirementState', () => {
         ]);
         const state = renderState(rule);
 
-        expect(state.showRequirementIcon).toBe(true);
         expect(state.isRequirementUnmet).toBe(false);
     });
 
-    it('nothing required shows no requirement state at all', () => {
+    it('nothing required is met', () => {
         setDashboardDimensionFilters();
         const state = renderState(buildRule());
 
-        expect(state.showRequirementIcon).toBe(false);
         expect(state.isRequirementUnmet).toBe(false);
     });
 });

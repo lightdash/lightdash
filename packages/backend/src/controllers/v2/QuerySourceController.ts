@@ -133,6 +133,7 @@ export class QuerySourceController extends BaseController {
                 // Overrides are a runtime concern (embed, MCP, AI agent); the
                 // HTTP API resolves attributes from the account alone
                 userAttributeOverrides: {},
+                intrinsicUserAttributeOverrides: null,
                 invalidateCache: body.invalidateCache ?? false,
                 aiAttribution: null,
             });

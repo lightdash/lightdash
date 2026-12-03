@@ -182,18 +182,16 @@ const buildSchemaRows = (
     if (!isExpanded) return [header];
     return [
         header,
-        ...tableNames.map(
-            (table): TableRow => ({
-                type: 'table',
-                id: `table:${database}.${schemaName}.${table}`,
-                database,
-                schema: schemaName,
-                table,
-                partitionColumn: tables[table].partitionColumn,
-                tableType: tables[table].tableType,
-                depth,
-            }),
-        ),
+        ...tableNames.map((table): TableRow => ({
+            type: 'table',
+            id: `table:${database}.${schemaName}.${table}`,
+            database,
+            schema: schemaName,
+            table,
+            partitionColumn: tables[table].partitionColumn,
+            tableType: tables[table].tableType,
+            depth,
+        })),
     ];
 };
 

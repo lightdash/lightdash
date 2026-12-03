@@ -714,12 +714,10 @@ const runErrors = async ({
         },
     });
     return {
-        columns: columns.map(
-            (name): LiveColumn => ({
-                name,
-                type: ERROR_COLUMN_TYPES[name] ?? DimensionType.STRING,
-            }),
-        ),
+        columns: columns.map((name): LiveColumn => ({
+            name,
+            type: ERROR_COLUMN_TYPES[name] ?? DimensionType.STRING,
+        })),
         rows,
         hasMoreRows,
     };
@@ -865,12 +863,10 @@ const runIssues = async ({
         },
     });
     return {
-        columns: columns.map(
-            (name): LiveColumn => ({
-                name,
-                type: ISSUE_COLUMN_TYPES[name] ?? DimensionType.STRING,
-            }),
-        ),
+        columns: columns.map((name): LiveColumn => ({
+            name,
+            type: ISSUE_COLUMN_TYPES[name] ?? DimensionType.STRING,
+        })),
         rows,
         hasMoreRows,
     };
@@ -1098,12 +1094,10 @@ const runSessions = async ({
         });
     }
     return {
-        columns: columns.map(
-            (name): LiveColumn => ({
-                name,
-                type: SESSION_COLUMN_TYPES[name] ?? DimensionType.STRING,
-            }),
-        ),
+        columns: columns.map((name): LiveColumn => ({
+            name,
+            type: SESSION_COLUMN_TYPES[name] ?? DimensionType.STRING,
+        })),
         rows,
         hasMoreRows,
     };

@@ -1183,6 +1183,32 @@ describe('getDateZoomXAxisFieldId', () => {
             ),
         ).toBeUndefined();
     });
+
+    it('returns undefined when the xField is a date part such as hour of day', () => {
+        const explore = makeExplore([
+            makeDimension({
+                name: 'order_date',
+                table: 'orders',
+                type: DimensionType.TIMESTAMP,
+                isIntervalBase: true,
+            }),
+            makeDimension({
+                name: 'order_date_hour_of_day_num',
+                table: 'orders',
+                type: DimensionType.NUMBER,
+                timeInterval:
+                    'HOUR_OF_DAY_NUM' as CompiledDimension['timeInterval'],
+                timeIntervalBaseDimensionName: 'order_date',
+            }),
+        ]);
+
+        expect(
+            getDateZoomXAxisFieldId(
+                makeCartesianConfig('orders_order_date_hour_of_day_num'),
+                explore,
+            ),
+        ).toBeUndefined();
+    });
 });
 
 describe('getChartZoomableFields', () => {
@@ -1273,5 +1299,43 @@ describe('getChartZoomableFields', () => {
         const metricQuery = makeMetricQuery(['orders_status']);
 
         expect(getChartZoomableFields(explore, metricQuery)).toEqual([]);
+    });
+
+    it('skips date parts such as hour of day', () => {
+        const baseDim = makeDimension({
+            name: 'order_date',
+            table: 'orders',
+            type: DimensionType.TIMESTAMP,
+            isIntervalBase: true,
+        });
+        const hourOfDay = makeDimension({
+            name: 'order_date_hour_of_day_num',
+            table: 'orders',
+            type: DimensionType.NUMBER,
+            timeInterval:
+                'HOUR_OF_DAY_NUM' as CompiledDimension['timeInterval'],
+            timeIntervalBaseDimensionName: 'order_date',
+        });
+        const dayDim = makeDimension({
+            name: 'order_date_day',
+            table: 'orders',
+            type: DimensionType.DATE,
+            timeInterval: 'DAY' as CompiledDimension['timeInterval'],
+            timeIntervalBaseDimensionName: 'order_date',
+            label: 'Order date day',
+        });
+        const explore = makeExplore([baseDim, hourOfDay, dayDim]);
+        const metricQuery = makeMetricQuery([
+            'orders_order_date_hour_of_day_num',
+            'orders_order_date_day',
+        ]);
+
+        expect(getChartZoomableFields(explore, metricQuery)).toEqual([
+            {
+                fieldId: 'orders_order_date_day',
+                label: 'Order date day',
+                tableName: 'orders',
+            },
+        ]);
     });
 });

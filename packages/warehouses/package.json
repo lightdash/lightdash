@@ -1,6 +1,6 @@
 {
   "name": "@lightdash/warehouses",
-  "version": "3.503.0",
+  "version": "3.510.0",
   "description": "Warehouse connectors for Lightdash",
   "license": "MIT",
   "repository": {
@@ -13,7 +13,7 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
-    "linter": "OXLINT_TSGOLINT_PATH=node_modules/.bin/tsrs-lint oxlint -c .oxlintrc.json --ignore-path ./../../.gitignore",
+    "linter": "oxlint -c .oxlintrc.json --ignore-path ./../../.gitignore",
     "formatter": "oxfmt",
     "lint": "pnpm run linter ./src",
     "fix-lint": "pnpm run linter ./src --fix",
@@ -50,8 +50,8 @@
     "@types/pg-cursor": "2.7.0",
     "@types/ssh2": "1.11.15",
     "copyfiles": "2.4.1",
-    "oxlint": "1.75.0",
-    "tsrs": "0.21.0-ts7.1.0-beta",
+    "oxlint": "1.96.0",
+    "tsrs": "7.1.0-beta.tsrs6",
     "typescript": "7.0.2",
     "vitest": "5.1.0"
   }

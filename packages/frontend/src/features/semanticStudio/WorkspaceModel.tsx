@@ -1,3 +1,4 @@
+import { type AgentExposure } from '@lightdash/common';
 import {
     ActionIcon,
     Anchor,
@@ -26,19 +27,25 @@ import useHealth from '../../hooks/health/useHealth';
 import { useExploreByProjectUuid } from '../../hooks/useExplore';
 import { useTableFields } from '../sqlRunner/hooks/useTableFields';
 import { CodeSnippet } from './CodeSnippet';
+import { useAgentLens } from './exposure';
+import { FieldAgentsHint } from './FieldAgents';
 import { FieldCode, type FieldWord } from './FieldCode';
 import { JoinDiagram } from './JoinDiagram';
 import { LiveFieldForm } from './LiveFieldForm';
 import { getSource, type Explore, type Field } from './model';
 import { CHANGE_KIND_LABELS, VIEW_PARAM } from './modelCode';
+import { ModelExposureLines } from './ModelExposureLines';
 import { findModelField, useModelFiles } from './modelFiles';
 import { ModelPreAggregates } from './ModelPreAggregates';
 import { HistoryPane } from './ModelTabs';
 import { FieldTypeIcon } from './shared';
+import { placeActions } from './store';
+import { useStudioStore } from './store/hooks';
 import { useAddToStudioChat } from './studioChatRefs';
 import { useUnsavedFields } from './unsavedFields';
 import { useCatalogTables } from './useCatalogTables';
 import { useExploreFields } from './useExploreFields';
+import { useModelExposure } from './useModelExposure';
 import {
     useAppliesAsPullRequest,
     useSemanticLayerModel,
@@ -52,7 +59,6 @@ import {
     type FilesTarget,
     extensionOf,
 } from './workspaceShared';
-import { workspacePlace } from './workspaceState';
 import { TableTitle } from './WorkspaceTable';
 
 // A field's words and code are one text: typing in either changes the same YAML, saved once
@@ -283,14 +289,19 @@ export const RepositoryModelPage: FC<ModelProps> = (props) => {
     const files = useModelFiles(props.view.project.id, props.explore.name);
     const [first] = files;
     const { open: openCode } = props.code;
+    const store = useStudioStore();
     const modelName = props.explore.name;
     // Picked from the sidebar while in the code view: straight on to its file
     useEffect(() => {
-        if (!workspacePlace.wantsCode || first === undefined || !openCode)
+        if (
+            !store.getState().place.wantsCode ||
+            first === undefined ||
+            !openCode
+        )
             return;
-        workspacePlace.wantsCode = false;
+        store.dispatch(placeActions.moved({ wantsCode: false }));
         openCode({ model: modelName, path: first, field: null });
-    }, [first, openCode, modelName]);
+    }, [first, openCode, modelName, store]);
     const open =
         files.find((path) => extensionOf(path) === props.code.extension) ??
         null;
@@ -327,6 +338,7 @@ export const ModelPage: FC<
               ) ?? null);
     const projectUuid = view.project.id;
     const [open, setOpenId] = useState<string | null>(null);
+    const store = useStudioStore();
     const { tableOf, hasSeveralDatabases } = useCatalogTables(projectUuid);
     // The table the model names as its base; a model over a query or a join has none to read columns from
     const source = tableOf(explore.name);
@@ -347,9 +359,13 @@ export const ModelPage: FC<
         draft,
     });
     const all = fields ?? [];
+    const reach = useModelExposure(view.project, explore);
     const setOpen = (id: string | null) => {
-        workspacePlace.openField =
-            all.find((field) => field.id === id)?.name ?? null;
+        store.dispatch(
+            placeActions.moved({
+                openField: all.find((field) => field.id === id)?.name ?? null,
+            }),
+        );
         setOpenId(id);
     };
     // Back from the code, the field the caret was in opens; a new model starts with none open
@@ -357,10 +373,10 @@ export const ModelPage: FC<
     const isLoaded = fields !== undefined;
     useEffect(() => {
         if (!isLoaded) return;
-        const { arrive, caret } = workspacePlace;
-        workspacePlace.arrive = null;
-        workspacePlace.caret = null;
-        workspacePlace.openField = null;
+        const { arrive, caret } = store.getState().place;
+        store.dispatch(
+            placeActions.moved({ arrive: null, caret: null, openField: null }),
+        );
         const mine = all.filter((field) => field.table === explore.name);
         const inCaret =
             caret &&
@@ -392,7 +408,7 @@ export const ModelPage: FC<
         const target =
             inCaret ?? mine.find((field) => field.name === arrive) ?? null;
         if (!target) return;
-        workspacePlace.openField = target.name;
+        store.dispatch(placeActions.moved({ openField: target.name }));
         setOpenId(target.id);
         requestAnimationFrame(() =>
             list.current
@@ -406,19 +422,50 @@ export const ModelPage: FC<
     const unsavedFields = useUnsavedFields(draftScope);
     const [filter, setFilter] = useState('');
     const needle = filter.trim().toLowerCase();
+    // Hidden counts follow the listed fields, so the count and the filtered list agree
+    const hiddenIdsOf = (exposure: AgentExposure): Set<string> | null => {
+        if (exposure.access === 'none') return new Set(all.map((f) => f.id));
+        if (exposure.access === 'full') return new Set();
+        const visible = reach.visibleTo.get(exposure.agent.uuid);
+        if (exposure.access !== 'partial' || !visible) return null;
+        return new Set(all.filter((f) => !visible.has(f.id)).map((f) => f.id));
+    };
+    const agentFields = reach.exposure.agents.map((exposure) => ({
+        exposure,
+        hiddenIds: hiddenIdsOf(exposure),
+    }));
     // The model's own fields first, then each joined table's; dimensions before metrics
-    const own = all
-        .filter(({ label, name }) =>
-            `${label} ${name}`.toLowerCase().includes(needle),
-        )
-        .sort(
-            (a, b) =>
-                Number(a.table !== explore.name) -
-                    Number(b.table !== explore.name) ||
-                a.table.localeCompare(b.table) ||
-                Number(a.fieldKind === 'metric') -
-                    Number(b.fieldKind === 'metric'),
-        );
+    const ordered = [...all].sort(
+        (a, b) =>
+            Number(a.table !== explore.name) -
+                Number(b.table !== explore.name) ||
+            a.table.localeCompare(b.table) ||
+            Number(a.fieldKind === 'metric') - Number(b.fieldKind === 'metric'),
+    );
+    // Agents that can use the model but miss some fields; one that can't use it misses them all
+    const narrowed = agentFields.filter(
+        (agent) => agent.exposure.access !== 'none' && agent.hiddenIds !== null,
+    );
+    // Viewed as an agent, the fields it can't see fade
+    const { agent: lensAgent, setAgentUuid: setLensUuid } = useAgentLens(
+        view.project.agents,
+    );
+    const lensUuid = lensAgent?.uuid ?? null;
+    const lensHidden =
+        agentFields.find(({ exposure }) => exposure.agent.uuid === lensUuid)
+            ?.hiddenIds ?? null;
+    // Filtered to an agent, the fields it can't see come first
+    const own = (
+        lensHidden
+            ? [...ordered].sort(
+                  (a, b) =>
+                      Number(lensHidden.has(b.id)) -
+                      Number(lensHidden.has(a.id)),
+              )
+            : ordered
+    ).filter((field) =>
+        `${field.label} ${field.name}`.toLowerCase().includes(needle),
+    );
     const typeOf = new Map(
         (columns ?? []).map(({ name, type }) => [name, type]),
     );
@@ -502,6 +549,11 @@ export const ModelPage: FC<
                         joinsLine
                     ) : null}
                     <Description text={explore.description} />
+                    <ModelExposureLines
+                        projectUuid={view.project.id}
+                        exposure={reach.exposure}
+                        canOpenSettings={view.canOpenSettings}
+                    />
                 </Box>
                 {modelViews.shown === null ? (
                     <>
@@ -523,6 +575,21 @@ export const ModelPage: FC<
                             <span>Description</span>
                             <span>Source</span>
                         </Box>
+                        {lensUuid === null ? (
+                            <FieldAgentsHint
+                                missing={narrowed
+                                    .map(({ exposure, hiddenIds }) => ({
+                                        exposure,
+                                        count: hiddenIds?.size ?? 0,
+                                    }))
+                                    .filter(({ count }) => count > 0)
+                                    .sort((a, b) => b.count - a.count)}
+                                blocked={agentFields
+                                    .map(({ exposure }) => exposure)
+                                    .filter(({ access }) => access === 'none')}
+                                onFilter={setLensUuid}
+                            />
+                        ) : null}
                         {own.map((field) => {
                             const isOpen = open === field.id;
                             const yml = files.find((file) =>
@@ -544,6 +611,10 @@ export const ModelPage: FC<
                                     <button
                                         type="button"
                                         className={classes.line}
+                                        data-agent-hidden={
+                                            lensHidden?.has(field.id) ||
+                                            undefined
+                                        }
                                         aria-expanded={isOpen}
                                         onClick={() =>
                                             setOpen(isOpen ? null : field.id)
@@ -618,8 +689,13 @@ export const ModelPage: FC<
                                                     ? {
                                                           label: owner.label,
                                                           open: () => {
-                                                              workspacePlace.arrive =
-                                                                  field.name;
+                                                              store.dispatch(
+                                                                  placeActions.moved(
+                                                                      {
+                                                                          arrive: field.name,
+                                                                      },
+                                                                  ),
+                                                              );
                                                               view.select({
                                                                   type: 'explore',
                                                                   exploreId:

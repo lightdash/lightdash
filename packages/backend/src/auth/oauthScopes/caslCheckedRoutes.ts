@@ -292,6 +292,7 @@ export const OAUTH_CASL_CHECKED_ROUTES: readonly string[] = [
     'GitIntegrationController.CreatePullRequestForCustomDimensions',
     'GitIntegrationController.CreatePullRequestForCustomMetrics',
     'GitIntegrationController.PreviewPullRequestForCustomDimensions',
+    'GoogleDriveController.createSyncSpreadsheet',
     'GoogleDriveController.post',
     'GoogleDriveController.postFromRows',
     'GroupsController.addProjectAccessToGroup',

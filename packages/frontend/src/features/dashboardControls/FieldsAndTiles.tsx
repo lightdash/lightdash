@@ -82,7 +82,6 @@ export const FieldsAndTiles: FC = () => {
                         <Box flex={1}>
                             <SqlColumnSelect
                                 columns={sqlColumnOptions}
-                                value={undefined}
                                 onChange={(column) => {
                                     addFirstSqlColumn(
                                         column,

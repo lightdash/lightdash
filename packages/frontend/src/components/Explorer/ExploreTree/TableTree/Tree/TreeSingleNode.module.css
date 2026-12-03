@@ -3,7 +3,8 @@
 }
 
 .root:hover,
-.root[data-quick-create] {
+.root[data-quick-create],
+.root[data-previewing] {
     background-color: var(--tree-node-hover-bg);
 }
 

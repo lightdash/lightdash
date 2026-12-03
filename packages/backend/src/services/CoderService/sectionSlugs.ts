@@ -11,7 +11,6 @@ import {
     type DateZoomControlAsCode,
 } from '@lightdash/common';
 import { pick } from 'es-toolkit/compat';
-import { v4 as uuidv4 } from 'uuid';
 import { getStableIds } from './dashboardReferences';
 
 type SectionReference = { sectionId?: string; sectionSlug?: string };
@@ -155,48 +154,14 @@ export const getDashboardWithSectionSlugs = (
 export const getDashboardWithSectionIds = (
     dashboard: DashboardAsCode,
     existing: DashboardConfig | undefined,
-    controlsEnabled: boolean,
 ): DashboardWithSectionIds => {
     const sections = dashboard.config?.controlSections ?? [];
-    const existingSections = existing?.controlSections ?? [];
-    const stableIds = controlsEnabled
-        ? getStableIds(sections, existingSections, sectionBase)
-        : [];
-    const storedSlugs = sectionSlugs(existingSections);
-    const nameSlugs = sectionSlugs(
-        existingSections.map(({ name }) => ({ name })),
-    );
-    const byStoredSlug = new Map(
-        existingSections.map(({ id }, index) => [storedSlugs[index], id]),
-    );
-    const byNameSlug = new Map(
-        existingSections.map(({ id }, index) => [nameSlugs[index], id]),
+    const stableIds = getStableIds(
+        sections,
+        existing?.controlSections ?? [],
+        sectionBase,
     );
     const slugs = sectionSlugs(sections);
-    // Flag off: stored slugs, then name slugs, each saved id once; whole-file passes so file order never decides
-    const namedIds = new Set(slugs.map((fileSlug) => byNameSlug.get(fileSlug)));
-    const matched = new Map<string, string>();
-    const claim = (matchOf: (fileSlug: string) => string | undefined) =>
-        slugs.forEach((fileSlug) => {
-            const id = matchOf(fileSlug);
-            if (
-                matched.has(fileSlug) ||
-                id === undefined ||
-                [...matched.values()].includes(id)
-            )
-                return;
-            matched.set(fileSlug, id);
-        });
-    if (!controlsEnabled) {
-        claim((fileSlug) => {
-            const stored = byStoredSlug.get(fileSlug);
-            return stored === byNameSlug.get(fileSlug) || !namedIds.has(stored)
-                ? stored
-                : undefined;
-        });
-        claim((fileSlug) => byNameSlug.get(fileSlug));
-        claim((fileSlug) => byStoredSlug.get(fileSlug));
-    }
     const idBySlug = new Map<string, string>();
     const resolved = sections.map(({ slug, ...section }, index) => {
         if (slug !== undefined && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))
@@ -207,18 +172,9 @@ export const getDashboardWithSectionIds = (
             throw new ParameterError(
                 `Dashboard section slug "${slugs[index]}" is used by sections ${slugs.indexOf(slugs[index]) + 1} ("${sections[slugs.indexOf(slugs[index])].name}") and ${index + 1} ("${section.name}") in config.controlSections; give each a unique slug`,
             );
-        const id = controlsEnabled
-            ? stableIds[index]
-            : (matched.get(slugs[index]) ?? uuidv4());
+        const id = stableIds[index];
         idBySlug.set(slugs[index], id);
-        const kept = { ...pick(section, ['name', 'collapsed']), id };
-        if (controlsEnabled) return kept;
-        const savedSlug =
-            slug ?? existingSections.find((item) => item.id === id)?.slug;
-        return {
-            ...kept,
-            ...(savedSlug !== undefined && { slug: savedSlug }),
-        };
+        return { ...pick(section, ['name', 'collapsed']), id };
     });
     const converted = mapReferences(dashboard, ({ sectionSlug }) => {
         if (sectionSlug === undefined) return {};

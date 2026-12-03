@@ -1425,6 +1425,33 @@ describe('ProjectModel', () => {
             );
             expect(sql).not.toContain("explore->'name'");
         });
+
+        test("reads the base table's field tags only when asked", async () => {
+            tracker.on
+                .select(queryMatcher(CachedExploreTableName, [projectUuid]))
+                .response([
+                    {
+                        name: 'orders',
+                        label: 'Orders',
+                        tags: [],
+                        baseTableFieldTags: ['sales', null, 'sales'],
+                    },
+                ]);
+
+            const [plain] = await model.getAllExploreSummaries(projectUuid);
+            const [withTags] = await model.getAllExploreSummaries(projectUuid, {
+                withBaseTableFieldTags: true,
+            });
+
+            expect(tracker.history.select[0].sql).not.toContain(
+                'baseTableFieldTags',
+            );
+            expect(tracker.history.select[1].sql).toContain(
+                'as "baseTableFieldTags"',
+            );
+            expect(withTags.baseTableFieldTags).toEqual(['sales']);
+            expect(plain).toHaveProperty('name', 'orders');
+        });
     });
     describe('getExploreFromCache', () => {
         beforeEach(() => {

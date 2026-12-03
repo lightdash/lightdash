@@ -288,9 +288,10 @@ export const runSupabaseQuery = async ({
             (await readPage(request.order, first.length, 1)).length === 0);
     const rows = isWhole ? first : await readStable();
     return {
-        columns: request.select.map(
-            (name): LiveColumn => ({ name, type: toColumnType(rows, name) }),
-        ),
+        columns: request.select.map((name): LiveColumn => ({
+            name,
+            type: toColumnType(rows, name),
+        })),
         rows: rows.slice(0, rowLimit),
         hasMoreRows: rows.length > rowLimit,
     };

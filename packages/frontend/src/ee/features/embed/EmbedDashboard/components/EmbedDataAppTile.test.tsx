@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     dashboardFiltersActions,
     dashboardParametersActions,
+    dashboardTileStatusActions,
 } from '../../../../../features/dashboard/store';
 import DashboardTileStatusProvider from '../../../../../providers/Dashboard/DashboardTileStatusProvider';
 import MantineProvider from '../../../../../providers/MantineProvider';
@@ -61,8 +62,21 @@ vi.mock('../../../../../components/DashboardTiles/TileBase', () => ({
 vi.mock(
     '../../../../../components/DashboardTiles/DashboardDataAppIframe',
     () => ({
-        default: ({ onIframeLoad }: { onIframeLoad: () => void }) => (
-            <button type="button" onClick={onIframeLoad}>
+        default: ({
+            onIframeLoad,
+            src,
+            invalidateCache,
+        }: {
+            onIframeLoad: () => void;
+            src: string;
+            invalidateCache?: boolean;
+        }) => (
+            <button
+                type="button"
+                onClick={onIframeLoad}
+                data-src={src}
+                data-invalidate-cache={String(!!invalidateCache)}
+            >
                 iframe loaded
             </button>
         ),
@@ -196,5 +210,26 @@ describe('EmbedDataAppTile', () => {
         expect(allTilesLoadedCalls()).toHaveLength(2);
         act(() => screen.getByText('iframe loaded').click());
         expect(allTilesLoadedCalls()).toHaveLength(3);
+    });
+
+    it('reloads past the results cache on a dashboard refresh and waits for its load', () => {
+        const store = createDashboardTestStore();
+        renderTile(store);
+        act(() => screen.getByText('iframe loaded').click());
+        expect(allTilesLoadedCalls()).toHaveLength(1);
+        const srcBefore = screen
+            .getByText('iframe loaded')
+            .getAttribute('data-src');
+
+        act(() => {
+            store.dispatch(dashboardTileStatusActions.refresh());
+        });
+
+        const iframe = screen.getByText('iframe loaded');
+        expect(iframe.getAttribute('data-src')).not.toBe(srcBefore);
+        expect(iframe).toHaveAttribute('data-invalidate-cache', 'true');
+        expect(allTilesLoadedCalls()).toHaveLength(1);
+        act(() => iframe.click());
+        expect(allTilesLoadedCalls()).toHaveLength(2);
     });
 });

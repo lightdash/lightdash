@@ -171,6 +171,8 @@ const SqlChartTile: FC<Props> = ({
                   dashboardSorts: [],
                   parameters,
                   excludedParameterKeys,
+                  invalidateCache,
+                  refreshCounter,
                   isEmbed: true,
               }
             : {

@@ -1,16 +1,14 @@
 import {
     canAddDashboardFiltersInEmbed,
-    isParameterAllowedInEmbed,
     isParameterControlLockedInEmbed,
     isParameterInteractivityVisible,
     type Dashboard,
     type DashboardFilterRule,
-    type DashboardTile,
     type InteractivityOptions,
 } from '@lightdash/common';
 import { Box, Button, Divider, Group, Tooltip } from '@mantine/core';
 import { IconChevronUp } from '@tabler/icons-react';
-import { useMemo, useState, type FC } from 'react';
+import { useState, type FC } from 'react';
 import MantineIcon from '../../../../../components/common/MantineIcon';
 import {
     selectActiveTabUuid,
@@ -39,24 +37,16 @@ import { DashboardFiltersBarSummary } from '../../../../../features/dashboardFil
 import { DateZoom } from '../../../../../features/dateZoom';
 import { DateZoomCrossTabFieldsLoader } from '../../../../../features/dateZoom/components/DateZoomCrossTabFieldsLoader';
 import { getDateZoomSummaryLabel } from '../../../../../features/dateZoom/utils';
-import { useActiveTabParameters } from '../../../../../hooks/dashboard/useActiveTabParameters';
 import { getEmbedHiddenFilters } from '../../../../../providers/Dashboard/embedFilterInteractivity';
 import { useUiStrings } from '../../../../providers/Embed/useUiStrings';
 import { embedContractClass } from '../../styles/embedClassContract';
 import styles from './EmbedDashboardFilterBar.module.css';
-import EmbedDashboardFilters, {
-    EmbedResetFiltersButton,
-} from './EmbedDashboardFilters';
-import EmbedDashboardParameters from './EmbedDashboardParameters';
+import { EmbedResetFiltersButton } from './EmbedDashboardFilters';
 
 type Props = {
     dashboard: Dashboard & InteractivityOptions;
     shouldShowFilters: boolean;
-    /** Tiles rendered on the active tab */
-    activeTiles: DashboardTile[];
     isEditMode?: boolean;
-    /** The filters open in the dashboard's controls bar editor (default false). */
-    isControlsEnabled?: boolean;
 };
 
 // Sections or a stored order: the bar the app's viewers get
@@ -155,9 +145,7 @@ const ControlsFilterArea: FC<{
 const EmbedDashboardFilterBar: FC<Props> = ({
     dashboard,
     shouldShowFilters,
-    activeTiles,
     isEditMode = false,
-    isControlsEnabled = false,
 }) => {
     const [isCollapsed, setIsCollapsed] = useState(false);
 
@@ -167,12 +155,10 @@ const EmbedDashboardFilterBar: FC<Props> = ({
     const dateZoomGranularity = useDashboardSelector(selectDateZoomGranularity);
     const activeTabUuid = useDashboardSelector(selectActiveTabUuid);
     const isSectioned = useDashboardSelector(selectIsSectioned);
-    // With the controls, date zooms are pills in the flow, not on the right
-    const withDateZoomPills =
-        isControlsEnabled && dashboard.canDateZoom === true;
+    // Date zooms are pills in the flow, not on the right
+    const withDateZoomPills = dashboard.canDateZoom === true;
     const parameterControls = useDashboardSelector(selectParameterControls);
-    const useParameterControls =
-        isControlsEnabled && parameterControls !== null;
+    const useParameterControls = parameterControls !== null;
     // Hidden parameters still apply; the viewer just doesn't see them
     const parametersEnabled = isParameterInteractivityVisible(
         dashboard.parameterInteractivity,
@@ -190,40 +176,18 @@ const EmbedDashboardFilterBar: FC<Props> = ({
         ? dashboardFilters.dimensions.length +
           dashboardTemporaryFilters.dimensions.length
         : 0;
-    // Parameters follow the UI: only shown on tabs whose charts reference them
-    // and, in an embed, only those the token lets the viewer change
-    const tabParameters = useActiveTabParameters(activeTiles);
-    const activeTabParameters = useMemo(
-        () =>
-            isEditMode
-                ? tabParameters
-                : Object.fromEntries(
-                      Object.entries(tabParameters).filter(([name]) =>
-                          isParameterAllowedInEmbed(
-                              dashboard.parameterInteractivity,
-                              name,
-                          ),
-                      ),
-                  ),
-        [tabParameters, isEditMode, dashboard.parameterInteractivity],
-    );
     const parameterBar = useParameterBarControls();
     const totalParametersCount = parametersEnabled
-        ? isControlsEnabled
-            ? parameterBar.entries.filter(
-                  ({ control }) =>
-                      !control.hidden &&
-                      (isEditMode ||
-                          !isParameterControlLockedInEmbed(
-                              dashboard.parameterInteractivity,
-                              control,
-                          )),
-              ).length
-            : Object.keys(activeTabParameters).length
+        ? parameterBar.entries.filter(
+              ({ control }) =>
+                  !control.hidden &&
+                  (isEditMode ||
+                      !isParameterControlLockedInEmbed(
+                          dashboard.parameterInteractivity,
+                          control,
+                      )),
+          ).length
         : 0;
-    const hasVisibleParameters = totalParametersCount > 0;
-    // With the controls on, the legacy parameters never show: none until the controls are built
-    const showsLegacyParameters = parametersEnabled && !isControlsEnabled;
 
     const namedDateZoomCount = useNamedDateZoomCount();
     const totalDateZoomsCount = withDateZoomPills ? namedDateZoomCount : 0;
@@ -286,24 +250,17 @@ const EmbedDashboardFilterBar: FC<Props> = ({
                 gap="xs"
                 flex="1 1 24rem"
                 miw={0}
-                className={isControlsEnabled ? styles.filterArea : undefined}
+                className={styles.filterArea}
             >
-                {shouldShowFilters &&
-                    (isControlsEnabled ? (
-                        <ControlsFilterArea
-                            canAddFilters={canAddFilters}
-                            isEditor={isEditMode}
-                            withParameters={withParameterPills}
-                            withDateZooms={withDateZoomPills}
-                            hiddenFilters={getEmbedHiddenFilters(dashboard)}
-                        />
-                    ) : (
-                        <EmbedDashboardFilters
-                            canAddFilters={canAddFilters}
-                            isEditMode={isEditMode}
-                        />
-                    ))}
-                {/* With the controls, parameters are pills among the filters */}
+                {shouldShowFilters && (
+                    <ControlsFilterArea
+                        canAddFilters={canAddFilters}
+                        isEditor={isEditMode}
+                        withParameters={withParameterPills}
+                        withDateZooms={withDateZoomPills}
+                        hiddenFilters={getEmbedHiddenFilters(dashboard)}
+                    />
+                )}
                 {isSectionedWithoutFilters ? (
                     // The sections and order stay, without the filters
                     <SettledFilterFields>
@@ -333,7 +290,8 @@ const EmbedDashboardFilterBar: FC<Props> = ({
                             />
                         </Group>
                     </SettledFilterFields>
-                ) : useParameterControls ? (
+                ) : (
+                    useParameterControls &&
                     !shouldShowFilters &&
                     parametersEnabled && (
                         <Group
@@ -346,22 +304,6 @@ const EmbedDashboardFilterBar: FC<Props> = ({
                             <ParameterPills />
                         </Group>
                     )
-                ) : (
-                    <>
-                        {shouldShowFilters &&
-                            hasVisibleParameters &&
-                            showsLegacyParameters && (
-                                <Divider
-                                    className={styles.filterParameterDivider}
-                                    orientation="vertical"
-                                />
-                            )}
-                        {showsLegacyParameters && (
-                            <EmbedDashboardParameters
-                                parameters={activeTabParameters}
-                            />
-                        )}
-                    </>
                 )}
                 {!shouldShowFilters &&
                     withDateZoomPills &&
@@ -373,7 +315,7 @@ const EmbedDashboardFilterBar: FC<Props> = ({
                     <Box
                         className={embedContractClass('ld-dashboard-date-zoom')}
                     >
-                        {isControlsEnabled && isEditMode ? (
+                        {isEditMode ? (
                             // An editor's Default zoom, as on the app's bar
                             <>
                                 <DefaultZoomButton />
@@ -381,9 +323,6 @@ const EmbedDashboardFilterBar: FC<Props> = ({
                             </>
                         ) : (
                             <DateZoom
-                                isEditMode={false}
-                                // Named zooms are pills in the flow
-                                withControls={!isControlsEnabled}
                                 dropdownClassName={embedContractClass(
                                     'ld-dashboard-date-zoom-dropdown',
                                 )}
@@ -415,7 +354,7 @@ const EmbedDashboardFilterBar: FC<Props> = ({
         </Group>
     );
     // Choosing a filter's tiles: the mapping row takes the bar's place
-    return isControlsEnabled ? <MappingSwap>{bar}</MappingSwap> : bar;
+    return <MappingSwap>{bar}</MappingSwap>;
 };
 
 export default EmbedDashboardFilterBar;

@@ -1488,8 +1488,8 @@ describe('ParameterPills', () => {
     });
 });
 
-describe('ParameterEditorProvider with controls off', () => {
-    it('adds no live region while nothing is seeded (the flag off)', () => {
+describe('ParameterEditorProvider before controls are seeded', () => {
+    it('adds no live region while nothing is seeded', () => {
         renderWithProviders(
             <DashboardStoreTestProvider store={createDashboardTestStore()}>
                 <ParameterEditorProvider isViewer={false}>

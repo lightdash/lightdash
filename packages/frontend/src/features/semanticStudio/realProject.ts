@@ -9,19 +9,26 @@ import {
     ExternalSourceType,
     getExternalSourceDisplayName,
     getLegacyLiveSourceName,
+    getModelExposureFromSummary,
     isSummaryExploreError,
     type ExternalConnectionListItem,
     type ExternalSource,
     type ExternalSourceRef,
     type Project as LightdashProject,
     type SummaryExplore,
+    type TablesConfiguration,
 } from '@lightdash/common';
 import { getWarehouseLabel } from '../../components/ProjectConnection/ProjectConnectFlow/utils';
 import {
     isAvailableLiveSource,
     LIVE_SOURCE_CATALOG,
 } from '../externalConnections/liveSources/liveSourceCatalog';
-import { type Explore, type Project, type Source } from './model';
+import {
+    type Explore,
+    type Project,
+    type Source,
+    type StudioAgent,
+} from './model';
 
 const SETTINGS = '/generalSettings/projectManagement/:projectUuid';
 
@@ -166,11 +173,15 @@ export const buildRealProject = ({
     explores,
     externalSources,
     liveConnections,
+    tablesConfiguration,
+    agents,
 }: {
     project: LightdashProject;
     explores: SummaryExplore[];
     externalSources: ExternalSource[];
     liveConnections: ExternalConnectionListItem[];
+    tablesConfiguration: TablesConfiguration;
+    agents: StudioAgent[];
 }): Project => {
     const warehouseType = project.warehouseConnection?.type;
     const warehouseLabel = warehouseType
@@ -230,6 +241,11 @@ export const buildRealProject = ({
     };
 
     const realExplores = explores.flatMap((summary): Explore[] => {
+        const exposure = getModelExposureFromSummary(
+            summary,
+            tablesConfiguration,
+            agents,
+        );
         const source = sourceOf(summary);
         if (!source) return [];
         return [
@@ -248,6 +264,7 @@ export const buildRealProject = ({
                 warnings: isSummaryExploreError(summary)
                     ? (summary.errors ?? []).map(({ message }) => message)
                     : (summary.warnings ?? []).map(({ message }) => message),
+                exposure,
             },
         ];
     });
@@ -266,5 +283,7 @@ export const buildRealProject = ({
                 : undefined,
         sources: [...sources.values()],
         explores: realExplores,
+        tablesConfiguration,
+        agents,
     };
 };

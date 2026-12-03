@@ -126,6 +126,8 @@ export const AGENT_TOOL_CAPABILITIES = {
     syncDbtProject: [AgentCapability.DeployUpload],
     updateUserName: [AgentCapability.Administration],
     askUser: [AgentCapability.ReadDiscover],
+    readPage: [AgentCapability.ReadDiscover],
+    navigateTo: [AgentCapability.ReadDiscover],
 } as const satisfies Record<
     AgentToolName | 'exportChartAsCode' | 'loadAgentTools',
     RequiredAgentCapabilities
@@ -1064,6 +1066,7 @@ export const REST_OPERATION_CAPABILITIES = {
     'GitIntegrationController.PreviewPullRequestForCustomDimensions': [
         AgentCapability.ReadDiscover,
     ],
+    'GoogleDriveController.createSyncSpreadsheet': [AgentCapability.Export],
     'GoogleDriveController.get': [AgentCapability.ReadDiscover],
     'GoogleDriveController.post': [AgentCapability.Export],
     'GoogleDriveController.postFromRows': [AgentCapability.Export],

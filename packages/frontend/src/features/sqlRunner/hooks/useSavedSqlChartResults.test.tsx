@@ -5,10 +5,14 @@ import { type PropsWithChildren } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import {
     getDashboardSqlChartPivotChartData,
+    getEmbedDashboardSqlChartPivotChartData,
     getSqlChartPivotChartData,
 } from '../../queryRunner/sqlRunnerPivotQueries';
 import { useSavedSqlChartResults } from './useSavedSqlChartResults';
-import { fetchSavedSqlChart } from './useSavedSqlCharts';
+import {
+    fetchEmbedDashboardSqlChartTile,
+    fetchSavedSqlChart,
+} from './useSavedSqlCharts';
 
 vi.mock('./useSavedSqlCharts', () => ({
     fetchSavedSqlChart: vi.fn(),
@@ -128,6 +132,51 @@ describe('useSavedSqlChartResults', () => {
             );
         },
     );
+
+    it('sends invalidateCache for an embedded dashboard tile so refresh skips the results cache', async () => {
+        vi.mocked(fetchEmbedDashboardSqlChartTile).mockResolvedValue({
+            savedSqlUuid: 'sql-uuid',
+            lastUpdatedAt: new Date('2026-01-01T00:00:00Z'),
+        } as SqlChart);
+        vi.mocked(getEmbedDashboardSqlChartPivotChartData).mockReturnValue(
+            new Promise(() => {}),
+        );
+        const client = new QueryClient({
+            defaultOptions: { queries: { retry: false } },
+        });
+        const wrapper = ({ children }: PropsWithChildren) => (
+            <QueryClientProvider client={client}>
+                {children}
+            </QueryClientProvider>
+        );
+
+        renderHook(
+            () =>
+                useSavedSqlChartResults({
+                    projectUuid: 'project',
+                    savedSqlUuid: 'sql-uuid',
+                    tileUuid: 'tile',
+                    dashboardFilters: {
+                        dimensions: [],
+                        metrics: [],
+                        tableCalculations: [],
+                    },
+                    dashboardSorts: [],
+                    invalidateCache: true,
+                    isEmbed: true,
+                }),
+            { wrapper },
+        );
+
+        await waitFor(() =>
+            expect(
+                getEmbedDashboardSqlChartPivotChartData,
+            ).toHaveBeenCalledWith(
+                expect.anything(),
+                expect.objectContaining({ invalidateCache: true }),
+            ),
+        );
+    });
 
     it("downloads a dashboard tile with the tile's own parameter resolution", async () => {
         const chart = {

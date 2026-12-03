@@ -1,6 +1,7 @@
 import { subject } from '@casl/ability';
 import {
     Account,
+    CreateSyncSpreadsheet,
     CustomSqlQueryForbiddenError,
     ForbiddenError,
     GoogleNotConnectedError,
@@ -8,12 +9,15 @@ import {
     NotFoundError,
     OpenIdIdentityIssuerType,
     ParameterError,
+    RegisteredAccount,
+    UnexpectedServerError,
     UPLOAD_GSHEET_FROM_ROWS_MAX_ROWS,
     UploadGsheetFromRows,
     UploadGsheetFromRowsPayload,
     UploadMetricGsheet,
     UploadMetricGsheetPayload,
 } from '@lightdash/common';
+import { GoogleDriveClient } from '../../clients/Google/GoogleDriveClient';
 import { LightdashConfig } from '../../config/parseConfig';
 import { DashboardModel } from '../../models/DashboardModel/DashboardModel';
 import { ProjectModel } from '../../models/ProjectModel/ProjectModel';
@@ -25,6 +29,7 @@ import { BaseService } from '../BaseService';
 import { ProjectService } from '../ProjectService/ProjectService';
 
 type GdriveServiceArguments = {
+    googleDriveClient: GoogleDriveClient;
     lightdashConfig: LightdashConfig;
     projectService: ProjectService;
     savedChartModel: SavedChartModel;
@@ -36,6 +41,8 @@ type GdriveServiceArguments = {
 };
 
 export class GdriveService extends BaseService {
+    private readonly googleDriveClient: GoogleDriveClient;
+
     lightdashConfig: LightdashConfig;
 
     projectService: ProjectService;
@@ -53,6 +60,7 @@ export class GdriveService extends BaseService {
     projectModel: ProjectModel;
 
     constructor({
+        googleDriveClient,
         lightdashConfig,
         userModel,
         userOAuthGrantsModel,
@@ -63,6 +71,7 @@ export class GdriveService extends BaseService {
         projectModel,
     }: GdriveServiceArguments) {
         super();
+        this.googleDriveClient = googleDriveClient;
         this.lightdashConfig = lightdashConfig;
         this.userModel = userModel;
         this.userOAuthGrantsModel = userOAuthGrantsModel;
@@ -71,6 +80,61 @@ export class GdriveService extends BaseService {
         this.dashboardModel = dashboardModel;
         this.schedulerClient = schedulerClient;
         this.projectModel = projectModel;
+    }
+
+    private async getGoogleRefreshToken(userUuid: string) {
+        try {
+            return await this.userOAuthGrantsModel.getRefreshToken(
+                userUuid,
+                OpenIdIdentityIssuerType.GOOGLE,
+            );
+        } catch (e) {
+            if (e instanceof NotFoundError) {
+                throw new GoogleNotConnectedError(
+                    'Google account not connected',
+                );
+            }
+            throw e;
+        }
+    }
+
+    async createSyncSpreadsheet(
+        account: RegisteredAccount,
+        { projectUuid, title }: CreateSyncSpreadsheet,
+    ) {
+        const name = title.trim();
+        if (!name) throw new ParameterError('Enter a spreadsheet name');
+        const project = await this.projectModel.getSummary(projectUuid);
+        const ability = this.createAuditedAbility(account);
+        const context = {
+            organizationUuid: project.organizationUuid,
+            projectUuid: project.projectUuid,
+            metadata: { projectName: project.name, projectUuid },
+        };
+        if (
+            ability.cannot('manage', subject('GoogleSheets', { ...context })) ||
+            ability.cannot(
+                'create',
+                subject('ScheduledDeliveries', { ...context }),
+            )
+        ) {
+            throw new ForbiddenError();
+        }
+
+        const token = await this.getGoogleRefreshToken(account.user.id);
+        const sheet = await this.googleDriveClient.createNewSheet(token, name);
+        if (!sheet.spreadsheetId) {
+            throw new UnexpectedServerError(
+                'Google did not return a spreadsheet ID',
+            );
+        }
+        return {
+            gdriveId: sheet.spreadsheetId,
+            gdriveName: sheet.properties?.title ?? name,
+            url:
+                sheet.spreadsheetUrl ??
+                `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheet.spreadsheetId)}/edit`,
+        };
     }
 
     async scheduleUploadGsheet(
@@ -174,19 +238,7 @@ export class GdriveService extends BaseService {
             );
         }
 
-        try {
-            await this.userOAuthGrantsModel.getRefreshToken(
-                account.user.id,
-                OpenIdIdentityIssuerType.GOOGLE,
-            );
-        } catch (e) {
-            if (e instanceof NotFoundError) {
-                throw new GoogleNotConnectedError(
-                    'Google account not connected',
-                );
-            }
-            throw e;
-        }
+        await this.getGoogleRefreshToken(account.user.id);
 
         const payload: UploadGsheetFromRowsPayload = {
             ...options,

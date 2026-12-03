@@ -442,8 +442,10 @@ describe('agent dashboard chart refresh', () => {
 
     describe('across remounts', () => {
         const dashboardFetchCount = () =>
-            mockedLightdashApi.mock.calls.filter(([{ url }]) =>
-                url.startsWith(`/projects/${projectUuid}/dashboards/`),
+            mockedLightdashApi.mock.calls.filter(
+                ([{ url }]) =>
+                    url.startsWith(`/projects/${projectUuid}/dashboards/`) &&
+                    !url.endsWith('/tile-parameter-references'),
             ).length;
 
         const completeDashboardEdit = (

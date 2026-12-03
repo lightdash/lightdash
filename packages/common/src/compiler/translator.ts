@@ -1823,12 +1823,10 @@ export async function* iterateExplores(
                     );
                     return join;
                 }
-                if (
-                    !(
-                        model.lightdash_model_inventory_complete ??
-                        allowCrossSourceJoinFallback
-                    )
-                ) {
+                if (!(
+                    model.lightdash_model_inventory_complete ??
+                    allowCrossSourceJoinFallback
+                )) {
                     joinResolutionErrors.set(
                         join,
                         'the full own-source model inventory is unavailable, so cross-source fallback is unsafe',

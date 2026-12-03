@@ -4,7 +4,6 @@ import {
     excludeTilesFromTabScopedFilters,
     getDefaultChartTileSize,
     getItemId,
-    getShadowedReservedNames,
     isDashboardControlOrder,
     mergeDashboardCustomMetrics,
     removeDateZoomTileTargets,
@@ -38,7 +37,6 @@ import {
 } from 'react-router';
 import { v4 as uuid4 } from 'uuid';
 import styles from '../components/common/Dashboard/Dashboard.module.css';
-import DashboardHeader from '../components/common/Dashboard/DashboardHeader';
 import { scrollToDashboardTileWhenMounted } from '../components/common/Dashboard/scrollToDashboardTile';
 import ErrorState from '../components/common/ErrorState';
 import MantineIcon from '../components/common/MantineIcon';
@@ -46,7 +44,6 @@ import MantineModal from '../components/common/MantineModal';
 import DashboardDeleteModal from '../components/common/modal/DashboardDeleteModal';
 import DashboardDuplicateModal from '../components/common/modal/DashboardDuplicateModal';
 import { DashboardExportModal } from '../components/common/modal/DashboardExportModal';
-import Page from '../components/common/Page/Page';
 import DashboardChartEditorModal from '../components/DashboardTiles/DashboardChartEditorModal';
 import { CREATE_SAVED_CHART_VERSION_SEARCH_PARAM } from '../components/DashboardTiles/useDashboardChartEditorUrlSync';
 import PageSpinner from '../components/PageSpinner';
@@ -69,8 +66,6 @@ import {
     selectActiveTab,
     selectDashboardCustomMetrics,
     selectDashboardFilters,
-    selectDashboardParameterDefinitions,
-    selectDashboardParameterReferences,
     selectAreParameterControlsSaved,
     selectDashboardParameters,
     selectDashboardTabs,
@@ -79,24 +74,19 @@ import {
     selectControlSections,
     selectHasControlOrderChanged,
     selectHasDefaultDateZoomGranularityChanged,
-    selectHasParameterOrderChanged,
     selectHaveControlSectionsChanged,
     selectHaveCustomMetricsChanged,
     selectHaveDateZoomGranularitiesChanged,
     selectHaveFiltersChanged,
     selectHaveParameterControlsChanged,
-    selectHavePinnedParametersChanged,
     selectHaveTabsChanged,
     selectHaveTilesChanged,
     selectIsAddFilterDisabled,
     selectIsDateZoomDisabled,
-    selectMissingRequiredParameters,
     selectOldestCacheTime,
     selectParameterControls,
-    selectParameterOrder,
     selectParameterPicks,
     selectParametersHaveChanged,
-    selectParameterValues,
     selectPinnedParameters,
     selectRawTemporaryFilters,
     dashboardEditActions,
@@ -117,7 +107,6 @@ import { ControlsEditorPage } from '../features/dashboardControls/ControlsEditor
 import { DashboardHeaderGuard } from '../features/dashboardControls/DashboardHeaderGuard';
 import { useControlDraftResets } from '../features/dashboardControls/useControlDraftResets';
 import { type EditFiltersVisibility } from '../features/dashboardFilters/EditFiltersVisibilityControl';
-import { getDimensionFiltersToSave } from '../features/dashboardFilters/FilterConfiguration/utils';
 import { FilterBarPopoversProvider } from '../features/dashboardFilters/FilterRequirements/FilterBarPopoversProvider';
 import DashboardTabs from '../features/dashboardTabs';
 import { ACTUAL_SIZE_ZOOM } from '../features/dashboardTabs/canvasZoomUtils';
@@ -254,9 +243,6 @@ const Dashboard: FC = () => {
         (c) => c.setRequiredFiltersNote,
     );
     const areAllChartsLoaded = useAreAllChartsLoaded();
-    const missingRequiredParameters = useDashboardSelector(
-        selectMissingRequiredParameters,
-    );
     const refreshDashboardVersion = useDashboardContext(
         (c) => c.refreshDashboardVersion,
     );
@@ -270,8 +256,6 @@ const Dashboard: FC = () => {
     const haveParameterControlsChanged = useDashboardSelector(
         selectHaveParameterControlsChanged,
     );
-    const parameterValues = useDashboardSelector(selectParameterValues);
-    const clearAllParameters = useDashboardContext((c) => c.clearAllParameters);
     const hasDateZoomDisabledChanged = useMemo(() => {
         return (
             (dashboard?.config?.isDateZoomDisabled || false) !==
@@ -295,24 +279,6 @@ const Dashboard: FC = () => {
         (c) => c.preAggregateStatuses,
     );
     const pinnedParameters = useDashboardSelector(selectPinnedParameters);
-    const toggleParameterPin = useDashboardContext((c) => c.toggleParameterPin);
-    const havePinnedParametersChanged = useDashboardSelector(
-        selectHavePinnedParametersChanged,
-    );
-    const setHavePinnedParametersChanged = useDashboardContext(
-        (c) => c.setHavePinnedParametersChanged,
-    );
-    const setPinnedParameters = useDashboardContext(
-        (c) => c.setPinnedParameters,
-    );
-    const parameterOrder = useDashboardSelector(selectParameterOrder);
-    const setParameterOrder = useDashboardContext((c) => c.setParameterOrder);
-    const hasParameterOrderChanged = useDashboardSelector(
-        selectHasParameterOrderChanged,
-    );
-    const setHasParameterOrderChanged = useDashboardContext(
-        (c) => c.setHasParameterOrderChanged,
-    );
     const dashboardDispatch = useDashboardDispatch();
     const { resetControlDrafts } = useControlDraftResets();
     const controlSections = useDashboardSelector(selectControlSections);
@@ -339,27 +305,6 @@ const Dashboard: FC = () => {
     const hasDateZoomConfigChanged = useHasDateZoomConfigChanged();
     const setHasDateZoomConfigChanged = useDashboardContext(
         (c) => c.setHasDateZoomConfigChanged,
-    );
-
-    const parameterDefinitions = useDashboardSelector(
-        selectDashboardParameterDefinitions,
-    );
-
-    const parameterReferences = useDashboardSelector(
-        selectDashboardParameterReferences,
-    );
-
-    const referencedParameters = useMemo(() => {
-        return Object.fromEntries(
-            Object.entries(parameterDefinitions).filter(([key]) =>
-                parameterReferences.has(key),
-            ),
-        );
-    }, [parameterDefinitions, parameterReferences]);
-
-    const shadowedReservedNames = useMemo(
-        () => getShadowedReservedNames(Object.keys(referencedParameters)),
-        [referencedParameters],
     );
 
     const {
@@ -521,8 +466,6 @@ const Dashboard: FC = () => {
     ]);
 
     const [gridWidth, setGridWidth] = useState(0);
-
-    const handleParameterChange = useDashboardContext((c) => c.setParameter);
 
     const handleUpdateTiles = useCallback(
         async (layout: Layout[]) => {
@@ -768,9 +711,6 @@ const Dashboard: FC = () => {
         setHaveTabsChanged(false);
         setDashboardTabs(dashboard.tabs);
         setSavedParameters(dashboard.parameters ?? {});
-        setPinnedParameters(dashboard.config?.pinnedParameters ?? []);
-        setHavePinnedParametersChanged(false);
-        setHasParameterOrderChanged(false);
         resetControlDrafts(dashboard.config);
 
         // On a uuid URL the remount this causes discards every unsaved draft
@@ -800,9 +740,6 @@ const Dashboard: FC = () => {
         dashboardTabs,
         activeTab,
         setSavedParameters,
-        setPinnedParameters,
-        setHavePinnedParametersChanged,
-        setHasParameterOrderChanged,
         resetControlDrafts,
     ]);
 
@@ -917,18 +854,6 @@ const Dashboard: FC = () => {
                             'Parameter controls',
                         ),
                     ],
-                    [
-                        havePinnedParametersChanged,
-                        settingChange('pinned-parameters', 'Pinned parameters'),
-                    ],
-                    [
-                        hasParameterOrderChanged,
-                        settingChange(
-                            'parameter-order',
-                            'Parameter order',
-                            'reordered',
-                        ),
-                    ],
                 ] satisfies [boolean, PendingChange][]
             ).flatMap(([hasChanged, pending]) => (hasChanged ? [pending] : [])),
         [
@@ -942,8 +867,6 @@ const Dashboard: FC = () => {
             haveControlSectionsChanged,
             hasControlOrderChanged,
             haveParameterControlsChanged,
-            havePinnedParametersChanged,
-            hasParameterOrderChanged,
         ],
     );
 
@@ -993,7 +916,6 @@ const Dashboard: FC = () => {
             setHaveTabsChanged(false);
             setHaveCustomMetricsChanged(false);
             setHaveFiltersChanged(false);
-            setHavePinnedParametersChanged(false);
             setHaveDateZoomGranularitiesChanged(false);
             setHasDefaultDateZoomGranularityChanged(false);
             setHasDateZoomConfigChanged(false);
@@ -1043,7 +965,6 @@ const Dashboard: FC = () => {
         setHaveFiltersChanged,
         setHaveTilesChanged,
         setHaveCustomMetricsChanged,
-        setHavePinnedParametersChanged,
         setHaveDateZoomGranularitiesChanged,
         setHasDefaultDateZoomGranularityChanged,
         setHasDateZoomConfigChanged,
@@ -1094,14 +1015,6 @@ const Dashboard: FC = () => {
     );
     const isChartEditorEnabled =
         authoringEnabled && chartEditorFlag.data?.enabled === true;
-    const dashboardControlsFlag = useServerFeatureFlag(
-        FeatureFlags.DashboardControls,
-    );
-    const isDashboardControlsEnabled =
-        dashboardControlsFlag.data?.enabled === true;
-    const DashboardPage = isDashboardControlsEnabled
-        ? ControlsEditorPage
-        : Page;
     const dashboardCustomMetricsFlag = useServerFeatureFlag(
         FeatureFlags.DashboardCustomMetrics,
     );
@@ -1428,10 +1341,7 @@ const Dashboard: FC = () => {
         dashboardTabs,
     ]);
 
-    // Until this flag answers the page could not pick its bar and would swap
-    // it, remounting the grid; the request runs alongside the dashboard's, so
-    // it only waits when the flag is slower
-    if (isDashboardLoading || dashboardControlsFlag.isInitialLoading) {
+    if (isDashboardLoading) {
         return <PageSpinner />;
     }
 
@@ -1481,17 +1391,12 @@ const Dashboard: FC = () => {
             ...dashboardFilters.dimensions,
             ...dashboardTemporaryFilters.dimensions,
         ];
-        // Flag on, a required filter keeps its value as its default
-        const dimensionFiltersToSave = getDimensionFiltersToSave(
-            dimensionFilters,
-            isDashboardControlsEnabled,
-        );
 
         const controlsToSave = getControlsToSave({
             controlOrder: selectControlOrder(dashboardState),
             hasControlOrderChanged:
                 selectHasControlOrderChanged(dashboardState),
-            dimensions: dimensionFiltersToSave,
+            dimensions: dimensionFilters,
             metrics: [
                 ...dashboardFilters.metrics,
                 ...dashboardTemporaryFilters.metrics,
@@ -1534,8 +1439,6 @@ const Dashboard: FC = () => {
                 isDateZoomDisabled,
                 isAddFilterDisabled,
                 pinnedParameters,
-                parameterOrder,
-                hasParameterOrderChanged,
                 dateZoomGranularities,
                 haveDateZoomGranularitiesChanged,
                 defaultDateZoomGranularity,
@@ -1731,18 +1634,14 @@ const Dashboard: FC = () => {
                 )}
             </MantineModal>
 
-            <DashboardPage
+            <ControlsEditorPage
                 title={dashboard.name}
                 noContentPadding
                 withFullHeight
                 fullPageScroll
             >
                 <div>
-                    {isDashboardControlsEnabled ? (
-                        <DashboardHeaderGuard {...dashboardHeaderProps} />
-                    ) : (
-                        <DashboardHeader {...dashboardHeaderProps} />
-                    )}
+                    <DashboardHeaderGuard {...dashboardHeaderProps} />
 
                     {isChartEditorEnabled && dashboard.uuid ? (
                         <DashboardChartEditorModal
@@ -1818,19 +1717,6 @@ const Dashboard: FC = () => {
                                 hasTilesThatSupportFilters={
                                     hasTilesThatSupportFilters
                                 }
-                                // parameters
-                                shadowedReservedNames={shadowedReservedNames}
-                                parameterValues={parameterValues}
-                                onParameterChange={handleParameterChange}
-                                onParameterClearAll={clearAllParameters}
-                                isParameterLoading={!areAllChartsLoaded}
-                                missingRequiredParameters={
-                                    missingRequiredParameters
-                                }
-                                pinnedParameters={pinnedParameters}
-                                onParameterPin={toggleParameterPin}
-                                parameterOrder={parameterOrder}
-                                onParameterReorder={setParameterOrder}
                                 // tabs
                                 activeTab={activeTab}
                                 addingTab={addingTab}
@@ -1885,7 +1771,7 @@ const Dashboard: FC = () => {
                         onConfirm={duplicateModalHandlers.close}
                     />
                 )}
-            </DashboardPage>
+            </ControlsEditorPage>
         </>
     );
 };

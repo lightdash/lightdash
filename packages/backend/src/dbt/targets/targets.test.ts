@@ -168,14 +168,12 @@ const errorCases: ErrorCase[] = [
         SnowflakeAuthenticationType.EXTERNAL_BROWSER,
         SnowflakeAuthenticationType.OAUTH_AUTHORIZATION_CODE,
         SnowflakeAuthenticationType.NONE,
-    ].map(
-        (authenticationType): ErrorCase => ({
-            name: `Snowflake ${authenticationType ?? 'undefined'} missing secret`,
-            credentials: { ...snowflake, authenticationType },
-            message:
-                'Incorrect snowflake profile. Profile should have SSO credentials, password or private key.',
-        }),
-    ),
+    ].map((authenticationType): ErrorCase => ({
+        name: `Snowflake ${authenticationType ?? 'undefined'} missing secret`,
+        credentials: { ...snowflake, authenticationType },
+        message:
+            'Incorrect snowflake profile. Profile should have SSO credentials, password or private key.',
+    })),
     {
         name: 'Databricks missing token',
         credentials: {

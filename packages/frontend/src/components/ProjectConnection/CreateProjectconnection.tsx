@@ -152,7 +152,8 @@ const CreateProjectConnection: FC<CreateProjectConnectionProps> = ({
                   },
             warehouse: (isOnboardingRoute
                 ? onboardingWarehouseDefaultValues
-                : warehouseDefaultValues)[warehouseType],
+                : warehouseDefaultValues
+            )[warehouseType],
             dbtVersion: dbtDefaults.dbtVersion,
         },
         validate: {

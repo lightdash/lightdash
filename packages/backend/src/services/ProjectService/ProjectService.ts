@@ -144,6 +144,7 @@ import {
     GroupType,
     hasConnectionChanges,
     hasWarehouseCredentials,
+    IntrinsicUserAttributes,
     isAdditionalMetric,
     isAiAccessQueryContext,
     isAwsIamRoleArn,
@@ -577,6 +578,7 @@ import {
     auditMetricQueryAttributeAccess,
 } from '../UserAttributesService/userAttributeAudit';
 import {
+    applyUserAccessControlOverrides,
     doesExploreMatchRequiredAttributes,
     exploreHasFilteredAttribute,
     mergeUserAttributes,
@@ -2173,8 +2175,7 @@ export class ProjectService
     protected async repairStalePreviewSsoCredentials(
         projectUuid: string,
         credentials: CreateWarehouseCredentials,
-        checkRefreshToken: CheckGoogleRefreshToken = this
-            .checkGoogleRefreshToken,
+        checkRefreshToken: CheckGoogleRefreshToken = this.checkGoogleRefreshToken,
     ): Promise<CreateWarehouseCredentials> {
         if (!getBigquerySsoCredentials(credentials)) return credentials;
         const preview = await this.projectModel.getSummary(projectUuid);
@@ -10224,6 +10225,7 @@ export class ProjectService
              */
             asCteBody?: boolean;
             userAttributeOverrides?: UserAttributeValueMap;
+            intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null;
             /** Saved chart whose custom SQL an embed viewer may compile */
             customSqlProvenanceChartUuid?: UUID;
             dateZoom?: DateZoom;
@@ -10341,11 +10343,11 @@ export class ProjectService
             sqlBuilderSettings.startOfWeek,
         );
 
-        const { userAttributes: baseUserAttributes, intrinsicUserAttributes } =
-            await this.getUserAttributes({ account });
-        const userAttributes = args.userAttributeOverrides
-            ? { ...baseUserAttributes, ...args.userAttributeOverrides }
-            : baseUserAttributes;
+        const { userAttributes, intrinsicUserAttributes } =
+            applyUserAccessControlOverrides(
+                await this.getUserAttributes({ account }),
+                args,
+            );
 
         const availableParameterDefinitions = await this.getAvailableParameters(
             projectUuid,
@@ -10609,6 +10611,7 @@ export class ProjectService
         /** One map for every source: sides of one question share their values. */
         parameters?: ParametersValuesMap;
         userAttributeOverrides?: UserAttributeValueMap;
+        intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null;
         /** Composer only: names a source of a shared explore by its node title, not its slot. */
         sourceTitleById?: Record<string, string>;
         /**
@@ -10626,6 +10629,7 @@ export class ProjectService
             mergeQuery,
             parameters,
             userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
         } = args;
 
         const authority = args.authority ?? REQUEST_AUTHORITY;
@@ -10948,6 +10952,7 @@ export class ProjectService
                         parameters,
                     },
                     userAttributeOverrides,
+                    intrinsicUserAttributeOverrides,
                     usePreAggregateCache: false,
                 });
                 // The single-query path refuses to run with an unvalued
@@ -13517,6 +13522,7 @@ export class ProjectService
         userAttributeOverrides?: UserAttributeValueMap, // EXPERIMENTAL: used to override user attributes for MCP
         context: QueryExecutionContext = QueryExecutionContext.FILTER_AUTOCOMPLETE,
         querySurface?: QuerySurface,
+        intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null,
     ) {
         assertRegisteredAccount(account);
         const user = toSessionUser(account);
@@ -13533,14 +13539,13 @@ export class ProjectService
             throw new ForbiddenError();
         }
 
-        const { userAttributes, intrinsicUserAttributes } =
-            await this.getUserAttributes({ user });
-        const mergedUserAttributes = userAttributeOverrides
-            ? {
-                  ...userAttributes,
-                  ...userAttributeOverrides,
-              }
-            : userAttributes;
+        const {
+            userAttributes: mergedUserAttributes,
+            intrinsicUserAttributes,
+        } = applyUserAccessControlOverrides(
+            await this.getUserAttributes({ user }),
+            { userAttributeOverrides, intrinsicUserAttributeOverrides },
+        );
 
         const { metricQuery, explore, field, labelFieldId, staticResults } =
             await this._getFieldValuesMetricQuery({
@@ -14797,10 +14802,13 @@ export class ProjectService
         projectUuid: string,
         disabledIntegrations: ReadonlySet<ApiConnectorType>,
         includeErrors: boolean = true,
+        withBaseTableFieldTags: boolean = false,
     ) {
         // Use optimized query that only fetches summary fields instead of full explore JSON
         const [liveSummaries, inDevelopment] = await Promise.all([
-            this.projectModel.getAllExploreSummaries(projectUuid),
+            this.projectModel.getAllExploreSummaries(projectUuid, {
+                withBaseTableFieldTags,
+            }),
             developmentView.getStore()?.findExplores(account, projectUuid) ??
                 null,
         ]);
@@ -14826,9 +14834,13 @@ export class ProjectService
                 baseTableRequiredAttributes,
                 baseTableAnyAttributes,
                 apiSourceIntegration,
+                baseTableFieldTags,
                 ...rest
             } = summary;
-            const summaryExplore: SummaryExplore = rest; // Just type assertion to remove the baseTableRequiredAttributes and baseTableAnyAttributes
+            const summaryExplore: SummaryExplore =
+                withBaseTableFieldTags && baseTableFieldTags
+                    ? { ...rest, baseTableFieldTags }
+                    : rest; // Just type assertion to remove the baseTableRequiredAttributes and baseTableAnyAttributes
 
             if (!includeErrors && 'errors' in summaryExplore) {
                 return acc;
@@ -14883,6 +14895,7 @@ export class ProjectService
         filtered: boolean,
         includeErrors: boolean = true,
         includePreAggregates: boolean = false,
+        includeBaseTableFieldTags: boolean = false,
     ): Promise<SummaryExplore[]> {
         const project = await this.projectModel.getSummary(projectUuid);
         await this.assertAnalyticsProjectAccess(account, project);
@@ -14907,6 +14920,7 @@ export class ProjectService
                 organizationUuid,
             ),
             includeErrors,
+            includeBaseTableFieldTags,
         );
         const shouldIncludePreAggregateExplores =
             includePreAggregates &&

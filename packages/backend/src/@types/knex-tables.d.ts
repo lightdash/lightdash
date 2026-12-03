@@ -586,6 +586,8 @@ import {
     AiAgentToolResultTableName,
     AiOrganizationMcpProjectsTable,
     AiOrganizationMcpProjectsTableName,
+    AiPageToolResultTable,
+    AiPageToolResultTableName,
     AiPromptContextTable,
     AiPromptContextTableName,
     AiPromptDecisionShadowTable,
@@ -1062,6 +1064,7 @@ declare module 'knex/types/tables' {
         [McpToolCallTableName]: McpToolCallTable;
         [McpSessionClientInfoTableName]: McpSessionClientInfoTable;
         [AiSqlApprovalTableName]: AiSqlApprovalTable;
+        [AiPageToolResultTableName]: AiPageToolResultTable;
         [DashboardTabsTableName]: DashboardTabsTable;
         [NotificationsTableName]: NotificationsTable;
         [AiReviewNotificationLogTableName]: AiReviewNotificationLogTable;

@@ -710,6 +710,7 @@ export class ServiceRepository
             'gdriveService',
             () =>
                 new GdriveService({
+                    googleDriveClient: this.clients.getGoogleDriveClient(),
                     lightdashConfig: this.context.lightdashConfig,
                     projectService: this.getProjectService(),
                     userModel: this.models.getUserModel(),

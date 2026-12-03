@@ -76,10 +76,6 @@ export type DashboardContextType = {
         index: number,
         isTemporary: boolean,
     ) => void;
-    addMetricDashboardFilter: (
-        filter: DashboardFilterRule,
-        isTemporary: boolean,
-    ) => void;
     updateMetricDashboardFilter: (
         filter: DashboardFilterRule,
         index: number,
@@ -144,11 +140,6 @@ export type DashboardContextType = {
         isPartial: boolean,
     ) => void;
     addParameterDefinitions: (parameters: ParameterDefinitions) => void;
-    setPinnedParameters: (parameters: string[]) => void;
-    toggleParameterPin: (parameterKey: string) => void;
-    setHavePinnedParametersChanged: Dispatch<SetStateAction<boolean>>;
-    setParameterOrder: (order: string[]) => void;
-    setHasParameterOrderChanged: Dispatch<SetStateAction<boolean>>;
     setDateZoomGranularities: (
         granularities: (DateGranularity | string)[],
     ) => void;

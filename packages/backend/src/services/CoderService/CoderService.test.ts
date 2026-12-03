@@ -2268,37 +2268,6 @@ describe('CoderService', () => {
             expect(exported.tiles).toHaveLength(3);
         });
 
-        it('leaves the control order out of the file with the flag off', () => {
-            const exported = (
-                CoderService as unknown as {
-                    transformDashboard: (...args: AnyType[]) => AnyType;
-                }
-            ).transformDashboard(
-                {
-                    description: null,
-                    filters: {
-                        dimensions: [],
-                        metrics: [],
-                        tableCalculations: [],
-                    },
-                    name: 'Dashboard',
-                    slug: 'dashboard',
-                    spaceUuid: 'space-uuid',
-                    tabs: [],
-                    tiles: [],
-                    uuid: 'dashboard-uuid',
-                    config: {
-                        isDateZoomDisabled: false,
-                        controlOrder: [{ kind: 'section', id: 'section-1' }],
-                    },
-                },
-                [{ name: 'Space', path: 'space', uuid: 'space-uuid' }],
-                new Map(),
-                false,
-            );
-            expect(exported.config).toEqual({ isDateZoomDisabled: false });
-        });
-
         it('reads a stored empty control order as no order', () => {
             const exported = (
                 CoderService as unknown as {
@@ -2326,7 +2295,6 @@ describe('CoderService', () => {
                 },
                 [{ name: 'Space', path: 'space', uuid: 'space-uuid' }],
                 new Map(),
-                true,
             );
             expect(exported.config).not.toHaveProperty('controlOrder');
         });
@@ -2406,7 +2374,6 @@ describe('CoderService', () => {
                 dashboard,
                 [{ name: 'Space', path: 'space', uuid: 'space-uuid' }],
                 new Map(),
-                true,
             );
             expect(exported.config.controlSections).toEqual([
                 { slug: 'currency-comparison', name: 'Currency comparison' },
@@ -2420,7 +2387,6 @@ describe('CoderService', () => {
             const restoredSections = getDashboardWithSectionIds(
                 exported,
                 dashboard.config as unknown as DashboardDAO['config'],
-                true,
             );
             const importedTiles = exported.tiles.map(
                 (tile: AnyType, index: number) => ({

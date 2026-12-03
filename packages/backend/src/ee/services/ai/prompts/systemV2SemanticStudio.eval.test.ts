@@ -136,6 +136,7 @@ const studioInput = (canRunSql: boolean): LoadoutInput => ({
     enableReadAttachments: false,
     enableReadPinnedThread: false,
     enableAskUser: false,
+    enablePageTools: false,
     customSkills: [],
     projectContextEnabled: false,
     aiAgentMemoryEnabled: false,

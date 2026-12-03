@@ -329,21 +329,19 @@ export const getSqlSuggestions = ({
     const keywordItems = (keywords: string[], sortGroup: string) =>
         prefix.openQuoteStart !== null
             ? []
-            : keywords.map(
-                  (keyword, index): SqlSuggestion => ({
-                      label: matchKeywordCase(keyword, prefix.partial),
-                      detail: null,
-                      description: null,
-                      documentation: null,
-                      kind: 'keyword',
-                      insertText: matchKeywordCase(keyword, prefix.partial),
-                      isSnippet: false,
-                      filterText: null,
-                      sortText: `${sortGroup}${String(index).padStart(3, '0')}`,
-                      range: wordRange,
-                      triggersSuggest: false,
-                  }),
-              );
+            : keywords.map((keyword, index): SqlSuggestion => ({
+                  label: matchKeywordCase(keyword, prefix.partial),
+                  detail: null,
+                  description: null,
+                  documentation: null,
+                  kind: 'keyword',
+                  insertText: matchKeywordCase(keyword, prefix.partial),
+                  isSnippet: false,
+                  filterText: null,
+                  sortText: `${sortGroup}${String(index).padStart(3, '0')}`,
+                  range: wordRange,
+                  triggersSuggest: false,
+              }));
 
     // Statement starters, from bare SELECT up to every column of the sidebar table
     const selectSnippets = (): SqlSuggestion[] => {

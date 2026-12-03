@@ -108,6 +108,7 @@ export class SqlQuerySource implements QuerySourceClient {
         query,
         parameters,
         userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
         invalidateCache,
         pivotConfiguration,
         authority,
@@ -127,6 +128,7 @@ export class SqlQuerySource implements QuerySourceClient {
             querySurface,
             parameters,
             userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
             invalidateCache,
             pivotConfiguration: pivotConfiguration ?? undefined,
         });

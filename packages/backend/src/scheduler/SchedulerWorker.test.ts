@@ -1,6 +1,8 @@
 import {
     ForbiddenError,
+    MissingConfigError,
     SCHEDULER_TASKS,
+    SchedulerFormat,
     type GsheetsNotificationPayload,
 } from '@lightdash/common';
 import { getDailyDatesFromCron } from './SchedulerClient';
@@ -278,6 +280,55 @@ describe('Google Sheets failures', () => {
             pauseScheduledSheetsForError,
         };
     };
+
+    it('reports a permanent one-time upload failure without pausing a schedule or notifying its owner', async () => {
+        const { worker, setSchedulerEnabled, pauseScheduledSheetsForError } =
+            setup();
+        const error = new MissingConfigError(
+            'Missing Google Sheets configuration',
+        );
+        worker.rejectUpload(uploadFailure(error));
+        await expect(
+            worker.tasks[SCHEDULER_TASKS.UPLOAD_GSHEETS](
+                {
+                    projectUuid: 'project',
+                    organizationUuid: 'org',
+                    userUuid: 'editor',
+                    scheduledTime: new Date(),
+                    scheduler: {
+                        name: 'Draft',
+                        format: SchedulerFormat.GSHEETS,
+                        createdBy: 'editor',
+                        enabled: true,
+                        includeLinks: false,
+                        savedChartUuid: 'chart',
+                        dashboardUuid: null,
+                        savedSqlUuid: null,
+                        appUuid: null,
+                        appName: null,
+                        options: {
+                            gdriveId: 'sheet',
+                            gdriveName: 'Draft sheet',
+                            gdriveOrganizationName: '',
+                            url: '',
+                        },
+                        targets: [],
+                    },
+                },
+                {
+                    job: {
+                        id: 'job',
+                        run_at: new Date(),
+                        attempts: 1,
+                        max_attempts: 1,
+                    },
+                } as never,
+            ),
+        ).rejects.toBe(error);
+        expect(setSchedulerEnabled).not.toHaveBeenCalled();
+        expect(pauseScheduledSheetsForError).not.toHaveBeenCalled();
+        expect(worker.notifyGsheetsDeliveryFailure).not.toHaveBeenCalled();
+    });
 
     it('rethrows an unwrapped failure without notifying, even on the final attempt', async () => {
         const { worker, run, pauseScheduledSheetsForError } = setup();

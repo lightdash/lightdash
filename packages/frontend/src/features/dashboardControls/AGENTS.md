@@ -4,12 +4,9 @@ The filter editor popover, bar and tile overlays that replace the dashboard
 filter bar and popover. A _control_ is a filter control on the bar; it narrows data
 through fields. User-facing copy says _tile_, never _chart_.
 
-- **Flag**: `FeatureFlags.DashboardControls` (`dashboard-controls`), read with
-  `useServerFeatureFlag`. Flag off, the dashboard behaves exactly as before.
 - **Saved data grows by optional fields only**: `DashboardFilterRule` (plus
   `sectionId`) and `DashboardConfig` (including `parameterControls`). Older
-  dashboards must keep loading, and with the flag off the shipped readers
-  ignore the new fields, so flag-off saves carry them forward.
+  dashboards must keep loading.
 
 ## Topic docs
 
@@ -31,35 +28,30 @@ Read the matching file before changing that area:
 - [`docs/tracking.md`](docs/tracking.md): read when adding or changing a
   tracked event.
 
-## Shipped files: gated lines and openings
+## Shipped files: wiring and openings
 
 Shipped components are imported, never restated: reuse
 `features/dashboardFilters`, `features/parameters` and `features/dateZoom`.
 A shipped file changes only by a pure move into an exported piece, or by an
-optional prop whose default is today's behaviour. Keep that true, so flag-off
-is untouched and removing the flag is deleting these lines.
+optional prop.
 
-Gated on the flag:
+Wired in:
 
-- `pages/Dashboard.tsx`: `ControlsEditorPage` instead of `Page`; the header
-  through `DashboardHeaderGuard`; `PageSpinner` until the flag's
-  `isInitialLoading` ends, so `Page` is never swapped for
-  `ControlsEditorPage` (that remounts the grid).
-- `features/dashboardTabs/index.tsx`: `ControlsBar` instead of
-  `DashboardFiltersBar`; `hasQuietActions` on each `DraggableTab`. The
-  shipped Hide is unchanged; the collapsed `DashboardFiltersBarSummary`
+- `pages/Dashboard.tsx`: `ControlsEditorPage` as the page; the header
+  through `DashboardHeaderGuard`.
+- `features/dashboardTabs/index.tsx`: `ControlsBar` as the filter bar;
+  `DraggableTab` drags from the whole tab in edit mode, with no grip. The
+  shipped Hide is unchanged; the collapsed `DashboardControlsSummary`
   also counts the named zooms the user sees (`dateZoomsCount`).
 - `components/common/Dashboard/DashboardHeader.tsx`: the indigo "Editing"
   badge before the name in edit mode, for users who can manage the dashboard;
   the `save` class, outlined by `DashboardHeader.module.css` under the guard's
   `[data-dashboard-header-guard][inert]`.
 - `ee/features/embed/EmbedDashboard/components/EmbedDashboard.tsx`: the
-  flag turns on `isControlsEnabled` for the header and filter bar, viewers
-  and an editor in edit mode alike, and renders the tile overlays, tab
+  header's filter bar is always the controls bar, viewers and an editor
+  alike, also on a dashboard with no tiles; it renders the tile overlays, tab
   counts and tile bars of all three kinds (they act only in mapping; no
-  `LinkPrompts`). A dashboard with no tiles has no grid, so a viewer's
-  header gets `isControlsEnabled={false}`; an editor in edit mode keeps the
-  bar, so an open edit outlives the last tile. For an editor in edit mode
+  `LinkPrompts`). For an editor in edit mode
   it also: wraps the toolbar in `EmbedToolbarGuard` (inert while a control
   is edited; it carries `data-dashboard-header-guard` and Save the header's
   `save` class, so the header's rule draws Save as an outline), sets the
@@ -68,46 +60,40 @@ Gated on the flag:
   `buildEmbedDashboardUpdate`, counts control drafts in "changed", and
   resets them on Cancel and on leaving edit mode (a host's switch), and
   settles them after a save (`useControlDraftResets`).
-- `pages/Dashboard.tsx` Save: `getDimensionFiltersToSave` keeps a required
-  filter's value as its default with the flag on; off, it strips it as before.
+- `pages/Dashboard.tsx` Save: a required filter keeps its value as its
+  default.
 - `pages/DashboardVersionComparison.tsx`: a "Filter sections" block after
   "Filters" when either version has a section, rows from
   `getSectionChangeRows` in the shipped filters table.
 
-Openings (optional props, defaults are today's behaviour):
+Openings (optional props):
 
-- `dashboardTabs/Tab.tsx`: `hasQuietActions`; the tab `maw` reads
+- `dashboardTabs/Tab.tsx`: the tab `maw` reads
   `--dashboard-tab-max-width` first (also in the embed's tabs).
-- `DashboardFiltersBar`: `filterArea`, `isCompactDrawerSuppressed`,
-  `filtersAlign`, `isParametersColumn`, `withGroupMarkers` and
-  `withDateZoomControls` (the controls bar passes `false` for both: no
-  funnel, sliders or calendar circles; on the right, Default zoom alone,
-  without the named zooms, "Add date zoom" or the eye, which are pills and
-  "..." items on the bar), and `defaultZoom` (replaces the shipped Default
-  zoom on the right and drops the rule before it: the controls bar passes
-  `DefaultZoomButton` in edit mode and a quiet `DateZoom` in view mode).
-- `dateZoom/DateZoom`: `withControls` (`false`: Default zoom alone, no
-  named zoom pills or "Add date zoom"; the embed's bar passes it too) and
-  `isQuiet` (the controls bar's viewer button, drawn as
+- `DashboardFiltersBar`: the frame only, `ControlsBar` its one caller:
+  `filterArea`, `isCompactDrawerSuppressed`, `filtersAlign` and
+  `defaultZoom` (Default zoom on the right: `DefaultZoomButton` in edit
+  mode, a quiet `DateZoom` in view mode).
+- `dateZoom/DateZoom`: a viewer's Default zoom alone (named zooms are
+  `DateZoomPills`); `isQuiet` (the controls bar's viewer button, drawn as
   `DefaultZoomButton`; default `false`: the bordered pill).
 - `DashboardFiltersBarSummary`: `dateZoomsCount` (default 0: no count) and
   `isControlsBar` (the controls bar's summary: no funnel, "Show controls",
   "Default zoom Week").
-- `AddFilterButton`: `editModeAction`.
-- `FilterRequirements/FilterRequirementsButton`: `renderTarget` (must take a
-  ref; the popover anchors on it).
+- `AddFilterButton`: `editModeAction` (required: `AddControl` passes
+  `FilterBarMenu`).
+- `FilterRequirements/FilterRequirementsButton`: `renderTarget` (required;
+  must take a ref, the popover anchors on it).
 - `FilterRequirements/RequiredFilterCard`: `onChangeOtherFilterRule`,
   `disabledReason`, `isListInPortal`, `captionClassName` (default: the
   captions' own gaps), `withCard` (off, Required's icon is the
   pill's asterisk rather than the dashed circle).
 - `ActiveFilters/FilterPillButton`: `removeLabel`, `fieldIconOverride`,
-  `isLockSpaceReserved`, `areActionsHidden`, `dragHandle` (unused
-  by the bar since the pill itself drags), `tablesTooltipNote` (through `Filter`, `TemporaryFilters`
-  and `FilterRuleLabel`'s `tooltipNote`), `isPlain` (the
-  pill looks below; `Filter` and `TemporaryFilters` pass it through, and
-  `FilterRuleLabel` takes `isValueBold`).
-- `FilterConfiguration/FilterFieldSelect`: `defaultOpened`, `withLabel`,
-  `placeholder`, `withinPortal`.
+  `isLockSpaceReserved`, `areActionsHidden`, `tablesTooltipNote` (through
+  `Filter`, `TemporaryFilters` and `FilterRuleLabel`'s `tooltipNote`); it
+  draws only the pill looks below.
+- `FilterConfiguration/FilterFieldSelect`: mounts open, requires
+  `placeholder`, optionally accepts `withinPortal`.
 - The string value inputs take `popoverProps.openListOnFocus: false` (the
   editor passes it: an open value list would cover its Apply), and
   `MultiSelectCombobox` takes `openOnFocus` (default `true`): the list waits
@@ -115,11 +101,10 @@ Openings (optional props, defaults are today's behaviour):
   values can be picked in a row.
 - `FilterConfiguration/utils`: `getFilterRuleWithRequired` takes
   `savedDefaultRule` (only the editor passes it).
-- Embed: `EmbedDashboardFilterBar` and `EmbedDashboardHeader` take
-  `isControlsEnabled`; with it the filter bar sits in `MappingSwap`, and
-  named zooms the viewer sees count towards Hide and the summary, as
-  filters and parameters do (Default zoom stays out, on the right). With
-  `isEditMode` too it is the app's editor bar: always `SectionedFilters`,
+- Embed: `EmbedDashboardFilterBar` sits in `MappingSwap`, and named zooms
+  the viewer sees count towards Hide and the summary, as filters and
+  parameters do (Default zoom stays out, on the right). With `isEditMode`
+  it is the app's editor bar: always `SectionedFilters`,
   `DefaultZoomButton` in the shipped Default zoom's place.
 - `SectionedFilters`: `editorActions` (default `AddControl`; the embed
   passes one with its class contract) and `hiddenFilters` (default none;
@@ -142,10 +127,9 @@ Openings (optional props, defaults are today's behaviour):
   an editor's edit mode, and it applies again on the way out.
 
 Pure moves out of shipped files, now shared by both sides:
-`features/dateZoom/hooks.ts` (`useGranularityData`,
-`useEligibleDateZoomTiles`, out of `DateZoomControlConfig`),
+`features/dateZoom/hooks.ts` (`useEligibleDateZoomTiles`),
 `DateZoomControlMenuItems` (a named zoom's grains and "Reset to default",
-out of `DateZoomControlPills`),
+in `dateZoom/components/DateZoomControlMenuItems.tsx`),
 `ActiveFilters/` (`FilterRuleLabel`, `FilterPillSkeletons`,
 `TemporaryFilters`, `UnresolvedFilter`, `FilterPillButton`,
 `useFilterTabPlacement`, `filterLabels`, `filterLock`, `filterOrder`),
@@ -153,7 +137,7 @@ out of `DateZoomControlPills`),
 `ClearToAnyValueButton`, `SqlColumnSelect`, and in
 `utils` the rule helpers such as `getFilterRuleWithDisabledState`,
 `isLockedRequiredMissingValue`, `getFilterRuleFilterType`,
-`getRequiredGroupMemberUpdates`, `getDimensionFiltersToSave`, and
+`getRequiredGroupMemberUpdates`, and
 `getTileFieldOptions`, the Tiles tab's per-tile options),
 `components/common/FieldSelect/fieldSelectLabel.ts` (`getFieldSelectLabel`), the embed's `EmbedResetFiltersButton`, `Dashboard/DashboardPerformanceWarning`, and `useControlDraftResets` (`resetControlDrafts`, the control part of the page's Cancel).
 Fix behaviour in the shared piece, once, never in a copy.
@@ -250,9 +234,8 @@ Each one has broken before or would break silently.
   `ld-dashboard-add-filter`, `ld-dashboard-filter-dropdown` and
   `ld-dashboard-add-filter-dropdown` on lists); keep them on the equivalent
   element. An embed editor's Save is `buildEmbedDashboardUpdate`
-  (`embedDashboardSave.ts`): flag off, the loaded `dashboard.config` and
-  the store's rules; flag on, the app's save helpers
-  spread over the loaded config. Either way the saved rules the token keeps
+  (`embedDashboardSave.ts`): the app's save helpers
+  spread over the loaded config. The saved rules the token keeps
   out of the store (`applyEmbedFilterInteractivity`) go back into the save
   from the loaded dashboard (`keepHiddenFilters`): all of them under `none`,
   the dimension rules outside `allowedFilters` under `some`. Keys the embed's store is never seeded
@@ -273,8 +256,7 @@ Each one has broken before or would break silently.
   `hiddenFilters`), has no remove item (`SectionedFilters` passes
   `onRemove: null` to `SectionMenu`), so the member is never stranded. A host turning `isEditMode` off without
   Cancel drops the control drafts (what an open editor applies on the way
-  out included) but keeps filter rule drafts, as before the controls. The embed resolves the flag for the JWT's
-  organisation (`FeatureFlagService.getForAccount`). A language map's
+  out included) but keeps filter rule drafts, as before the controls. A language map's
   control names (`sections.names`, `parameterControls.labels`,
   `dateZooms.names`, each keyed by source name) are applied to the config
   that seeds the store for viewing only (`translatedConfig` in
@@ -355,9 +337,9 @@ See `src/components/common/Filters/AGENTS.md`.
   pill has none), tab counts reserve their widest fraction. Keep any new
   piece to that.
 
-## Pill looks (`isPlain`)
+## Pill looks
 
-Every flag-on pill is the default white pill; only these change it, all in
+Every pill is the default white pill; only these change it, all in
 `ActiveFilters/Filter.module.css` under `.plain`:
 
 - Not in effect (no value, or it reaches no tile): text and icons muted,
@@ -393,7 +375,7 @@ Every flag-on pill is the default white pill; only these change it, all in
 
 Apply in the editor is disabled for an editor's filter that reaches no tile
 or is locked and required with no value, and for a viewer's required filter
-they cleared (one still off as saved applies unchanged, as with the flag off).
+they cleared (one still off as saved applies unchanged).
 
 ## Tests
 

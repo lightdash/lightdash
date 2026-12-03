@@ -1,6 +1,6 @@
 {
     "name": "e2e",
-    "version": "3.503.0",
+    "version": "3.510.0",
     "private": true,
     "license": "MIT",
     "scripts": {
@@ -26,8 +26,8 @@
     "devDependencies": {
         "@types/js-yaml": "4.0.9",
         "@types/node": "24.10.1",
-        "oxlint": "1.75.0",
-        "oxlint-tsgolint": "7.0.2001",
+        "oxlint": "1.96.0",
+        "tsrs": "7.1.0-beta.tsrs6",
         "typescript": "npm:@typescript/typescript6@6.0.2"
     }
 }

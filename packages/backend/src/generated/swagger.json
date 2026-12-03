@@ -30483,6 +30483,27 @@
                         },
                         "required": ["fieldName", "modelName", "type"],
                         "type": "object"
+                    },
+                    {
+                        "properties": {
+                            "summary": {
+                                "type": "string",
+                                "nullable": true
+                            },
+                            "title": {
+                                "type": "string"
+                            },
+                            "path": {
+                                "type": "string"
+                            },
+                            "type": {
+                                "type": "string",
+                                "enum": ["page"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["summary", "title", "path", "type"],
+                        "type": "object"
                     }
                 ]
             },
@@ -38768,6 +38789,27 @@
                     },
                     {
                         "properties": {
+                            "summary": {
+                                "type": "string",
+                                "nullable": true
+                            },
+                            "title": {
+                                "type": "string"
+                            },
+                            "path": {
+                                "type": "string"
+                            },
+                            "type": {
+                                "type": "string",
+                                "enum": ["page"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["summary", "title", "path", "type"],
+                        "type": "object"
+                    },
+                    {
+                        "properties": {
                             "displayName": {
                                 "type": "string",
                                 "nullable": true
@@ -39116,10 +39158,12 @@
                     "loadMcpTools",
                     "loadProjectContext",
                     "loadSkill",
+                    "navigateTo",
                     "proposeSemanticLayerChange",
                     "read",
                     "readAttachments",
                     "readContent",
+                    "readPage",
                     "readPinnedThread",
                     "readSemanticModel",
                     "resolveUrl",
@@ -42615,6 +42659,37 @@
                 "required": ["decision"],
                 "type": "object"
             },
+            "ApiAiAgentPageToolResultRequest": {
+                "properties": {
+                    "page": {
+                        "properties": {
+                            "outline": {
+                                "type": "string",
+                                "nullable": true
+                            },
+                            "title": {
+                                "type": "string"
+                            },
+                            "path": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["outline", "title", "path"],
+                        "type": "object",
+                        "nullable": true
+                    },
+                    "error": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["success", "error"]
+                    }
+                },
+                "required": ["page", "error", "status"],
+                "type": "object"
+            },
             "ApiAiAgentThreadStreamRequest": {
                 "properties": {
                     "toolHints": {
@@ -42635,6 +42710,10 @@
                     "enableSqlMode": {
                         "type": "boolean",
                         "description": "Per-thread toggle that decides whether the agent gets access to the\nrunSql / listWarehouseTables / describeWarehouseTable tools for this\nstream. Frontend tracks the toggle in its slice; passed in on every\nstream call. Falls back to the agent-level default when omitted."
+                    },
+                    "enablePageTools": {
+                        "type": "boolean",
+                        "description": "True when the client that streams this turn can carry out page tool\ncalls in the user's tab and report their results."
                     }
                 },
                 "type": "object"
@@ -72811,6 +72890,48 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
+            "Pick_SchedulerGsheetsOptions.gdriveId-or-gdriveName-or-url_": {
+                "properties": {
+                    "url": {
+                        "type": "string"
+                    },
+                    "gdriveId": {
+                        "type": "string"
+                    },
+                    "gdriveName": {
+                        "type": "string"
+                    }
+                },
+                "required": ["url", "gdriveId", "gdriveName"],
+                "type": "object",
+                "description": "From T, pick a set of properties whose keys are in the union K"
+            },
+            "ApiCreateSyncSpreadsheet": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/Pick_SchedulerGsheetsOptions.gdriveId-or-gdriveName-or-url_"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "CreateSyncSpreadsheet": {
+                "properties": {
+                    "title": {
+                        "type": "string"
+                    },
+                    "projectUuid": {
+                        "$ref": "#/components/schemas/UUID"
+                    }
+                },
+                "required": ["title", "projectUuid"],
+                "type": "object"
+            },
             "CustomLabel": {
                 "properties": {},
                 "additionalProperties": {
@@ -73616,6 +73737,13 @@
             },
             "SummaryExtraFields": {
                 "properties": {
+                    "baseTableFieldTags": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "description": "Every tag on the base table's own fields; only on a list asked for with them."
+                    },
                     "sqlTable": {
                         "type": "string",
                         "description": "The base table's relation identifier, as the warehouse quotes it; absent when the base table is a query."
@@ -73712,6 +73840,13 @@
                     "sqlTable": {
                         "type": "string",
                         "description": "The base table's relation identifier, as the warehouse quotes it; absent when the base table is a query."
+                    },
+                    "baseTableFieldTags": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "description": "Every tag on the base table's own fields; only on a list asked for with them."
                     }
                 },
                 "type": "object",
@@ -83020,7 +83155,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.503.0",
+        "version": "3.510.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
@@ -94963,6 +95098,80 @@
                         "application/json": {
                             "schema": {
                                 "$ref": "#/components/schemas/ApiAiAgentSqlApprovalRequest"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/projects/{projectUuid}/aiAgents/{agentUuid}/threads/{threadUuid}/tool-calls/{toolCallId}/page-result": {
+            "post": {
+                "operationId": "submitAgentPageToolResult",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiSuccessEmpty"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Report what the browser did for a page tool call of a running turn.",
+                "summary": "Report page tool result",
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "agentUuid",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "threadUuid",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "toolCallId",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ApiAiAgentPageToolResultRequest"
                             }
                         }
                     }
@@ -120251,6 +120460,47 @@
                 "tags": ["Integrations"],
                 "security": [],
                 "parameters": []
+            }
+        },
+        "/api/v1/gdrive/spreadsheets": {
+            "post": {
+                "operationId": "createSyncSpreadsheet",
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiCreateSyncSpreadsheet"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "summary": "Create a blank Google spreadsheet for a sync",
+                "tags": ["Integrations"],
+                "security": [],
+                "parameters": [],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CreateSyncSpreadsheet"
+                            }
+                        }
+                    }
+                }
             }
         },
         "/api/v1/gdrive/upload-gsheet": {

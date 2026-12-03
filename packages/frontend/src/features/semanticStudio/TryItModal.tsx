@@ -24,11 +24,14 @@ import { useExplorerQueryEffects } from '../../hooks/useExplorerQueryEffects';
 import { useExplores } from '../../hooks/useExplores';
 import { ExplorerSection } from '../../providers/Explorer/types';
 import { ModalHostedContext } from '../../providers/Explorer/useIsModalHosted';
+import useTracking from '../../providers/Tracking/useTracking';
+import { EventName } from '../../types/Events';
 import {
     buildInitialExplorerState,
     createExplorerStore,
     explorerActions,
     selectMetricQuery,
+    selectQueryUuidHistory,
     useExplorerDispatch,
     useExplorerSelector,
 } from '../explorer/store';
@@ -85,8 +88,20 @@ const buildState = (
     });
 };
 
-const QueryEffects: FC = () => {
+const QueryEffects: FC<{ projectUuid: string }> = ({ projectUuid }) => {
     useExplorerQueryEffects();
+    const { track } = useTracking();
+    const trackRef = useRef(track);
+    trackRef.current = track;
+    // Each query the modal runs gets a new uuid; the first is the one it starts with.
+    const lastQueryUuid = useExplorerSelector(selectQueryUuidHistory).at(-1);
+    useEffect(() => {
+        if (lastQueryUuid === undefined) return;
+        trackRef.current({
+            name: EventName.SEMANTIC_STUDIO_TRY_IT_QUERY_RUN,
+            properties: { projectId: projectUuid },
+        });
+    }, [lastQueryUuid, projectUuid]);
     return null;
 };
 
@@ -368,7 +383,7 @@ export const TryItModal: FC<{
     );
     return (
         <Provider store={store}>
-            <QueryEffects />
+            <QueryEffects projectUuid={projectUuid} />
             <MantineModal
                 opened
                 fullScreen

@@ -3,7 +3,9 @@ import {
     CorruptedExploreError,
     Explore,
     ForbiddenError,
+    IntrinsicUserAttributes,
     SessionUser,
+    UserAccessControls,
     UserAttributeValueMap,
 } from '@lightdash/common';
 import { z } from 'zod';
@@ -89,6 +91,27 @@ export const mergeUserAttributes = (
 ): UserAttributeValueMap => ({
     ...dbAttributes,
     ...(attributeOverrides || {}),
+});
+
+export type UserAccessControlOverrides = {
+    userAttributeOverrides?: UserAttributeValueMap;
+    /** Replaces the intrinsic attributes; null or absent keeps them. */
+    intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null;
+};
+
+export const applyUserAccessControlOverrides = (
+    controls: UserAccessControls,
+    {
+        userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
+    }: UserAccessControlOverrides,
+): UserAccessControls => ({
+    userAttributes: mergeUserAttributes(
+        controls.userAttributes,
+        userAttributeOverrides,
+    ),
+    intrinsicUserAttributes:
+        intrinsicUserAttributeOverrides ?? controls.intrinsicUserAttributes,
 });
 
 export const hasUserAttribute = (

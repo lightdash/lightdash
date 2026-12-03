@@ -41,6 +41,7 @@ import { SingleSeriesConfiguration } from './SingleSeriesConfiguration';
 
 type ConfigurableSeries = {
     reference: PivotChartLayout['y'][number]['reference'];
+    heading: string;
 } & Pick<
     NonNullable<CartesianChartDisplay['series']>[number],
     | 'format'
@@ -100,8 +101,11 @@ export const CartesianChartSeries = ({
 
             const config = {
                 reference: s.pivotColumnName,
+                heading: CartesianChartDataModel.getColumnLabel(s),
                 format: seriesFormat,
-                label: seriesLabel ?? friendlyName(s.pivotColumnName),
+                label:
+                    seriesLabel ??
+                    CartesianChartDataModel.getDefaultSeriesLabel(s),
                 color:
                     seriesColor ??
                     CartesianChartDataModel.getDefaultColor(

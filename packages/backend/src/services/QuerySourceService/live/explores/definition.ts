@@ -175,32 +175,28 @@ export const buildLiveExplore = ({
             groups: [baseDimension?.label ?? dimension.timeInterval.base],
         };
     };
-    const dimensions = definition.dimensions.map(
-        (dimension): Dimension => ({
-            ...base,
-            fieldType: FieldType.DIMENSION,
-            name: dimension.name,
-            label: dimension.label,
-            description: dimension.description,
-            type: dimension.type,
-            sql: toSql(dimension),
-            ...toCuratedProperties(dimension),
-            ...toTimeIntervalProperties(dimension),
-        }),
-    );
-    const metrics = definition.metrics.map(
-        (metric): Metric => ({
-            ...base,
-            fieldType: FieldType.METRIC,
-            name: metric.name,
-            label: metric.label,
-            description: metric.description,
-            type: metric.type,
-            sql: toSql(metric),
-            ...(metric.format ? { format: metric.format } : {}),
-            ...toCuratedProperties(metric),
-        }),
-    );
+    const dimensions = definition.dimensions.map((dimension): Dimension => ({
+        ...base,
+        fieldType: FieldType.DIMENSION,
+        name: dimension.name,
+        label: dimension.label,
+        description: dimension.description,
+        type: dimension.type,
+        sql: toSql(dimension),
+        ...toCuratedProperties(dimension),
+        ...toTimeIntervalProperties(dimension),
+    }));
+    const metrics = definition.metrics.map((metric): Metric => ({
+        ...base,
+        fieldType: FieldType.METRIC,
+        name: metric.name,
+        label: metric.label,
+        description: metric.description,
+        type: metric.type,
+        sql: toSql(metric),
+        ...(metric.format ? { format: metric.format } : {}),
+        ...toCuratedProperties(metric),
+    }));
     const toFieldId = (name: string) => getItemId({ table: exploreName, name });
     const fields = [...definition.dimensions, ...definition.metrics];
 

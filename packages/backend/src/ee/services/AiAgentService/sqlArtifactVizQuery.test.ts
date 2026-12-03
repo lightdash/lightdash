@@ -237,6 +237,7 @@ describe('AiAgentService SQL artifact visualization query', () => {
                     spaceAccess: ['space-uuid'],
                     readOnlySpaceUuids: [],
                     userAttributeOverrides: {},
+                    intrinsicUserAttributeOverrides: {},
                 },
             }),
         ).rejects.toThrow('SQL artifacts are not available in embedded');

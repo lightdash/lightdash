@@ -239,17 +239,16 @@ const setup = ({ personReadAccess = false } = {}) => {
         render_inputs: { version: input },
     };
     const querySourceService = {
-        submitQueries:
-            vi.fn<
-                () => Promise<{
-                    queries: {
-                        nodeId: string;
-                        sourceType: QuerySourceType;
-                        queryUuid: string;
-                        cacheHit: boolean;
-                    }[];
-                }>
-            >(),
+        submitQueries: vi.fn<
+            () => Promise<{
+                queries: {
+                    nodeId: string;
+                    sourceType: QuerySourceType;
+                    queryUuid: string;
+                    cacheHit: boolean;
+                }[];
+            }>
+        >(),
     };
     const service = new AiAgentService({
         lightdashConfig: config,

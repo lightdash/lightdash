@@ -57,3 +57,27 @@ div.markdown {
         );
     }
 }
+
+/* The card reads at the sidebar's size, not larger than the row it describes */
+.description div.markdown {
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.metricName {
+    color: var(--mantine-color-text);
+    overflow-wrap: anywhere;
+}
+
+/* Outranks the theme's block Code border and padding */
+pre.sql[data-block] {
+    max-height: 160px;
+    overflow: auto;
+    padding: 6px 8px;
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+    background-color: var(--mantine-color-ldGray-0);
+    border: 0;
+    border-radius: var(--mantine-radius-sm);
+}

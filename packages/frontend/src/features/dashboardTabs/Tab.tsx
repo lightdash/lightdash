@@ -5,7 +5,6 @@ import {
     IconDotsVertical,
     IconEye,
     IconEyeOff,
-    IconGripVertical,
     IconPencil,
     IconTrash,
 } from '@tabler/icons-react';
@@ -32,8 +31,6 @@ type DraggableTabProps = {
     handleDeleteTab: (tabUuid: string) => void;
     handleDuplicateTab: (tabUuid: string) => void;
     handleToggleTabHidden: (tabUuid: string) => void;
-    /** In edit mode: no grip (the tab drags), and one trailing slot whose menu shows on the active, hovered or focused tab. */
-    hasQuietActions?: boolean;
 };
 
 // The portaled menu bubbles its events here through React: never drag from it
@@ -51,13 +48,10 @@ const DraggableTab: FC<DraggableTabProps> = ({
     handleDuplicateTab,
     handleToggleTabHidden,
     setDeletingTab,
-    hasQuietActions = false,
 }) => {
-    // The grip is the tab's first span in edit mode: a quiet tab reads its label
-    const { ref, isTruncated } = useIsTruncated(
-        hasQuietActions ? '.mantine-Tabs-tabLabel' : 'span',
-    );
-    const isWholeTabHandle = isEditMode && hasQuietActions;
+    const { ref, isTruncated } = useIsTruncated('.mantine-Tabs-tabLabel');
+    // In edit mode the whole tab drags, and its menu shows on the active, hovered or focused tab
+    const isWholeTabHandle = isEditMode;
 
     return (
         <SortableItem id={tab.uuid} disabled={!isEditMode}>
@@ -116,22 +110,6 @@ const DraggableTab: FC<DraggableTabProps> = ({
                                 }vw)`}
                                 opacity={isEditMode && tab.hidden ? 0.55 : 1}
                                 classNames={{ tabSection: styles.tabSection }}
-                                leftSection={
-                                    // A quiet tab is its own handle: no grip
-                                    isEditMode && !hasQuietActions ? (
-                                        <ActionIcon
-                                            className={handleClassName}
-                                            onMouseDown={onMouseDown}
-                                            onTouchStart={onTouchStart}
-                                            size="xs"
-                                        >
-                                            <MantineIcon
-                                                size="md"
-                                                icon={IconGripVertical}
-                                            />
-                                        </ActionIcon>
-                                    ) : null
-                                }
                                 rightSection={
                                     isEditMode ? (
                                         <Menu position="bottom" withArrow>

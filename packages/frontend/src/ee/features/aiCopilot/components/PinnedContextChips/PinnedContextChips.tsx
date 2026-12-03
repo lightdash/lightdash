@@ -1,4 +1,8 @@
-import { type AiPromptContextItem } from '@lightdash/common';
+import {
+    getPageContentRef,
+    withoutPagesListedAsContent,
+    type AiPromptContextItem,
+} from '@lightdash/common';
 import { ActionIcon, Box, Popover, Text, UnstyledButton } from '@mantine/core';
 import { IconX } from '@tabler/icons-react';
 import { useState, type FC } from 'react';
@@ -20,7 +24,11 @@ const ContextIcon: FC<{ item: PinnableContextItem; size: number }> = ({
     size,
 }) => (
     <ContentReferenceIcon
-        kind={item.type}
+        kind={
+            item.type === 'page'
+                ? (getPageContentRef(item.path)?.type ?? 'page')
+                : item.type
+        }
         chartKind={getPinnableContextMeta(item).chartKind ?? undefined}
         size={size}
     />
@@ -51,7 +59,9 @@ type Props = {
  */
 export const PinnedContextChips: FC<Props> = ({ items, onRemove }) => {
     const [isListOpen, setIsListOpen] = useState(false);
-    const pinnable = items.filter(isPinnableContextItem);
+    const pinnable = withoutPagesListedAsContent(items).filter(
+        isPinnableContextItem,
+    );
     if (pinnable.length === 0) return null;
 
     const visible = pinnable.slice(0, MAX_VISIBLE_CHIPS);

@@ -157,7 +157,7 @@ describe('SelectedFieldsSection source-aware actions', () => {
         expect(await screen.findByText('Count of all payments')).toBeVisible();
         expect(screen.getByText('${TABLE}.payment_id')).toBeVisible();
 
-        await user.click(screen.getByRole('button', { name: 'Compiled SQL' }));
+        await user.click(screen.getByRole('button', { name: 'Show compiled' }));
 
         expect(screen.getByText('payments.payment_id')).toBeVisible();
         expect(
