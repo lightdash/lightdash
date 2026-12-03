@@ -101,7 +101,9 @@ export const CartesianChartSeries = ({
             const config = {
                 reference: s.pivotColumnName,
                 format: seriesFormat,
-                label: seriesLabel ?? friendlyName(s.pivotColumnName),
+                label:
+                    seriesLabel ??
+                    CartesianChartDataModel.getDefaultSeriesLabel(s),
                 color:
                     seriesColor ??
                     CartesianChartDataModel.getDefaultColor(

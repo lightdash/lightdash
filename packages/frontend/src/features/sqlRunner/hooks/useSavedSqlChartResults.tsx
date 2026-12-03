@@ -4,11 +4,10 @@ import {
     MAX_SAFE_INTEGER,
     type ApiError,
     type DashboardFilters,
-    type DimensionType,
     type IResultsRunner,
     type ParametersValuesMap,
+    type PivotTableData,
     type QueryExecutionContext,
-    type RawResultRow,
     type ResultColumns,
     type SortField,
     type SqlChart,
@@ -92,13 +91,7 @@ type UseSavedSqlChartResults = {
     chartSpec: Record<string, any>;
     resultsRunner: IResultsRunner;
     fileUrl: string;
-    chartUnderlyingData:
-        | {
-              columns: string[];
-              rows: RawResultRow[];
-              columnTypes: Record<string, DimensionType>;
-          }
-        | undefined;
+    chartUnderlyingData: PivotTableData | undefined;
     originalColumns: ResultColumns;
 };
 

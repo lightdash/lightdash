@@ -1322,6 +1322,12 @@ export const ContentPanel: FC<{ toolbarActions?: ReactNode }> = ({
                                                                     .tableData
                                                                     ?.columnTypes
                                                             }
+                                                            columnsConfig={
+                                                                pivotedChartInfo
+                                                                    ?.data
+                                                                    .tableData
+                                                                    ?.columnsConfig
+                                                            }
                                                             flexProps={{
                                                                 mah: '100%',
                                                             }}

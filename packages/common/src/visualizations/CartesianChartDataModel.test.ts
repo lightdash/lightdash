@@ -486,3 +486,71 @@ describe('CartesianChartDataModel getSpec', () => {
         expect(spec.xAxis.axisLabel.hideOverlap).toBe(true);
     });
 });
+
+test('names date groups by day and keeps settings keyed by column name', async () => {
+    const group = (
+        value: string | null,
+        formatted: string,
+        suffix: string,
+    ) => ({
+        referenceField: 'orders',
+        pivotColumnName: `orders_sum_${suffix}`,
+        aggregation: VizAggregationOptions.SUM,
+        pivotValues: [{ referenceField: 'cohort', value, formatted }],
+    });
+    const firstDay = group(
+        '2024-06-01T00:00:00.000Z',
+        '2024-06-01',
+        'Sat Jun 01 2024 00:00:00 GMT+0000 (Coordinated Universal Time)',
+    );
+    const secondDay = group(
+        '2024-06-02T00:00:00.000Z',
+        '2024-06-02',
+        'Sun Jun 02 2024 00:00:00 GMT+0000 (Coordinated Universal Time)',
+    );
+    const valuesColumns = [firstDay, secondDay, group(null, 'null', '<null>')];
+    const model = new CartesianChartDataModel({
+        resultsRunner: {
+            getPivotedVisualizationData: async () => ({
+                queryUuid: undefined,
+                fileUrl: undefined,
+                results: [{ region: 'EU', [firstDay.pivotColumnName]: 25 }],
+                indexColumn: {
+                    reference: 'region',
+                    type: VizIndexType.CATEGORY,
+                },
+                valuesColumns,
+                columns: [],
+                columnCount: 4,
+            }),
+            getColumnNames: () => [],
+            getColumnTypes: () => ({}),
+            getRows: () => [],
+            getPivotQueryDimensions: () => [],
+            getPivotQueryMetrics: () => [],
+            getPivotQueryCustomMetrics: () => [],
+        },
+    });
+    await model.getPivotedChartData({
+        sql: 'SELECT 1',
+        limit: 500,
+        sortBy: [],
+        filters: [],
+    });
+
+    const spec = model.getSpec({
+        series: { [secondDay.pivotColumnName]: { color: '#123456' } },
+    });
+
+    expect(spec.series.map((series: { name: string }) => series.name)).toEqual([
+        'Orders sum 2024-06-01',
+        'Orders sum 2024-06-02',
+        'Orders sum <null>',
+    ]);
+    expect(spec.series[1].color).toBe('#123456');
+    expect(spec.yAxis[0].name).toBe('Orders sum 2024-06-01');
+    expect(
+        model.getPivotedTableData()?.columnsConfig?.[firstDay.pivotColumnName]
+            .label,
+    ).toBe('orders_sum_2024-06-01');
+});

@@ -18431,6 +18431,76 @@ describe('AsyncQueryService', () => {
             expect(pivotDetails?.totalRows).toBe(5);
         });
 
+        test('formats a date group as a day without renaming its pivot column', async () => {
+            const cohort = new Date('2024-06-01');
+            const warehouseClient = {
+                executeAsyncQuery: vi.fn<WarehouseClient['executeAsyncQuery']>(
+                    async (_args, streamCallback) => {
+                        await streamCallback?.(
+                            [
+                                {
+                                    region: 'EU',
+                                    cohort,
+                                    orders_sum: 25,
+                                    row_index: 1,
+                                    column_index: 1,
+                                },
+                            ],
+                            {
+                                region: { type: DimensionType.STRING },
+                                cohort: { type: DimensionType.DATE },
+                                orders_sum: { type: DimensionType.NUMBER },
+                            },
+                        );
+                        return {
+                            queryId: 'query-id',
+                            queryMetadata: null,
+                            totalRows: 1,
+                            durationMs: 1,
+                            phaseTimings: {},
+                        };
+                    },
+                ),
+            } as unknown as WarehouseClient;
+
+            const { pivotDetails } =
+                await AsyncQueryService.runQueryAndTransformRows({
+                    warehouseClient,
+                    query: 'SELECT 1',
+                    queryTags: {
+                        query_context: QueryExecutionContext.SQL_RUNNER,
+                    },
+                    pivotConfiguration: {
+                        indexColumn: {
+                            reference: 'region',
+                            type: VizIndexType.CATEGORY,
+                        },
+                        valuesColumns: [
+                            {
+                                reference: 'orders',
+                                aggregation: VizAggregationOptions.SUM,
+                            },
+                        ],
+                        groupByColumns: [{ reference: 'cohort' }],
+                        sortBy: undefined,
+                    },
+                    itemsMap: {},
+                    displayTimezone: null,
+                    recoverStalledQuery: false,
+                });
+
+            expect(
+                pivotDetails?.valuesColumns.get(`orders_sum_${cohort}`)
+                    ?.pivotValues,
+            ).toEqual([
+                {
+                    referenceField: 'cohort',
+                    value: cohort,
+                    formatted: '2024-06-01',
+                },
+            ]);
+        });
+
         test('spreads the folded overflow row into an "Other" pivot column', async () => {
             // Column limit of 2: groups p1 and p2 are kept, and the SQL sends
             // one extra row per row_index holding the sum of the rest. That

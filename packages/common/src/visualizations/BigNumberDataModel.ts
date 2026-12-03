@@ -4,7 +4,6 @@ import {
     type CompactOrAlias,
 } from '../types/field';
 import { FilterOperator } from '../types/filter';
-import { type RawResultRow } from '../types/results';
 import {
     ComparisonDiffTypes,
     ComparisonFormatTypes,
@@ -20,6 +19,7 @@ import {
     getColumnTypes,
     type PivotChartData,
     type PivotChartLayout,
+    type PivotTableData,
     type VizBigNumberConditionalRule,
     type VizBigNumberDisplay,
     type VizConfigErrors,
@@ -299,13 +299,7 @@ export class BigNumberDataModel {
         return this.pivotedChartData;
     }
 
-    getPivotedTableData():
-        | {
-              columns: string[];
-              rows: RawResultRow[];
-              columnTypes: Record<string, DimensionType>;
-          }
-        | undefined {
+    getPivotedTableData(): PivotTableData | undefined {
         const transformedData = this.pivotedChartData;
         if (!transformedData) {
             return undefined;

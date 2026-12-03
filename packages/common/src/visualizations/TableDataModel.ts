@@ -1,10 +1,10 @@
 import { type AnyType } from '../types/any';
-import { type DimensionType } from '../types/field';
 import { type RawResultRow } from '../types/results';
 import { type ChartKind } from '../types/savedCharts';
 import { type SqlRunnerQuery, type SqlRunnerSortBy } from '../types/sqlRunner';
 import {
     type PivotChartData,
+    type PivotTableData,
     type VizTableConfig,
     type VizTableDisplay,
     type VizTableHeaderSortConfig,
@@ -119,13 +119,7 @@ export class TableDataModel {
         return '';
     }
 
-    getPivotedTableData():
-        | {
-              columns: string[];
-              rows: RawResultRow[];
-              columnTypes: Record<string, DimensionType>;
-          }
-        | undefined {
+    getPivotedTableData(): PivotTableData | undefined {
         return {
             columns: this.getColumns(),
             rows: this.getRows(),

@@ -357,7 +357,8 @@ export const formatRawDateValue = (
     value: unknown,
     type: DimensionType | undefined,
 ): unknown =>
-    type === DimensionType.DATE && isTimestampString(value)
+    type === DimensionType.DATE &&
+    (value instanceof Date || isTimestampString(value))
         ? formatDate(value, TimeFrames.DAY, true)
         : value;
 
