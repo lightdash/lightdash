@@ -86,6 +86,9 @@ export const lightdashVariablePattern =
 
 const lightdashTableColumnReferenceSearchPattern = /\$\{TABLE\}\.(\w+)/g;
 
+export const MISSING_JOIN_MODEL_REASON =
+    "the model is not available in this project. Check that the model exists, is included by the project's tags/selector, and compiles successfully, then refresh the project";
+
 type Reference = {
     refTable: string;
     refName: string;
@@ -507,7 +510,7 @@ export class ExploreCompiler {
                   if (tables[join.table] === undefined) {
                       exploreWarnings.push({
                           type: InlineErrorType.MISSING_TABLE,
-                          message: `Join "${join.alias || join.table}" to table "${join.table}" was skipped because the model is not available in this project. Check that the model exists, is included by the project's tags/selector, and compiles successfully, then refresh the project.`,
+                          message: `Join "${join.alias || join.table}" to table "${join.table}" was skipped because ${MISSING_JOIN_MODEL_REASON}.`,
                       });
                       return false;
                   }

@@ -737,7 +737,12 @@ When another source also has a model with that name, the explore gets a warning.
 The warning says which source the join uses and which name reaches the other
 model. A source that is added later does not change the join. When the source of
 the joined model fails, the join is skipped with "source ... inventory is
-unavailable". The join never moves to another model with the same name. When the
+unavailable". The join never moves to another model with the same name. While a
+source fails or is a CLI source, a bare name with no plain name owner is
+skipped. The warning names the sources whose models Lightdash cannot read and,
+when a source that Lightdash reads has a model with the name, the names to use.
+A join to `<source name>__<model name>` of a source that Lightdash reads but
+that has no such model says that the model is not available. When the
 joined model is on another warehouse connection, the join is skipped with "Joins
 across connections are not supported", also for a join with a source name. With
 the flag off, a model name that two sources use is ambiguous, and the join is
@@ -1009,6 +1014,8 @@ source with the same message as for the other places.
   explores, so it needs no `--source`. A deploy keeps the explores of every
   other source, pulled or deployed by the CLI. When a deploy matches no source,
   the error says to add a CLI source in project settings and deploy with
+  `--source <source name>`. When a deploy is refused and the project has a CLI
+  source, the error names the CLI sources and says to deploy with
   `--source <source name>`.
 - **Refresh.** "Refresh dbt" and "Test & deploy" do not fetch a CLI source.
   They compile the other sources and keep the explores of each CLI source,

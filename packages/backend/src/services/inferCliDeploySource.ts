@@ -12,9 +12,12 @@ import { type ProjectModel } from '../models/ProjectModel/ProjectModel';
 import { type WarehouseConnectionModel } from '../models/WarehouseConnectionModel/WarehouseConnectionModel';
 import {
     cliDeployConflictError,
+    defaultDeployAdvice,
     modelSourcesDeployAdvice,
+    withCliSourcesDeployAdvice,
 } from '../utils/cliDeployError';
 import { type CliDeploySelection } from './cliDeploy';
+import { isCliDeployedSource } from './cliDeployedSource';
 import { type ModelSourceCompileState } from './modelSourceCompile';
 
 type InferenceModels = {
@@ -81,14 +84,28 @@ export const inferCliDeploySource = async (
         identity.dbtSourceUuid,
         ...sources.map((source) => source.projectDbtSourceUuid),
     ]);
-    const conflictError = async (reason: string) =>
-        (await models.loadCompileState?.()) === 'model_sources'
-            ? cliDeployConflictError(
-                  reason,
-                  sources.map((source) => source.name),
-                  modelSourcesDeployAdvice,
-              )
-            : cliDeployConflictError(reason, sourceNames);
+    const cliSourceNamesToAdvise = async (): Promise<string[]> => {
+        const cliSourceNames = sources
+            .filter(isCliDeployedSource)
+            .map((source) => source.name);
+        return cliSourceNames.length > 0 &&
+            (await models.isIndividualDbtSourceCompileEnabled?.())
+            ? cliSourceNames
+            : [];
+    };
+    const conflictError = async (reason: string) => {
+        const modelSources =
+            (await models.loadCompileState?.()) === 'model_sources';
+        const advice = withCliSourcesDeployAdvice(
+            modelSources ? modelSourcesDeployAdvice : defaultDeployAdvice,
+            await cliSourceNamesToAdvise(),
+        );
+        return cliDeployConflictError(
+            reason,
+            modelSources ? sources.map((source) => source.name) : sourceNames,
+            advice,
+        );
+    };
     const explicitSourceUuid = cliDeploy.sourceUuid;
     if (explicitSourceUuid !== null && !sourceUuids.has(explicitSourceUuid)) {
         throw new ParameterError(
