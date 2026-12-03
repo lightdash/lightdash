@@ -509,7 +509,7 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
             disabled={isHoverCardDisabled}
             // Level with the row, just past the sidebar so the row's icons stay clear
             position="right-start"
-            offset={10}
+            offset={4}
             onOpen={() => setPreviewOpen(true)}
             onClose={() => setPreviewOpen(false)}
             transitionProps={ITEM_DETAIL_PREVIEW_TRANSITION_PROPS}
