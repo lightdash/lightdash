@@ -1,3 +1,10 @@
+## [3.509.1](https://github.com/lightdash/lightdash/compare/3.509.0...3.509.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **merge-queries:** carry dashboard filters into Explore from here on merged tiles ([#34003](https://github.com/lightdash/lightdash/issues/34003)) ([76f95b3](https://github.com/lightdash/lightdash/commit/76f95b376bde1c16ff2077e3e72e803b296bbb36))
+
 # [3.509.0](https://github.com/lightdash/lightdash/compare/3.508.0...3.509.0) (2026-12-03)
 
 
