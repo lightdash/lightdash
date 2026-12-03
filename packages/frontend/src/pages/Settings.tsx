@@ -71,6 +71,7 @@ import { MyAgentConnectionsPanel } from '../components/UserSettings/MyAgentConne
 import MyAppsPanel from '../components/UserSettings/MyAppsPanel';
 import { MyWarehouseConnectionsPanel } from '../components/UserSettings/MyWarehouseConnectionsPanel';
 import OAuthClientsPanel from '../components/UserSettings/OAuthClientsPanel';
+import OrganizationNotificationDefaults from '../components/UserSettings/OrganizationNotificationDefaults';
 import OrganizationPanel from '../components/UserSettings/OrganizationPanel';
 import AccountLinkingPanel from '../components/UserSettings/OrganizationSso/AccountLinkingPanel';
 import AzureAdSsoPanel from '../components/UserSettings/OrganizationSso/AzureAdSsoPanel';
@@ -337,6 +338,29 @@ const Settings: FC = () => {
                             project?.type === ProjectType.PREVIEW
                         }
                     />
+                ),
+            });
+        }
+        if (
+            organization &&
+            user?.ability.can(
+                'manage',
+                subject('Organization', {
+                    organizationUuid: organization.organizationUuid,
+                }),
+            )
+        ) {
+            allowedRoutes.push({
+                path: '/notifications',
+                element: (
+                    <SettingsPage
+                        title="Notifications"
+                        description="Every notification is listed behind the bell. Choose where else you get it."
+                    >
+                        <OrganizationNotificationDefaults
+                            organizationName={organization.name}
+                        />
+                    </SettingsPage>
                 ),
             });
         }

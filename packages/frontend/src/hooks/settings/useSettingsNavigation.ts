@@ -2,6 +2,7 @@ import { subject } from '@casl/ability';
 import { AGENT_IDENTITY_SETTINGS_PATH, LightdashMode } from '@lightdash/common';
 import {
     IconApps,
+    IconBell,
     IconBolt,
     IconBook2,
     IconBroadcast,
@@ -142,6 +143,30 @@ export const useSettingsNavigation = (
                 to: '/generalSettings/password',
                 icon: IconLock,
                 keywords: ['login', 'security', 'mfa', 'social', 'sso'],
+                children: [],
+                exact: true,
+            });
+        }
+
+        if (
+            ability?.can(
+                'manage',
+                subject('Organization', {
+                    organizationUuid: organization?.organizationUuid,
+                }),
+            )
+        ) {
+            yourSettings.push({
+                label: 'Notifications',
+                to: '/generalSettings/notifications',
+                icon: IconBell,
+                keywords: ['email', 'comments', 'mentions', 'alerts'],
+                pageSections: [
+                    {
+                        title: 'Organization defaults',
+                        keywords: ['everyone', 'email'],
+                    },
+                ],
                 children: [],
                 exact: true,
             });
