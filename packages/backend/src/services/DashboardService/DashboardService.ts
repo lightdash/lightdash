@@ -54,6 +54,7 @@ import {
     isValidDashboardTilePositions,
     isValidFrequency,
     isValidTimezone,
+    JobPriority,
     KnexPaginateArgs,
     KnexPaginatedData,
     NotFoundError,
@@ -508,6 +509,7 @@ export class DashboardService
         const { jobId } = await this.schedulerClient.scheduleTask(
             SCHEDULER_TASKS.EXPORT_CONTENT,
             payload,
+            JobPriority.HIGH,
         );
 
         return { jobId };
