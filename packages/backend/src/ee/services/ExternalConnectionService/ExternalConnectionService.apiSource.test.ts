@@ -3674,6 +3674,24 @@ describe('ExternalConnectionService explores found by a Refresh, through Hydra',
             [{ exploreName, inUse: true }],
         );
 
+    it('stores the names it gives what it finds with the scan', async () => {
+        const connection = hydraConnection([DEALS]);
+        const { service, externalConnectionModel } = buildService({
+            connections: [connection],
+        });
+        await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
+
+        const { scan } =
+            await externalConnectionModel.getLiveSourceFieldState('conn-1');
+        expect(scan?.keys?.tables.Deals).toEqual({
+            table: 'deals',
+            model: 'deals',
+        });
+        expect(scan?.keys?.columns.deals?.stage).toMatchObject({
+            key: 'stage',
+        });
+    });
+
     it('starts an object it finds off, under the name it keeps, and reports it', async () => {
         const connection = hydraConnection([]);
         const { service, externalConnectionModel } = buildService({

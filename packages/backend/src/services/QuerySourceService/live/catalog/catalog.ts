@@ -76,6 +76,11 @@ export type LiveCatalogColumn = {
     key: string;
     /** The vendor's own key the column maps from, which requests use. */
     vendorKey: string;
+    /**
+     * For a scanned column whose vendor key can change (a label): the
+     * vendor's id that survives renames, so the column keeps its key.
+     */
+    vendorId?: string;
     type: DimensionType;
     /** Filters the vendor applies to the column itself. */
     filterOperators: FilterOperator[];

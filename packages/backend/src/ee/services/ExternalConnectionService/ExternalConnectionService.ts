@@ -136,6 +136,7 @@ import {
     hasLiveRefresh,
     pinBuiltLiveItems,
     pinLiveDefaults,
+    toLiveSourceScan,
     type LiveSourceFieldState,
     type LiveSourceModel,
 } from '../../../services/QuerySourceService/live/explores/source';
@@ -2146,7 +2147,10 @@ export class ExternalConnectionService extends BaseService {
                     externalConnectionUuid,
                     (stored) => {
                         const next = {
-                            scan: { at, metadata },
+                            scan: toLiveSourceScan(connector, stored, {
+                                at,
+                                metadata,
+                            }),
                             legacy: null,
                         };
                         return {

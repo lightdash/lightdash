@@ -24,6 +24,12 @@ import {
     type LiveSourceFieldEdit,
     type LiveSourceFieldEdits,
 } from './fields';
+import {
+    freezeLiveExtension,
+    liveSourceKeysSchema,
+    mergeLiveSourceKeys,
+    type LiveSourceKeys,
+} from './keys';
 
 /**
  * A source's explores: the ones its integration declares, with what its
@@ -49,6 +55,8 @@ export type LiveSourceScan = {
     /** ISO timestamp of the Refresh. */
     at: string;
     metadata: unknown;
+    /** The names Refreshes fixed for what scans added; absent before the first that stored them. */
+    keys?: LiveSourceKeys;
 };
 
 /** What the `lastScan` of a source last refreshed before metadata was stored adds. */
@@ -292,22 +300,63 @@ export const checkLiveExtension = (
 
 /**
  * What a source's stored metadata adds, or its old scan; nothing before its
- * first Refresh. The same explores are left out as at Refresh.
+ * first Refresh. The same explores are left out as at Refresh, and what a
+ * Refresh named before keeps its name.
  */
 export const getLiveExtension = (
     connector: ApiConnectorType,
     state: Pick<LiveSourceFieldState, 'scan'> &
         Partial<Pick<LiveSourceFieldState, 'legacy'>>,
-): KeptLiveExtension =>
-    keepLiveExtension(
+): KeptLiveExtension => {
+    const { model } = getLiveIntegration(connector);
+    if (!state.scan) {
+        return keepLiveExtension(connector, state.legacy?.extension ?? {})
+            .extension;
+    }
+    const { extension } = keepLiveExtension(
         connector,
-        state.scan
-            ? (extendLiveModel(
-                  getLiveIntegration(connector).model,
-                  state.scan.metadata,
-              ) ?? {})
-            : (state.legacy?.extension ?? {}),
+        extendLiveModel(model, state.scan.metadata) ?? {},
+    );
+    return freezeLiveExtension(
+        { tables: model.catalog.tables, explores: model.explores },
+        extension,
+        state.scan.keys ?? null,
     ).extension;
+};
+
+/**
+ * What a Refresh stores: the vendor's metadata, and the names of what it
+ * adds. A name an earlier Refresh fixed stays; one before Refreshes stored
+ * names is the one the source built from its last scan, so its charts keep
+ * working.
+ */
+export const toLiveSourceScan = (
+    connector: ApiConnectorType,
+    previous: Pick<LiveSourceFieldState, 'scan'>,
+    next: { at: string; metadata: unknown },
+): LiveSourceScan => {
+    const { model } = getLiveIntegration(connector);
+    const declared = {
+        tables: model.catalog.tables,
+        explores: model.explores,
+    };
+    const freeze = (scan: LiveSourceScan, stored: LiveSourceKeys | null) =>
+        freezeLiveExtension(
+            declared,
+            keepLiveExtension(
+                connector,
+                extendLiveModel(model, scan.metadata) ?? {},
+            ).extension,
+            stored,
+        ).keys;
+    const stored =
+        previous.scan?.keys ??
+        (previous.scan ? freeze(previous.scan, null) : null);
+    return {
+        ...next,
+        keys: mergeLiveSourceKeys(stored, freeze(next, stored)),
+    };
+};
 
 /**
  * A source's catalog: its integration's tables, each with the columns its
@@ -383,7 +432,11 @@ const fieldStateSchema = z.object({
     targetLabel: z.string().nullish().catch(null),
     tags: z.array(z.string()).nullish().catch(null),
     scan: z
-        .object({ at: z.string(), metadata: z.unknown() })
+        .object({
+            at: z.string(),
+            metadata: z.unknown(),
+            keys: liveSourceKeysSchema.optional().catch(undefined),
+        })
         .nullish()
         .catch(null),
     lastScan: legacyScanSchema.nullish(),
@@ -487,7 +540,11 @@ export const parseLiveSourceFieldState = (
     if (data.scan) {
         return {
             ...base,
-            scan: { at: data.scan.at, metadata: data.scan.metadata },
+            scan: {
+                at: data.scan.at,
+                metadata: data.scan.metadata,
+                ...(data.scan.keys ? { keys: data.scan.keys } : {}),
+            },
             fields: data.fields ?? {},
         };
     }

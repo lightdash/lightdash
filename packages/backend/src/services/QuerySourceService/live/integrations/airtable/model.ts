@@ -343,6 +343,8 @@ export const toAirtableRecordsTable = (
             column: column({
                 key,
                 vendorKey: field.name,
+                // Requests name a field; its id survives a rename
+                vendorId: field.id,
                 ...toFieldRules(getValueType(field)),
             }),
             dimension: {
