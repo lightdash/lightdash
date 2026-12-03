@@ -26283,6 +26283,127 @@ describe('fresh stored result read boundary', () => {
         ).toHaveBeenCalledOnce();
     });
 
+    test.each([1, 2])(
+        'binds %i dashboard references with overlapping reads and one dashboard snapshot',
+        async (count) => {
+            const f = setupRead();
+            f.currentUser.userUuid = f.account.user.id;
+            f.currentUser.organizationUuid = projectSummary.organizationUuid;
+            const histories = Array.from({ length: count }, (_, index) => ({
+                ...f.history,
+                queryUuid: `query-${index}`,
+                createdAt: new Date('2026-11-06T12:00:00Z'),
+                requestParameters: {
+                    ...f.history.requestParameters,
+                    dashboardUuid: 'dashboard',
+                    tileUuid: `tile-${index}`,
+                },
+            }));
+            const getExplore = vi.mocked(
+                f.service.projectModel.getExploreFromCache,
+            );
+            const getParameters = vi.mocked(
+                f.service.projectParametersModel.find,
+            );
+            const getAccess = vi.mocked(
+                f.service.spacePermissionService.resolveAccess,
+            );
+            const dashboard = {
+                uuid: 'dashboard',
+                organizationUuid: projectSummary.organizationUuid,
+                spaceUuid: 'space',
+                updatedAt: new Date('2026-11-07T12:00:00Z'),
+                tiles: histories.map(({ requestParameters }) => ({
+                    uuid: requestParameters.tileUuid,
+                })),
+            };
+            const pendingRead = Promise.withResolvers<void>();
+            const dashboardReadStarted = Promise.withResolvers<void>();
+            const getDashboard = vi.fn(async () => {
+                dashboardReadStarted.resolve();
+                await pendingRead.promise;
+                return dashboard;
+            });
+            Object.assign(f.service.dashboardModel, {
+                getByIdOrSlug: getDashboard,
+            });
+            Object.assign(f.service.queryHistoryModel, {
+                pollForQueryCompletion: vi.fn(
+                    async ({ queryUuid }: { queryUuid: string }) =>
+                        histories.find(
+                            (history) => history.queryUuid === queryUuid,
+                        )!,
+                ),
+            });
+            Object.assign(f.service.resultsStorageClient, {
+                configuration: { bucket: 'fixture' },
+            });
+            const bind = () =>
+                f.service['bindDuckdbQueryReferences']({
+                    projectUuid,
+                    organizationUuid: projectSummary.organizationUuid,
+                    actor: {
+                        userUuid: f.account.user.id,
+                        isRegisteredUser: true,
+                        isServiceAccount: false,
+                    },
+                    agentIdentity: null,
+                    authMethod: 'session',
+                    references: {
+                        kind: 'queries',
+                        references: Object.fromEntries(
+                            histories.map(({ queryUuid }) => [
+                                queryUuid,
+                                queryUuid,
+                            ]),
+                        ),
+                        labelByTable: {},
+                        guard: null,
+                    },
+                });
+            getExplore.mockClear();
+            getParameters.mockClear();
+            getAccess.mockClear();
+            const bound = bind();
+            void bound.catch(() => {});
+            try {
+                await Promise.race([dashboardReadStarted.promise, bound]);
+                await vi.waitFor(() => {
+                    expect(getExplore).toHaveBeenCalledOnce();
+                    expect(getParameters).toHaveBeenCalledOnce();
+                });
+            } finally {
+                pendingRead.resolve();
+                await bound;
+            }
+            expect((await bound).resultFiles).toHaveLength(count);
+            expect(getDashboard).toHaveBeenCalledOnce();
+            expect(getAccess).toHaveBeenCalledOnce();
+            expect(getParameters).toHaveBeenCalledOnce();
+
+            dashboard.tiles.pop();
+            await expect(bind()).rejects.toThrow(
+                'The source dashboard tile is no longer available',
+            );
+            expect(getDashboard).toHaveBeenCalledTimes(2);
+            expect(getAccess).toHaveBeenCalledTimes(2);
+
+            const revoked = new Ability<PossibleAbilities>([
+                { action: 'manage', subject: 'all' },
+                { action: 'view', subject: 'Dashboard', inverted: true },
+            ]);
+            f.currentUser.ability = revoked;
+            f.currentUser.abilityRules = revoked.rules;
+            getExplore.mockRejectedValueOnce(
+                new NotFoundError('Missing explore'),
+            );
+            await expect(bind()).rejects.toThrow(
+                "You don't have access to this dashboard",
+            );
+            expect(getAccess).toHaveBeenCalledTimes(3);
+        },
+    );
+
     describe('unsaved dashboard tiles', () => {
         const resultCreatedAt = new Date('2026-11-06T12:00:00Z');
         const before = new Date('2026-11-06T11:00:00Z');

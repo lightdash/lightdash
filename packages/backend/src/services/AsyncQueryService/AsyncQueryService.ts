@@ -867,6 +867,7 @@ export class AsyncQueryService extends ProjectService {
         explore,
         metricQuery,
         getExplore,
+        getProjectParameterDefinitions,
         executionScope,
     }: {
         executionScope?: ResultEntitlementScope | null;
@@ -876,6 +877,7 @@ export class AsyncQueryService extends ProjectService {
         explore: Explore | null;
         metricQuery: MetricQuery | null;
         getExplore?: (name: string) => Promise<Explore | ExploreError>;
+        getProjectParameterDefinitions?: () => Promise<ParameterDefinitions>;
     }): Promise<ResultEntitlementFingerprintForms> {
         let scope = executionScope ?? null;
         if (
@@ -892,12 +894,16 @@ export class AsyncQueryService extends ProjectService {
                             projectUuid,
                             name,
                         )),
-                getProjectParameterDefinitions: async () =>
-                    Object.fromEntries(
-                        (
-                            await this.projectParametersModel.find(projectUuid)
-                        ).map(({ name, config }) => [name, config]),
-                    ),
+                getProjectParameterDefinitions:
+                    getProjectParameterDefinitions ??
+                    (async () =>
+                        Object.fromEntries(
+                            (
+                                await this.projectParametersModel.find(
+                                    projectUuid,
+                                )
+                            ).map(({ name, config }) => [name, config]),
+                        )),
                 parameterValues: parameters?.resultEffectiveParameters ?? {},
             });
         }
@@ -2214,6 +2220,15 @@ export class AsyncQueryService extends ProjectService {
             (controlsPromise ??= getCurrentAccount().then((fresh) =>
                 this.getUserAttributes({ account: fresh }),
             ));
+        let projectParameters: Promise<DbProjectParameter[]> | undefined;
+        const getProjectParameters = () => {
+            if (!projectParameters) {
+                projectParameters =
+                    this.projectParametersModel.find(projectUuid);
+                void projectParameters.catch(() => {});
+            }
+            return projectParameters;
+        };
         const checkedContent = new Set<string>();
         const unfilteredExplorePromises = new Map<
             string,
@@ -2252,6 +2267,13 @@ export class AsyncQueryService extends ProjectService {
             Promise<ParameterDefinitions>
         >();
         const composerOwners = new Map<string, ComposerChartOwner>();
+        const dashboards = new Map<string, DashboardDAO>();
+        const dashboardAccess = new Map<
+            string,
+            Awaited<
+                ReturnType<typeof this.spacePermissionService.resolveAccess>
+            >
+        >();
         const authorizeNode = async (node: QueryHistory) => {
             const [project, fresh] = await Promise.all([
                 getProject(),
@@ -2270,6 +2292,28 @@ export class AsyncQueryService extends ProjectService {
                 node,
             );
             const parameters = node.requestParameters;
+            const nodeKind = getQueryResultNodeKind(parameters);
+            const exploreName =
+                nodeKind === 'semantic'
+                    ? node.metricQuery?.exploreName
+                    : undefined;
+            let exploreInputs:
+                | Promise<[Explore | ExploreError, UserAccessControls]>
+                | undefined;
+            const loadExploreInputs = (name: string) =>
+                (exploreInputs ??= Promise.all([
+                    getUnfilteredExplore(name),
+                    getControls(),
+                ]));
+            if (
+                exploreName &&
+                !explorePromises.has(exploreName) &&
+                !developmentView.getStore()
+            ) {
+                // Overlap reads with content checks. Consume failures in authorization order.
+                void loadExploreInputs(exploreName).catch(() => {});
+                void getProjectParameters();
+            }
             const { chartUuid } = getQuerySourceParameters(parameters);
             if (parameters?.documentSource) {
                 const key = `document:${parameters.documentSource.documentUuid}`;
@@ -2376,10 +2420,14 @@ export class AsyncQueryService extends ProjectService {
             if (dashboardUuid) {
                 const key = `dashboard:${dashboardUuid}:${tileUuid ?? ''}`;
                 if (!checkedContent.has(key)) {
-                    const dashboard = await this.dashboardModel.getByIdOrSlug(
-                        dashboardUuid,
-                        { projectUuid },
-                    );
+                    let dashboard = dashboards.get(dashboardUuid);
+                    if (!dashboard) {
+                        dashboard = await this.dashboardModel.getByIdOrSlug(
+                            dashboardUuid,
+                            { projectUuid },
+                        );
+                        dashboards.set(dashboardUuid, dashboard);
+                    }
                     let canEditDashboard = false;
                     if (isJwtUser(fresh)) {
                         await this.getJwtDashboardQueryContext(
@@ -2388,15 +2436,19 @@ export class AsyncQueryService extends ProjectService {
                             dashboardUuid,
                         );
                     } else {
-                        const access =
-                            await this.spacePermissionService.resolveAccess(
-                                fresh.user.id,
-                                {
-                                    type: 'dashboard',
-                                    dashboardUuid: dashboard.uuid,
-                                    spaceUuid: dashboard.spaceUuid,
-                                },
-                            );
+                        let access = dashboardAccess.get(dashboardUuid);
+                        if (!access) {
+                            access =
+                                await this.spacePermissionService.resolveAccess(
+                                    fresh.user.id,
+                                    {
+                                        type: 'dashboard',
+                                        dashboardUuid: dashboard.uuid,
+                                        spaceUuid: dashboard.spaceUuid,
+                                    },
+                                );
+                            dashboardAccess.set(dashboardUuid, access);
+                        }
                         const dashboardSubject = subject('Dashboard', {
                             organizationUuid: dashboard.organizationUuid,
                             projectUuid,
@@ -2429,7 +2481,6 @@ export class AsyncQueryService extends ProjectService {
                     if (tileIsPersisted) checkedContent.add(key);
                 }
             }
-            const nodeKind = getQueryResultNodeKind(parameters);
             switch (nodeKind) {
                 case 'sql':
                 case 'derived':
@@ -2441,10 +2492,8 @@ export class AsyncQueryService extends ProjectService {
                     let explorePromise = explorePromises.get(name);
                     if (!explorePromise) {
                         explorePromise = (async () => {
-                            const [explore, controls] = await Promise.all([
-                                getUnfilteredExplore(name),
-                                getControls(),
-                            ]);
+                            const [explore, controls] =
+                                await loadExploreInputs(name);
                             if (isExploreError(explore))
                                 throw new ForbiddenError();
                             return auditAndFilterExplore({
@@ -2479,6 +2528,7 @@ export class AsyncQueryService extends ProjectService {
                             definitions = this.getAvailableParameters(
                                 projectUuid,
                                 filteredExplore,
+                                await getProjectParameters(),
                             );
                             parameterDefinitionPromises.set(name, definitions);
                         }
@@ -2518,6 +2568,12 @@ export class AsyncQueryService extends ProjectService {
                     explore: semanticExplores.get(node.queryUuid) ?? null,
                     metricQuery: node.metricQuery,
                     getExplore: getUnfilteredExplore,
+                    getProjectParameterDefinitions: async () =>
+                        Object.fromEntries(
+                            (await getProjectParameters()).map(
+                                ({ name, config }) => [name, config],
+                            ),
+                        ),
                 }),
             internalLookup,
         };
