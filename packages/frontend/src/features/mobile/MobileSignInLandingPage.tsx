@@ -5,6 +5,7 @@ import {
 } from '@lightdash/common';
 import { Center, Paper, Stack, Text, Title } from '@mantine/core';
 import { useEffect, type FC } from 'react';
+import { Navigate } from 'react-router';
 import useHealth from '../../hooks/health/useHealth';
 import {
     MOBILE_SIGN_IN_LANDING_STRINGS,
@@ -25,6 +26,9 @@ const MobileSignInLandingPage: FC = () => {
             window.location.replace(MOBILE_GOOGLE_PLAY_URL);
         }
     }, [health?.mode]);
+
+    // The public demo is a shared login that must never be handed to a phone.
+    if (health?.mode === LightdashMode.DEMO) return <Navigate to="/" replace />;
 
     return (
         <Center mih="100vh" p="md">
