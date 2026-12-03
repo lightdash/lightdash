@@ -10,6 +10,15 @@ Anything persisted or verified using `LIGHTDASH_SECRET` must be covered by the `
 
 Tests in `rotation.test.ts` pin the registry contents — update them together with the registry.
 
+## Scheduler Job Priority
+
+Choose a `JobPriority` for every job you enqueue, including cron items and `graphile_worker.add_job` SQL. The enum in `packages/common/src/types/scheduler.ts` says what each level is for. If you leave it out, a default is picked for you:
+
+-   **Graphile's `addJob`, cron items, and `add_job` SQL** default to `0`, which is `JobPriority.HIGH`, so background work runs ahead of project validation.
+-   **`SchedulerClient.scheduleTask`** defaults to `LOW`, so a job someone is waiting for queues behind scheduled deliveries.
+
+Example: AI review classifier jobs were queued without a priority, so they ran at HIGH. A burst of them held project validation for up to 50 minutes and blocked deploys.
+
 ## Slugs — Project-Scoped Portable Identifiers
 
 Slugs are unique per project and resource type for charts, dashboards, SQL Runner charts, spaces, and data apps. Database constraints are authoritative and include soft-deleted rows, so a deleted resource reserves its slug for a safe restore. The same slug may be used in a different project.

@@ -43,7 +43,7 @@ await schedulerClient.addJob('compileProject', {
 await schedulerClient.scheduleTask(
     SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY,
     schedulerPayload,
-    JobPriority.NORMAL,
+    JobPriority.LOW,
     3,
 );
 
