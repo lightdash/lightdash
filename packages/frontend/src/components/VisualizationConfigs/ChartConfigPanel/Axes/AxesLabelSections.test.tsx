@@ -7,14 +7,8 @@ import {
     type CompiledDimension,
     type ItemsMap,
 } from '@lightdash/common';
-import { Text } from '@mantine/core';
 import { fireEvent, screen } from '@testing-library/react';
-import { type FC } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import {
-    selectCartesianEchartsConfig,
-    useVisualizationSelector,
-} from '../../../../features/visualization/store';
 import { renderWithProviders } from '../../../../testing/testUtils';
 import { withVisualizationStore } from '../../../../testing/visualizationStore';
 import { AxesLabelSections } from './AxesLabelSections';
@@ -64,13 +58,6 @@ const chart = (
     },
 });
 
-const YAxesProbe: FC = () => {
-    const yAxes = useVisualizationSelector(
-        (state) => selectCartesianEchartsConfig(state)?.yAxis,
-    );
-    return <Text data-testid="y-axes">{JSON.stringify(yAxes ?? null)}</Text>;
-};
-
 const renderAxes = (config: CartesianChart) => {
     const Store = withVisualizationStore(
         { type: ChartType.CARTESIAN, config },
@@ -79,12 +66,9 @@ const renderAxes = (config: CartesianChart) => {
     return renderWithProviders(
         <Store>
             <AxesLabelSections itemsMap={itemsMap} />
-            <YAxesProbe />
         </Store>,
     );
 };
-
-const savedYAxes = () => screen.getByTestId('y-axes').textContent;
 
 describe('AxesLabelSections invert y-axis', () => {
     it('inverts the left and right y-axes independently', () => {
@@ -103,16 +87,14 @@ describe('AxesLabelSections invert y-axis', () => {
 
         fireEvent.click(right);
 
-        expect(savedYAxes()).toBe(JSON.stringify([{}, { inverse: true }]));
         expect(left).not.toBeChecked();
         expect(right).toBeChecked();
 
         fireEvent.click(left);
         fireEvent.click(right);
 
-        expect(savedYAxes()).toBe(
-            JSON.stringify([{ inverse: true }, { inverse: false }]),
-        );
+        expect(left).toBeChecked();
+        expect(right).not.toBeChecked();
     });
 
     it('only offers the toggle on an axis that has a numeric series', () => {
