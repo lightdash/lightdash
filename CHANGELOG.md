@@ -1,3 +1,10 @@
+## [3.512.1](https://github.com/lightdash/lightdash/compare/3.512.0...3.512.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **merge-queries:** keep a chart's merge when its edit page is opened directly ([#34038](https://github.com/lightdash/lightdash/issues/34038)) ([1f9c5c7](https://github.com/lightdash/lightdash/commit/1f9c5c79dfc08dec90d9193ccef22e506149a05e))
+
 # [3.512.0](https://github.com/lightdash/lightdash/compare/3.511.0...3.512.0) (2026-12-03)
 
 
