@@ -2088,33 +2088,6 @@ describe('ProjectDbtSourcesService', () => {
                 ).not.toHaveBeenCalled();
             });
 
-            it.each([
-                [
-                    'an uploaded manifest',
-                    {
-                        type: DbtProjectType.MANIFEST,
-                        manifest: '{}',
-                        hideRefreshButton: false,
-                    },
-                ],
-            ])(
-                'still refuses %s source with the same message as today',
-                async (_place, dbtConnection) => {
-                    await expect(
-                        getService().createProjectDbtSource(
-                            adminAccount,
-                            projectUuid,
-                            {
-                                name: 'finance_dbt',
-                                dbtConnection: dbtConnection as never,
-                            },
-                        ),
-                    ).rejects.toThrow(
-                        'Additional dbt sources currently support GitHub and Bitbucket connections only',
-                    );
-                },
-            );
-
             it.each(connections)(
                 'refuses Lightdash YAML models in a %s source',
                 async (_place, dbtConnection) => {
@@ -2660,6 +2633,295 @@ describe('ProjectDbtSourcesService', () => {
                 expect(source.dbtConnection).toEqual({
                     type: DbtProjectType.NONE,
                 });
+            });
+        });
+    });
+
+    describe('a source from an uploaded dbt manifest', () => {
+        const manifestJson = JSON.stringify({
+            metadata: {
+                dbt_schema_version:
+                    'https://schemas.getdbt.com/dbt/manifest/v12.json',
+                generated_at: '2026-12-01T00:00:00Z',
+                adapter_type: 'postgres',
+            },
+            nodes: {},
+            metrics: {},
+        });
+        const newManifestJson = manifestJson.replace(
+            '2026-12-01',
+            '2026-12-02',
+        );
+        const manifestConnection = {
+            type: DbtProjectType.MANIFEST,
+            manifest: manifestJson,
+            hideRefreshButton: false,
+        } as const;
+        const storedManifestSource = {
+            projectDbtSourceUuid: sourceUuid,
+            projectUuid,
+            name: 'uploaded_models',
+            isPrimary: false,
+            precedence: 1,
+            dbtConnection: manifestConnection,
+            warehouseLocation: EMPTY_WAREHOUSE_LOCATION,
+            hasCredentialError: false,
+        };
+        const create = (dbtConnection: object) =>
+            getService().createProjectDbtSource(adminAccount, projectUuid, {
+                name: 'uploaded_models',
+                dbtConnection: dbtConnection as never,
+            });
+        const update = (dbtConnection: object) =>
+            getService().updateProjectDbtSource(
+                adminAccount,
+                projectUuid,
+                sourceUuid,
+                { dbtConnection: dbtConnection as never },
+            );
+
+        describe('with individual dbt source compile off', () => {
+            it('returns the manifest of a source read as today', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    storedManifestSource as never,
+                );
+
+                const source = await getService().getProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                );
+
+                expect(source.dbtConnection).toEqual(manifestConnection);
+            });
+
+            it('refuses an update that leaves the manifest out', async () => {
+                mixedWarehouseConnections.enabled = true;
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    storedManifestSource as never,
+                );
+
+                await expect(
+                    update({
+                        type: DbtProjectType.MANIFEST,
+                        hideRefreshButton: false,
+                    }),
+                ).rejects.toThrow(
+                    new ParameterError(
+                        'A manifest source needs the manifest JSON',
+                    ),
+                );
+                expect(
+                    projectDbtSourcesModel.updateSource,
+                ).not.toHaveBeenCalled();
+            });
+        });
+
+        describe('with individual dbt source compile on', () => {
+            beforeEach(() => {
+                individualDbtSourceCompile.enabled = true;
+                projectDbtSourcesModel.getSource.mockReset();
+            });
+
+            it('adds a manifest source without mixed warehouse connections', async () => {
+                projectDbtSourcesModel.createSource.mockResolvedValue(
+                    storedManifestSource as never,
+                );
+
+                const created = await create(manifestConnection);
+
+                expect(
+                    projectDbtSourcesModel.createSource,
+                ).toHaveBeenCalledWith(
+                    projectUuid,
+                    expect.objectContaining({
+                        name: 'uploaded_models',
+                        dbtConnection: manifestConnection,
+                    }),
+                );
+                expect(created).toEqual(
+                    expect.objectContaining({
+                        type: DbtProjectType.MANIFEST,
+                        repository: null,
+                        branch: null,
+                        projectSubPath: null,
+                    }),
+                );
+                expect(JSON.stringify(created)).not.toContain('2026-12-01');
+            });
+
+            it.each([
+                [
+                    'an empty manifest',
+                    '',
+                    'A manifest source needs the manifest JSON',
+                ],
+                [
+                    'a blank manifest',
+                    '   ',
+                    'A manifest source needs the manifest JSON',
+                ],
+                [
+                    'text that is not JSON',
+                    'not json',
+                    'The manifest is not valid JSON',
+                ],
+                [
+                    'JSON that is not a dbt manifest',
+                    '{}',
+                    'The dbt manifest is invalid or uses an unsupported adapter.',
+                ],
+                [
+                    'a manifest from an unsupported adapter',
+                    manifestJson.replace('postgres', 'not_a_warehouse'),
+                    'The dbt manifest is invalid or uses an unsupported adapter.',
+                ],
+                [
+                    'a manifest of an unsupported version',
+                    manifestJson.replace('v12.json', 'v1.json'),
+                    'Unsupported dbt manifest version: v1',
+                ],
+            ])('refuses %s at save', async (_case, manifest, message) => {
+                await expect(
+                    create({ ...manifestConnection, manifest }),
+                ).rejects.toThrow(new ParameterError(message));
+                expect(
+                    projectDbtSourcesModel.createSource,
+                ).not.toHaveBeenCalled();
+            });
+
+            it('refuses a bad manifest on update', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    storedManifestSource as never,
+                );
+
+                await expect(
+                    update({ ...manifestConnection, manifest: '{}' }),
+                ).rejects.toThrow(
+                    new ParameterError(
+                        'The dbt manifest is invalid or uses an unsupported adapter.',
+                    ),
+                );
+                expect(
+                    projectDbtSourcesModel.updateSource,
+                ).not.toHaveBeenCalled();
+            });
+
+            it('reads a manifest source without its manifest', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    storedManifestSource as never,
+                );
+
+                const source = await getService().getProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                );
+
+                expect(source.type).toBe(DbtProjectType.MANIFEST);
+                expect(source.dbtConnection).toEqual({
+                    type: DbtProjectType.MANIFEST,
+                    hideRefreshButton: false,
+                });
+            });
+
+            it('lists a manifest source with its type and without its manifest', async () => {
+                projectDbtSourcesModel.getSources.mockResolvedValue([
+                    storedManifestSource,
+                ] as never);
+
+                const sources = await getService().getProjectDbtSources(
+                    adminAccount,
+                    projectUuid,
+                );
+
+                expect(
+                    sources.find(
+                        (source) => source.projectDbtSourceUuid === sourceUuid,
+                    ),
+                ).toEqual(
+                    expect.objectContaining({
+                        name: 'uploaded_models',
+                        type: DbtProjectType.MANIFEST,
+                        repository: null,
+                    }),
+                );
+                expect(JSON.stringify(sources)).not.toContain('2026-12-01');
+            });
+
+            it('keeps the stored manifest when an update leaves it out', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    storedManifestSource as never,
+                );
+                projectDbtSourcesModel.updateSource.mockResolvedValue(
+                    storedManifestSource as never,
+                );
+
+                const updated = await update({
+                    type: DbtProjectType.MANIFEST,
+                    hideRefreshButton: true,
+                });
+
+                expect(
+                    projectDbtSourcesModel.updateSource,
+                ).toHaveBeenCalledWith(
+                    sourceUuid,
+                    expect.objectContaining({
+                        dbtConnection: {
+                            type: DbtProjectType.MANIFEST,
+                            manifest: manifestJson,
+                            hideRefreshButton: true,
+                        },
+                    }),
+                );
+                expect(JSON.stringify(updated)).not.toContain('2026-12-01');
+            });
+
+            it('replaces the stored manifest when an update sends a new one', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    storedManifestSource as never,
+                );
+                projectDbtSourcesModel.updateSource.mockResolvedValue(
+                    storedManifestSource as never,
+                );
+
+                await update({
+                    ...manifestConnection,
+                    manifest: newManifestJson,
+                });
+
+                expect(
+                    projectDbtSourcesModel.updateSource,
+                ).toHaveBeenCalledWith(
+                    sourceUuid,
+                    expect.objectContaining({
+                        dbtConnection: {
+                            ...manifestConnection,
+                            manifest: newManifestJson,
+                        },
+                    }),
+                );
+            });
+
+            it('refuses to move a GitHub source to a manifest without one', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue({
+                    ...storedManifestSource,
+                    dbtConnection: githubConnection,
+                } as never);
+
+                await expect(
+                    update({
+                        type: DbtProjectType.MANIFEST,
+                        hideRefreshButton: false,
+                    }),
+                ).rejects.toThrow(
+                    new ParameterError(
+                        'A manifest source needs the manifest JSON',
+                    ),
+                );
+                expect(
+                    projectDbtSourcesModel.updateSource,
+                ).not.toHaveBeenCalled();
             });
         });
     });
