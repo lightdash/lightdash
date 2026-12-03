@@ -29,7 +29,7 @@ import { QueryCompletionNotifier } from './QueryCompletionNotifier';
 
 const context = QueryExecutionContext.SQL_RUNNER;
 const uuid = 'query';
-const upstream = '00000000-0000-4000-8000-000000000001';
+const upstream = '00000000-0000-4000-8000-00000000000a';
 const contents = '{"category":"Retail","amount":"42.25"}\n';
 const column = (reference: string, type: DimensionType) => ({
     reference,
@@ -124,7 +124,6 @@ const buildService = (overrides: Partial<QueryHistory> = {}) => {
                 queryHistory: { ...row, status: QueryHistoryStatus.EXECUTING },
                 previousStatus: QueryHistoryStatus.QUEUED,
                 isPreviewProject: false,
-                projectExists: true,
                 duckdbExecution: executionSpec,
             }),
         ),
@@ -496,7 +495,7 @@ describe('Composer DuckDB execution', () => {
             });
         const completed = service['waitForQueryReferences']({
             projectUuid: 'project',
-            references: { first: upstream, second: upstream },
+            references: { first: upstream, second: upstream.toUpperCase() },
             labelByTable: {},
         });
 

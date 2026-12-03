@@ -644,7 +644,6 @@ const withDuckdbQueryReads = (model: QueryHistoryModel): QueryHistoryModel => {
             previousStatus,
             duckdbExecution: await model.getDuckdbExecution(queryUuid),
             isPreviewProject: false,
-            projectExists: true,
         };
     });
     const findManyByQueryUuids = vi.fn<

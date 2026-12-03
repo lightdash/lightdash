@@ -40,10 +40,7 @@ import { Knex } from 'knex';
 import { customAlphabet } from 'nanoid';
 import { setTimeout as abortableSleep } from 'node:timers/promises';
 import { DashboardsTableName } from '../../database/entities/dashboards';
-import {
-    ProjectTableName,
-    type DbProject,
-} from '../../database/entities/projects';
+import { ProjectTableName } from '../../database/entities/projects';
 import {
     DbQueryHistory,
     DbQueryHistoryUpdate,
@@ -81,17 +78,15 @@ export type QueuedDuckdbQueryClaim =
               | QueryHistoryStatus.PENDING
               | QueryHistoryStatus.QUEUED;
           duckdbExecution: DuckdbExecutionSpec | null;
-          isPreviewProject: boolean;
-          projectExists: boolean;
+          /** Null when the project no longer exists */
+          isPreviewProject: boolean | null;
       }
     | { kind: 'not_found'; queryHistory: null }
     | { kind: 'not_queued' | 'expired'; queryHistory: QueryHistory };
 
 type ClaimedDuckdbQueryRow = DbQueryHistory & {
     previous_status: QueryHistoryStatus.PENDING | QueryHistoryStatus.QUEUED;
-    project_exists: boolean;
-    project_type: DbProject['project_type'] | null;
-    provisioning_source: DbProject['provisioning_source'];
+    is_preview_project: boolean | null;
 };
 
 function convertDbQueryHistoryToQueryHistory(
@@ -591,38 +586,34 @@ export class QueryHistoryModel {
         const now = new Date();
         const cutoff = new Date(now.getTime() - queueTimeoutMs);
         const { PENDING, QUEUED, EXECUTING } = QueryHistoryStatus;
+        // RETURNING subqueries read the row as it was before this update
         const { rows } = await this.database.raw<{
             rows: ClaimedDuckdbQueryRow[];
         }>(
             `
-            WITH candidate AS (
-                SELECT query_uuid, status AS previous_status
-                FROM ??
-                WHERE query_uuid = ? AND status IN (?, ?) AND created_at >= ?
-                FOR UPDATE
-            ), claimed AS (
-                UPDATE ?? q
-                SET status = ?, processing_started_at = ?
-                FROM candidate c
-                WHERE q.query_uuid = c.query_uuid AND q.status IN (?, ?)
-                RETURNING q.*, c.previous_status
-            )
-            SELECT c.*, p.project_uuid IS NOT NULL AS project_exists,
-                   p.project_type, p.provisioning_source
-            FROM claimed c
-            LEFT JOIN ?? p ON p.project_uuid = c.project_uuid
+            UPDATE ?? q
+            SET status = ?, processing_started_at = ?
+            WHERE q.query_uuid = ? AND q.status IN (?, ?) AND q.created_at >= ?
+            RETURNING q.*, (
+                SELECT previous.status FROM ?? previous
+                WHERE previous.query_uuid = q.query_uuid
+            ) AS previous_status, (
+                SELECT p.project_type IS NOT DISTINCT FROM ?
+                    OR p.provisioning_source IS NOT DISTINCT FROM 'playground'
+                FROM ?? p
+                WHERE p.project_uuid = q.project_uuid
+            ) AS is_preview_project
             `,
             [
                 QueryHistoryTableName,
+                EXECUTING,
+                now,
                 queryUuid,
                 PENDING,
                 QUEUED,
                 cutoff,
                 QueryHistoryTableName,
-                EXECUTING,
-                now,
-                PENDING,
-                QUEUED,
+                ProjectType.PREVIEW,
                 ProjectTableName,
             ],
         );
@@ -633,10 +624,7 @@ export class QueryHistoryModel {
                 queryHistory: convertDbQueryHistoryToQueryHistory(row),
                 previousStatus: row.previous_status,
                 duckdbExecution: row.duckdb_execution ?? null,
-                isPreviewProject:
-                    row.project_type === ProjectType.PREVIEW ||
-                    row.provisioning_source === 'playground',
-                projectExists: row.project_exists,
+                isPreviewProject: row.is_preview_project,
             };
         }
 

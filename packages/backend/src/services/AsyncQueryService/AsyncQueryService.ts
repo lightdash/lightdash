@@ -659,8 +659,8 @@ const isRunnableCompiledMergeQuery = (
     compiled.typedColumns !== null &&
     compiled.columns !== null;
 
-const DUCKDB_COMPUTE_CONCURRENCY = 8;
-const runDuckdbCompute = pLimit(DUCKDB_COMPUTE_CONCURRENCY);
+/** DuckDB queries an instance without a worker runs at once. */
+const IN_PROCESS_DUCKDB_CONCURRENCY = 8;
 
 type DuckdbWarehouseExecutionOptions = {
     session?: DuckdbQuerySession;
@@ -1022,6 +1022,10 @@ export class AsyncQueryService extends ProjectService {
 
     private readonly queryCompletionNotifier: QueryCompletionNotifier;
 
+    private readonly duckdbConcurrency: number;
+
+    private readonly runDuckdbCompute: ReturnType<typeof pLimit>;
+
     private pythonSandboxRunner: PythonSandboxRunner | undefined;
 
     private readonly getQuerySourceService: () => QuerySourceService;
@@ -1056,6 +1060,11 @@ export class AsyncQueryService extends ProjectService {
         this.organizationAccessService = args.organizationAccessService;
         this.composeEngineClient = args.composeEngineClient;
         this.queryCompletionNotifier = args.queryCompletionNotifier;
+        const { natsWorker } = args.lightdashConfig;
+        this.duckdbConcurrency = natsWorker.enabled
+            ? natsWorker.workerConcurrency
+            : IN_PROCESS_DUCKDB_CONCURRENCY;
+        this.runDuckdbCompute = pLimit(this.duckdbConcurrency);
         this.getQuerySourceService = args.getQuerySourceService;
         this.getDocumentService = args.getDocumentService;
         this.getUnfurlService = args.getUnfurlService;
@@ -12435,7 +12444,10 @@ export class AsyncQueryService extends ProjectService {
         references: Record<string, string>;
         labelByTable: Record<string, string>;
     }): Promise<{ histories: Record<string, QueryHistory>; didWait: boolean }> {
-        const entries = Object.entries(references);
+        // The model returns rows under the lowercase uuids Postgres stores
+        const entries = Object.entries(references).map(
+            ([table, uuid]) => [table, uuid.toLowerCase()] as const,
+        );
         const tableByUuid = new Map<string, string>();
         entries.forEach(([table, uuid]) => {
             if (!tableByUuid.has(uuid)) tableByUuid.set(uuid, table);
@@ -14767,7 +14779,6 @@ export class AsyncQueryService extends ProjectService {
             queryHistory: query,
             duckdbExecution: spec,
             isPreviewProject,
-            projectExists,
         }: Extract<QueuedDuckdbQueryClaim, { kind: 'claimed' }>,
         queryTagsOverride?: RunQueryTags,
     ): RunDuckdbQueryArgs {
@@ -14778,7 +14789,7 @@ export class AsyncQueryService extends ProjectService {
                 `DuckDB execution spec not found in query_history for ${queryUuid}`,
             );
         }
-        if (!query.projectUuid || !projectExists) {
+        if (!query.projectUuid || isPreviewProject === null) {
             throw new NotFoundError(
                 `Project not found in query_history for ${queryUuid}`,
             );
@@ -15622,15 +15633,8 @@ export class AsyncQueryService extends ProjectService {
                 }
                 cacheOutcome = outcome;
             }
-            const queuedForCompute =
-                runDuckdbCompute.activeCount + runDuckdbCompute.pendingCount >=
-                DUCKDB_COMPUTE_CONCURRENCY;
-            await runDuckdbCompute(async () => {
-                if (
-                    queuedForCompute &&
-                    (await this.isQueryCancelled(queryUuid))
-                )
-                    return;
+            const compute = async (queued: boolean) => {
+                if (queued && (await this.isQueryCancelled(queryUuid))) return;
 
                 await this.withDuckdbQueryEngine(
                     engine,
@@ -15639,6 +15643,7 @@ export class AsyncQueryService extends ProjectService {
                     async (warehouseClient, referenceCtes) => {
                         const singlePass =
                             columns.mode === 'discover' &&
+                            references.kind === 'queries' &&
                             warehouseClient instanceof DuckdbWarehouseClient;
                         const discoverFields =
                             singlePass && !columns.pivotConfiguration;
@@ -15815,7 +15820,26 @@ export class AsyncQueryService extends ProjectService {
                         }
                     },
                 );
-            });
+            };
+            switch (references.kind) {
+                case 'queries': {
+                    const { activeCount, pendingCount } = this.runDuckdbCompute;
+                    await this.runDuckdbCompute(
+                        compute,
+                        activeCount + pendingCount >= this.duckdbConcurrency,
+                    );
+                    break;
+                }
+                // Bound files are read under their own storage's limits
+                case 'bound':
+                    await compute(false);
+                    break;
+                default:
+                    assertUnreachable(
+                        references,
+                        'Unknown DuckDB query reference kind',
+                    );
+            }
         } catch (e) {
             // A refusal is the feature working, and whoever reports the
             // outcome must tell it from a failure by reading the row alone,
