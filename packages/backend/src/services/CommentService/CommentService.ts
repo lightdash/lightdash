@@ -78,29 +78,33 @@ export class CommentService extends BaseService {
         }
     }
 
-    private async canBeMentioned(
+    private async canReadComments(
         userUuid: UUID,
         dashboard: DashboardDAO,
     ): Promise<boolean> {
         try {
-            const mentionedUser =
-                await this.userModel.findSessionUserAndOrgByUuid(
-                    userUuid,
-                    dashboard.organizationUuid,
-                );
-            // Reading comments requires space access, so direct dashboard grants don't count
-            const spaceContext =
-                await this.spacePermissionService.resolveAccess(userUuid, {
-                    type: 'space',
-                    spaceUuid: dashboard.spaceUuid,
-                });
-            return (['Space', 'Dashboard'] as const).every((subjectType) =>
-                // eslint-disable-next-line lightdash/no-direct-ability-check -- Checking the mentioned user's access, not the caller's. The caller's check is audited in createComment.
-                mentionedUser.ability.can(
-                    'view',
-                    subject(subjectType, { ...spaceContext }),
-                ),
+            const { organizationUuid, projectUuid, spaceUuid } = dashboard;
+            const user = await this.userModel.findSessionUserAndOrgByUuid(
+                userUuid,
+                organizationUuid,
             );
+            const spaceAccess = await this.spacePermissionService.resolveAccess(
+                userUuid,
+                { type: 'space', spaceUuid },
+            );
+
+            /* eslint-disable lightdash/no-direct-ability-check -- This user is not the actor, so the audit log must not record them as one */
+            const canViewComments = user.ability.can(
+                'view',
+                subject('DashboardComments', { organizationUuid, projectUuid }),
+            );
+            const canViewSpace = user.ability.can(
+                'view',
+                subject('Space', spaceAccess),
+            );
+            /* eslint-enable lightdash/no-direct-ability-check */
+
+            return canViewComments && canViewSpace;
         } catch (error) {
             if (error instanceof InvalidUser) return false;
             throw error;
@@ -200,7 +204,7 @@ export class CommentService extends BaseService {
 
         const mentionAccess = await Promise.all(
             mentions.map((userUuid) =>
-                this.canBeMentioned(userUuid, dashboard),
+                this.canReadComments(userUuid, dashboard),
             ),
         );
         const allowedMentions = mentions.filter((_, i) => mentionAccess[i]);

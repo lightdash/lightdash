@@ -191,6 +191,10 @@ describe('CommentService', () => {
             'viewer-uuid': viewerAbility('viewer-uuid'),
             'no-space-access-uuid': viewerAbility('no-space-access-uuid'),
             'no-space-permission-uuid': new Ability<PossibleAbilities>([
+                { subject: 'DashboardComments', action: 'view' },
+            ]),
+            'no-comments-permission-uuid': new Ability<PossibleAbilities>([
+                { subject: 'Space', action: 'view' },
                 { subject: 'Dashboard', action: 'view' },
             ]),
         };
@@ -246,7 +250,7 @@ describe('CommentService', () => {
             ['top-level comment', null],
             ['reply', 'parent-comment-uuid'],
         ])(
-            'saves and notifies only mentioned users who can view the dashboard in a %s',
+            'saves and notifies only mentioned users who can read the dashboard comments in a %s',
             async (_, replyTo) => {
                 await expect(
                     service.createComment(
@@ -260,6 +264,7 @@ describe('CommentService', () => {
                             'other-org-uuid',
                             'no-space-access-uuid',
                             'no-space-permission-uuid',
+                            'no-comments-permission-uuid',
                             'viewer-uuid',
                         ],
                     ),
