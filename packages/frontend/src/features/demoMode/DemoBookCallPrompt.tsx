@@ -2,6 +2,8 @@ import { Button, Group, Stack, Text } from '@mantine/core';
 import { IconCalendarEvent } from '@tabler/icons-react';
 import { type FC } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
+import { trackOutsideProvider } from '../../providers/Tracking/trackOutsideProvider';
+import { EventName } from '../../types/Events';
 import {
     DEMO_BOOK_CALL_URL,
     DEMO_GATED_ACTION_LABELS,
@@ -29,7 +31,13 @@ export const DemoBookCallPrompt: FC<{
                 target="_blank"
                 rel="noopener noreferrer"
                 leftSection={<MantineIcon icon={IconCalendarEvent} />}
-                onClick={onClose}
+                onClick={() => {
+                    trackOutsideProvider({
+                        name: EventName.DEMO_BOOK_CALL_CLICKED,
+                        properties: { action, path: window.location.pathname },
+                    });
+                    onClose();
+                }}
                 data-testid="DemoBookCallPrompt/BookCall"
             >
                 Book a call

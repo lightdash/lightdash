@@ -18,6 +18,7 @@ import type * as rudderSDK from 'rudder-sdk-js';
 import { type PlaygroundSetupFailure } from '../../components/ProjectConnection/ProjectConnectFlow/playgroundSetupFailure';
 import { type AgentSuggestionsDisplayedProperties } from '../../ee/features/aiCopilot/hooks/agentSuggestionsTelemetry';
 import { type SetupGuideRowId } from '../../ee/features/homepageBuilder/blocks/setupGuide/setupGuideModel';
+import { type DemoGatedAction } from '../../features/demoMode/constants';
 import { type MobileUpsellChoice } from '../../features/mobile/upsell/getMobileUpsell';
 import { type MobilePitchDismissReason } from '../../features/mobile/upsell/pitchDismiss';
 import {
@@ -826,6 +827,16 @@ type DataAppClarifyRoundResolvedEvent = {
     };
 };
 
+/** Public demo only. The browser's anonymous id is what tells visitors apart. */
+type DemoBookCallEvent = {
+    name: EventName.DEMO_ACTION_REFUSED | EventName.DEMO_BOOK_CALL_CLICKED;
+    properties: {
+        /** Null when the backend refused the request rather than a button */
+        action: DemoGatedAction | null;
+        path: string;
+    };
+};
+
 type ThemeToggledEvent = {
     name: EventName.THEME_TOGGLED;
     properties: {
@@ -1555,6 +1566,7 @@ export type EventData =
     | ChartTypePreviewInExplorerEvent
     | ChartTypeForkModalOpenedEvent
     | ThemeToggledEvent
+    | DemoBookCallEvent
     | DashboardUiVersionToggledEvent
     | TableCalculationSaveEvent
     | FormulaTableCalculationAiGenerateClickedEvent
