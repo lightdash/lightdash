@@ -3,7 +3,9 @@ import {
     Comment,
     DashboardDAO,
     ForbiddenError,
+    InvalidUser,
     SessionUser,
+    type UUID,
 } from '@lightdash/common';
 import * as Sentry from '@sentry/node';
 import { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
@@ -73,6 +75,35 @@ export class CommentService extends BaseService {
             Sentry.captureException(e);
             console.error(e);
             return false;
+        }
+    }
+
+    private async canBeMentioned(
+        userUuid: UUID,
+        dashboard: DashboardDAO,
+    ): Promise<boolean> {
+        try {
+            const mentionedUser =
+                await this.userModel.findSessionUserAndOrgByUuid(
+                    userUuid,
+                    dashboard.organizationUuid,
+                );
+            // Reading comments requires space access, so direct dashboard grants don't count
+            const spaceContext =
+                await this.spacePermissionService.resolveAccess(userUuid, {
+                    type: 'space',
+                    spaceUuid: dashboard.spaceUuid,
+                });
+            return (['Space', 'Dashboard'] as const).every((subjectType) =>
+                // eslint-disable-next-line lightdash/no-direct-ability-check -- Checking the mentioned user's access, not the caller's. The caller's check is audited in createComment.
+                mentionedUser.ability.can(
+                    'view',
+                    subject(subjectType, { ...spaceContext }),
+                ),
+            );
+        } catch (error) {
+            if (error instanceof InvalidUser) return false;
+            throw error;
         }
     }
 
@@ -167,6 +198,13 @@ export class CommentService extends BaseService {
             );
         }
 
+        const mentionAccess = await Promise.all(
+            mentions.map((userUuid) =>
+                this.canBeMentioned(userUuid, dashboard),
+            ),
+        );
+        const allowedMentions = mentions.filter((_, i) => mentionAccess[i]);
+
         this.analytics.track({
             event: 'comment.created',
             userId: user.userUuid,
@@ -185,7 +223,7 @@ export class CommentService extends BaseService {
             unsafeTextHtml,
             replyTo,
             user,
-            mentions,
+            allowedMentions,
         );
 
         if (!comment) {
