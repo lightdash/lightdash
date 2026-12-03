@@ -839,7 +839,6 @@ export const allocateStagedExploreNames = async (
         byOwner.set(ownerKey(identity), row);
         return row;
     };
-    const inferredOwnerKeys = new Set<string>();
     cached.forEach(
         ({
             name,
@@ -862,10 +861,8 @@ export const allocateStagedExploreNames = async (
             )
                 return;
             const identity = identityOf(explore);
-            if (!byName.has(name) && !byOwner.has(ownerKey(identity))) {
+            if (!byName.has(name) && !byOwner.has(ownerKey(identity)))
                 claim(identity, name);
-                inferredOwnerKeys.add(ownerKey(identity));
-            }
         },
     );
     const legacyPrimaryCandidates =
@@ -949,9 +946,6 @@ export const allocateStagedExploreNames = async (
             modelName: boundExploreName(identity.modelName),
         })),
         savedModels,
-        inferredModels: savedModels.filter((model) =>
-            inferredOwnerKeys.has(model.ownerKey),
-        ),
         allocations: [...byName.values()].map((allocation) => ({
             name: allocation.name,
             ownerKey: isOwnedExploreNameAllocation(allocation)
@@ -959,14 +953,6 @@ export const allocateStagedExploreNames = async (
                 : null,
         })),
     });
-    if (plan.releases.length > 0) {
-        plan.releases.forEach((name) => byName.delete(name));
-        await trx(ExploreNameAllocationsTableName)
-            .where('project_uuid', projectUuid)
-            .where('is_reserved', true)
-            .whereIn('name', plan.releases)
-            .delete();
-    }
     plan.reservations.forEach((name) => {
         const reservation = {
             project_uuid: projectUuid,

@@ -4319,13 +4319,12 @@ export class ProjectModel {
                     ])
                     .delete();
             }
-            await trx('explore_name_allocations')
-                .where('project_uuid', projectUuid)
-                .where(
-                    'source_key',
-                    source === 'project' ? 'primary' : dbtSourceUuid,
-                )
-                .delete();
+            if (source === 'additional') {
+                await trx('explore_name_allocations')
+                    .where('project_uuid', projectUuid)
+                    .where('source_key', dbtSourceUuid)
+                    .delete();
+            }
             await trx(DbtSourceRefCatalogsTableName)
                 .where('project_uuid', projectUuid)
                 .where('dbt_source_uuid', dbtSourceUuid)
