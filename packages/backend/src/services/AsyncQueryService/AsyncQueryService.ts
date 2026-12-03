@@ -417,13 +417,16 @@ import type {
     LiveQueryCall,
     MeteredLiveSource,
 } from '../QuerySourceService/live/calls';
-import {
-    assertLiveResultComplete,
-    compileLiveMetricQuery,
-    toLiveResult,
-} from '../QuerySourceService/live/explores/build';
 import { toLiveQueryError } from '../QuerySourceService/live/explores/definition';
 import { getLiveLimits } from '../QuerySourceService/live/integration';
+import {
+    runLiveCompose,
+    toLiveFetchRows,
+} from '../QuerySourceService/live/pipeline/pipeline';
+import {
+    getSingleLiveFetch,
+    planLiveQuery,
+} from '../QuerySourceService/live/pipeline/plan';
 import { getTruncatedNotice } from '../QuerySourceService/live/query/notices';
 import {
     getLiveQueryFailure,
@@ -13301,23 +13304,27 @@ export class AsyncQueryService extends ProjectService {
             apiSource.connectionUuid,
             context,
         );
-        const compiled = compileLiveMetricQuery({
+        // The planner splits the query into vendor fetches and a composer
+        // step; today the vendor answers all of it, through one fetch
+        const pipeline = planLiveQuery({
             explore,
             metricQuery,
             timezone: queryComposer.getTimezone() ?? 'UTC',
             now: new Date(),
         });
+        const fetch = getSingleLiveFetch(pipeline);
+        const { compiled } = fetch;
         const { queryUuid, reusable } = await this.submitLiveQuery({
             account,
             projectUuid,
             organizationUuid,
             source,
-            payload: { kind: 'query', query: compiled.query },
+            payload: fetch.query.payload,
             limit: compiled.requestLimit,
             // The compiled request has every relative date resolved, so it
             // names exactly the rows the API returns.
             cacheKeySql: JSON.stringify({
-                connectionUuid: apiSource.connectionUuid,
+                connectionUuid: fetch.query.connectionUuid,
                 compiled,
                 ...(liveFieldValuesMatch ? { liveFieldValuesMatch } : {}),
             }),
@@ -13335,16 +13342,14 @@ export class AsyncQueryService extends ProjectService {
                         limits: { maxRows },
                     },
                 } = source.integration;
-                assertLiveResultComplete({
-                    compiled,
-                    hasMoreRows: result.hasMoreRows,
-                    label,
-                    maxRows,
-                });
-                const shaped = toLiveResult({
-                    compiled,
-                    rows: result.rows,
-                    fields,
+                const shaped = runLiveCompose(pipeline, {
+                    [fetch.query.nodeId]: toLiveFetchRows({
+                        fetch,
+                        result,
+                        fields,
+                        label,
+                        maxRows,
+                    }),
                 });
                 return liveFieldValuesMatch
                     ? {
