@@ -505,6 +505,129 @@ describe('MCP context preparation at the agent boundary', () => {
     );
 });
 
+describe('model options when the fast model takes the first step', () => {
+    const usage = {
+        inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 },
+        outputTokens: { total: 1, text: 1, reasoning: 0 },
+    };
+    const toolCall = {
+        type: 'tool-call' as const,
+        toolCallId: 'export',
+        toolName: 'exportChartAsCode',
+        input: '{}',
+    };
+
+    it.each(['generate', 'stream'] as const)(
+        '%s: each model receives only its own options',
+        async (mode) => {
+            const sdk = await vi.importActual<typeof import('ai')>('ai');
+            const fast = new MockLanguageModelV4({
+                doGenerate: {
+                    content: [toolCall],
+                    finishReason: { unified: 'tool-calls', raw: undefined },
+                    usage,
+                    warnings: [],
+                },
+                doStream: {
+                    stream: sdk.simulateReadableStream({
+                        chunks: [
+                            { type: 'stream-start', warnings: [] },
+                            toolCall,
+                            {
+                                type: 'finish',
+                                finishReason: {
+                                    unified: 'tool-calls',
+                                    raw: undefined,
+                                },
+                                usage,
+                            },
+                        ],
+                    }),
+                },
+            });
+            const main = new MockLanguageModelV4({
+                doGenerate: {
+                    content: [{ type: 'text', text: 'Answer' }],
+                    finishReason: { unified: 'stop', raw: undefined },
+                    usage,
+                    warnings: [],
+                },
+                doStream: {
+                    stream: sdk.simulateReadableStream({
+                        chunks: [
+                            { type: 'stream-start', warnings: [] },
+                            { type: 'text-start', id: '1' },
+                            { type: 'text-delta', id: '1', delta: 'Answer' },
+                            { type: 'text-end', id: '1' },
+                            {
+                                type: 'finish',
+                                finishReason: {
+                                    unified: 'stop',
+                                    raw: undefined,
+                                },
+                                usage,
+                            },
+                        ],
+                    }),
+                },
+            });
+            const args = buildAgentArgs();
+            args.enableDataAccess = true;
+            args.model = main;
+            args.providerOptions = {
+                bedrock: { reasoningConfig: { maxReasoningEffort: 'low' } },
+            };
+            args.toolCallModel = {
+                model: fast,
+                providerOptions: { bedrock: {} },
+                keyManagement: 'self-managed',
+            };
+            args.decisions = new AiDecisionClient(
+                { apiKey: 'test', model: 'test', timeoutMs: 100 },
+                vi.fn<typeof fetch>().mockImplementation(async () =>
+                    Response.json({
+                        model: 'test',
+                        answers: {
+                            turnIntent: {
+                                type: 'choice',
+                                choice: 'chart_export',
+                                confidence: 0.99,
+                                probabilities: { chart_export: 1 },
+                            },
+                        },
+                    }),
+                ),
+            );
+            const dependencies = buildAgentDependencies(
+                vi.fn().mockResolvedValue(undefined),
+            );
+            Object.assign(dependencies, {
+                consumePromptSteers: async () => [],
+                updateProgress: vi.fn().mockResolvedValue(undefined),
+                storeToolCallError: vi.fn().mockResolvedValue(undefined),
+            });
+            const turn = { args, dependencies, mcpToolSetup: mcpToolSetup() };
+
+            if (mode === 'generate') {
+                vi.mocked(generateText).mockImplementationOnce(
+                    sdk.generateText,
+                );
+                await generateAgentResponse(turn);
+            } else {
+                vi.mocked(streamText).mockImplementationOnce(sdk.streamText);
+                await (await streamAgentResponse(turn)).consumeStream();
+            }
+
+            const optionsSentTo = (model: MockLanguageModelV4) =>
+                [...model.doGenerateCalls, ...model.doStreamCalls].map(
+                    ({ providerOptions }) => providerOptions,
+                );
+            expect(optionsSentTo(fast)).toEqual([{ bedrock: {} }]);
+            expect(optionsSentTo(main)).toEqual([args.providerOptions]);
+        },
+    );
+});
+
 describe('generateAgentResponse error persistence', () => {
     it('persists provider billing guidance for a self-managed key', async () => {
         const updatePrompt = vi.fn().mockResolvedValue(undefined);

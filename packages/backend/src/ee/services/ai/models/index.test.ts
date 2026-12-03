@@ -949,6 +949,80 @@ describe('Haiku model lifecycle', () => {
     );
 });
 
+describe('Claude reasoning toggle', () => {
+    const config = {
+        ...baseCopilotConfig,
+        providers: {
+            anthropic: {
+                apiKey: 'test',
+                modelName: 'claude-sonnet-5-5',
+                customHeaders: {},
+                supportsStreaming: true,
+                supportsContextManagement: true,
+            },
+            bedrock: {
+                apiKey: 'test',
+                region: 'us-east-1',
+                modelName: 'claude-sonnet-5-5',
+                customHeaders: {},
+                supportsStreaming: true,
+            },
+        },
+    };
+    const requestSchema = z.object({
+        thinking: z
+            .object({ type: z.string(), budget_tokens: z.number().optional() })
+            .optional(),
+        output_config: z.object({ effort: z.string() }).optional(),
+    });
+    const effortLevels = ['low', 'medium', 'high', 'xhigh', 'max'];
+
+    const captureReasoning = async (
+        { provider, name }: { provider: 'anthropic' | 'bedrock'; name: string },
+        enableReasoning: boolean,
+    ) => {
+        const { model, providerOptions } = getModel(config, {
+            provider,
+            modelName: name,
+            enableReasoning,
+        });
+        const { body } = await captureModelRequest(model, providerOptions);
+        const { thinking, output_config: outputConfig } = requestSchema.parse(
+            provider === 'bedrock'
+                ? (body.additionalModelRequestFields ?? {})
+                : body,
+        );
+        return {
+            thinking: thinking?.type ?? null,
+            budget: thinking?.budget_tokens ?? 0,
+            effort: effortLevels.indexOf(outputConfig?.effort ?? ''),
+        };
+    };
+
+    it.each(
+        [...MODEL_PRESETS.anthropic, ...MODEL_PRESETS.bedrock].filter(
+            (preset) => preset.supportsReasoning,
+        ),
+    )(
+        'never reasons less when on than when off: $provider $name',
+        async (preset) => {
+            const off = await captureReasoning(preset, false);
+            const on = await captureReasoning(preset, true);
+
+            expect(on.thinking).not.toBeNull();
+            expect(off.thinking).toBeNull();
+            if (preset.reasoningStyle === 'adaptive') {
+                expect(off.effort).toBeGreaterThanOrEqual(0);
+                expect(on.effort).toBeGreaterThan(off.effort);
+            } else {
+                // These models take a thinking budget; some reject an effort.
+                expect([off.effort, on.effort]).toEqual([-1, -1]);
+                expect(on.budget).toBeGreaterThan(off.budget);
+            }
+        },
+    );
+});
+
 describe('OpenRouter model options', () => {
     it('surfaces the default and allowlisted models for the picker', () => {
         const models = getAvailableModels({

@@ -10537,6 +10537,7 @@ export class AiAgentService extends BaseService {
         const modelOptions = {
             ...getModel(copilotConfig, {
                 enableReasoning: false,
+                reasoningEffort: 'medium',
                 modelName: selectedModelName ?? undefined,
                 provider: selectedProvider,
                 trustPinnedModelName: true,
@@ -18349,6 +18350,10 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                 }
                 let modelProperties = getModel(copilotConfig, {
                     enableReasoning: prompt.modelConfig?.reasoning,
+                    // Long investigations lose too much at the low default.
+                    ...(responseExecution.mode === 'deep_research' && {
+                        reasoningEffort: 'medium' as const,
+                    }),
                     modelName: prompt.modelConfig?.modelName,
                     provider: prompt.modelConfig?.modelProvider as AnyType,
                 });

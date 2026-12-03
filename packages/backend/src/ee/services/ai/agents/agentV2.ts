@@ -1556,6 +1556,9 @@ export const buildPrepareStep = ({
     agentContext?: AgentContext;
 }) => {
     const forcedFirstStep = buildForcedFirstStep(args, tools);
+    // Set per step, not per turn: the SDK merges turn options into every step,
+    // and a step on the fast model may reject the main model's options.
+    const stepOptions = { providerOptions: args.providerOptions };
     const retryMarkersPersisted = new Set<string>();
     const checkedErrors = new Map<string, string | null>();
     const retryMarkerScope =
@@ -1740,12 +1743,13 @@ export const buildPrepareStep = ({
             activeTools === undefined &&
             stepBudgetOverride === undefined
         ) {
-            return forced;
+            return { ...stepOptions, ...forced };
         }
 
         const stepActiveTools = stepBudgetOverride?.activeTools ?? activeTools;
 
         return {
+            ...stepOptions,
             ...forced,
             ...(stepActiveTools !== undefined
                 ? { activeTools: stepActiveTools }
@@ -3218,7 +3222,6 @@ const runGenerateAgentResponse = async ({
                     ) !== null,
             ],
             abortSignal,
-            providerOptions: args.providerOptions,
             experimental_repairToolCall: repairToolCall,
             model: args.model,
             tools,
@@ -3681,7 +3684,6 @@ const runStreamAgentResponse = async ({
                         args.turnCard,
                     ) !== null,
             ],
-            providerOptions: args.providerOptions,
             experimental_repairToolCall: repairToolCall,
             model: args.model,
             tools,

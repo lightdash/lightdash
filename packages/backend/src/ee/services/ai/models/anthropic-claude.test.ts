@@ -320,7 +320,7 @@ describe('Anthropic gateways without context management', () => {
             {
                 modelName: 'claude-opus-4-7',
                 enableReasoning: true,
-                thinking: { type: 'adaptive' },
+                thinking: { type: 'adaptive', display: 'summarized' },
             },
         ].flatMap((scenario) =>
             (['generate', 'stream', 'simulated-stream'] as const).map(
