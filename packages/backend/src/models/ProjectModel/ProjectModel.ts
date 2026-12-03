@@ -331,6 +331,12 @@ export type StagedExploreWriteCheck = (
     saveUuid: string,
 ) => Promise<void>;
 
+export type DeploySourcePresence =
+    | 'first_source_with_dbt_connection'
+    | 'first_source_without_dbt_connection'
+    | 'other_source'
+    | 'missing';
+
 export type ProjectModelArguments = {
     database: Knex;
     lightdashConfig: LightdashConfig;
@@ -338,7 +344,7 @@ export type ProjectModelArguments = {
     googleIdentityTokenSource?: GoogleIdentityTokenSource;
 };
 
-const CACHED_EXPLORES_PG_LOCK_NAMESPACE = 1;
+export const CACHED_EXPLORES_PG_LOCK_NAMESPACE = 1;
 const DBT_SOURCE_WRITES_PG_LOCK_NAMESPACE = 6;
 
 type CachedWarehouseCredentials = {
@@ -4663,6 +4669,30 @@ export class ProjectModel {
 
     async getLegacyPrimaryExploreNames(projectUuid: string): Promise<string[]> {
         return getLegacyPrimaryExploreNames(this.database, projectUuid);
+    }
+
+    async getDeploySourcePresence(
+        projectUuid: string,
+        sourceUuid: string,
+        database: Knex = this.database,
+    ): Promise<DeploySourcePresence> {
+        const project = await database(ProjectTableName)
+            .select('dbt_source_uuid', 'dbt_connection_type')
+            .where('project_uuid', projectUuid)
+            .first();
+        if (!project) return 'missing';
+        if (sourceUuid === (project.dbt_source_uuid ?? projectUuid)) {
+            return project.dbt_connection_type === DbtProjectType.NONE
+                ? 'first_source_without_dbt_connection'
+                : 'first_source_with_dbt_connection';
+        }
+        const source = await database(ProjectDbtSourcesTableName)
+            .select('project_dbt_source_uuid')
+            .where('project_uuid', projectUuid)
+            .where('project_dbt_source_uuid', sourceUuid)
+            .where('is_primary', false)
+            .first();
+        return source ? 'other_source' : 'missing';
     }
 
     async assertSourceDeployOwnership(

@@ -796,7 +796,12 @@ With the flag on, the primary source is no longer special in three places:
   and its `warehouse_connection_uuid` stores the binding, as for any other
   source. A compile and a binding write the row. Reads of the additional
   sources leave this row out. A connection that the primary source is bound to
-  cannot be removed.
+  cannot be removed. A CLI deploy to the primary source checks the dbt
+  target against the connection that the primary source is bound to. A binding
+  of the primary source is refused while a "Refresh dbt" compile of the
+  project runs: "A compile of this project is running. Try again when it
+  ends." A "Test & deploy" compile does not take the project lock, so a binding
+  during it is not refused.
 
 The connection test before "Test & deploy" still uses the original connection.
 When the first source is a Lightdash YAML project and the project has other
@@ -863,6 +868,11 @@ time, with the flag on or off. A second request waits for the first to end,
 then checks the names and the order of the sources again. Two sources added at
 the same time get different precedences. A request that waits does not wait
 for a compile: adding and renaming a source during a compile work as before.
+
+When a source is removed while a CLI deploy to that source runs, the deploy
+is not saved: "The source of this deploy was removed while the deploy ran. The
+deploy was not saved and nothing in the project changed." The removal of the
+first source counts when it sets the project's own dbt connection to "none".
 
 A project update that sets the dbt connection to "none" removes the first
 source in the same way as the removal endpoint. This does not apply to a
@@ -965,7 +975,8 @@ so the explores carry the preview's source IDs. A preview whose upstream
 project has its own dbt connection, and a preview with no sources, still copy
 the upstream explores. A CLI deploy that matches no source is refused, as on a
 CLI project with sources, and the error lists only the sources the project
-has. The Semantic layer page, the source editor and the branch list still read
+has. A deploy that names the first source of such a project is refused
+in the same way when no source provides its dbt project. The Semantic layer page, the source editor and the branch list still read
 only the project's own repository; on such a project they say that the models
 are in the model sources. A project with no sources and no dbt connection of
 its own is a CLI project: the refresh fails with "This project has no model

@@ -566,6 +566,7 @@ import {
     type CliDeploySelection,
 } from '../cliDeploy';
 import { splitCliDeployedSources } from '../cliDeployedSource';
+import { assertDeploySourceStillPresent } from '../deploySourcePresence';
 import type { DirectAccessService } from '../DirectAccess/DirectAccessService';
 import { inferCliDeploySource } from '../inferCliDeploySource';
 import {
@@ -4359,6 +4360,14 @@ export class ProjectService
                   )
                 : null;
         const previewSources = previewResolution?.sourcesByPackage ?? null;
+        const isDeployIndividualDbtSourceCompileEnabled = async () =>
+            this.isIndividualDbtSourceCompileEnabled(
+                args.userUuid,
+                (
+                    deployProject ??
+                    (await this.projectModel.getSummary(args.projectUuid))
+                ).organizationUuid,
+            );
         const sourceSelection =
             hasAdditionalDbtSources === true && previewSources === null
                 ? await inferCliDeploySource(
@@ -4369,6 +4378,8 @@ export class ProjectService
                               this.dbtSourceRefCatalogModel,
                           warehouseConnectionModel:
                               this.warehouseConnectionModel,
+                          isIndividualDbtSourceCompileEnabled:
+                              isDeployIndividualDbtSourceCompileEnabled,
                           loadCompileState: async () => {
                               const project = await this.projectModel.get(
                                   args.projectUuid,
@@ -4432,6 +4443,8 @@ export class ProjectService
                             projectDbtSourcesModel: this.projectDbtSourcesModel,
                             warehouseConnectionModel:
                                 this.warehouseConnectionModel,
+                            isIndividualDbtSourceCompileEnabled:
+                                isDeployIndividualDbtSourceCompileEnabled,
                         },
                         args.projectUuid,
                         { ...cliDeploy, sourceUuid },
@@ -4469,10 +4482,24 @@ export class ProjectService
                           projectDbtSourcesModel: this.projectDbtSourcesModel,
                           warehouseConnectionModel:
                               this.warehouseConnectionModel,
+                          isIndividualDbtSourceCompileEnabled:
+                              isDeployIndividualDbtSourceCompileEnabled,
                       },
                       args.projectUuid,
                       selection,
                   );
+        const deploySourcePresence =
+            sourceSelection &&
+            deployProject &&
+            (await this.isIndividualDbtSourceCompileEnabled(
+                args.userUuid,
+                deployProject.organizationUuid,
+            ))
+                ? await this.projectModel.getDeploySourcePresence(
+                      args.projectUuid,
+                      sourceSelection.sourceUuid,
+                  )
+                : null;
         const { explores: uploadedExplores, ...metadata } = deploy;
         const uploadedExploreCount = uploadedExplores.length;
         const explores = sourceSelection?.explores ?? uploadedExplores;
@@ -4514,6 +4541,16 @@ export class ProjectService
                     writeChecks = [
                         async (trx, saveUuid) => {
                             await checkWrite?.(trx, saveUuid);
+                            if (sourceSelection && deploySourcePresence) {
+                                assertDeploySourceStillPresent(
+                                    deploySourcePresence,
+                                    await this.projectModel.getDeploySourcePresence(
+                                        args.projectUuid,
+                                        sourceSelection.sourceUuid,
+                                        trx,
+                                    ),
+                                );
+                            }
                             await this.projectModel.assertSourceDeployOwnership(
                                 args.projectUuid,
                                 sourceSelection?.sourceUuid ?? null,
