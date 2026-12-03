@@ -26,6 +26,7 @@ import MantineIcon from '../../components/common/MantineIcon';
 import MantineModal from '../../components/common/MantineModal';
 import { useSaveAiServiceAccount, useTestAiServiceAccount } from './api';
 import { getSnowflakeAiPrincipal } from './snowflakeAiPrincipal';
+import classes from './SnowflakeAiServiceAccountForm.module.css';
 
 const PRIVATE_KEY_LABELS = [
     'PRIVATE KEY',
@@ -237,7 +238,6 @@ export const SnowflakeAiServiceAccountForm = ({
             <Stack gap="sm">
                 <TextInput
                     label="User"
-                    placeholder="AI_AGENT"
                     autoComplete="off"
                     required
                     disabled={busy}
@@ -284,14 +284,13 @@ export const SnowflakeAiServiceAccountForm = ({
                                 required
                                 autosize
                                 minRows={4}
-                                maxRows={8}
+                                maxRows={6}
                                 spellCheck={false}
                                 autoComplete="off"
                                 placeholder={
                                     '-----BEGIN PRIVATE KEY-----\n…\n-----END PRIVATE KEY-----'
                                 }
-                                ff="monospace"
-                                fz="xs"
+                                classNames={{ input: classes.keyInput }}
                                 disabled={busy}
                                 {...form.getInputProps('privateKey')}
                             />
@@ -308,7 +307,6 @@ export const SnowflakeAiServiceAccountForm = ({
                 <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
                     <TextInput
                         label="Role"
-                        placeholder="AI_AGENT_ROLE"
                         autoComplete="off"
                         required
                         disabled={busy}
@@ -316,7 +314,6 @@ export const SnowflakeAiServiceAccountForm = ({
                     />
                     <TextInput
                         label="Warehouse"
-                        placeholder="AI_AGENT_WH"
                         autoComplete="off"
                         required
                         disabled={busy}
