@@ -19,8 +19,7 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "oxlint": "1.57.0",
-    "oxlint-tsgolint": "0.18.1",
+    "oxlint": "catalog:",
     "peggy": "4.2.0",
     "typescript": "7.0.2",
     "vitest": "5.1.0"

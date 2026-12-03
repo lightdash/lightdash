@@ -7,6 +7,7 @@ import { useLightdashApi } from '../../providers/LightdashApi/useLightdashApi';
 
 // Fetch through the shared API helper so SDK/iframe embeds send their JWT too.
 // Leaflet's default <img src> requests cannot attach authentication headers.
+// eslint-disable-next-line react/only-export-components
 export class AuthenticatedTileLayer extends L.GridLayer {
     private readonly requests = new Map<HTMLImageElement, AbortController>();
 

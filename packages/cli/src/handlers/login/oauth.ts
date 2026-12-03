@@ -26,11 +26,9 @@ export const openBrowser = async (url: string): Promise<boolean> => {
             if (childEnv !== null)
                 await execAsync(`start "${url}"`, { env: childEnv });
             else await execAsync(`start "${url}"`);
-        } else {
-            if (childEnv !== null)
-                await execAsync(`xdg-open "${url}"`, { env: childEnv });
-            else await execAsync(`xdg-open "${url}"`);
-        }
+        } else if (childEnv !== null)
+            await execAsync(`xdg-open "${url}"`, { env: childEnv });
+        else await execAsync(`xdg-open "${url}"`);
         return true;
     } catch (error) {
         GlobalState.debug(`> Could not open browser automatically: ${error}`);

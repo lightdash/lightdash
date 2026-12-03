@@ -26,8 +26,8 @@
     "devDependencies": {
         "@types/js-yaml": "4.0.9",
         "@types/node": "24.10.1",
-        "oxlint": "1.75.0",
-        "oxlint-tsgolint": "7.0.2001",
+        "oxlint": "catalog:",
+        "tsrs": "catalog:",
         "typescript": "npm:@typescript/typescript6@6.0.2"
     }
 }

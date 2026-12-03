@@ -6,6 +6,11 @@ packages:
 # Exact versions on pnpm add. The npm CLI equivalent (save-exact) stays in .npmrc.
 savePrefix: ''
 
+# One version of each tool for every package
+catalog:
+  oxlint: 1.96.0
+  tsrs: 7.1.0-beta.tsrs6
+
 overrides:
   'connect-session-knex@5.0.0>knex': 2.5.1
   react-is: 19.3.0

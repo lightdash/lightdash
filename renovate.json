@@ -191,7 +191,6 @@
         "tsx",
         "oxc-parser",
         "oxfmt",
-        "oxlint-tsgolint",
         "autoprefixer",
         "postcss"
       ]
