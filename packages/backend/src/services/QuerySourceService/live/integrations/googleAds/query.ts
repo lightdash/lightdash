@@ -85,7 +85,7 @@ export const googleAdsQuery: LiveQuery<
                 capacity: 1_000,
             },
         ],
-        note: 'Daily operations count against our developer token, shared by every customer (2,880 at Explorer access).',
+        note: "Daily operations count against the Google Cloud project of this server's Google sign-in client, shared by every customer (2,880 at Explorer access).",
     },
     // GAQL ANDs one flat list of conditions, so OR and nested groups are
     // refused. Dates are a finite range in the account's own time zone, and
