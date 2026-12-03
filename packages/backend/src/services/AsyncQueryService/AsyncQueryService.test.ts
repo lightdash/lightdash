@@ -16541,14 +16541,24 @@ describe('AsyncQueryService', () => {
                         ...overrides,
                     });
 
-                test('a composer tile run with no app state takes its own control value, and needs view on the dashboard', async () => {
+                const runComposerTile = ({
+                    tileUuid = 'tile-1',
+                    account = viewer,
+                    parameterControls,
+                    excludedParameterKeys,
+                }: {
+                    tileUuid?: string;
+                    account?: Account;
+                    parameterControls?: DashboardParameterControl[];
+                    excludedParameterKeys?: string[];
+                }) => {
                     const service = buildService().service as AnyType;
                     Object.assign(service, {
                         dashboardModel: {
                             getDashboardParameterStateByIdOrSlug: vi.fn(
                                 async () => ({
                                     parameters: undefined,
-                                    parameterControls: sharedKeyControls,
+                                    parameterControls,
                                     spaceUuid: 'dashboard-space-uuid',
                                 }),
                             ),
@@ -16564,37 +16574,47 @@ describe('AsyncQueryService', () => {
                             findExploreContainingTable: vi.fn(async () => null),
                         },
                     });
-                    const tileContext = (
-                        tileUuid: string,
-                        account: Account = viewer,
-                    ) =>
-                        service.getComposerTileContext({
-                            account,
-                            projectUuid,
-                            organizationUuid: 'organization-uuid',
-                            dashboardUuid: 'dashboard-uuid',
+                    return service.getComposerTileContext({
+                        account,
+                        projectUuid,
+                        organizationUuid: 'organization-uuid',
+                        dashboardUuid: 'dashboard-uuid',
+                        tileUuid,
+                        dashboardFilters: {
+                            dimensions: [],
+                            metrics: [],
+                            tableCalculations: [],
+                        },
+                        chartSavedValues: { status: 'Cancelled' },
+                        parameters: undefined,
+                        excludedParameterKeys,
+                    });
+                };
+
+                test('a composer tile run with no app state takes its own control value', async () => {
+                    const run = (tileUuid: string) =>
+                        runComposerTile({
                             tileUuid,
-                            dashboardFilters: {
-                                dimensions: [],
-                                metrics: [],
-                                tableCalculations: [],
-                            },
-                            chartSavedValues: { status: 'Cancelled' },
-                            parameters: undefined,
-                            excludedParameterKeys: undefined,
+                            parameterControls: sharedKeyControls,
                         });
-                    await expect(tileContext('tile-1')).resolves.toMatchObject({
+                    await expect(run('tile-1')).resolves.toMatchObject({
                         dashboardValues: { status: 'Shipped' },
                     });
-                    await expect(tileContext('tile-2')).resolves.toMatchObject({
+                    await expect(run('tile-2')).resolves.toMatchObject({
                         dashboardValues: { status: 'Returned' },
                     });
-                    await expect(tileContext('tile-3')).resolves.toMatchObject({
+                    await expect(run('tile-3')).resolves.toMatchObject({
                         dashboardValues: {},
                         excludedKeys: ['status'],
                     });
+                });
+
+                test('a composer tile run from the app needs view on the dashboard, with no saved controls too', async () => {
                     await expect(
-                        tileContext('tile-1', chartOnly),
+                        runComposerTile({
+                            account: chartOnly,
+                            excludedParameterKeys: [],
+                        }),
                     ).rejects.toThrow(ForbiddenError);
                 });
 
