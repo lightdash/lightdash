@@ -1,3 +1,11 @@
+# [3.507.0](https://github.com/lightdash/lightdash/compare/3.506.2...3.507.0) (2026-12-03)
+
+
+### Features
+
+* **dashboards:** the controls bar replaces the old filter bar for everyone ([#33705](https://github.com/lightdash/lightdash/issues/33705)) ([50c01ed](https://github.com/lightdash/lightdash/commit/50c01ed591c0b85a8db1c5d1f02062a2c1df5278))
+* **embed:** refresh embedded dashboard data with refreshKey ([#33977](https://github.com/lightdash/lightdash/issues/33977)) ([82d84dc](https://github.com/lightdash/lightdash/commit/82d84dc13dbf953513f03c80fa27bc5d9c7e740c))
+
 ## [3.506.2](https://github.com/lightdash/lightdash/compare/3.506.1...3.506.2) (2026-12-03)
 
 
