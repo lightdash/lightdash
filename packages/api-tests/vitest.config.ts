@@ -5,7 +5,7 @@ import { configDefaults, defineConfig } from 'vitest/config';
 // user's timezone and attributes, the seed project's results cache setting,
 // and the seeded dashboard. They run one at a time, after the parallel group has finished.
 const serialFiles = [
-    // Turn the org agent identity flag on, which refuses PATs on MCP for every file.
+    // Read or change the org's agent identity rules.
     'tests/aiAgentMarkerPostgres.test.ts',
     'tests/agentConnectSnowflakeStub.test.ts',
     'tests/agentIdentityBigQueryServiceAccount.test.ts',
@@ -18,8 +18,7 @@ const serialFiles = [
     // Assigns a temporary custom role on the seed project (projectPermissions).
     'tests/chartCustomSqlSavePermissions.test.ts',
     // Assigns temporary custom roles on the seed project, which a parallel
-    // preview creation would copy and leave the roles undeletable; toggles
-    // the org's dashboard-controls flag.
+    // preview creation would copy and leave the roles undeletable.
     'tests/composerChartPermissions.test.ts',
     // Toggles the org AI setting and a user attribute other files could read.
     'tests/dataAppAnalysisIsolation.test.ts',
@@ -33,8 +32,6 @@ const serialFiles = [
     // Turns the seed project's results cache on for live results.
     'tests/hydraLiveSource.test.ts',
     'tests/contentAsCode.test.ts',
-    // Toggles the org's composer-charts flag.
-    'tests/promotionNewSpacePermissions.test.ts',
 ];
 
 const shared = {

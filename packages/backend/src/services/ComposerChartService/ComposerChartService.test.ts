@@ -1927,7 +1927,10 @@ describe('ComposerChartService.getParameterReferences', () => {
 
 describe('ComposerChartService.get', () => {
     const setupGet = (owner: ComposerChartOwner) => {
-        const { service, composerChartModel, spacePermissionService } = setup();
+        // Existing charts stay readable with the flag off
+        const { service, composerChartModel, spacePermissionService } = setup({
+            flagEnabled: false,
+        });
         Object.assign(composerChartModel, {
             getOwner: vi.fn(async () => ({ projectUuid, owner })),
         });

@@ -5,7 +5,14 @@
         "typeAware": true
     },
     "ignorePatterns": ["package.json"],
+    "jsPlugins": [
+        {
+            "name": "live-suites",
+            "specifier": "./eslint-rules/eslint-plugin-live-suites.cjs"
+        }
+    ],
     "rules": {
+        "live-suites/no-feature-flag-api": "error",
         "import/prefer-default-export": "error",
         "@typescript-eslint/no-explicit-any": "off",
         "@typescript-eslint/no-loop-func": "off",

@@ -4,7 +4,6 @@ import {
     ChartType,
     ContentType,
     DashboardTileTypes,
-    FeatureFlags,
     FieldType,
     FilterOperator,
     getContentAsCodePathFromLtreePath,
@@ -68,7 +67,6 @@ import {
 
 const projectUuid = SEED_PROJECT.project_uuid;
 const chartsUrl = `/api/v2/projects/${projectUuid}/composer-charts`;
-const flagUrl = `/api/v2/feature-flag/${FeatureFlags.ComposerCharts}`;
 
 const tileRunUrl = `/api/v2/projects/${projectUuid}/query/dashboard-composer-chart`;
 const chartRunUrl = `/api/v2/projects/${projectUuid}/query/composer-chart`;
@@ -157,7 +155,6 @@ const sqlPipeline: CreateComposerChart['pipeline'] = {
 describe('Composer charts', () => {
     const tracker = new TestResourceTracker();
     let admin: ApiClient;
-    let clearFlag = false;
 
     const createDashboard = async () => {
         const resp = await admin.post<Body<Dashboard>>(
@@ -270,18 +267,10 @@ describe('Composer charts', () => {
 
     beforeAll(async () => {
         admin = await login();
-        const flag = await admin.get<Body<{ enabled: boolean }>>(flagUrl);
-        if (!flag.body.results.enabled) {
-            expect((await admin.post(flagUrl, { enabled: true })).status).toBe(
-                200,
-            );
-            clearFlag = true;
-        }
     });
 
     afterAll(async () => {
         await tracker.cleanup(admin);
-        if (clearFlag) expect((await admin.delete(flagUrl)).status).toBe(200);
     });
 
     it('saves a chart onto a dashboard', async () => {
@@ -856,49 +845,6 @@ describe('Composer charts', () => {
             expect(
                 (await pollRows(viewer, chartStageQueryUuid)).length,
             ).toBeGreaterThan(0);
-        });
-
-        it('refuses a run with the flag off while classic queries still run', async () => {
-            const { dashboard, chart, tileUuid } =
-                await createRunnableDashboard();
-            expect((await admin.post(flagUrl, { enabled: false })).status).toBe(
-                200,
-            );
-            try {
-                const refused = await admin.post<{
-                    error: { data?: { featureFlagId?: string } };
-                }>(
-                    tileRunUrl,
-                    runRequest(chart.uuid, dashboard.uuid, tileUuid),
-                    {
-                        failOnStatusCode: false,
-                    },
-                );
-                expect(refused.status).toBe(403);
-                expect(refused.body.error.data?.featureFlagId).toBe(
-                    FeatureFlags.ComposerCharts,
-                );
-                const classic = await admin.post(
-                    `/api/v2/projects/${projectUuid}/query/metric-query`,
-                    {
-                        context: 'dashboardView',
-                        query: {
-                            exploreName: 'orders',
-                            dimensions: ['orders_status'],
-                            metrics: ['orders_total_order_amount'],
-                            filters: {},
-                            sorts: [],
-                            limit: 10,
-                            tableCalculations: [],
-                        },
-                    },
-                );
-                expect(classic.status).toBe(200);
-            } finally {
-                expect(
-                    (await admin.post(flagUrl, { enabled: true })).status,
-                ).toBe(200);
-            }
         });
     });
 
@@ -1709,58 +1655,6 @@ describe('Composer charts', () => {
                 'Upgrade your CLI to 3.266.0 or later',
             );
         });
-
-        it('with the flag off, downloads and keeps what exists but refuses new or changed composer content', async () => {
-            const { dashboard, chart } = await createDashboardWithSqlChart();
-            const empty = await createDashboard();
-            const file = await downloadChart(chart.slug);
-            const dashboardFile = await downloadDashboard(dashboard.slug);
-            expect((await admin.post(flagUrl, { enabled: false })).status).toBe(
-                200,
-            );
-            try {
-                expect(await downloadChart(chart.slug)).toMatchObject({
-                    pipeline: chart.pipeline,
-                });
-                expect((await uploadChart(file)).body.results.action).toBe(
-                    'no changes',
-                );
-                expect((await uploadDashboard(dashboardFile)).status).toBe(200);
-                expect(
-                    composerChartUuidsOn(await getDashboard(dashboard.uuid)),
-                ).toEqual([chart.uuid]);
-
-                const changed = await uploadChart({ ...file, name: 'Changed' });
-                expect(changed.status).toBe(403);
-                expect(changed.body.error.message).toContain(
-                    `composer chart "${chart.slug}" cannot be created or changed`,
-                );
-                const created = await uploadChart({
-                    ...file,
-                    slug: `${chart.slug}-new`,
-                    dashboardSlug: empty.slug,
-                });
-                expect(created.status).toBe(403);
-
-                const removed = await uploadDashboard({
-                    ...dashboardFile,
-                    tiles: [],
-                });
-                expect(removed.status).toBe(200);
-                expect(
-                    composerChartUuidsOn(await getDashboard(dashboard.uuid)),
-                ).toEqual([]);
-                const readded = await uploadDashboard(dashboardFile);
-                expect(readded.status).toBe(403);
-                expect(readded.body.error.message).toContain(
-                    `composer chart tile "${chart.slug}" cannot be added`,
-                );
-            } finally {
-                expect(
-                    (await admin.post(flagUrl, { enabled: true })).status,
-                ).toBe(200);
-            }
-        });
     });
 
     describe('space-owned chart', () => {
@@ -1806,7 +1700,7 @@ describe('Composer charts', () => {
                 Body<ComposerChartRunResults> & { error: { message: string } }
             >(chartRunUrl, body, { failOnStatusCode: false });
 
-        it('lists in its space under Charts with its kind, counts in its space, and leaves both with the flag off', async () => {
+        it('lists in its space under Charts with its kind and counts in its space', async () => {
             const parent = await createSpace();
             const childResp = await admin.post<Body<Space>>(
                 `/api/v1/projects/${projectUuid}/spaces`,
@@ -1895,21 +1789,6 @@ describe('Composer charts', () => {
                 chartCount: 1,
                 charts: [expect.objectContaining({ uuid: chart.uuid })],
             });
-
-            expect((await admin.post(flagUrl, { enabled: false })).status).toBe(
-                200,
-            );
-            try {
-                expect(await list(child.uuid, charts)).toEqual([]);
-                expect(await childChartCount()).toMatchObject({
-                    chartCount: 0,
-                });
-                expect(await impact()).toMatchObject({ chartCount: 1 });
-            } finally {
-                expect(
-                    (await admin.post(flagUrl, { enabled: true })).status,
-                ).toBe(200);
-            }
         });
 
         // Skipped when SOFT_DELETE_ENABLED is off (delete is permanent)
@@ -1975,7 +1854,7 @@ describe('Composer charts', () => {
             expect(await listedFor(editor)).toEqual([]);
         });
 
-        it('MCP find_content finds a chart for a viewer of its space with its page link, not one in a space they cannot see, and none with the flag off', async () => {
+        it('MCP find_content finds a chart for a viewer of its space with its page link, and not one in a space they cannot see', async () => {
             const publicSpace = await createSpace();
             const privateSpace = await createSpace(false);
             const named = async (spaceUuid: string, name: string) => {
@@ -2022,19 +1901,6 @@ describe('Composer charts', () => {
             expect(await found(viewerMcp, hidden.name)).not.toContain(
                 hidden.uuid,
             );
-
-            expect((await admin.post(flagUrl, { enabled: false })).status).toBe(
-                200,
-            );
-            try {
-                expect(await found(viewerMcp, shown.name)).not.toContain(
-                    shown.uuid,
-                );
-            } finally {
-                expect(
-                    (await admin.post(flagUrl, { enabled: true })).status,
-                ).toBe(200);
-            }
         });
 
         it('renames a chart its space owns through MCP edit_content without a new version, and refuses an editor who can only view the space', async () => {
@@ -2538,35 +2404,6 @@ describe('Composer charts', () => {
             }
         });
 
-        it('refuses a create with the flag off while an existing chart still reads and runs', async () => {
-            const { space, chart } = await createSpaceChart();
-            expect((await admin.post(flagUrl, { enabled: false })).status).toBe(
-                200,
-            );
-            try {
-                const refused = await postChart(
-                    composerSpaceChartBody(space.uuid),
-                );
-                expect(refused.status).toBe(403);
-                expect(refused.body.error.data?.featureFlagId).toBe(
-                    FeatureFlags.ComposerCharts,
-                );
-                expect((await getChart(chart.uuid)).status).toBe(200);
-                expect(
-                    (
-                        await runChart(admin, {
-                            composerChartUuid: chart.uuid,
-                            invalidateCache: false,
-                        })
-                    ).status,
-                ).toBe(200);
-            } finally {
-                expect(
-                    (await admin.post(flagUrl, { enabled: true })).status,
-                ).toBe(200);
-            }
-        });
-
         it('runs a chart its space owns for a viewer of the space, recorded as the chart view with no dashboard', async () => {
             const { chart } = await createSpaceChart();
             const viewer = await loginAsViewer();
@@ -2788,7 +2625,7 @@ describe('Composer charts', () => {
             });
         });
 
-        it('search finds a chart for viewers of its space under the Charts filter, and none with the flag off', async () => {
+        it('search finds a chart for viewers of its space under the Charts filter', async () => {
             const token = `ledger${randomUUID().slice(0, 8)}`;
             const create = async (space: Space) => {
                 const created = await postChart({
@@ -2819,17 +2656,6 @@ describe('Composer charts', () => {
                 shared.uuid,
             ]);
             expect(await search(editor, SearchItemType.SQL_CHART)).toEqual([]);
-
-            expect((await admin.post(flagUrl, { enabled: false })).status).toBe(
-                200,
-            );
-            try {
-                expect(await search(admin)).toEqual([]);
-            } finally {
-                expect(
-                    (await admin.post(flagUrl, { enabled: true })).status,
-                ).toBe(200);
-            }
         });
 
         it('downloads as code under its own space with no dashboard, and re-uploads unchanged as no changes', async () => {
@@ -3509,7 +3335,7 @@ describe('Composer charts', () => {
             const read = async (uuid: string) =>
                 (await getChart(uuid)).body.results;
 
-            it('renames with no new version and the same slug, with the flag off too', async () => {
+            it('renames with no new version and the same slug', async () => {
                 const { chart } = await createSpaceChart();
                 const editor = await loginAsEditor();
                 const renamed = await rename(
@@ -3522,25 +3348,6 @@ describe('Composer charts', () => {
                     name: 'Renamed orders',
                     description: 'Why it matters',
                     slug: chart.slug,
-                    versionUuid: chart.versionUuid,
-                });
-
-                expect(
-                    (await admin.post(flagUrl, { enabled: false })).status,
-                ).toBe(200);
-                try {
-                    expect(
-                        (await rename(chart.uuid, { description: null }))
-                            .status,
-                    ).toBe(200);
-                } finally {
-                    expect(
-                        (await admin.post(flagUrl, { enabled: true })).status,
-                    ).toBe(200);
-                }
-                expect(await read(chart.uuid)).toMatchObject({
-                    name: 'Renamed orders',
-                    description: null,
                     versionUuid: chart.versionUuid,
                 });
             });
@@ -3578,7 +3385,7 @@ describe('Composer charts', () => {
                 expect((await read(chart.uuid)).name).toBe(chart.name);
             });
 
-            it('moves between spaces with no new version, with the flag off too', async () => {
+            it('moves between spaces with no new version', async () => {
                 const { chart } = await createSpaceChart();
                 const target = await createSpace();
                 const editor = await loginAsEditor();
@@ -3589,24 +3396,6 @@ describe('Composer charts', () => {
                     owner: { type: 'space', spaceUuid: target.uuid },
                     slug: chart.slug,
                     versionUuid: chart.versionUuid,
-                });
-
-                const back = await createSpace();
-                expect(
-                    (await admin.post(flagUrl, { enabled: false })).status,
-                ).toBe(200);
-                try {
-                    expect((await move(chart.uuid, back.uuid)).status).toBe(
-                        200,
-                    );
-                } finally {
-                    expect(
-                        (await admin.post(flagUrl, { enabled: true })).status,
-                    ).toBe(200);
-                }
-                expect((await read(chart.uuid)).owner).toEqual({
-                    type: 'space',
-                    spaceUuid: back.uuid,
                 });
             });
 
@@ -3798,7 +3587,7 @@ describe('Composer charts', () => {
                     )
                 ).body.results.data.map((item) => item.uuid);
 
-            it('deletes a chart its space owns, with the flag off too, so it no longer reads, runs or lists', async () => {
+            it('deletes a chart its space owns so it no longer reads, runs or lists', async () => {
                 const { space, chart } = await createSpaceChart();
                 const second = await postChart(
                     composerSpaceChartBody(space.uuid),
@@ -3833,18 +3622,9 @@ describe('Composer charts', () => {
                 ]);
 
                 expect(
-                    (await admin.post(flagUrl, { enabled: false })).status,
+                    (await deleteChart(second.body.results.uuid, editor))
+                        .status,
                 ).toBe(200);
-                try {
-                    expect(
-                        (await deleteChart(second.body.results.uuid, editor))
-                            .status,
-                    ).toBe(200);
-                } finally {
-                    expect(
-                        (await admin.post(flagUrl, { enabled: true })).status,
-                    ).toBe(200);
-                }
                 expect((await getChart(second.body.results.uuid)).status).toBe(
                     404,
                 );
@@ -4063,23 +3843,6 @@ describe('Composer charts', () => {
                 }
             };
 
-            const withFlagOff = async (act: () => Promise<void>) => {
-                expect(
-                    (await admin.post(flagUrl, { enabled: false })).status,
-                ).toBe(200);
-                try {
-                    expect(
-                        (await admin.get<Body<{ enabled: boolean }>>(flagUrl))
-                            .body.results.enabled,
-                    ).toBe(false);
-                    await act();
-                } finally {
-                    expect(
-                        (await admin.post(flagUrl, { enabled: true })).status,
-                    ).toBe(200);
-                }
-            };
-
             const composerItem = (uuid: string) => ({
                 uuid,
                 contentType: ContentType.COMPOSER_CHART,
@@ -4139,7 +3902,7 @@ describe('Composer charts', () => {
                 expect((await restore(chart.uuid)).status).toBe(404);
             });
 
-            it('lets anyone who manages deleted content restore it, with the flag off too, and no one else', async (ctx) => {
+            it('lets anyone who manages deleted content restore it, and no one else', async (ctx) => {
                 await skipWithoutSoftDelete(ctx);
                 const { chart } = await createSpaceChart();
                 const editor = await loginAsEditor();
@@ -4151,9 +3914,7 @@ describe('Composer charts', () => {
                 expect(
                     (await permanentlyDelete(chart.uuid, viewer)).status,
                 ).toBe(403);
-                await withFlagOff(async () => {
-                    expect((await restore(chart.uuid)).status).toBe(200);
-                });
+                expect((await restore(chart.uuid)).status).toBe(200);
                 expect((await getChart(chart.uuid)).status).toBe(200);
             });
 
@@ -4283,7 +4044,7 @@ describe('Composer charts', () => {
                 expect(await statuses()).toEqual([200, 200, 200, 200]);
             });
 
-            it('permanently deletes a deleted chart for good, with the flag off too, and refuses a live or dashboard-owned one', async (ctx) => {
+            it('permanently deletes a deleted chart for good, and refuses a live or dashboard-owned one', async (ctx) => {
                 await skipWithoutSoftDelete(ctx);
                 const { chart } = await createSpaceChart();
                 expect((await permanentlyDelete(chart.uuid)).status).toBe(404);
@@ -4291,11 +4052,9 @@ describe('Composer charts', () => {
                 expect((await deleteChart(chart.uuid, editor)).status).toBe(
                     200,
                 );
-                await withFlagOff(async () => {
-                    expect(
-                        (await permanentlyDelete(chart.uuid, editor)).status,
-                    ).toBe(200);
-                });
+                expect(
+                    (await permanentlyDelete(chart.uuid, editor)).status,
+                ).toBe(200);
                 expect((await restore(chart.uuid)).status).toBe(404);
                 expect(
                     (await recentlyDeleted()).map((item) => item.uuid),

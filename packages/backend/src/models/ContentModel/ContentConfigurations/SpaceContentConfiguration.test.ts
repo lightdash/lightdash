@@ -1,6 +1,7 @@
 import { ContentType } from '@lightdash/common';
 import knex from 'knex';
 import { MockClient } from 'knex-mock-client';
+import { ComposerChartsTableName } from '../../../database/entities/composerCharts';
 import { ContentFilters } from '../ContentModelTypes';
 import { spaceContentConfiguration } from './SpaceContentConfiguration';
 
@@ -31,6 +32,18 @@ describe('spaceContentConfiguration.getSummaryQuery rootSpaces search', () => {
             uuids: ['00000000-0000-0000-0000-000000000002'],
         });
         expect(sql).not.toContain('nlevel(path) = 1');
+    });
+});
+
+describe('spaceContentConfiguration chart count', () => {
+    it('counts composer charts only when they are listed', () => {
+        expect(
+            buildSql({
+                ...baseFilters,
+                composerCharts: { allowedSpaceUuids: [] },
+            }),
+        ).toContain(ComposerChartsTableName);
+        expect(buildSql(baseFilters)).not.toContain(ComposerChartsTableName);
     });
 });
 

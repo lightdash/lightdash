@@ -1,5 +1,4 @@
 import {
-    FeatureFlags,
     type AiAgentThread,
     type AiAgentThreadSummary,
     type SemanticLayerDraft,
@@ -21,8 +20,6 @@ const REPLY_TIMEOUT_MS = 840_000;
 describe('Semantic Studio agent', { concurrent: false }, () => {
     let admin: ApiClient;
     let projectUuid: string;
-    let clearFlag = false;
-    const flagUrl = `/api/v2/feature-flag/${FeatureFlags.SemanticStudioEditing}`;
     const studio = () => `/api/v1/projects/${projectUuid}/semantic-studio`;
 
     const readDraft = async (): Promise<SemanticLayerDraft> =>
@@ -79,20 +76,6 @@ describe('Semantic Studio agent', { concurrent: false }, () => {
 
     beforeAll(async () => {
         admin = await login();
-        const flag = await admin.get<Body<{ enabled: boolean }>>(flagUrl);
-        if (!flag.body.results.enabled) {
-            const enabled = await admin.post(
-                flagUrl,
-                { enabled: true },
-                { failOnStatusCode: false },
-            );
-            if (enabled.status !== 200) {
-                throw new Error(
-                    `Turning on ${FeatureFlags.SemanticStudioEditing} returned ${enabled.status}; the server needs LIGHTDASH_PREVIEW_FEATURE_FLAGS_ENABLED=true or the flag already on`,
-                );
-            }
-            clearFlag = true;
-        }
         const project = await admin.post<
             Body<{ project: { projectUuid: string } }>
         >('/api/v1/org/projects', {
@@ -119,7 +102,6 @@ describe('Semantic Studio agent', { concurrent: false }, () => {
         if (projectUuid) {
             await admin.delete(`/api/v1/org/projects/${projectUuid}`);
         }
-        if (clearFlag) await admin.delete(flagUrl);
     });
 
     it('builds a first model that compiles and publishes', async () => {
