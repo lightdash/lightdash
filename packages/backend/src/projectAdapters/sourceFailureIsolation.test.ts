@@ -87,6 +87,64 @@ it('says why a source failed without exposing credentials', async () => {
 
 it.each([
     [
+        'a GitLab token in a clone URL',
+        new UnexpectedGitError(
+            'Error while running "clone": fatal: unable to access \'https://lightdash:glpat-syntheticGitlabToken01@gitlab.example.com/acme/finance.git/\'',
+        ),
+        'glpat-syntheticGitlabToken01',
+    ],
+    [
+        'an Azure DevOps token in a clone URL',
+        new UnexpectedGitError(
+            'Error while running "clone": fatal: unable to access \'https://syntheticazuretoken0123456789@dev.azure.com/acme/analytics/_git/finance/\'',
+        ),
+        'syntheticazuretoken0123456789',
+    ],
+    [
+        'a GitLab token on its own',
+        new AuthorizationError(
+            'GitLab refused token glpat-syntheticGitlabToken01 for this repository',
+        ),
+        'glpat-syntheticGitlabToken01',
+    ],
+    [
+        'a dbt Cloud API key on its own',
+        new DbtError(
+            'Invalid service token dbtc_syntheticDbtCloudKey0123456789 for environment 1234',
+        ),
+        'dbtc_syntheticDbtCloudKey0123456789',
+    ],
+    [
+        'a dbt Cloud personal token on its own',
+        new DbtError(
+            'The token dbtu_syntheticDbtCloudUserToken01 cannot read environment 1234',
+        ),
+        'dbtu_syntheticDbtCloudUserToken01',
+    ],
+    [
+        'a dbt Cloud API key in an authorization header',
+        new DbtError(
+            'Request failed with headers {"Authorization":"Bearer syntheticDbtCloudKey0123456789"}',
+        ),
+        'syntheticDbtCloudKey0123456789',
+    ],
+])('masks %s in the reason', async (_case, cause, secret) => {
+    const { isolation } = setup(0);
+    const log = vi.spyOn(Logger, 'warn');
+    await isolation.skip(
+        'broken',
+        'Broken',
+        new DbtSourceError('Failed to load dbt source "Broken": x', cause),
+        'prepare',
+    );
+    expect(isolation.warnings[0]).toContain('*****');
+    expect(JSON.stringify([isolation.warnings, log.mock.calls])).not.toContain(
+        secret,
+    );
+});
+
+it.each([
+    [
         'a missing repository',
         new NotFoundError(
             'Could not find git repository "org/missing". Check that your personal access token has access to the repository and that the repository name is correct.',

@@ -220,8 +220,12 @@ import { type WarehouseConnectionCompileModel } from '../../models/WarehouseConn
 import { type WarehouseConnectionIdentityModel } from '../../models/WarehouseConnectionIdentityModel/WarehouseConnectionIdentityModel';
 import { WarehouseConnectionModel } from '../../models/WarehouseConnectionModel/WarehouseConnectionModel';
 import { WarehouseConnectionTablesModel } from '../../models/WarehouseConnectionTablesModel/WarehouseConnectionTablesModel';
+import { DbtAzureDevOpsProjectAdapter } from '../../projectAdapters/dbtAzureDevOpsProjectAdapter';
 import { DbtBaseProjectAdapter } from '../../projectAdapters/dbtBaseProjectAdapter';
 import { DbtBitBucketProjectAdapter } from '../../projectAdapters/dbtBitBucketProjectAdapter';
+import { DbtCloudIdeProjectAdapter } from '../../projectAdapters/dbtCloudIdeProjectAdapter';
+import { DbtGitlabProjectAdapter } from '../../projectAdapters/dbtGitlabProjectAdapter';
+import { DbtLocalCredentialsProjectAdapter } from '../../projectAdapters/dbtLocalCredentialsProjectAdapter';
 import {
     DbtNoneCredentialsProjectAdapter,
     NO_DBT_CONNECTION_COMPILE_MESSAGE,
@@ -19283,6 +19287,296 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
         expect(warehouseClientFromCredentials).toHaveBeenCalledWith(
             expect.objectContaining({ schema: 'marketing' }),
             undefined,
+        );
+    });
+
+    describe('a source in GitLab, Azure DevOps, dbt Cloud or a local dbt folder', () => {
+        const placedConnections: Array<
+            [
+                string,
+                ProjectDbtSource['dbtConnection'] & object,
+                new (...args: never[]) => unknown,
+            ]
+        > = [
+            [
+                'GitLab',
+                {
+                    type: DbtProjectType.GITLAB,
+                    personal_access_token: 'synthetic-gitlab-token',
+                    repository: 'acme/finance-dbt',
+                    branch: 'main',
+                    project_sub_path: '/',
+                    host_domain: 'gitlab.example.com',
+                },
+                DbtGitlabProjectAdapter,
+            ],
+            [
+                'Azure DevOps',
+                {
+                    type: DbtProjectType.AZURE_DEVOPS,
+                    personal_access_token: 'synthetic-azure-token',
+                    organization: 'acme',
+                    project: 'analytics',
+                    repository: 'finance-dbt',
+                    branch: 'main',
+                    project_sub_path: '/',
+                },
+                DbtAzureDevOpsProjectAdapter,
+            ],
+            [
+                'dbt Cloud',
+                {
+                    type: DbtProjectType.DBT_CLOUD_IDE,
+                    api_key: 'synthetic-dbt-cloud-key',
+                    environment_id: '1234',
+                },
+                DbtCloudIdeProjectAdapter,
+            ],
+            [
+                'a local dbt folder',
+                {
+                    type: DbtProjectType.DBT,
+                    project_dir: '/usr/app/finance',
+                },
+                DbtLocalCredentialsProjectAdapter,
+            ],
+        ];
+
+        it.each(placedConnections)(
+            "builds a source's adapter in %s",
+            async (_place, dbtConnection, adapterClass) => {
+                const projectService = getMockedProjectService(
+                    lightdashConfigWithGoogleOAuthMock,
+                ) as unknown as ProjectServiceInternals;
+                vi.spyOn(
+                    (
+                        projectService as unknown as {
+                            warehouseClientFactory: {
+                                toDbtTarget: (...args: unknown[]) => unknown;
+                            };
+                        }
+                    ).warehouseClientFactory,
+                    'toDbtTarget',
+                ).mockReturnValue({
+                    kind: 'target',
+                    target: { type: 'postgres' },
+                    environment: {},
+                });
+
+                const adapter = await projectService.buildSourceAdapter(
+                    dbtConnection,
+                    { database: null, schema: 'finance' },
+                    'org-uuid',
+                    primary,
+                    null,
+                    primary.dbtTargetPolicy,
+                );
+
+                expect(adapter).toBeInstanceOf(adapterClass);
+            },
+        );
+
+        it.each([
+            [
+                'GitLab',
+                placedConnections[0][1],
+                new DbtError(
+                    'Error while running "clone": fatal: unable to access \'https://lightdash:synthetic-gitlab-token@gitlab.example.com/acme/finance-dbt.git/\'',
+                ),
+            ],
+            [
+                'Azure DevOps',
+                placedConnections[1][1],
+                new DbtError(
+                    'Could not find git repository "https://synthetic-azure-token@dev.azure.com/acme/analytics/_git/finance-dbt"',
+                ),
+            ],
+            [
+                'dbt Cloud',
+                placedConnections[2][1],
+                new DbtError(
+                    'Invalid service token dbtc_synthetic-dbt-cloud-key for environment 1234',
+                ),
+            ],
+            [
+                'a local dbt folder',
+                placedConnections[3][1],
+                new DbtError('No dbt_project.yml found in /usr/app/finance'),
+            ],
+        ])(
+            'skips a failed source in %s without showing its credential',
+            async (_place, dbtConnection, error) => {
+                jobModel.appendJobStepWarning.mockClear();
+                const projectService = getMockedProjectService(
+                    lightdashConfigWithGoogleOAuthMock,
+                ) as unknown as ProjectServiceInternals;
+                vi.spyOn(
+                    projectService.featureFlagModel,
+                    'get',
+                ).mockImplementation(async (args) => {
+                    const { featureFlagId } = args as { featureFlagId: string };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            featureFlagId ===
+                            FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                });
+                vi.spyOn(
+                    projectAdapterModule,
+                    'projectAdapterFromConfig',
+                ).mockRejectedValueOnce(error);
+
+                const { failedDbtSourceUuids } =
+                    await projectService.buildMergedManifestAdapter({
+                        jobUuid: 'job-uuid',
+                        userUuid: 'user-uuid',
+                        projectUuid: 'project-uuid',
+                        organizationUuid: 'org-uuid',
+                        primary: {
+                            ...primary,
+                            adapter: buildAdapterWithManifest(
+                                buildManifest([
+                                    {
+                                        uniqueId: 'model.pkg_a.orders',
+                                        name: 'orders',
+                                        packageName: 'pkg_a',
+                                    },
+                                ]),
+                            ),
+                        },
+                        sources: [
+                            {
+                                ...buildSource('finance_dbt'),
+                                dbtConnection,
+                            },
+                        ],
+                        manifestFetchAdapters: [],
+                    });
+
+                expect(failedDbtSourceUuids).toEqual(['finance_dbt-uuid']);
+                expect(jobModel.appendJobStepWarning).toHaveBeenCalledWith(
+                    'job-uuid',
+                    JobStepType.COMPILING,
+                    expect.stringContaining('Source "finance_dbt" failed'),
+                );
+                expect(
+                    JSON.stringify(jobModel.appendJobStepWarning.mock.calls),
+                ).not.toMatch(/synthetic/);
+            },
+        );
+
+        it.each(placedConnections)(
+            'merges the explores of a source in %s with individual compile on',
+            async (_place, dbtConnection) => {
+                const projectService = getMockedProjectService(
+                    lightdashConfigWithGoogleOAuthMock,
+                ) as unknown as ProjectServiceInternals;
+                vi.spyOn(
+                    projectService.featureFlagModel,
+                    'get',
+                ).mockImplementation(async (args) => {
+                    const { featureFlagId } = args as { featureFlagId: string };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            featureFlagId ===
+                            FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                });
+                const fromConfig = vi
+                    .spyOn(projectAdapterModule, 'projectAdapterFromConfig')
+                    .mockResolvedValueOnce(
+                        buildAdapterWithManifest(
+                            buildManifest([
+                                {
+                                    uniqueId: 'model.finance.invoices',
+                                    name: 'invoices',
+                                    packageName: 'finance',
+                                },
+                            ]),
+                        ),
+                    );
+
+                const { adapter, failedDbtSourceUuids } =
+                    await projectService.buildMergedManifestAdapter({
+                        userUuid: 'user-uuid',
+                        projectUuid: 'project-uuid',
+                        organizationUuid: 'org-uuid',
+                        primary: {
+                            ...primary,
+                            cachedWarehouse: {
+                                warehouseCatalog: {},
+                                warehouseTables: {},
+                                onWarehouseCatalogChange: vi.fn(),
+                            },
+                            connection: {
+                                ...primary.connection,
+                                deriveClient: () => ({
+                                    ...warehouseClientMock,
+                                    getCatalog: vi.fn(async () => ({
+                                        analytics: {
+                                            public: {
+                                                orders: {
+                                                    id: DimensionType.NUMBER,
+                                                },
+                                                invoices: {
+                                                    id: DimensionType.NUMBER,
+                                                },
+                                            },
+                                        },
+                                    })),
+                                }),
+                            },
+                            adapter: buildAdapterWithManifest(
+                                buildManifest([
+                                    {
+                                        uniqueId: 'model.pkg_a.orders',
+                                        name: 'orders',
+                                        packageName: 'pkg_a',
+                                    },
+                                ]),
+                            ),
+                        },
+                        sources: [
+                            {
+                                ...buildSource('finance_dbt'),
+                                dbtConnection,
+                            },
+                        ],
+                        manifestFetchAdapters: [],
+                    });
+
+                expect(fromConfig.mock.calls[0][0]).toEqual(dbtConnection);
+                expect(adapter).toBeInstanceOf(DbtSourceSetProjectAdapter);
+                expect(failedDbtSourceUuids ?? []).toEqual([]);
+                const explores = await (
+                    adapter as DbtBaseProjectAdapter
+                ).compileAllExplores(undefined, false, true, true);
+                expect(
+                    explores
+                        .map((explore) => {
+                            const { dbtModelUniqueId, dbtSourceUuid } = (
+                                explore as Explore
+                            ).tables[(explore as Explore).baseTable];
+                            return { dbtModelUniqueId, dbtSourceUuid };
+                        })
+                        .sort((a, b) =>
+                            `${a.dbtModelUniqueId}`.localeCompare(
+                                `${b.dbtModelUniqueId}`,
+                            ),
+                        ),
+                ).toEqual([
+                    {
+                        dbtModelUniqueId: 'model.finance.invoices',
+                        dbtSourceUuid: 'finance_dbt-uuid',
+                    },
+                    {
+                        dbtModelUniqueId: 'model.pkg_a.orders',
+                        dbtSourceUuid: 'primary-source-uuid',
+                    },
+                ]);
+            },
         );
     });
 

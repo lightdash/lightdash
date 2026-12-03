@@ -24,7 +24,9 @@ import {
     type Account,
     type WarehouseLocation,
 } from '@lightdash/common';
+import { isEqual } from 'es-toolkit/compat';
 import { LightdashAnalytics } from '../analytics/LightdashAnalytics';
+import { isLocalDbtEnabled } from '../config/localDbtAvailability';
 import { LightdashConfig } from '../config/parseConfig';
 import { GithubAppInstallationsModel } from '../models/GithubAppInstallations/GithubAppInstallationsModel';
 import { ProjectDbtSourcesModel } from '../models/ProjectDbtSourcesModel';
@@ -34,7 +36,10 @@ import { hasSameDbtCredentialDestination } from '../utils/credentialDestination'
 import { omitDbtEnvironment } from '../utils/dbtProjectConfig';
 import { BaseService } from './BaseService';
 import { type FeatureFlagService } from './FeatureFlag/FeatureFlagService';
-import { isFirstSourceRemoved } from './perSourceCompileState';
+import {
+    isFirstSourceRemoved,
+    isPerSourceCompileSourceType,
+} from './perSourceCompileState';
 import { applyCurrentGithubInstallationId } from './ProjectService/resolveGithubInstallationId';
 
 type ProjectDbtSourcesServiceArguments = {
@@ -86,6 +91,22 @@ export class ProjectDbtSourcesService extends BaseService {
     ): Promise<void> {
         if (type === DbtProjectType.GITHUB || type === DbtProjectType.BITBUCKET)
             return;
+        if (
+            isPerSourceCompileSourceType(type) &&
+            (await this.isIndividualDbtSourceCompileEnabled(
+                account,
+                organizationUuid,
+            ))
+        ) {
+            if (
+                type === DbtProjectType.DBT &&
+                !isLocalDbtEnabled(this.lightdashConfig)
+            )
+                throw new ParameterError(
+                    'This server does not allow a local dbt project as a source',
+                );
+            return;
+        }
         if (type === DbtProjectType.MANIFEST) {
             const { enabled } = await this.featureFlagService.get({
                 user: { userUuid: account.user.id, organizationUuid },
@@ -98,22 +119,108 @@ export class ProjectDbtSourcesService extends BaseService {
         );
     }
 
-    private static requireBitbucketCredentials(
+    private static assertLightdashYamlSupported(
+        dbtConnection: DbtProjectConfigWithOptionalSecrets,
+    ): void {
+        if (
+            isPerSourceCompileSourceType(dbtConnection.type) &&
+            (dbtConnection as { semanticLayer?: string }).semanticLayer ===
+                'lightdash'
+        )
+            throw new ParameterError(
+                'Lightdash YAML models need a GitHub or Bitbucket source',
+            );
+    }
+
+    private static requireSourceCredentials(
         dbtConnection: DbtProjectConfigWithOptionalSecrets,
     ): DbtProjectConfig {
-        if (dbtConnection.type !== DbtProjectType.BITBUCKET) {
-            return dbtConnection;
+        switch (dbtConnection.type) {
+            case DbtProjectType.BITBUCKET: {
+                if (!dbtConnection.username?.trim()) {
+                    throw new ParameterError(
+                        'A Bitbucket dbt source needs a username',
+                    );
+                }
+                const { personal_access_token: personalAccessToken } =
+                    dbtConnection;
+                if (!personalAccessToken) {
+                    throw new ParameterError(
+                        'A Bitbucket dbt source needs an API token. Enter the token again when you change the repository, username or host.',
+                    );
+                }
+                return {
+                    ...dbtConnection,
+                    personal_access_token: personalAccessToken,
+                };
+            }
+            case DbtProjectType.GITLAB: {
+                const { personal_access_token: personalAccessToken } =
+                    dbtConnection;
+                if (!personalAccessToken)
+                    throw new ParameterError(
+                        'A GitLab source needs a personal access token. Enter the token again when you change the host or repository.',
+                    );
+                return {
+                    ...dbtConnection,
+                    personal_access_token: personalAccessToken,
+                };
+            }
+            case DbtProjectType.AZURE_DEVOPS: {
+                const { personal_access_token: personalAccessToken } =
+                    dbtConnection;
+                if (!personalAccessToken)
+                    throw new ParameterError(
+                        'An Azure DevOps source needs a personal access token. Enter the token again when you change the organization, project or repository.',
+                    );
+                return {
+                    ...dbtConnection,
+                    personal_access_token: personalAccessToken,
+                };
+            }
+            case DbtProjectType.DBT_CLOUD_IDE: {
+                const { api_key: apiKey } = dbtConnection;
+                if (!apiKey)
+                    throw new ParameterError(
+                        'A dbt Cloud source needs an API key. Enter the key again when you change the environment or the discovery API endpoint.',
+                    );
+                return { ...dbtConnection, api_key: apiKey };
+            }
+            default:
+                return dbtConnection;
         }
-        if (!dbtConnection.username?.trim()) {
-            throw new ParameterError('A Bitbucket dbt source needs a username');
+    }
+
+    private static sourceCredentialScope(
+        config: DbtProjectConfigWithOptionalSecrets,
+    ): unknown[] {
+        switch (config.type) {
+            case DbtProjectType.GITLAB:
+                return [config.repository];
+            case DbtProjectType.AZURE_DEVOPS:
+                return [config.organization, config.project, config.repository];
+            case DbtProjectType.DBT_CLOUD_IDE:
+                return [String(config.environment_id)];
+            default:
+                return [];
         }
-        const { personal_access_token: personalAccessToken } = dbtConnection;
-        if (!personalAccessToken) {
-            throw new ParameterError(
-                'A Bitbucket dbt source needs an API token. Enter the token again when you change the repository, username or host.',
-            );
-        }
-        return { ...dbtConnection, personal_access_token: personalAccessToken };
+    }
+
+    private static mergeStoredSourceSecrets(
+        incoming: DbtProjectConfigWithOptionalSecrets,
+        stored: DbtProjectConfig,
+    ): DbtProjectConfigWithOptionalSecrets {
+        if (
+            !isEqual(
+                ProjectDbtSourcesService.sourceCredentialScope(incoming),
+                ProjectDbtSourcesService.sourceCredentialScope(stored),
+            )
+        )
+            return incoming;
+        return ProjectDbtSourcesService.keepEmptyGithubToken(
+            ProjectModel.mergeMissingDbtConfigSecrets(incoming, stored),
+            stored,
+        );
     }
 
     /**
@@ -189,6 +296,26 @@ export class ProjectDbtSourcesService extends BaseService {
         return stripped as unknown as DbtProjectConfig;
     }
 
+    private static sourceIdentity(
+        config: DbtProjectConfig | null,
+    ): ReturnType<typeof ProjectDbtSourcesService.gitIdentity> {
+        if (config?.type === DbtProjectType.DBT_CLOUD_IDE)
+            return {
+                repository: null,
+                branch: null,
+                projectSubPath: null,
+                semanticLayer: 'dbt',
+            };
+        if (config?.type === DbtProjectType.DBT)
+            return {
+                repository: null,
+                branch: null,
+                projectSubPath: config.project_dir ?? null,
+                semanticLayer: 'dbt',
+            };
+        return ProjectDbtSourcesService.gitIdentity(config);
+    }
+
     private static toSummary(
         source: ProjectDbtSource,
     ): ProjectDbtSourceSummary {
@@ -200,7 +327,7 @@ export class ProjectDbtSourcesService extends BaseService {
             type: source.dbtConnection?.type ?? null,
             warehouseLocation: source.warehouseLocation,
             hasCredentialError: source.hasCredentialError,
-            ...ProjectDbtSourcesService.gitIdentity(source.dbtConnection),
+            ...ProjectDbtSourcesService.sourceIdentity(source.dbtConnection),
         };
     }
 
@@ -401,6 +528,9 @@ export class ProjectDbtSourcesService extends BaseService {
             organizationUuid,
             data.dbtConnection.type,
         );
+        ProjectDbtSourcesService.assertLightdashYamlSupported(
+            data.dbtConnection,
+        );
         ProjectDbtSourcesService.validateGithubPersonalAccessToken(
             data.dbtConnection,
         );
@@ -408,7 +538,7 @@ export class ProjectDbtSourcesService extends BaseService {
             data.dbtConnection,
         );
         const dbtConnection = await this.resolveGithubInstallationForSave(
-            ProjectDbtSourcesService.requireBitbucketCredentials(
+            ProjectDbtSourcesService.requireSourceCredentials(
                 data.dbtConnection,
             ),
             organizationUuid,
@@ -585,6 +715,9 @@ export class ProjectDbtSourcesService extends BaseService {
             );
         }
         if (data.dbtConnection) {
+            ProjectDbtSourcesService.assertLightdashYamlSupported(
+                data.dbtConnection,
+            );
             ProjectDbtSourcesService.validateGithubPersonalAccessToken(
                 data.dbtConnection,
             );
@@ -611,17 +744,14 @@ export class ProjectDbtSourcesService extends BaseService {
         // any the user did not re-enter from the stored connection.
         const mergedDbtConnection =
             data.dbtConnection && existing.dbtConnection
-                ? ProjectDbtSourcesService.keepEmptyGithubToken(
-                      ProjectModel.mergeMissingDbtConfigSecrets(
-                          data.dbtConnection,
-                          existing.dbtConnection,
-                      ),
+                ? ProjectDbtSourcesService.mergeStoredSourceSecrets(
+                      data.dbtConnection,
                       existing.dbtConnection,
                   )
                 : data.dbtConnection;
         const dbtConnection = mergedDbtConnection
             ? await this.resolveGithubInstallationForSave(
-                  ProjectDbtSourcesService.requireBitbucketCredentials(
+                  ProjectDbtSourcesService.requireSourceCredentials(
                       mergedDbtConnection,
                   ),
                   organizationUuid,

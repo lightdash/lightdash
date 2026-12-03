@@ -1236,14 +1236,35 @@ export type DbtBitBucketProjectConfigWithOptionalSecrets = Omit<
 > &
     Partial<Pick<DbtBitBucketProjectConfig, 'personal_access_token'>>;
 
+export type DbtGitlabProjectConfigWithOptionalSecrets = Omit<
+    DbtGitlabProjectConfig,
+    'personal_access_token'
+> &
+    Partial<Pick<DbtGitlabProjectConfig, 'personal_access_token'>>;
+
+export type DbtAzureDevOpsProjectConfigWithOptionalSecrets = Omit<
+    DbtAzureDevOpsProjectConfig,
+    'personal_access_token'
+> &
+    Partial<Pick<DbtAzureDevOpsProjectConfig, 'personal_access_token'>>;
+
+export type DbtCloudIDEProjectConfigWithOptionalSecrets = Omit<
+    DbtCloudIDEProjectConfig,
+    'api_key'
+> &
+    Partial<Pick<DbtCloudIDEProjectConfig, 'api_key'>>;
+
 export type DbtProjectConfigWithOptionalSecrets =
     | DbtLocalProjectConfig
     | DbtCloudIDEProjectConfig
+    | DbtCloudIDEProjectConfigWithOptionalSecrets
     | DbtGithubProjectConfig
     | DbtBitBucketProjectConfig
     | DbtBitBucketProjectConfigWithOptionalSecrets
     | DbtGitlabProjectConfig
+    | DbtGitlabProjectConfigWithOptionalSecrets
     | DbtAzureDevOpsProjectConfig
+    | DbtAzureDevOpsProjectConfigWithOptionalSecrets
     | DbtNoneProjectConfig
     | DbtManifestProjectConfig;
 
