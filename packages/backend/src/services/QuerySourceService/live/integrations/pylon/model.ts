@@ -8,7 +8,7 @@ import {
     buildLiveExploreDefinition,
     buildLiveExploreDefinitions,
     column,
-    defineLiveCatalogModel,
+    defineLiveModel,
     pickLiveFields,
     type LiveCatalog,
     type LiveCatalogColumn,
@@ -820,76 +820,72 @@ const PYLON_CUSTOM_OBJECT_RECORD: {
  * explore per custom object type the source names: Pylon can't list those,
  * so a Refresh reads the named ones.
  */
-export const pylonModel: LiveModel<ApiConnectorType.PYLON> =
-    defineLiveCatalogModel({
-        catalog: PYLON_CATALOG,
-        models: PYLON_MODELS,
-        // The custom fields of issues, accounts and contacts, then the named
-        // custom object types
-        scan: async ({ settings, runtime, previous }) => ({
-            customFields: await scanPylonCustomFields(runtime),
-            ...(await scanPylonCustomObjects({ settings, runtime, previous })),
-        }),
-        metadata: pylonCustomObjectsMetadataSchema.extend({
-            // Absent from scans stored before custom fields were read
-            customFields: pylonCustomFieldsMetadataSchema.catch({}),
-        }),
-        extend: ({ customObjects, customFields = {} }) => {
-            const scanned = DECLARED.map(({ table, model }) => ({
-                model,
-                table,
-                ...toPylonCustomFieldColumns(
-                    model.name,
-                    customFields[model.name as PylonCustomFieldExplore],
-                    {
-                        names: model.dimensions.map(
-                            (field) => field.name ?? field.column,
-                        ),
-                        keys: table.columns.map(({ key }) => key),
-                    },
-                ),
-            }));
-            const custom = customObjects.map((customObject) =>
-                toPylonCustomObjectTable(customObject, {
-                    reservedNames: PYLON_MODELS.map(({ name }) => name),
-                    maxRows: getPylonCustomObjectMaxRows(PYLON_MAX_PAGES),
-                    record: PYLON_CUSTOM_OBJECT_RECORD,
-                    customFieldFilters: PYLON_VALUE_FILTERS,
-                }),
-            );
-            return {
-                catalog: {
-                    columns: Object.fromEntries(
-                        scanned.map(({ table, columns }) => [
-                            table.name,
-                            columns,
-                        ]),
+export const pylonModel: LiveModel<ApiConnectorType.PYLON> = defineLiveModel({
+    catalog: PYLON_CATALOG,
+    models: PYLON_MODELS,
+    // The custom fields of issues, accounts and contacts, then the named
+    // custom object types
+    scan: async ({ settings, runtime, previous }) => ({
+        customFields: await scanPylonCustomFields(runtime),
+        ...(await scanPylonCustomObjects({ settings, runtime, previous })),
+    }),
+    metadata: pylonCustomObjectsMetadataSchema.extend({
+        // Absent from scans stored before custom fields were read
+        customFields: pylonCustomFieldsMetadataSchema.catch({}),
+    }),
+    extend: ({ customObjects, customFields = {} }) => {
+        const scanned = DECLARED.map(({ table, model }) => ({
+            model,
+            table,
+            ...toPylonCustomFieldColumns(
+                model.name,
+                customFields[model.name as PylonCustomFieldExplore],
+                {
+                    names: model.dimensions.map(
+                        (field) => field.name ?? field.column,
                     ),
-                    tables: custom.map(({ table }) => table),
+                    keys: table.columns.map(({ key }) => key),
                 },
-                fields: Object.fromEntries(
-                    scanned.map(({ model, table, columns, dimensions }) => [
-                        model.name,
-                        pickLiveFields(
-                            buildLiveExploreDefinition(
-                                {
-                                    ...table,
-                                    columns: [...table.columns, ...columns],
-                                },
-                                {
-                                    ...model,
-                                    dimensions: [
-                                        ...model.dimensions,
-                                        ...dimensions,
-                                    ],
-                                },
-                            ),
+            ),
+        }));
+        const custom = customObjects.map((customObject) =>
+            toPylonCustomObjectTable(customObject, {
+                reservedNames: PYLON_MODELS.map(({ name }) => name),
+                maxRows: getPylonCustomObjectMaxRows(PYLON_MAX_PAGES),
+                record: PYLON_CUSTOM_OBJECT_RECORD,
+                customFieldFilters: PYLON_VALUE_FILTERS,
+            }),
+        );
+        return {
+            catalog: {
+                columns: Object.fromEntries(
+                    scanned.map(({ table, columns }) => [table.name, columns]),
+                ),
+                tables: custom.map(({ table }) => table),
+            },
+            fields: Object.fromEntries(
+                scanned.map(({ model, table, columns, dimensions }) => [
+                    model.name,
+                    pickLiveFields(
+                        buildLiveExploreDefinition(
+                            {
+                                ...table,
+                                columns: [...table.columns, ...columns],
+                            },
+                            {
+                                ...model,
+                                dimensions: [
+                                    ...model.dimensions,
+                                    ...dimensions,
+                                ],
+                            },
                         ),
-                    ]),
-                ),
-                explores: custom.map(({ table, model }) =>
-                    buildLiveExploreDefinition(table, model),
-                ),
-            };
-        },
-    });
+                    ),
+                ]),
+            ),
+            explores: custom.map(({ table, model }) =>
+                buildLiveExploreDefinition(table, model),
+            ),
+        };
+    },
+});

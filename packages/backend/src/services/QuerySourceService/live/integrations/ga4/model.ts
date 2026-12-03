@@ -11,7 +11,7 @@ import {
     buildLiveExploreDefinition,
     buildLiveExploreDefinitions,
     column,
-    defineLiveCatalogModel,
+    defineLiveModel,
     NON_ADDITIVE,
     pickLiveFields,
     toLiveColumnKey,
@@ -587,46 +587,41 @@ export const scanGa4Metadata = async ({
     return { property: response.body };
 };
 
-export const ga4Model: LiveModel<ApiConnectorType.GA4> = defineLiveCatalogModel(
-    {
-        catalog: GA4_CATALOG,
-        models: GA4_MODELS,
-        // The report gets the property's custom definitions
-        scan: scanGa4Metadata,
-        metadata: z.object({
-            property: metadataSchema.optional().catch(undefined),
-        }),
-        extend: ({ property }) => {
-            const [table] = GA4_CATALOG.tables;
-            const [model] = GA4_MODELS;
-            const { columns, dimensions, metrics } = toGa4MetadataColumns(
-                property,
-                [...model.dimensions, ...model.metrics].map(
-                    (field) => field.name ?? field.column,
-                ),
-                table.columns.map(({ key }) => key),
-            );
-            return {
-                catalog: { columns: { [table.name]: columns } },
-                fields: {
-                    [model.name]: pickLiveFields(
-                        buildLiveExploreDefinition(
-                            {
-                                ...table,
-                                columns: [...table.columns, ...columns],
-                            },
-                            {
-                                ...model,
-                                dimensions: [
-                                    ...model.dimensions,
-                                    ...dimensions,
-                                ],
-                                metrics: [...model.metrics, ...metrics],
-                            },
-                        ),
+export const ga4Model: LiveModel<ApiConnectorType.GA4> = defineLiveModel({
+    catalog: GA4_CATALOG,
+    models: GA4_MODELS,
+    // The report gets the property's custom definitions
+    scan: scanGa4Metadata,
+    metadata: z.object({
+        property: metadataSchema.optional().catch(undefined),
+    }),
+    extend: ({ property }) => {
+        const [table] = GA4_CATALOG.tables;
+        const [model] = GA4_MODELS;
+        const { columns, dimensions, metrics } = toGa4MetadataColumns(
+            property,
+            [...model.dimensions, ...model.metrics].map(
+                (field) => field.name ?? field.column,
+            ),
+            table.columns.map(({ key }) => key),
+        );
+        return {
+            catalog: { columns: { [table.name]: columns } },
+            fields: {
+                [model.name]: pickLiveFields(
+                    buildLiveExploreDefinition(
+                        {
+                            ...table,
+                            columns: [...table.columns, ...columns],
+                        },
+                        {
+                            ...model,
+                            dimensions: [...model.dimensions, ...dimensions],
+                            metrics: [...model.metrics, ...metrics],
+                        },
                     ),
-                },
-            };
-        },
+                ),
+            },
+        };
     },
-);
+});

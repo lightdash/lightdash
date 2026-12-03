@@ -9,7 +9,6 @@
 export {
     ALL_PUSHDOWN_REFUSED,
     assertMaxRows,
-    defineLiveCatalogModel,
     defineLiveIntegration,
     defineLiveModel,
     formatTestCount,

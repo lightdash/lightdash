@@ -8,7 +8,7 @@ import {
     ADDITIVE,
     buildLiveExploreDefinitions,
     column,
-    defineLiveCatalogModel,
+    defineLiveModel,
     type LiveCatalog,
     type LiveCatalogColumn,
     type LiveCatalogTable,
@@ -461,5 +461,7 @@ export const [
     GITHUB_CONTRIBUTORS_EXPLORE,
 ] = GITHUB_EXPLORES;
 
-export const githubModel: LiveModel<ApiConnectorType.GITHUB> =
-    defineLiveCatalogModel({ catalog: GITHUB_CATALOG, models: GITHUB_MODELS });
+export const githubModel: LiveModel<ApiConnectorType.GITHUB> = defineLiveModel({
+    catalog: GITHUB_CATALOG,
+    models: GITHUB_MODELS,
+});

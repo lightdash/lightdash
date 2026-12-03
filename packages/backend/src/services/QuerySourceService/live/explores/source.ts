@@ -181,7 +181,7 @@ const keepLiveCatalogExtension = (
     catalog: LiveExtension['catalog'],
     explores: LiveExploreDefinition[],
 ): KeptLiveExtension['catalog'] => {
-    const declared = getLiveIntegration(connector).model.catalog?.tables ?? [];
+    const declared = getLiveIntegration(connector).model.catalog.tables;
     const columns = Object.fromEntries(
         declared.flatMap((table) => {
             const added = Object.hasOwn(catalog?.columns ?? {}, table.name)
@@ -312,17 +312,13 @@ export const getLiveExtension = (
 /**
  * A source's catalog: its integration's tables, each with the columns its
  * last Refresh found after its own, then the tables only the Refresh knows.
- * Null for an integration without a catalog.
  */
 export const getLiveSourceCatalog = (
     connector: ApiConnectorType,
     state: Pick<LiveSourceFieldState, 'scan'> &
         Partial<Pick<LiveSourceFieldState, 'legacy'>>,
-): LiveCatalog | null => {
+): LiveCatalog => {
     const { catalog } = getLiveIntegration(connector).model;
-    if (!catalog) {
-        return null;
-    }
     const extension = getLiveExtension(connector, state).catalog;
     return {
         kind: catalog.kind,

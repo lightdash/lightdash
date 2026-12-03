@@ -15,7 +15,7 @@ import {
     buildLiveExploreDefinition,
     buildLiveExploreDefinitions,
     column,
-    defineLiveCatalogModel,
+    defineLiveModel,
     pickLiveFields,
     toLiveColumnKey,
     toLiveModelName,
@@ -1003,7 +1003,7 @@ export const scanHubspotProperties = async ({
 };
 
 export const hubspotModel: LiveModel<ApiConnectorType.HUBSPOT> =
-    defineLiveCatalogModel({
+    defineLiveModel({
         catalog: HUBSPOT_CATALOG,
         models: HUBSPOT_MODELS,
         // Every object's table gets the properties the account has

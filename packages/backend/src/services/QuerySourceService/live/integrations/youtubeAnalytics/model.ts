@@ -9,7 +9,7 @@ import {
     ADDITIVE,
     buildLiveExploreDefinitions,
     column,
-    defineLiveCatalogModel,
+    defineLiveModel,
     NON_ADDITIVE,
     type LiveCatalog,
     type LiveColumnRegroup,
@@ -275,7 +275,7 @@ export const YOUTUBE_ANALYTICS_EXPLORES = [
 ] as const;
 
 export const youtubeAnalyticsModel: LiveModel<ApiConnectorType.YOUTUBE_ANALYTICS> =
-    defineLiveCatalogModel({
+    defineLiveModel({
         catalog: YOUTUBE_ANALYTICS_CATALOG,
         models: YOUTUBE_ANALYTICS_MODELS,
     });

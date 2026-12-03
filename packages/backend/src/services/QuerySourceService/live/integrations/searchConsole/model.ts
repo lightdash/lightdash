@@ -8,7 +8,7 @@ import {
     ADDITIVE,
     buildLiveExploreDefinitions,
     column,
-    defineLiveCatalogModel,
+    defineLiveModel,
     NON_ADDITIVE,
     ratio,
     type LiveCatalog,
@@ -216,7 +216,7 @@ export const SEARCH_CONSOLE_EXPLORES = [
 ] as const;
 
 export const searchConsoleModel: LiveModel<ApiConnectorType.SEARCH_CONSOLE> =
-    defineLiveCatalogModel({
+    defineLiveModel({
         catalog: SEARCH_CONSOLE_CATALOG,
         models: SEARCH_CONSOLE_MODELS,
     });

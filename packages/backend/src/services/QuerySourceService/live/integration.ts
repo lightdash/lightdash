@@ -33,28 +33,13 @@ export const defineLiveIntegration = <C extends ApiConnectorType, Request>(
 ): LiveIntegration<C> => integration as unknown as LiveIntegration<C>;
 
 /**
- * A model that reads the vendor's schema: `scan` returns what the vendor
- * answered, `metadata` states the parts kept of it, and `extend` receives
- * those.
+ * An integration's model: its catalog, and the default models built over
+ * the catalog's tables as its explores. A model that reads the vendor's
+ * schema adds `scan`, which returns what the vendor answered, `metadata`,
+ * which states the parts kept of it, and `extend`, which receives those and
+ * states the tables and columns it adds in `catalog`.
  */
-export const defineLiveModel = <C extends ApiConnectorType, Metadata>(model: {
-    explores: LiveModel<C>['explores'];
-    scan: (args: {
-        settings: ApiSourceOf<C>;
-        runtime: LiveRuntime;
-        previous: Metadata | null;
-    }) => Promise<unknown>;
-    metadata: z.ZodType<Metadata>;
-    extend: (metadata: Metadata) => LiveExtension;
-}): LiveModel<C> => model as unknown as LiveModel<C>;
-
-/**
- * A model with a catalog: its explores are the default models built over
- * the catalog's tables. A model that reads the vendor's schema adds `scan`,
- * `metadata` and `extend` as for `defineLiveModel`, and its `extend` states
- * the tables and columns it adds in `catalog`.
- */
-export const defineLiveCatalogModel = <C extends ApiConnectorType, Metadata>({
+export const defineLiveModel = <C extends ApiConnectorType, Metadata>({
     catalog,
     models,
     ...scanning

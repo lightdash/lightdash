@@ -9,7 +9,7 @@ import {
     ADDITIVE,
     buildLiveExploreDefinitions,
     column,
-    defineLiveCatalogModel,
+    defineLiveModel,
     NON_ADDITIVE,
     type LiveCatalog,
     type LiveColumnRegroup,
@@ -324,7 +324,7 @@ export const LINKEDIN_ADS_EXPLORES = [
 // organic_shares needs another API, permission and account, so it may
 // become its own integration; the name stays reserved here.
 export const linkedInAdsModel: LiveModel<ApiConnectorType.LINKEDIN_ADS> =
-    defineLiveCatalogModel({
+    defineLiveModel({
         catalog: LINKEDIN_ADS_CATALOG,
         models: LINKEDIN_ADS_MODELS,
     });

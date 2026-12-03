@@ -9,7 +9,7 @@ import {
     ADDITIVE,
     buildLiveExploreDefinitions,
     column,
-    defineLiveCatalogModel,
+    defineLiveModel,
     NON_ADDITIVE,
     ratio,
     type LiveCatalog,
@@ -578,7 +578,7 @@ export const [
 ] = MIXPANEL_EXPLORES;
 
 export const mixpanelModel: LiveModel<ApiConnectorType.MIXPANEL> =
-    defineLiveCatalogModel({
+    defineLiveModel({
         catalog: MIXPANEL_CATALOG,
         models: MIXPANEL_MODELS,
     });

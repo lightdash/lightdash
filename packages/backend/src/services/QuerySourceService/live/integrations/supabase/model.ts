@@ -10,7 +10,7 @@ import { z } from 'zod';
 import {
     buildLiveExploreDefinition,
     column as catalogColumn,
-    defineLiveCatalogModel,
+    defineLiveModel,
     toLiveModelName,
     toUniqueLiveColumnKeys,
     type LiveCatalogColumn,
@@ -340,7 +340,7 @@ export const scanSupabaseTables = async ({
 };
 
 export const supabaseModel: LiveModel<ApiConnectorType.SUPABASE> =
-    defineLiveCatalogModel({
+    defineLiveModel({
         // Every table is its own table and explore, named after it
         catalog: { kind: 'records', tables: [] },
         models: [],

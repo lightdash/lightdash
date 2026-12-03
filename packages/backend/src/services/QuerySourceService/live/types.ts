@@ -136,9 +136,9 @@ export type LiveExtension = {
      */
     explores?: LiveExploreDefinition[];
     /**
-     * What the scan adds to the catalog, for an integration with one: the
-     * tables behind `explores`, and more columns for declared tables, by
-     * table name. A column keyed like a declared one is left out.
+     * What the scan adds to the catalog: the tables behind `explores`, and
+     * more columns for declared tables, by table name. A column keyed like
+     * a declared one is left out.
      */
     catalog?: {
         tables?: LiveCatalogTable[];
@@ -147,25 +147,25 @@ export type LiveExtension = {
 };
 
 /**
- * The explores a source offers. `explores` is the list the integration's
- * code declares. For an API with a schema of its own, `scan` reads what
- * the vendor's workspace has, the core stores that metadata, and `extend`
- * turns it into more fields and explores on every build, so a deploy
- * changes every source's explores without calling any API. `scan`,
- * `metadata` and `extend` come together or not at all; write a model that
- * has them with `defineLiveModel`.
+ * What a source offers. `catalog` holds the tables every source has, and
+ * `explores` the default models built over them. For an API with a schema
+ * of its own, `scan` reads what the vendor's workspace has, the core stores
+ * that metadata, and `extend` turns it into more tables, columns, fields
+ * and explores on every build, so a deploy changes every source's explores
+ * without calling any API. `scan`, `metadata` and `extend` come together or
+ * not at all. Write a model with `defineLiveModel`.
  */
 export type LiveModel<C extends ApiConnectorType = ApiConnectorType> = {
     /**
-     * The tables every source has, with their columns and rules. With one,
-     * `explores` are its default models built over it; write such a model
-     * with `defineLiveCatalogModel`.
+     * The tables every source has, with their columns and rules. The
+     * planner and composer SQL read it; `explores` are built over it.
      */
-    catalog?: LiveCatalog;
+    catalog: LiveCatalog;
     /**
-     * The explores every source has, each with its fixed name. The first
-     * one's field edits are stored under bare field names. Empty for an
-     * integration whose explores all come from `extend`.
+     * The explores every source has, each with its fixed name and the
+     * catalog table it reads. The first one's field edits are stored under
+     * bare field names. Empty for an integration whose explores all come
+     * from `extend`.
      */
     explores: readonly LiveExploreDefinition[];
 } & (
