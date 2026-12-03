@@ -1,2 +1,2 @@
-{{ config(materialized='view', schema='jaffle', alias='orders') }}
-select * from jaffle.orders
+{{ config(materialized='view', schema='jaffle', alias='stg_orders') }}
+select * from jaffle.stg_orders
