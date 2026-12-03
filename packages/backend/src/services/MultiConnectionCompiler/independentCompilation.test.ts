@@ -14,6 +14,7 @@ import {
     type DbtRawModelNode,
     type Explore,
     type ExploreError,
+    type LightdashProjectConfig,
     type PlainExploreNameOwners,
     type WarehouseClient,
 } from '@lightdash/common';
@@ -2183,5 +2184,90 @@ describe('project config when sources compile individually on several connection
                     .spotlight.categories ?? {},
             ),
         ).toEqual(['from_primary', 'from_later']);
+    });
+
+    const lastSavedConfig: LightdashProjectConfig = {
+        spotlight: {
+            default_visibility: 'show',
+            categories: {
+                from_primary: { label: 'Old primary label', color: 'gray' },
+                from_analytics: { label: 'from_analytics', color: 'gray' },
+                from_later: { label: 'from_later', color: 'gray' },
+            },
+        },
+    };
+
+    it('keeps the last saved config of the sources of a connection that fails', async () => {
+        const { h, input } = threeConnections();
+        failCatalogOn(h, WarehouseTypes.TRINO);
+        const loadLastSavedProjectConfig = vi.fn(async () => lastSavedConfig);
+
+        const compilation = await h.compiler.compile({
+            ...input,
+            loadLastSavedProjectConfig,
+        });
+        const explores = await collect(compilation.exploreStream);
+
+        expect(compilation.warnings).toEqual([
+            'Connection "Trino (tpch)" failed to compile, so its previous explores are kept and the project config of its sources from the last successful refresh is still in use: catalog unavailable',
+        ]);
+        expect(categoryErrors(explores)).toEqual({
+            primary_orders: [],
+            calendar: [],
+        });
+        expect(
+            await compilation.originalAdapter.getLightdashProjectConfig(),
+        ).toEqual({
+            spotlight: {
+                default_visibility: 'show',
+                categories: {
+                    from_primary: { label: 'from_primary' },
+                    from_later: { label: 'from_later' },
+                    from_analytics: { label: 'from_analytics', color: 'gray' },
+                },
+            },
+        });
+        expect(loadLastSavedProjectConfig).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the last saved config of a source that fails to load on another connection', async () => {
+        const { h, input } = threeConnections();
+        const fetchSource = h.fetchSourceManifest.getMockImplementation()!;
+        h.fetchSourceManifest.mockImplementation(
+            async (dbtSource, credentials, connection) => {
+                if (dbtSource.name === 'analytics') throw missing();
+                return fetchSource(dbtSource, credentials, connection);
+            },
+        );
+
+        const compilation = await h.compiler.compile({
+            ...input,
+            loadLastSavedProjectConfig: async () => lastSavedConfig,
+        });
+        const explores = await collect(compilation.exploreStream);
+
+        expect(categoryErrors(explores)).toEqual({
+            primary_orders: [],
+            calendar: [],
+        });
+        expect(
+            Object.keys(
+                (await compilation.originalAdapter.getLightdashProjectConfig())
+                    .spotlight.categories ?? {},
+            ),
+        ).toEqual(['from_primary', 'from_later', 'from_analytics']);
+    });
+
+    it('reads no saved config when every connection compiles', async () => {
+        const { h, input } = threeConnections();
+        const loadLastSavedProjectConfig = vi.fn(async () => lastSavedConfig);
+
+        const compilation = await h.compiler.compile({
+            ...input,
+            loadLastSavedProjectConfig,
+        });
+        await collect(compilation.exploreStream);
+
+        expect(loadLastSavedProjectConfig).not.toHaveBeenCalled();
     });
 });
