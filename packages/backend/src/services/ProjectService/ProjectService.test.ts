@@ -18592,6 +18592,151 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
             ]);
         });
 
+        it('compiles every source with the config of every source that loads and none from a source that fails', async () => {
+            const projectService = buildService(2);
+            vi.spyOn(projectService.featureFlagModel, 'get').mockImplementation(
+                async (args) => {
+                    const { featureFlagId } = args as { featureFlagId: string };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            featureFlagId ===
+                            FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                },
+            );
+            const usingCategory = (
+                manifest: DbtManifest,
+                uniqueId: string,
+                category: string,
+            ) => {
+                const copy = structuredClone(manifest);
+                (
+                    copy.nodes[uniqueId] as unknown as {
+                        meta: Record<string, unknown>;
+                    }
+                ).meta = { spotlight: { categories: [category] } };
+                return copy;
+            };
+            const adapterWithCategory = (
+                manifest: DbtManifest,
+                category: string,
+            ) =>
+                ({
+                    ...buildAdapterWithManifest(manifest),
+                    getLightdashProjectConfig: vi.fn(async () => ({
+                        spotlight: {
+                            default_visibility: 'show',
+                            categories: { [category]: { label: category } },
+                        },
+                    })),
+                }) as unknown as ProjectAdapter;
+            const sourceB = { ...buildSource('source-b'), precedence: 1 };
+            const sourceC = { ...buildSource('source-c'), precedence: 2 };
+            const sourceAdapters = new Map<unknown, ProjectAdapter>([
+                [
+                    sourceB.dbtConnection,
+                    {
+                        ...adapterWithCategory(sourceManifest(), 'from_b'),
+                        getDbtManifest: vi.fn(async () => {
+                            throw new Error('dbt ls failed in source-b');
+                        }),
+                    } as unknown as ProjectAdapter,
+                ],
+                [
+                    sourceC.dbtConnection,
+                    adapterWithCategory(
+                        usingCategory(
+                            buildManifest([
+                                {
+                                    uniqueId: 'model.pkg_c.payments',
+                                    name: 'payments',
+                                    packageName: 'pkg_c',
+                                },
+                            ]),
+                            'model.pkg_c.payments',
+                            'from_b',
+                        ),
+                        'from_c',
+                    ),
+                ],
+            ]);
+            vi.spyOn(projectService, 'buildSourceAdapter').mockImplementation(
+                async (dbtConnection) => sourceAdapters.get(dbtConnection)!,
+            );
+
+            const resolved = await projectService.buildMergedManifestAdapter({
+                userUuid: 'user-uuid',
+                projectUuid: 'project-uuid',
+                organizationUuid: 'org-uuid',
+                primary: {
+                    ...primary,
+                    cachedWarehouse: {
+                        warehouseCatalog: {},
+                        warehouseTables: {},
+                        onWarehouseCatalogChange: vi.fn(),
+                    },
+                    connection: {
+                        ...primary.connection,
+                        deriveClient: () => ({
+                            ...warehouseClientMock,
+                            getCatalog: vi.fn(async () => ({
+                                analytics: {
+                                    public: {
+                                        orders: { id: DimensionType.NUMBER },
+                                        payments: { id: DimensionType.NUMBER },
+                                    },
+                                },
+                            })),
+                        }),
+                    },
+                    adapter: adapterWithCategory(
+                        usingCategory(
+                            primaryManifest(),
+                            'model.pkg_a.orders',
+                            'from_c',
+                        ),
+                        'from_primary',
+                    ),
+                },
+                sources: [sourceB, sourceC],
+                manifestFetchAdapters: [],
+            });
+            const explores = await (
+                resolved.adapter as DbtBaseProjectAdapter
+            ).compileAllExplores(undefined, false, true, true);
+
+            expect(resolved.failedDbtSourceUuids).toEqual(['source-b-uuid']);
+            expect(
+                Object.fromEntries(
+                    explores.map((explore) => [
+                        explore.dbtModelIdentity?.modelName,
+                        'errors' in explore
+                            ? explore.errors.map(({ message }) => message)
+                            : [],
+                    ]),
+                ),
+            ).toEqual({
+                orders: [],
+                payments: [
+                    expect.stringContaining('Invalid spotlight categories'),
+                ],
+            });
+            expect(
+                await (
+                    resolved.adapter as DbtBaseProjectAdapter
+                ).getLightdashProjectConfig(),
+            ).toEqual({
+                spotlight: {
+                    default_visibility: 'show',
+                    categories: {
+                        from_primary: { label: 'from_primary' },
+                        from_c: { label: 'from_c' },
+                    },
+                },
+            });
+        });
+
         it('carries a source with broken credentials and fetches the primary', async () => {
             const events: string[] = [];
             const projectService = buildService(2);

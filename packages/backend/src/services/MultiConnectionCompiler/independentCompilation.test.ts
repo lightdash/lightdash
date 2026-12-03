@@ -28,6 +28,7 @@ import {
     type CompileGroupPlan,
 } from '../../projectAdapters/CompileGroup';
 import { CompileSecretValues } from '../../projectAdapters/sourceFailureIsolation';
+import { type SourceProjectFiles } from '../../types';
 import { warehouseClientMock } from '../../utils/QueryBuilder/MetricQueryBuilder.mock';
 import { validExplore } from '../ProjectService/ProjectService.mock';
 import {
@@ -1981,5 +1982,203 @@ describe('join rules across connections when sources compile individually', () =
             dbtSourceUuid: 'analytics-uuid',
             dbtSourceName: 'analytics',
         });
+    });
+});
+
+describe('project config when sources compile individually on several connections', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const configWithCategory = (
+        category: string,
+        contextId: string,
+    ): SourceProjectFiles => ({
+        lightdashProjectConfig: {
+            spotlight: {
+                default_visibility: 'show',
+                categories: { [category]: { label: category } },
+            },
+        },
+        projectContext: [
+            {
+                id: contextId,
+                kind: 'context',
+                content: `About ${contextId}`,
+                terms: [],
+                objects: [],
+            },
+        ],
+    });
+    const sourceSetups: Record<
+        string,
+        {
+            project: string;
+            model: string;
+            usesCategory: string;
+            projectFiles: SourceProjectFiles;
+        }
+    > = {
+        primary: {
+            project: 'primary_project',
+            model: 'primary_orders',
+            usesCategory: 'from_later',
+            projectFiles: configWithCategory('from_primary', 'primary_context'),
+        },
+        analytics: {
+            project: 'analytics',
+            model: 'orders',
+            usesCategory: 'from_later',
+            projectFiles: configWithCategory(
+                'from_analytics',
+                'analytics_context',
+            ),
+        },
+        shared: {
+            project: 'shared_dimensions',
+            model: 'calendar',
+            usesCategory: 'from_analytics',
+            projectFiles: configWithCategory('from_later', 'later_context'),
+        },
+    };
+    const threeConnections = () => {
+        const h = harness({ providerGroup: 'later' });
+        const { input } = compileInputWithPrimarySource(h);
+        h.fetchSourceManifest.mockImplementation(
+            async (dbtSource, credentials) => {
+                const setup = sourceSetups[dbtSource.name];
+                const fetched = manifest(
+                    setup.project,
+                    setup.model,
+                    credentials.type === WarehouseTypes.TRINO
+                        ? SupportedDbtAdapter.TRINO
+                        : SupportedDbtAdapter.POSTGRES,
+                );
+                const node = Object.values(fetched.nodes)[0] as DbtRawModelNode;
+                node.meta = {
+                    spotlight: { categories: [setup.usesCategory] },
+                };
+                return {
+                    manifest: fetched,
+                    timings: {
+                        gitRefreshMs: null,
+                        depsMs: null,
+                        manifestMs: 0,
+                    },
+                    projectFiles: setup.projectFiles,
+                };
+            },
+        );
+        return { h, input };
+    };
+    const failCatalogOn = (
+        h: ReturnType<typeof harness>,
+        type: CreateWarehouseCredentials['type'],
+    ) => {
+        const withClient = h.withWarehouseClient.getMockImplementation()!;
+        h.withWarehouseClient.mockImplementation(
+            async (request, context, callback) =>
+                withClient(request, context, async (connection) =>
+                    callback(
+                        connection.connectionCredentials.type === type
+                            ? {
+                                  ...connection,
+                                  warehouseClient: {
+                                      ...connection.warehouseClient,
+                                      getCatalog: vi.fn(async () => {
+                                          throw new Error(
+                                              'catalog unavailable',
+                                          );
+                                      }),
+                                  },
+                              }
+                            : connection,
+                    ),
+                ),
+        );
+    };
+    const categoryErrors = (explores: (Explore | ExploreError)[]) =>
+        Object.fromEntries(
+            explores.map((explore) => [
+                explore.dbtModelIdentity?.modelName,
+                isExploreError(explore)
+                    ? explore.errors.map(({ message }) => message)
+                    : [],
+            ]),
+        );
+
+    it('compiles every connection with the config of every source', async () => {
+        const { h, input } = threeConnections();
+
+        const compilation = await h.compiler.compile(input);
+        const explores = await collect(compilation.exploreStream);
+
+        expect(categoryErrors(explores)).toEqual({
+            primary_orders: [],
+            orders: [],
+            calendar: [],
+        });
+        expect(
+            await compilation.originalAdapter.getLightdashProjectConfig(),
+        ).toEqual({
+            spotlight: {
+                default_visibility: 'show',
+                categories: {
+                    from_primary: { label: 'from_primary' },
+                    from_analytics: { label: 'from_analytics' },
+                    from_later: { label: 'from_later' },
+                },
+            },
+        });
+    });
+
+    it('takes no config from a connection that fails after its sources were fetched', async () => {
+        const { h, input } = threeConnections();
+        failCatalogOn(h, WarehouseTypes.TRINO);
+
+        const compilation = await h.compiler.compile(input);
+        const explores = await collect(compilation.exploreStream);
+
+        expect(compilation.warnings).toEqual([
+            'Connection "Trino (tpch)" failed to compile, so its previous explores are kept: catalog unavailable',
+        ]);
+        expect(categoryErrors(explores)).toEqual({
+            primary_orders: [],
+            calendar: [expect.stringContaining('Invalid spotlight categories')],
+        });
+        expect(
+            await compilation.originalAdapter.getLightdashProjectConfig(),
+        ).toEqual({
+            spotlight: {
+                default_visibility: 'show',
+                categories: {
+                    from_primary: { label: 'from_primary' },
+                    from_later: { label: 'from_later' },
+                },
+            },
+        });
+        expect(
+            (await compilation.originalAdapter.getProjectContext()).map(
+                ({ id }) => id,
+            ),
+        ).toEqual(['primary_context', 'later_context']);
+    });
+
+    it('takes no config from a source that fails to load', async () => {
+        const { h, input } = threeConnections();
+        const fetchSource = h.fetchSourceManifest.getMockImplementation()!;
+        h.fetchSourceManifest.mockImplementation(
+            async (dbtSource, credentials, connection) => {
+                if (dbtSource.name === 'analytics') throw missing();
+                return fetchSource(dbtSource, credentials, connection);
+            },
+        );
+
+        const compilation = await h.compiler.compile(input);
+
+        expect(
+            Object.keys(
+                (await compilation.originalAdapter.getLightdashProjectConfig())
+                    .spotlight.categories ?? {},
+            ),
+        ).toEqual(['from_primary', 'from_later']);
     });
 });
