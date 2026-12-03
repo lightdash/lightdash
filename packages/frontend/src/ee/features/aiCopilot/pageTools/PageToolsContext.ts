@@ -8,6 +8,6 @@ export type PageToolRunner = (
 
 export const PageToolsContext = createContext<PageToolRunner | null>(null);
 
-/** The runner for this chat's page tool calls; null where the chat cannot act on the page. */
+/** The runner for this chat's page tool calls; null where the chat is not beside a page. */
 export const usePageToolRunner = (): PageToolRunner | null =>
     useContext(PageToolsContext);

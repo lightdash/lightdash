@@ -57,9 +57,6 @@ export const toolPageOutputSchema = structuredToolOutputSchema({
     structuredContent: pageStateSchema,
 });
 
-export type ToolReadPageArgs = z.infer<typeof toolReadPageArgsSchema>;
-export type ToolNavigateToArgs = z.infer<typeof toolNavigateToArgsSchema>;
-export type ToolPageOutput = z.infer<typeof toolPageOutputSchema>;
 
 /** What the browser sends back after carrying out a page tool call. */
 export const pageToolBrowserResultSchema = z.object({

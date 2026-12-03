@@ -163,8 +163,8 @@ export enum FeatureFlags {
     AiAgentAskUser = 'ai-agent-ask-user',
 
     /**
-     * Let the Ask AI panel read the page the user has open, act on it and
-     * take them to other pages. Web app panel only; never embeds or Slack.
+     * Let the Ask AI panel read the page the user has open and take them
+     * to other pages. Web app panel only; never embeds or Slack.
      * Off by default; enable per org.
      */
     AiAgentPageTools = 'ai-agent-page-tools',
