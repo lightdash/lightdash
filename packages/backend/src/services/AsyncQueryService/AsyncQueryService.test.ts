@@ -17067,6 +17067,220 @@ describe('AsyncQueryService', () => {
             );
         });
 
+        describe('field value search with an aggregate', () => {
+            const buildSearch = (explore: Explore = validExplore) => {
+                const { service, execute } = buildService();
+                (service.projectModel as AnyType).findExploreByTableName =
+                    vi.fn(async () => explore);
+                const prepare = (service as AnyType)
+                    .prepareMetricQueryAsyncQueryArgs as import('vitest').Mock;
+                const search = (
+                    args: Partial<
+                        Parameters<
+                            AsyncQueryService['executeAsyncFieldValueSearch']
+                        >[0]
+                    > = {},
+                ) =>
+                    service.executeAsyncFieldValueSearch({
+                        account: sessionAccount,
+                        projectUuid,
+                        table: 'a',
+                        fieldId: 'a_dim1',
+                        search: '',
+                        context: QueryExecutionContext.FILTER_AUTOCOMPLETE,
+                        ...args,
+                    });
+                return { service, execute, prepare, search };
+            };
+            const exploreWithDim1 = (
+                dim1: Partial<Explore['tables'][string]['dimensions'][string]>,
+            ): Explore => ({
+                ...validExplore,
+                tables: {
+                    ...validExplore.tables,
+                    a: {
+                        ...validExplore.tables.a,
+                        dimensions: {
+                            dim1: {
+                                ...validExplore.tables.a.dimensions.dim1,
+                                ...dim1,
+                            },
+                        },
+                    },
+                },
+            });
+            const embedAccount = {
+                ...sessionAccount,
+                isRegisteredUser: () => false,
+                isJwtUser: () => true,
+                access: {
+                    content: {
+                        type: 'dashboard',
+                        dashboardUuid: 'dashboard-uuid',
+                    },
+                    parameters: { enabled: false },
+                },
+                embed: {
+                    dashboardUuids: ['dashboard-uuid'],
+                    allowAllDashboards: false,
+                },
+            } as unknown as Account;
+
+            test.each([
+                { aggregate: 'max' as const, type: MetricType.MAX },
+                { aggregate: 'min' as const, type: MetricType.MIN },
+            ])(
+                '$aggregate runs one ungrouped row of that aggregate over the field',
+                async ({ aggregate, type }) => {
+                    const { execute, prepare, search } = buildSearch();
+
+                    const result = await search({ aggregate, limit: 10 });
+
+                    const valueFieldId = `a_field_value__${aggregate}`;
+                    expect(prepare.mock.calls[0][0].metricQuery).toEqual({
+                        exploreName: validExplore.name,
+                        dimensions: [],
+                        metrics: [valueFieldId],
+                        filters: {},
+                        sorts: [],
+                        limit: 1,
+                        tableCalculations: [],
+                        additionalMetrics: [
+                            expect.objectContaining({
+                                table: 'a',
+                                type,
+                                baseDimensionName: 'dim1',
+                                sql: validExplore.tables.a.dimensions.dim1.sql,
+                            }),
+                        ],
+                    });
+                    expect(result).toEqual({
+                        queryUuid: 'queryUuid',
+                        cacheMetadata: { cacheHit: false },
+                        valueFieldId,
+                        labelFieldId: null,
+                    });
+                    expect(execute.mock.calls[0][1]).toMatchObject({
+                        aggregate,
+                        fieldId: 'a_dim1',
+                    });
+                },
+            );
+
+            test.each([undefined, 'max' as const])(
+                'a user who cannot view the project is refused (aggregate: %s)',
+                async (aggregate) => {
+                    const { prepare, search } = buildSearch();
+                    const account = {
+                        ...sessionAccount,
+                        user: {
+                            ...sessionAccount.user,
+                            ability: new Ability<PossibleAbilities>([]),
+                        },
+                    } as unknown as Account;
+
+                    await expect(
+                        search({ account, aggregate }),
+                    ).rejects.toThrow(ForbiddenError);
+                    expect(prepare).not.toHaveBeenCalled();
+                },
+            );
+
+            test.each([undefined, 'max' as const])(
+                'an embed is refused a field that is not on its dashboard (aggregate: %s)',
+                async (aggregate) => {
+                    const { service, prepare, search } = buildSearch();
+                    const scope = vi.spyOn(
+                        service as AnyType,
+                        'getEmbedFieldValueSearchScope',
+                    );
+                    (service.dashboardModel as AnyType).getByIdOrSlug = vi.fn(
+                        async () => ({ tiles: [], parameters: undefined }),
+                    );
+                    (
+                        service.savedChartModel as AnyType
+                    ).getInfoForAvailableFilters = vi.fn(async () => []);
+
+                    await expect(
+                        search({ account: embedAccount, aggregate }),
+                    ).rejects.toThrow(
+                        'Field a_dim1 is not available on this dashboard',
+                    );
+                    expect(scope).toHaveBeenCalledWith({
+                        account: embedAccount,
+                        projectUuid,
+                        table: 'a',
+                        fieldId: 'a_dim1',
+                    });
+                    expect(prepare).not.toHaveBeenCalled();
+                },
+            );
+
+            test('user attributes, parameters and the unfiltered explore reach the aggregate query as they reach a search', async () => {
+                const { service, prepare, search } = buildSearch();
+                vi.spyOn(service, 'getUserAttributes').mockResolvedValue({
+                    userAttributes: { region: ['eu'] },
+                    intrinsicUserAttributes: {},
+                });
+                const args = {
+                    parameters: { status: 'Shipped' },
+                    userAttributeOverrides: { team: ['a'] },
+                };
+
+                await search(args);
+                await search({ ...args, aggregate: 'max' });
+
+                const [[normal], [aggregated]] = prepare.mock.calls;
+                expect(aggregated.explore).toBe(normal.explore);
+                expect({ ...aggregated, metricQuery: null }).toEqual({
+                    ...normal,
+                    metricQuery: null,
+                });
+                expect(normal.userAttributeOverrides).toEqual({ team: ['a'] });
+            });
+
+            test.each([undefined, 'max' as const])(
+                'a dimension gated by a user attribute is refused (aggregate: %s)',
+                async (aggregate) => {
+                    const { prepare, search } = buildSearch(
+                        exploreWithDim1({
+                            requiredAttributes: { region: 'us' },
+                        }),
+                    );
+
+                    await expect(search({ aggregate })).rejects.toThrow(
+                        ForbiddenError,
+                    );
+                    expect(prepare).not.toHaveBeenCalled();
+                },
+            );
+
+            test('curated values are never returned as an aggregate', async () => {
+                const { service, prepare, search } = buildSearch(
+                    exploreWithDim1({
+                        filterAutocomplete: {
+                            fetchFromWarehouse: false,
+                            values: [{ value: 'curated' }],
+                        },
+                    }),
+                );
+                const write = vi.fn(async () => {});
+                const internals = service as AnyType;
+                internals.createQueryHistory = vi.fn(async () => ({
+                    queryUuid: 'staticQueryUuid',
+                }));
+                internals.getResultsStorageClientForContext = vi.fn(() => ({
+                    createUploadStream: () => ({ write, close: vi.fn() }),
+                }));
+
+                const result = await search({ aggregate: 'max' });
+
+                expect(write).toHaveBeenCalledWith([]);
+                expect(prepare).not.toHaveBeenCalled();
+                expect(result).toMatchObject({ labelFieldId: null });
+            });
+        });
+
         test('the totals query records the resolved connection', async () => {
             const { service } = buildService();
             const stop = new Error('stop after the totals query starts');

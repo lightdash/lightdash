@@ -24,6 +24,7 @@ import {
     type DuckdbExecutionSpec,
     type ExecuteAsyncQueryRequestParams,
     type ExternalSourceTableReference,
+    type FieldValueSearchAggregate,
     type Filters,
     type IntrinsicUserAttributes,
     type ItemsMap,
@@ -167,6 +168,7 @@ export type ExecuteAsyncFieldValueSearchArgs = CommonAsyncQueryArgs & {
     limit?: number;
     filters?: AndFilterGroup;
     forceRefresh?: boolean;
+    aggregate?: FieldValueSearchAggregate;
 };
 
 export type ExecuteAsyncMetricQueryArgs = CommonAsyncQueryArgs & {

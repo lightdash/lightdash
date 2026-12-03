@@ -288,6 +288,8 @@ export type DownloadAsyncQueryResultsRequestParams = {
     showSubtotals?: boolean;
 };
 
+export type FieldValueSearchAggregate = 'max' | 'min';
+
 export type ExecuteAsyncFieldValueSearchRequestParams =
     CommonExecuteQueryRequestParams & {
         table: string;
@@ -296,6 +298,8 @@ export type ExecuteAsyncFieldValueSearchRequestParams =
         limit?: number;
         filters?: AndFilterGroup;
         forceRefresh?: boolean;
+        /** Returns the field's single largest or smallest value; `search`, `limit` and `filters` are ignored. */
+        aggregate?: FieldValueSearchAggregate;
     };
 
 export type ExecuteAsyncQueryRequestParams = (

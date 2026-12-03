@@ -110,6 +110,7 @@ import {
     MAX_RESULTS_CACHE_TTL_SECONDS,
     MergeQuery,
     MetricQuery,
+    MetricType,
     MissingConfigError,
     normalizeIndexColumns,
     NotFoundError,
@@ -149,6 +150,7 @@ import {
     WarehouseTypes,
     withAgentMarkerTag,
     XlsxExportContent,
+    type AdditionalMetric,
     type AgentIdentityClaim,
     type AiExecutionPlan,
     type ApiCompiledMergeQueryResults,
@@ -9102,6 +9104,7 @@ export class AsyncQueryService extends ProjectService {
         limit = 50,
         filters,
         forceRefresh,
+        aggregate,
         invalidateCache,
         parameters,
         userAttributeOverrides,
@@ -9159,15 +9162,7 @@ export class AsyncQueryService extends ProjectService {
             ? { ...userAttributes, ...userAttributeOverrides }
             : userAttributes;
 
-        const {
-            metricQuery,
-            explore,
-            field,
-            fieldId,
-            labelFieldId,
-            liveMatch,
-            staticResults,
-        } = await getFieldValuesMetricQuery({
+        const valueSearch = await getFieldValuesMetricQuery({
             account,
             projectUuid,
             table,
@@ -9179,6 +9174,48 @@ export class AsyncQueryService extends ProjectService {
             exploreResolver: this.projectModel,
             userAttributes: mergedUserAttributes,
         });
+        const { staticResults } = valueSearch;
+        if (aggregate && valueSearch.initialExplore.apiSource) {
+            throw new ParameterError(
+                'Aggregates are not available for live source fields',
+            );
+        }
+        // An aggregate reads the requested field itself, not its autocomplete options source
+        const aggregateMetric: AdditionalMetric | null = aggregate
+            ? {
+                  name: `field_value__${aggregate}`,
+                  table: valueSearch.initialField.table,
+                  type: aggregate === 'max' ? MetricType.MAX : MetricType.MIN,
+                  sql: valueSearch.initialField.sql,
+                  baseDimensionName: valueSearch.initialField.name,
+              }
+            : null;
+        const {
+            metricQuery,
+            explore,
+            field,
+            fieldId,
+            labelFieldId,
+            liveMatch,
+        } = aggregateMetric
+            ? {
+                  metricQuery: {
+                      exploreName: valueSearch.initialExplore.name,
+                      dimensions: [],
+                      metrics: [getItemId(aggregateMetric)],
+                      filters: {},
+                      sorts: [],
+                      limit: 1,
+                      tableCalculations: [],
+                      additionalMetrics: [aggregateMetric],
+                  } satisfies MetricQuery,
+                  explore: valueSearch.initialExplore,
+                  field: valueSearch.initialField,
+                  fieldId: getItemId(aggregateMetric),
+                  labelFieldId: null,
+                  liveMatch: null,
+              }
+            : valueSearch;
         this.unfilteredExploreSnapshots.set(explore, explore);
 
         // The field's config turns warehouse fetching off: serve curated
@@ -9200,6 +9237,7 @@ export class AsyncQueryService extends ProjectService {
                     limit,
                     filters,
                     forceRefresh,
+                    aggregate,
                     parameters: combinedParameters,
                 };
             const identityEnabled = await this.isResultIdentityEnabled(account);
@@ -9258,9 +9296,10 @@ export class AsyncQueryService extends ProjectService {
                 S3ResultsFileStorageClient.sanitizeFileExtension(fileName),
                 { contentType: 'application/jsonl' },
             );
-            const staticRows = staticResults.map(({ value }) => ({
-                [fieldId]: value,
-            }));
+            // Curated values are not the data's max or min: an aggregate gets no rows
+            const staticRows = aggregate
+                ? []
+                : staticResults.map(({ value }) => ({ [fieldId]: value }));
             await stream.write(staticRows);
             await stream.close();
 
@@ -9412,6 +9451,7 @@ export class AsyncQueryService extends ProjectService {
             limit,
             filters,
             forceRefresh,
+            aggregate,
             parameters: combinedParameters,
         };
 
