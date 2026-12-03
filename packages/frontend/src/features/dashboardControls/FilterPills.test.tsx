@@ -1800,4 +1800,20 @@ describe('FilterPills', () => {
         );
         expect(openDashed?.[1]).toContain('box-shadow: none');
     });
+
+    it('gives the pill label a line box tall enough for descenders', () => {
+        const css = fs.readFileSync(
+            path.resolve(
+                __dirname,
+                '../dashboardFilters/ActiveFilters/Filter.module.css',
+            ),
+            'utf8',
+        );
+        // The button's line-height of 1 would clip g, p and y under overflow: hidden
+        const ruleLabel = css.match(/\.ruleLabel \{([^}]*)\}/);
+        expect(ruleLabel?.[1]).toContain('overflow: hidden');
+        expect(ruleLabel?.[1]).toMatch(
+            /line-height: var\(--mantine-line-height-xs\)/,
+        );
+    });
 });

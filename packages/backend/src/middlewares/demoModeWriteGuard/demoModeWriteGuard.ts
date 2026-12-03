@@ -80,6 +80,21 @@ export const DEMO_MODE_ALLOWED_WRITES: readonly DemoAllowedWrite[] = [
         path: '/api/v2/projects/:projectUuid/query/:queryUuid/download',
     },
 
+    // Metrics explorer and homepage metric cards: each builds a query from a
+    // catalog metric (no caller SQL) and only reads or compiles it.
+    {
+        method: 'POST',
+        path: '/api/v1/projects/:projectUuid/metricsExplorer/:explore/:metric/runMetricTotal',
+    },
+    {
+        method: 'POST',
+        path: '/api/v1/projects/:projectUuid/metricsExplorer/:explore/:metric/runMetricSeries',
+    },
+    {
+        method: 'POST',
+        path: '/api/v1/projects/:projectUuid/metricsExplorer/:explore/:metric/compileMetricTotalQuery',
+    },
+
     // AI agent chat: start a thread, send messages, stream the answer.
     {
         method: 'POST',

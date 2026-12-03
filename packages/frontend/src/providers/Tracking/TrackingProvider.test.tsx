@@ -8,6 +8,7 @@ import mockHealthResponse from '../../testing/__mocks__/api/healthResponse.mock'
 import AppProviderMock from '../../testing/__mocks__/providers/AppProvider.mock';
 import { EventName, PageName, SectionName } from '../../types/Events';
 import TrackingProvider, { TrackPage, TrackSection } from './TrackingProvider';
+import { trackOutsideProvider } from './trackOutsideProvider';
 import useTracking from './useTracking';
 
 vi.mock('rudder-sdk-js', () => ({
@@ -97,6 +98,35 @@ describe('TrackingProvider', () => {
         expect(rudderSDK.identify).toHaveBeenCalledWith(
             'interactive-user',
             undefined,
+            expect.any(Object),
+        );
+        unmount();
+        queryClient.clear();
+    });
+
+    it('tracks from outside the provider through the mounted provider', () => {
+        const queryClient = new QueryClient();
+        queryClient.setQueryData(['health'], mockHealthResponse());
+        const { unmount } = renderHook(() => useTracking(), {
+            wrapper: ({ children }) => (
+                <QueryClientProvider client={queryClient}>
+                    <AppProviderMock>
+                        <TrackingProvider rudder={rudderSDK}>
+                            {children}
+                        </TrackingProvider>
+                    </AppProviderMock>
+                </QueryClientProvider>
+            ),
+        });
+
+        trackOutsideProvider({
+            name: EventName.DEMO_BOOK_CALL_CLICKED,
+            properties: { action: 'createDashboard', path: '/projects/p' },
+        });
+
+        expect(rudderSDK.track).toHaveBeenCalledWith(
+            'lightdash_webapp.demo_book_call.clicked',
+            { action: 'createDashboard', path: '/projects/p' },
             expect.any(Object),
         );
         unmount();

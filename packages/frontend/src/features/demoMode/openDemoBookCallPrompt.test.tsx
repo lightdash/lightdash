@@ -4,6 +4,7 @@ import { ModalsProvider } from '@mantine/modals';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ExportSelector from '../../components/ExportSelector';
+import { EventName } from '../../types/Events';
 import { DEMO_BOOK_CALL_URL } from './constants';
 
 const mocks = vi.hoisted(() => ({
@@ -11,6 +12,11 @@ const mocks = vi.hoisted(() => ({
     hasGoogleKeys: false,
     canManageGoogleSheets: true,
     startGdriveAuth: vi.fn(),
+    track: vi.fn(),
+}));
+
+vi.mock('../../providers/Tracking/trackOutsideProvider', () => ({
+    trackOutsideProvider: mocks.track,
 }));
 
 const { mockHealth } = vi.hoisted(() => ({
@@ -72,6 +78,7 @@ describe('Google Sheets export in demo mode', () => {
         mocks.hasGoogleKeys = false;
         mocks.canManageGoogleSheets = true;
         mocks.startGdriveAuth.mockClear();
+        mocks.track.mockClear();
     });
 
     it('stays hidden outside demo mode when Google keys are missing', () => {
@@ -103,5 +110,33 @@ describe('Google Sheets export in demo mode', () => {
         expect(
             screen.getByRole('link', { name: 'Book a call' }),
         ).toHaveAttribute('href', DEMO_BOOK_CALL_URL);
+    });
+
+    it('tracks the refused action and the book-a-call click for the visitor', async () => {
+        mocks.mode = LightdashMode.DEMO;
+        renderExportSelector();
+
+        fireEvent.click(screen.getByText('Google Sheets'));
+        const bookCall = await screen.findByRole('link', {
+            name: 'Book a call',
+        });
+        expect(mocks.track).toHaveBeenCalledWith({
+            name: EventName.DEMO_ACTION_REFUSED,
+            properties: { action: 'exportGoogleSheets', path: '/' },
+        });
+
+        fireEvent.click(bookCall);
+        expect(mocks.track).toHaveBeenLastCalledWith({
+            name: EventName.DEMO_BOOK_CALL_CLICKED,
+            properties: { action: 'exportGoogleSheets', path: '/' },
+        });
+        expect(mocks.track).toHaveBeenCalledTimes(2);
+    });
+
+    it('tracks nothing outside demo mode', () => {
+        mocks.hasGoogleKeys = true;
+        renderExportSelector();
+        fireEvent.click(screen.getByText('Google Sheets'));
+        expect(mocks.track).not.toHaveBeenCalled();
     });
 });

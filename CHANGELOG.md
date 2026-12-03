@@ -1,3 +1,36 @@
+# [3.513.0](https://github.com/lightdash/lightdash/compare/3.512.4...3.513.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* allow metric reads and hide recent-thread chips in demo mode ([#34029](https://github.com/lightdash/lightdash/issues/34029)) ([6201d16](https://github.com/lightdash/lightdash/commit/6201d163e7bf2bb08225f560d58f928aa27e92f9))
+
+
+### Features
+
+* track refused actions and book-a-call clicks in demo mode ([#33989](https://github.com/lightdash/lightdash/issues/33989)) ([2b7cb40](https://github.com/lightdash/lightdash/commit/2b7cb40720c38037fb37b92a6ab0418c6ac54080))
+
+## [3.512.4](https://github.com/lightdash/lightdash/compare/3.512.3...3.512.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* let charts with unselected custom metrics hit pre-aggregates ([#34036](https://github.com/lightdash/lightdash/issues/34036)) ([c2e9f67](https://github.com/lightdash/lightdash/commit/c2e9f6781104dbd77f7d8707f8371ea1bc8e8837))
+
+## [3.512.3](https://github.com/lightdash/lightdash/compare/3.512.2...3.512.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **dashboards:** make the actions menu items respond to clicks ([#34048](https://github.com/lightdash/lightdash/issues/34048)) ([eae8992](https://github.com/lightdash/lightdash/commit/eae89922f5b7f7f6b96a9ca8a15ad90d29f7bc96))
+
+## [3.512.2](https://github.com/lightdash/lightdash/compare/3.512.1...3.512.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **dashboard-controls:** stop filter pills clipping g, p and y ([#34047](https://github.com/lightdash/lightdash/issues/34047)) ([590b5a4](https://github.com/lightdash/lightdash/commit/590b5a4fa58982a1701c762918d89d952f3e1a69))
+
 ## [3.512.1](https://github.com/lightdash/lightdash/compare/3.512.0...3.512.1) (2026-12-03)
 
 
