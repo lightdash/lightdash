@@ -550,6 +550,35 @@ const getQuotedPattern = (adapterType: SupportedDbtAdapter): string => {
     }
 };
 
+const DASH_COMMENT = /--.*$/.source;
+// `//` can also be part of an unquoted Snowflake stage path
+const SLASH_COMMENT = /(?<!@\S*)\/\/.*$/.source;
+const BLOCK_COMMENT = /\/\*[\s\S]*?\*\//.source;
+const NESTED_BLOCK_COMMENT =
+    /\/\*(?:(?!\/\*|\*\/)[\s\S]|\/\*(?:(?!\/\*|\*\/)[\s\S])*\*\/)*\*\//.source;
+
+const getCommentPattern = (adapterType: SupportedDbtAdapter): string => {
+    switch (adapterType) {
+        case SupportedDbtAdapter.POSTGRES:
+        case SupportedDbtAdapter.DUCKDB:
+        case SupportedDbtAdapter.REDSHIFT:
+        case SupportedDbtAdapter.DATABRICKS:
+        case SupportedDbtAdapter.SPARK:
+            return `${DASH_COMMENT}|${NESTED_BLOCK_COMMENT}`;
+        case SupportedDbtAdapter.CLICKHOUSE:
+            return `${DASH_COMMENT}|${SLASH_COMMENT}|#[ !].*$|${NESTED_BLOCK_COMMENT}`;
+        case SupportedDbtAdapter.SNOWFLAKE:
+            return `${DASH_COMMENT}|${SLASH_COMMENT}|${BLOCK_COMMENT}`;
+        case SupportedDbtAdapter.BIGQUERY:
+            return `${DASH_COMMENT}|#.*$|${BLOCK_COMMENT}`;
+        case SupportedDbtAdapter.TRINO:
+        case SupportedDbtAdapter.ATHENA:
+            return `${DASH_COMMENT}|${BLOCK_COMMENT}`;
+        default:
+            return assertUnreachable(adapterType, 'Unknown adapter type');
+    }
+};
+
 // Remove comments, leaving comment-like text inside quotes untouched
 export const removeComments = (
     sql: string,
@@ -559,7 +588,7 @@ export const removeComments = (
         .trim()
         .replace(
             new RegExp(
-                `(${getQuotedPattern(adapterType)})|--.*$|/\\*[\\s\\S]*?\\*/`,
+                `(${getQuotedPattern(adapterType)})|${getCommentPattern(adapterType)}`,
                 'gm',
             ),
             (_match, quoted: string | undefined) => quoted ?? '',

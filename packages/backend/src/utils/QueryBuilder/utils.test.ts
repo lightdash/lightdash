@@ -756,6 +756,27 @@ describe('applyLimitToSqlQuery', () => {
         ).toBe(`SELECT 1 FROM t WHERE ${where}`);
     });
 
+    it.each([
+        [
+            SupportedDbtAdapter.POSTGRES,
+            '/*\nSELECT 1 -- /* old */\n*/\nSELECT a',
+        ],
+        [SupportedDbtAdapter.BIGQUERY, "# Don't\nSELECT a -- we'll see\n"],
+        [SupportedDbtAdapter.SNOWFLAKE, "// Don't\nSELECT a -- we'll see\n"],
+        [SupportedDbtAdapter.CLICKHOUSE, "# Don't\nSELECT a // we'll see\n"],
+        // these two don't nest comments, so a value can't close an outer one
+        [SupportedDbtAdapter.BIGQUERY, '/* x /* y */ SELECT a'],
+        [SupportedDbtAdapter.TRINO, '/* x /* y */ SELECT a'],
+    ])('removes %s comments', (adapterType, sql) => {
+        expect(
+            applyLimitToSqlQueryForAdapter({
+                sqlQuery: `${sql} WHERE b = '*/ -- c'`,
+                limit: 5,
+                adapterType,
+            }).replace(/\s+/g, ' '),
+        ).toBe("SELECT a WHERE b = '*/ -- c' LIMIT 5");
+    });
+
     it('should return the original query if limit is undefined', () => {
         const sqlQuery = 'SELECT * FROM users';
         const limit = undefined;
