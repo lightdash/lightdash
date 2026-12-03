@@ -57,7 +57,6 @@ export const toolPageOutputSchema = structuredToolOutputSchema({
     structuredContent: pageStateSchema,
 });
 
-
 /** What the browser sends back after carrying out a page tool call. */
 export const pageToolBrowserResultSchema = z.object({
     status: z.enum(['success', 'error']),
