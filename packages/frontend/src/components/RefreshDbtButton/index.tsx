@@ -179,7 +179,8 @@ const RefreshDbtButton: FC<{
                     {individualDbtSourceCompileEnabled &&
                     compileState === 'cli_only' ? (
                         <Text>
-                            This project has no model sources. Add one in{' '}
+                            Lightdash reads no model sources for this project.
+                            Add one in{' '}
                             <Anchor
                                 component={Link}
                                 to={`/generalSettings/projectManagement/${projectUuid}/dataConnections/semanticLayer`}

@@ -64,6 +64,8 @@ import {
     PROJECT_CONNECTION_ID,
     SOURCE_SEARCH_PARAM,
 } from '../Settings/warehouseSettingsPath';
+import { cliSourceConnection, isCliSource } from './cliSource';
+import { CliSourceIcon, CliSourceNote } from './CliSourceNote';
 import { CompileFeedbackContext } from './compileFeedback';
 import { CompileSaveButton } from './CompileSaveButton';
 import { failedSourcesOf } from './compileStatus';
@@ -317,6 +319,11 @@ const AddDbtSourceInline: FC<{
     const bindMutation = useBindDbtSource(projectUuid);
     const { showToastSuccess } = useToaster();
     const handleCreated = async (source: ProjectDbtSourceSummary) => {
+        if (isCliSource(source)) {
+            showToastSuccess({ title: 'Source added' });
+            onDone(source.projectDbtSourceUuid);
+            return;
+        }
         const chosen = bindings?.connections.find(
             (connection) =>
                 connection.warehouseConnectionUuid === connectionUuid,
@@ -383,6 +390,7 @@ const AddDbtSourceInline: FC<{
         setChosenFormat(format);
         setChosenType(type);
     };
+    const cliChosen = chosenType === DbtProjectType.NONE;
     const namedAfterRepository =
         chosenType !== null && readsRepository(chosenType);
     const readyToAdd = namedAfterRepository
@@ -393,7 +401,7 @@ const AddDbtSourceInline: FC<{
         if (hasErrors) return;
         createMutation.mutate({
             name: form.values.name.trim(),
-            dbtConnection: form.values.dbt,
+            dbtConnection: cliChosen ? cliSourceConnection : form.values.dbt,
             warehouseLocation: toApiLocation(form.values.warehouseLocation),
         });
     };
@@ -431,17 +439,29 @@ const AddDbtSourceInline: FC<{
                         }}
                     />
                     <Box ref={fieldsRef}>
-                        <DbtSourceFields
-                            form={form}
-                            projectUuid={projectUuid}
-                            nameAfterRepository={namedAfterRepository}
-                            hideTypePicker
-                            hideFormatPicker={formatFirst}
-                        />
+                        {cliChosen ? (
+                            <Stack gap="md">
+                                <TextInput
+                                    label="Name"
+                                    placeholder="e.g. marketing_cli"
+                                    required
+                                    {...form.getInputProps('name')}
+                                />
+                                <CliSourceNote name={form.values.name} />
+                            </Stack>
+                        ) : (
+                            <DbtSourceFields
+                                form={form}
+                                projectUuid={projectUuid}
+                                nameAfterRepository={namedAfterRepository}
+                                hideTypePicker
+                                hideFormatPicker={formatFirst}
+                            />
+                        )}
                     </Box>
                 </>
             )}
-            {bindings && readyToAdd ? (
+            {bindings && readyToAdd && !cliChosen ? (
                 <Stack gap={6}>
                     <Text size="sm" fw={500}>
                         Compiles against
@@ -488,7 +508,7 @@ const AddDbtSourceInline: FC<{
                             createMutation.isLoading || bindMutation.isLoading
                         }
                     >
-                        Add and compile
+                        {cliChosen ? 'Add' : 'Add and compile'}
                     </Button>
                 </PanelFooter>
             ) : null}
@@ -802,6 +822,90 @@ const PrimarySourceEditor: FC<{
     );
 };
 
+const CliSourceEditor: FC<{
+    projectUuid: string;
+    source: ProjectDbtSourceSummary;
+    onClose: () => void;
+    onNameChange?: (name: string) => void;
+    saveDisabled: boolean;
+    saveDisabledReason: string | null;
+}> = ({
+    projectUuid,
+    source,
+    onClose,
+    onNameChange,
+    saveDisabled,
+    saveDisabledReason,
+}) => {
+    const [name, setName] = useState(source.name);
+    const [nameError, setNameError] = useState<string | null>(null);
+    const renameMutation = useUpdateProjectDbtSourceMutation(projectUuid, {
+        onSuccess: onClose,
+    });
+    const renameError = renameMutation.error;
+    const shownNameError =
+        nameError ??
+        (renameError && isNameTaken(renameError)
+            ? renameError.error.message
+            : null);
+    const renamed = name.trim() !== source.name;
+    const handleSave = () => {
+        const trimmed = name.trim();
+        const error = validateProjectDbtSourceName(trimmed);
+        if (error) {
+            setNameError(error);
+            return;
+        }
+        renameMutation.mutate({
+            projectDbtSourceUuid: source.projectDbtSourceUuid,
+            data: { name: trimmed },
+        });
+    };
+
+    return (
+        <Stack gap="md">
+            <TextInput
+                label="Name"
+                required
+                maxLength={64}
+                value={name}
+                error={shownNameError}
+                onChange={(event) => {
+                    setName(event.currentTarget.value);
+                    setNameError(null);
+                    renameMutation.reset();
+                    onNameChange?.(event.currentTarget.value);
+                }}
+            />
+            <CliSourceNote name={source.name} />
+            {renameError && !isNameTaken(renameError) ? (
+                <ErrorAlert
+                    title="Couldn't rename the source"
+                    message={renameError.error.message}
+                />
+            ) : null}
+            <PanelFooter justify="flex-end">
+                <Button
+                    variant="default"
+                    disabled={renameMutation.isLoading || !renamed}
+                    onClick={onClose}
+                >
+                    Discard changes
+                </Button>
+                <SaveButtonWithReason reason={saveDisabledReason}>
+                    <Button
+                        onClick={handleSave}
+                        loading={renameMutation.isLoading}
+                        disabled={saveDisabled || !renamed}
+                    >
+                        Save
+                    </Button>
+                </SaveButtonWithReason>
+            </PanelFooter>
+        </Stack>
+    );
+};
+
 const ExternalLink: FC<{ href?: string; children: string }> = ({
     href,
     children,
@@ -1019,6 +1123,20 @@ const DbtSourcesPanel: FC<{
     const { projectUuid } = project;
     const compileStatus = useProjectCompileStatus(projectUuid);
     const {
+        data: sources,
+        error: sourcesError,
+        isInitialLoading,
+        isError,
+        isFetching: isFetchingSources,
+        refetch: refetchSources,
+    } = useProjectDbtSources(projectUuid);
+    const anySourceRemovable = useIndividualDbtSourceCompileEnabled();
+    const cliSourceNames = new Set(
+        anySourceRemovable
+            ? (sources ?? []).filter(isCliSource).map((source) => source.name)
+            : [],
+    );
+    const {
         mutate: compile,
         isLoading: isStartingCompile,
         error: compileStartError,
@@ -1040,7 +1158,9 @@ const DbtSourcesPanel: FC<{
         : (compileStartError?.error?.message ?? null);
     const failedSources =
         compileStatus.kind === 'compiled'
-            ? failedSourcesOf(compileStatus.warnings)
+            ? failedSourcesOf(compileStatus.warnings).filter(
+                  (source) => !cliSourceNames.has(source.name),
+              )
             : [];
     const failedSourceNames = new Set(
         failedSources.map((source) => source.name),
@@ -1154,17 +1274,8 @@ const DbtSourcesPanel: FC<{
             [key]: (versions[key] ?? 0) + 1,
         }));
     };
-    const {
-        data: sources,
-        error: sourcesError,
-        isInitialLoading,
-        isError,
-        isFetching: isFetchingSources,
-        refetch: refetchSources,
-    } = useProjectDbtSources(projectUuid);
     const deleteMutation = useDeleteProjectDbtSourceMutation(projectUuid);
     const queryClient = useQueryClient();
-    const anySourceRemovable = useIndividualDbtSourceCompileEnabled();
     const [sourceToRemove, setSourceToRemove] =
         useState<ProjectDbtSourceSummary | null>(null);
     const [isAdding, setIsAdding] = useState(false);
@@ -1251,6 +1362,7 @@ const DbtSourcesPanel: FC<{
 
     const rowFor = (source: ProjectDbtSourceSummary): SettingsListRow => {
         const key = source.projectDbtSourceUuid;
+        const cliSource = anySourceRemovable && isCliSource(source);
         const connection =
             bindingsMissing || isLoadingBindings
                 ? undefined
@@ -1276,7 +1388,17 @@ const DbtSourcesPanel: FC<{
                 {relationFor(source)}
             </RailSection>
         ) : null;
-        const editor = source.isPrimary ? (
+        const editor = cliSource ? (
+            <CliSourceEditor
+                key={`${key}-${source.name}-${formVersions[key] ?? 0}`}
+                projectUuid={projectUuid}
+                source={source}
+                onClose={() => resetForm(key)}
+                onNameChange={(name) => setDraftName(key, name)}
+                saveDisabled={disabled || compileStatus.kind === 'running'}
+                saveDisabledReason={saveDisabledReason}
+            />
+        ) : source.isPrimary ? (
             primaryEditor !== undefined ? (
                 <PrimarySourceEditor
                     key={source.name}
@@ -1308,7 +1430,9 @@ const DbtSourcesPanel: FC<{
                 multiConnection={project.connectionRoute === 'multi'}
             />
         );
-        const details = (
+        const details = cliSource ? (
+            <CliSourceNote name={source.name} />
+        ) : (
             <SourceDetails
                 projectUuid={projectUuid}
                 source={source}
@@ -1323,7 +1447,9 @@ const DbtSourcesPanel: FC<{
         return {
             key,
             label: draftNames[key]?.trim() || source.name,
-            icon: (
+            icon: cliSource ? (
+                <CliSourceIcon size={20} />
+            ) : (
                 <img
                     src={
                         isLightdashYamlSource(source, primaryIsLightdashYaml)
@@ -1342,7 +1468,7 @@ const DbtSourcesPanel: FC<{
                     Didn't compile
                 </Text>
             ) : undefined,
-            formExtras: editable ? compilesAgainst : undefined,
+            formExtras: editable && !cliSource ? compilesAgainst : undefined,
             action:
                 editable && (anySourceRemovable || !source.isPrimary) ? (
                     <RemoveRowButton
@@ -1372,7 +1498,7 @@ const DbtSourcesPanel: FC<{
             ) : (
                 <Stack gap="md">
                     {details}
-                    {compilesAgainst}
+                    {cliSource ? null : compilesAgainst}
                 </Stack>
             ),
         };
@@ -1559,8 +1685,14 @@ const DbtSourcesPanel: FC<{
                     cancelDisabled={deleteMutation.isLoading}
                     onConfirm={() => {
                         if (!sourceToRemove) return;
-                        const removesLastSource =
-                            anySourceRemovable && removesLastSourceOf(sources);
+                        const leavesCompiledSource =
+                            !anySourceRemovable ||
+                            (sources ?? []).some(
+                                (source) =>
+                                    source.projectDbtSourceUuid !==
+                                        sourceToRemove.projectDbtSourceUuid &&
+                                    !isCliSource(source),
+                            );
                         const removesFirstSource = sourceToRemove.isPrimary;
                         deleteMutation.mutate(
                             sourceToRemove.projectDbtSourceUuid,
@@ -1573,7 +1705,7 @@ const DbtSourcesPanel: FC<{
                                             projectUuid,
                                         ]);
                                     }
-                                    if (!removesLastSource) {
+                                    if (leavesCompiledSource) {
                                         compile({ syncContent: false });
                                     }
                                 },

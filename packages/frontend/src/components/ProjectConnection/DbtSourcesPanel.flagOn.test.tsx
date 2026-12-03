@@ -983,3 +983,294 @@ describe('DbtSourcesPanel adds and edits a source in every place', () => {
         activeJobState.activeJob = undefined;
     });
 });
+
+describe('DbtSourcesPanel with a source that the Lightdash CLI deploys', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        activeJobState.activeJob = undefined;
+    });
+
+    const cliSummary = (projectDbtSourceUuid: string, name: string) =>
+        placeSummary(projectDbtSourceUuid, name, DbtProjectType.NONE, null);
+
+    const NOTE =
+        'Lightdash does not read this source. Deploy its models with the Lightdash CLI.';
+
+    const deployCommandIn = (container: HTMLElement) =>
+        container.querySelector('pre code')?.textContent;
+
+    const startAddingCli = async (
+        user: ReturnType<typeof userEvent.setup>,
+        kindName: string,
+    ) => {
+        await user.click(
+            await screen.findByRole('button', { name: 'Add source' }),
+        );
+        const newRow = await screen.findByRole('tabpanel', {
+            name: 'New source',
+        });
+        await user.click(
+            within(newRow).getByRole('button', {
+                name: new RegExp(`^${kindName}$`),
+            }),
+        );
+        await user.click(
+            within(newRow).getByRole('button', { name: /^Lightdash CLI/ }),
+        );
+        return newRow;
+    };
+
+    it.each(['dbt', 'Lightdash YAML'])(
+        'adds a CLI source to a %s project with only a name, and does not compile',
+        async (kindName) => {
+            routeApi(() => [], {
+                [`POST ${sourcesUrl}`]: (body) =>
+                    cliSummary('created-uuid', (body as { name: string }).name),
+            });
+            const user = userEvent.setup();
+            renderPanel();
+
+            const newRow = await startAddingCli(user, kindName);
+            expect(within(newRow).getByText(NOTE)).toBeInTheDocument();
+            [
+                /^Repository/,
+                /^Branch/,
+                /^Personal access token/,
+                /^Target name/,
+                /^Database/,
+                /^Schema/,
+            ].forEach((label) =>
+                expect(
+                    within(newRow).queryByLabelText(label),
+                ).not.toBeInTheDocument(),
+            );
+            expect(
+                within(newRow).queryByText(/dbt version/),
+            ).not.toBeInTheDocument();
+            expect(
+                within(newRow).queryByText('Environment variables'),
+            ).not.toBeInTheDocument();
+            expect(
+                within(newRow).queryByText(/deployed using the CLI/),
+            ).not.toBeInTheDocument();
+            expect(
+                within(newRow).queryByRole('button', {
+                    name: 'Add and compile',
+                }),
+            ).not.toBeInTheDocument();
+
+            await typeInto(
+                user,
+                within(newRow).getByLabelText(/^Name/),
+                'cli_models',
+            );
+            expect(deployCommandIn(newRow)).toBe(
+                'lightdash deploy --source cli_models',
+            );
+            expect(
+                within(newRow).getByRole('button', { name: 'Copy command' }),
+            ).toBeInTheDocument();
+
+            await user.click(
+                within(newRow).getByRole('button', { name: 'Add' }),
+            );
+            await waitFor(() =>
+                expect(requestBodies('POST', sourcesUrl)).toHaveLength(1),
+            );
+            expect(requestBodies('POST', sourcesUrl)[0]).toEqual({
+                name: 'cli_models',
+                dbtConnection: { type: DbtProjectType.NONE },
+                warehouseLocation: noLocation,
+            });
+            await waitFor(() =>
+                expect(
+                    screen.queryByRole('tabpanel', { name: 'New source' }),
+                ).not.toBeInTheDocument(),
+            );
+            expect(compile).not.toHaveBeenCalled();
+        },
+    );
+
+    it('shows a terminal icon and no compile status on a CLI source row', async () => {
+        routeApi(() => [cliSummary('cli-uuid', 'cli_models')]);
+        activeJobState.activeJob = {
+            jobUuid: 'job',
+            projectUuid: 'project-uuid',
+            jobType: 'COMPILE_PROJECT',
+            jobStatus: 'DONE',
+            steps: [],
+            jobResults: {
+                total: 1,
+                errorCount: 0,
+                connectionWarnings: [
+                    'Source "cli_models" failed: could not read the repository.',
+                ],
+            },
+        };
+        renderPanel();
+
+        const tab = await screen.findByRole('tab', { name: 'cli_models' });
+        expect(tab.querySelector('.tabler-icon-terminal-2')).not.toBeNull();
+        expect(tab.querySelector('img')).toBeNull();
+        expect(tab).not.toHaveAccessibleDescription();
+        const panel = await openRow('cli_models');
+        expect(
+            within(panel).queryByText(/Couldn't compile/),
+        ).not.toBeInTheDocument();
+    });
+
+    it('does not name a CLI source in the compile failure of another source', async () => {
+        routeApi(() => [
+            summary('marketing-uuid', 'marketing', false),
+            cliSummary('cli-uuid', 'cli_models'),
+        ]);
+        activeJobState.activeJob = {
+            jobUuid: 'job',
+            projectUuid: 'project-uuid',
+            jobType: 'COMPILE_PROJECT',
+            jobStatus: 'DONE',
+            steps: [],
+            jobResults: {
+                total: 1,
+                errorCount: 0,
+                connectionWarnings: [
+                    'Source "cli_models" failed: could not read the repository.',
+                ],
+            },
+        };
+        renderPanel();
+
+        const panel = await openRow('marketing');
+        expect(
+            await within(panel).findByRole('button', {
+                name: 'Save and compile',
+            }),
+        ).toBeInTheDocument();
+        expect(
+            within(panel).queryByText(/Couldn't compile/),
+        ).not.toBeInTheDocument();
+    });
+
+    it('shows the name, the note and the deploy command when a CLI source is opened', async () => {
+        routeApi(() => [cliSummary('cli-uuid', 'cli_models')]);
+        renderPanel();
+
+        const panel = await openRow('cli_models');
+        expect(within(panel).getByLabelText(/^Name/)).toHaveValue('cli_models');
+        expect(within(panel).getByText(NOTE)).toBeInTheDocument();
+        expect(deployCommandIn(panel)).toBe(
+            'lightdash deploy --source cli_models',
+        );
+        expect(
+            within(panel).queryByRole('button', { name: 'Save and compile' }),
+        ).not.toBeInTheDocument();
+        expect(
+            within(panel).queryByLabelText(/^Repository/),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: 'Remove source' }),
+        ).toBeInTheDocument();
+    });
+
+    it('renames a CLI source with only its name, and does not compile', async () => {
+        const url = `${sourcesUrl}/cli-uuid`;
+        let listed = cliSummary('cli-uuid', 'cli_models');
+        routeApi(() => [listed], {
+            [`PATCH ${url}`]: (body) => {
+                listed = cliSummary(
+                    'cli-uuid',
+                    (body as { name: string }).name,
+                );
+                return listed;
+            },
+        });
+        const user = userEvent.setup();
+        renderPanel();
+
+        const panel = await openRow('cli_models');
+        await typeInto(
+            user,
+            within(panel).getByLabelText(/^Name/),
+            'finance_cli',
+        );
+        await user.click(within(panel).getByRole('button', { name: 'Save' }));
+
+        await waitFor(() =>
+            expect(requestBodies('PATCH', url)).toHaveLength(1),
+        );
+        expect(requestBodies('PATCH', url)[0]).toEqual({ name: 'finance_cli' });
+        const renamed = await openRow('finance_cli');
+        await waitFor(() =>
+            expect(deployCommandIn(renamed)).toBe(
+                'lightdash deploy --source finance_cli',
+            ),
+        );
+        expect(compile).not.toHaveBeenCalled();
+    });
+
+    it('shows the note and the deploy command on a read-only CLI source', async () => {
+        routeApi(() => [cliSummary('cli-uuid', 'cli_models')]);
+        renderWithProviders(
+            <MemoryRouter>
+                <DbtSourcesPanel project={project} readOnly />
+            </MemoryRouter>,
+        );
+
+        const panel = await openRow('cli_models');
+        expect(within(panel).getByText(NOTE)).toBeInTheDocument();
+        expect(deployCommandIn(panel)).toBe(
+            'lightdash deploy --source cli_models',
+        );
+        expect(within(panel).queryByText('Type')).not.toBeInTheDocument();
+    });
+
+    it('removes a CLI source with a DELETE and compiles the pulled sources that remain', async () => {
+        let listed = [
+            summary('marketing-uuid', 'marketing', false),
+            cliSummary('cli-uuid', 'cli_models'),
+        ];
+        routeApi(() => listed, {
+            [`DELETE ${sourcesUrl}/cli-uuid`]: () => {
+                listed = listed.slice(0, 1);
+                return undefined;
+            },
+        });
+        const user = userEvent.setup();
+        renderPanel();
+
+        const dialog = await removeFrom(user, 'cli_models');
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Remove' }),
+        );
+
+        await waitFor(() => expect(deleteCalls()).toHaveLength(1));
+        expect(deleteCalls()[0][0].url).toBe(`${sourcesUrl}/cli-uuid`);
+        await waitFor(() => expect(compile).toHaveBeenCalledTimes(1));
+    });
+
+    it('does not compile after a removal that leaves only CLI sources', async () => {
+        let listed = [
+            summary('marketing-uuid', 'marketing', false),
+            cliSummary('cli-uuid', 'cli_models'),
+        ];
+        routeApi(() => listed, {
+            [`DELETE ${sourcesUrl}/marketing-uuid`]: () => {
+                listed = listed.slice(1);
+                return undefined;
+            },
+        });
+        const user = userEvent.setup();
+        renderPanel();
+
+        const dialog = await removeFrom(user, 'marketing');
+        await user.click(
+            within(dialog).getByRole('button', { name: 'Remove' }),
+        );
+
+        await waitFor(() => expect(deleteCalls()).toHaveLength(1));
+        await waitFor(() =>
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+        );
+        expect(compile).not.toHaveBeenCalled();
+    });
+});
