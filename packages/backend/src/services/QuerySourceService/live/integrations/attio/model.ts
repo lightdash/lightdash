@@ -758,15 +758,6 @@ export const toAttioCustomObjectTable = (
     );
 };
 
-/** A custom object's explore: its default model over its table. */
-export const toAttioCustomObjectExplore = (
-    object: AttioCustomObject,
-    attributes: unknown,
-): LiveExploreDefinition => {
-    const { table, model } = toAttioCustomObjectTable(object, attributes);
-    return buildLiveExploreDefinition(table, model);
-};
-
 export const attioModel: LiveModel<ApiConnectorType.ATTIO> = defineLiveModel({
     catalog: ATTIO_CATALOG,
     models: ATTIO_MODELS,
@@ -809,26 +800,12 @@ export const attioModel: LiveModel<ApiConnectorType.ATTIO> = defineLiveModel({
                 tables: custom.map(({ table }) => table),
             },
             fields: Object.fromEntries(
-                scanned.map(({ model, columns, dimensions }) => {
-                    const joined = withAttributes(
-                        toAttioObjectTable(model.table),
-                        model,
-                        { columns, dimensions },
-                    );
-                    return [
-                        model.name,
-                        pickLiveFields(
-                            buildLiveExploreDefinition(
-                                joined.table,
-                                joined.model,
-                            ),
-                        ),
-                    ];
-                }),
+                scanned.map(({ model, dimensions }) => [
+                    model.name,
+                    { dimensions },
+                ]),
             ),
-            explores: custom.map(({ table, model }) =>
-                buildLiveExploreDefinition(table, model),
-            ),
+            models: custom.map(({ model }) => model),
         };
     },
 });

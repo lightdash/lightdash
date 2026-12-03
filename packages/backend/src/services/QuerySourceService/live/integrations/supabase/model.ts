@@ -357,9 +357,7 @@ export const supabaseModel: LiveModel<ApiConnectorType.SUPABASE> =
             );
             return {
                 catalog: { tables: scanned.map(({ table }) => table) },
-                explores: scanned.map(({ table, model }) =>
-                    buildLiveExploreDefinition(table, model),
-                ),
+                models: scanned.map(({ model }) => model),
             };
         },
     });

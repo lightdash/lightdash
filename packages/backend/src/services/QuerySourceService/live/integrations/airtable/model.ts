@@ -428,9 +428,7 @@ export const airtableModel: LiveModel<ApiConnectorType.AIRTABLE> =
             const scanned = tables.map(toAirtableRecordsTable);
             return {
                 catalog: { tables: scanned.map(({ table }) => table) },
-                explores: scanned.map(({ table, model }) =>
-                    buildLiveExploreDefinition(table, model),
-                ),
+                models: scanned.map(({ model }) => model),
             };
         },
     });

@@ -701,23 +701,7 @@ export const postHogModel: LiveModel<ApiConnectorType.POSTHOG> =
             );
             return {
                 catalog: { columns: { [table.name]: columns } },
-                fields: {
-                    [POSTHOG_EVENTS_MODEL.name]: pickLiveFields(
-                        buildLiveExploreDefinition(
-                            {
-                                ...table,
-                                columns: [...table.columns, ...columns],
-                            },
-                            {
-                                ...POSTHOG_EVENTS_MODEL,
-                                dimensions: [
-                                    ...POSTHOG_EVENTS_MODEL.dimensions,
-                                    ...dimensions,
-                                ],
-                            },
-                        ),
-                    ),
-                },
+                fields: { [POSTHOG_EVENTS_MODEL.name]: { dimensions } },
             };
         },
     });

@@ -782,6 +782,7 @@ const withSalesforceDescribe = (
     );
     return {
         columns: scanned.columns,
+        fields: { dimensions: scanned.dimensions, metrics: scanned.metrics },
         table: { ...table, columns: [...table.columns, ...scanned.columns] },
         model: {
             ...model,
@@ -1066,15 +1067,6 @@ export const toSalesforceDiscoveredTable = (
     );
 };
 
-/** A discovered object's explore: its default model over its table. */
-export const toSalesforceDiscoveredExplore = (
-    object: SalesforceDiscoveredObject,
-    describeBody: unknown,
-): LiveExploreDefinition => {
-    const { table, model } = toSalesforceDiscoveredTable(object, describeBody);
-    return buildLiveExploreDefinition(table, model);
-};
-
 export const salesforceModel: LiveModel<ApiConnectorType.SALESFORCE> =
     defineLiveModel({
         catalog: SALESFORCE_CATALOG,
@@ -1123,16 +1115,9 @@ export const salesforceModel: LiveModel<ApiConnectorType.SALESFORCE> =
                     tables: found.map(({ table }) => table),
                 },
                 fields: Object.fromEntries(
-                    declared.map(({ table, model }) => [
-                        model.name,
-                        pickLiveFields(
-                            buildLiveExploreDefinition(table, model),
-                        ),
-                    ]),
+                    declared.map(({ model, fields }) => [model.name, fields]),
                 ),
-                explores: found.map(({ table, model }) =>
-                    buildLiveExploreDefinition(table, model),
-                ),
+                models: found.map(({ model }) => model),
             };
         },
     });

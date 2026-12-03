@@ -864,28 +864,12 @@ export const pylonModel: LiveModel<ApiConnectorType.PYLON> = defineLiveModel({
                 tables: custom.map(({ table }) => table),
             },
             fields: Object.fromEntries(
-                scanned.map(({ model, table, columns, dimensions }) => [
+                scanned.map(({ model, dimensions }) => [
                     model.name,
-                    pickLiveFields(
-                        buildLiveExploreDefinition(
-                            {
-                                ...table,
-                                columns: [...table.columns, ...columns],
-                            },
-                            {
-                                ...model,
-                                dimensions: [
-                                    ...model.dimensions,
-                                    ...dimensions,
-                                ],
-                            },
-                        ),
-                    ),
+                    { dimensions },
                 ]),
             ),
-            explores: custom.map(({ table, model }) =>
-                buildLiveExploreDefinition(table, model),
-            ),
+            models: custom.map(({ model }) => model),
         };
     },
 });

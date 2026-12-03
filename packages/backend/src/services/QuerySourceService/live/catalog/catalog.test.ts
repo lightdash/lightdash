@@ -5,10 +5,12 @@ import {
     TimeFrames,
 } from '@lightdash/common';
 import {
+    ADDITIVE,
     buildLiveExploreDefinition,
     buildLiveExploreDefinitions,
     column,
     toLiveColumnKey,
+    toLiveDefaultModel,
     toUniqueLiveColumnKeys,
     type LiveCatalogTable,
     type LiveDefaultModel,
@@ -278,5 +280,68 @@ describe('buildLiveExploreDefinition', () => {
                 },
             ),
         ).toThrow('0 fields read "impressions", expected one');
+    });
+});
+
+describe('toLiveDefaultModel', () => {
+    const table: LiveCatalogTable = {
+        name: 'invoice',
+        apiName: 'Invoice',
+        label: 'Invoices',
+        maxDimensions: null,
+        maxMetrics: null,
+        dateRange: null,
+        incompatible: [],
+        columns: [
+            column({
+                vendorKey: 'Status',
+                label: 'Status',
+                description: 'Where the invoice is.',
+                type: DimensionType.STRING,
+                filterOperators: [FilterOperator.EQUALS],
+            }),
+            column({
+                vendorKey: 'amountUsd',
+                type: DimensionType.NUMBER,
+                filterOperators: [],
+                regroup: ADDITIVE,
+            }),
+        ],
+    };
+
+    test('gives a dimension per column and a metric per value the vendor computes, as the vendor labels them', () => {
+        expect(toLiveDefaultModel(table)).toStrictEqual({
+            name: 'invoice',
+            table: 'invoice',
+            label: 'Invoices',
+            description: 'Invoices',
+            dimensions: [
+                {
+                    column: 'status',
+                    label: 'Status',
+                    description: 'Where the invoice is.',
+                },
+            ],
+            metrics: [
+                {
+                    column: 'amount_usd',
+                    label: 'amount_usd',
+                    type: MetricType.NUMBER,
+                },
+            ],
+        });
+    });
+
+    test('builds into an explore over its table', () => {
+        const explore = buildLiveExploreDefinition(
+            table,
+            toLiveDefaultModel(table),
+        );
+        expect(explore.dimensions.map(({ name }) => name)).toStrictEqual([
+            'status',
+        ]);
+        expect(explore.metrics.map(({ apiName }) => apiName)).toStrictEqual([
+            'amountUsd',
+        ]);
     });
 });

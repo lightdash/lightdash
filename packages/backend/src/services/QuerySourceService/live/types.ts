@@ -15,6 +15,9 @@ import type {
     LiveCatalog,
     LiveCatalogColumn,
     LiveCatalogTable,
+    LiveDefaultModel,
+    LiveModelDimension,
+    LiveModelMetric,
 } from './catalog/catalog';
 import type {
     LiveCompiledRequest,
@@ -120,9 +123,10 @@ export type LiveExtraFields = {
 };
 
 /**
- * What stored metadata adds to a model: more fields for the explores the
- * code declares, and explores only the vendor has. It can't change or
- * remove anything declared.
+ * What stored metadata adds to a model, built: more fields for the
+ * explores the code declares, and explores only the vendor has. An
+ * integration states it as a `LiveModelExtension`, which `defineLiveModel`
+ * builds into this. It can't change or remove anything declared.
  */
 export type LiveExtension = {
     /**
@@ -144,6 +148,34 @@ export type LiveExtension = {
         tables?: LiveCatalogTable[];
         columns?: Record<string, LiveCatalogColumn[]>;
     };
+};
+
+/**
+ * What an integration's `extend` states for stored metadata, in catalog
+ * terms: the tables and columns the scan found, and the models over them.
+ * The core builds the explores; a scanned table without a model gets its
+ * default one (`toLiveDefaultModel`).
+ */
+export type LiveModelExtension = {
+    /**
+     * The tables only the vendor has, and more columns for declared
+     * tables, by table name. A column keyed like a declared one is left out.
+     */
+    catalog?: {
+        tables?: LiveCatalogTable[];
+        columns?: Record<string, LiveCatalogColumn[]>;
+    };
+    /** Models over the scanned tables, each with a `name` made from its table's `apiName`. */
+    models?: LiveDefaultModel[];
+    /**
+     * More fields for a declared model, by its `name`, reading its table's
+     * columns or the ones `catalog.columns` adds. A field named like one the
+     * model declares is left out.
+     */
+    fields?: Record<
+        string,
+        { dimensions?: LiveModelDimension[]; metrics?: LiveModelMetric[] }
+    >;
 };
 
 /**
@@ -192,8 +224,9 @@ export type LiveModel<C extends ApiConnectorType = ApiConnectorType> = {
            */
           metadata: z.ZodType<unknown>;
           /**
-           * What the stored metadata adds to `explores`. The core calls it
-           * on every build.
+           * What the stored metadata adds to `explores`, built from the
+           * integration's catalog extension. The core calls it on every
+           * build.
            */
           extend: (metadata: unknown) => LiveExtension;
       }

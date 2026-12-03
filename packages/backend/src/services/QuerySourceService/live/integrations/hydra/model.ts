@@ -368,14 +368,6 @@ export const toHydraObjectTable = (
     };
 };
 
-/** One workspace object's explore: its default model over its table. */
-export const toHydraObjectExplore = (
-    object: HydraListedObject,
-): LiveExploreDefinition => {
-    const { table, model } = toHydraObjectTable(object);
-    return buildLiveExploreDefinition(table, model);
-};
-
 /** The workspace's objects, as the source's settings state them. */
 export const readHydraObjects = async ({
     settings,
@@ -394,9 +386,7 @@ export const hydraModel: LiveModel<ApiConnectorType.HYDRA> = defineLiveModel({
         const scanned = objects.map(toHydraObjectTable);
         return {
             catalog: { tables: scanned.map(({ table }) => table) },
-            explores: scanned.map(({ table, model }) =>
-                buildLiveExploreDefinition(table, model),
-            ),
+            models: scanned.map(({ model }) => model),
         };
     },
 });

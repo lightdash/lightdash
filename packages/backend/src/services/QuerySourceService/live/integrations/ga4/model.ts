@@ -607,21 +607,7 @@ export const ga4Model: LiveModel<ApiConnectorType.GA4> = defineLiveModel({
         );
         return {
             catalog: { columns: { [table.name]: columns } },
-            fields: {
-                [model.name]: pickLiveFields(
-                    buildLiveExploreDefinition(
-                        {
-                            ...table,
-                            columns: [...table.columns, ...columns],
-                        },
-                        {
-                            ...model,
-                            dimensions: [...model.dimensions, ...dimensions],
-                            metrics: [...model.metrics, ...metrics],
-                        },
-                    ),
-                ),
-            },
+            fields: { [model.name]: { dimensions, metrics } },
         };
     },
 });

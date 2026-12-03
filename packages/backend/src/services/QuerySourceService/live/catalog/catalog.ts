@@ -1,8 +1,8 @@
 import {
+    MetricType,
     type ApiSourceMetricAggregation,
     type DimensionType,
     type FilterOperator,
-    type MetricType,
     type TimeFrames,
 } from '@lightdash/common';
 import {
@@ -34,6 +34,10 @@ export type LiveCatalogTable = {
     name: string;
     /** The vendor's stable id of the object it reads, when a request needs it. */
     apiName?: string;
+    /** What the vendor calls the object, which a table's default model shows. */
+    label?: string;
+    /** The vendor's description of the object. */
+    description?: string;
     columns: LiveCatalogColumn[];
     maxDimensions: number | null;
     maxMetrics: number | null;
@@ -76,6 +80,10 @@ export type LiveCatalogColumn = {
     key: string;
     /** The vendor's own key the column maps from, which requests use. */
     vendorKey: string;
+    /** What the vendor calls the column, which a table's default model shows. */
+    label?: string;
+    /** The vendor's description of the column. */
+    description?: string;
     type: DimensionType;
     /** Filters the vendor applies to the column itself. */
     filterOperators: FilterOperator[];
@@ -292,6 +300,33 @@ export const buildLiveExploreDefinition = (
         dimensions,
         metrics,
     });
+};
+
+/**
+ * A catalog table's default model, for a table no model is written for:
+ * named like the table, a dimension per column and a metric per value the
+ * vendor computes, labelled and described as the vendor has them.
+ */
+export const toLiveDefaultModel = (
+    table: LiveCatalogTable,
+): LiveDefaultModel => {
+    const label = table.label ?? table.name;
+    const toField = (col: LiveCatalogColumn) =>
+        compact({
+            column: col.key,
+            label: col.label ?? col.key,
+            description: col.description,
+        });
+    return {
+        name: table.name,
+        table: table.name,
+        label,
+        description: table.description ?? label,
+        dimensions: table.columns.filter((col) => !col.regroup).map(toField),
+        metrics: table.columns
+            .filter((col) => col.regroup)
+            .map((col) => ({ ...toField(col), type: MetricType.NUMBER })),
+    };
 };
 
 /** The explore definitions of default models, each over its catalog table. */

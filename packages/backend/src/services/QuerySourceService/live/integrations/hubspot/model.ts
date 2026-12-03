@@ -820,15 +820,6 @@ export const toHubspotCustomObjectTable = (
     };
 };
 
-/** A custom object's explore: its default model over its table. */
-export const toHubspotCustomObjectExplore = (
-    object: HubspotCustomObject,
-    ownerLabels?: HubspotOwnerLabels,
-): LiveExploreDefinition => {
-    const { table, model } = toHubspotCustomObjectTable(object, ownerLabels);
-    return buildLiveExploreDefinition(table, model);
-};
-
 const OWNERS_PAGE_SIZE = 500;
 /** Owner pages read per scan for each of active and archived owners. */
 const MAX_OWNER_PAGES = 10;
@@ -1042,32 +1033,12 @@ export const hubspotModel: LiveModel<ApiConnectorType.HUBSPOT> =
                     tables: custom.map(({ table }) => table),
                 },
                 fields: Object.fromEntries(
-                    scanned.map(({ object, columns, dimensions }) => {
-                        const table = toHubspotObjectTable(object);
-                        const model = toHubspotObjectModel(object);
-                        return [
-                            object,
-                            pickLiveFields(
-                                buildLiveExploreDefinition(
-                                    {
-                                        ...table,
-                                        columns: [...table.columns, ...columns],
-                                    },
-                                    {
-                                        ...model,
-                                        dimensions: [
-                                            ...model.dimensions,
-                                            ...dimensions,
-                                        ],
-                                    },
-                                ),
-                            ),
-                        ];
-                    }),
+                    scanned.map(({ object, dimensions }) => [
+                        object,
+                        { dimensions },
+                    ]),
                 ),
-                explores: custom.map(({ table, model }) =>
-                    buildLiveExploreDefinition(table, model),
-                ),
+                models: custom.map(({ model }) => model),
             };
         },
     });
