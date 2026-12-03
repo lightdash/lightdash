@@ -983,6 +983,43 @@ describe('validation', () => {
         ]);
     });
 
+    it('Should not flag a model field filter whose id a tile chart also uses for a custom dimension', async () => {
+        const target = { fieldId: 'table_dimension', tableName: 'table' };
+        (
+            dashboardModel.findDashboardsForValidation as import('vitest').Mock
+        ).mockImplementationOnce(async () => [
+            {
+                ...dashboardForValidation,
+                customDimensionIdsByTile: {
+                    'other-tile-uuid': ['table_dimension'],
+                },
+                filters: {
+                    dimensions: [
+                        {
+                            id: 'filter-uuid',
+                            target,
+                            operator: FilterOperator.EQUALS,
+                            values: [],
+                            tileTargets: { 'tile-uuid': target },
+                        },
+                    ],
+                    metrics: [],
+                    tableCalculations: [],
+                },
+            },
+        ]);
+
+        const errors = await validationService.generateValidation(
+            'projectUuid',
+            undefined,
+            new Set([ValidationTarget.DASHBOARDS]),
+        );
+
+        expect(
+            errors.filter((error) => error.error.includes('table_dimension')),
+        ).toEqual([]);
+    });
+
     it('Should flag dashboard filter referencing a deleted explore as TableDoesNotExist', async () => {
         (
             projectModel.findExploresFromCache as import('vitest').Mock

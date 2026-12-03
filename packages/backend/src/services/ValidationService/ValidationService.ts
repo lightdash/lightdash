@@ -742,9 +742,11 @@ export class ValidationService extends BaseService {
                     chartUuids,
                     customDimensionIdsByTile,
                 }) => {
-                    // Filters on a tile chart's custom dimension have no explore field
+                    // Filters on a tile chart's custom dimension have no explore field; a model field id stays a model field
                     const chartCustomDimensionIds = new Set(
-                        Object.values(customDimensionIdsByTile).flat(),
+                        Object.values(customDimensionIdsByTile)
+                            .flat()
+                            .filter((id) => !existingFieldIds.has(id)),
                     );
                     const commonValidation = {
                         name,
