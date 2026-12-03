@@ -52,6 +52,8 @@ type Props = {
     projectUuid: string | null;
     preview?: boolean;
     hideSuggestions?: boolean;
+    // Drops "Continue …" chips that link to the viewer's own recent threads.
+    hideRecentThreadChips?: boolean;
     // Bumped to drop a starter chart question into the composer
     prefillRequest?: number;
 };
@@ -236,11 +238,13 @@ const useHomepageSuggestionChips = ({
     referenceAgent,
     enableSqlMode,
     hideSuggestions,
+    hideRecentThreadChips,
 }: {
     projectUuid: string | null;
     referenceAgent: ProjectAgent | undefined;
     enableSqlMode: boolean;
     hideSuggestions: boolean | undefined;
+    hideRecentThreadChips: boolean | undefined;
 }) => {
     const { track, data: trackingData } = useTracking();
     const isTrackingReady = !!trackingData.rudder;
@@ -255,10 +259,9 @@ const useHomepageSuggestionChips = ({
 
     // Sliced at the source so the impression/click analytics count what the
     // viewer actually saw.
-    const chips = (suggestionsQuery.data?.chips ?? []).slice(
-        0,
-        HOMEPAGE_SUGGESTION_LIMIT,
-    );
+    const chips = (suggestionsQuery.data?.chips ?? [])
+        .filter((chip) => !hideRecentThreadChips || chip.kind !== 'navigate')
+        .slice(0, HOMEPAGE_SUGGESTION_LIMIT);
     const impressionFiredRef = useRef(false);
     useEffect(() => {
         if (impressionFiredRef.current) return;
@@ -347,6 +350,7 @@ const DayOneAskInputInner: FC<Props> = ({
     projectUuid,
     preview = false,
     hideSuggestions,
+    hideRecentThreadChips,
     prefillRequest = 0,
 }) => {
     const navigate = useNavigate();
@@ -385,6 +389,7 @@ const DayOneAskInputInner: FC<Props> = ({
         referenceAgent,
         enableSqlMode: suggestionsSqlMode,
         hideSuggestions,
+        hideRecentThreadChips,
     });
 
     const prefill =
