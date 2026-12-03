@@ -28,16 +28,12 @@ describeContentAsCodeSchemaContract({
         'timeoutMs',
         // Carried by the document as `integration` and `settings`.
         'apiSource',
-        // Carried by the document as `auth`.
-        'apiKeyLocation',
-        'apiKeyName',
-        'oauthClientId',
-        'oauthTokenUrl',
+        // Carried by the document as `authType`.
         'type',
         // Sign-in details set when someone connects in the app.
         'oauthClientAuthMethod',
         'oauthScopes',
-        // Carried by the document as `explore_prefix`.
+        // Carried by the document as `explorePrefix`.
         'liveSourceName',
         // A live source is identified by its explore prefix, not its slug.
         'slug',
@@ -53,9 +49,9 @@ describeContentAsCodeSchemaContract({
         'updatedByUserUuid',
     ],
     documentOnlyFields: [
-        'auth',
+        'authType',
         'contentType',
-        'explore_prefix',
+        'explorePrefix',
         'integration',
         'settings',
         'version',

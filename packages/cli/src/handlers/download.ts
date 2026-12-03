@@ -1626,7 +1626,7 @@ const downloadExternalConnections = async (
     // explore prefix, so a name is missing only when neither has it.
     const liveSources = await downloadLiveSources(projectId, slugs, customPath);
     const foundExplorePrefixes = new Set(
-        (liveSources ?? []).map(({ explore_prefix: prefix }) => prefix),
+        (liveSources ?? []).map(({ explorePrefix: prefix }) => prefix),
     );
     missingSlugs
         .filter((slug) => !foundExplorePrefixes.has(slug))
@@ -1684,7 +1684,7 @@ const upsertLiveSources = async (
     canUpload: boolean,
 ): Promise<Record<string, number>> => {
     const selected = explorePrefixes.length
-        ? liveSources.filter(({ explore_prefix: prefix }) =>
+        ? liveSources.filter(({ explorePrefix: prefix }) =>
               explorePrefixes.includes(prefix),
           )
         : liveSources;
@@ -1697,7 +1697,7 @@ const upsertLiveSources = async (
         return changes;
     }
     for (const liveSource of selected.sort((left, right) =>
-        left.explore_prefix.localeCompare(right.explore_prefix),
+        left.explorePrefix.localeCompare(right.explorePrefix),
     )) {
         try {
             const result = await lightdashApi<
@@ -1705,7 +1705,7 @@ const upsertLiveSources = async (
             >({
                 method: 'POST',
                 url: `/api/v1/projects/${projectId}/code/liveSources/${encodeURIComponent(
-                    liveSource.explore_prefix,
+                    liveSource.explorePrefix,
                 )}?force=${force}`,
                 body: JSON.stringify({ liveSource }),
             });
@@ -1716,7 +1716,7 @@ const upsertLiveSources = async (
             changes[errorKey] = (changes[errorKey] ?? 0) + 1;
             GlobalState.log(
                 styles.error(
-                    `Error upserting live source:\n\t"${liveSource.name}" (explore prefix: "${liveSource.explore_prefix}")\n\t${getErrorMessage(error)}`,
+                    `Error upserting live source:\n\t"${liveSource.name}" (explore prefix: "${liveSource.explorePrefix}")\n\t${getErrorMessage(error)}`,
                 ),
             );
         }
@@ -1760,7 +1760,7 @@ const upsertExternalConnections = async (
         : connections;
     const selectedSlugs = new Set([
         ...selected.map(({ slug }) => slug),
-        ...liveSources.map(({ explore_prefix: prefix }) => prefix),
+        ...liveSources.map(({ explorePrefix: prefix }) => prefix),
     ]);
     slugs
         .filter((slug) => !selectedSlugs.has(slug))

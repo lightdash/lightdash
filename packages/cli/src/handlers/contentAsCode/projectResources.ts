@@ -122,7 +122,7 @@ export const LIVE_SOURCE_CODE_RESOURCE: CodeResourceDefinition<LiveSourceAsCode>
     {
         kind: ContentAsCodeType.LIVE_SOURCE,
         displayLabel: 'live source',
-        identityLabel: 'explore_prefix',
+        identityLabel: 'explorePrefix',
         scope: 'project',
         folderName: 'live-sources',
         acceptedExtensions: ['.yml', '.yaml'],
@@ -132,7 +132,7 @@ export const LIVE_SOURCE_CODE_RESOURCE: CodeResourceDefinition<LiveSourceAsCode>
             extension: '.yml',
         },
         dependencies: [],
-        identity: ({ explore_prefix: explorePrefix }) => explorePrefix,
+        identity: ({ explorePrefix }) => explorePrefix,
         displayName: ({ name }) => name,
         parse: (input, source) =>
             parseVersionedContentAsCodeDocument<LiveSourceAsCode>({
@@ -140,20 +140,22 @@ export const LIVE_SOURCE_CODE_RESOURCE: CodeResourceDefinition<LiveSourceAsCode>
                 source,
                 resourceLabel: 'live source',
                 contentType: ContentAsCodeType.LIVE_SOURCE,
-                identityKey: 'explore_prefix',
+                identityKey: 'explorePrefix',
             }),
         sort: (left, right) =>
-            left.explore_prefix.localeCompare(right.explore_prefix),
+            left.explorePrefix.localeCompare(right.explorePrefix),
         leadingKeys: [
             'contentType',
             'version',
             'name',
-            // `auth` lists its type first
-            'type',
             'integration',
-            'explore_prefix',
+            'explorePrefix',
             'origin',
-            'auth',
+            'authType',
+            'apiKeyName',
+            'apiKeyLocation',
+            'oauthTokenUrl',
+            'oauthClientId',
             'settings',
         ],
     };

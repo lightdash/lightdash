@@ -17,7 +17,6 @@ import {
     type ExternalConnectionAuthType,
     type ExternalConnectionMethod,
     type LiveSourceAsCode,
-    type LiveSourceAsCodeAuth,
     type RegisteredAccount,
     type UpdateExternalConnection,
 } from '@lightdash/common';
@@ -55,23 +54,6 @@ const getLiveSourceSettings = ({
     ...settings
 }: ExternalConnectionApiSource): Record<string, unknown> => settings;
 
-/** Only the auth fields set; never the credential, tokens or OAuth state. */
-const toLiveSourceAuth = (
-    connection: LiveSourceConnection,
-): LiveSourceAsCodeAuth => ({
-    type: connection.type,
-    ...(connection.apiKeyName ? { api_key_name: connection.apiKeyName } : {}),
-    ...(connection.apiKeyLocation
-        ? { api_key_location: connection.apiKeyLocation }
-        : {}),
-    ...(connection.oauthTokenUrl
-        ? { oauth_token_url: connection.oauthTokenUrl }
-        : {}),
-    ...(connection.oauthClientId
-        ? { oauth_client_id: connection.oauthClientId }
-        : {}),
-});
-
 const toLiveSourceAsCode = (
     connection: LiveSourceConnection,
 ): LiveSourceAsCode => ({
@@ -79,9 +61,14 @@ const toLiveSourceAsCode = (
     version: LIVE_SOURCE_AS_CODE_VERSION,
     name: connection.name,
     integration: connection.apiSource.connector,
-    explore_prefix: getExplorePrefix(connection),
+    explorePrefix: getExplorePrefix(connection),
     origin: connection.origin,
-    auth: toLiveSourceAuth(connection),
+    // Never the credential, tokens or OAuth state
+    authType: connection.type,
+    apiKeyName: connection.apiKeyName ?? null,
+    apiKeyLocation: connection.apiKeyLocation ?? null,
+    oauthTokenUrl: connection.oauthTokenUrl ?? null,
+    oauthClientId: connection.oauthClientId ?? null,
     settings: getLiveSourceSettings(connection.apiSource),
 });
 
@@ -107,7 +94,7 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
 const parseLiveSourceSettings = (
     liveSource: LiveSourceAsCode,
 ): ExternalConnectionApiSource => {
-    const { integration, settings, explore_prefix: explorePrefix } = liveSource;
+    const { integration, settings, explorePrefix } = liveSource;
     if (!isApiConnectorType(integration)) {
         throw new ParameterError(
             `Live source '${explorePrefix}' has an unknown integration '${integration}'`,
@@ -579,20 +566,19 @@ export class ExternalConnectionCoderService extends BaseService {
         const filtered =
             explorePrefixes === undefined
                 ? liveSources
-                : liveSources.filter(({ explore_prefix: prefix }) =>
+                : liveSources.filter(({ explorePrefix: prefix }) =>
                       explorePrefixes.includes(prefix),
                   );
         const missingExplorePrefixes =
             explorePrefixes?.filter(
                 (prefix) =>
                     !liveSources.some(
-                        ({ explore_prefix: explorePrefix }) =>
-                            explorePrefix === prefix,
+                        ({ explorePrefix }) => explorePrefix === prefix,
                     ),
             ) ?? [];
         const page = paginateAsCode({
             items: [...filtered].sort((left, right) =>
-                left.explore_prefix.localeCompare(right.explore_prefix),
+                left.explorePrefix.localeCompare(right.explorePrefix),
             ),
             offset,
             pageSize: this.lightdashConfig.contentAsCode.maxDownloads,
@@ -637,9 +623,9 @@ export class ExternalConnectionCoderService extends BaseService {
                 `Unsupported live source as-code version ${liveSource.version}`,
             );
         }
-        if (liveSource.explore_prefix !== explorePrefix) {
+        if (liveSource.explorePrefix !== explorePrefix) {
             throw new ParameterError(
-                `Live source explore prefix '${liveSource.explore_prefix}' does not match the request path '${explorePrefix}'`,
+                `Live source explore prefix '${liveSource.explorePrefix}' does not match the request path '${explorePrefix}'`,
             );
         }
         const name =
@@ -656,8 +642,7 @@ export class ExternalConnectionCoderService extends BaseService {
         ).find((connection) => getExplorePrefix(connection) === explorePrefix);
 
         if (!existing) {
-            const { auth } = liveSource;
-            if (!isPlainObject(auth) || !isAuthType(auth.type)) {
+            if (!isAuthType(liveSource.authType)) {
                 throw new ParameterError(
                     `Live source '${explorePrefix}' needs an auth type: one of ${AUTH_TYPES.join(', ')}`,
                 );
@@ -667,12 +652,12 @@ export class ExternalConnectionCoderService extends BaseService {
                 projectUuid,
                 {
                     name,
-                    type: auth.type,
+                    type: liveSource.authType,
                     origin: liveSource.origin,
-                    apiKeyName: auth.api_key_name ?? null,
-                    apiKeyLocation: auth.api_key_location ?? null,
-                    oauthTokenUrl: auth.oauth_token_url ?? null,
-                    oauthClientId: auth.oauth_client_id ?? null,
+                    apiKeyName: liveSource.apiKeyName ?? null,
+                    apiKeyLocation: liveSource.apiKeyLocation ?? null,
+                    oauthTokenUrl: liveSource.oauthTokenUrl ?? null,
+                    oauthClientId: liveSource.oauthClientId ?? null,
                     // The integration's own rules replace these
                     allowedPathPrefixes: [],
                     allowedMethods: [],

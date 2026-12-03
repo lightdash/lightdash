@@ -85,9 +85,13 @@ const postHogAsCode: LiveSourceAsCode = {
     version: 1,
     name: 'PostHog EU',
     integration: ApiConnectorType.POSTHOG,
-    explore_prefix: 'posthog_eu',
+    explorePrefix: 'posthog_eu',
     origin: 'https://eu.posthog.com',
-    auth: { type: 'bearer_token' },
+    authType: 'bearer_token',
+    apiKeyName: null,
+    apiKeyLocation: null,
+    oauthTokenUrl: null,
+    oauthClientId: null,
     settings: { projectId: '123' },
 };
 
@@ -138,7 +142,7 @@ describe('ExternalConnectionCoderService live source downloads', () => {
 
         const result = await service.downloadLiveSources(account, projectUuid);
 
-        expect(result.liveSources[0].explore_prefix).toBe('posthog_connuuid');
+        expect(result.liveSources[0].explorePrefix).toBe('posthog_connuuid');
     });
 
     it('keeps sign-in fields but no tokens for a signed-in source', async () => {
@@ -153,10 +157,10 @@ describe('ExternalConnectionCoderService live source downloads', () => {
 
         const result = await service.downloadLiveSources(account, projectUuid);
 
-        expect(result.liveSources[0].auth).toEqual({
-            type: 'oauth_authorization_code',
-            oauth_token_url: 'https://eu.posthog.com/oauth/token',
-            oauth_client_id: 'client-id',
+        expect(result.liveSources[0]).toMatchObject({
+            authType: 'oauth_authorization_code',
+            oauthTokenUrl: 'https://eu.posthog.com/oauth/token',
+            oauthClientId: 'client-id',
         });
     });
 
@@ -275,7 +279,7 @@ describe('ExternalConnectionCoderService live source uploads', () => {
         ],
         [
             'another explore prefix than its path',
-            { explore_prefix: 'other' },
+            { explorePrefix: 'other' },
             'does not match the request path',
         ],
         [
@@ -290,8 +294,8 @@ describe('ExternalConnectionCoderService live source uploads', () => {
         [
             'an unknown auth type on a new source',
             {
-                explore_prefix: 'posthog_new',
-                auth: { type: 'password' as 'none' },
+                explorePrefix: 'posthog_new',
+                authType: 'password' as 'none',
             },
             'needs an auth type',
         ],
@@ -299,8 +303,8 @@ describe('ExternalConnectionCoderService live source uploads', () => {
         const { service, externalConnectionService } = buildService();
         // A source only checks its path against a prefix it names
         const path =
-            'auth' in change
-                ? (change.explore_prefix ?? 'posthog_eu')
+            'authType' in change
+                ? (change.explorePrefix ?? 'posthog_eu')
                 : 'posthog_eu';
 
         await expect(

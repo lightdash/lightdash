@@ -86,17 +86,9 @@ export type ApiExternalConnectionAsCodeUpsertResponse = {
  * How a live source signs in, without the credential itself. Enough to
  * create it disconnected; connecting it in the app replaces it.
  */
-export type LiveSourceAsCodeAuth = {
-    type: ExternalConnectionAuthType;
-    api_key_name?: string;
-    api_key_location?: ApiKeyLocation;
-    oauth_token_url?: string;
-    oauth_client_id?: string;
-};
-
 /**
  * Portable document for a live source, stored as
- * `lightdash/live-sources/<explore_prefix>.yml`. Its explore prefix is the
+ * `lightdash/live-sources/<explorePrefix>.yml`. Its explore prefix is the
  * name model files use in `live_source:`. Never carries credentials, tokens
  * or OAuth state: an upload that creates the live source leaves it
  * disconnected until someone connects it in the app.
@@ -106,9 +98,13 @@ export type LiveSourceAsCode = {
     version: number;
     name: string;
     integration: ApiConnectorType;
-    explore_prefix: string;
+    explorePrefix: string;
     origin: string;
-    auth: LiveSourceAsCodeAuth;
+    authType: ExternalConnectionAuthType;
+    apiKeyName: string | null;
+    apiKeyLocation: ApiKeyLocation | null;
+    oauthTokenUrl: string | null;
+    oauthClientId: string | null;
     /** The integration's own settings, such as the GA4 property. */
     settings: Record<string, unknown>;
 };

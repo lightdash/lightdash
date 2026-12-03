@@ -416,7 +416,7 @@ export const CLI_GRANT_OPERATION_INVENTORY: readonly CliGrantOperationInventoryE
         refused(
             'handlers/download.ts:1703',
             'POST',
-            '`/api/v1/projects/${projectId}/code/liveSources/${encodeURIComponent(\n                    liveSource.explore_prefix,\n                )}?force=${force}`',
+            '`/api/v1/projects/${projectId}/code/liveSources/${encodeURIComponent(\n                    liveSource.explorePrefix,\n                )}?force=${force}`',
             ['ProjectCoderController.upsertLiveSourceAsCode'],
             'This upload can create live sources and change what they query; v1 has no reviewed effect contract.',
         ),
