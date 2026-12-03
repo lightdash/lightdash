@@ -158,6 +158,7 @@ export class WarehouseConnectionBindingService extends BaseService {
                 await this.warehouseConnectionCompileModel.bindPrimaryDbtSource(
                     projectUuid,
                     warehouseConnectionUuid,
+                    { refuseDuringCompile: true },
                 );
                 return;
             }
