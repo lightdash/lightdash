@@ -211,6 +211,8 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
     const [isHover, toggleHover] = useToggle(false);
     // Leaving the row must not hide the preview: the cursor is crossing to it
     const [isPreviewDismissed, setPreviewDismissed] = useState(false);
+    // The row stays lit while the cursor is over its card
+    const [isPreviewOpen, setPreviewOpen] = useState(false);
     const [isMenuOpen, toggleMenu] = useToggle(false);
     const [quickCreateType, setQuickCreateType] = useState<MetricType | null>(
         null,
@@ -508,6 +510,8 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
             // Level with the row, just past the sidebar so the row's icons stay clear
             position="right-start"
             offset={10}
+            onOpen={() => setPreviewOpen(true)}
+            onClose={() => setPreviewOpen(false)}
             transitionProps={ITEM_DETAIL_PREVIEW_TRANSITION_PROPS}
         >
             <HoverCard.Target>
@@ -528,6 +532,10 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
                                 component="div"
                                 noWrap
                                 data-selected={isSelected || undefined}
+                                data-previewing={
+                                    (isPreviewOpen && !isPreviewDismissed) ||
+                                    undefined
+                                }
                                 data-quick-create={
                                     isQuickCreateOpen || undefined
                                 }
