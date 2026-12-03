@@ -2,6 +2,7 @@ import { subject } from '@casl/ability';
 import { Button, Divider, Group, Skeleton, Stack } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import { Fragment, useCallback, useState, type FC } from 'react';
+import { DemoReadOnly } from '../../../features/demoMode/DemoReadOnly';
 import {
     useColorPalettes,
     useSetActiveColorPalette,
@@ -162,28 +163,30 @@ const AppearanceSettingsPanel: FC = () => {
                 </SettingsPageActions>
             }
         >
-            {canManageOrgSettings && (
-                <BrandAppearanceSettings
-                    canManageColorPalette={
-                        canManageColorPalette && !hasColorPaletteOverride
-                    }
-                />
-            )}
-            <SettingsSection
-                label="Chart palettes"
-                description="Choose the default palette for your charts."
-            >
-                <AppearanceColorSettings
-                    canManage={canManageColorPalette}
-                    isCreatePaletteModalOpen={isCreatePaletteModalOpen}
-                    onOpenCreatePaletteModal={() =>
-                        setIsCreatePaletteModalOpen(true)
-                    }
-                    onCloseCreatePaletteModal={() =>
-                        setIsCreatePaletteModalOpen(false)
-                    }
-                />
-            </SettingsSection>
+            <DemoReadOnly>
+                {canManageOrgSettings && (
+                    <BrandAppearanceSettings
+                        canManageColorPalette={
+                            canManageColorPalette && !hasColorPaletteOverride
+                        }
+                    />
+                )}
+                <SettingsSection
+                    label="Chart palettes"
+                    description="Choose the default palette for your charts."
+                >
+                    <AppearanceColorSettings
+                        canManage={canManageColorPalette}
+                        isCreatePaletteModalOpen={isCreatePaletteModalOpen}
+                        onOpenCreatePaletteModal={() =>
+                            setIsCreatePaletteModalOpen(true)
+                        }
+                        onCloseCreatePaletteModal={() =>
+                            setIsCreatePaletteModalOpen(false)
+                        }
+                    />
+                </SettingsSection>
+            </DemoReadOnly>
         </SettingsPage>
     );
 };
