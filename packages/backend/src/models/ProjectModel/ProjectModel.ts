@@ -217,6 +217,10 @@ import {
     lockCompilePublication,
     markCompilePublished,
 } from '../../scheduler/compileShutdown';
+import {
+    BoltSearchService,
+    countExploreIndexRows,
+} from '../../services/BoltSearchService/BoltSearchService';
 import { type StoredPreAggregateRefresh } from '../../services/ProjectService/preAggregateRefresh';
 import { wrapSentryTransaction, wrapSentryTransactionSync } from '../../utils';
 import { AwsWebIdentityResolver } from '../../utils/awsWebIdentity/AwsWebIdentityResolver';
@@ -333,6 +337,7 @@ export type ProjectModelArguments = {
     lightdashConfig: LightdashConfig;
     encryptionUtil: EncryptionUtil;
     googleIdentityTokenSource?: GoogleIdentityTokenSource;
+    boltSearchService?: BoltSearchService;
 };
 
 const CACHED_EXPLORES_PG_LOCK_NAMESPACE = 1;
@@ -610,8 +615,12 @@ export class ProjectModel {
     readonly awsWebIdentity: AwsWebIdentityResolver;
     readonly bigqueryWorkloadIdentity: BigqueryWorkloadIdentityResolver;
 
+    private readonly boltSearchService: BoltSearchService;
+
     constructor(args: ProjectModelArguments) {
         this.database = args.database;
+        this.boltSearchService =
+            args.boltSearchService ?? new BoltSearchService();
         this.lightdashConfig = args.lightdashConfig;
         this.encryptionUtil = args.encryptionUtil;
         this.connectionRouter = new WarehouseConnectionRouter({
@@ -1487,7 +1496,7 @@ export class ProjectModel {
         if (orgs.length === 0) {
             throw new NotFoundError('Cannot find organization');
         }
-        return this.database.transaction(async (trx) => {
+        const projectUuid = await this.database.transaction(async (trx) => {
             const projectSlug = await generateUniqueProjectSlug(
                 trx,
                 orgs[0].organization_id,
@@ -1582,6 +1591,11 @@ export class ProjectModel {
 
             return project.project_uuid;
         });
+        await this.boltSearchService.indexAsync({
+            projectUuid,
+            source: 'ProjectModel.createWithOptionalCredentials',
+        });
+        return projectUuid;
     }
 
     async updateProjectDefaults(
@@ -4066,6 +4080,13 @@ export class ProjectModel {
                             .returning('cached_explore_uuid');
                         individualCachedExplores.push(...saved);
                     }
+
+                    await this.boltSearchService.indexAsync({
+                        projectUuid,
+                        kinds: ['explore', 'field'],
+                        source: 'ProjectModel.saveExploresToCache',
+                        rows: countExploreIndexRows(exploresToSave),
+                    });
 
                     if (playgroundBundleVersion !== undefined) {
                         await trx(ProjectTableName)
@@ -7362,7 +7383,7 @@ export class ProjectModel {
             `Copying content from ${projectUuid} to ${previewProjectUuid}`,
         );
 
-        return this.database.transaction(async (trx) => {
+        const duplicated = await this.database.transaction(async (trx) => {
             const [previewProject] = await trx('projects').where(
                 'project_uuid',
                 previewProjectUuid,
@@ -8762,6 +8783,11 @@ export class ProjectModel {
                 })),
             };
         });
+        await this.boltSearchService.indexAsync({
+            projectUuid: previewProjectUuid,
+            source: 'ProjectModel.duplicateContent',
+        });
+        return duplicated;
     }
 
     async getPreviewAiAgentUuid({
