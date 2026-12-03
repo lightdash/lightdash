@@ -28,7 +28,7 @@ export const StudioPageSkeleton: FC = () => {
                         ))}
                     </Stack>
                 </Stack>
-                <Stack gap="lg" p="xl" maw={1040}>
+                <Stack gap="lg" p="xl">
                     <Skeleton h={22} w={160} />
                     <Skeleton h={168} radius="md" />
                 </Stack>
