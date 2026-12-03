@@ -11,7 +11,13 @@ import {
 } from '../parameters/reservedParameters';
 import lightdashDbtYamlSchema from '../schemas/json/lightdash-dbt-2.0.json';
 import { CompileError } from '../types/errors';
-import type { CompiledTable, Explore, Table } from '../types/explore';
+import {
+    InlineErrorType,
+    type CompiledTable,
+    type Explore,
+    type InlineError,
+    type Table,
+} from '../types/explore';
 import {
     isLightdashParameterOption,
     type LightdashProjectParameter,
@@ -168,7 +174,10 @@ export const getMissingRequiredParameters = (
         if (isReservedParameterName(name)) return false;
         const hasValue = name in (parameterValues ?? {});
         const definition = parameterDefinitions?.[name];
-        const hasDefault = definition !== undefined && 'default' in definition;
+        const hasDefault =
+            definition !== undefined &&
+            ('default' in definition ||
+                definition.default_from_dimension !== undefined);
         return !hasValue && !hasDefault;
     });
 
@@ -271,6 +280,55 @@ export const getReferencedExploreParameterDefinitions = (
         },
         getExploreParameterReferences(explore),
     );
+
+/** Warnings for data defaults the explore references whose source cannot resolve. */
+export const getParameterDataDefaultWarnings = (
+    explore: Explore,
+    projectParameters: Record<string, LightdashProjectParameter> | undefined,
+    tables: Record<string, Table>,
+): InlineError[] => {
+    const definitions = {
+        ...projectParameters,
+        ...getExploreParameterDefinitions(explore),
+    };
+    return getExploreParameterReferences(explore).flatMap((name) => {
+        const source = definitions[name]?.default_from_dimension;
+        if (!source) return [];
+        const table = tables[source.model];
+        const dimension = table?.dimensions[source.dimension];
+        const references = dimension
+            ? getParameterReferences(
+                  table.sqlTable,
+                  table.sqlWhere,
+                  dimension.sql,
+              )
+            : [];
+        const sourceDefinitions = table
+            ? { ...definitions, ...getAvailableParametersFromTables([table]) }
+            : definitions;
+        const other = references.find(
+            (reference) =>
+                reference !== name &&
+                sourceDefinitions[reference]?.default_from_dimension,
+        );
+        let problem: string | null = null;
+        if (!table) problem = `model "${source.model}" does not exist`;
+        else if (!dimension)
+            problem = `model "${source.model}" has no dimension "${source.dimension}"`;
+        else if (references.includes(name))
+            problem = 'its SQL references the parameter itself';
+        else if (other)
+            problem = `its SQL references parameter "${other}", which also takes its default from the data`;
+        return problem
+            ? [
+                  {
+                      type: InlineErrorType.FIELD_ERROR,
+                      message: `The default of parameter "${name}" (${source.aggregate} of ${source.model}.${source.dimension}) can't be loaded: ${problem}.`,
+                  },
+              ]
+            : [];
+    });
+};
 
 /** A definition's option values as raw values, or null when options aren't statically declared. */
 export const getParameterOptionValues = (

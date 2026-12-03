@@ -102,6 +102,7 @@ import {
     resolveAdditionalTimeIntervals,
     resolveGranularityLabels,
 } from './lightdashProjectConfig';
+import { getParameterDataDefaultWarnings } from './parameters';
 
 const convertTimezone = (
     timestampSql: string,
@@ -2366,13 +2367,21 @@ export async function* iterateExplores(
                     projectParameters: lightdashProjectConfig.parameters,
                     projectDefaults: lightdashProjectConfig.defaults,
                 });
+                const extraWarnings = [
+                    ...resolutionWarnings,
+                    ...getParameterDataDefaultWarnings(
+                        compiled,
+                        lightdashProjectConfig.parameters,
+                        tableLookup,
+                    ),
+                ];
                 return {
                     ...compiled,
-                    ...(resolutionWarnings.length > 0
+                    ...(extraWarnings.length > 0
                         ? {
                               warnings: [
                                   ...(compiled.warnings ?? []),
-                                  ...resolutionWarnings,
+                                  ...extraWarnings,
                               ],
                           }
                         : {}),

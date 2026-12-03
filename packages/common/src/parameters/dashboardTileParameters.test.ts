@@ -757,3 +757,45 @@ describe('excluded keys', () => {
         ).toEqual(['status']);
     });
 });
+
+describe('a default looked up from the data', () => {
+    const definitions: ParameterDefinitions = {
+        as_of: {
+            label: 'As of',
+            type: 'date',
+            allow_custom_values: true,
+            default_from_dimension: {
+                model: 'orders',
+                dimension: 'order_date',
+                aggregate: 'max',
+            },
+        },
+    };
+
+    it("takes precedence over the chart's saved value on a dashboard", () => {
+        expect(
+            canUseChartSavedParameterValue({
+                key: 'as_of',
+                dashboardValues: {},
+                definitions,
+            }),
+        ).toBe(false);
+    });
+
+    it('does not count as missing on a dashboard', () => {
+        expect(
+            getMissingRequiredDashboardParameters({
+                tiles: [
+                    {
+                        parameterReferences: ['as_of'],
+                        chartSavedValues: {},
+                        dashboardValues: {},
+                        excludedKeys: [],
+                        virtualViewSavedValues: {},
+                    },
+                ],
+                definitions,
+            }),
+        ).toEqual([]);
+    });
+});

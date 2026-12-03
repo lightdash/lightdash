@@ -16,6 +16,13 @@ export const isTodayParameterDefault = (
     definition.type === 'date' &&
     definition.default === TODAY_PARAMETER_DEFAULT;
 
+/** Whether a definition has a default, static or looked up from the data. */
+export const hasParameterDefault = (
+    definition: LightdashProjectParameter | undefined,
+): boolean =>
+    definition?.default !== undefined ||
+    definition?.default_from_dimension !== undefined;
+
 const RELATIVE_DEFAULT_REGEX = /^(\d+) (day|week|month|year)s? ago$/;
 
 type RelativeUnit = 'day' | 'week' | 'month' | 'year';

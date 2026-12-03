@@ -145,9 +145,41 @@
                                 }
                             },
                             "required": ["model", "dimension"]
+                        },
+                        "default_from_dimension": {
+                            "description": "Look up the default at query time: the max or min of a dimension in a model",
+                            "type": "object",
+                            "properties": {
+                                "model": {
+                                    "description": "The model containing the dimension",
+                                    "type": "string"
+                                },
+                                "dimension": {
+                                    "description": "The dimension to aggregate",
+                                    "type": "string"
+                                },
+                                "aggregate": {
+                                    "description": "Take the largest (max) or smallest (min) value",
+                                    "type": "string",
+                                    "enum": ["max", "min"]
+                                }
+                            },
+                            "required": ["model", "dimension", "aggregate"],
+                            "additionalProperties": false
                         }
                     },
                     "required": ["label"],
+                    "allOf": [
+                        {
+                            "not": {
+                                "required": [
+                                    "default",
+                                    "default_from_dimension"
+                                ]
+                            },
+                            "errorMessage": "Set either default or default_from_dimension, not both"
+                        }
+                    ],
                     "anyOf": [
                         {
                             "required": ["options_from_dimension"],

@@ -325,3 +325,36 @@ content_as_code:
         });
     });
 });
+
+describe('parameter defaults looked up from the data', () => {
+    const config = (extra: string) => `
+spotlight:
+  default_visibility: show
+parameters:
+  as_of:
+    label: As of
+    type: date
+    allow_custom_values: true
+    default_from_dimension:
+      model: orders
+      dimension: order_date
+      aggregate: max
+${extra}`;
+
+    it('loads a parameter with default_from_dimension', async () => {
+        const loaded = await loadLightdashProjectConfig(config(''));
+        expect(loaded.parameters?.as_of.default_from_dimension).toEqual({
+            model: 'orders',
+            dimension: 'order_date',
+            aggregate: 'max',
+        });
+    });
+
+    it('rejects default together with default_from_dimension', async () => {
+        await expect(
+            loadLightdashProjectConfig(config('    default: "2024-01-01"')),
+        ).rejects.toThrow(
+            'Set either default or default_from_dimension, not both',
+        );
+    });
+});

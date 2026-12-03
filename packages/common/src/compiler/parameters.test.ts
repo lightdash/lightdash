@@ -1,9 +1,10 @@
-import { ExploreType, type Explore } from '../types/explore';
+import { ExploreType, type Explore, type Table } from '../types/explore';
 import { type LightdashProjectParameter } from '../types/lightdashProjectConfig';
 import {
     getExploreParameterDefinitions,
     getExploreParameterReferences,
     getMissingRequiredParameters,
+    getParameterDataDefaultWarnings,
     getParameterReferences,
     getReferencedParameterDefinitions,
     hasReservedParameterReference,
@@ -799,5 +800,193 @@ describe('getExploreParameterReferences', () => {
         } as unknown as Explore);
 
         expect(references).toEqual([]);
+    });
+});
+
+describe('parameters with a default looked up from the data', () => {
+    const source = {
+        model: 'orders',
+        dimension: 'order_date',
+        aggregate: 'max' as const,
+    };
+
+    it('does not count as missing', () => {
+        expect(
+            getMissingRequiredParameters(
+                ['as_of'],
+                {},
+                { as_of: { label: 'As of', default_from_dimension: source } },
+            ),
+        ).toEqual([]);
+    });
+
+    it('validates with allow_custom_values', () => {
+        expect(
+            validateParameterConfiguration({
+                as_of: {
+                    label: 'As of',
+                    allow_custom_values: true,
+                    default_from_dimension: source,
+                },
+            }).isValid,
+        ).toBe(true);
+    });
+
+    it('rejects a static default alongside it', () => {
+        const result = validateParameterConfiguration({
+            as_of: {
+                label: 'As of',
+                allow_custom_values: true,
+                default: '2024-01-01',
+                default_from_dimension: source,
+            },
+        });
+        expect(result.isValid).toBe(false);
+        expect(result.error).toContain(
+            'Set either default or default_from_dimension, not both',
+        );
+    });
+
+    it('rejects it on its own, like a static default on its own', () => {
+        expect(
+            validateParameterConfiguration({
+                as_of: { label: 'As of', default_from_dimension: source },
+            }).isValid,
+        ).toBe(false);
+    });
+
+    it('rejects an aggregate other than max or min', () => {
+        expect(
+            validateParameterConfiguration({
+                as_of: {
+                    label: 'As of',
+                    allow_custom_values: true,
+                    default_from_dimension: {
+                        ...source,
+                        aggregate: 'sum' as 'max',
+                    },
+                },
+            }).isValid,
+        ).toBe(false);
+    });
+
+    describe('getParameterDataDefaultWarnings', () => {
+        const table = (
+            name: string,
+            dimensionSql: string,
+            parameters?: Table['parameters'],
+        ) =>
+            ({
+                name,
+                label: name,
+                sqlTable: `db.${name}`,
+                dimensions: {
+                    order_date: { name: 'order_date', sql: dimensionSql },
+                },
+                metrics: {},
+                lineageGraph: {},
+                ...(parameters ? { parameters } : {}),
+            }) as unknown as Table;
+        const exploreReferencing = (...references: string[]) =>
+            ({
+                name: 'payments',
+                label: 'Payments',
+                baseTable: 'payments',
+                joinedTables: [],
+                tables: {
+                    payments: {
+                        name: 'payments',
+                        dimensions: {},
+                        metrics: {},
+                        parameterReferences: references,
+                    },
+                },
+            }) as unknown as Explore;
+        const definition = (
+            override: Partial<typeof source> = {},
+        ): LightdashProjectParameter => ({
+            label: 'As of',
+            allow_custom_values: true,
+            default_from_dimension: { ...source, ...override },
+        });
+
+        it('has no warning for a source that resolves', () => {
+            expect(
+                getParameterDataDefaultWarnings(
+                    exploreReferencing('as_of'),
+                    { as_of: definition() },
+                    { orders: table('orders', '${TABLE}.order_date') },
+                ),
+            ).toEqual([]);
+        });
+
+        it('ignores parameters the explore does not reference', () => {
+            expect(
+                getParameterDataDefaultWarnings(
+                    exploreReferencing(),
+                    { as_of: definition({ model: 'nope' }) },
+                    {},
+                ),
+            ).toEqual([]);
+        });
+
+        it.each([
+            [
+                'an unknown model',
+                definition({ model: 'nope' }),
+                'model "nope" does not exist',
+            ],
+            [
+                'a dimension the model lacks',
+                definition({ dimension: 'nope' }),
+                'model "orders" has no dimension "nope"',
+            ],
+        ])('warns about %s', (_, asOf, problem) => {
+            expect(
+                getParameterDataDefaultWarnings(
+                    exploreReferencing('as_of'),
+                    { as_of: asOf },
+                    { orders: table('orders', '${TABLE}.order_date') },
+                ),
+            ).toEqual([
+                {
+                    type: 'FIELD_ERROR',
+                    message: expect.stringContaining(problem),
+                },
+            ]);
+        });
+
+        it('warns when the source SQL references the parameter itself', () => {
+            const [warning] = getParameterDataDefaultWarnings(
+                exploreReferencing('as_of'),
+                { as_of: definition() },
+                {
+                    orders: table(
+                        'orders',
+                        'LEAST(${TABLE}.order_date, ${ld.parameters.as_of})',
+                    ),
+                },
+            );
+            expect(warning.message).toBe(
+                'The default of parameter "as_of" (max of orders.order_date) can\'t be loaded: its SQL references the parameter itself.',
+            );
+        });
+
+        it('warns when the source SQL references another data default', () => {
+            const [warning] = getParameterDataDefaultWarnings(
+                exploreReferencing('as_of'),
+                { as_of: definition() },
+                {
+                    orders: table(
+                        'orders',
+                        'LEAST(${TABLE}.order_date, ${ld.parameters.orders.cutoff})',
+                        { cutoff: definition() },
+                    ),
+                },
+            );
+            expect(warning.message).toContain(
+                'references parameter "orders.cutoff", which also takes its default from the data',
+            );
+        });
     });
 });
