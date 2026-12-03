@@ -4,6 +4,7 @@ import {
     getErrorMessage,
     getManagedAgentScheduleCron,
     isSchedulerTaskName,
+    JobPriority,
     PersistentDownloadFileAccessMode,
     SCHEDULER_TASKS,
     SchedulerJobStatus,
@@ -330,7 +331,11 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                 // and a rollback is repaired the same way.
                 task: EE_SCHEDULER_TASKS.REBUILD_OUTDATED_API_SOURCE_EXPLORES,
                 pattern: '*/15 * * * *',
-                options: { backfillPeriod: 0, maxAttempts: 1 },
+                options: {
+                    backfillPeriod: 0,
+                    maxAttempts: 1,
+                    priority: JobPriority.LOW,
+                },
             },
             {
                 task: EE_SCHEDULER_TASKS.SWEEP_UNCLAIMED_AI_THREAD_FILES,
