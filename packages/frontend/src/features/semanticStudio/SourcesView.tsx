@@ -78,6 +78,8 @@ import {
 } from './pierreEditor';
 import { applyProposal, fileBefore } from './proposedFile';
 import classes from './SourcesView.module.css';
+import { placeActions } from './store';
+import { useStudioDispatch, useStudioSelector } from './store/hooks';
 import { type StartStudioThread, type StoredThread } from './studioChange';
 import { type StudioChatRef } from './studioChatRefs';
 import {
@@ -97,7 +99,7 @@ import {
     fileNameOf,
 } from './useStudioSources';
 import railClasses from './WorkbenchRail.module.css';
-import { WorkspaceFileSearchContext, workspacePlace } from './workspaceState';
+import { WorkspaceFileSearchContext } from './workspaceState';
 
 /** Where the code view reads from and saves to: a change's pull request, or live. */
 export type SourcesTarget = {
@@ -806,11 +808,12 @@ export const SourcePane: FC<{
     const codeBox = useRef<HTMLDivElement>(null);
     const [searchParams] = useSearchParams();
     const askedField = searchParams.get(FIELD_PARAM);
+    const codeModel = useStudioSelector((state) => state.place.codeModel);
+    const dispatch = useStudioDispatch();
     const askedLine =
         askedField && loaded
-            ? workspacePlace.codeModel
-                ? (findModelField(loaded, workspacePlace.codeModel, askedField)
-                      ?.start ?? null)
+            ? codeModel
+                ? (findModelField(loaded, codeModel, askedField)?.start ?? null)
                 : findFieldLine(loaded, askedField)
             : null;
     // The editor renders, attaches and grows after this does, so the line is brought to the middle until it stays there
@@ -915,7 +918,10 @@ export const SourcePane: FC<{
         const caret =
             codeRef.current?.getViewState().selections?.[0]?.start.line;
         const line = clicked ?? (caret === undefined ? null : caret + 1);
-        if (line !== null) workspacePlace.caret = { path, text: value, line };
+        if (line !== null)
+            dispatch(
+                placeActions.moved({ caret: { path, text: value, line } }),
+            );
     };
     // Pierre takes `edit` when it mounts, so a lock or unlock mounts it again.
     // A file read after it opened mounts again, so its retained document starts from the read text.

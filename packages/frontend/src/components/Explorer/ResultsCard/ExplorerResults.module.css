@@ -185,6 +185,11 @@
     margin-top: 0;
 }
 
+/* No pager and no count: no footer bar */
+.results:not([data-grouped]) [class*='tableFooter']:empty {
+    display: none;
+}
+
 /* Pages or Scroll is a plain text choice: the current one in ink */
 .results:not([data-grouped])
     [class*='tableFooter']
@@ -247,6 +252,18 @@
 
 .results:not([data-grouped]) [class*='tableScrollableWrapper'] {
     border-bottom: 1px solid var(--mantine-color-ldGray-2);
+}
+
+/* The section's header hairline already opens the table */
+.results:not([data-grouped]) [class*='tableScrollableWrapper']:first-child {
+    border-top: 0;
+}
+
+/* With no pager under it, the section's own border closes the table */
+.results:not([data-grouped]) [class*='tableScrollableWrapper']:last-child,
+.results:not([data-grouped])
+    [class*='tableScrollableWrapper']:has(+ [class*='tableFooter']:empty) {
+    border-bottom: 0;
 }
 
 /* A re-run keeps the last rows in place, dimmed, under the progress bar */

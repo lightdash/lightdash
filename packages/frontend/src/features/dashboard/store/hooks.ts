@@ -3,9 +3,6 @@ import {
     type ExportContentRequest,
     type ParametersValuesMap,
 } from '@lightdash/common';
-// FIXES ts2742 issue with useDispatch and useSelector
-// eslint-disable-next-line @typescript-eslint/no-unused-vars, no-unused-vars
-import type * as rtk from '@reduxjs/toolkit';
 import { useMemo } from 'react';
 import {
     createDispatchHook,

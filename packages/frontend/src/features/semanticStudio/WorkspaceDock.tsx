@@ -4,10 +4,10 @@ import { useEffect, useRef, type FC, type ReactNode } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
 import { useModelFiles } from './modelFiles';
 import { MOD_KEY } from './pierreEditor';
+import { useStudioStore } from './store/hooks';
 import { useKeepsSemanticLayerDraft } from './useSemanticLayerModel';
 import classes from './Workspace.module.css';
 import { type FilesTarget } from './workspaceShared';
-import { workspacePlace } from './workspaceState';
 
 type DockProps = {
     view: 'model' | 'code';
@@ -77,6 +77,7 @@ const RepositoryDock: FC<DockProps> = ({
 }) => {
     // The YAML is where a model's words are, so the code view opens there first
     const path = useModelFiles(projectUuid, modelName)[0] ?? null;
+    const store = useStudioStore();
     return (
         <DockButtons
             {...props}
@@ -86,7 +87,7 @@ const RepositoryDock: FC<DockProps> = ({
                           onOpenFiles({
                               model: modelName ?? '',
                               path,
-                              field: workspacePlace.openField,
+                              field: store.getState().place.openField,
                           })
                     : null
             }
@@ -131,6 +132,7 @@ export const ModelCodePair: FC<{
 export const WorkspaceDock: FC<DockProps> = (props) => {
     const keepsDraft = useKeepsSemanticLayerDraft(props.projectUuid);
     const { onOpenFiles, modelName } = props;
+    const store = useStudioStore();
     return keepsDraft ? (
         <DockButtons
             view={props.view}
@@ -142,7 +144,7 @@ export const WorkspaceDock: FC<DockProps> = (props) => {
                           onOpenFiles({
                               model: modelName ?? '',
                               path: null,
-                              field: workspacePlace.openField,
+                              field: store.getState().place.openField,
                           })
                     : null
             }
