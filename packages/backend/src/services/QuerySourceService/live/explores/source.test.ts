@@ -360,6 +360,7 @@ describe('explores built from the metadata a Refresh stored', () => {
         expect(getLiveExtension(POSTHOG, unknown)).toEqual({
             fields: {},
             explores: [],
+            catalog: { tables: [], columns: {} },
         });
         expect(fieldsOf(unknown)).not.toContain('property_plan');
     });

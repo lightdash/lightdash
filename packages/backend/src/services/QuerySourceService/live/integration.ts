@@ -6,6 +6,11 @@ import {
     type ExternalConnectionAuthType,
 } from '@lightdash/common';
 import { type z } from 'zod';
+import {
+    buildLiveExploreDefinitions,
+    type LiveCatalog,
+    type LiveDefaultModel,
+} from './catalog/catalog';
 import { type LiveExploreDefinition } from './explores/definition';
 import { refuseLiveQuery } from './query/refuse';
 import type {
@@ -42,6 +47,37 @@ export const defineLiveModel = <C extends ApiConnectorType, Metadata>(model: {
     metadata: z.ZodType<Metadata>;
     extend: (metadata: Metadata) => LiveExtension;
 }): LiveModel<C> => model as unknown as LiveModel<C>;
+
+/**
+ * A model with a catalog: its explores are the default models built over
+ * the catalog's tables. A model that reads the vendor's schema adds `scan`,
+ * `metadata` and `extend` as for `defineLiveModel`, and its `extend` states
+ * the tables and columns it adds in `catalog`.
+ */
+export const defineLiveCatalogModel = <C extends ApiConnectorType, Metadata>({
+    catalog,
+    models,
+    ...scanning
+}: {
+    catalog: LiveCatalog;
+    models: readonly LiveDefaultModel[];
+} & (
+    | { scan?: undefined; metadata?: undefined; extend?: undefined }
+    | {
+          scan: (args: {
+              settings: ApiSourceOf<C>;
+              runtime: LiveRuntime;
+              previous: Metadata | null;
+          }) => Promise<unknown>;
+          metadata: z.ZodType<Metadata>;
+          extend: (metadata: Metadata) => LiveExtension;
+      }
+)): LiveModel<C> =>
+    ({
+        catalog,
+        explores: buildLiveExploreDefinitions(catalog, models),
+        ...scanning,
+    }) as unknown as LiveModel<C>;
 
 const MODEL_NAME_MAX_LENGTH = 40;
 
