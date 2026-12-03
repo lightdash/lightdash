@@ -5,11 +5,11 @@ import { ProjectDashboardControllerV2 } from './ProjectDashboardController';
 
 describe('ProjectDashboardControllerV2 update', () => {
     it.each([
-        { sdkVersion: '3.244.1', hidden: true },
-        { sdkVersion: '3.245.0', hidden: false },
+        { sdkVersion: '3.244.1', shown: false },
+        { sdkVersion: '3.245.0', shown: true },
     ])(
-        'saves from SDK $sdkVersion with hidden composer tiles: $hidden',
-        async ({ sdkVersion, hidden }) => {
+        'saves from SDK $sdkVersion, shown composer tiles: $shown',
+        async ({ sdkVersion, shown }) => {
             const updateFromAccount = vi.fn().mockResolvedValue({});
             const controller = new ProjectDashboardControllerV2({
                 getDashboardService: () => ({ updateFromAccount }),
@@ -29,7 +29,7 @@ describe('ProjectDashboardControllerV2 update', () => {
                 body,
                 {
                     projectUuid: 'project',
-                    hideComposerChartTilesInEmbeds: hidden,
+                    clientShowsComposerChartTiles: shown,
                 },
             );
         },

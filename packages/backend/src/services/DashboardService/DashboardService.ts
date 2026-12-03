@@ -2841,7 +2841,7 @@ export class DashboardService
         dashboard: UpdateDashboard,
         options?: {
             projectUuid?: string;
-            hideComposerChartTilesInEmbeds?: boolean;
+            clientShowsComposerChartTiles?: boolean;
         },
     ): Promise<Dashboard> {
         const { user, embedWriteActions } = await this.getDashboardWriteContext(
@@ -2893,7 +2893,7 @@ export class DashboardService
             }
         }
 
-        if (!embedWriteActions || !options?.hideComposerChartTilesInEmbeds) {
+        if (!embedWriteActions || options?.clientShowsComposerChartTiles) {
             return this.update(user, dashboardUuidOrSlug, dashboard, options);
         }
 

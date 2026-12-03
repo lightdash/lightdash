@@ -72,7 +72,7 @@ import {
 } from '../../controllers/authentication';
 import { BaseController } from '../../controllers/baseController';
 import {
-    shouldHideComposerChartTiles,
+    clientShowsComposerChartTiles,
     withoutComposerChartTiles,
 } from '../../utils/embedComposerChartTiles';
 import { AppGenerateService } from '../services/AppGenerateService/AppGenerateService';
@@ -289,9 +289,9 @@ export class EmbedController extends BaseController {
         );
         return {
             status: 'ok',
-            results: shouldHideComposerChartTiles(req)
-                ? withoutComposerChartTiles(dashboard)
-                : dashboard,
+            results: clientShowsComposerChartTiles(req)
+                ? dashboard
+                : withoutComposerChartTiles(dashboard),
         };
     }
 

@@ -11,7 +11,7 @@ import { type Request } from 'express';
 // Older embed clients replace the whole dashboard with an error on this tile
 const FIRST_VERSION_WITH_COMPOSER_CHART_TILES = '3.245.0';
 
-export const shouldHideComposerChartTiles = (
+export const clientShowsComposerChartTiles = (
     req: Pick<Request, 'header'>,
 ): boolean => {
     // Iframe embeds, and SDKs too old for their own header, send the app version
@@ -19,12 +19,12 @@ export const shouldHideComposerChartTiles = (
         req.header(LightdashSdkVersionHeader) ??
         req.header(LightdashVersionHeader);
     return (
-        version === undefined ||
-        !isSemverVersion(version) ||
+        version !== undefined &&
+        isSemverVersion(version) &&
         compareSemverVersions(
             version,
             FIRST_VERSION_WITH_COMPOSER_CHART_TILES,
-        ) < 0
+        ) >= 0
     );
 };
 

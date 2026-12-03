@@ -916,7 +916,7 @@ describe('DashboardService', () => {
         });
     });
 
-    describe('embed saves on a dashboard with a composer chart tile', () => {
+    describe('saves on a dashboard with a composer chart tile', () => {
         const embedWriteAccount = {
             isJwtUser: () => true,
             embedWriteUser: user,
@@ -947,17 +947,21 @@ describe('DashboardService', () => {
             ...dashboard,
             tiles: [...dashboard.tiles, composerTile],
         };
-        const save = (
-            tiles: DashboardTile[],
-            hideComposerChartTilesInEmbeds: boolean,
+        const saveWithoutComposerTile = (
+            account: Account,
+            clientShowsComposerChartTiles: boolean,
         ) =>
             service.updateFromAccount(
-                embedWriteAccount,
+                account,
                 dashboard.uuid,
-                { tiles, filters: dashboard.filters, tabs: [] },
+                {
+                    tiles: dashboard.tiles,
+                    filters: dashboard.filters,
+                    tabs: [{ uuid: 'tab-2', name: 'Tab 2', order: 0 }],
+                },
                 {
                     projectUuid: dashboard.projectUuid,
-                    hideComposerChartTilesInEmbeds,
+                    clientShowsComposerChartTiles,
                 },
             );
         const getSavedTiles = () =>
@@ -980,14 +984,23 @@ describe('DashboardService', () => {
         });
 
         test('keeps the tile a client was not shown, and leaves it out of the response', async () => {
-            const saved = await save(dashboard.tiles, true);
+            const saved = await saveWithoutComposerTile(
+                embedWriteAccount,
+                false,
+            );
 
             expect(getSavedTiles()).toEqual(dashboardWithComposerTile.tiles);
             expect(saved.tiles).toEqual(dashboard.tiles);
         });
 
         test('removes the tile when the client was shown it', async () => {
-            await save(dashboard.tiles, false);
+            await saveWithoutComposerTile(embedWriteAccount, true);
+
+            expect(getSavedTiles()).toEqual(dashboard.tiles);
+        });
+
+        test('removes the tile on a save outside an embed, whatever the client', async () => {
+            await saveWithoutComposerTile(fromSession(user, 'session'), false);
 
             expect(getSavedTiles()).toEqual(dashboard.tiles);
         });
