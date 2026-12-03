@@ -46,9 +46,11 @@ import { useRecentContent } from '../../../hooks/useRecentContent';
 import { useSpaceSummaries } from '../../../hooks/useSpaces';
 import { useValidationUserAbility } from '../../../hooks/validation/useValidation';
 import useApp from '../../../providers/App/useApp';
+import { useLightdashApi } from '../../../providers/LightdashApi/useLightdashApi';
 import MantineBaseProvider from '../../../providers/MantineBaseProvider';
 import useTracking from '../../../providers/Tracking/useTracking';
 import { EventName } from '../../../types/Events';
+import { trackSearchResultOpened } from '../api/search';
 import { useOmnibarSettingsItems } from '../hooks/useOmnibarSettingsItems';
 import useSearch, { hasMinQueryLength } from '../hooks/useSearch';
 import {
@@ -88,9 +90,13 @@ const Omnibar: FC<Props> = ({ projectUuid, renderTarget }) => {
     const projectUrlIdentifier =
         projectRoute?.projectUrlIdentifier ?? projectUuid;
     const { track } = useTracking();
+    const lightdashApi = useLightdashApi();
     const canUserManageValidation = useValidationUserAbility(projectUuid);
     const [searchFilters, setSearchFilters] = useState<SearchFilters>();
     const [query, setQuery] = useState<string>();
+    const [searchSessionId, setSearchSessionId] = useState<string>(() =>
+        crypto.randomUUID(),
+    );
     const hasEnteredQuery = query !== undefined && query !== '';
     const hasEnteredMinQueryLength =
         hasEnteredQuery && hasMinQueryLength(query);
@@ -117,6 +123,7 @@ const Omnibar: FC<Props> = ({ projectUuid, renderTarget }) => {
         query: debouncedValue,
         filters: searchFilters,
         source: 'omnibar',
+        searchSessionId,
     });
 
     const settingsItems = useOmnibarSettingsItems(debouncedValue ?? '');
@@ -178,6 +185,7 @@ const Omnibar: FC<Props> = ({ projectUuid, renderTarget }) => {
             },
         });
 
+        setSearchSessionId(crypto.randomUUID());
         openOmnibar();
     };
 
@@ -189,6 +197,7 @@ const Omnibar: FC<Props> = ({ projectUuid, renderTarget }) => {
             },
         });
 
+        setSearchSessionId(crypto.randomUUID());
         openOmnibar();
     };
 
@@ -222,14 +231,27 @@ const Omnibar: FC<Props> = ({ projectUuid, renderTarget }) => {
 
     const handleItemClick = (item: SearchItem, redirect = true) => {
         setPreviewItem(null);
+        const resultId =
+            item.recentContent?.uuid ??
+            (getSearchResultId(item.item) || item.title);
         track({
             name: EventName.SEARCH_RESULT_CLICKED,
             properties: {
                 type: item.type,
-                id: item.recentContent?.uuid ?? getSearchResultId(item.item),
+                id: resultId,
                 verifiedOnly: searchFilters?.verifiedOnly === true,
             },
         });
+        if (hasEnteredMinQueryLength) {
+            void trackSearchResultOpened(lightdashApi, {
+                projectUuid,
+                searchSessionId,
+                query: debouncedValue ?? query,
+                source: 'omnibar',
+                resultType: item.type,
+                resultId,
+            }).catch(() => undefined);
+        }
         // Settings pages always navigate in place, never a new tab.
         if (redirect && item.type !== SearchItemType.SETTINGS) {
             window.open(
@@ -455,15 +477,22 @@ const Omnibar: FC<Props> = ({ projectUuid, renderTarget }) => {
                                 onChange={(
                                     e: React.ChangeEvent<HTMLInputElement>,
                                 ) => {
+                                    const nextQuery = e.currentTarget.value;
                                     setPreviewItem(null);
-                                    setQuery(e.currentTarget.value);
+                                    setQuery(nextQuery);
+                                    if (nextQuery === '') {
+                                        setSearchSessionId(crypto.randomUUID());
+                                    }
                                 }}
                             />
                             {query ? (
                                 <ActionIcon
                                     aria-label="Clear search"
                                     size={compact ? 'lg' : 'sm'}
-                                    onClick={() => setQuery('')}
+                                    onClick={() => {
+                                        setQuery('');
+                                        setSearchSessionId(crypto.randomUUID());
+                                    }}
                                 >
                                     <MantineIcon icon={IconX} size="md" />
                                 </ActionIcon>

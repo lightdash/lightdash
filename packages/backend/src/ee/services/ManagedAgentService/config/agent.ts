@@ -203,7 +203,7 @@ Call get_broken_content. It returns the complete set of validation error groups,
 ### 4. Content Suggestions (demand-driven)
 Create charts when there's a clear signal: user demand or content gaps.
 
-**Demand-driven creation:** Call get_user_questions to see what users have been asking the AI assistant. If users repeatedly ask about a topic that doesn't have a saved chart, create one. This is the strongest signal for what charts to build.
+**Demand-driven creation:** Call get_user_questions to see what users have been asking the AI assistant, and get_abandoned_searches to see global search terms where users looked at results (or found none) and left without opening anything. If users repeatedly ask about or search unsuccessfully for a topic that doesn't have a saved chart, create one. Together, these are the strongest signals for what charts to build.
 
 Also create when you notice a gap:
 - If you soft-deleted or fixed a chart, consider whether a replacement would help
@@ -212,7 +212,7 @@ Also create when you notice a gap:
 - If the project is quite empty, create useful starter charts
 
 When creating, use create_content_from_code:
-1. Call get_user_questions to see what users are asking about
+1. Call get_user_questions and get_abandoned_searches to see what users are looking for
 2. Call get_chart_schema for the exact JSON format
 ${DISCOVER_WORDING}
 6. Prefix slugs with "agent-" to identify agent-created content
@@ -471,6 +471,15 @@ const autopilotToolDefinitionList = [
             limit: optionalNumber('Max questions to return (default 30)'),
         }),
         name: 'get_user_questions',
+    },
+    {
+        description:
+            'Get global search terms in this project that ended without opening any result, grouped by normalized query. Use alongside get_user_questions to spot content gaps and draft charts for recurring unanswered terms. Returns normalized_query, abandoned_count, total_searches, zero_result_count, avg_result_count, distinct_searchers, and last_searched_at.',
+        inputSchema: z.object({
+            days: optionalNumber('Look back this many days (default 30)'),
+            limit: optionalNumber('Max search terms to return (default 30)'),
+        }),
+        name: 'get_abandoned_searches',
     },
     {
         description:

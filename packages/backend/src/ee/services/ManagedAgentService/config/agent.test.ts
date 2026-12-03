@@ -25,8 +25,10 @@ describe('renderAutopilotAgent with policy', () => {
                 'soft_delete_content',
                 'fix_broken_chart',
                 'create_content_from_code',
+                'get_abandoned_searches',
             ]),
         );
+        expect(config.system).toContain('get_abandoned_searches');
         expect(config.system).toContain('not viewed in 90+ days');
         expect(config.system).toContain('Cleanup mode: cleanup');
     });

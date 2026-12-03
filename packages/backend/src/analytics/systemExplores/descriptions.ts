@@ -3,6 +3,8 @@ import type { Dimension } from '@lightdash/common';
 export const analyticsTableDescriptions: Record<string, string> = {
     embed_view_events:
         'Observed successful embedded dashboard loads by external viewer and explicitly configured customer tenant. Only new capture is included. Does not measure browser renders or billable usage.',
+    search_sessions:
+        'Global search sessions grouped by session, combining the final normalized query, result count, and whether any result was opened in that session. Sessions that ended without opening anything highlight unanswered demand and content gaps.',
     embed_reach:
         'Observed successful embedded dashboard fetches, with explicit external-viewer attribution. Excludes previews and duplicate deliveries. Refetches count; child queries do not. Does not measure browser rendering, tenant attribution, embedding configuration or billable loads. Capture starts after deployment.',
     historical_activity:
@@ -411,6 +413,21 @@ const modelDimensions: Record<string, Record<string, string>> = {
     },
     semantic_usage: {
         status: 'Recorded query outcome. One query can appear in several field and role rows; use Total queries for distinct attempts.',
+    },
+    search_sessions: {
+        normalized_query:
+            'Trimmed, lowercased, whitespace-collapsed final query for the search session.',
+        result_count:
+            'Number of matching items returned for the final query of the search session.',
+        result_opened:
+            'Whether the searcher opened at least one result during the same search session.',
+        is_abandoned:
+            'Whether the search session ended without opening any result.',
+        has_no_results:
+            'Whether the final query of the search session returned zero matching results.',
+        source: 'Where the search started: omnibar or ai_search_box.',
+        search_session_id:
+            'Identifier grouping refinements within a single search interaction.',
     },
     lightdash_users: {
         name: 'User name from the latest available snapshot. Unknown user means no matching name is available; inspect Person ID to distinguish an identified actor from an event without a user identifier.',

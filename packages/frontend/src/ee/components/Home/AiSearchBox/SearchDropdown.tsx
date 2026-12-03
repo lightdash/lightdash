@@ -1,3 +1,4 @@
+import { getSearchResultId } from '@lightdash/common';
 import {
     ActionIcon,
     Combobox,
@@ -9,9 +10,10 @@ import {
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconX } from '@tabler/icons-react';
-import { useMemo, type FC } from 'react';
+import { useMemo, useState, type FC } from 'react';
 import { useNavigate } from 'react-router';
 import MantineIcon from '../../../../components/common/MantineIcon';
+import { trackSearchResultOpened } from '../../../../features/omnibar/api/search';
 import OmnibarItem from '../../../../features/omnibar/components/OmnibarItem';
 import { getSearchResultsGroupsSorted } from '../../../../features/omnibar/components/utils';
 import useSearch, {
@@ -21,6 +23,7 @@ import { type SearchItem } from '../../../../features/omnibar/types/searchItem';
 import { getSearchItemLabel } from '../../../../features/omnibar/utils/getSearchItemLabel';
 import { useOptionalProjectRoute } from '../../../../hooks/useProjectRoute';
 import { useValidationUserAbility } from '../../../../hooks/validation/useValidation';
+import { useLightdashApi } from '../../../../providers/LightdashApi/useLightdashApi';
 import styles from './SearchDropdown.module.css';
 
 type Props = {
@@ -45,8 +48,12 @@ export const SearchDropdown: FC<Props> = ({
     onHeaderClick,
 }) => {
     const navigate = useNavigate();
+    const lightdashApi = useLightdashApi();
     const projectRoute = useOptionalProjectRoute();
     const canUserManageValidation = useValidationUserAbility(projectUuid);
+    const [searchSessionId, setSearchSessionId] = useState<string>(() =>
+        crypto.randomUUID(),
+    );
     const combobox = useCombobox({
         onDropdownClose: () => combobox.resetSelectedOption(),
     });
@@ -58,6 +65,7 @@ export const SearchDropdown: FC<Props> = ({
         query: debouncedQuery,
         keepPreviousData: true,
         source: 'ai_search_box',
+        searchSessionId,
     });
 
     const allSearchItemsGrouped = useMemo(
@@ -72,6 +80,19 @@ export const SearchDropdown: FC<Props> = ({
     }, [searchResults]);
 
     const handleSearchItemClick = (item: SearchItem) => {
+        if (hasMinQueryLength(debouncedQuery || value)) {
+            void trackSearchResultOpened(lightdashApi, {
+                projectUuid,
+                searchSessionId,
+                query: debouncedQuery || value,
+                source: 'ai_search_box',
+                resultType: item.type,
+                resultId:
+                    item.recentContent?.uuid ??
+                    (getSearchResultId(item.item) || item.title),
+            }).catch(() => undefined);
+            setSearchSessionId(crypto.randomUUID());
+        }
         void navigate(item.location.pathname + (item.location.search || ''));
         onSearchItemSelect?.(item);
         combobox.closeDropdown();
@@ -79,6 +100,9 @@ export const SearchDropdown: FC<Props> = ({
 
     const handleInputChange = (newValue: string) => {
         onChange(newValue);
+        if (newValue === '') {
+            setSearchSessionId(crypto.randomUUID());
+        }
         if (hasMinQueryLength(newValue)) {
             combobox.openDropdown();
         } else {
@@ -106,7 +130,10 @@ export const SearchDropdown: FC<Props> = ({
                                 <Loader size={12} color="gray" />
                             ) : value.trim().length > 0 ? (
                                 <ActionIcon
-                                    onClick={() => onChange('')}
+                                    onClick={() => {
+                                        onChange('');
+                                        setSearchSessionId(crypto.randomUUID());
+                                    }}
                                     variant="transparent"
                                     size="xs"
                                     color="ldGray.5"

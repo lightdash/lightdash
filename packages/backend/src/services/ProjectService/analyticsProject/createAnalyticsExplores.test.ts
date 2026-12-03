@@ -318,6 +318,7 @@ describe('createAnalyticsExplores', () => {
             'people_membership',
             'embed_reach',
             'embed_view_events',
+            'search_sessions',
         ]);
         expect(apps.tables.data_app_events.dimensions.app_id).toBeDefined();
         expect(apps.tables.data_app_events.dimensions.user_id).toBeDefined();

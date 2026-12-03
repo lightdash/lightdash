@@ -1,12 +1,14 @@
 import {
     DetailedViewStatistics,
     OrganizationMemberRole,
+    SearchItemType,
     UnusedContent,
     UnusedContentItem,
     UnusedContentOptions,
     UnusedContentReason,
     UserActivity,
     UserWithCount,
+    type SearchSource,
 } from '@lightdash/common';
 import * as Sentry from '@sentry/node';
 import { Knex } from 'knex';
@@ -15,6 +17,7 @@ import {
     AnalyticsAppViewsTableName,
     AnalyticsChartViewsTableName,
     AnalyticsDashboardViewsTableName,
+    AnalyticsSearchSessionsTableName,
 } from '../database/entities/analytics';
 import { AppsTableName } from '../database/entities/apps';
 import { DashboardsTableName } from '../database/entities/dashboards';
@@ -500,5 +503,101 @@ export class AnalyticsModel {
                 .filter((row) => row.last_viewed_at)
                 .map((row) => [row.dashboard_uuid, row.last_viewed_at]),
         );
+    }
+
+    async recordSearchExecution(args: {
+        projectUuid: string;
+        userUuid: string;
+        searchSessionUuid: string;
+        source: SearchSource;
+        normalizedQuery: string;
+        resultCount: number;
+    }): Promise<void> {
+        if (
+            !isValidUuid(args.projectUuid) ||
+            !isValidUuid(args.userUuid) ||
+            !isValidUuid(args.searchSessionUuid) ||
+            !args.normalizedQuery
+        ) {
+            return;
+        }
+
+        await this.database(AnalyticsSearchSessionsTableName)
+            .insert({
+                project_uuid: args.projectUuid,
+                user_uuid: args.userUuid,
+                search_session_uuid: args.searchSessionUuid,
+                source: args.source,
+                normalized_query: args.normalizedQuery,
+                result_count: args.resultCount,
+                searched_at: new Date(),
+            })
+            .onConflict(['project_uuid', 'user_uuid', 'search_session_uuid'])
+            .merge({
+                source: args.source,
+                normalized_query: args.normalizedQuery,
+                result_count: args.resultCount,
+                searched_at: new Date(),
+            });
+    }
+
+    async markSearchResultOpened(args: {
+        projectUuid: string;
+        userUuid: string;
+        searchSessionUuid: string;
+        source: SearchSource;
+        normalizedQuery: string;
+        resultType: SearchItemType;
+        resultId: string;
+    }): Promise<void> {
+        if (
+            !isValidUuid(args.projectUuid) ||
+            !isValidUuid(args.userUuid) ||
+            !isValidUuid(args.searchSessionUuid)
+        ) {
+            return;
+        }
+
+        const now = new Date();
+        const updated = await this.database(AnalyticsSearchSessionsTableName)
+            .where({
+                project_uuid: args.projectUuid,
+                user_uuid: args.userUuid,
+                search_session_uuid: args.searchSessionUuid,
+            })
+            .update({
+                result_opened: true,
+                opened_result_type: args.resultType,
+                opened_result_id: args.resultId.slice(0, 500),
+                opened_at: now,
+            });
+
+        if (updated === 0 && args.normalizedQuery) {
+            await this.database(AnalyticsSearchSessionsTableName)
+                .insert({
+                    project_uuid: args.projectUuid,
+                    user_uuid: args.userUuid,
+                    search_session_uuid: args.searchSessionUuid,
+                    source: args.source,
+                    normalized_query: args.normalizedQuery,
+                    result_count: 1,
+                    result_opened: true,
+                    opened_result_type: args.resultType,
+                    opened_result_id: args.resultId.slice(0, 500),
+                    searched_at: now,
+                    opened_at: now,
+                })
+                .onConflict([
+                    'project_uuid',
+                    'user_uuid',
+                    'search_session_uuid',
+                ])
+                .merge({
+                    result_opened: true,
+                    opened_result_type: args.resultType,
+                    opened_result_id: args.resultId.slice(0, 500),
+                    opened_at: now,
+                });
+        }
     }
 }

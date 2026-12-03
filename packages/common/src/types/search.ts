@@ -346,6 +346,38 @@ export function getSearchItemTypeFromResultKey(
     }
 }
 
+export type SearchSource = 'omnibar' | 'ai_search_box';
+
+export const MAX_SEARCH_LOG_QUERY_LENGTH = 500;
+
+export const normalizeSearchQuery = (query: string): string =>
+    query
+        .trim()
+        .replace(/\s+/g, ' ')
+        .toLowerCase()
+        .slice(0, MAX_SEARCH_LOG_QUERY_LENGTH);
+
+export const getSearchResultsCount = (results: SearchResults): number =>
+    results.spaces.length +
+    results.dashboards.length +
+    results.savedCharts.length +
+    results.sqlCharts.length +
+    results.tables.length +
+    results.fields.length +
+    results.pages.length +
+    results.dashboardTabs.length +
+    results.dataApps.length +
+    results.documents.length +
+    results.composerCharts.length;
+
+export type TrackSearchResultOpened = {
+    searchSessionId: string;
+    query?: string;
+    source?: SearchSource;
+    resultType: SearchItemType;
+    resultId: string;
+};
+
 export type SearchFilters = {
     type?: string; // the type filter can be any string, but it should be one of the EntityType to be valid, see shouldSearchForType function
     fromDate?: string;

@@ -8,8 +8,11 @@ import {
     FeatureFlags,
     FieldSearchResult,
     ForbiddenError,
+    getSearchResultsCount,
     isDashboardSearchResult,
     isTableErrorSearchResult,
+    normalizeSearchQuery,
+    ParameterError,
     SavedChartSearchResult,
     SearchFilters,
     SearchResults,
@@ -18,8 +21,11 @@ import {
     TableErrorSearchResult,
     TableSearchResult,
     type RegisteredAccount,
+    type SearchSource,
+    type TrackSearchResultOpened,
     type UUID,
 } from '@lightdash/common';
+import { validate as isValidUuid, v4 as uuidv4 } from 'uuid';
 import { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
 import { fromSession } from '../../auth/account';
 import type { AppGenerateService } from '../../ee/services/AppGenerateService/AppGenerateService';
@@ -28,6 +34,7 @@ import {
     timeOmnibarSearch,
     timeOmnibarSearchSync,
 } from '../../logging/omnibarSearchTiming';
+import type { AnalyticsModel } from '../../models/AnalyticsModel';
 import { type FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
 import { ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import { SearchModel } from '../../models/SearchModel';
@@ -45,6 +52,10 @@ import { checkUserAttributesAccess } from '../UserAttributesService/UserAttribut
 
 type SearchServiceArguments = {
     analytics: LightdashAnalytics;
+    analyticsModel?: Pick<
+        AnalyticsModel,
+        'recordSearchExecution' | 'markSearchResultOpened'
+    >;
     documentService: DocumentService;
     searchModel: SearchModel;
     projectModel: ProjectModel;
@@ -99,6 +110,11 @@ export class SearchService extends BaseService {
 
     private readonly analytics: LightdashAnalytics;
 
+    private readonly analyticsModel?: Pick<
+        AnalyticsModel,
+        'recordSearchExecution' | 'markSearchResultOpened'
+    >;
+
     private readonly projectModel: ProjectModel;
 
     private readonly spaceModel: SpaceModel;
@@ -114,6 +130,7 @@ export class SearchService extends BaseService {
     constructor(args: SearchServiceArguments) {
         super();
         this.analytics = args.analytics;
+        this.analyticsModel = args.analyticsModel;
         this.searchModel = args.searchModel;
         this.documentService = args.documentService;
         this.projectModel = args.projectModel;
@@ -353,8 +370,9 @@ export class SearchService extends BaseService {
         user: SessionUser,
         projectUuid: string,
         query: string,
-        source: 'omnibar' | 'ai_search_box' = 'omnibar',
+        source: SearchSource = 'omnibar',
         filters?: SearchFilters,
+        searchSessionId?: string,
     ): Promise<SearchResults> {
         const timing =
             source === 'omnibar'
@@ -758,6 +776,13 @@ export class SearchService extends BaseService {
                     ),
                 };
 
+                const normalizedQuery = normalizeSearchQuery(query);
+                const resultCount = getSearchResultsCount(filteredResults);
+                const effectiveSessionId =
+                    searchSessionId && isValidUuid(searchSessionId)
+                        ? searchSessionId
+                        : uuidv4();
+
                 this.analytics.track({
                     event: 'project.search',
                     userId: user.userUuid,
@@ -777,8 +802,35 @@ export class SearchService extends BaseService {
                         source,
                         verifiedOnly: filters?.verifiedOnly === true,
                         typeFilter: filters?.type ?? null,
+                        ...(normalizedQuery
+                            ? {
+                                  usageSearch: {
+                                      organizationId: organizationUuid,
+                                      searchSessionId: effectiveSessionId,
+                                      normalizedQuery,
+                                      resultCount,
+                                  },
+                              }
+                            : {}),
                     },
                 });
+
+                if (normalizedQuery && this.analyticsModel) {
+                    void this.analyticsModel
+                        .recordSearchExecution({
+                            projectUuid,
+                            userUuid: user.userUuid,
+                            searchSessionUuid: effectiveSessionId,
+                            source,
+                            normalizedQuery,
+                            resultCount,
+                        })
+                        .catch((err) => {
+                            this.logger.warn(
+                                `Failed to record search execution: ${err}`,
+                            );
+                        });
+                }
 
                 return filteredResults;
             };
@@ -801,5 +853,70 @@ export class SearchService extends BaseService {
                 }
             }
         }
+    }
+
+    async trackSearchResultOpened(
+        user: SessionUser,
+        projectUuid: string,
+        payload: TrackSearchResultOpened,
+    ): Promise<void> {
+        if (!isValidUuid(payload.searchSessionId)) {
+            throw new ParameterError('Invalid searchSessionId');
+        }
+        const { organizationUuid, name: projectName } =
+            await this.projectModel.getSummary(projectUuid);
+        const auditedAbility = this.createAuditedAbility(user);
+        if (
+            auditedAbility.cannot(
+                'view',
+                subject('Project', {
+                    organizationUuid,
+                    projectUuid,
+                    metadata: { projectUuid, projectName },
+                }),
+            )
+        ) {
+            throw new ForbiddenError();
+        }
+
+        const source: SearchSource = payload.source ?? 'omnibar';
+        const normalizedQuery = payload.query
+            ? normalizeSearchQuery(payload.query)
+            : '';
+
+        if (this.analyticsModel) {
+            try {
+                await this.analyticsModel.markSearchResultOpened({
+                    projectUuid,
+                    userUuid: user.userUuid,
+                    searchSessionUuid: payload.searchSessionId,
+                    source,
+                    normalizedQuery,
+                    resultType: payload.resultType,
+                    resultId: payload.resultId,
+                });
+            } catch (err) {
+                this.logger.warn(`Failed to mark search result opened: ${err}`);
+            }
+        }
+
+        this.analytics.track({
+            event: 'search.result_opened',
+            userId: user.userUuid,
+            properties: {
+                projectId: projectUuid,
+                source,
+                resultType: payload.resultType,
+                resultId: payload.resultId,
+                usageSearch: {
+                    organizationId: organizationUuid,
+                    searchSessionId: payload.searchSessionId,
+                    normalizedQuery,
+                    resultCount: 0,
+                    resultType: payload.resultType,
+                    resultId: payload.resultId,
+                },
+            },
+        });
     }
 }

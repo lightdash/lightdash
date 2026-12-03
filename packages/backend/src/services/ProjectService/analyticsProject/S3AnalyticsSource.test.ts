@@ -813,6 +813,7 @@ describe('signed analytics file manifests', () => {
             'content_views',
             'agent_request_events',
             'embed_view_events',
+            'search_events',
             'user_activity',
             'historical_activity',
         ]);
