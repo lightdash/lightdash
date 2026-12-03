@@ -1,0 +1,14 @@
+type: model
+name: both_orders
+label: Both orders (YAML)
+description: Lightdash YAML version of both_orders.
+sql_from: jaffle.orders
+primary_key: order_id
+metrics:
+  both_yaml_count:
+    type: count_distinct
+    sql: ${order_id}
+dimensions:
+  - name: order_id
+    type: number
+    sql: ${TABLE}.order_id

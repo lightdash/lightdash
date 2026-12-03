@@ -1,0 +1,20 @@
+version: 2
+models:
+  - name: xt9_long_joiner_c
+    description: Joins the long model from another source, by its bare name and by both qualified names.
+    meta:
+      joins:
+        - join: xt9_long_abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghija
+          alias: long_bare
+          sql_on: ${xt9_long_joiner_c.customer_id} = ${long_bare.customer_id}
+        - join: long_a__xt9_long_abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghija
+          alias: long_qa
+          sql_on: ${xt9_long_joiner_c.customer_id} = ${long_qa.customer_id}
+        - join: long_b__xt9_long_abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghija
+          alias: long_qb
+          sql_on: ${xt9_long_joiner_c.customer_id} = ${long_qb.customer_id}
+    columns:
+      - name: order_id
+        meta: { dimension: { type: number }, metrics: { xt9_long_joiner_c_count: { type: count_distinct } } }
+      - name: customer_id
+        meta: { dimension: { type: number } }

@@ -1,0 +1,7 @@
+version: 2
+models:
+  - name: both_orders
+    description: dbt version of both_orders.
+    columns:
+      - name: order_id
+        meta: { dimension: { type: number }, metrics: { both_dbt_count: { type: count_distinct } } }

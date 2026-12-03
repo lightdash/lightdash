@@ -1,0 +1,7 @@
+version: 2
+models:
+  - name: xt9_long_abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghija
+    description: A 250-character model name that is also in the other long source.
+    columns:
+      - name: customer_id
+        meta: { dimension: { type: number }, metrics: { xt9_long_a_count: { type: count_distinct } } }

@@ -1,0 +1,16 @@
+version: 2
+models:
+  - name: customers
+    description: The git first source's customers.
+    columns:
+      - name: customer_id
+        meta: { dimension: { type: number }, metrics: { xt9_first_customer_count: { type: count_distinct } } }
+      - name: first_name
+        meta: { dimension: { type: string } }
+  - name: orders
+    description: The git first source's orders.
+    columns:
+      - name: order_id
+        meta: { dimension: { type: number }, metrics: { xt9_first_order_count: { type: count_distinct } } }
+      - name: customer_id
+        meta: { dimension: { type: number } }

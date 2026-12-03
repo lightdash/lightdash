@@ -1,0 +1,36 @@
+version: 2
+models:
+  - name: xt9_ver
+    description: A model with two versions in source a.
+    latest_version: 2
+    config:
+      schema: jaffle
+      materialized: view
+    columns:
+      - name: customer_id
+        meta: { dimension: { type: number }, metrics: { xt9_ver_a_count: { type: count_distinct } } }
+      - name: first_name
+        meta: { dimension: { type: string } }
+    versions:
+      - v: 1
+        config: { alias: customers }
+        columns:
+          - include: all
+      - v: 2
+        config: { alias: customer_order_payments }
+        columns:
+          - include: all
+  - name: xt9_ver_a_joiner
+    description: Joins the versioned model by its bare name and by one version name.
+    meta:
+      joins:
+        - join: xt9_ver
+          sql_on: ${xt9_ver_a_joiner.customer_id} = ${xt9_ver.customer_id}
+        - join: xt9_ver_v1
+          alias: ver_one
+          sql_on: ${xt9_ver_a_joiner.customer_id} = ${ver_one.customer_id}
+    columns:
+      - name: order_id
+        meta: { dimension: { type: number }, metrics: { xt9_ver_a_joiner_count: { type: count_distinct } } }
+      - name: customer_id
+        meta: { dimension: { type: number } }

@@ -1,0 +1,22 @@
+spotlight:
+  categories:
+    xt9_b_cat:
+      label: "Category only in cfg_b"
+      color: blue
+parameters:
+  xt9_b_param:
+    label: "Parameter only in cfg_b"
+    default: "b_default"
+    options:
+      - "b_default"
+      - "b_other"
+  xt9_shared:
+    label: "Shared parameter, cfg_b version"
+    default: "from_b"
+    options:
+      - "from_b"
+custom_granularities:
+  xt9_b_gran:
+    label: "Granularity only in cfg_b"
+    type: date
+    sql: "DATE_TRUNC('month', ${COLUMN})"

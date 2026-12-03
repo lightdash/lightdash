@@ -1,0 +1,17 @@
+version: 2
+models:
+  - name: fjoin_orders
+    description: Joins the first source's customers by bare and qualified name.
+    meta:
+      joins:
+        - join: customers
+          alias: bare_customers
+          sql_on: ${fjoin_orders.customer_id} = ${bare_customers.customer_id}
+        - join: dbt_project__customers
+          alias: qualified_customers
+          sql_on: ${fjoin_orders.customer_id} = ${qualified_customers.customer_id}
+    columns:
+      - name: order_id
+        meta: { dimension: { type: number }, metrics: { fjoin_order_count: { type: count_distinct } } }
+      - name: customer_id
+        meta: { dimension: { type: number } }

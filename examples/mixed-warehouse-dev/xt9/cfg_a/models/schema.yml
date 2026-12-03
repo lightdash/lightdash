@@ -1,0 +1,33 @@
+version: 2
+models:
+  - name: cfg_a_model
+    description: Uses config keys from cfg_a and cfg_b.
+    columns:
+      - name: order_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            cfg_a_own_cat_count:
+              type: count_distinct
+              spotlight: { categories: [xt9_a_cat] }
+            cfg_a_other_cat_count:
+              type: count_distinct
+              spotlight: { categories: [xt9_b_cat] }
+      - name: order_date
+        meta:
+          dimension:
+            type: date
+            time_intervals: [DAY, xt9_a_gran, xt9_b_gran]
+      - name: status
+        meta:
+          dimension: { type: string }
+          additional_dimensions:
+            status_own_param:
+              type: string
+              sql: "${lightdash.parameters.xt9_a_param}"
+            status_other_param:
+              type: string
+              sql: "${lightdash.parameters.xt9_b_param}"
+            status_shared_param:
+              type: string
+              sql: "${lightdash.parameters.xt9_shared}"

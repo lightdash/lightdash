@@ -1,0 +1,19 @@
+version: 2
+models:
+  - name: xt9_long_abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghija
+    description: A 250-character model name that is also in the other long source.
+    columns:
+      - name: customer_id
+        meta: { dimension: { type: number }, metrics: { xt9_long_b_count: { type: count_distinct } } }
+  - name: xt9_long_joiner_b
+    description: Joins the long model by its bare name, from the same source.
+    meta:
+      joins:
+        - join: xt9_long_abcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghijabcdefghija
+          alias: long_own
+          sql_on: ${xt9_long_joiner_b.customer_id} = ${long_own.customer_id}
+    columns:
+      - name: order_id
+        meta: { dimension: { type: number }, metrics: { xt9_long_joiner_b_count: { type: count_distinct } } }
+      - name: customer_id
+        meta: { dimension: { type: number } }
