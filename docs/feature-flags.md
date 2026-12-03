@@ -808,16 +808,14 @@ Mixed projects have these limits:
   still fails the whole compile.
 - A model name that another source already uses gets the explore name
   `<source name>__<model name>`. The existing explore keeps its name.
-- A model that already has an explore name `<source name>__<model name>` does
-  not compete for the plain name. When two new sources want one plain name at
-  once, the name is reserved. The reservation ends when one source or no
-  source still has a model with that name. So a source that is removed and
-  added back gets its plain explore names back.
+- The removal of the first source keeps the record of its explore names. When
+  the project gets its own dbt connection again, the first source gets the same
+  explore names back. The removal of any other source deletes the record of
+  its explore names.
 
 With the flag on, every source can be removed, including the first source and
 the last source. No other source takes the place of a removed source. The
-removal deletes the explores and the explore names of that source at once, in
-the same transaction. Charts on those explores then show as broken in
+removal deletes the explores of that source at once, in one transaction. Charts on those explores then show as broken in
 validation. When the first source is removed, the project's own dbt connection
 becomes "none". A project with no sources left behaves like a project with no
 dbt connection: a refresh fails, and the CLI can still deploy explores. A

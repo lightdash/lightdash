@@ -153,9 +153,15 @@ describe('allocateStagedExploreNames', () => {
         tracker.reset();
     });
 
-    test('gives the plain name back to a first source that is added back next to a source with a qualified name', async () => {
+    test('gives the plain name back to a first source that is added back when its name record was kept', async () => {
         respond({
             allocations: [
+                ownedAllocation(
+                    'customers',
+                    'primary',
+                    'jaffle_core',
+                    primaryCustomers,
+                ),
                 ownedAllocation(
                     'lyo__customers',
                     yamlUuid,
@@ -172,40 +178,11 @@ describe('allocateStagedExploreNames', () => {
         const result = await allocate([primaryCustomers, yamlCustomers]);
 
         expect(result.names).toEqual(['customers', 'lyo__customers']);
-        expect(insertedNames()).toEqual(['customers']);
         expect(
             tracker.history.insert
                 .filter(table('explore_name_allocations'))
                 .flatMap((query) => query.bindings),
         ).not.toContain('__reserved__');
-        expect(result.warnings).toEqual([
-            'Model "customers" (model.lightdash_yaml.customers) is assigned explore name "lyo__customers" because "customers" is owned by model "customers" from source "jaffle_core" (model.jaffle_shop.customers).',
-        ]);
-    });
-
-    test('deletes a reservation that only one source still has and gives that source the plain name', async () => {
-        respond({
-            allocations: [reservation('customers')],
-            staged: [stagedExplore('customers', primaryCustomers)],
-        });
-
-        const result = await allocate([primaryCustomers]);
-
-        const releasedReservation = tracker.history.delete.find(
-            (query) =>
-                table('explore_name_allocations')(query) &&
-                query.sql.includes('"is_reserved"'),
-        );
-        expect(releasedReservation?.sql).toBe(
-            'delete from "explore_name_allocations" where "project_uuid" = $1 and "is_reserved" = $2 and "name" in ($3)',
-        );
-        expect(releasedReservation?.bindings).toEqual([
-            projectUuid,
-            true,
-            'customers',
-        ]);
-        expect(result.names).toEqual(['customers']);
-        expect(insertedNames()).toEqual(['customers']);
     });
 
     test('names the owner of a plain name by the current name of the first source after a rename', async () => {
