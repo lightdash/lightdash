@@ -975,7 +975,6 @@ describe('Claude reasoning toggle', () => {
             .optional(),
         output_config: z.object({ effort: z.string() }).optional(),
     });
-    const effortLevels = ['low', 'medium', 'high', 'xhigh', 'max'];
 
     const captureReasoning = async (
         { provider, name }: { provider: 'anthropic' | 'bedrock'; name: string },
@@ -994,8 +993,8 @@ describe('Claude reasoning toggle', () => {
         );
         return {
             thinking: thinking?.type ?? null,
-            budget: thinking?.budget_tokens ?? 0,
-            effort: effortLevels.indexOf(outputConfig?.effort ?? ''),
+            budget: thinking?.budget_tokens ?? null,
+            effort: outputConfig?.effort ?? null,
         };
     };
 
@@ -1003,24 +1002,35 @@ describe('Claude reasoning toggle', () => {
         [...MODEL_PRESETS.anthropic, ...MODEL_PRESETS.bedrock].filter(
             (preset) => preset.supportsReasoning,
         ),
-    )(
-        'never reasons less when on than when off: $provider $name',
-        async (preset) => {
-            const off = await captureReasoning(preset, false);
-            const on = await captureReasoning(preset, true);
+    )('reasons more when on than when off: $provider $name', async (preset) => {
+        const off = await captureReasoning(preset, false);
+        const on = await captureReasoning(preset, true);
 
-            expect(on.thinking).not.toBeNull();
-            expect(off.thinking).toBeNull();
-            if (preset.reasoningStyle === 'adaptive') {
-                expect(off.effort).toBeGreaterThanOrEqual(0);
-                expect(on.effort).toBeGreaterThan(off.effort);
-            } else {
-                // These models take a thinking budget; some reject an effort.
-                expect([off.effort, on.effort]).toEqual([-1, -1]);
-                expect(on.budget).toBeGreaterThan(off.budget);
-            }
-        },
-    );
+        if (preset.reasoningStyle === 'adaptive') {
+            expect(off).toEqual({
+                thinking: null,
+                budget: null,
+                effort: 'low',
+            });
+            expect(on).toEqual({
+                thinking: 'adaptive',
+                budget: null,
+                effort: 'medium',
+            });
+        } else {
+            // These models take a thinking budget; some reject an effort.
+            expect(off).toEqual({
+                thinking: null,
+                budget: null,
+                effort: null,
+            });
+            expect(on).toEqual({
+                thinking: 'enabled',
+                budget: 2048,
+                effort: null,
+            });
+        }
+    });
 });
 
 describe('OpenRouter model options', () => {

@@ -120,16 +120,8 @@ export const getAnthropicModel = (
                 ...(reasoningEnabled &&
                     (acceptsEffort
                         ? {
-                              // Claude Opus 4.7 (and newer adaptive-thinking
-                              // models) reject `thinking.type: 'enabled'` and
-                              // require `thinking.type: 'adaptive'` paired with
-                              // `output_config.effort`. The `clear_thinking_20251015`
-                              // context-management edit added above also
-                              // requires a `thinking` field on the request, so
-                              // we MUST set adaptive here — sending neither, or
-                              // sending enabled, both produce a 400.
-                              // @ai-sdk/anthropic exposes the adaptive variant
-                              // from 3.0.62+.
+                              // Claude 4.7+ models reject `enabled`, and the
+                              // clear_thinking edit above needs this field.
                               thinking: {
                                   type: 'adaptive' as const,
                                   display: 'summarized' as const,
