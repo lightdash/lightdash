@@ -116,8 +116,8 @@
     "@types/sanitize-html": "2.11.0",
     "@types/uuid": "10.0.0",
     "js-tiktoken": "1.0.16",
-    "oxlint": "catalog:",
-    "tsrs": "catalog:",
+    "oxlint": "1.96.0",
+    "tsrs": "7.1.0-beta.tsrs6",
     "typescript": "7.0.2",
     "vitest": "5.1.0"
   }
