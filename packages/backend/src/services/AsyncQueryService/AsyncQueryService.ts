@@ -68,7 +68,6 @@ import {
     getEmbedWriteSpaceUuids,
     getErrorMessage,
     getExecutableFilterFieldIds,
-    getExploreParameterReferences,
     getFieldFormatOverrideProps,
     getFieldsFromMetricQuery,
     getItemId,
@@ -9738,7 +9737,7 @@ export class AsyncQueryService extends ProjectService {
             table: source.model,
             name: source.dimension,
         });
-        const { organizationUuid, explore } =
+        const { organizationUuid, explore, parameters } =
             await AsyncQueryService.beforeDeadline(
                 (async () => {
                     const summary =
@@ -9774,6 +9773,13 @@ export class AsyncQueryService extends ProjectService {
                     return {
                         organizationUuid: summary.organizationUuid,
                         explore: execution.explore,
+                        // No lookup: other parameters take the triggering query's values or static defaults, so it cannot recurse
+                        parameters: await this.combineParameters(
+                            null,
+                            projectUuid,
+                            execution.explore,
+                            parameterValues,
+                        ),
                     };
                 })(),
                 deadline,
@@ -9803,13 +9809,6 @@ export class AsyncQueryService extends ProjectService {
             additionalMetrics: [metric],
         };
         const context = QueryExecutionContext.FILTER_AUTOCOMPLETE;
-        // No lookup: other parameters take the triggering query's values or static defaults, so it cannot recurse
-        const parameters = await this.combineParameters(
-            null,
-            projectUuid,
-            explore,
-            parameterValues,
-        );
         const submitted = this.executeFilterAutocompleteQuery({
             account,
             projectUuid,
@@ -9837,13 +9836,22 @@ export class AsyncQueryService extends ProjectService {
                 );
             },
         );
-        // Cancels the query when the deadline passes
-        await this.pollForQueryCompletion({
-            account,
-            projectUuid,
-            queryUuid,
-            timeoutMs: Math.max(deadline - Date.now(), 0),
-        });
+        // Cancels the query when the deadline passes, also if a polling read stalls
+        await AsyncQueryService.beforeDeadline(
+            this.pollForQueryCompletion({
+                account,
+                projectUuid,
+                queryUuid,
+                timeoutMs: Math.max(deadline - Date.now(), 0),
+            }),
+            deadline,
+            () =>
+                void this.cancelTimedOutQuery({
+                    account,
+                    projectUuid,
+                    queryUuid,
+                }),
+        );
         const page = await AsyncQueryService.beforeDeadline(
             this.getAsyncQueryResults({
                 account,
@@ -9870,7 +9878,8 @@ export class AsyncQueryService extends ProjectService {
                 : null;
         return AsyncQueryService.toParameterValue(
             definition,
-            page.rows[0]?.[metricId]?.value.raw,
+            // The only cell, not by alias: warehouses truncate long aliases (63 bytes in Postgres)
+            Object.values(page.rows[0] ?? {})[0]?.value.raw,
             timestampTimezone,
         );
     }
@@ -11807,23 +11816,24 @@ export class AsyncQueryService extends ProjectService {
                 effectiveShowUnderlyingValues.includes(
                     `${field.table}.${field.name}`,
                 ));
-        // An explicit column list fixes the drilled query, so only its references look data defaults up
-        const drilledReferences =
-            effectiveShowUnderlyingValues !== undefined
-                ? getQueryParameterReferences(explore, {
-                      dimensions: [
-                          ...getDimensions(explore),
-                          ...(metricQuery.customDimensions ?? []),
-                      ]
-                          .filter(isInExplicitColumnList)
-                          .map(getItemId),
-                      metrics: getMetrics(explore)
-                          .filter(isInExplicitColumnList)
-                          .map(getItemId),
-                      filters,
-                      customDimensions: metricQuery.customDimensions,
-                  })
-                : getExploreParameterReferences(explore);
+        // Only what the drilled query can select looks data defaults up, never unrelated metrics
+        const drilledReferences = getQueryParameterReferences(explore, {
+            dimensions: [
+                ...getDimensions(explore),
+                ...(metricQuery.customDimensions ?? []),
+            ]
+                .filter((dimension) =>
+                    effectiveShowUnderlyingValues !== undefined
+                        ? isInExplicitColumnList(dimension)
+                        : availableTables.has(dimension.table),
+                )
+                .map(getItemId),
+            metrics: getMetrics(explore)
+                .filter(isInExplicitColumnList)
+                .map(getItemId),
+            filters,
+            customDimensions: metricQuery.customDimensions,
+        });
 
         // Combine parameters early so we can filter dimensions by parameter availability
         const combinedParameters = await this.combineParameters(

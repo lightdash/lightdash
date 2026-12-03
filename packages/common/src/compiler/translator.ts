@@ -102,6 +102,7 @@ import {
     resolveAdditionalTimeIntervals,
     resolveGranularityLabels,
 } from './lightdashProjectConfig';
+import { getReferencedExploreParameterDefinitions } from './parameters';
 
 const convertTimezone = (
     timestampSql: string,
@@ -2129,6 +2130,17 @@ export async function* iterateExplores(
     const exploreCompiler = new ExploreCompiler(warehouseSqlBuilder, {
         allowPartialCompilation,
     });
+    // A default_from_dimension model outside every model and explore can't be looked up
+    const knownDataDefaultModels = new Set([
+        ...modelInventory.map((model) => model.name),
+        ...resolvedNamesByUniqueId.values(),
+        ...models.flatMap((model) => [
+            model.name,
+            ...Object.keys(
+                merge({}, model.meta, model.config?.meta).explores ?? {},
+            ),
+        ]),
+    ]);
     // eslint-disable-next-line no-restricted-syntax
     for (const [modelIndex, model] of validModels.entries()) {
         // Config block takes priority, then meta block
@@ -2368,13 +2380,46 @@ export async function* iterateExplores(
                     projectParameters: lightdashProjectConfig.parameters,
                     projectDefaults: lightdashProjectConfig.defaults,
                 });
+                const unknownDataDefaultModels = Object.entries(
+                    getReferencedExploreParameterDefinitions(
+                        compiled,
+                        lightdashProjectConfig.parameters,
+                    ),
+                )
+                    .filter(
+                        ([, definition]) =>
+                            definition.default_from_dimension !== undefined &&
+                            !knownDataDefaultModels.has(
+                                definition.default_from_dimension.model,
+                            ),
+                    )
+                    .map(([parameterName]) => parameterName);
+                const warnings = [
+                    ...resolutionWarnings,
+                    ...(unknownDataDefaultModels.length > 0
+                        ? [
+                              {
+                                  type: InlineErrorType.INVALID_PARAMETER,
+                                  message: `Parameter${
+                                      unknownDataDefaultModels.length > 1
+                                          ? 's'
+                                          : ''
+                                  } ${unknownDataDefaultModels.join(', ')} ${
+                                      unknownDataDefaultModels.length > 1
+                                          ? 'take'
+                                          : 'takes'
+                                  } default_from_dimension from a model that doesn't exist, so the default can't be looked up.`,
+                              },
+                          ]
+                        : []),
+                ];
                 return {
                     ...compiled,
-                    ...(resolutionWarnings.length > 0
+                    ...(warnings.length > 0
                         ? {
                               warnings: [
                                   ...(compiled.warnings ?? []),
-                                  ...resolutionWarnings,
+                                  ...warnings,
                               ],
                           }
                         : {}),

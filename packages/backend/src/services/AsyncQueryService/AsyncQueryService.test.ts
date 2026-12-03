@@ -1364,6 +1364,63 @@ describe('underlying data parameters', () => {
         expect(parameterReferences).not.toContain('not_shown');
     });
 
+    it('without a column list, skips data defaults referenced only by metrics the drill-down excludes', async () => {
+        const { dim1 } = validExplore.tables.a.dimensions;
+        const { met1 } = validExplore.tables.a.metrics;
+        const explore: Explore = {
+            ...validExplore,
+            joinedTables: [],
+            tables: {
+                a: {
+                    ...validExplore.tables.a,
+                    defaultShowUnderlyingValues: undefined,
+                    dimensions: {
+                        dim1: { ...dim1, parameterReferences: ['shown'] },
+                    },
+                    metrics: {
+                        met1,
+                        other: {
+                            ...met1,
+                            name: 'other',
+                            parameterReferences: ['metric_only'],
+                        },
+                    },
+                },
+            },
+        };
+        const service = getMockedAsyncQueryService(lightdashConfigMock);
+        vi.mocked(service.queryHistoryModel.get).mockResolvedValue({
+            queryUuid: 'source-query',
+            metricQuery: metricQueryMock,
+            fields: {},
+            requestParameters: {},
+            usedParameters: null,
+        } as unknown as QueryHistory);
+        vi.spyOn(
+            service as AnyType,
+            'getExploreWithUserAccessControls',
+        ).mockResolvedValue({ explore, userAccessControls: undefined });
+        const combineParameters = vi
+            .spyOn(service, 'combineParameters')
+            .mockRejectedValue(new Error('parameters resolved'));
+        const account = buildAccount();
+        account.user.ability = new Ability<PossibleAbilities>([
+            { action: 'manage', subject: 'all' },
+        ]);
+        await expect(
+            service.executeAsyncUnderlyingDataQuery({
+                account,
+                projectUuid,
+                underlyingDataSourceQueryUuid: 'source-query',
+                context: QueryExecutionContext.VIEW_UNDERLYING_DATA,
+                filters: {},
+            }),
+        ).rejects.toThrow('parameters resolved');
+        const { parameterReferences } = combineParameters.mock.calls[0][0]!;
+        expect(parameterReferences).toContain('shown');
+        expect(parameterReferences).not.toContain('metric_only');
+    });
+
     it('leaves the parameters of a signed-in user as sent', async () => {
         const account = buildAccount();
         account.user.ability = new Ability<PossibleAbilities>([
@@ -24028,6 +24085,36 @@ describe('embedded field value search dashboard scoping', () => {
             expect(Buffer.byteLength(metricId)).toBeLessThanOrEqual(63);
         });
 
+        test('reads the default of a 50-character model, whose alias the warehouse truncates', async () => {
+            const model = 'm'.repeat(50);
+            const { dim1 } = validExplore.tables.a.dimensions;
+            const explore = {
+                ...validExplore,
+                tables: {
+                    [model]: {
+                        ...validExplore.tables.a,
+                        name: model,
+                        dimensions: { dim1: { ...dim1, table: model } },
+                    },
+                },
+            };
+            const { service } = buildLookupService({ model, explore });
+            (service as AnyType).getAsyncQueryResults.mockResolvedValue({
+                status: QueryHistoryStatus.READY,
+                rows: [
+                    {
+                        [`${model}_parameter_default__max`.slice(0, 63)]: {
+                            value: { raw: '2026-09-01T00:00:00.000Z' },
+                        },
+                    },
+                ],
+            });
+
+            await expect(getDefaults(service, sessionAccount)).resolves.toEqual(
+                { as_of: '2026-09-01' },
+            );
+        });
+
         test("runs on field value search's path: attribute overrides, scheduler tags, other parameters", async () => {
             const { service, execute } = buildLookupService();
             const prepare = (service as AnyType)
@@ -24157,6 +24244,44 @@ describe('embedded field value search dashboard scoping', () => {
                 await vi.advanceTimersByTimeAsync(0);
                 expect(cancel).toHaveBeenCalledWith(
                     expect.objectContaining({ queryUuid: 'late-query' }),
+                );
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        test('bounds parameter loading and a stalled poll by the same 30 seconds', async () => {
+            vi.useFakeTimers();
+            try {
+                const settle = async (result: Promise<unknown>) => {
+                    let value: unknown = 'pending';
+                    void result.then((v) => {
+                        value = v;
+                    });
+                    await vi.advanceTimersByTimeAsync(30_000);
+                    return value;
+                };
+                const slowParameters = buildLookupService();
+                vi.mocked(
+                    slowParameters.service.combineParameters,
+                ).mockReturnValue(new Promise(() => {}));
+                await expect(
+                    settle(getDefaults(slowParameters.service, sessionAccount)),
+                ).resolves.toEqual({});
+                expect(slowParameters.execute).not.toHaveBeenCalled();
+
+                const stalledPoll = buildLookupService();
+                const internals = stalledPoll.service as AnyType;
+                internals.pollForQueryCompletion.mockReturnValue(
+                    new Promise(() => {}),
+                );
+                const cancel = vi.fn().mockResolvedValue(undefined);
+                internals.cancelTimedOutQuery = cancel;
+                await expect(
+                    settle(getDefaults(stalledPoll.service, sessionAccount)),
+                ).resolves.toEqual({});
+                expect(cancel).toHaveBeenCalledWith(
+                    expect.objectContaining({ queryUuid: 'queryUuid' }),
                 );
             } finally {
                 vi.useRealTimers();

@@ -2626,6 +2626,48 @@ describe('merged manifest model qualification', () => {
         ).not.toHaveProperty('finance__customers.customer_name');
     });
 
+    it('warns when a referenced parameter takes default_from_dimension from a model that does not exist', async () => {
+        const orders = buildMergedModel({
+            sourceName: 'analytics',
+            packageName: 'pkg_a',
+            name: 'orders',
+        });
+        orders.meta.metrics = {
+            since: { type: MetricType.MAX, sql: '${ld.parameters.as_of}' },
+        };
+        const compileWithSource = async (sourceModel: string) => {
+            const [explore] = await convertExplores(
+                [orders],
+                false,
+                SupportedDbtAdapter.POSTGRES,
+                warehouseClientMock,
+                {
+                    spotlight: DEFAULT_SPOTLIGHT_CONFIG,
+                    parameters: {
+                        as_of: {
+                            label: 'As of',
+                            default_from_dimension: {
+                                model: sourceModel,
+                                dimension: 'id',
+                                aggregate: 'max',
+                            },
+                        },
+                    },
+                },
+                { allowPartialCompilation: true },
+            );
+            return (explore as Explore).warnings ?? [];
+        };
+
+        expect(await compileWithSource('ordrs')).toEqual([
+            expect.objectContaining({
+                type: InlineErrorType.INVALID_PARAMETER,
+                message: expect.stringContaining('as_of'),
+            }),
+        ]);
+        expect(await compileWithSource('orders')).toEqual([]);
+    });
+
     it('qualifies versioned models without treating their versions as collisions', async () => {
         const models = ['analytics', 'finance'].flatMap((sourceName) =>
             [1, 2].map((version) => ({
