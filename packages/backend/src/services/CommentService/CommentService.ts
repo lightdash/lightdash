@@ -3,6 +3,7 @@ import {
     Comment,
     DashboardDAO,
     ForbiddenError,
+    NotificationCategory,
     SessionUser,
 } from '@lightdash/common';
 import * as Sentry from '@sentry/node';
@@ -13,6 +14,7 @@ import { DashboardModel } from '../../models/DashboardModel/DashboardModel';
 import { NotificationsModel } from '../../models/NotificationsModel/NotificationsModel';
 import { UserModel } from '../../models/UserModel';
 import { BaseService } from '../BaseService';
+import type { NotificationsService } from '../NotificationsService/NotificationsService';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import { findCommentViewer } from './findCommentViewer';
 
@@ -22,6 +24,7 @@ type CommentServiceArguments = {
     dashboardModel: DashboardModel;
     commentModel: CommentModel;
     notificationsModel: NotificationsModel;
+    notificationsService: Pick<NotificationsService, 'raise'>;
     userModel: UserModel;
     spacePermissionService: SpacePermissionService;
 };
@@ -37,6 +40,8 @@ export class CommentService extends BaseService {
 
     notificationsModel: NotificationsModel;
 
+    notificationsService: CommentServiceArguments['notificationsService'];
+
     userModel: UserModel;
 
     spacePermissionService: SpacePermissionService;
@@ -47,6 +52,7 @@ export class CommentService extends BaseService {
         dashboardModel,
         commentModel,
         notificationsModel,
+        notificationsService,
         userModel,
         spacePermissionService,
     }: CommentServiceArguments) {
@@ -56,6 +62,7 @@ export class CommentService extends BaseService {
         this.dashboardModel = dashboardModel;
         this.commentModel = commentModel;
         this.notificationsModel = notificationsModel;
+        this.notificationsService = notificationsService;
         this.userModel = userModel;
         this.spacePermissionService = spacePermissionService;
     }
@@ -205,6 +212,23 @@ export class CommentService extends BaseService {
             comment,
             dashboard,
             dashboardTileUuid,
+        });
+
+        await this.notificationsService.raise({
+            category: NotificationCategory.COMMENTS,
+            eventKey: `comment:${comment.commentId}`,
+            organizationUuid: dashboard.organizationUuid,
+            projectUuid: dashboard.projectUuid,
+            actorUserUuid: user.userUuid,
+            source: {
+                commentUuid: comment.commentId,
+                dashboardUuid: dashboard.uuid,
+                dashboardTileUuid,
+            },
+            recipients: comment.mentions.map((userUuid) => ({
+                userUuid,
+                reason: 'mention',
+            })),
         });
 
         return comment.commentId;

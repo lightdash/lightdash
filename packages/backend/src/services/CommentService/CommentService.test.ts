@@ -17,6 +17,7 @@ import type { CommentModel } from '../../models/CommentModel/CommentModel';
 import type { DashboardModel } from '../../models/DashboardModel/DashboardModel';
 import type { NotificationsModel } from '../../models/NotificationsModel/NotificationsModel';
 import type { UserModel } from '../../models/UserModel';
+import type { NotificationsService } from '../NotificationsService/NotificationsService';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import { CommentService } from './CommentService';
 
@@ -135,6 +136,10 @@ const notificationsModel = {
     createDashboardCommentNotification: vi.fn(async () => undefined),
 };
 
+const notificationsService = {
+    raise: vi.fn<NotificationsService['raise']>(async () => undefined),
+};
+
 const userModel = {
     getUserDetailsByUuid: vi.fn(async () => ({
         userUuid: 'owner-uuid',
@@ -164,6 +169,7 @@ describe('CommentService', () => {
             commentModel: commentModel as unknown as CommentModel,
             notificationsModel:
                 notificationsModel as unknown as NotificationsModel,
+            notificationsService,
             userModel: userModel as unknown as UserModel,
             spacePermissionService:
                 spacePermissionService as unknown as SpacePermissionService,
@@ -279,6 +285,15 @@ describe('CommentService', () => {
                     expect.objectContaining({
                         usersToNotify: [
                             { userUuid: 'viewer-uuid', tagged: true },
+                        ],
+                    }),
+                );
+                expect(
+                    notificationsService.raise,
+                ).toHaveBeenCalledExactlyOnceWith(
+                    expect.objectContaining({
+                        recipients: [
+                            { userUuid: 'viewer-uuid', reason: 'mention' },
                         ],
                     }),
                 );
