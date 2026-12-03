@@ -1,3 +1,15 @@
+# [3.502.0](https://github.com/lightdash/lightdash/compare/3.501.3...3.502.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **tracing:** stop ending spans twice in traceSpan callbacks ([#33939](https://github.com/lightdash/lightdash/issues/33939)) ([c3818e6](https://github.com/lightdash/lightdash/commit/c3818e618c9c668faf88a813ec0c92c7f34ebd7f))
+
+
+### Features
+
+* match Google Sheets syncs to scheduled deliveries ([#33899](https://github.com/lightdash/lightdash/issues/33899)) ([48c89af](https://github.com/lightdash/lightdash/commit/48c89afc0a953334e273777107a7cf7958de9bc5))
+
 ## [3.501.3](https://github.com/lightdash/lightdash/compare/3.501.2...3.501.3) (2026-12-03)
 
 
