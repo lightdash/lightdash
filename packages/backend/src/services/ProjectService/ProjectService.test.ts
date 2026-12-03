@@ -111,6 +111,7 @@ import {
     type CreateSnowflakeCredentials,
     type CreateTrinoCredentials,
     type CreateWarehouseCredentials,
+    type DbtExploreIdentity,
     type DbtManifest,
     type DbtRawModelNode,
     type DownloadFile,
@@ -17250,6 +17251,7 @@ type ResolvedCompileAdapter = {
     exploreNaming?: {
         refreshedSourceUuids: string[];
         compileSourcesIndividually?: boolean;
+        models: DbtExploreIdentity[];
     };
 };
 
@@ -17712,6 +17714,80 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
         expect(downstream.getDbtManifest).toHaveBeenCalledOnce();
         expect(upstream.getDbtManifest).toHaveBeenCalledOnce();
     });
+
+    it.each([
+        [true, 'dbt_project'],
+        [false, null],
+    ])(
+        'names the models of the only source that compiles for explore names when sources compile individually is %s',
+        async (compileSourcesIndividually, expectedSourceName) => {
+            const { projectService } = buildServiceWithMocks([]);
+            (
+                projectService as unknown as {
+                    projectDbtSourcesModel: unknown;
+                }
+            ).projectDbtSourcesModel = {
+                syncPrimarySource: vi.fn(async () => undefined),
+                getAllSourcesWithBindings: vi.fn(async () => [
+                    {
+                        ...buildSource('dbt_project'),
+                        projectDbtSourceUuid: 'primary-source-uuid',
+                        isPrimary: true,
+                        precedence: 0,
+                        warehouseConnectionUuid: null,
+                    },
+                ]),
+            };
+            vi.spyOn(projectService.featureFlagModel, 'get').mockImplementation(
+                async (args) => {
+                    const { featureFlagId } = args as { featureFlagId: string };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            compileSourcesIndividually &&
+                            featureFlagId ===
+                                FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                },
+            );
+            const upstream = buildAdapterWithManifest(
+                buildManifest([
+                    {
+                        uniqueId: 'model.shared.calendar',
+                        name: 'calendar',
+                        packageName: 'shared',
+                    },
+                ]),
+            );
+            const downstream = buildAdapterWithManifest(buildManifest([]));
+            vi.mocked(downstream.getDbtManifest).mockRejectedValue(
+                new DbtError(
+                    "depends on a node named 'calendar' in package or project 'shared' which was not found",
+                ),
+            );
+            vi.spyOn(projectService, 'buildSourceAdapter').mockResolvedValue(
+                downstream,
+            );
+
+            const result = await projectService.buildMergedManifestAdapter({
+                ...baseArgs,
+                primary: { ...primary, adapter: upstream },
+                sources: [buildSource('analytics')],
+                manifestFetchAdapters: [],
+            });
+
+            expect(result.failedDbtSourceUuids).toEqual(['analytics-uuid']);
+            expect(
+                result.exploreNaming?.models.find(
+                    ({ uniqueId }) => uniqueId === 'model.shared.calendar',
+                ),
+            ).toMatchObject({
+                sourceUuid: 'primary-source-uuid',
+                packageName: 'shared',
+                sourceName: expectedSourceName,
+            });
+        },
+    );
 
     it('returns the deduplicated union when both sources select models', async () => {
         const primaryManifest = buildManifest([
