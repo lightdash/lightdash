@@ -26129,7 +26129,7 @@ Example B — "Revenue by month with year-over-year comparison"
                   "type": "string",
                 },
                 "filters": {
-                  "description": "Optional flat AND expression for conditional metric filters.",
+                  "description": "Flat AND expression for conditional metric filters, or null for none.",
                   "maxLength": 16384,
                   "minLength": 1,
                   "type": [

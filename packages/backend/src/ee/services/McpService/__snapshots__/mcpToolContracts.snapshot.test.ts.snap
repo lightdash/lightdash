@@ -9922,7 +9922,7 @@ Filter expressions use \`<fieldId> <operator>[=<value>...]\`. The input schema d
                           "type": "null",
                         },
                       ],
-                      "description": "Optional flat AND expression for conditional metric filters.",
+                      "description": "Flat AND expression for conditional metric filters, or null for none.",
                     },
                     "kind": {
                       "const": "aggregation",

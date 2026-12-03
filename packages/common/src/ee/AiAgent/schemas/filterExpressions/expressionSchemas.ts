@@ -136,7 +136,7 @@ export const aggregationCustomMetricExpressionSchema =
         filters: filterExpressionInputSchema
             .nullable()
             .describe(
-                'Optional flat AND expression for conditional metric filters.',
+                'Flat AND expression for conditional metric filters, or null for none.',
             ),
     });
 

@@ -4922,7 +4922,7 @@ export class McpService extends BaseService {
                                 : undefined;
                             if (isGroupedChart && !pivotConfiguration) {
                                 throw new ParameterError(
-                                    `chartConfig.groupBy ${groupBy.join(', ')} cannot group this chart. Group by query dimensions other than xAxisDimension, plot at least one metric, or remove groupBy.`,
+                                    `chartConfig.groupBy ${groupBy.join(', ')} cannot group this chart. Group by query dimensions other than xAxisDimension, plot at least one metric, or set groupBy to null.`,
                                 );
                             }
                             const pivotResult = pivotConfiguration
@@ -4934,7 +4934,7 @@ export class McpService extends BaseService {
                                       deadlineMs,
                                       signal: extra.signal,
                                       noSeriesMessage:
-                                          'The grouped query returned no series to draw. Call render_chart without chartConfig.groupBy, or with defaultVizType table.',
+                                          'The grouped query returned no series to draw. Call render_chart with chartConfig.groupBy null, or with defaultVizType table.',
                                   })
                                 : null;
                             if (pivotResult?.status === 'running') {
