@@ -1753,6 +1753,9 @@ describe('generation-local source availability', () => {
                 primarySourceInput?.input ?? h.input,
             );
             const explores = await collect(compilation.exploreStream);
+            expect(compilation.naming?.compileSourcesIndividually).toBe(
+                compileSourcesIndividually,
+            );
             if (primarySourceInput) {
                 expect(primarySourceInput.primaryFetch).not.toHaveBeenCalled();
                 expect(h.compiler.planGroups).toHaveBeenCalledWith(

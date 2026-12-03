@@ -17244,7 +17244,10 @@ type ResolvedCompileAdapter = {
     failedDbtSourceUuids?: string[];
     stagedMergedManifest?: Buffer;
     connectionWarnings?: string[];
-    exploreNaming?: { refreshedSourceUuids: string[] };
+    exploreNaming?: {
+        refreshedSourceUuids: string[];
+        compileSourcesIndividually?: boolean;
+    };
 };
 
 // resolveCompileAdapter/buildMergedManifestAdapter/featureFlagModel/
@@ -18134,6 +18137,9 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 expect(resolved.exploreNaming?.refreshedSourceUuids).toEqual([
                     'source-b-uuid',
                 ]);
+                expect(resolved.exploreNaming?.compileSourcesIndividually).toBe(
+                    true,
+                );
                 expect(resolved.adapter).toBeInstanceOf(
                     DbtSourceSetProjectAdapter,
                 );
@@ -18636,6 +18642,9 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 'source-b-uuid',
                 'source-c-uuid',
             ]);
+            expect(resolved.exploreNaming?.compileSourcesIndividually).toBe(
+                true,
+            );
         });
 
         it('compiles every source with the config of every source that loads and none from a source that fails', async () => {
