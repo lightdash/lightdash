@@ -144,6 +144,7 @@ import {
     GroupType,
     hasConnectionChanges,
     hasWarehouseCredentials,
+    IntrinsicUserAttributes,
     isAdditionalMetric,
     isAiAccessQueryContext,
     isAwsIamRoleArn,
@@ -577,6 +578,7 @@ import {
     auditMetricQueryAttributeAccess,
 } from '../UserAttributesService/userAttributeAudit';
 import {
+    applyUserAccessControlOverrides,
     doesExploreMatchRequiredAttributes,
     exploreHasFilteredAttribute,
     mergeUserAttributes,
@@ -10224,6 +10226,7 @@ export class ProjectService
              */
             asCteBody?: boolean;
             userAttributeOverrides?: UserAttributeValueMap;
+            intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null;
             /** Saved chart whose custom SQL an embed viewer may compile */
             customSqlProvenanceChartUuid?: UUID;
             dateZoom?: DateZoom;
@@ -10341,11 +10344,11 @@ export class ProjectService
             sqlBuilderSettings.startOfWeek,
         );
 
-        const { userAttributes: baseUserAttributes, intrinsicUserAttributes } =
-            await this.getUserAttributes({ account });
-        const userAttributes = args.userAttributeOverrides
-            ? { ...baseUserAttributes, ...args.userAttributeOverrides }
-            : baseUserAttributes;
+        const { userAttributes, intrinsicUserAttributes } =
+            applyUserAccessControlOverrides(
+                await this.getUserAttributes({ account }),
+                args,
+            );
 
         const availableParameterDefinitions = await this.getAvailableParameters(
             projectUuid,
@@ -10609,6 +10612,7 @@ export class ProjectService
         /** One map for every source: sides of one question share their values. */
         parameters?: ParametersValuesMap;
         userAttributeOverrides?: UserAttributeValueMap;
+        intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null;
         /** Composer only: names a source of a shared explore by its node title, not its slot. */
         sourceTitleById?: Record<string, string>;
         /**
@@ -10626,6 +10630,7 @@ export class ProjectService
             mergeQuery,
             parameters,
             userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
         } = args;
 
         const authority = args.authority ?? REQUEST_AUTHORITY;
@@ -10948,6 +10953,7 @@ export class ProjectService
                         parameters,
                     },
                     userAttributeOverrides,
+                    intrinsicUserAttributeOverrides,
                     usePreAggregateCache: false,
                 });
                 // The single-query path refuses to run with an unvalued
@@ -13517,6 +13523,7 @@ export class ProjectService
         userAttributeOverrides?: UserAttributeValueMap, // EXPERIMENTAL: used to override user attributes for MCP
         context: QueryExecutionContext = QueryExecutionContext.FILTER_AUTOCOMPLETE,
         querySurface?: QuerySurface,
+        intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null,
     ) {
         assertRegisteredAccount(account);
         const user = toSessionUser(account);
@@ -13533,14 +13540,13 @@ export class ProjectService
             throw new ForbiddenError();
         }
 
-        const { userAttributes, intrinsicUserAttributes } =
-            await this.getUserAttributes({ user });
-        const mergedUserAttributes = userAttributeOverrides
-            ? {
-                  ...userAttributes,
-                  ...userAttributeOverrides,
-              }
-            : userAttributes;
+        const {
+            userAttributes: mergedUserAttributes,
+            intrinsicUserAttributes,
+        } = applyUserAccessControlOverrides(
+            await this.getUserAttributes({ user }),
+            { userAttributeOverrides, intrinsicUserAttributeOverrides },
+        );
 
         const { metricQuery, explore, field, labelFieldId, staticResults } =
             await this._getFieldValuesMetricQuery({

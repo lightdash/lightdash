@@ -7786,6 +7786,7 @@ describe('AsyncQueryService', () => {
                               },
                               parameters: {},
                               userAttributeOverrides: {},
+                              intrinsicUserAttributeOverrides: null,
                               invalidateCache: false,
                               resolvedReferences: {},
                               submission: [],
@@ -15152,6 +15153,57 @@ describe('AsyncQueryService', () => {
                 );
             });
 
+            it("replaces user attributes with the caller's overrides", async () => {
+                const service = getMockedAsyncQueryService(
+                    lightdashConfigMock,
+                    {
+                        projectParametersModel: {
+                            find: vi.fn(async () => []),
+                        } as unknown as ProjectParametersModel,
+                    },
+                );
+                service.getUserAttributes = vi.fn(async () => ({
+                    userAttributes: { department: ['engineering'] },
+                    intrinsicUserAttributes: { email: 'actor@example.com' },
+                }));
+                let capturedSql = '';
+                service.warehouseClientFactory.acquireUnscoped = vi.fn(
+                    async () => ({
+                        warehouseClient: {
+                            ...warehouseClientMock,
+                            streamQuery: vi.fn(async (sql, callback) => {
+                                capturedSql = sql;
+                                await callback({
+                                    fields: {
+                                        test_col: {
+                                            type: DimensionType.STRING,
+                                        },
+                                    },
+                                    rows: [],
+                                });
+                            }),
+                        },
+                        sshTunnel: mockSshTunnel,
+                        tunnelConnectMs: null,
+                    }),
+                );
+
+                await service.executeAsyncSqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    sql: 'SELECT * FROM users WHERE email = ${lightdash.user.email} AND department IN (${lightdash.attribute.department})',
+                    context: QueryExecutionContext.SQL_RUNNER,
+                    invalidateCache: false,
+                    userAttributeOverrides: { department: ['sales'] },
+                    intrinsicUserAttributeOverrides: {
+                        email: 'viewer@customer.com',
+                    },
+                });
+
+                expect(capturedSql).toContain("email = 'viewer@customer.com'");
+                expect(capturedSql).toContain("department IN ('sales')");
+            });
+
             it('should handle missing user attributes gracefully', async () => {
                 // GIVEN: Service with no user attributes
                 const mockProjectParametersModel = {
@@ -16185,6 +16237,140 @@ describe('AsyncQueryService', () => {
                 );
             },
         );
+
+        describe("an embedded agent's viewer attributes", () => {
+            const overrides = {
+                userAttributeOverrides: { tenant: ['viewer-tenant'] },
+                intrinsicUserAttributeOverrides: {
+                    email: 'viewer@customer.com',
+                },
+            };
+            const dashboardFilters = {
+                dimensions: [],
+                metrics: [],
+                tableCalculations: [],
+            };
+
+            test.each([
+                {
+                    producer: 'metric query',
+                    prepare: 'prepareMetricQueryAsyncQueryArgs',
+                    run: (service: AsyncQueryService) =>
+                        service.executeAsyncMetricQuery({
+                            account: sessionAccount,
+                            projectUuid,
+                            metricQuery: metricQueryMock,
+                            context: QueryExecutionContext.AI,
+                            ...overrides,
+                        }),
+                },
+                {
+                    producer: 'saved chart',
+                    prepare: 'prepareMetricQueryAsyncQueryArgs',
+                    run: (service: AsyncQueryService) =>
+                        service.executeAsyncSavedChartQuery({
+                            account: viewer,
+                            projectUuid,
+                            chartUuid: savedChart.uuid,
+                            context: QueryExecutionContext.AI,
+                            ...overrides,
+                        }),
+                },
+                {
+                    producer: 'dashboard chart',
+                    prepare: 'prepareMetricQueryAsyncQueryArgs',
+                    run: (service: AsyncQueryService) =>
+                        service.executeAsyncDashboardChartQuery({
+                            account: viewer,
+                            projectUuid,
+                            tileUuid: 'tile-1',
+                            chartUuid: savedChart.uuid,
+                            dashboardUuid: 'dashboard-uuid',
+                            dashboardFilters,
+                            dashboardSorts: [],
+                            context: QueryExecutionContext.AI,
+                            ...overrides,
+                        }),
+                },
+                {
+                    producer: 'SQL chart',
+                    prepare: 'prepareSqlChartAsyncQueryArgs',
+                    run: (service: AsyncQueryService) =>
+                        service.executeAsyncSqlChartQuery({
+                            account: viewer,
+                            projectUuid,
+                            savedSqlUuid: sqlChart.savedSqlUuid,
+                            context: QueryExecutionContext.AI,
+                            ...overrides,
+                        }),
+                },
+                {
+                    producer: 'dashboard SQL chart',
+                    prepare: 'prepareSqlChartAsyncQueryArgs',
+                    run: (service: AsyncQueryService) =>
+                        service.executeAsyncDashboardSqlChartQuery({
+                            account: viewer,
+                            projectUuid,
+                            savedSqlUuid: sqlChart.savedSqlUuid,
+                            dashboardUuid: 'dashboard-uuid',
+                            tileUuid: 'tile-1',
+                            dashboardFilters,
+                            dashboardSorts: [],
+                            context: QueryExecutionContext.AI,
+                            ...overrides,
+                        } as never),
+                },
+            ])(
+                'the $producer query compiles with them',
+                async ({ run, prepare }) => {
+                    const { service } = buildService();
+
+                    await run(service);
+
+                    expect((service as AnyType)[prepare]).toHaveBeenCalledWith(
+                        expect.objectContaining(overrides),
+                    );
+                },
+            );
+
+            test.each(['saved chart', 'dashboard chart'])(
+                'the %s explore is checked with them',
+                async (producer) => {
+                    const { service } = buildService();
+
+                    await (producer === 'saved chart'
+                        ? service.executeAsyncSavedChartQuery({
+                              account: viewer,
+                              projectUuid,
+                              chartUuid: savedChart.uuid,
+                              context: QueryExecutionContext.AI,
+                              ...overrides,
+                          })
+                        : service.executeAsyncDashboardChartQuery({
+                              account: viewer,
+                              projectUuid,
+                              tileUuid: 'tile-1',
+                              chartUuid: savedChart.uuid,
+                              dashboardUuid: 'dashboard-uuid',
+                              dashboardFilters,
+                              dashboardSorts: [],
+                              context: QueryExecutionContext.AI,
+                              ...overrides,
+                          }));
+
+                    expect(
+                        service.getExploreWithUserAccessControls,
+                    ).toHaveBeenCalledWith(
+                        viewer,
+                        projectUuid,
+                        savedChart.tableName,
+                        projectSummary.organizationUuid,
+                        true,
+                        overrides.userAttributeOverrides,
+                    );
+                },
+            );
+        });
 
         describe('an embed running a SQL chart on a dashboard without filters', () => {
             const runEmbedSqlTile = (tileUuid: string) => {
@@ -21492,6 +21678,7 @@ describe('executeAsyncMergeQuery on the compose engine', () => {
                 context: QueryExecutionContext.CHART,
                 parameters: {},
                 userAttributeOverrides: {},
+                intrinsicUserAttributeOverrides: null,
                 invalidateCache: false,
                 plans: {},
                 authority: { kind: 'document', context },
@@ -21810,6 +21997,7 @@ describe('query sources carry the execution context', () => {
         submission: [],
         parameters: {},
         userAttributeOverrides: {},
+        intrinsicUserAttributeOverrides: null,
         invalidateCache: false,
         pivotConfiguration: null,
         plan: null,

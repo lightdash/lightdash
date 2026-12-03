@@ -459,6 +459,7 @@ export class QuerySourceService extends BaseService {
         querySurface,
         parameters,
         userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
         invalidateCache,
         aiAttribution,
     }: SourceQueryExecutionContext & {
@@ -479,6 +480,7 @@ export class QuerySourceService extends BaseService {
             querySurface,
             parameters,
             userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
             invalidateCache,
             plans: {},
             authority: REQUEST_AUTHORITY,
@@ -502,7 +504,12 @@ export class QuerySourceService extends BaseService {
         binding,
         context,
         invalidateCache,
-    }: {
+        userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
+    }: Pick<
+        SourceQueryExecutionContext,
+        'userAttributeOverrides' | 'intrinsicUserAttributeOverrides'
+    > & {
         account: Account;
         projectUuid: string;
         binding: ComposerRunBinding;
@@ -516,7 +523,8 @@ export class QuerySourceService extends BaseService {
             queries: binding.nodes,
             context,
             parameters: binding.parameters,
-            userAttributeOverrides: {},
+            userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
             invalidateCache,
             plans: {},
             authority: { kind: 'composer', binding },
@@ -546,6 +554,7 @@ export class QuerySourceService extends BaseService {
         querySurface,
         parameters,
         userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
         invalidateCache,
         plans,
         authority,
@@ -593,6 +602,7 @@ export class QuerySourceService extends BaseService {
                     querySurface,
                     parameters,
                     userAttributeOverrides,
+                    intrinsicUserAttributeOverrides,
                     invalidateCache,
                 }),
             ),
@@ -615,6 +625,7 @@ export class QuerySourceService extends BaseService {
                 resolvedReferences: { ...resolvedReferences },
                 parameters,
                 userAttributeOverrides,
+                intrinsicUserAttributeOverrides,
                 invalidateCache,
                 pivotConfiguration: entry.query.pivotConfiguration ?? null,
                 dateZoom:
