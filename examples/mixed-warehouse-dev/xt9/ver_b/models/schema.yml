@@ -2,24 +2,15 @@ version: 2
 models:
   - name: xt9_ver
     description: A model with two versions in source b.
-    latest_version: 2
     config:
       schema: jaffle
       materialized: view
+      alias: customers
     columns:
       - name: customer_id
         meta: { dimension: { type: number }, metrics: { xt9_ver_b_count: { type: count_distinct } } }
       - name: first_name
         meta: { dimension: { type: string } }
-    versions:
-      - v: 1
-        config: { alias: customers }
-        columns:
-          - include: all
-      - v: 2
-        config: { alias: customer_order_payments }
-        columns:
-          - include: all
   - name: xt9_ver_b_joiner
     description: Joins the versioned model by its bare name and by one version name.
     meta:

@@ -2,7 +2,7 @@ version: 2
 models:
   - name: xt9_ver
     description: A model with two versions in source a.
-    latest_version: 2
+    latest_version: 1
     config:
       schema: jaffle
       materialized: view
