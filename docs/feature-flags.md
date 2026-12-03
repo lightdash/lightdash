@@ -857,12 +857,42 @@ The flag is a one-way switch for a project in one of these states:
 
 - the project has no dbt connection of its own and has sources;
 - the first source is bound to a connection that is not the original;
-- an additional source is a Lightdash YAML source.
+- an additional source is a Lightdash YAML source;
+- an additional source is in GitLab, Azure DevOps, dbt Cloud or a local dbt
+  folder. The message names the place.
 
 With the flag off, a refresh of such a project fails at the start with a
 message that names the flag. Nothing is deleted. The sources list of a project
 with no dbt connection of its own and with sources shows only the stored
 sources, so the name of the removed first source is free.
+
+With the flag on, an additional source can be in GitHub, Bitbucket, GitLab,
+Azure DevOps, dbt Cloud or a local dbt folder. With the flag off, an additional
+source can be in GitHub or Bitbucket only, and the sources API refuses the
+other places with the same message as before. A CLI source ("none") and an
+uploaded manifest keep their own rules.
+
+A source in one of the new places has the same checks as a project's own
+connection of that type, and these limits:
+
+- A local dbt folder is allowed only where the server allows it for a
+  project's own connection. Heroku installs and Lightdash Cloud refuse it with
+  "This server does not allow a local dbt project as a source".
+- Lightdash YAML models need a GitHub or Bitbucket source. The API refuses
+  `semanticLayer: 'lightdash'` on the other places.
+- A GitLab or Azure DevOps source needs a personal access token, and a dbt
+  Cloud source needs an API key. A read never returns them. An edit that leaves
+  them out keeps the stored values. An edit that changes the GitLab host or
+  repository, the Azure DevOps organization, project or repository, or the dbt
+  Cloud environment or discovery API endpoint needs them again.
+- The sources list shows the repository, branch and folder of a GitLab or
+  Azure DevOps source, and the folder of a local dbt source. A dbt Cloud source
+  shows only its type.
+- The dbt Cloud job webhook reads only the project's own connection. It does
+  not refresh a dbt Cloud additional source.
+- Explore write-back on a model of an Azure DevOps, dbt Cloud or local dbt
+  source is refused with a message, as for a project's own connection of that
+  type.
 
 On the Model sources page with the flag on, the first source has the same
 remove control as the other sources. The page does not compile after the last
