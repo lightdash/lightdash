@@ -5,13 +5,13 @@ import {
     type LiveQuery,
 } from '../../sdk';
 import { SENTRY_RETENTION_DAYS, toSentryError } from './api';
-import { compileSentryQuery } from './compile';
 import {
     SENTRY_BOOLEAN_FILTERS,
     SENTRY_DATE_FILTERS,
     SENTRY_TEXT_FILTERS,
     SENTRY_VALUE_FILTERS,
-} from './model';
+} from './catalog';
+import { compileSentryQuery } from './compile';
 import {
     runSentryQuery,
     SENTRY_CALLS_PER_QUERY,

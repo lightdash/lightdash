@@ -1,8 +1,9 @@
 import {
+    friendlyName,
+    MetricType,
     type ApiSourceMetricAggregation,
     type DimensionType,
     type FilterOperator,
-    type MetricType,
     type TimeFrames,
 } from '@lightdash/common';
 import {
@@ -34,6 +35,10 @@ export type LiveCatalogTable = {
     name: string;
     /** The vendor's stable id of the object it reads, when a request needs it. */
     apiName?: string;
+    /** What the vendor calls the object, which a table's default model shows. */
+    label?: string;
+    /** The vendor's description of the object. */
+    description?: string;
     columns: LiveCatalogColumn[];
     maxDimensions: number | null;
     maxMetrics: number | null;
@@ -76,6 +81,25 @@ export type LiveCatalogColumn = {
     key: string;
     /** The vendor's own key the column maps from, which requests use. */
     vendorKey: string;
+    /** What the vendor calls the column, which a table's default model shows. */
+    label?: string;
+    /** The vendor's description of the column. */
+    description?: string;
+    /** The vendor's own name for the column's type, such as `currency`. */
+    vendorType?: string;
+    /** A column the vendor adds to every object, not one the workspace made. */
+    system?: boolean;
+    /** For a column of options: each stored value and the label the vendor shows, in the vendor's order. */
+    options?: { value: string; label: string }[];
+    /** The column holds several values at once, as a multi-select does. */
+    multiple?: boolean;
+    /**
+     * For a column the vendor derives from another: that column's key
+     * (the key it would have, when the table has no column of it), and
+     * what this one is of it, such as its `sum`, its `label` or the `name`
+     * of the record it refers to.
+     */
+    derived?: { from: string; as: string };
     type: DimensionType;
     /** Filters the vendor applies to the column itself. */
     filterOperators: FilterOperator[];
@@ -292,6 +316,95 @@ export const buildLiveExploreDefinition = (
         dimensions,
         metrics,
     });
+};
+
+/** What an integration says of a scanned table's model, over its default. */
+export type LiveModelNotes = Partial<
+    Pick<LiveDefaultModel, 'label' | 'description' | 'aiHint' | 'onByDefault'>
+>;
+
+/**
+ * What an integration says of a scanned column's field, over its default.
+ * The field's name is never its to say: it is the column key.
+ */
+export type LiveFieldNotes = Partial<
+    Pick<
+        LiveModelMetric,
+        | 'label'
+        | 'description'
+        | 'aiHint'
+        | 'onByDefault'
+        | 'groups'
+        | 'type'
+        | 'format'
+    >
+>;
+
+export type LiveColumnDescriber = (
+    column: LiveCatalogColumn,
+    table: LiveCatalogTable,
+) => LiveFieldNotes;
+
+export type LiveTableDescriber = (table: LiveCatalogTable) => LiveModelNotes;
+
+/**
+ * Default fields for columns of a catalog table: a dimension per column
+ * and a metric per value the vendor computes, named by the column key and
+ * labelled and described as the catalog has them. A system column starts
+ * off. `describe` adds what the integration says of a column.
+ */
+export const toLiveDefaultFields = (
+    table: LiveCatalogTable,
+    columns: readonly LiveCatalogColumn[] = table.columns,
+    describe?: LiveColumnDescriber,
+): { dimensions: LiveModelDimension[]; metrics: LiveModelMetric[] } => {
+    const toField = (col: LiveCatalogColumn) => {
+        const { type, format, ...notes } = describe?.(col, table) ?? {};
+        return {
+            field: compact({
+                column: col.key,
+                label: col.label ?? friendlyName(col.key),
+                description: col.description,
+                valueLabels: col.options
+                    ? Object.fromEntries(
+                          col.options.map(({ value, label }) => [value, label]),
+                      )
+                    : undefined,
+                onByDefault: col.system ? false : undefined,
+                ...compact(notes),
+            }),
+            metric: compact({ type: type ?? MetricType.NUMBER, format }),
+        };
+    };
+    return {
+        dimensions: columns
+            .filter((col) => !col.regroup)
+            .map((col) => toField(col).field),
+        metrics: columns
+            .filter((col) => col.regroup)
+            .map(toField)
+            .map(({ field, metric }) => ({ ...field, ...metric })),
+    };
+};
+
+/**
+ * A scanned table's default model: named like the table, with its columns'
+ * default fields, labelled and described as the catalog has it. The
+ * describers add what the integration says of the table and its columns.
+ */
+export const toLiveDefaultModel = (
+    table: LiveCatalogTable,
+    describe: { table?: LiveTableDescriber; column?: LiveColumnDescriber } = {},
+): LiveDefaultModel => {
+    const label = table.label ?? friendlyName(table.name);
+    return {
+        name: table.name,
+        table: table.name,
+        label,
+        description: table.description ?? label,
+        ...compact(describe.table?.(table) ?? {}),
+        ...toLiveDefaultFields(table, table.columns, describe.column),
+    };
 };
 
 /** The explore definitions of default models, each over its catalog table. */

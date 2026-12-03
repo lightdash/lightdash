@@ -5,8 +5,8 @@ import {
     type LiveQuery,
 } from '../../sdk';
 import { toMetaAdsError } from './api';
+import { META_ADS_DATE_FILTERS, META_ADS_NAME_FILTERS } from './catalog';
 import { compileMetaAdsQuery } from './compile';
-import { META_ADS_DATE_FILTERS, META_ADS_NAME_FILTERS } from './model';
 import {
     META_ADS_CALLS_PER_QUERY,
     META_ADS_MAX_QUERY_ROWS,

@@ -15,21 +15,33 @@ import { compileLiveMetricQuery } from '../../explores/build';
 import { buildLiveExplore } from '../../explores/definition';
 import { ATTIO_MAX_RECORDS } from './api';
 import { ATTIO_DEAL_ATTRIBUTES } from './attio.fixtures';
-import { compileAttioQuery } from './compile';
 import {
-    ATTIO_EXPLORES,
     isAttioSystemField,
     readAttioAttributes,
+    toAttioAttributeColumns,
     toAttioObject,
-    withAttioAttributeFields,
-} from './model';
+} from './catalog';
+import { compileAttioQuery } from './compile';
+import { ATTIO_EXPLORES } from './models';
 
 const DEALS_EXPLORE = ATTIO_EXPLORES.find(({ name }) => name === 'deals')!;
 
-const DEFINITION = withAttioAttributeFields(
-    DEALS_EXPLORE,
-    ATTIO_DEAL_ATTRIBUTES,
-);
+/** The deals explore with the fields a scan of `attributes` adds. */
+const withScannedFields = (attributes: unknown) => {
+    const scanned = attioIntegration.model.extend!({
+        attributes: { deals: attributes },
+    }).fields?.deals;
+    return {
+        ...DEALS_EXPLORE,
+        dimensions: [
+            ...DEALS_EXPLORE.dimensions,
+            ...(scanned?.dimensions ?? []),
+        ],
+        metrics: [...DEALS_EXPLORE.metrics, ...(scanned?.metrics ?? [])],
+    };
+};
+
+const DEFINITION = withScannedFields(ATTIO_DEAL_ATTRIBUTES);
 
 const DEALS = buildLiveExplore({
     definition: DEFINITION,
@@ -97,44 +109,90 @@ describe('Attio scanned fields', () => {
             'web_url web_url',
             'created_at created_at',
             'name name',
-            'stage stage.status',
-            'stage__entered_at stage.active_from',
-            'value value.currency_value',
+            'stage_status stage.status',
+            'stage_active_from stage.active_from',
+            'value_currency_value value.currency_value',
             'probability probability',
             'close_date close_date',
             'is_won is_won',
-            'categories categories.option',
-            'owner owner.referenced_actor_id',
-            'owner__name owner.member_name',
-            'associated_company associated_company.target_record_id',
-            'point_of_contact point_of_contact.full_name',
-            'contact_email contact_email.email_address',
-            // A slug an old declared field used keeps a prefix
-            'attribute_count count',
-            // So does one that could collide with a derived field
-            'attribute_stage__entered_at stage__entered_at',
-            // Other double underscores keep their name
+            'categories_option categories.option',
+            'owner_referenced_actor_id owner.referenced_actor_id',
+            'owner_member_name owner.member_name',
+            'associated_company_target_record_id associated_company.target_record_id',
+            'point_of_contact_full_name point_of_contact.full_name',
+            'contact_email_email_address contact_email.email_address',
+            // Every attribute keeps its column, whatever its slug
+            'count count',
+            'stage__entered_at stage__entered_at',
             'arr__usd arr__usd',
         ]);
     });
 
+    const byName = new Map(
+        DEFINITION.dimensions.map((dimension) => [dimension.name, dimension]),
+    );
+
+    it('labels and describes an attribute as Attio has it', () => {
+        expect(byName.get('name')).toMatchObject({
+            label: 'Deal name',
+            description: 'What the deal is called.',
+        });
+        expect(byName.get('probability')).toMatchObject({
+            label: 'Probability',
+            description: 'The Probability attribute in Attio.',
+        });
+    });
+
     it('labels derived fields after their attribute', () => {
-        const byName = new Map(
-            DEFINITION.dimensions.map((dimension) => [
-                dimension.name,
-                dimension,
-            ]),
-        );
-        expect(byName.get('stage__entered_at')).toMatchObject({
+        expect(byName.get('stage_active_from')).toMatchObject({
             label: 'Deal stage entered at',
+            description:
+                'When the record moved into its current Deal stage value, in UTC.',
             type: 'timestamp',
             filterOperators: [],
         });
-        expect(byName.get('owner__name')).toMatchObject({
+        expect(byName.get('owner_member_name')).toMatchObject({
             label: 'Deal owner name',
+            description: 'Name of the workspace member in Deal owner.',
             type: 'string',
             filterOperators: [],
         });
+    });
+
+    it('tells the AI agent how multi-select attributes and owner names read', () => {
+        expect(byName.get('categories_option')?.aiHint).toBe(
+            'Multi-select attribute: values are joined with commas.',
+        );
+        expect(byName.get('owner_member_name')?.aiHint).toContain(
+            'user_management:read',
+        );
+        expect(byName.get('stage_active_from')?.aiHint).toBeUndefined();
+    });
+
+    it('states in the catalog what a column is derived from and that it holds several values', () => {
+        const columns = toAttioAttributeColumns(ATTIO_DEAL_ATTRIBUTES);
+        const byKey = new Map(columns.map((col) => [col.key, col]));
+        expect(byKey.get('stage_active_from')?.derived).toEqual({
+            from: 'stage_status',
+            as: 'entered_at',
+        });
+        expect(byKey.get('owner_member_name')?.derived).toEqual({
+            from: 'owner_referenced_actor_id',
+            as: 'name',
+        });
+        expect(byKey.get('stage_status')?.derived).toBeUndefined();
+        expect(byKey.get('categories_option')?.multiple).toBe(true);
+        expect(byKey.get('name')?.multiple).toBeUndefined();
+    });
+
+    it('starts reference ids off', () => {
+        const off = DEFINITION.dimensions
+            .filter(({ onByDefault }) => onByDefault === false)
+            .map(({ name }) => name);
+        expect(off).toEqual([
+            'owner_referenced_actor_id',
+            'associated_company_target_record_id',
+        ]);
     });
 
     it('adds no metrics', () => {
@@ -151,8 +209,8 @@ describe('Attio scanned fields', () => {
     });
 
     it('adds nothing from an attribute list it cannot read', () => {
-        expect(withAttioAttributeFields(DEALS_EXPLORE, { data: 'x' })).toBe(
-            DEALS_EXPLORE,
+        expect(withScannedFields({ data: 'x' }).dimensions).toEqual(
+            DEALS_EXPLORE.dimensions,
         );
     });
 });
@@ -196,8 +254,13 @@ describe('compileAttioQuery', () => {
         expect(
             compile(
                 query({
-                    dimensions: [field('name'), field('value')],
-                    sorts: [{ fieldId: field('value'), descending: true }],
+                    dimensions: [field('name'), field('value_currency_value')],
+                    sorts: [
+                        {
+                            fieldId: field('value_currency_value'),
+                            descending: true,
+                        },
+                    ],
                 }),
             ),
         ).toEqual({
@@ -232,7 +295,7 @@ describe('compileAttioQuery', () => {
     it('sorts every column itself when Attio cannot sort one of them', () => {
         const sorts = [
             { fieldId: field('name'), descending: false },
-            { fieldId: field('stage'), descending: false },
+            { fieldId: field('stage_status'), descending: false },
         ];
         expect(compile(query({ dimensions: [field('name')], sorts }))).toEqual({
             request: {
@@ -250,12 +313,16 @@ describe('compileAttioQuery', () => {
                 id: 'root',
                 and: [
                     rule('name', FilterOperator.INCLUDE, ['acme', 'globex']),
-                    rule('point_of_contact', FilterOperator.STARTS_WITH, [
-                        'Ada',
-                    ]),
-                    rule('contact_email', FilterOperator.NOT_EQUALS, [
-                        'x@example.com',
-                    ]),
+                    rule(
+                        'point_of_contact_full_name',
+                        FilterOperator.STARTS_WITH,
+                        ['Ada'],
+                    ),
+                    rule(
+                        'contact_email_email_address',
+                        FilterOperator.NOT_EQUALS,
+                        ['x@example.com'],
+                    ),
                 ],
             }),
         ).toEqual({
@@ -283,8 +350,13 @@ describe('compileAttioQuery', () => {
             filterBy({
                 id: 'root',
                 and: [
-                    rule('stage', FilterOperator.EQUALS, ['Won', 'Lost']),
-                    rule('categories', FilterOperator.NOT_EQUALS, ['SMB']),
+                    rule('stage_status', FilterOperator.EQUALS, [
+                        'Won',
+                        'Lost',
+                    ]),
+                    rule('categories_option', FilterOperator.NOT_EQUALS, [
+                        'SMB',
+                    ]),
                 ],
             }),
         ).toEqual({
@@ -300,9 +372,11 @@ describe('compileAttioQuery', () => {
             filterBy({
                 id: 'root',
                 and: [
-                    rule('value', FilterOperator.GREATER_THAN_OR_EQUAL, [
-                        '500',
-                    ]),
+                    rule(
+                        'value_currency_value',
+                        FilterOperator.GREATER_THAN_OR_EQUAL,
+                        ['500'],
+                    ),
                     rule('probability', FilterOperator.IN_BETWEEN, [0.2, 0.8]),
                     rule('is_won', FilterOperator.EQUALS, [true]),
                 ],
@@ -320,7 +394,11 @@ describe('compileAttioQuery', () => {
         expect(() =>
             filterBy({
                 id: 'root',
-                and: [rule('value', FilterOperator.LESS_THAN, ['lots'])],
+                and: [
+                    rule('value_currency_value', FilterOperator.LESS_THAN, [
+                        'lots',
+                    ]),
+                ],
             }),
         ).toThrow('must be a number');
     });
@@ -378,12 +456,16 @@ describe('compileAttioQuery', () => {
         const group: FilterGroup = {
             id: 'root',
             or: [
-                rule('stage', FilterOperator.EQUALS, ['Won']),
+                rule('stage_status', FilterOperator.EQUALS, ['Won']),
                 {
                     id: 'nested',
                     and: [
                         rule('is_won', FilterOperator.EQUALS, [false]),
-                        rule('value', FilterOperator.GREATER_THAN, [1000]),
+                        rule(
+                            'value_currency_value',
+                            FilterOperator.GREATER_THAN,
+                            [1000],
+                        ),
                         {
                             ...rule('name', FilterOperator.EQUALS, ['x']),
                             disabled: true,
@@ -419,8 +501,8 @@ describe('compileAttioQuery', () => {
         const compiled = compileLiveMetricQuery({
             explore: DEALS,
             metricQuery: query({
-                dimensions: [field('name'), field('stage')],
-                sorts: [{ fieldId: field('stage'), descending: true }],
+                dimensions: [field('name'), field('stage_status')],
+                sorts: [{ fieldId: field('stage_status'), descending: true }],
                 limit: 10,
             }),
             timezone: 'UTC',
@@ -429,7 +511,7 @@ describe('compileAttioQuery', () => {
         expect(compiled.requestLimit).toBe(ATTIO_MAX_RECORDS);
         expect(compiled.fieldIdsByColumn).toEqual({
             name: field('name'),
-            'stage.status': field('stage'),
+            'stage.status': field('stage_status'),
         });
     });
 });

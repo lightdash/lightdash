@@ -21,7 +21,7 @@ import {
     toAttioError,
 } from './api';
 import { ATTIO_DEAL_ATTRIBUTES, attioDeal } from './attio.fixtures';
-import { ATTIO_EXPLORES } from './model';
+import { ATTIO_EXPLORES } from './models';
 
 const response = (
     body: unknown,

@@ -5,8 +5,8 @@ import {
     type LiveQuery,
 } from '../../sdk';
 import { toLinkedInApiError } from './api';
+import { LINKEDIN_ADS_DATE_FILTERS, LINKEDIN_ADS_ID_FILTERS } from './catalog';
 import { compileLinkedInAdsQuery } from './compile';
-import { LINKEDIN_ADS_DATE_FILTERS, LINKEDIN_ADS_ID_FILTERS } from './model';
 import {
     LINKEDIN_ADS_CALLS_PER_QUERY,
     LINKEDIN_ADS_MAX_QUERY_ROWS,

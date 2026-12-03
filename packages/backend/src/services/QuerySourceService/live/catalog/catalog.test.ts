@@ -5,10 +5,13 @@ import {
     TimeFrames,
 } from '@lightdash/common';
 import {
+    ADDITIVE,
     buildLiveExploreDefinition,
     buildLiveExploreDefinitions,
     column,
     toLiveColumnKey,
+    toLiveDefaultFields,
+    toLiveDefaultModel,
     toUniqueLiveColumnKeys,
     type LiveCatalogTable,
     type LiveDefaultModel,
@@ -278,5 +281,150 @@ describe('buildLiveExploreDefinition', () => {
                 },
             ),
         ).toThrow('0 fields read "impressions", expected one');
+    });
+});
+
+describe('toLiveDefaultModel', () => {
+    const table: LiveCatalogTable = {
+        name: 'invoice',
+        apiName: 'Invoice',
+        label: 'Invoices',
+        maxDimensions: null,
+        maxMetrics: null,
+        dateRange: null,
+        incompatible: [],
+        columns: [
+            column({
+                vendorKey: 'Status',
+                label: 'Status',
+                description: 'Where the invoice is.',
+                type: DimensionType.STRING,
+                filterOperators: [FilterOperator.EQUALS],
+            }),
+            column({
+                vendorKey: 'amountUsd',
+                type: DimensionType.NUMBER,
+                filterOperators: [],
+                regroup: ADDITIVE,
+            }),
+        ],
+    };
+
+    test('gives a dimension per column and a metric per value the vendor computes, as the vendor labels them', () => {
+        expect(toLiveDefaultModel(table)).toStrictEqual({
+            name: 'invoice',
+            table: 'invoice',
+            label: 'Invoices',
+            description: 'Invoices',
+            dimensions: [
+                {
+                    column: 'status',
+                    label: 'Status',
+                    description: 'Where the invoice is.',
+                },
+            ],
+            metrics: [
+                {
+                    column: 'amount_usd',
+                    label: 'Amount usd',
+                    type: MetricType.NUMBER,
+                },
+            ],
+        });
+    });
+
+    test('builds into an explore over its table', () => {
+        const explore = buildLiveExploreDefinition(
+            table,
+            toLiveDefaultModel(table),
+        );
+        expect(explore.dimensions.map(({ name }) => name)).toStrictEqual([
+            'status',
+        ]);
+        expect(explore.metrics.map(({ apiName }) => apiName)).toStrictEqual([
+            'amountUsd',
+        ]);
+    });
+});
+
+describe('toLiveDefaultFields', () => {
+    const table: LiveCatalogTable = {
+        name: 'deals',
+        maxDimensions: null,
+        maxMetrics: null,
+        dateRange: null,
+        incompatible: [],
+        columns: [
+            column({
+                vendorKey: 'hs_object_source',
+                system: true,
+                type: DimensionType.STRING,
+                filterOperators: [],
+            }),
+            column({
+                vendorKey: 'dealstage',
+                label: 'Deal stage',
+                options: [
+                    { value: '2', label: 'Won' },
+                    { value: '1', label: 'Open' },
+                ],
+                type: DimensionType.STRING,
+                filterOperators: [],
+            }),
+            column({
+                vendorKey: 'record_count',
+                label: 'Records',
+                type: DimensionType.NUMBER,
+                filterOperators: [],
+                regroup: ADDITIVE,
+            }),
+        ],
+    };
+
+    test('starts a system column off and labels a column of options by value', () => {
+        expect(toLiveDefaultFields(table).dimensions).toStrictEqual([
+            {
+                column: 'hs_object_source',
+                label: 'Hs object source',
+                onByDefault: false,
+            },
+            {
+                column: 'dealstage',
+                label: 'Deal stage',
+                valueLabels: { '1': 'Open', '2': 'Won' },
+            },
+        ]);
+    });
+
+    test("adds what the integration says of a column over the column's default", () => {
+        expect(
+            toLiveDefaultFields(table, table.columns, (col) =>
+                col.regroup
+                    ? { type: MetricType.COUNT, aiHint: 'Never sum.' }
+                    : { onByDefault: true },
+            ),
+        ).toStrictEqual({
+            dimensions: [
+                {
+                    column: 'hs_object_source',
+                    label: 'Hs object source',
+                    onByDefault: true,
+                },
+                {
+                    column: 'dealstage',
+                    label: 'Deal stage',
+                    valueLabels: { '1': 'Open', '2': 'Won' },
+                    onByDefault: true,
+                },
+            ],
+            metrics: [
+                {
+                    column: 'record_count',
+                    label: 'Records',
+                    aiHint: 'Never sum.',
+                    type: MetricType.COUNT,
+                },
+            ],
+        });
     });
 });

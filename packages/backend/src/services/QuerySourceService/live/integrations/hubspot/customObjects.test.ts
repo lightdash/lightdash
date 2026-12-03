@@ -153,7 +153,7 @@ describe('HubSpot custom objects', () => {
         const { dimensions, metrics } = subscriptions.tables.crm_subscriptions;
         expect(Object.keys(dimensions)).toEqual(
             expect.arrayContaining([
-                'record_id',
+                'id',
                 'created_at',
                 'updated_at',
                 'plan',
@@ -164,7 +164,8 @@ describe('HubSpot custom objects', () => {
         expect(dimensions.secret_note).toBeUndefined();
         expect(dimensions.hs_merged_object_ids).toBeUndefined();
         expect(dimensions.seats.type).toBe('number');
-        expect(Object.keys(metrics)).toEqual(['count']);
+        expect(Object.keys(metrics)).toEqual(['total']);
+        expect(metrics.total.label).toBe('Count');
     });
 
     it('searches the custom object by its id, with its own created-date property', async () => {

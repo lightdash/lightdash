@@ -5,11 +5,11 @@ import {
     type LiveQuery,
 } from '../../sdk';
 import { toGoogleApiError } from '../google/errors';
-import { compileSearchConsoleQuery } from './compile';
 import {
     SEARCH_CONSOLE_DATE_FILTERS,
     SEARCH_CONSOLE_STRING_FILTERS,
-} from './model';
+} from './catalog';
+import { compileSearchConsoleQuery } from './compile';
 import {
     runSearchConsoleQuery,
     SEARCH_CONSOLE_MAX_QUERY_ROWS,
