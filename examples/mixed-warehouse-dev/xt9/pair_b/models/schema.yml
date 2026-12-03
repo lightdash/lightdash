@@ -1,0 +1,6 @@
+version: 2
+models:
+  - name: xt9_pair
+    columns:
+      - name: customer_id
+        meta: { dimension: { type: number }, metrics: { xt9_pair_b_count: { type: count_distinct } } }
