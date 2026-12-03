@@ -3,9 +3,7 @@ import {
     Comment,
     DashboardDAO,
     ForbiddenError,
-    InvalidUser,
     SessionUser,
-    type UUID,
 } from '@lightdash/common';
 import * as Sentry from '@sentry/node';
 import { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
@@ -16,6 +14,7 @@ import { NotificationsModel } from '../../models/NotificationsModel/Notification
 import { UserModel } from '../../models/UserModel';
 import { BaseService } from '../BaseService';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
+import { findCommentViewer } from './findCommentViewer';
 
 type CommentServiceArguments = {
     lightdashConfig: LightdashConfig;
@@ -75,39 +74,6 @@ export class CommentService extends BaseService {
             Sentry.captureException(e);
             console.error(e);
             return false;
-        }
-    }
-
-    private async canReadComments(
-        userUuid: UUID,
-        dashboard: DashboardDAO,
-    ): Promise<boolean> {
-        try {
-            const { organizationUuid, projectUuid, spaceUuid } = dashboard;
-            const user = await this.userModel.findSessionUserAndOrgByUuid(
-                userUuid,
-                organizationUuid,
-            );
-            const spaceAccess = await this.spacePermissionService.resolveAccess(
-                userUuid,
-                { type: 'space', spaceUuid },
-            );
-
-            /* eslint-disable lightdash/no-direct-ability-check -- This user is not the actor, so the audit log must not record them as one */
-            const canViewComments = user.ability.can(
-                'view',
-                subject('DashboardComments', { organizationUuid, projectUuid }),
-            );
-            const canViewSpace = user.ability.can(
-                'view',
-                subject('Space', spaceAccess),
-            );
-            /* eslint-enable lightdash/no-direct-ability-check */
-
-            return canViewComments && canViewSpace;
-        } catch (error) {
-            if (error instanceof InvalidUser) return false;
-            throw error;
         }
     }
 
@@ -202,12 +168,12 @@ export class CommentService extends BaseService {
             );
         }
 
-        const mentionAccess = await Promise.all(
+        const mentionedViewers = await Promise.all(
             mentions.map((userUuid) =>
-                this.canReadComments(userUuid, dashboard),
+                findCommentViewer(this, userUuid, dashboard),
             ),
         );
-        const allowedMentions = mentions.filter((_, i) => mentionAccess[i]);
+        const allowedMentions = mentions.filter((_, i) => mentionedViewers[i]);
 
         this.analytics.track({
             event: 'comment.created',
