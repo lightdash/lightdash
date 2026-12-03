@@ -2658,7 +2658,11 @@ Every other URL, such as "/projects/<uuid>/saved/<uuid>" or "/projects/<uuid>/da
                     "type": "string",
                   },
                   "dashboardSlug": {
-                    "type": "string",
+                    "description": "The dashboard that owns the chart. Null or left out saves the chart into spaceSlug.",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
                   },
                   "description": {
                     "type": "string",
@@ -2733,7 +2737,6 @@ Every other URL, such as "/projects/<uuid>/saved/<uuid>" or "/projects/<uuid>/da
                   "verified",
                   "tableName",
                   "metricQuery",
-                  "dashboardSlug",
                 ],
                 "type": "object",
               },
