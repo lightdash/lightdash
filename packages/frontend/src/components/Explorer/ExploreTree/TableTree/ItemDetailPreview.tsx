@@ -123,7 +123,7 @@ const MetricGrainSection: FC<{ grain: MetricGrainDetail }> = ({ grain }) => (
                         <Text fz="xs" c="dimmed" w={96} flex="none">
                             {row.label}
                         </Text>
-                        <Stack gap={2}>
+                        <Group gap="xs" rowGap={2}>
                             {row.value && (
                                 <Text fz="xs" fw={500} c="ldDark.7">
                                     {row.value}
@@ -142,7 +142,7 @@ const MetricGrainSection: FC<{ grain: MetricGrainDetail }> = ({ grain }) => (
                                     </Text>
                                 </Group>
                             ))}
-                        </Stack>
+                        </Group>
                     </Group>
                 ))}
             </Stack>

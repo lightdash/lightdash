@@ -361,7 +361,7 @@ const SelectedFieldRow: FC<RowProps> = memo(({ row, source, onDeselect }) => {
                             hidden={!isHover}
                             p="sm"
                             miw={240}
-                            mah={360}
+                            mah={440}
                             maw={340}
                             className={previewClasses.previewDropdown}
                             onClick={handleDropdownClick}

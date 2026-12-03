@@ -580,7 +580,7 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
                                     hidden={!isHover}
                                     p="sm"
                                     miw={240}
-                                    mah={360}
+                                    mah={440}
                                     /**
                                      * Takes up space to the right, so it's OK to go fairly wide in the interest
                                      * of readability.
