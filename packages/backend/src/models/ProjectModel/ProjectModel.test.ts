@@ -505,10 +505,7 @@ describe('ProjectModel', () => {
                 ['orders', 'legacy_orders'],
                 [...USER_MANAGED_EXPLORE_TYPES],
             ]);
-            expect(deleted('explore_name_allocations')?.bindings).toEqual([
-                projectUuid,
-                'primary',
-            ]);
+            expect(deleted('explore_name_allocations')).toBeUndefined();
             expect(deleted('dbt_source_ref_catalogs')?.bindings).toEqual([
                 projectUuid,
                 firstSourceUuid,
