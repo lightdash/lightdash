@@ -3,7 +3,10 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { type FC, type PropsWithChildren } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { dashboardTileStatusActions } from '../../features/dashboard/store';
+import {
+    dashboardParametersActions,
+    dashboardTileStatusActions,
+} from '../../features/dashboard/store';
 import { createQueryClient } from '../../providers/ReactQuery/createQueryClient';
 import { createDashboardTestStore } from '../../testing/dashboardStore';
 import { DashboardStoreTestProvider } from '../../testing/DashboardStoreTestProvider';
@@ -12,6 +15,7 @@ import { useDashboardRefresh } from './useDashboardRefresh';
 
 const mocks = vi.hoisted(() => ({
     lightdashApi: vi.fn(),
+    explore: { name: 'orders', tables: {} } as Record<string, unknown>,
 }));
 
 const chart = {
@@ -30,7 +34,6 @@ const chart = {
         tableCalculations: [],
     },
 } as unknown as SavedChart;
-const explore = { name: 'orders', tables: {} };
 const noFilters = { dimensions: [], metrics: [], tableCalculations: [] };
 
 vi.mock('../../providers/LightdashApi/useLightdashApi', () => ({
@@ -40,7 +43,7 @@ vi.mock('../useSavedQuery', () => ({
     useSavedQuery: () => ({ data: chart }),
 }));
 vi.mock('../useExplore', () => ({
-    useExplore: () => ({ data: explore, error: null }),
+    useExplore: () => ({ data: mocks.explore, error: null }),
 }));
 vi.mock('./useDashboardFiltersForTile', () => ({
     default: () => noFilters,
@@ -122,5 +125,69 @@ describe('useDashboardChartReadyQuery refresh', () => {
         await pressRefresh(3);
 
         expect(tileQueriesSent().slice(sentOnLoad)).toEqual([true, true, true]);
+    });
+
+    it('waits for a data default, then runs once with it', async () => {
+        mocks.lightdashApi.mockReset();
+        mocks.lightdashApi.mockResolvedValue({ queryUuid: 'query-uuid' });
+        const asOf = {
+            label: 'As of',
+            type: 'date' as const,
+            default_from_dimension: {
+                model: 'orders',
+                dimension: 'order_date',
+                aggregate: 'max' as const,
+            },
+        };
+        mocks.explore = {
+            name: 'orders',
+            tables: {
+                orders: {
+                    name: 'orders',
+                    dimensions: {},
+                    metrics: {},
+                    parameters: { as_of: asOf },
+                },
+            },
+        };
+        const store = createDashboardTestStore();
+        const queryClient = createQueryClient({ queries: { retry: false } });
+        const wrapper: FC<PropsWithChildren> = ({ children }) => (
+            <QueryClientProvider client={queryClient}>
+                <DashboardStoreTestProvider store={store}>
+                    {children}
+                </DashboardStoreTestProvider>
+            </QueryClientProvider>
+        );
+        const { result } = renderHook(
+            () => useDashboardChartReadyQuery('tile-uuid', 'chart-uuid'),
+            { wrapper },
+        );
+        // Its definitions land, then the lookup answers
+        act(() => {
+            store.dispatch(
+                dashboardParametersActions.addParameterDefinitions({
+                    'orders.as_of': asOf,
+                }),
+            );
+        });
+        await act(async () => {});
+        expect(tileQueriesSent()).toHaveLength(0);
+
+        act(() => {
+            store.dispatch(
+                dashboardParametersActions.setParameterDataDefaults({
+                    'orders.as_of': { status: 'ready', value: '2026-09-01' },
+                }),
+            );
+        });
+        await waitFor(() => expect(result.current.isSuccess).toBe(true));
+        expect(tileQueriesSent()).toHaveLength(1);
+        const [request] = mocks.lightdashApi.mock.calls.find(([sent]) =>
+            sent.url.endsWith('/query/dashboard-chart'),
+        )!;
+        expect(JSON.parse(request.body).parameters).toEqual({
+            'orders.as_of': '2026-09-01',
+        });
     });
 });

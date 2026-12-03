@@ -4,6 +4,7 @@ import {
     ContentType,
     DashboardTileTypes,
     getComposerChartExportLabels,
+    QuerySourceType,
     ResourceViewItemType,
     toComposerChartKind,
     type ApiErrorDetail,
@@ -66,6 +67,8 @@ import { useContentAction } from '../../../hooks/useContent';
 import { useServerFeatureFlag } from '../../../hooks/useServerOrClientFeatureFlag';
 import useApp from '../../../providers/App/useApp';
 import { ParameterSelection } from '../../parameters';
+import { useParameterDataDefaults } from '../../parameters/hooks/useParameterDataDefaults';
+import { withParameterDataDefaults } from '../../parameters/utils/parameterDataDefaults';
 import { useCanWriteComposerChart } from '../hooks/useCanWriteComposerChart';
 import {
     COMPOSER_CHART_SENTRY_TAGS,
@@ -121,12 +124,40 @@ export const ComposerChartPage: FC<Props> = ({ projectUuid, chart }) => {
         false,
         { getInitialValueInEffect: false },
     );
+    const parametersQuery = useComposerChartParameters(projectUuid, chart);
+    // A value saved on a node beats a data default, as a pick does
+    const ownValues = useMemo(
+        () => ({
+            ...chart.pipeline.nodes.reduce<ParametersValuesMap>(
+                (acc, node) =>
+                    node.sourceType === QuerySourceType.SEMANTIC_LAYER
+                        ? { ...acc, ...node.parameters }
+                        : acc,
+                {},
+            ),
+            ...picks,
+        }),
+        [chart.pipeline.nodes, picks],
+    );
+    const dataDefaults = useParameterDataDefaults({
+        projectUuid,
+        definitions: parametersQuery.data?.parameterDefinitions,
+        values: ownValues,
+        skipValued: true,
+    });
+    // Sent like a pick, but never kept as one
+    const runParameters = useMemo(
+        () => withParameterDataDefaults(picks, dataDefaults),
+        [picks, dataDefaults],
+    );
     const { runQuery, run, refresh } = useComposerChartPageRun({
         projectUuid,
         chart,
-        parameters: picks,
+        parameters: runParameters,
+        enabled: !Object.values(dataDefaults).some(
+            ({ status }) => status === 'loading',
+        ),
     });
-    const parametersQuery = useComposerChartParameters(projectUuid, chart);
     const {
         draw,
         results,
@@ -394,6 +425,7 @@ export const ComposerChartPage: FC<Props> = ({ projectUuid, chart }) => {
                                             ?.parameterDefinitions
                                     }
                                     parameterValues={parameterValues}
+                                    dataDefaults={dataDefaults}
                                     onParameterChange={handleParameterChange}
                                     // Clear all removes picks; with none, it would change nothing
                                     showClearAll={Object.keys(picks).length > 0}

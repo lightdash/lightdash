@@ -44,6 +44,10 @@ vi.mock('../../features/comments', () => ({
 vi.mock('../../features/parameters', () => ({
     useParameters: () => ({ data: undefined }),
 }));
+vi.mock('../../features/parameters/hooks/useParameterDataDefaults', () => {
+    const none = {};
+    return { useParameterDataDefaults: () => none };
+});
 vi.mock('./DashboardTileStatusProvider', () => ({
     default: ({ children }: { children: ReactNode }) => children,
 }));

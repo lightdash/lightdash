@@ -115,6 +115,7 @@ const ParameterEditorContent: FC<{
             nameSuffix={entry.nameSuffix}
             parameters={entry.parameters}
             input={entry.input}
+            dataDefault={entry.dataDefault}
             tileCount={tileUuids.length}
             hasChosenTiles={mappedControl !== undefined}
             totalTileCount={bar.totalTileCount}

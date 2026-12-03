@@ -6,7 +6,9 @@ import {
     selectHasPaletteChanges,
     selectHasUnsavedChanges,
     selectIsChartTypeAuthoring,
+    selectChartParameters,
     selectIsDataAppVizVersionReadyForSave,
+    selectParameters,
 } from './selectors';
 
 const PALETTE_UUID = '55555555-5555-4555-8555-555555555555';
@@ -163,5 +165,35 @@ describe('selectHasUnsavedChanges — table viz normalization', () => {
             showSubtotals: true,
         });
         expect(selectHasUnsavedChanges({ explorer })).toBe(true);
+    });
+});
+
+describe('parameter data defaults', () => {
+    const withPick = explorerReducer(
+        undefined,
+        explorerActions.setParameter({ key: 'region', value: 'EU' }),
+    );
+    const explorer = explorerReducer(
+        withPick,
+        explorerActions.setParameterDataDefaults({
+            region: { status: 'ready', value: 'APAC' },
+            as_of: { status: 'ready', value: '2026-03-04' },
+            other: { status: 'unavailable' },
+        }),
+    );
+
+    it('sends the fetched value with queries, under a pick', () => {
+        expect(selectParameters({ explorer })).toEqual({
+            region: 'EU',
+            as_of: '2026-03-04',
+        });
+    });
+
+    it('leaves the chart that gets saved, and its unsaved-changes flag, alone', () => {
+        expect(selectChartParameters({ explorer })).toEqual({ region: 'EU' });
+        expect(explorer.unsavedChartVersion).toBe(withPick.unsavedChartVersion);
+        expect(selectHasUnsavedChanges({ explorer })).toBe(
+            selectHasUnsavedChanges({ explorer: withPick }),
+        );
     });
 });

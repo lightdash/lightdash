@@ -19,6 +19,7 @@ import {
 } from '../dashboard/store';
 import { ParameterInput } from '../parameters/components/ParameterInput';
 import { ShadowedReservedNameWarning } from '../parameters/components/ShadowedReservedNameWarning';
+import { type ParameterDataDefault } from '../parameters/utils/parameterDataDefaults';
 import { getParameterDisplayValue } from '../parameters/utils/parameterDisplayValue';
 import {
     RenamableName,
@@ -88,6 +89,8 @@ type Props = {
     parameters: ParameterControlParameter[];
     /** What its input edits: its value type, with its first parameter's options. */
     input: ParameterControlParameter;
+    /** Shown while the control has no value of its own; never written to it. */
+    dataDefault?: ParameterDataDefault | null;
     /** Distinct tiles it sets: the N in "Sets N of M tiles". */
     tileCount: number;
     /** Its tiles were chosen in this edit: none left blocks Apply, as the mapping row's. */
@@ -125,6 +128,7 @@ export const ParameterControlPopover: FC<Props> = ({
     nameSuffix,
     parameters,
     input,
+    dataDefault = null,
     tileCount,
     hasChosenTiles,
     projectUuid,
@@ -251,11 +255,19 @@ export const ParameterControlPopover: FC<Props> = ({
                 <ParameterInput
                     paramKey={input.key}
                     parameter={input.definition}
-                    value={control.value}
+                    value={
+                        control.value ??
+                        (dataDefault?.status === 'ready'
+                            ? dataDefault.value
+                            : null)
+                    }
                     size="xs"
                     projectUuid={projectUuid}
                     parameterValues={parameterValues}
                     isError={isMissingRequired}
+                    isDataDefaultUnavailable={
+                        dataDefault?.status === 'unavailable'
+                    }
                     dashboardControl={{
                         label: name,
                         unavailableOptions: getUiString(

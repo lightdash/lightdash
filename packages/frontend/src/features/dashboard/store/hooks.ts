@@ -7,6 +7,7 @@ import {
 // FIXES ts2742 issue with useDispatch and useSelector
 // eslint-disable-next-line @typescript-eslint/no-unused-vars, no-unused-vars
 import type * as rtk from '@reduxjs/toolkit';
+import { isEqual } from 'es-toolkit/compat';
 import { useMemo } from 'react';
 import {
     createDispatchHook,
@@ -38,6 +39,7 @@ import {
     selectDashboardFilters,
     selectParameterControlInputs,
     selectRawTemporaryFilters,
+    selectTileParameterDataDefaults,
     selectTileParameterReferences,
 } from './selectors';
 
@@ -245,7 +247,10 @@ const readExportTileParameters = (
     }
 };
 
-/** One tile's dashboard parameter values, from its parameter controls (draft included) when the flag is on */
+/**
+ * One tile's dashboard parameter values, from its parameter controls (draft included) when the flag is on.
+ * A key the tile has no value for takes its data default; while that is looked up the tile's queries wait.
+ */
 export const useTileDashboardParameterInputs = (
     tileUuid: string,
     dashboardValues: ParametersValuesMap,
@@ -268,6 +273,10 @@ export const useTileDashboardParameterInputs = (
     const tileParameterReferences = useDashboardSelector(
         selectControlledTileParameterReferences,
     );
+    const dataDefaults = useDashboardSelector(
+        (state) => selectTileParameterDataDefaults(state, tileUuid),
+        isEqual,
+    );
     return useMemo(() => {
         const exportInputs =
             exportTileParameters &&
@@ -279,6 +288,7 @@ export const useTileDashboardParameterInputs = (
                 dashboardValues: exportInputs.parameters,
                 excludedKeys: exportInputs.excludedParameterKeys,
                 excludedParameterKeys: exportInputs.excludedParameterKeys,
+                isLoadingDataDefaults: false,
             };
         const inputs = getTileDashboardParameterInputs({
             controlInputs,
@@ -286,13 +296,23 @@ export const useTileDashboardParameterInputs = (
             tileParameterReferences,
             dashboardValues,
         });
+        // Sent as the tile's own value, so the server does not drop it as excluded
+        const excludedKeys = inputs.excludedKeys.filter(
+            (key) => !Object.hasOwn(dataDefaults.values, key),
+        );
         return {
-            ...inputs,
+            dashboardValues: {
+                ...inputs.dashboardValues,
+                ...dataDefaults.values,
+            },
+            excludedKeys,
             // Sent with the values so the server uses this resolution as is; absent without controls
             excludedParameterKeys:
-                controlInputs === null ? undefined : inputs.excludedKeys,
+                controlInputs === null ? undefined : excludedKeys,
+            isLoadingDataDefaults: dataDefaults.isLoading,
         };
     }, [
+        dataDefaults,
         controlInputs,
         tileUuid,
         tileParameterReferences,

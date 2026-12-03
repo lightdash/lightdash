@@ -9,6 +9,7 @@ import {
     selectIsEditMode,
     selectIsParametersExpanded,
     selectParameterDefinitions,
+    selectParameterDataDefaults,
     selectParameters,
     selectTableName,
     useExplorerDispatch,
@@ -31,6 +32,7 @@ const ParametersCard = memo(
             selectParameterDefinitions,
         );
         const parameterValues = useExplorerSelector(selectParameters);
+        const dataDefaults = useExplorerSelector(selectParameterDataDefaults);
         const dispatch = useExplorerDispatch();
 
         const { missingRequiredParameters } = useExplorerQuery();
@@ -96,6 +98,7 @@ const ParametersCard = memo(
                         parameters={filteredParameterDefinitions}
                         missingRequiredParameters={missingRequiredParameters}
                         parameterValues={parameterValues || {}}
+                        dataDefaults={dataDefaults}
                         onParameterChange={handleParameterChange}
                         showClearAll={true}
                         onClearAll={clearAllParameters}

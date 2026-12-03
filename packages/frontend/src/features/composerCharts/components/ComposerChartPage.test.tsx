@@ -1,4 +1,7 @@
-import { type ComposerChartWithDetails } from '@lightdash/common';
+import {
+    QuerySourceType,
+    type ComposerChartWithDetails,
+} from '@lightdash/common';
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { type FC, type ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
@@ -7,7 +10,19 @@ import { mockViewport } from '../../../testing/mockViewport';
 import { renderWithProviders } from '../../../testing/testUtils';
 import { ComposerChartPage } from './ComposerChartPage';
 
-const mocks = vi.hoisted(() => ({ flagOn: false, canWrite: false }));
+const mocks = vi.hoisted(() => ({
+    flagOn: false,
+    canWrite: false,
+    dataDefaults: {} as Record<string, unknown>,
+    runArgs: null as { parameters: unknown; enabled: unknown } | null,
+    lookupArgs: null as { values: unknown; skipValued: unknown } | null,
+}));
+vi.mock('../../parameters/hooks/useParameterDataDefaults', () => ({
+    useParameterDataDefaults: (args: typeof mocks.lookupArgs) => {
+        mocks.lookupArgs = args;
+        return mocks.dataDefaults;
+    },
+}));
 
 vi.mock('../../../api');
 vi.mock(
@@ -28,21 +43,25 @@ vi.mock('../hooks/useCanWriteComposerChart', () => ({
     useCanWriteComposerChart: () => mocks.canWrite,
 }));
 vi.mock('../hooks/useComposerChartPage', () => ({
-    useComposerChartPageRun: () => ({
-        runQuery: {
-            isFetching: false,
-            isLoading: false,
-            isPreviousData: false,
-            error: null,
-        },
-        run: { usedParameterValuesByNodeId: {}, fields: {}, queries: [] },
-        refresh: () => {},
-    }),
+    useComposerChartPageRun: (args: typeof mocks.runArgs) => {
+        mocks.runArgs = args;
+        return composerRun;
+    },
     useComposerChartParameters: () => ({
         data: { parameterReferences: [], parameterDefinitions: {} },
         isError: false,
         isInitialLoading: false,
     }),
+}));
+const composerRun = vi.hoisted(() => ({
+    runQuery: {
+        isFetching: false,
+        isLoading: false,
+        isPreviousData: false,
+        error: null,
+    },
+    run: { usedParameterValuesByNodeId: {}, fields: {}, queries: [] },
+    refresh: () => {},
 }));
 vi.mock('../hooks/useComposerChartDraw', () => ({
     COMPOSER_CHART_SENTRY_TAGS: {},
@@ -111,6 +130,41 @@ describe('ComposerChartPage', () => {
         viewport.restore();
         mocks.flagOn = false;
         mocks.canWrite = false;
+        mocks.dataDefaults = {};
+    });
+
+    it('runs with a data default, except where a node saved a value', () => {
+        mocks.dataDefaults = {
+            as_of: { status: 'ready', value: '2026-03-04' },
+        };
+        renderPage({
+            ...chart,
+            pipeline: {
+                ...chart.pipeline,
+                nodes: [
+                    {
+                        nodeId: 'orders',
+                        sourceType: QuerySourceType.SEMANTIC_LAYER,
+                        parameters: { region: 'EU' },
+                    },
+                ],
+            },
+        } as unknown as ComposerChartWithDetails);
+        expect(mocks.runArgs).toMatchObject({
+            parameters: { as_of: '2026-03-04' },
+            enabled: true,
+        });
+        // A node's saved value needs no lookup, and compiles the others' sources
+        expect(mocks.lookupArgs).toMatchObject({
+            values: { region: 'EU' },
+            skipValued: true,
+        });
+    });
+
+    it('waits for a data default that is still looked up', () => {
+        mocks.dataDefaults = { as_of: { status: 'loading' } };
+        renderPage();
+        expect(mocks.runArgs).toMatchObject({ parameters: {}, enabled: false });
     });
 
     const openActions = async () => {

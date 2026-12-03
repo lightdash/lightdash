@@ -17,6 +17,7 @@ import {
 import { IconInfoCircle, IconPin, IconPinFilled } from '@tabler/icons-react';
 import { type FC } from 'react';
 import MantineIcon from '../../../components/common/MantineIcon';
+import { type ParameterDataDefaults } from '../utils/parameterDataDefaults';
 import { ParameterInput } from './ParameterInput';
 import classes from './ParameterSelection.module.css';
 import { ShadowedReservedNameWarning } from './ShadowedReservedNameWarning';
@@ -27,6 +28,7 @@ type ParameterSelectionProps = {
     isLoading?: boolean;
     isError?: boolean;
     parameterValues: ParametersValuesMap;
+    dataDefaults?: ParameterDataDefaults;
     onParameterChange: (paramKey: string, value: ParameterValue | null) => void;
     size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
     showClearAll?: boolean;
@@ -46,6 +48,7 @@ export const ParameterSelection: FC<ParameterSelectionProps> = ({
     isLoading,
     isError,
     parameterValues,
+    dataDefaults,
     onParameterChange,
     size = 'xs',
     showClearAll = false,
@@ -189,6 +192,10 @@ export const ParameterSelection: FC<ParameterSelectionProps> = ({
                                 isError={missingRequiredParameters?.includes(
                                     paramKey,
                                 )}
+                                isDataDefaultUnavailable={
+                                    dataDefaults?.[paramKey]?.status ===
+                                    'unavailable'
+                                }
                             />
                         </Box>
                     );

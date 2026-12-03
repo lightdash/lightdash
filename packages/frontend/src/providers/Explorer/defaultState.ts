@@ -23,6 +23,7 @@ export const defaultState: ExplorerSliceState = {
     isMinimal: false,
     parameterReferences: [],
     parameterDefinitions: {},
+    parameterDataDefaults: {},
     previouslyFetchedState: undefined,
     cachedChartConfigs: {},
     expandedSections: [ExplorerSection.RESULTS, ExplorerSection.PARAMETERS],

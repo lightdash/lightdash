@@ -9,6 +9,7 @@ import {
 import { createAction, type UnknownAction } from '@reduxjs/toolkit';
 import { isEqual, omit } from 'es-toolkit/compat';
 import { reconcileDashboardParameters } from '../../../providers/Dashboard/dashboardParametersUrl';
+import { type ParameterDataDefaults } from '../../parameters/utils/parameterDataDefaults';
 import { dashboardEditActions } from './dashboardEditReducer';
 
 export type DashboardParametersState = {
@@ -27,6 +28,8 @@ export type DashboardParametersState = {
     parameterOrder: string[];
     hasParameterOrderChanged: boolean;
     parameterDefinitions: ParameterDefinitions;
+    /** Looked-up values of `default_from_dimension` parameters: read under every other value, never saved */
+    parameterDataDefaults: ParameterDataDefaults;
     parameterLabelOverrides: LanguageMap['parameters'];
     /** Each tile's references: its query's once it reports them, else the listed ones */
     tileParameterReferences: Record<string, string[]>;
@@ -67,6 +70,7 @@ export const initialDashboardParametersState: DashboardParametersState = {
     parameterOrder: [],
     hasParameterOrderChanged: false,
     parameterDefinitions: {},
+    parameterDataDefaults: {},
     parameterLabelOverrides: undefined,
     tileParameterReferences: {},
     tileQueryParameterReferences: {},
@@ -136,6 +140,9 @@ export const dashboardParametersActions = {
     ),
     addParameterDefinitions: createAction<ParameterDefinitions>(
         'dashboardParameters/addParameterDefinitions',
+    ),
+    setParameterDataDefaults: createAction<ParameterDataDefaults>(
+        'dashboardParameters/setParameterDataDefaults',
     ),
     setParameterLabelOverrides: createAction<LanguageMap['parameters']>(
         'dashboardParameters/setParameterLabelOverrides',
@@ -509,6 +516,11 @@ export const dashboardParametersReducer = (
                 ...action.payload,
             },
         };
+    }
+    if (dashboardParametersActions.setParameterDataDefaults.match(action)) {
+        return isEqual(state.parameterDataDefaults, action.payload)
+            ? state
+            : { ...state, parameterDataDefaults: action.payload };
     }
     if (dashboardParametersActions.setParameterLabelOverrides.match(action)) {
         return state.parameterLabelOverrides === action.payload

@@ -9,6 +9,7 @@ import {
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import { selectParameterControlInputs, type DashboardStoreState } from '.';
+import { type ParameterDataDefaults } from '../../parameters/utils/parameterDataDefaults';
 import { buildInitialDashboardState } from './buildInitialState';
 import { initialDashboardChartSortState } from './dashboardChartSortReducer';
 import { initialDashboardDateZoomState } from './dashboardDateZoomReducer';
@@ -34,6 +35,8 @@ import {
     selectOrderedControls,
     selectParameterControlPicks,
     selectParameterValues,
+    selectParameterValuesWithDataDefaults,
+    selectTileParameterDataDefaults,
 } from './selectors';
 
 const valueType = { type: 'string', multiple: false } as const;
@@ -749,5 +752,150 @@ describe('selectOrderedControls', () => {
             },
         };
         expect(selectOrderedControls(state)).toEqual([]);
+    });
+});
+
+describe('parameter data defaults', () => {
+    const asOf = {
+        label: 'As of',
+        default_from_dimension: {
+            model: 'orders',
+            dimension: 'order_date',
+            aggregate: 'max' as const,
+        },
+    };
+    const base = {
+        parameterDefinitions: { as_of: asOf, region: { label: 'Region' } },
+        tileParameterReferences: { 'tile-1': ['as_of'] },
+        tileQueryParameterReferences: { 'tile-1': ['as_of'] },
+        parameterDataDefaults: {
+            as_of: { status: 'ready' as const, value: '2026-03-04' },
+        },
+    };
+    const picked = { as_of: { parameterName: 'as_of', value: '2020-01-01' } };
+
+    it('fills a tile left without a value, and stops counting it as missing', () => {
+        const state = stateWith(base);
+        expect(selectTileParameterDataDefaults(state, 'tile-1')).toEqual({
+            values: { as_of: '2026-03-04' },
+            isLoading: false,
+        });
+        expect(selectMissingRequiredParameters(state)).toEqual([]);
+        expect(selectMissingParametersByTile(state)).toEqual({ 'tile-1': [] });
+        expect(selectParameterValuesWithDataDefaults(state)).toEqual({
+            as_of: '2026-03-04',
+        });
+    });
+
+    it.each([
+        ['a pick', { parameters: picked }],
+        ['a saved dashboard value', { savedParameters: picked }],
+        [
+            'a chart-saved value',
+            { tileChartSavedParameters: { 'tile-1': { as_of: '2020-01-01' } } },
+        ],
+        [
+            'a virtual-view saved value',
+            {
+                tileVirtualViewSavedParameters: {
+                    'tile-1': { as_of: '2020-01-01' },
+                },
+            },
+        ],
+    ])('%s wins over it', (_, own) => {
+        expect(
+            selectTileParameterDataDefaults(
+                stateWith({ ...base, ...own }),
+                'tile-1',
+            ),
+        ).toEqual({ values: {}, isLoading: false });
+    });
+
+    it('shows a pick or a saved value instead of it', () => {
+        expect(
+            selectParameterValuesWithDataDefaults(
+                stateWith({ ...base, parameters: picked }),
+            ),
+        ).toEqual({ as_of: '2020-01-01' });
+        expect(
+            selectParameterValuesWithDataDefaults(
+                stateWith({ ...base, savedParameters: picked }),
+            ),
+        ).toEqual({});
+    });
+
+    it('a control value wins over it, and a tile the control leaves out takes it', () => {
+        const state = stateWith({
+            ...base,
+            tileParameterReferences: { 'tile-1': ['as_of'], other: ['as_of'] },
+            areParameterControlsSaved: true,
+            parameterControls: [
+                {
+                    id: 'as-of',
+                    label: null,
+                    value: '2020-01-01',
+                    valueType,
+                    parameters: { as_of: { only: ['other'] } },
+                },
+            ],
+        });
+        expect(selectTileParameterDataDefaults(state, 'other').values).toEqual(
+            {},
+        );
+        expect(selectTileParameterDataDefaults(state, 'tile-1').values).toEqual(
+            { as_of: '2026-03-04' },
+        );
+    });
+
+    it('is loading until the lookup answers, without counting as missing', () => {
+        const cases: ParameterDataDefaults[] = [
+            {},
+            { as_of: { status: 'loading' } },
+        ];
+        for (const parameterDataDefaults of cases) {
+            const state = stateWith({ ...base, parameterDataDefaults });
+            expect(selectTileParameterDataDefaults(state, 'tile-1')).toEqual({
+                values: {},
+                isLoading: true,
+            });
+            expect(selectMissingRequiredParameters(state)).toEqual([]);
+        }
+    });
+
+    it('does not wait for a parameter the tile does not reference', () => {
+        expect(
+            selectTileParameterDataDefaults(
+                stateWith({
+                    ...base,
+                    parameterDataDefaults: {},
+                    tileParameterReferences: { 'tile-1': ['region'] },
+                }),
+                'tile-1',
+            ).isLoading,
+        ).toBe(false);
+    });
+
+    it('leaves the parameter missing when the lookup returned nothing', () => {
+        const state = stateWith({
+            ...base,
+            parameterDataDefaults: { as_of: { status: 'unavailable' } },
+        });
+        expect(selectTileParameterDataDefaults(state, 'tile-1')).toEqual({
+            values: {},
+            isLoading: false,
+        });
+        expect(selectMissingRequiredParameters(state)).toEqual(['as_of']);
+        expect(selectMissingParametersByTile(state)).toEqual({
+            'tile-1': ['as_of'],
+        });
+    });
+
+    it('keeps one identity without data defaults, so tiles do not re-render', () => {
+        const state = stateWith({
+            parameterDefinitions: { r: { label: 'R' } },
+        });
+        expect(selectTileParameterDataDefaults(state, 'a')).toBe(
+            selectTileParameterDataDefaults(stateWith({}), 'b'),
+        );
     });
 });

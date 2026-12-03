@@ -124,8 +124,11 @@ const SqlChartTile: FC<Props> = ({
         (c) => c.updateSqlChartTilesMetadata,
     );
     const appliedParameterValues = useDashboardSelector(selectParameterValues);
-    const { dashboardValues: parameters, excludedParameterKeys } =
-        useTileDashboardParameterInputs(tile.uuid, appliedParameterValues);
+    const {
+        dashboardValues: parameters,
+        excludedParameterKeys,
+        isLoadingDataDefaults: isWaitingForParameters,
+    } = useTileDashboardParameterInputs(tile.uuid, appliedParameterValues);
     const invalidateCache = useDashboardSelector(selectInvalidateCache);
     const refreshCounter = useDashboardSelector(selectRefreshCounter);
     const addParameterReferences = useDashboardContext(
@@ -171,6 +174,7 @@ const SqlChartTile: FC<Props> = ({
                   dashboardSorts: [],
                   parameters,
                   excludedParameterKeys,
+                  isWaitingForParameters,
                   isEmbed: true,
               }
             : {
@@ -183,6 +187,7 @@ const SqlChartTile: FC<Props> = ({
                   dashboardSorts: [],
                   parameters,
                   excludedParameterKeys,
+                  isWaitingForParameters,
                   invalidateCache,
                   refreshCounter,
               },

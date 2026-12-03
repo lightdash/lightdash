@@ -7,6 +7,7 @@ import {
     dashboardParametersActions,
     selectAreParameterControlsSaved,
     selectDashboardEffectiveParameterValues,
+    selectDashboardParameterDefinitions,
     selectDashboardParameterReferences,
     selectEmbedDashboard,
     selectParameterControlPicks,
@@ -19,6 +20,7 @@ import {
     useDashboardSelector,
 } from '../../features/dashboard/store';
 import { useParameters } from '../../features/parameters';
+import { useParameterDataDefaults } from '../../features/parameters/hooks/useParameterDataDefaults';
 import {
     getDashboardParameterOverrides,
     getParameterControlPickOverrides,
@@ -213,6 +215,20 @@ const DashboardParametersSync: FC<Props> = ({ projectUuid, isEditMode }) => {
             );
         }
     }, [projectParameters, dispatch]);
+
+    // Mirrored like the definitions: tiles and controls read them under every other value
+    const dataDefaults = useParameterDataDefaults({
+        projectUuid,
+        definitions: useDashboardSelector(selectDashboardParameterDefinitions),
+        values: effectiveParameterValues,
+        // Tiles can hold different values for one key, so each is looked up
+        skipValued: false,
+    });
+    useEffect(() => {
+        dispatch(
+            dashboardParametersActions.setParameterDataDefaults(dataDefaults),
+        );
+    }, [dataDefaults, dispatch]);
 
     return null;
 };

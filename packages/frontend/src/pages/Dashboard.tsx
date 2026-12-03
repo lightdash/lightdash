@@ -96,7 +96,7 @@ import {
     selectParameterOrder,
     selectParameterPicks,
     selectParametersHaveChanged,
-    selectParameterValues,
+    selectParameterValuesWithDataDefaults,
     selectPinnedParameters,
     selectRawTemporaryFilters,
     dashboardEditActions,
@@ -270,7 +270,9 @@ const Dashboard: FC = () => {
     const haveParameterControlsChanged = useDashboardSelector(
         selectHaveParameterControlsChanged,
     );
-    const parameterValues = useDashboardSelector(selectParameterValues);
+    const parameterValues = useDashboardSelector(
+        selectParameterValuesWithDataDefaults,
+    );
     const clearAllParameters = useDashboardContext((c) => c.clearAllParameters);
     const hasDateZoomDisabledChanged = useMemo(() => {
         return (

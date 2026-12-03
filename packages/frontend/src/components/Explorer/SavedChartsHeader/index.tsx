@@ -347,6 +347,7 @@ const SavedChartsHeader: FC = () => {
                 isEditMode,
                 parameterReferences: Object.keys(savedChart.parameters ?? {}),
                 parameterDefinitions: {},
+                parameterDataDefaults: {},
                 cachedChartConfigs: {},
                 expandedSections: [ExplorerSection.VISUALIZATION],
                 unsavedChartVersion: {

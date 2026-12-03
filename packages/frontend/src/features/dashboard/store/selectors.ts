@@ -8,14 +8,19 @@ import {
     isReservedParameterName,
     stripOverridesForLockedFiltersOnTab,
     type DashboardFilters,
+    type ParameterDefinitions,
     type ParametersValuesMap,
     type SortField,
 } from '@lightdash/common';
 import { createSelector } from '@reduxjs/toolkit';
-import { isEqual } from 'es-toolkit/compat';
+import { isEqual, omit } from 'es-toolkit/compat';
 import { type DashboardStoreState } from '.';
 import { applyParameterLabelOverrides } from '../../../providers/Dashboard/parameterLabelOverrides';
 import { getEffectiveControlOrder } from '../../dashboardControls/controlOrder';
+import {
+    withParameterDataDefaults,
+    type ParameterDataDefaults,
+} from '../../parameters/utils/parameterDataDefaults';
 import { getSavedDateZoomSettings } from './dashboardEditReducer';
 import {
     selectControlOrder,
@@ -106,6 +111,8 @@ const selectRawParameterDefinitions = (state: DashboardStoreState) =>
     state.parameters.parameterDefinitions;
 const selectParameterLabelOverrides = (state: DashboardStoreState) =>
     state.parameters.parameterLabelOverrides;
+export const selectParameterDataDefaults = (state: DashboardStoreState) =>
+    state.parameters.parameterDataDefaults;
 
 /** Applied values, without empty ones */
 export const selectParameterValues = createSelector(
@@ -144,6 +151,24 @@ export const selectAppliedParameterValues = createSelector(
         ...savedParameterValues,
         ...parameterValues,
     }),
+);
+
+/** What the legacy pills show: a data default where the dashboard has no value, saved ones included */
+export const selectParameterValuesWithDataDefaults = createSelector(
+    [
+        selectParameterValues,
+        selectSavedParameterValues,
+        selectParameterDataDefaults,
+    ],
+    (
+        parameterValues,
+        savedParameterValues,
+        dataDefaults,
+    ): ParametersValuesMap =>
+        withParameterDataDefaults(
+            parameterValues,
+            omit(dataDefaults, Object.keys(savedParameterValues)),
+        ),
 );
 
 export const selectDashboardParameterDefinitions = createSelector(
@@ -298,6 +323,74 @@ export const selectDashboardEffectiveParameterValues = createSelector(
         getDashboardParameterOptionValues(controlInputs, parameterValues),
 );
 
+// A data default fills a key left without a value: missing only once its lookup came back empty
+const isLeftMissing = (
+    key: string,
+    definitions: ParameterDefinitions,
+    dataDefaults: ParameterDataDefaults,
+) =>
+    definitions[key]?.default_from_dimension === undefined ||
+    dataDefaults[key]?.status === 'unavailable';
+
+const NO_TILE_DATA_DEFAULTS: {
+    values: ParametersValuesMap;
+    isLoading: boolean;
+} = { values: {}, isLoading: false };
+
+/**
+ * The data defaults one tile's queries take: for each key it has no dashboard,
+ * chart-saved or virtual-view value for. `isLoading` while such a key is still
+ * looked up, so the tile can wait instead of running twice.
+ */
+// ts-unused-exports:disable-next-line
+export const selectTileParameterDataDefaults = (
+    state: DashboardStoreState,
+    tileUuid: string,
+): typeof NO_TILE_DATA_DEFAULTS => {
+    const definitions = selectRawParameterDefinitions(state);
+    const dataDefaultKeys = Object.keys(definitions).filter(
+        (key) => definitions[key].default_from_dimension !== undefined,
+    );
+    if (dataDefaultKeys.length === 0) return NO_TILE_DATA_DEFAULTS;
+    const references = selectTileParameterReferences(state);
+    const overrides = getDashboardTileParameterOverrides({
+        ...getTileDashboardParameterInputs({
+            controlInputs: selectParameterControlInputs(state),
+            tileUuid,
+            tileParameterReferences: references,
+            dashboardValues: selectAppliedParameterValues(state),
+        }),
+        chartSavedValues: selectTileChartSavedParameters(state)[tileUuid] ?? {},
+        definitions,
+    });
+    const virtual = omitDisallowedParameterValues(
+        selectTileVirtualViewSavedParameters(state)[tileUuid] ?? {},
+        definitions,
+    );
+    const dataDefaults = selectParameterDataDefaults(state);
+    // Before the tile reports its references, any of them may be its own
+    const openKeys = dataDefaultKeys.filter(
+        (key) =>
+            overrides[key] === undefined &&
+            virtual[key] === undefined &&
+            (references[tileUuid]?.includes(key) ?? true),
+    );
+    return {
+        values: Object.fromEntries(
+            openKeys.flatMap((key) => {
+                const dataDefault = dataDefaults[key];
+                return dataDefault?.status === 'ready'
+                    ? [[key, dataDefault.value]]
+                    : [];
+            }),
+        ),
+        // Not looked up yet counts too: the lookup starts once the definition lands
+        isLoading: openKeys.some(
+            (key) => (dataDefaults[key]?.status ?? 'loading') === 'loading',
+        ),
+    };
+};
+
 export const selectMissingRequiredParameters = createSelector(
     [
         selectTileParameterReferences,
@@ -309,6 +402,7 @@ export const selectMissingRequiredParameters = createSelector(
         selectAppliedParameterValues,
         selectDashboardParameterDefinitions,
         selectParameterControlInputs,
+        selectParameterDataDefaults,
     ],
     (
         tileParameterReferences,
@@ -320,6 +414,7 @@ export const selectMissingRequiredParameters = createSelector(
         appliedParameterValues,
         parameterDefinitions,
         controlInputs,
+        dataDefaults,
     ) =>
         getMissingRequiredDashboardParameters({
             // Until a tile's saved values are known it can't count as missing
@@ -347,7 +442,9 @@ export const selectMissingRequiredParameters = createSelector(
                     }),
                 })),
             definitions: parameterDefinitions,
-        }),
+        }).filter((key) =>
+            isLeftMissing(key, parameterDefinitions, dataDefaults),
+        ),
 );
 
 export const selectMissingParametersByTile = createSelector(
@@ -361,6 +458,7 @@ export const selectMissingParametersByTile = createSelector(
         selectAppliedParameterValues,
         selectDashboardParameterDefinitions,
         selectParameterControlInputs,
+        selectParameterDataDefaults,
     ],
     (
         references,
@@ -372,6 +470,7 @@ export const selectMissingParametersByTile = createSelector(
         dashboardValues,
         definitions,
         controlInputs,
+        dataDefaults,
     ) =>
         Object.fromEntries(
             Object.entries(references)
@@ -418,7 +517,12 @@ export const selectMissingParametersByTile = createSelector(
                         )
                             missing.push(key);
                     }
-                    return [tileUuid, missing];
+                    return [
+                        tileUuid,
+                        missing.filter((key) =>
+                            isLeftMissing(key, definitions, dataDefaults),
+                        ),
+                    ];
                 }),
         ),
 );

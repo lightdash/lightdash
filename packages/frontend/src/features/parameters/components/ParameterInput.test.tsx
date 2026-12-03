@@ -1,8 +1,14 @@
 import { type LightdashProjectParameter } from '@lightdash/common';
+import { waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../testing/testUtils';
 import { ParameterInput } from './ParameterInput';
+
+// The registry key stands for its text: the built common package may predate a new key
+vi.mock('../../../ee/providers/Embed/useUiStrings', () => ({
+    useUiStrings: () => (key: string) => key,
+}));
 
 const renderParameter = (parameter: LightdashProjectParameter) =>
     renderWithProviders(
@@ -20,6 +26,67 @@ const getOptionLabels = (container: HTMLElement) =>
     );
 
 describe('ParameterInput', () => {
+    describe('data default (default_from_dimension)', () => {
+        const fromData: LightdashProjectParameter = {
+            label: 'Channel',
+            type: 'string',
+            options: ['web'],
+            default_from_dimension: {
+                model: 'orders',
+                dimension: 'channel',
+                aggregate: 'max',
+            },
+        };
+        const renderDataDefault = (
+            parameter: LightdashProjectParameter,
+            value: string | null,
+            isDataDefaultUnavailable: boolean,
+        ) =>
+            renderWithProviders(
+                <ParameterInput
+                    paramKey="channel"
+                    parameter={parameter}
+                    value={value}
+                    isDataDefaultUnavailable={isDataDefaultUnavailable}
+                    onParameterChange={vi.fn()}
+                />,
+            );
+
+        it('shows the fetched value as its value', async () => {
+            const { getByRole, queryByText } = renderDataDefault(
+                fromData,
+                'web',
+                false,
+            );
+            await waitFor(() =>
+                expect(getByRole('combobox')).toHaveValue('web'),
+            );
+            expect(
+                queryByText('parameters.dataDefaultUnavailable'),
+            ).not.toBeInTheDocument();
+        });
+
+        it.each([
+            ['a select', fromData],
+            ['a date', { ...fromData, type: 'date' as const }],
+        ])(
+            'shows an error under %s when the lookup returned nothing',
+            (_, p) => {
+                const { getByText } = renderDataDefault(p, null, true);
+                expect(
+                    getByText('parameters.dataDefaultUnavailable'),
+                ).toBeInTheDocument();
+            },
+        );
+
+        it('shows no error once the parameter has a value', () => {
+            const { queryByText } = renderDataDefault(fromData, 'web', true);
+            expect(
+                queryByText('parameters.dataDefaultUnavailable'),
+            ).not.toBeInTheDocument();
+        });
+    });
+
     it.each([
         { type: 'string' as const, default: 'all', value: 'Cancelled' },
         { type: 'number' as const, default: 0, value: 10 },

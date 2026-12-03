@@ -26,6 +26,7 @@ import {
     selectMetricQuery,
     selectMetrics,
     selectParameterReferences,
+    selectChartParameters,
     selectParameters,
     selectPeriodOverPeriodComparisonModal,
     selectSavedChart,
@@ -38,6 +39,7 @@ import { MergeAutoRun } from '../../features/mergeQuery/components/MergeAutoRun'
 import { MergeReadOnlyBar } from '../../features/mergeQuery/components/MergeReadOnlyBar';
 import { MergeRelationshipCard } from '../../features/mergeQuery/components/MergeRelationshipCard';
 import { useMergeSafe } from '../../features/mergeQuery/context/useMerge';
+import { useParameterDataDefaults } from '../../features/parameters/hooks/useParameterDataDefaults';
 import { useOrganization } from '../../hooks/organization/useOrganization';
 import { useParameters } from '../../hooks/parameters/useParameters';
 import { useCompiledSql } from '../../hooks/useCompiledSql';
@@ -93,6 +95,7 @@ const Explorer: FC<{ hideHeader?: boolean; chartView?: boolean }> = memo(
             selectParameterReferences,
         );
         const parameters = useExplorerSelector(selectParameters);
+        const chartParameters = useExplorerSelector(selectChartParameters);
         const mergeParameterReferences =
             useMergeSafe()?.parameterReferences ?? EMPTY_PARAMETER_REFERENCES;
         const effectiveParameterReferences = useMemo(
@@ -244,6 +247,24 @@ const Explorer: FC<{ hideHeader?: boolean; chartView?: boolean }> = memo(
             );
         }, [parameterDefinitions, dispatch]);
 
+        // Mirrored like the definitions: queries and controls read them under the chart's own values
+        const dataDefaults = useParameterDataDefaults({
+            projectUuid,
+            definitions: useMemo(
+                () =>
+                    getReferencedParameterDefinitions(
+                        parameterDefinitions,
+                        effectiveParameterReferences,
+                    ),
+                [parameterDefinitions, effectiveParameterReferences],
+            ),
+            values: chartParameters,
+            skipValued: true,
+        });
+        useEffect(() => {
+            dispatch(explorerActions.setParameterDataDefaults(dataDefaults));
+        }, [dataDefaults, dispatch]);
+
         // Only user-editable parameters drive the Parameters card. A reserved system
         // variable referenced on its own (no user definition) should not show the card.
         const hasReferencedUserParameters = useMemo(
@@ -265,7 +286,7 @@ const Explorer: FC<{ hideHeader?: boolean; chartView?: boolean }> = memo(
                 !hasSeededParams.current &&
                 explore?.savedParameterValues &&
                 Object.keys(explore.savedParameterValues).length > 0 &&
-                Object.keys(parameters).length === 0
+                Object.keys(chartParameters).length === 0
             ) {
                 hasSeededParams.current = true;
                 const savedValues = Object.entries(
@@ -277,7 +298,7 @@ const Explorer: FC<{ hideHeader?: boolean; chartView?: boolean }> = memo(
                     }),
                 );
             }
-        }, [explore, parameters, dispatch]);
+        }, [explore, chartParameters, dispatch]);
 
         const { data: org } = useOrganization();
 

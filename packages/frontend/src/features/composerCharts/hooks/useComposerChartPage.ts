@@ -18,10 +18,13 @@ export const useComposerChartPageRun = ({
     projectUuid,
     chart,
     parameters,
+    enabled = true,
 }: {
     projectUuid: string;
     chart: PageChart;
     parameters: ParametersValuesMap;
+    /** False while a value the run needs is still being looked up */
+    enabled?: boolean;
 }) => {
     const lightdashApi = useLightdashApi();
     // A timestamp, not a counter: a counter restarts on remount and would hit a cached run
@@ -73,6 +76,7 @@ export const useComposerChartPageRun = ({
             });
         },
         keepPreviousData: true,
+        enabled,
     });
     // A kept run of an older version would draw the new chart with old columns
     const run =

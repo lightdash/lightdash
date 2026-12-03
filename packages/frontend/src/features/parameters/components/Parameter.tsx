@@ -36,6 +36,7 @@ type Props = {
     onParameterChange: (paramKey: string, value: ParameterValue | null) => void;
     projectUuid?: string;
     isRequired?: boolean;
+    isDataDefaultUnavailable?: boolean;
     isEditMode?: boolean;
     isDraggable?: boolean;
     triggerClassName?: string;
@@ -55,6 +56,7 @@ const Parameter: FC<Props> = ({
     onParameterChange,
     projectUuid,
     isRequired = false,
+    isDataDefaultUnavailable = false,
     isDraggable = false,
     triggerClassName,
     dropdownClassName,
@@ -201,6 +203,7 @@ const Parameter: FC<Props> = ({
                     size="xs"
                     projectUuid={projectUuid}
                     parameterValues={parameterValues}
+                    isDataDefaultUnavailable={isDataDefaultUnavailable}
                 />
             </Popover.Dropdown>
         </Popover>

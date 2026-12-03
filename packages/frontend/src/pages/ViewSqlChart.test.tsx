@@ -22,6 +22,12 @@ vi.mock('../features/sqlRunner/hooks/useSavedSqlChartResults', () => ({
     useSavedSqlChartResults: vi.fn(),
 }));
 vi.mock('../hooks/useProjectUuid', () => ({ useProjectUuid: () => 'project' }));
+const dataDefaults = vi.hoisted(() => ({
+    current: {} as Record<string, unknown>,
+}));
+vi.mock('../features/parameters/hooks/useParameterDataDefaults', () => ({
+    useParameterDataDefaults: () => dataDefaults.current,
+}));
 vi.mock('../features/parameters', () => ({
     Parameters: () => null,
     useParameters: () => ({ data: [] }),
@@ -168,5 +174,39 @@ describe('SQL chart view layout', () => {
                 expect(contentPanelStyles).toMatch(new RegExp(`\\.${key}\\b`));
             }
         }
+    });
+});
+
+describe('SQL chart data defaults', () => {
+    const renderPage = () => {
+        vi.mocked(useSavedSqlChartResults).mockReturnValue({
+            chartQuery: { data: undefined, isLoading: true, error: null },
+            chartResultsQuery: { data: undefined, isLoading: true },
+            getDownloadQueryUuid: vi.fn(),
+        } as unknown as ReturnType<typeof useSavedSqlChartResults>);
+        render(
+            <MantineProvider>
+                <ViewSqlChartPage />
+            </MantineProvider>,
+        );
+        return vi.mocked(useSavedSqlChartResults).mock.lastCall?.[0];
+    };
+
+    it('sends the fetched value with the query', () => {
+        dataDefaults.current = {
+            as_of: { status: 'ready', value: '2026-03-04' },
+        };
+        expect(renderPage()).toMatchObject({
+            parameters: { as_of: '2026-03-04' },
+            isWaitingForParameters: false,
+        });
+    });
+
+    it('waits while the value is looked up', () => {
+        dataDefaults.current = { as_of: { status: 'loading' } };
+        expect(renderPage()).toMatchObject({
+            parameters: {},
+            isWaitingForParameters: true,
+        });
     });
 });

@@ -4,7 +4,8 @@ import { IconAdjustmentsHorizontal } from '@tabler/icons-react';
 import { type FC, type ReactNode } from 'react';
 import {
     selectMissingRequiredParameters,
-    selectParameterValues,
+    selectParameterDataDefaults,
+    selectParameterValuesWithDataDefaults,
     useAreAllChartsLoaded,
     useDashboardSelector,
 } from '../../../../../features/dashboard/store';
@@ -38,7 +39,10 @@ type Props = {
 
 const EmbedDashboardParameters: FC<Props> = ({ parameters }) => {
     const getUiString = useUiStrings();
-    const parameterValues = useDashboardSelector(selectParameterValues);
+    const parameterValues = useDashboardSelector(
+        selectParameterValuesWithDataDefaults,
+    );
+    const dataDefaults = useDashboardSelector(selectParameterDataDefaults);
     const handleParameterChange = useDashboardContext((c) => c.setParameter);
     const clearAllParameters = useDashboardContext((c) => c.clearAllParameters);
     const areAllChartsLoaded = useAreAllChartsLoaded();
@@ -55,6 +59,7 @@ const EmbedDashboardParameters: FC<Props> = ({ parameters }) => {
             <Parameters
                 isEditMode={false}
                 parameterValues={parameterValues}
+                dataDefaults={dataDefaults}
                 onParameterChange={handleParameterChange}
                 onClearAll={clearAllParameters}
                 parameters={parameters}

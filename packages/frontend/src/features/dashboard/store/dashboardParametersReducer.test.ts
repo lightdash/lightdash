@@ -37,6 +37,24 @@ describe('dashboardParametersReducer', () => {
         expect(reducer(state, { type: 'unknown' })).toBe(state);
     });
 
+    it('setParameterDataDefaults changes nothing that is saved or marks a change', () => {
+        const state = stateWith({ savedParameters });
+        const dataDefaults = {
+            as_of: { status: 'ready' as const, value: '2026-03-04' },
+        };
+        const next = reducer(
+            state,
+            actions.setParameterDataDefaults(dataDefaults),
+        );
+        expect(next).toEqual({ ...state, parameterDataDefaults: dataDefaults });
+        expect(
+            reducer(
+                next,
+                actions.setParameterDataDefaults({ ...dataDefaults }),
+            ),
+        ).toBe(next);
+    });
+
     describe('setSavedParameters', () => {
         it('merges saved values under the current ones in view mode', () => {
             const state = stateWith({

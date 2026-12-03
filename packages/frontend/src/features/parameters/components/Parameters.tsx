@@ -14,11 +14,13 @@ import {
 } from '../../../components/common/DndHelpers';
 import { useDndSensors } from '../../../hooks/useDndSensors';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
+import { type ParameterDataDefaults } from '../utils/parameterDataDefaults';
 import Parameter from './Parameter';
 
 type Props = {
     isEditMode: boolean;
     parameterValues: ParametersValuesMap;
+    dataDefaults?: ParameterDataDefaults;
     onParameterChange: (key: string, value: ParameterValue | null) => void;
     onClearAll: () => void;
     parameters?: ParameterDefinitions;
@@ -40,6 +42,7 @@ type Props = {
 export const Parameters: FC<Props> = ({
     isEditMode,
     parameterValues,
+    dataDefaults,
     onParameterChange,
     parameters,
     isLoading,
@@ -150,6 +153,10 @@ export const Parameters: FC<Props> = ({
                                 isRequired={missingRequiredParameters.includes(
                                     paramKey,
                                 )}
+                                isDataDefaultUnavailable={
+                                    dataDefaults?.[paramKey]?.status ===
+                                    'unavailable'
+                                }
                                 isEditMode={isEditMode}
                                 isDraggable={isEditMode}
                                 shadowedReservedNames={shadowedReservedNames}

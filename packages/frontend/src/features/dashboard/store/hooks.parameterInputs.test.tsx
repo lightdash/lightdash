@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dashboardParametersActions } from '.';
 import { createDashboardTestStore } from '../../../testing/dashboardStore';
 import { DashboardStoreTestProvider } from '../../../testing/DashboardStoreTestProvider';
+import { type ParameterDataDefaults } from '../../parameters/utils/parameterDataDefaults';
 import { useTileDashboardParameterInputs } from './hooks';
 
 const { flag } = vi.hoisted(() => ({ flag: { enabled: true } }));
@@ -12,12 +13,24 @@ vi.mock('../../../hooks/useServerOrClientFeatureFlag', () => ({
     useServerFeatureFlag: () => ({ data: flag }),
 }));
 
-const render = (withControls: boolean) => {
+const source = { model: 'orders', dimension: 'd', aggregate: 'max' as const };
+const render = (
+    withControls: boolean,
+    dataDefaults: ParameterDataDefaults = {},
+    references = ['region'],
+) => {
     const store = createDashboardTestStore({
         parameterValues: { region: 'EU' },
         source: { queryDashboard: { uuid: 'dashboard' } as Dashboard },
-        tileParameterReferences: { tile: ['region'] },
+        tileParameterReferences: { tile: references },
+        parameterDefinitions: {
+            region: { label: 'Region', default_from_dimension: source },
+            as_of: { label: 'As of', default_from_dimension: source },
+        },
     });
+    store.dispatch(
+        dashboardParametersActions.setParameterDataDefaults(dataDefaults),
+    );
     if (withControls) {
         store.dispatch(
             dashboardParametersActions.syncParameterControls({
@@ -57,6 +70,29 @@ describe('useTileDashboardParameterInputs', () => {
             excludedParameterKeys: ['region'],
         });
     });
+
+    it.each([true, false])(
+        'sends a data default where the tile has no value (controls: %s)',
+        (withControls) => {
+            flag.enabled = withControls;
+            expect(
+                render(
+                    withControls,
+                    {
+                        as_of: { status: 'ready', value: '2026-03-04' },
+                        region: { status: 'ready', value: 'APAC' },
+                    },
+                    ['region', 'as_of'],
+                ),
+            ).toMatchObject({
+                dashboardValues: withControls
+                    ? { as_of: '2026-03-04', region: 'APAC' }
+                    : { as_of: '2026-03-04', region: 'EU' },
+                excludedParameterKeys: withControls ? [] : undefined,
+                isLoadingDataDefaults: false,
+            });
+        },
+    );
 
     it('reports no resolution with the flag off', () => {
         flag.enabled = false;

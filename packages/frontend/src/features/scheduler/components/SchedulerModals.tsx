@@ -4,7 +4,7 @@ import { useMemo, useState, type FC } from 'react';
 import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
 import {
     selectParameterDefinitions,
-    selectParameters,
+    selectChartParameters,
     useExplorerSelector,
 } from '../../../features/explorer/store';
 import useDashboardContext from '../../../providers/Dashboard/useDashboardContext';
@@ -228,7 +228,8 @@ export const ChartSchedulersModal: FC<ChartSchedulersProps> = ({
     const createMutation = useChartSchedulerCreateMutation();
 
     // Extract parameter data from Redux
-    const currentParameterValues = useExplorerSelector(selectParameters);
+    // The chart's own values: a data default is looked up again when the delivery runs
+    const currentParameterValues = useExplorerSelector(selectChartParameters);
     const availableParameters = useExplorerSelector(selectParameterDefinitions);
 
     return (

@@ -392,6 +392,13 @@ const explorerSlice = createSlice({
             state.parameterDefinitions = action.payload;
         },
 
+        setParameterDataDefaults: (
+            state,
+            action: PayloadAction<ExplorerReduceState['parameterDataDefaults']>,
+        ) => {
+            state.parameterDataDefaults = action.payload;
+        },
+
         openVisualizationConfig: (state) => {
             state.isVisualizationConfigOpen = true;
         },

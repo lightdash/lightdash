@@ -16,6 +16,7 @@ import {
     selectMetricQuery,
     selectParameterDefinitions,
     selectParameterReferences,
+    selectParameterDataDefaults,
     selectParameters,
     selectQueryUuidHistory,
     selectSavedChart,
@@ -87,6 +88,7 @@ export const useExplorerQueryManager = ({
     const dispatch = useExplorerDispatch();
     const metricQuery = useExplorerSelector(selectMetricQuery);
     const parameters = useExplorerSelector(selectParameters);
+    const dataDefaults = useExplorerSelector(selectParameterDataDefaults);
     const tableName = useExplorerSelector(selectTableName);
     const isEditMode = useExplorerSelector(selectIsEditMode);
     const minimal = useExplorerSelector(selectIsMinimal);
@@ -185,12 +187,16 @@ export const useExplorerQueryManager = ({
     const missingRequiredParameters = useMemo(() => {
         if (parameterReferences === null) return null;
 
-        return getMissingRequiredParameters(
+        const missing = getMissingRequiredParameters(
             parameterReferences,
             parameters,
             parameterDefinitions,
         );
-    }, [parameterReferences, parameters, parameterDefinitions]);
+        // Not known yet while a data default is looked up, so the query waits for it
+        return missing.some((key) => dataDefaults[key]?.status === 'loading')
+            ? null
+            : missing;
+    }, [parameterReferences, parameters, parameterDefinitions, dataDefaults]);
 
     // Dispatch functions for query UUID history
     const setQueryUuidHistory = useCallback(

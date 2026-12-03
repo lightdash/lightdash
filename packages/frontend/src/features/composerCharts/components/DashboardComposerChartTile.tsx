@@ -144,6 +144,7 @@ const DrawnComposerChartTile: FC<Props> = (props) => {
         dashboardValues: parameters,
         excludedKeys,
         excludedParameterKeys,
+        isLoadingDataDefaults,
     } = useTileDashboardParameterInputs(tile.uuid, appliedParameterValues);
     const parameterDefinitions = useDashboardSelector(
         selectDashboardParameterDefinitions,
@@ -176,7 +177,7 @@ const DrawnComposerChartTile: FC<Props> = (props) => {
             dateZoom,
         },
         refreshCounter,
-        enabled: !!dashboardUuid,
+        enabled: !!dashboardUuid && !isLoadingDataDefaults,
     });
     const chart = chartQuery.data;
     const run = runQuery.data;

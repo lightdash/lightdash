@@ -41,6 +41,8 @@ type SavedSqlChartBaseArgs = {
     projectUuid?: string;
     context?: string;
     parameters?: ParametersValuesMap;
+    /** A value the query needs is still being looked up */
+    isWaitingForParameters?: boolean;
 };
 
 type SavedSqlChartDashboardCommonArgs = SavedSqlChartBaseArgs & {
@@ -271,6 +273,7 @@ export const useSavedSqlChartResults = (
                 !!chartQuery.data &&
                 !chartQuery.isFetching &&
                 !chartQuery.isError &&
+                !args.isWaitingForParameters &&
                 !!projectUuid &&
                 (embedDashboard || !!savedSqlUuid || !!slug),
             ...retryConfig,

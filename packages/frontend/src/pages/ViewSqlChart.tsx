@@ -28,6 +28,8 @@ import ChartView from '../components/DataViz/visualizations/ChartView';
 import { Table } from '../components/DataViz/visualizations/Table';
 import type { EChartsInstance } from '../components/EChartsReactWrapper';
 import { Parameters, useParameters } from '../features/parameters';
+import { useParameterDataDefaults } from '../features/parameters/hooks/useParameterDataDefaults';
+import { withParameterDataDefaults } from '../features/parameters/utils/parameterDataDefaults';
 import styles from '../features/sqlRunner/components/ContentPanel.module.css';
 import { ChartDownload } from '../features/sqlRunner/components/Download/ChartDownload';
 import ResultsDownloadButton from '../features/sqlRunner/components/Download/ResultsDownloadButton';
@@ -64,6 +66,29 @@ const ViewSqlChart = () => {
     // Parameter state management for SQL Runner context
     const parameterValues = useAppSelector(selectParameterValues);
 
+    // The chart's SQL as last loaded: its parameters are needed before its results are asked for
+    const [chartSql, setChartSql] = useState('');
+    const parameterReferences = useMemo(
+        () => new Set(getParameterReferences(chartSql)),
+        [chartSql],
+    );
+    const {
+        data: projectParameters,
+        isLoading: isProjectParametersLoading,
+        isError: isProjectParametersError,
+    } = useParameters(projectUuid, Array.from(parameterReferences));
+    const dataDefaults = useParameterDataDefaults({
+        projectUuid,
+        definitions: projectParameters,
+        values: parameterValues,
+        skipValued: true,
+    });
+    // Sent like a pick, but never written to the store
+    const queryParameters = useMemo(
+        () => withParameterDataDefaults(parameterValues, dataDefaults),
+        [parameterValues, dataDefaults],
+    );
+
     // The :slug route param may contain a UUID (e.g. when navigating from
     // the schedulers settings page which only has the savedSqlUuid).
     const slugParam = params.slug;
@@ -85,8 +110,14 @@ const ViewSqlChart = () => {
     } = useSavedSqlChartResults({
         projectUuid: projectUuid,
         ...(isUuid ? { savedSqlUuid: slugParam } : { slug: slugParam }),
-        parameters: parameterValues,
+        parameters: queryParameters,
+        isWaitingForParameters:
+            (parameterReferences.size > 0 && isProjectParametersLoading) ||
+            Object.values(dataDefaults).some(
+                ({ status }) => status === 'loading',
+            ),
     });
+    if ((chartData?.sql ?? '') !== chartSql) setChartSql(chartData?.sql ?? '');
 
     const handleParameterChange = useCallback(
         (key: string, value: ParameterValue | null) => {
@@ -94,10 +125,6 @@ const ViewSqlChart = () => {
         },
         [dispatch],
     );
-
-    const parameterReferences = useMemo(() => {
-        return new Set(getParameterReferences(chartData?.sql ?? ''));
-    }, [chartData]);
 
     const clearAllParameters = useCallback(() => {
         dispatch(clearParameterValues());
@@ -112,12 +139,6 @@ const ViewSqlChart = () => {
             dispatch(setProjectUuid(projectUuid));
         }
     }, [dispatch, chartData, chartError, projectUuid]);
-
-    const {
-        data: projectParameters,
-        isLoading: isProjectParametersLoading,
-        isError: isProjectParametersError,
-    } = useParameters(projectUuid, Array.from(parameterReferences ?? []));
 
     if (chartError) {
         return (
@@ -177,7 +198,8 @@ const ViewSqlChart = () => {
                             <Parameters
                                 isEditMode={false}
                                 parameters={projectParameters}
-                                parameterValues={parameterValues}
+                                parameterValues={queryParameters}
+                                dataDefaults={dataDefaults}
                                 onParameterChange={handleParameterChange}
                                 onClearAll={clearAllParameters}
                                 isLoading={isProjectParametersLoading}

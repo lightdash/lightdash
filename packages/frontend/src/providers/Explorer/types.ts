@@ -32,6 +32,7 @@ import {
     type TimeZone,
     type TreemapChartConfig,
 } from '@lightdash/common';
+import { type ParameterDataDefaults } from '../../features/parameters/utils/parameterDataDefaults';
 import { type QueryResultsProps } from '../../hooks/useQueryResults';
 
 export type PendingQueryCostConfirmation = {
@@ -302,6 +303,8 @@ export interface ExplorerReduceState {
      */
     parameterReferences: string[] | null;
     parameterDefinitions: ParameterDefinitions;
+    /** Looked-up values of `default_from_dimension` parameters: sent with queries, never saved with the chart */
+    parameterDataDefaults: ParameterDataDefaults;
     modals: {
         format: {
             isOpen: boolean;

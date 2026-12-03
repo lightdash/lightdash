@@ -109,8 +109,11 @@ export const useDashboardChartReadyQuery = (
     const refreshCounter = useDashboardSelector(selectRefreshCounter);
     const dashboardFilters = useDashboardFiltersForTile(tileUuid);
     const appliedParameterValues = useDashboardSelector(selectParameterValues);
-    const { dashboardValues: parameterValues, excludedParameterKeys } =
-        useTileDashboardParameterInputs(tileUuid, appliedParameterValues);
+    const {
+        dashboardValues: parameterValues,
+        excludedParameterKeys,
+        isLoadingDataDefaults,
+    } = useTileDashboardParameterInputs(tileUuid, appliedParameterValues);
     const addParameterReferences = useDashboardContext(
         (c) => c.addParameterReferences,
     );
@@ -187,13 +190,28 @@ export const useDashboardChartReadyQuery = (
         (c) => c.addAvailableCustomGranularities,
     );
 
+    const exploreParameterDefinitions = useMemo(
+        () =>
+            explore
+                ? getAvailableParametersFromTables(
+                      Object.values(explore.tables),
+                  )
+                : undefined,
+        [explore],
+    );
     useEffect(() => {
-        if (explore) {
-            addParameterDefinitions(
-                getAvailableParametersFromTables(Object.values(explore.tables)),
-            );
+        if (exploreParameterDefinitions) {
+            addParameterDefinitions(exploreParameterDefinitions);
         }
-    }, [explore, addParameterDefinitions]);
+    }, [exploreParameterDefinitions, addParameterDefinitions]);
+    // The effect above lands a render late: until then a data default is not known to be loading
+    const areDataDefaultsRegistered = useDashboardSelector((state) =>
+        Object.entries(exploreParameterDefinitions ?? {}).every(
+            ([key, definition]) =>
+                definition.default_from_dimension === undefined ||
+                Object.hasOwn(state.parameters.parameterDefinitions, key),
+        ),
+    );
 
     useTileVirtualViewSavedParameters(
         tileUuid,
@@ -453,8 +471,14 @@ export const useDashboardChartReadyQuery = (
                 dateZoom: tileDateZoom,
             };
         },
+        // Waits for its data defaults, so it doesn't run without them and again with them
         enabled: Boolean(
-            chartUuid && dashboardUuid && chartQuery.data && explore,
+            chartUuid &&
+            dashboardUuid &&
+            chartQuery.data &&
+            explore &&
+            areDataDefaultsRegistered &&
+            !isLoadingDataDefaults,
         ),
         ...retryConfig,
         refetchOnMount: false,

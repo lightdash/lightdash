@@ -30,6 +30,7 @@ import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
 import {
     selectIsAddFilterDisabled,
     selectIsDateZoomRefusedOnAllChartTiles,
+    selectParameterDataDefaults,
     useDashboardAllFilters,
     useDashboardSelector,
 } from '../dashboard/store';
@@ -119,6 +120,7 @@ export const DashboardFiltersBar: FC<Props> = ({
     }
     const getUiString = useUiStrings();
     const isAddFilterDisabled = useDashboardSelector(selectIsAddFilterDisabled);
+    const dataDefaults = useDashboardSelector(selectParameterDataDefaults);
     // Only live source tiles, which keep their saved grain: no zoom to offer
     const isDateZoomRefusedOnAllChartTiles = useDashboardSelector(
         selectIsDateZoomRefusedOnAllChartTiles,
@@ -229,6 +231,7 @@ export const DashboardFiltersBar: FC<Props> = ({
                                         <Parameters
                                             isEditMode={isEditMode}
                                             parameterValues={parameterValues}
+                                            dataDefaults={dataDefaults}
                                             onParameterChange={
                                                 onParameterChange
                                             }

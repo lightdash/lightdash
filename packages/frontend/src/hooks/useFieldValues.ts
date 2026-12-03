@@ -10,6 +10,9 @@ import {
     type ApiExecuteAsyncFieldValueSearchResults,
     type ApiGetAsyncQueryResults,
     type DashboardFilterRule,
+    type DimensionType,
+    type ExecuteAsyncFieldValueSearchRequestParams,
+    type FieldValueSearchAggregate,
     type FieldValueSearchResult,
     type FilterAutocompleteValue,
     type FilterableItem,
@@ -184,35 +187,18 @@ export const pollForFieldValueResults = async (
     return results;
 };
 
-export const getFieldValuesAsync = async (
+// Runs a field value search to its end; throws unless the results are ready
+const runFieldValueSearch = async (
     lightdashApi: LightdashApi,
     projectId: string,
-    table: string | undefined,
-    fieldId: string,
-    search: string,
-    forceRefresh: boolean,
-    filters: AndFilterGroup | undefined,
-    limit: number = MAX_AUTOCOMPLETE_RESULTS,
-    parameterValues?: ParametersValuesMap,
-): Promise<FieldValueSearchResult> => {
-    if (!table) {
-        throw new Error('Table is required to search for field values');
-    }
-
+    body: ExecuteAsyncFieldValueSearchRequestParams,
+) => {
     const executeResult =
         await lightdashApi<ApiExecuteAsyncFieldValueSearchResults>({
             url: `/projects/${projectId}/query/field-values`,
             version: 'v2',
             method: 'POST',
-            body: JSON.stringify({
-                table,
-                fieldId,
-                search,
-                limit,
-                filters: stripTileTargetsFromFilters(filters),
-                forceRefresh,
-                parameters: parameterValues,
-            }),
+            body: JSON.stringify(body),
         });
 
     const queryResult = await pollForFieldValueResults(
@@ -233,6 +219,68 @@ export const getFieldValuesAsync = async (
     if (queryResult.status !== QueryHistoryStatus.READY) {
         throw new Error('Unexpected query status');
     }
+
+    return { executeResult, queryResult };
+};
+
+export type FieldValueAggregateResult = {
+    value: unknown;
+    type: DimensionType;
+};
+
+/** The field's largest or smallest value with its column type; null when the data has none */
+export const getFieldValueAggregateAsync = async (
+    lightdashApi: LightdashApi,
+    projectId: string,
+    table: string,
+    fieldId: string,
+    aggregate: FieldValueSearchAggregate,
+    parameterValues: ParametersValuesMap,
+): Promise<FieldValueAggregateResult | null> => {
+    const { queryResult } = await runFieldValueSearch(lightdashApi, projectId, {
+        table,
+        fieldId,
+        search: '',
+        aggregate,
+        parameters: parameterValues,
+    });
+    // One row, one column, whose name is the server's: read by position
+    const [cell] = Object.values(queryResult.rows[0] ?? {});
+    const [column] = Object.values(queryResult.columns);
+    const raw = cell?.value?.raw;
+    return raw === null || raw === undefined || column === undefined
+        ? null
+        : { value: raw, type: column.type };
+};
+
+export const getFieldValuesAsync = async (
+    lightdashApi: LightdashApi,
+    projectId: string,
+    table: string | undefined,
+    fieldId: string,
+    search: string,
+    forceRefresh: boolean,
+    filters: AndFilterGroup | undefined,
+    limit: number = MAX_AUTOCOMPLETE_RESULTS,
+    parameterValues?: ParametersValuesMap,
+): Promise<FieldValueSearchResult> => {
+    if (!table) {
+        throw new Error('Table is required to search for field values');
+    }
+
+    const { executeResult, queryResult } = await runFieldValueSearch(
+        lightdashApi,
+        projectId,
+        {
+            table,
+            fieldId,
+            search,
+            limit,
+            filters: stripTileTargetsFromFilters(filters),
+            forceRefresh,
+            parameters: parameterValues,
+        },
+    );
 
     // The backend may rewrite the fieldId (e.g. aliased joins), so read the
     // value/label column keys from the execute response instead

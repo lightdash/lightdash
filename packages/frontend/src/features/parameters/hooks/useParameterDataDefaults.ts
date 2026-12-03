@@ -1,0 +1,139 @@
+import {
+    assertUnreachable,
+    DimensionType,
+    formatDate,
+    getItemId,
+    TimeFrames,
+    type LightdashProjectParameter,
+    type ParameterDefinitions,
+    type ParametersValuesMap,
+    type ParameterValue,
+} from '@lightdash/common';
+import { useQueries } from '@tanstack/react-query';
+import { isEqual, omit } from 'es-toolkit/compat';
+import { useMemo, useState } from 'react';
+import {
+    getFieldValueAggregateAsync,
+    type FieldValueAggregateResult,
+} from '../../../hooks/useFieldValues';
+import { useLightdashApi } from '../../../providers/LightdashApi/useLightdashApi';
+import {
+    hasParameterValue,
+    type ParameterDataDefault,
+    type ParameterDataDefaults,
+} from '../utils/parameterDataDefaults';
+import { useProjectQueryTimezone } from './useProjectQueryTimezone';
+
+const toParameterValue = (
+    definition: LightdashProjectParameter,
+    { value, type }: FieldValueAggregateResult,
+    timezone: string,
+): ParameterValue | null => {
+    switch (definition.type) {
+        case 'date': {
+            // A timestamp is an instant: the date it falls on is the project timezone's
+            const date =
+                type === DimensionType.TIMESTAMP
+                    ? formatDate(
+                          value as string,
+                          TimeFrames.DAY,
+                          false,
+                          timezone,
+                      )
+                    : formatDate(value as string, TimeFrames.DAY, true);
+            return date === 'NaT' ? null : date;
+        }
+        case 'number':
+            return Number.isFinite(Number(value)) ? Number(value) : null;
+        case 'string':
+        case undefined:
+            return String(value);
+        default:
+            return assertUnreachable(definition.type, 'Unknown parameter type');
+    }
+};
+
+/**
+ * Looks up the value of each parameter with `default_from_dimension`, as a
+ * field value search with an aggregate. The other parameters' values go with
+ * it, so a source whose SQL uses one compiles.
+ */
+export const useParameterDataDefaults = ({
+    projectUuid,
+    definitions,
+    values,
+    skipValued,
+}: {
+    projectUuid: string | undefined;
+    definitions: ParameterDefinitions | undefined;
+    values: ParametersValuesMap;
+    /** Where one value serves the whole surface, a parameter that has one needs no lookup */
+    skipValued: boolean;
+}): ParameterDataDefaults => {
+    const lightdashApi = useLightdashApi();
+    const timezone = useProjectQueryTimezone() ?? 'UTC';
+    const lookups = useMemo(
+        () =>
+            Object.entries(definitions ?? {}).flatMap(([key, definition]) => {
+                const source = definition.default_from_dimension;
+                return source === undefined ||
+                    (skipValued && hasParameterValue(values[key]))
+                    ? []
+                    : [{ key, definition, source }];
+            }),
+        [definitions, values, skipValued],
+    );
+    const results = useQueries({
+        queries: lookups.map(({ key, source }) => {
+            const otherValues = omit(values, key);
+            return {
+                queryKey: [
+                    'parameterDataDefault',
+                    projectUuid,
+                    source.model,
+                    source.dimension,
+                    source.aggregate,
+                    otherValues,
+                ],
+                queryFn: () =>
+                    getFieldValueAggregateAsync(
+                        lightdashApi,
+                        projectUuid!,
+                        source.model,
+                        getItemId({
+                            table: source.model,
+                            name: source.dimension,
+                        }),
+                        source.aggregate,
+                        otherValues,
+                    ),
+                enabled: !!projectUuid,
+                // A refusal is an answer: show it instead of retrying
+                retry: false,
+            };
+        }),
+    });
+    const next = Object.fromEntries(
+        lookups.map(
+            ({ key, definition }, index): [string, ParameterDataDefault] => {
+                const { data, isError, isSuccess } = results[index];
+                if (isError) return [key, { status: 'unavailable' }];
+                if (!isSuccess) return [key, { status: 'loading' }];
+                const value =
+                    data === null
+                        ? null
+                        : toParameterValue(definition, data, timezone);
+                return [
+                    key,
+                    value === null
+                        ? { status: 'unavailable' }
+                        : { status: 'ready', value },
+                ];
+            },
+        ),
+    );
+    // Same content keeps its identity, so consumers don't rerun on every render
+    const [stable, setStable] = useState(next);
+    if (!isEqual(stable, next)) setStable(next);
+    return isEqual(stable, next) ? stable : next;
+};

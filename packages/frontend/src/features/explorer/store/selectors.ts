@@ -24,6 +24,7 @@ import {
     type MapExtent,
 } from '../../../providers/Explorer/types';
 import { cleanConfig } from '../../../providers/Explorer/utils';
+import { withParameterDataDefaults } from '../../parameters/utils/parameterDataDefaults';
 import type { ExplorerRootState } from './history';
 
 const EMPTY_METRIC_OVERRIDES: MetricOverrides = {};
@@ -196,9 +197,24 @@ export const selectMetricOverrides = createSelector(
 );
 
 // Parameter selectors
-export const selectParameters = createSelector(
+/** The values saved with the chart: the user's picks only */
+export const selectChartParameters = createSelector(
     [selectUnsavedChartVersion],
     (unsavedChartVersion) => unsavedChartVersion.parameters || EMPTY_PARAMETERS,
+);
+
+export const selectParameterDataDefaults = createSelector(
+    [selectExplorerState],
+    (explorer) => explorer.parameterDataDefaults,
+);
+
+/** The values queries run with and controls show: a data default where the chart has no value */
+export const selectParameters = createSelector(
+    [selectChartParameters, selectParameterDataDefaults],
+    (parameters, dataDefaults) =>
+        Object.keys(dataDefaults).length === 0
+            ? parameters
+            : withParameterDataDefaults(parameters, dataDefaults),
 );
 
 export const selectParameterDefinitions = createSelector(

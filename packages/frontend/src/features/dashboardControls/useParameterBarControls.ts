@@ -19,6 +19,7 @@ import {
     selectDashboardTiles,
     selectEmbedDashboard,
     selectMissingParametersByTile,
+    selectParameterDataDefaults,
     selectParameterControls,
     selectParameterPicks,
     selectParameterControlPicks,
@@ -27,6 +28,7 @@ import {
     useDashboardSelector,
 } from '../dashboard/store';
 import { getShownParameterControls } from '../dashboard/store/parameterControls';
+import { type ParameterDataDefault } from '../parameters/utils/parameterDataDefaults';
 import {
     getControlSectionId,
     getParameterControlBaseName,
@@ -42,8 +44,10 @@ import { useParameterEditorSelector } from './useParameterEditor';
 export type ParameterBarEntry = {
     /** As saved, with a pick by key over its own value: what the draft starts from. */
     control: DashboardParameterControl;
-    /** The value the pill shows: one outside the fixed options, or empty, reads as unset. */
+    /** The value the pill shows: one outside the fixed options, or empty, reads as unset; then its data default. */
     shownValue: ParameterValue | null;
+    /** Its first key's data default, which shows while it has no value of its own. */
+    dataDefault: ParameterDataDefault | null;
     /** The keys it sets on its tiles; a "needs a value" pill's own key. */
     parameterKeys: string[];
     /** Its keys that have a definition. */
@@ -99,6 +103,7 @@ export const useBuildParameterBar = (): ParameterBar => {
     );
     const references = useDashboardSelector(selectTileParameterReferences);
     const missingByTile = useDashboardSelector(selectMissingParametersByTile);
+    const dataDefaults = useDashboardSelector(selectParameterDataDefaults);
     const tiles = useDashboardSelector(selectDashboardTiles);
     const tabs = useDashboardSelector(selectDashboardTabs);
     const activeTabUuid = useDashboardSelector(selectActiveTabUuid);
@@ -152,14 +157,20 @@ export const useBuildParameterBar = (): ParameterBar => {
                     ...control.valueType,
                 },
             };
-            const shownValue =
+            const ownValue =
                 control.value === null || isEmptyValue(control.value)
                     ? null
                     : getAllowedParameterValue(input.definition, control.value);
+            const dataDefault = dataDefaults[input.key] ?? null;
             return [
                 {
                     control,
-                    shownValue,
+                    shownValue:
+                        ownValue ??
+                        (dataDefault?.status === 'ready'
+                            ? dataDefault.value
+                            : null),
+                    dataDefault,
                     parameterKeys,
                     parameters,
                     input,
@@ -327,6 +338,7 @@ export const useBuildParameterBar = (): ParameterBar => {
         definitions,
         references,
         missingByTile,
+        dataDefaults,
         tiles,
         tabs,
         activeTabUuid,

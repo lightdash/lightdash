@@ -459,6 +459,7 @@ export const useExplorerUrlState = (): ExplorerReduceState | undefined => {
                 return {
                     parameterReferences: [],
                     parameterDefinitions: {},
+                    parameterDataDefaults: {},
                     cachedChartConfigs: {},
                     expandedSections:
                         parsedChart || dataAppVizUuid

@@ -31,6 +31,7 @@ import React, {
 import { formatDisplayValue } from '../../../components/common/Filters/FilterInputs/utils';
 import MantineIcon from '../../../components/common/MantineIcon';
 import { Z_INDEX_FLOATING } from '../../../components/common/Page/constants';
+import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
 import {
     MAX_AUTOCOMPLETE_RESULTS,
     useFieldValuesSafely,
@@ -50,6 +51,8 @@ type ParameterInputProps = {
     parameterValues?: ParametersValuesMap;
     disabled?: boolean;
     isError?: boolean;
+    /** Its `default_from_dimension` lookup returned nothing */
+    isDataDefaultUnavailable?: boolean;
     dashboardControl?: {
         label: string;
         unavailableOptions: string;
@@ -80,6 +83,7 @@ export const ParameterInput: FC<ParameterInputProps> = ({
     parameterValues,
     disabled,
     isError,
+    isDataDefaultUnavailable = false,
     dashboardControl,
 }) => {
     const keepCurrentValue = dashboardControl !== undefined;
@@ -93,6 +97,11 @@ export const ParameterInput: FC<ParameterInputProps> = ({
         [keepCurrentValue, parameter, rawValue],
     );
     const multiSelectRef = useRef<HTMLInputElement>(null);
+    const getUiString = useUiStrings();
+    const dataDefaultError =
+        value === null && isDataDefaultUnavailable
+            ? getUiString('parameters.dataDefaultUnavailable')
+            : null;
 
     const [search, setSearch] = useState('');
     const [isSearchTyped, setIsSearchTyped] = useState(false);
@@ -606,6 +615,7 @@ export const ParameterInput: FC<ParameterInputProps> = ({
                 size={size}
                 disabled={disabled}
                 isError={isError}
+                errorMessage={dataDefaultError}
             />
         );
     }
@@ -645,7 +655,7 @@ export const ParameterInput: FC<ParameterInputProps> = ({
                 clearButtonProps={clearButtonProps}
                 clearable
                 disabled={disabled}
-                error={isError}
+                error={dataDefaultError ?? isError}
                 hidePickedOptions={
                     !selectData.some(
                         (item) =>
@@ -699,7 +709,7 @@ export const ParameterInput: FC<ParameterInputProps> = ({
             clearButtonProps={clearButtonProps}
             clearable
             disabled={disabled}
-            error={isError}
+            error={dataDefaultError ?? isError}
             maxDropdownHeight={200}
             scrollAreaProps={{
                 type: 'always',
