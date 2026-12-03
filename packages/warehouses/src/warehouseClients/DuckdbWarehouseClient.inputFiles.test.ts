@@ -2,6 +2,7 @@ import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import { Readable } from 'stream';
+import { setTimeout } from 'timers/promises';
 import { DuckdbWarehouseClient } from './DuckdbWarehouseClient';
 
 // Real DuckDB instance: reads its input files, and nothing else
@@ -11,6 +12,12 @@ describe('sessions with input files', () => {
         Readable.from(['{"id":"1","total":"2"}\n', '{"id":"2","total":"3"}\n']),
     );
     const orders = `read_json('${uri}', columns={id: 'VARCHAR', total: 'VARCHAR'}, format='newline_delimited')`;
+    const s3Config = {
+        endpoint: 'localhost',
+        forcePathStyle: true,
+        useSsl: false,
+        scope: [uri],
+    };
     let directory: string;
     let client: DuckdbWarehouseClient;
 
@@ -20,12 +27,7 @@ describe('sessions with input files', () => {
         client = DuckdbWarehouseClient.createForPreAggregate(
             {
                 type: 'duckdb_s3',
-                s3Config: {
-                    endpoint: 'localhost',
-                    forcePathStyle: true,
-                    useSsl: false,
-                    scope: [uri],
-                },
+                s3Config,
             },
             {
                 inputFiles: [
@@ -57,11 +59,40 @@ describe('sessions with input files', () => {
         },
     );
 
+    it('a failed download is reported once the other files are written', async () => {
+        const slowPath = path.join(directory, 'slow.jsonl');
+        const failing = DuckdbWarehouseClient.createForPreAggregate(
+            { type: 'duckdb_s3', s3Config },
+            {
+                inputFiles: [
+                    {
+                        uri: 's3://bucket/missing.jsonl',
+                        path: path.join(directory, 'missing.jsonl'),
+                        open: () => Promise.reject(new Error('Missing file')),
+                    },
+                    {
+                        uri: 's3://bucket/slow.jsonl',
+                        path: slowPath,
+                        open: async () => {
+                            await setTimeout(50);
+                            return Readable.from(['{"id":"1"}']);
+                        },
+                    },
+                ],
+                resourceLimits: { memoryLimit: '64MB', threads: 1 },
+            },
+        );
+        await expect(failing.runQuery('SELECT 1')).rejects.toThrow(
+            'Missing file',
+        );
+        expect(await fs.readFile(slowPath, 'utf8')).toBe('{"id":"1"}');
+    });
+
     it('cannot reach object storage', async () => {
         await expect(
             client.runQuery(
                 "SELECT * FROM read_json('s3://bucket/other.jsonl')",
             ),
-        ).rejects.toThrow();
+        ).rejects.toThrow(/disabled by configuration/);
     });
 });

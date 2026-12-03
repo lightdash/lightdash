@@ -53,7 +53,7 @@ export type ComposeEngineSession =
     | {
           storage: 'results';
           scope: string[] | null;
-          /** Loaded by this process, so the session needs no network. */
+          /** Downloaded by this process, so the session needs no network. */
           inputFiles?: DuckdbInputFile[];
       }
     | { storage: 'externalSources'; scope: string | null };
@@ -268,9 +268,10 @@ export class ComposeEngineClient {
             }
             return this.createDuckdbWarehouseClient({
                 s3Config: { ...s3Config, scope },
-                ...(session.storage === 'results' && session.inputFiles
-                    ? { inputFiles: session.inputFiles }
-                    : {}),
+                inputFiles:
+                    session.storage === 'results'
+                        ? session.inputFiles
+                        : undefined,
                 resourceLimits:
                     this.sharedResourceLimits ?? SCOPED_SESSION_RESOURCE_LIMITS,
                 // Only external sources carry a per-organization cap today

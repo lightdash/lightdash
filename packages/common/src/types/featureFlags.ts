@@ -292,8 +292,8 @@ export enum FeatureFlags {
      */
     LiveSourceHydra = 'live-source-hydra',
     /**
-     * Experiment, org-scoped, off: composer DuckDB nodes read input files this
-     * process downloaded, in a session with no network access.
+     * Experiment, org-scoped: DuckDB queries over other queries' results read
+     * files this process downloaded, in a session with no network access.
      */
     ComposerOptimizationLocalInputs = 'composer-optimization-local-inputs',
 }

@@ -1,4 +1,5 @@
 import { createMCPClient, type MCPTransport } from '@ai-sdk/mcp';
+import { S3Client } from '@aws-sdk/client-s3';
 import { Ability, AbilityBuilder } from '@casl/ability';
 import {
     Account,
@@ -116,6 +117,8 @@ import knex from 'knex';
 import { getTracker, MockClient } from 'knex-mock-client';
 import { StringCodec, type JsMsg } from 'nats';
 import ExecutionContext from 'node-execution-context';
+import { existsSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { PassThrough, Readable, Writable } from 'stream';
 import type { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
 import { analyticsMock } from '../../analytics/LightdashAnalytics.mock';
@@ -141,7 +144,7 @@ import {
     NatsNoRespondersError,
     type INatsClient,
 } from '../../clients/NatsClient';
-import type { S3ResultsFileStorageClient } from '../../clients/ResultsFileStorageClients/S3ResultsFileStorageClient';
+import { S3ResultsFileStorageClient } from '../../clients/ResultsFileStorageClients/S3ResultsFileStorageClient';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import type { LightdashConfig } from '../../config/parseConfig';
 import { setupGrantAuthentication } from '../../controllers/authentication/agentConnectionGrants.mock';
@@ -20071,6 +20074,85 @@ describe('runDuckdbQuery', () => {
             client: warehouseClientMock,
             executionSource: 'composer_duckdb',
         });
+    });
+
+    it('local inputs are the referenced result files, in a folder that lasts as long as the run', async () => {
+        const { service, run, runWarehouseQuery, pollForQueryCompletion } =
+            buildService();
+        pollForQueryCompletion.mockResolvedValue({
+            ...legHistory(1),
+            resultsFileName: 'leg-results',
+        });
+        const { composeEngineClient } = Object.assign(
+            service as unknown as { composeEngineClient: ComposeEngineClient },
+            {
+                resultsStorageClient: new S3ResultsFileStorageClient({
+                    lightdashConfig: lightdashConfigMock,
+                    s3Config: {
+                        bucket: 'results-bucket',
+                        region: 'us-east-1',
+                        endpoint: 'http://localhost',
+                    },
+                }),
+            },
+        );
+        const send = vi
+            .spyOn(S3Client.prototype, 'send')
+            .mockImplementation(async () => ({ Body: Readable.from([]) }));
+        const createClient = vi
+            .spyOn(composeEngineClient, 'createExecutionWarehouseClient')
+            .mockReturnValue(warehouseClientMock);
+        vi.spyOn(service.featureFlagModel, 'get').mockImplementation(
+            async ({ featureFlagId }) => ({
+                id: featureFlagId,
+                enabled:
+                    featureFlagId ===
+                    FeatureFlags.ComposerOptimizationLocalInputs,
+            }),
+        );
+        const getInputFile = () => {
+            const [session] = createClient.mock.calls[0];
+            if (session.storage !== 'results' || !session.inputFiles)
+                throw new Error('Expected input files');
+            return session.inputFiles[0];
+        };
+        const folderExists = () => existsSync(dirname(getInputFile().path));
+        let existedDuringRun = false;
+        runWarehouseQuery.mockImplementation(async () => {
+            existedDuringRun = folderExists();
+            await getInputFile().open();
+        });
+
+        await run(
+            baseArgs({
+                engine: { kind: 'scopedToReferencedResults' },
+                sql: 'SELECT * FROM merge_source_0',
+                references: {
+                    kind: 'queries',
+                    references: { merge_source_0: 'leg-uuid' },
+                    guard: null,
+                    labelByTable: {},
+                },
+                columns: {
+                    mode: 'supplied',
+                    fieldsMap: {},
+                    usedParameters: null,
+                    originalColumns: {},
+                    pivotConfiguration: undefined,
+                },
+            }),
+        );
+
+        expect(getInputFile().uri).toBe(
+            's3://results-bucket/leg-results.jsonl',
+        );
+        expect(send.mock.calls[0][0].input).toEqual({
+            Bucket: 'results-bucket',
+            Key: 'leg-results.jsonl',
+        });
+        expect(existedDuringRun).toBe(true);
+        expect(folderExists()).toBe(false);
+        send.mockRestore();
     });
 
     it('bound references attach without waiting on any query and persist the stored SQL', async () => {

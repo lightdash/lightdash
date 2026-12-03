@@ -761,7 +761,8 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
 
     private readonly inputFiles: DuckdbInputFile[] | null;
 
-    private inputFilesDownload: Promise<void[]> | null = null;
+    private inputFilesDownload: Promise<PromiseSettledResult<void>[]> | null =
+        null;
 
     private allowsPreAggregateFileReads = false;
 
@@ -1106,6 +1107,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         return `${sql}\n-- ${JSON.stringify(tags)}`;
     }
 
+    private static literal(value: string): string {
+        return `'${DuckdbWarehouseClient.escapeDuckdbString(value)}'`;
+    }
+
     private static async hardenInstance(db: DuckdbConnection): Promise<void> {
         await db.run('SET allow_community_extensions = false;');
         await db.run('SET autoinstall_known_extensions = false;');
@@ -1375,8 +1380,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 urls: [...table.urls],
             })),
         };
-        const escape = DuckdbWarehouseClient.escapeDuckdbString;
-        const literal = (value: string) => `'${escape(value)}'`;
+        const { literal } = DuckdbWarehouseClient;
         const scope = new URL(source.scope);
         const localSignedSource =
             source.signedUrls &&
@@ -2364,21 +2368,23 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         };
     }
 
-    /** Leaves the session its input files and spill directory, and no network. */
     private async bootstrapOfflineSession(
         db: DuckdbConnection,
         tempDir: string,
         inputFiles: DuckdbInputFile[],
     ): Promise<void> {
-        this.inputFilesDownload ??= Promise.all(
+        this.inputFilesDownload ??= Promise.allSettled(
             inputFiles.map(async ({ open, path: filePath }) =>
                 pipeline(await open(), fsSync.createWriteStream(filePath)),
             ),
         );
-        await this.inputFilesDownload;
+        // Every write has ended by now, so a failure can remove the files
+        const failed = (await this.inputFilesDownload).find(
+            (download) => download.status === 'rejected',
+        );
+        if (failed) throw failed.reason;
 
-        const literal = (value: string) =>
-            `'${DuckdbWarehouseClient.escapeDuckdbString(value)}'`;
+        const { literal } = DuckdbWarehouseClient;
         await db.run(`SET temp_directory = ${literal(tempDir)};`);
         await DuckdbWarehouseClient.applyResourceLimits(
             db,
@@ -2393,8 +2399,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     }
 
     private withInputFilePaths(sql: string): string {
-        const literal = (value: string) =>
-            `'${DuckdbWarehouseClient.escapeDuckdbString(value)}'`;
+        const { literal } = DuckdbWarehouseClient;
         return (this.inputFiles ?? []).reduce(
             (acc, { uri, path: filePath }) =>
                 acc.replaceAll(literal(uri), () => literal(filePath)),

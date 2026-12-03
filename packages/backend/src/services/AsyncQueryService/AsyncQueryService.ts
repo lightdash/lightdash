@@ -12306,7 +12306,8 @@ export class AsyncQueryService extends ProjectService {
                     throw new ResultsExpiredError();
                 }
 
-                if (!queryHistory.resultsFileName) {
+                const { resultsFileName } = queryHistory;
+                if (!resultsFileName) {
                     throw new NotFoundError(
                         `Result file not found for query ${queryHistory.queryUuid}`,
                     );
@@ -12320,9 +12321,10 @@ export class AsyncQueryService extends ProjectService {
                     throw new S3Error('S3 is not enabled');
                 }
 
-                const key = S3ResultsFileStorageClient.sanitizeFileExtension(
-                    queryHistory.resultsFileName,
-                );
+                const key =
+                    S3ResultsFileStorageClient.sanitizeFileExtension(
+                        resultsFileName,
+                    );
                 const resultFileUri = `s3://${bucket}/${key}`;
                 // A result with no rows recorded no columns, because they
                 // come from the first batch the warehouse sends. Its fields
@@ -12340,9 +12342,7 @@ export class AsyncQueryService extends ProjectService {
                     referenceCte: `${quoteDuckdbIdentifier(tableName)} AS (${select})`,
                     resultFileUri,
                     openResultFile: () =>
-                        storageClient.getDownloadStream(
-                            key.replace(/\.jsonl$/i, ''),
-                        ),
+                        storageClient.getDownloadStream(resultsFileName),
                 };
             },
         );
@@ -15731,20 +15731,18 @@ export class AsyncQueryService extends ProjectService {
                 return this.composeEngineClient.createExecutionWarehouseClient({
                     storage: 'results',
                     scope: bound.resultFileUris,
-                    ...(inputDirectory
-                        ? {
-                              inputFiles: [...bound.openResultFileByUri].map(
-                                  ([uri, open], index) => ({
-                                      uri,
-                                      path: path.join(
-                                          inputDirectory,
-                                          `${index}.jsonl`,
-                                      ),
-                                      open,
-                                  }),
-                              ),
-                          }
-                        : {}),
+                    inputFiles: inputDirectory
+                        ? [...bound.openResultFileByUri].map(
+                              ([uri, open], index) => ({
+                                  uri,
+                                  path: path.join(
+                                      inputDirectory,
+                                      `${index}.jsonl`,
+                                  ),
+                                  open,
+                              }),
+                          )
+                        : undefined,
                 });
             default:
                 return assertUnreachable(engine, 'Unknown DuckDB query engine');
