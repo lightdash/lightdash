@@ -13,6 +13,8 @@ import { useState, type FC } from 'react';
 import LightdashLogo from '../../svgs/logo-icon.svg';
 import MantineIcon from '../common/MantineIcon';
 import { getModelSourcePath } from '../Settings/warehouseSettingsPath';
+import { isCliSource } from './cliSource';
+import { CliSourceIcon } from './CliSourceNote';
 import { LinkChip } from './ConnectionChip';
 import classes from './ConnectionChip.module.css';
 import { isLightdashYamlSource } from './isLightdashYamlSource';
@@ -30,14 +32,18 @@ const SourceChip: FC<{
         to={getModelSourcePath(projectUuid, source.projectDbtSourceUuid)}
         label={`Open ${source.name} on Model sources`}
         logo={
-            <img
-                src={
-                    isLightdashYamlSource(source, primaryIsLightdashYaml)
-                        ? LightdashLogo
-                        : DbtLogo
-                }
-                alt=""
-            />
+            isCliSource(source) ? (
+                <CliSourceIcon size={14} />
+            ) : (
+                <img
+                    src={
+                        isLightdashYamlSource(source, primaryIsLightdashYaml)
+                            ? LightdashLogo
+                            : DbtLogo
+                    }
+                    alt=""
+                />
+            )
         }
     />
 );

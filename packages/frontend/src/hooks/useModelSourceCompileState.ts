@@ -17,12 +17,15 @@ const getModelSourceCompileState = ({
     individualDbtSourceCompileEnabled,
 }: {
     dbtConnectionType: DbtProjectType;
-    sources: Pick<ProjectDbtSourceSummary, 'isPrimary'>[];
+    sources: Pick<ProjectDbtSourceSummary, 'isPrimary' | 'type'>[];
     individualDbtSourceCompileEnabled: boolean;
 }): ModelSourceCompileState => {
     if (dbtConnectionType !== DbtProjectType.NONE) return 'project_connection';
     return individualDbtSourceCompileEnabled &&
-        sources.some((source) => !source.isPrimary)
+        sources.some(
+            (source) =>
+                !source.isPrimary && source.type !== DbtProjectType.NONE,
+        )
         ? 'model_sources'
         : 'cli_only';
 };

@@ -14,6 +14,7 @@ import {
     IconBrandGithub,
     IconBrandGitlab,
     IconFolder,
+    IconTerminal2,
 } from '@tabler/icons-react';
 import {
     useEffect,
@@ -55,7 +56,7 @@ const SOURCE_FORMAT_LABELS: Record<SourceFormat, string> = {
     lightdash: 'Lightdash YAML',
 };
 
-type PlaceOpening = 'always' | 'allPlaces' | 'localDbt';
+type PlaceOpening = 'always' | 'allPlaces' | 'localDbt' | 'cli';
 
 const SOURCE_TYPES: {
     type: DbtProjectType;
@@ -113,13 +114,25 @@ const SOURCE_TYPES: {
         lightdashYaml: false,
         icon: <MantineIcon icon={IconFolder} size={18} />,
     },
+    {
+        type: DbtProjectType.NONE,
+        label: 'Lightdash CLI',
+        hint: 'Deploy with lightdash deploy',
+        opening: 'cli',
+        lightdashYaml: true,
+        icon: <MantineIcon icon={IconTerminal2} size={18} />,
+    },
 ];
 
 const isPlaceShown = (
     opening: PlaceOpening,
     allPlaces: boolean,
     localDbtAllowed: boolean,
-) => opening !== 'localDbt' || (allPlaces && localDbtAllowed);
+) => {
+    if (opening === 'localDbt') return allPlaces && localDbtAllowed;
+    if (opening === 'cli') return allPlaces;
+    return true;
+};
 
 const isPlaceOpen = (opening: PlaceOpening, allPlaces: boolean) =>
     opening === 'always' || allPlaces;

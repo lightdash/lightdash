@@ -491,6 +491,9 @@ describe('DbtSourcesPanel', () => {
             }),
         ).not.toBeInTheDocument();
         expect(
+            within(dialog).queryByRole('button', { name: /^Lightdash CLI/ }),
+        ).not.toBeInTheDocument();
+        expect(
             within(dialog).getByRole('button', { name: /^Bitbucket/ }),
         ).toBeEnabled();
 
