@@ -993,6 +993,7 @@ export class SchedulerWorker extends SchedulerTask {
                               // Let the next nightly run catch up instead of retrying
                               // expensive compaction during business hours.
                               maxAttempts: 1,
+                              priority: JobPriority.LOW,
                           },
                       },
                   ]
