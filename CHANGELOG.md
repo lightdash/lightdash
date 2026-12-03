@@ -1,3 +1,10 @@
+## [3.512.2](https://github.com/lightdash/lightdash/compare/3.512.1...3.512.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **dashboard-controls:** stop filter pills clipping g, p and y ([#34047](https://github.com/lightdash/lightdash/issues/34047)) ([590b5a4](https://github.com/lightdash/lightdash/commit/590b5a4fa58982a1701c762918d89d952f3e1a69))
+
 ## [3.512.1](https://github.com/lightdash/lightdash/compare/3.512.0...3.512.1) (2026-12-03)
 
 
