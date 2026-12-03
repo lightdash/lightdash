@@ -448,6 +448,37 @@ describe('dashboardParametersReducer', () => {
             });
         });
 
+        it("setTileUsedParameterValues replaces a tile's failed run with its next one", () => {
+            const failed = reducer(
+                stateWith(),
+                actions.setTileUsedParameterValues({
+                    tileUuid: 'tile-1',
+                    usedValues: {},
+                    ignoredKeys: [],
+                    failedDataDefaults: ['as_of'],
+                }),
+            );
+            expect(failed.tileUsedParameterValues['tile-1']).toEqual({
+                usedValues: {},
+                ignoredKeys: [],
+                failedDataDefaults: ['as_of'],
+            });
+            const succeeded = {
+                usedValues: { as_of: '2026-09-01' },
+                ignoredKeys: ['as_of'],
+                failedDataDefaults: [],
+            };
+            expect(
+                reducer(
+                    failed,
+                    actions.setTileUsedParameterValues({
+                        tileUuid: 'tile-1',
+                        ...succeeded,
+                    }),
+                ).tileUsedParameterValues,
+            ).toEqual({ 'tile-1': succeeded });
+        });
+
         it('setTileChartSavedParameters stores values and no-ops on deep-equal ones', () => {
             const next = reducer(
                 stateWith(),
@@ -478,12 +509,20 @@ describe('dashboardParametersReducer', () => {
                 },
                 tileChartSavedParameters: { 'tile-2': { region: 'EU' } },
                 tileVirtualViewSavedParameters: { 'tile-2': { region: 'EU' } },
+                tileUsedParameterValues: {
+                    'tile-2': {
+                        usedValues: { region: 'EU' },
+                        ignoredKeys: [],
+                        failedDataDefaults: [],
+                    },
+                },
             });
             const next = reducer(
                 state,
                 actions.keepTileParameterState(['tile-1']),
             );
             expect(next.tileVirtualViewSavedParameters).toEqual({});
+            expect(next.tileUsedParameterValues).toEqual({});
             expect(next.tileParameterReferences).toEqual({
                 'tile-1': ['status'],
             });

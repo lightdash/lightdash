@@ -18,6 +18,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 import { type LightdashApi } from '../../api';
 import {
+    dashboardParametersActions,
     selectControlGranularities,
     selectDateZoomGranularity,
     selectInvalidateCache,
@@ -29,9 +30,11 @@ import {
     useDashboardDateZoomConfig,
     useDashboardSelector,
     useTileDashboardParameterInputs,
+    useDashboardDispatch,
 } from '../../features/dashboard/store';
 import { useTileQueryQueue } from '../../features/dashboard/tileQueryQueue/useTileQueryQueue';
 import { waitForQueryToFinish } from '../../features/dashboard/tileQueryQueue/waitForQueryToFinish';
+import { getFailedDataDefault } from '../../features/parameters/utils/executedDataDefaults';
 import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
 import useDashboardTileStatusContext from '../../providers/Dashboard/useDashboardTileStatusContext';
 import { useLightdashApi } from '../../providers/LightdashApi/useLightdashApi';
@@ -93,6 +96,8 @@ export type DashboardChartReadyQuery = {
     // The zoom the dashboard asked for when this tile keeps its saved grain
     // instead (live sources), so the tile can say the zoom doesn't apply
     refusedDateZoom?: DateZoom;
+    // Keys the request carried: their used values are the dashboard's, not data defaults
+    sentParameterKeys: string[];
 };
 
 export const useDashboardChartReadyQuery = (
@@ -451,6 +456,10 @@ export const useDashboardChartReadyQuery = (
                 explore,
                 executeQueryResponse,
                 dateZoom: tileDateZoom,
+                sentParameterKeys: [
+                    ...Object.keys(parameterValues),
+                    ...(excludedParameterKeys ?? []),
+                ],
             };
         },
         enabled: Boolean(
@@ -486,6 +495,38 @@ export const useDashboardChartReadyQuery = (
         isAffectedByDateZoom,
         tileUuid,
         setTilesWithDateZoomApplied,
+    ]);
+
+    const dispatch = useDashboardDispatch();
+    const usedParametersValues =
+        queryResult.data?.executeQueryResponse?.usedParametersValues;
+    const sentParameterKeys = queryResult.data?.sentParameterKeys;
+    const failedDataDefault = getFailedDataDefault(queryResult.error);
+    useEffect(() => {
+        if (failedDataDefault !== null)
+            dispatch(
+                dashboardParametersActions.setTileUsedParameterValues({
+                    tileUuid,
+                    usedValues: {},
+                    ignoredKeys: [],
+                    failedDataDefaults: [failedDataDefault],
+                }),
+            );
+        else if (usedParametersValues && sentParameterKeys)
+            dispatch(
+                dashboardParametersActions.setTileUsedParameterValues({
+                    tileUuid,
+                    usedValues: usedParametersValues,
+                    ignoredKeys: sentParameterKeys,
+                    failedDataDefaults: [],
+                }),
+            );
+    }, [
+        dispatch,
+        tileUuid,
+        usedParametersValues,
+        sentParameterKeys,
+        failedDataDefault,
     ]);
 
     useEffect(() => {

@@ -66,6 +66,10 @@ import { useContentAction } from '../../../hooks/useContent';
 import { useServerFeatureFlag } from '../../../hooks/useServerOrClientFeatureFlag';
 import useApp from '../../../providers/App/useApp';
 import { ParameterSelection } from '../../parameters';
+import {
+    getFailedDataDefault,
+    withExecutedDataDefaults,
+} from '../../parameters/utils/executedDataDefaults';
 import { useCanWriteComposerChart } from '../hooks/useCanWriteComposerChart';
 import {
     COMPOSER_CHART_SENTRY_TAGS,
@@ -157,6 +161,39 @@ export const ComposerChartPage: FC<Props> = ({ projectUuid, chart }) => {
             }),
         [chart.pipeline.nodes, run, picks, isRunCurrent],
     );
+    // A data default the run left without a value shows the error; a previous run's picks are unknown
+    const parameterDefinitions = useMemo(() => {
+        if (!parametersQuery.data) return undefined;
+        const failed = getFailedDataDefault(runQuery.error);
+        if (failed !== null)
+            return withExecutedDataDefaults(
+                parametersQuery.data.parameterDefinitions,
+                [
+                    {
+                        references: [],
+                        usedValues: {},
+                        ignoredKeys: [],
+                        failedDataDefaults: [failed],
+                    },
+                ],
+            );
+        return withExecutedDataDefaults(
+            parametersQuery.data.parameterDefinitions,
+            run && isRunCurrent
+                ? [
+                      {
+                          references: run.parameterReferences,
+                          usedValues: Object.assign(
+                              {},
+                              ...Object.values(run.usedParameterValuesByNodeId),
+                          ),
+                          ignoredKeys: Object.keys(picks),
+                          failedDataDefaults: [],
+                      },
+                  ]
+                : [],
+        );
+    }, [parametersQuery.data, runQuery.error, run, isRunCurrent, picks]);
     const handleParameterChange = useCallback(
         (key: string, value: ParameterValue | null) => {
             setPicks(({ [key]: _, ...rest }) =>
@@ -389,10 +426,7 @@ export const ComposerChartPage: FC<Props> = ({ projectUuid, chart }) => {
                                 />
                             ) : (
                                 <ParameterSelection
-                                    parameters={
-                                        parametersQuery.data
-                                            ?.parameterDefinitions
-                                    }
+                                    parameters={parameterDefinitions}
                                     parameterValues={parameterValues}
                                     onParameterChange={handleParameterChange}
                                     // Clear all removes picks; with none, it would change nothing

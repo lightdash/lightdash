@@ -38,6 +38,10 @@ import { MergeAutoRun } from '../../features/mergeQuery/components/MergeAutoRun'
 import { MergeReadOnlyBar } from '../../features/mergeQuery/components/MergeReadOnlyBar';
 import { MergeRelationshipCard } from '../../features/mergeQuery/components/MergeRelationshipCard';
 import { useMergeSafe } from '../../features/mergeQuery/context/useMerge';
+import {
+    getFailedDataDefault,
+    withExecutedDataDefaults,
+} from '../../features/parameters/utils/executedDataDefaults';
 import { useOrganization } from '../../hooks/organization/useOrganization';
 import { useParameters } from '../../hooks/parameters/useParameters';
 import { useCompiledSql } from '../../hooks/useCompiledSql';
@@ -129,7 +133,7 @@ const Explorer: FC<{ hideHeader?: boolean; chartView?: boolean }> = memo(
 
         const projectUuid = useProjectUuid();
 
-        const { query, queryResults } = useExplorerQuery();
+        const { query, queryResults, validQueryArgs } = useExplorerQuery();
         const queryUuid = query.data?.queryUuid;
 
         // Screenshot readiness tracking for EXPLORE pages (Slack unfurls).
@@ -231,12 +235,45 @@ const Explorer: FC<{ hideHeader?: boolean; chartView?: boolean }> = memo(
             return getExploreParameterDefinitions(explore);
         }, [explore]);
 
+        // Data defaults show the value the current query ran with; a previous query's request is unknown
         const parameterDefinitions = useMemo(() => {
-            return {
+            const failed = getFailedDataDefault(query.error);
+            const definitions = {
                 ...(projectParameters ?? {}),
                 ...(exploreParameterDefinitions ?? {}),
             };
-        }, [projectParameters, exploreParameterDefinitions]);
+            if (failed !== null)
+                return withExecutedDataDefaults(definitions, [
+                    {
+                        references: [],
+                        usedValues: {},
+                        ignoredKeys: [],
+                        failedDataDefaults: [failed],
+                    },
+                ]);
+            return withExecutedDataDefaults(
+                definitions,
+                query.data && !query.isPreviousData
+                    ? [
+                          {
+                              references: query.data.parameterReferences,
+                              usedValues: query.data.usedParametersValues,
+                              ignoredKeys: Object.keys(
+                                  validQueryArgs?.parameters ?? {},
+                              ),
+                              failedDataDefaults: [],
+                          },
+                      ]
+                    : [],
+            );
+        }, [
+            projectParameters,
+            exploreParameterDefinitions,
+            query.data,
+            query.error,
+            query.isPreviousData,
+            validQueryArgs,
+        ]);
 
         useEffect(() => {
             dispatch(

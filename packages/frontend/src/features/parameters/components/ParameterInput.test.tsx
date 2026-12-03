@@ -2,6 +2,7 @@ import { type LightdashProjectParameter } from '@lightdash/common';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../testing/testUtils';
+import { withExecutedDataDefaults } from '../utils/executedDataDefaults';
 import { ParameterInput } from './ParameterInput';
 
 const renderParameter = (parameter: LightdashProjectParameter) =>
@@ -20,6 +21,45 @@ const getOptionLabels = (container: HTMLElement) =>
     );
 
 describe('ParameterInput', () => {
+    describe('data default (default_from_dimension)', () => {
+        const fromData = {
+            label: 'Channel',
+            allow_custom_values: true,
+            default_from_dimension: {
+                model: 'orders',
+                dimension: 'channel',
+                aggregate: 'max' as const,
+            },
+        };
+
+        const executed = (usedValues: Record<string, string>) =>
+            withExecutedDataDefaults({ channel: fromData }, [
+                {
+                    references: ['channel'],
+                    usedValues,
+                    ignoredKeys: [],
+                    failedDataDefaults: [],
+                },
+            ]).channel;
+
+        it('shows the value the query ran with as the default', () => {
+            const { getByPlaceholderText, queryByText } = renderParameter(
+                executed({ channel: 'web' }),
+            );
+            expect(getByPlaceholderText('web (default)')).toBeInTheDocument();
+            expect(
+                queryByText("Couldn't load the default value"),
+            ).not.toBeInTheDocument();
+        });
+
+        it('shows the error once a referencing query ran without a value', () => {
+            const { getByText } = renderParameter(executed({}));
+            expect(
+                getByText("Couldn't load the default value"),
+            ).toBeInTheDocument();
+        });
+    });
+
     it.each([
         { type: 'string' as const, default: 'all', value: 'Cancelled' },
         { type: 'number' as const, default: 0, value: 10 },

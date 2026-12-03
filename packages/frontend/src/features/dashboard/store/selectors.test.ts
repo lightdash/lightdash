@@ -9,6 +9,10 @@ import {
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import { selectParameterControlInputs, type DashboardStoreState } from '.';
+import {
+    isDataDefaultUnavailable,
+    withExecutedDataDefaults,
+} from '../../parameters/utils/executedDataDefaults';
 import { buildInitialDashboardState } from './buildInitialState';
 import { initialDashboardChartSortState } from './dashboardChartSortReducer';
 import { initialDashboardDateZoomState } from './dashboardDateZoomReducer';
@@ -33,6 +37,7 @@ import {
     selectOrderedControls,
     selectParameterControlPicks,
     selectParameterValues,
+    getTileParameterRuns,
 } from './selectors';
 
 const valueType = { type: 'string', multiple: false } as const;
@@ -504,6 +509,109 @@ describe('parameter selectors', () => {
                 ),
             ).toEqual({ region: 'EU' });
         });
+    });
+});
+
+describe('data defaults shown from tile runs', () => {
+    const asOf = {
+        label: 'As of',
+        default_from_dimension: {
+            model: 'orders',
+            dimension: 'order_date',
+            aggregate: 'max' as const,
+        },
+    };
+    const executed = (parameters: Partial<DashboardParametersState>) => {
+        const state = stateWith({
+            parameterDefinitions: { as_of: asOf },
+            tileParameterReferences: {
+                'tile-1': ['as_of'],
+                'tile-2': ['as_of'],
+            },
+            ...parameters,
+        });
+        return withExecutedDataDefaults(
+            state.parameters.parameterDefinitions,
+            getTileParameterRuns(
+                ['tile-1', 'tile-2'],
+                state.parameters.tileParameterReferences,
+                state.parameters.tileUsedParameterValues,
+            ),
+        ).as_of;
+    };
+
+    it('shows the value the first tile, in dashboard order, ran with', () => {
+        expect(
+            executed({
+                tileUsedParameterValues: {
+                    'tile-2': {
+                        usedValues: { as_of: '2026-08-01' },
+                        ignoredKeys: [],
+                        failedDataDefaults: [],
+                    },
+                    'tile-1': {
+                        usedValues: { as_of: '2026-09-01' },
+                        ignoredKeys: [],
+                        failedDataDefaults: [],
+                    },
+                },
+            }).default,
+        ).toBe('2026-09-01');
+    });
+
+    it('shows the error once a referencing tile finished without the value', () => {
+        expect(
+            isDataDefaultUnavailable(
+                executed({
+                    tileUsedParameterValues: {
+                        'tile-1': {
+                            usedValues: {},
+                            ignoredKeys: [],
+                            failedDataDefaults: [],
+                        },
+                    },
+                }),
+            ),
+        ).toBe(true);
+    });
+
+    it("shows the error for a tile's failed lookup, until another tile ran it", () => {
+        const failed = {
+            usedValues: {},
+            ignoredKeys: [],
+            failedDataDefaults: ['as_of'],
+        };
+        expect(
+            isDataDefaultUnavailable(
+                executed({ tileUsedParameterValues: { 'tile-1': failed } }),
+            ),
+        ).toBe(true);
+        const definition = executed({
+            tileUsedParameterValues: {
+                'tile-1': failed,
+                'tile-2': {
+                    usedValues: { as_of: '2026-09-01' },
+                    ignoredKeys: [],
+                    failedDataDefaults: [],
+                },
+            },
+        });
+        expect(definition.default).toBe('2026-09-01');
+        expect(isDataDefaultUnavailable(definition)).toBe(false);
+    });
+
+    it("never shows a pick as the default: a tile that ran with it, on any tab, isn't evidence", () => {
+        const definition = executed({
+            tileUsedParameterValues: {
+                'tile-1': {
+                    usedValues: { as_of: '2020-01-01' },
+                    ignoredKeys: ['as_of'],
+                    failedDataDefaults: [],
+                },
+            },
+        });
+        expect(definition.default).toBeUndefined();
+        expect(isDataDefaultUnavailable(definition)).toBe(false);
     });
 });
 

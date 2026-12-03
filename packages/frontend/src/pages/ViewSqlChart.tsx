@@ -28,6 +28,11 @@ import ChartView from '../components/DataViz/visualizations/ChartView';
 import { Table } from '../components/DataViz/visualizations/Table';
 import type { EChartsInstance } from '../components/EChartsReactWrapper';
 import { Parameters, useParameters } from '../features/parameters';
+import {
+    getFailedDataDefault,
+    getMissingParameterReferences,
+    withExecutedDataDefaults,
+} from '../features/parameters/utils/executedDataDefaults';
 import styles from '../features/sqlRunner/components/ContentPanel.module.css';
 import { ChartDownload } from '../features/sqlRunner/components/Download/ChartDownload';
 import ResultsDownloadButton from '../features/sqlRunner/components/Download/ResultsDownloadButton';
@@ -118,6 +123,34 @@ const ViewSqlChart = () => {
         isLoading: isProjectParametersLoading,
         isError: isProjectParametersError,
     } = useParameters(projectUuid, Array.from(parameterReferences ?? []));
+    // Data defaults show the value the chart's query ran with; a refused run ran without the keys it names
+    const parameterDefinitions = useMemo(() => {
+        const ignoredKeys = Object.keys(parameterValues);
+        const missing = getMissingParameterReferences(chartResultsError);
+        const failed = getFailedDataDefault(chartResultsError);
+        const isRefused = missing !== null || failed !== null;
+        const run = {
+            references: missing ?? [...parameterReferences],
+            usedValues: isRefused
+                ? {}
+                : (chartResultsData?.usedParametersValues ?? {}),
+            ignoredKeys,
+            failedDataDefaults: failed === null ? [] : [failed],
+        };
+        return (
+            projectParameters &&
+            withExecutedDataDefaults(
+                projectParameters,
+                isRefused || chartResultsData ? [run] : [],
+            )
+        );
+    }, [
+        projectParameters,
+        parameterValues,
+        chartResultsError,
+        chartResultsData,
+        parameterReferences,
+    ]);
 
     if (chartError) {
         return (
@@ -175,7 +208,7 @@ const ViewSqlChart = () => {
                         </Group>
                         <Group justify="space-between">
                             <Parameters
-                                parameters={projectParameters}
+                                parameters={parameterDefinitions}
                                 parameterValues={parameterValues}
                                 onParameterChange={handleParameterChange}
                                 onClearAll={clearAllParameters}

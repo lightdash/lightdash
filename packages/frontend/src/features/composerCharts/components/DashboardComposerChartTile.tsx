@@ -59,6 +59,7 @@ import {
     useDashboardSelector,
     useTileDashboardParameterInputs,
 } from '../../dashboard/store';
+import { getFailedDataDefault } from '../../parameters/utils/executedDataDefaults';
 import {
     COMPOSER_CHART_SENTRY_TAGS,
     useComposerChartDraw,
@@ -185,12 +186,27 @@ const DrawnComposerChartTile: FC<Props> = (props) => {
     const hasReportedSqlColumns = useDashboardSelector(
         (state) => selectSqlChartTilesMetadata(state)[tile.uuid] !== undefined,
     );
+    const sentParameterKeys = useMemo(
+        () => [...Object.keys(parameters), ...(excludedParameterKeys ?? [])],
+        [parameters, excludedParameterKeys],
+    );
     useEffect(() => {
         if (!run) return;
         dispatch(
             dashboardParametersActions.addParameterReferences({
                 tileUuid: tile.uuid,
                 references: run.parameterReferences,
+            }),
+        );
+        dispatch(
+            dashboardParametersActions.setTileUsedParameterValues({
+                tileUuid: tile.uuid,
+                usedValues: Object.assign(
+                    {},
+                    ...Object.values(run.usedParameterValuesByNodeId),
+                ),
+                ignoredKeys: sentParameterKeys,
+                failedDataDefaults: [],
             }),
         );
         // Offered to the filter editor as on a SQL chart tile, once a run discovered them
@@ -202,7 +218,19 @@ const DrawnComposerChartTile: FC<Props> = (props) => {
                 }),
             );
         }
-    }, [dispatch, tile.uuid, run, hasReportedSqlColumns]);
+    }, [dispatch, tile.uuid, run, hasReportedSqlColumns, sentParameterKeys]);
+    const failedDataDefault = getFailedDataDefault(runQuery.error);
+    useEffect(() => {
+        if (failedDataDefault !== null)
+            dispatch(
+                dashboardParametersActions.setTileUsedParameterValues({
+                    tileUuid: tile.uuid,
+                    usedValues: {},
+                    ignoredKeys: [],
+                    failedDataDefaults: [failedDataDefault],
+                }),
+            );
+    }, [dispatch, tile.uuid, failedDataDefault]);
     const filterItems = useMemo(
         () =>
             chart && run

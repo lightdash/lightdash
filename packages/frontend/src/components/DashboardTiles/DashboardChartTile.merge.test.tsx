@@ -343,6 +343,7 @@ const dashboardChartReadyQuery: DashboardChartReadyQuery = {
     chart,
     explore: ordersExplore,
     dateZoom: undefined,
+    sentParameterKeys: [],
     executeQueryResponse: {
         queryUuid: 'query-uuid',
         cacheMetadata: { cacheHit: false },

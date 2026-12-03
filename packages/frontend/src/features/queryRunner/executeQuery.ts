@@ -211,7 +211,14 @@ export const executeSqlChartPivotQuery = async (
         version: 'v2',
     });
 
-    return getPivotQueryResults(lightdashApi, projectUuid, response.queryUuid);
+    return {
+        ...(await getPivotQueryResults(
+            lightdashApi,
+            projectUuid,
+            response.queryUuid,
+        )),
+        usedParametersValues: response.usedParametersValues,
+    };
 };
 
 export const executeDashboardSqlChartPivotQuery = async (
@@ -227,11 +234,14 @@ export const executeDashboardSqlChartPivotQuery = async (
             version: 'v2',
         });
 
-    return getPivotQueryResults(
-        lightdashApi,
-        projectUuid,
-        executeQueryResponse.queryUuid,
-    );
+    return {
+        ...(await getPivotQueryResults(
+            lightdashApi,
+            projectUuid,
+            executeQueryResponse.queryUuid,
+        )),
+        usedParametersValues: executeQueryResponse.usedParametersValues,
+    };
 };
 
 // Embed-only path: hits the /embed/* endpoint, which authorizes via the
@@ -259,9 +269,12 @@ export const executeEmbedDashboardSqlChartPivotQuery = async (
             body: JSON.stringify(payload),
         });
 
-    return getPivotQueryResults(
-        lightdashApi,
-        projectUuid,
-        executeQueryResponse.queryUuid,
-    );
+    return {
+        ...(await getPivotQueryResults(
+            lightdashApi,
+            projectUuid,
+            executeQueryResponse.queryUuid,
+        )),
+        usedParametersValues: executeQueryResponse.usedParametersValues,
+    };
 };

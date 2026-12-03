@@ -2,6 +2,7 @@ import {
     DashboardTileTypes,
     getMissingRequiredDashboardParameters,
     getDashboardTileParameterOverrides,
+    hasParameterDefault,
     isParameterControlLockedInEmbed,
     omitDisallowedParameterValues,
     reconcileDashboardControlOrder,
@@ -16,6 +17,7 @@ import { isEqual } from 'es-toolkit/compat';
 import { type DashboardStoreState } from '.';
 import { applyParameterLabelOverrides } from '../../../providers/Dashboard/parameterLabelOverrides';
 import { getEffectiveControlOrder } from '../../dashboardControls/controlOrder';
+import { type ParameterRun } from '../../parameters/utils/executedDataDefaults';
 import { getSavedDateZoomSettings } from './dashboardEditReducer';
 import {
     selectControlOrder,
@@ -148,6 +150,26 @@ export const selectDashboardParameterDefinitions = createSelector(
             parameterLabelOverrides,
         ),
 );
+
+export const selectTileUsedParameterValues = (state: DashboardStoreState) =>
+    state.parameters.tileUsedParameterValues;
+
+/** The finished queries of these tiles, in their order */
+export const getTileParameterRuns = (
+    tileUuids: string[],
+    tileParameterReferences: Record<string, string[]>,
+    tileUsedParameterValues: Record<string, Omit<ParameterRun, 'references'>>,
+): ParameterRun[] =>
+    tileUuids.flatMap((tileUuid) =>
+        Object.hasOwn(tileUsedParameterValues, tileUuid)
+            ? [
+                  {
+                      references: tileParameterReferences[tileUuid] ?? [],
+                      ...tileUsedParameterValues[tileUuid],
+                  },
+              ]
+            : [],
+    );
 
 export const selectDashboardParameterReferences = createSelector(
     [selectTileParameterReferences],
@@ -355,7 +377,7 @@ export const selectMissingParametersByTile = createSelector(
                             isReservedParameterName(key) &&
                             Object.hasOwn(definitions, key) &&
                             overrides[key] === undefined &&
-                            definitions[key]?.default === undefined &&
+                            !hasParameterDefault(definitions[key]) &&
                             virtual[key] === undefined
                         )
                             missing.push(key);

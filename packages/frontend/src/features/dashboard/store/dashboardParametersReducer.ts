@@ -9,6 +9,7 @@ import {
 import { createAction, type UnknownAction } from '@reduxjs/toolkit';
 import { isEqual, omit } from 'es-toolkit/compat';
 import { reconcileDashboardParameters } from '../../../providers/Dashboard/dashboardParametersUrl';
+import { type ParameterRun } from '../../parameters/utils/executedDataDefaults';
 import { dashboardEditActions } from './dashboardEditReducer';
 
 export type DashboardParametersState = {
@@ -37,6 +38,8 @@ export type DashboardParametersState = {
     /** The source each tile's parameter state belongs to */
     tileParameterStateSources: Record<string, string>;
     tileChartSavedParameters: Record<string, ParametersValuesMap>;
+    /** The values each tile's last finished query ran with, data defaults included */
+    tileUsedParameterValues: Record<string, Omit<ParameterRun, 'references'>>;
     tileVirtualViewSavedParameters: Record<string, ParametersValuesMap>;
     /** The last listing's virtual-view values, kept for tiles whose own report is partial */
     tileListedVirtualViewSavedParameters: Record<string, ParametersValuesMap>;
@@ -69,6 +72,7 @@ export const initialDashboardParametersState: DashboardParametersState = {
     tileFailedParameterSources: {},
     tileParameterStateSources: {},
     tileChartSavedParameters: {},
+    tileUsedParameterValues: {},
     tileVirtualViewSavedParameters: {},
     tileListedVirtualViewSavedParameters: {},
     tilePartialVirtualViewReports: {},
@@ -149,6 +153,9 @@ export const dashboardParametersActions = {
         tileUuid: string;
         values: ParametersValuesMap;
     }>('dashboardParameters/setTileChartSavedParameters'),
+    setTileUsedParameterValues: createAction<
+        { tileUuid: string } & Omit<ParameterRun, 'references'>
+    >('dashboardParameters/setTileUsedParameterValues'),
     /** isPartial: the values cover only part of the tile's queries, so listed values go on top */
     setTileVirtualViewSavedParameters: createAction<{
         tileUuid: string;
@@ -589,6 +596,10 @@ export const dashboardParametersReducer = (
                 state.tileChartSavedParameters,
                 changed,
             ),
+            tileUsedParameterValues: omit(
+                state.tileUsedParameterValues,
+                changed,
+            ),
             tileVirtualViewSavedParameters: omit(
                 state.tileVirtualViewSavedParameters,
                 changed,
@@ -603,6 +614,18 @@ export const dashboardParametersReducer = (
             ),
             tileParameterStateSources: { ...recorded, ...sources },
         };
+    }
+    if (dashboardParametersActions.setTileUsedParameterValues.match(action)) {
+        const { tileUuid, ...run } = action.payload;
+        return isEqual(state.tileUsedParameterValues[tileUuid], run)
+            ? state
+            : {
+                  ...state,
+                  tileUsedParameterValues: {
+                      ...state.tileUsedParameterValues,
+                      [tileUuid]: run,
+                  },
+              };
     }
     if (dashboardParametersActions.setTileChartSavedParameters.match(action)) {
         const { tileUuid, values } = action.payload;
@@ -759,6 +782,10 @@ export const dashboardParametersReducer = (
             state.tileChartSavedParameters,
             tileUuids,
         );
+        const tileUsedParameterValues = keepTiles(
+            state.tileUsedParameterValues,
+            tileUuids,
+        );
         const tileVirtualViewSavedParameters = keepTiles(
             state.tileVirtualViewSavedParameters,
             tileUuids,
@@ -780,6 +807,7 @@ export const dashboardParametersReducer = (
             tileFailedParameterSources === state.tileFailedParameterSources &&
             tileParameterStateSources === state.tileParameterStateSources &&
             tileChartSavedParameters === state.tileChartSavedParameters &&
+            tileUsedParameterValues === state.tileUsedParameterValues &&
             tileVirtualViewSavedParameters ===
                 state.tileVirtualViewSavedParameters &&
             tileListedVirtualViewSavedParameters ===
@@ -796,6 +824,7 @@ export const dashboardParametersReducer = (
                   tileFailedParameterSources,
                   tileParameterStateSources,
                   tileChartSavedParameters,
+                  tileUsedParameterValues,
                   tileVirtualViewSavedParameters,
                   tileListedVirtualViewSavedParameters,
                   tilePartialVirtualViewReports,

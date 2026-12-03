@@ -25,12 +25,18 @@ import { AskAiAgentButton } from '../../ee/features/aiCopilot/components/AskAiAg
 import { AskAiAgentMenuItem } from '../../ee/features/aiCopilot/components/AskAiAgentMenuItem/AskAiAgentMenuItem';
 import useIsEmbedded from '../../ee/providers/Embed/useIsEmbedded';
 import {
+    dashboardParametersActions,
     selectInvalidateCache,
     selectParameterValues,
     selectRefreshCounter,
+    useDashboardDispatch,
     useDashboardSelector,
     useTileDashboardParameterInputs,
 } from '../../features/dashboard/store';
+import {
+    getFailedDataDefault,
+    getMissingParameterReferences,
+} from '../../features/parameters/utils/executedDataDefaults';
 import { useSavedSqlChartResults } from '../../features/sqlRunner/hooks/useSavedSqlChartResults';
 import useDashboardFiltersForTile from '../../hooks/dashboard/useDashboardFiltersForTile';
 import { useConnectionBadges } from '../../hooks/useConnectionBadges';
@@ -258,6 +264,56 @@ const SqlChartTile: FC<Props> = ({
         if (parameterReport === null) return;
         addParameterReferences(tile.uuid, parameterReport.references);
     }, [addParameterReferences, tile.uuid, parameterReport]);
+
+    const dispatch = useDashboardDispatch();
+    const tileRun = useMemo(() => {
+        const failed = getFailedDataDefault(chartResultsError);
+        if (failed !== null)
+            return {
+                usedValues: {},
+                ignoredKeys: [],
+                failedDataDefaults: [failed],
+            };
+        const sentKeys = [
+            ...Object.keys(parameters),
+            ...(excludedParameterKeys ?? []),
+        ];
+        // A run refused for missing values ran without them; the rest it resolved, values unknown
+        const missing = getMissingParameterReferences(chartResultsError);
+        if (missing)
+            return {
+                usedValues: {},
+                ignoredKeys: [
+                    ...sentKeys,
+                    ...(parameterReport?.references ?? []).filter(
+                        (key) => !missing.includes(key),
+                    ),
+                ],
+                failedDataDefaults: [],
+            };
+        return chartResultsData
+            ? {
+                  usedValues: chartResultsData.usedParametersValues,
+                  ignoredKeys: sentKeys,
+                  failedDataDefaults: [],
+              }
+            : null;
+    }, [
+        parameters,
+        excludedParameterKeys,
+        chartResultsError,
+        chartResultsData,
+        parameterReport,
+    ]);
+    useEffect(() => {
+        if (tileRun)
+            dispatch(
+                dashboardParametersActions.setTileUsedParameterValues({
+                    tileUuid: tile.uuid,
+                    ...tileRun,
+                }),
+            );
+    }, [dispatch, tile.uuid, tileRun]);
 
     // Update SQL chart columns in the dashboard context
     useEffect(() => {
