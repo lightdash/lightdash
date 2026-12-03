@@ -419,10 +419,7 @@ import type {
 } from '../QuerySourceService/live/calls';
 import { toLiveQueryError } from '../QuerySourceService/live/explores/definition';
 import { getLiveLimits } from '../QuerySourceService/live/integration';
-import {
-    runLiveCompose,
-    toLiveFetchRows,
-} from '../QuerySourceService/live/pipeline/pipeline';
+import { composeLiveFetches } from '../QuerySourceService/live/pipeline/pipeline';
 import {
     getSingleLiveFetch,
     planLiveQuery,
@@ -13342,14 +13339,12 @@ export class AsyncQueryService extends ProjectService {
                         limits: { maxRows },
                     },
                 } = source.integration;
-                const shaped = runLiveCompose(pipeline, {
-                    [fetch.query.nodeId]: toLiveFetchRows({
-                        fetch,
-                        result,
-                        fields,
-                        label,
-                        maxRows,
-                    }),
+                const shaped = composeLiveFetches({
+                    pipeline,
+                    resultsByNodeId: { [fetch.query.nodeId]: result },
+                    fields,
+                    label,
+                    maxRows,
                 });
                 return liveFieldValuesMatch
                     ? {

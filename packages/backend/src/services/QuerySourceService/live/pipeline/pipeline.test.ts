@@ -15,6 +15,7 @@ import { hydraIntegration } from '../integrations/hydra';
 import { HYDRA_MAX_QUERY_ROWS } from '../integrations/hydra/run';
 import { connectLiveSource } from '../liveSource.mock';
 import {
+    composeLiveFetches,
     runLiveCompose,
     toLiveFetchNode,
     toLiveFetchRows,
@@ -44,17 +45,22 @@ const metricQuery = (overrides: Partial<MetricQuery> = {}): MetricQuery => ({
     ...overrides,
 });
 
+const compile = (query: MetricQuery) =>
+    compileLiveMetricQuery({
+        explore: EVENTS,
+        metricQuery: query,
+        timezone: 'UTC',
+        now: NOW,
+    });
+
 const handBuilt = (query: MetricQuery): LivePipeline => ({
     fetches: [
         toLiveFetchNode({
             nodeId: 'vendor',
+            title: 'Events',
+            needsEveryRow: false,
             connectionUuid: CONNECTION_UUID,
-            compiled: compileLiveMetricQuery({
-                explore: EVENTS,
-                metricQuery: query,
-                timezone: 'UTC',
-                now: NOW,
-            }),
+            compiled: compile(query),
         }),
     ],
     compose: { kind: 'pass_through', nodeId: 'composer', reads: 'vendor' },
@@ -73,6 +79,7 @@ describe('live pipeline', () => {
         expect(fetch.query).toEqual({
             sourceType: QuerySourceType.API,
             nodeId: 'vendor',
+            title: 'Events',
             connectionUuid: CONNECTION_UUID,
             payload: { kind: 'query', query: fetch.compiled.query },
             limit: fetch.compiled.requestLimit,
@@ -140,5 +147,98 @@ describe('live pipeline', () => {
         expect(() => runLiveCompose(pipeline, {})).toThrow(
             UnexpectedServerError,
         );
+    });
+
+    describe('complete or refuse', () => {
+        const cutShort = {
+            columns: [],
+            rows: [{ event_type: 'signup', event_count: 1 }],
+            hasMoreRows: true,
+            bytesRead: null,
+        };
+        const complete = { ...cutShort, hasMoreRows: false };
+        // The composer step reads "users"; "events" is cut off
+        const twoFetches = (eventsNeedsEveryRow: boolean): LivePipeline => ({
+            fetches: [
+                toLiveFetchNode({
+                    nodeId: 'users',
+                    title: 'Users',
+                    needsEveryRow: true,
+                    connectionUuid: CONNECTION_UUID,
+                    compiled: compile(metricQuery()),
+                }),
+                toLiveFetchNode({
+                    nodeId: 'events',
+                    title: 'Events',
+                    needsEveryRow: eventsNeedsEveryRow,
+                    connectionUuid: CONNECTION_UUID,
+                    compiled: compile(metricQuery()),
+                }),
+            ],
+            compose: {
+                kind: 'pass_through',
+                nodeId: 'composer',
+                reads: 'users',
+            },
+        });
+        const run = (pipeline: LivePipeline) =>
+            composeLiveFetches({
+                pipeline,
+                resultsByNodeId: { users: complete, events: cutShort },
+                fields,
+                label: 'Hydra',
+                maxRows: HYDRA_MAX_QUERY_ROWS,
+            });
+
+        it('refuses a truncated fetch the composer step combines before it runs, naming the fetch', () => {
+            expect(() => run(twoFetches(true))).toThrow(
+                `This Hydra query has more than ${HYDRA_MAX_QUERY_ROWS.toLocaleString(
+                    'en-US',
+                )} rows, the most one query can read, so its result would be incomplete. Narrow the date range, add a filter or remove a dimension. "Events" was cut off.`,
+            );
+        });
+
+        it('returns rows unchanged when every fetch is complete', () => {
+            const pipeline = twoFetches(true);
+            const result = composeLiveFetches({
+                pipeline,
+                resultsByNodeId: { users: complete, events: complete },
+                fields,
+                label: 'Hydra',
+                maxRows: HYDRA_MAX_QUERY_ROWS,
+            });
+            expect(result).toEqual(
+                toLiveResult({
+                    compiled: pipeline.fetches[0].compiled,
+                    rows: complete.rows,
+                    fields,
+                }),
+            );
+        });
+
+        it('keeps the first rows of a pass-through fetch the API cut short, as today', () => {
+            const pipeline = handBuilt(metricQuery());
+            expect(
+                composeLiveFetches({
+                    pipeline,
+                    resultsByNodeId: { vendor: cutShort },
+                    fields,
+                    label: 'Hydra',
+                    maxRows: HYDRA_MAX_QUERY_ROWS,
+                }).rows,
+            ).toHaveLength(1);
+        });
+
+        it('refuses a fetch with no result', () => {
+            expect(() =>
+                composeLiveFetches({
+                    pipeline: handBuilt(metricQuery()),
+                    resultsByNodeId: {},
+                    fields,
+                    label: 'Hydra',
+                    maxRows: HYDRA_MAX_QUERY_ROWS,
+                }),
+            ).toThrow(UnexpectedServerError);
+        });
     });
 });

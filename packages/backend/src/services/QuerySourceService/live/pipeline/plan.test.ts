@@ -47,11 +47,13 @@ describe('planLiveQuery', () => {
                     query: {
                         sourceType: QuerySourceType.API,
                         nodeId: 'vendor',
+                        title: EVENTS.label,
                         connectionUuid: CONNECTION_UUID,
                         payload: { kind: 'query', query: compiled.query },
                         limit: compiled.requestLimit,
                     },
                     compiled,
+                    needsEveryRow: false,
                 },
             ],
             compose: {

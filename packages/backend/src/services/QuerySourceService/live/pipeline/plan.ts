@@ -34,6 +34,7 @@ export const planLiveQuery = ({
     fetches: [
         toLiveFetchNode({
             nodeId: VENDOR_NODE_ID,
+            title: explore.label,
             connectionUuid: getLiveExplore(explore).connectionUuid,
             compiled: compileLiveMetricQuery({
                 explore,
@@ -41,6 +42,8 @@ export const planLiveQuery = ({
                 timezone,
                 now,
             }),
+            // The pass-through step returns the fetch as the vendor sent it
+            needsEveryRow: false,
         }),
     ],
     compose: {
