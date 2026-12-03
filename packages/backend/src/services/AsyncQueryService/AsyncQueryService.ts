@@ -400,7 +400,6 @@ import {
     type LiveFieldValuesMatch,
 } from '../ProjectService/fieldValuesQueryBuilder';
 import {
-    areDashboardControlsEnabled,
     convertDashboardParametersToValuesMap,
     getDashboardTileParameterLayer,
     getEnabledParameterControls,
@@ -10465,7 +10464,6 @@ export class AsyncQueryService extends ProjectService {
         dashboardUuid,
         projectUuid,
         organizationUuid,
-        flagUser,
         appResolved,
         ...tile
     }: Omit<
@@ -10475,7 +10473,6 @@ export class AsyncQueryService extends ProjectService {
         dashboardUuid: string;
         projectUuid: string;
         organizationUuid: string;
-        flagUser: Parameters<typeof getEnabledParameterControls>[0]['user'];
         /** The app resolved this tile's controls (signed-in users, and embeds with parameter interactivity): its values stand as sent */
         appResolved: {
             account: Account;
@@ -10488,19 +10485,10 @@ export class AsyncQueryService extends ProjectService {
                 dashboardUuid,
                 projectUuid,
             );
-        const parameterControls = await getEnabledParameterControls({
-            featureFlagModel: this.featureFlagModel,
-            user: flagUser,
-            config,
-        });
+        const parameterControls = getEnabledParameterControls({ config });
         const controlsEnabled =
             parameterControls !== null ||
-            (config.parameterControls === undefined &&
-                appResolved.excludedParameterKeys !== undefined &&
-                (await areDashboardControlsEnabled({
-                    featureFlagModel: this.featureFlagModel,
-                    user: flagUser,
-                })));
+            appResolved.excludedParameterKeys !== undefined;
         // Controls require dashboard access; embeds are scoped by their token.
         if (controlsEnabled && appResolved.account.isRegisteredUser()) {
             const ctx = await this.spacePermissionService.resolveAccess(
@@ -10600,7 +10588,6 @@ export class AsyncQueryService extends ProjectService {
                 dashboardUuid,
                 projectUuid,
                 organizationUuid,
-                flagUser: { organizationUuid, userUuid: account.user.id },
                 tileUuid,
                 chartSavedValues,
                 requestParameters: parameters,
@@ -10722,12 +10709,6 @@ export class AsyncQueryService extends ProjectService {
                 dashboardUuid,
                 projectUuid,
                 organizationUuid: savedChart.organizationUuid,
-                flagUser: {
-                    organizationUuid: savedChart.organizationUuid,
-                    userUuid: account.isRegisteredUser()
-                        ? account.user.id
-                        : undefined,
-                },
                 tileUuid,
                 chartSavedValues,
                 requestParameters: parameters,
@@ -11082,12 +11063,6 @@ export class AsyncQueryService extends ProjectService {
                 dashboardUuid: resolvedDashboardUuid,
                 projectUuid,
                 organizationUuid: savedChart.organizationUuid,
-                flagUser: {
-                    organizationUuid: savedChart.organizationUuid,
-                    userUuid: account.isRegisteredUser()
-                        ? account.user.id
-                        : undefined,
-                },
                 tileUuid,
                 chartSavedValues: savedChart.parameters ?? {},
                 requestParameters: parameters,
@@ -17336,12 +17311,6 @@ export class AsyncQueryService extends ProjectService {
                 dashboardUuid: resolvedDashboardUuid,
                 projectUuid,
                 organizationUuid: savedChart.organization.organizationUuid,
-                flagUser: {
-                    organizationUuid: savedChart.organization.organizationUuid,
-                    userUuid: account.isRegisteredUser()
-                        ? account.user.id
-                        : undefined,
-                },
                 tileUuid,
                 chartSavedValues: {},
                 requestParameters: undefined,

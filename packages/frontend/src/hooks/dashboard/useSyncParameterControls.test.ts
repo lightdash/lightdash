@@ -5,13 +5,7 @@ import {
     type DashboardParameterControl,
 } from '@lightdash/common';
 import { act, renderHook } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-const { flag } = vi.hoisted(() => ({ flag: { enabled: true } }));
-vi.mock('../useServerOrClientFeatureFlag', () => ({
-    useServerFeatureFlag: () => ({ data: { enabled: flag.enabled } }),
-}));
-
+import { describe, expect, it } from 'vitest';
 import {
     dashboardEditActions,
     dashboardParametersActions,
@@ -93,10 +87,6 @@ const setup = (config: DashboardConfig) => {
 };
 
 describe('useSyncParameterControls', () => {
-    beforeEach(() => {
-        flag.enabled = true;
-    });
-
     it('fills the list from the tiles when nothing is saved, and refills as tiles report', () => {
         const store = setup({ isDateZoomDisabled: false });
         const filled = store.getState().parameters;
@@ -311,33 +301,6 @@ describe('useSyncParameterControls', () => {
         );
         expect(store.getState().parameters.areParameterControlsSaved).toBe(
             true,
-        );
-    });
-
-    it('seeds nothing with the flag off', () => {
-        flag.enabled = false;
-        const store = setup(savedConfig);
-        expect(store.getState().parameters.parameterControls).toBeNull();
-    });
-
-    it('stops using seeded controls when the flag goes off on a mounted dashboard, and seeds again when it returns', () => {
-        const store = createDashboardTestStore();
-        const hook = mountHook(store, savedConfig);
-        expect(store.getState().parameters.parameterControls).toEqual(
-            savedList,
-        );
-
-        flag.enabled = false;
-        hook.rerender();
-        expect(store.getState().parameters.parameterControls).toBeNull();
-        expect(store.getState().parameters.areParameterControlsSaved).toBe(
-            false,
-        );
-
-        flag.enabled = true;
-        hook.rerender();
-        expect(store.getState().parameters.parameterControls).toEqual(
-            savedList,
         );
     });
 });

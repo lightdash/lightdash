@@ -119,7 +119,6 @@ import {
     limitTileSourcesToVisible,
 } from '../../../services/ProjectService/joinKeySuggestions';
 import {
-    areDashboardControlsEnabled,
     getAvailableParameterDefinitions,
     getDashboardParametersValuesMap,
     getDashboardTileParameterLayer,
@@ -1412,20 +1411,10 @@ export class EmbedService extends BaseService {
         /** Set only when the viewer's parameter interactivity is on: the viewer's per-tile resolution stands as sent */
         excludedParameterKeys: string[] | undefined;
     }) {
-        const parameterControls = await getEnabledParameterControls({
-            featureFlagModel: this.featureFlagModel,
-            user: { organizationUuid: dashboard.organizationUuid },
+        const parameterControls = getEnabledParameterControls({
             config: dashboard.config,
         });
-        const controlsEnabled =
-            parameterControls !== null ||
-            (dashboard.config?.parameterControls === undefined &&
-                excludedParameterKeys !== undefined &&
-                (await areDashboardControlsEnabled({
-                    featureFlagModel: this.featureFlagModel,
-                    user: { organizationUuid: dashboard.organizationUuid },
-                })));
-        if (controlsEnabled && excludedParameterKeys !== undefined) {
+        if (excludedParameterKeys !== undefined) {
             return {
                 dashboardValues: acceptedUserParameters,
                 excludedKeys: excludedParameterKeys,

@@ -11,6 +11,7 @@ import {
     expect,
     json,
     loginAs,
+    pickDashboardFilterValue,
     SEED_USERS,
     test,
     TrackedApi,
@@ -222,17 +223,10 @@ test.describe('Dashboard filter required groups', () => {
         ).toBeAttached();
 
         // Set a value on ONE member of the group via its filter pill
-        // force: the sortable pill wrapper is aria-disabled in view mode, which Playwright treats as disabled
-        await page
-            .locator('button', { hasText: 'Payment method' })
-            .first()
-            .click({ force: true });
-        await page.getByPlaceholder('any value').fill('credit_card');
-        await page.getByRole('option', { name: 'credit_card' }).click();
+        await page.getByRole('button', { name: /^Payment method is/ }).click();
+        await pickDashboardFilterValue(page, 'credit_card');
         const chartQuery = waitForChartQuery(page);
-        await page
-            .getByRole('button', { name: 'Apply' })
-            .click({ force: true });
+        await page.getByRole('button', { name: 'Apply', exact: true }).click();
 
         // Unlocked: tile runs its query and renders
         await chartQuery;

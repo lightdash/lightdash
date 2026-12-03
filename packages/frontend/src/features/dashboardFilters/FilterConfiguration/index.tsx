@@ -1,12 +1,8 @@
 import {
     assertUnreachable,
-    createDashboardFilterRuleFromField,
-    createDashboardFilterRuleFromSqlColumn,
     getItemId,
     isDashboardComposerChartTile,
     isDashboardDataAppTileType,
-    isField,
-    isFilterableField,
     keepDashboardTileSources,
     type DashboardFieldTarget,
     type DashboardFilterableField,
@@ -28,16 +24,9 @@ import {
     Tooltip,
     type PopoverProps,
 } from '@mantine/core';
-import { IconInfoCircle, IconRotate2, IconSql } from '@tabler/icons-react';
+import { IconInfoCircle, IconSql } from '@tabler/icons-react';
 import { produce } from 'immer';
-import {
-    useCallback,
-    useEffect,
-    useMemo,
-    useRef,
-    useState,
-    type FC,
-} from 'react';
+import { useCallback, useMemo, useRef, useState, type FC } from 'react';
 import { flushSync } from 'react-dom';
 import FieldIcon from '../../../components/common/Filters/FieldIcon';
 import FieldLabel from '../../../components/common/Filters/FieldLabel';
@@ -49,19 +38,13 @@ import {
 } from '../../dashboard/store';
 import { DEFAULT_TAB, FilterActions, FilterTabs } from './constants';
 import classes from './FilterConfiguration.module.css';
-import FilterCoverageSummary from './FilterCoverageSummary';
-import FilterFieldSelect from './FilterFieldSelect';
 import FilterSettings from './FilterSettings';
-import SqlColumnSelect from './SqlColumnSelect';
 import TileFilterConfiguration from './TileFilterConfiguration';
 import {
     getDefaultField,
-    getFilterRuleRevertableObject,
     getFilterRuleFilterType,
     getFilterRuleWithDisabledState,
     getUniqueSqlColumns,
-    hasFilterValueSet,
-    hasSavedFilterValueChanged,
     isFilterEnabled,
     isLockedRequiredMissingValue,
 } from './utils';
@@ -69,115 +52,43 @@ import {
 interface Props {
     tiles: DashboardTile[];
     tabs: DashboardTab[];
-    activeTabUuid?: string;
     field?: DashboardFilterableField;
-    fields?: DashboardFilterableField[];
     availableTileFilters: Record<string, DashboardFilterableField[]>;
     originalFilterRule?: DashboardFilterRule;
-    defaultFilterRule?: DashboardFilterRule;
+    defaultFilterRule: DashboardFilterRule;
     popoverProps?: Omit<PopoverProps, 'children'>;
-    isEditMode: boolean;
-    isCreatingNew?: boolean;
-    isTemporary?: boolean;
     onSave: (value: DashboardFilterRule) => void;
-    onDraftChange?: (value: DashboardFilterRule | undefined) => void;
     onEditRequirementRules?: () => void;
 }
 
 const FilterConfiguration: FC<Props> = ({
-    isEditMode,
-    isCreatingNew = false,
-    isTemporary = false,
     tiles,
     tabs,
-    activeTabUuid,
     field,
-    fields,
     availableTileFilters,
     originalFilterRule,
     defaultFilterRule,
     popoverProps,
     onSave,
-    onDraftChange,
     onEditRequirementRules,
 }) => {
     const getUiString = useUiStrings();
     const [selectedTabId, setSelectedTabId] = useState<FilterTabs>(DEFAULT_TAB);
-    const [selectedField, setSelectedField] = useState<
-        DashboardFilterableField | undefined
-    >(field);
+    const [selectedField] = useState(field);
 
-    const [draftFilterRule, setDraftFilterRule] = useState<
-        DashboardFilterRule | undefined
-    >(defaultFilterRule);
+    const [draftFilterRule, setDraftFilterRule] =
+        useState<DashboardFilterRule>(defaultFilterRule);
 
     const draftFilterRuleRef = useRef(draftFilterRule);
     draftFilterRuleRef.current = draftFilterRule;
 
-    useEffect(() => {
-        onDraftChange?.(draftFilterRule);
-    }, [draftFilterRule, onDraftChange]);
-
-    const isFilterModified = useMemo(() => {
-        if (!originalFilterRule || !draftFilterRule) return false;
-
-        return hasSavedFilterValueChanged(originalFilterRule, draftFilterRule);
-    }, [originalFilterRule, draftFilterRule]);
-
-    const handleChangeField = (newField: DashboardFilterableField) => {
-        const isCreatingTemporary = isCreatingNew && !isEditMode;
-
-        if (newField && isField(newField) && isFilterableField(newField)) {
-            const newRule = createDashboardFilterRuleFromField({
-                field: newField,
-                availableTileFilters,
-                isTemporary: isCreatingTemporary,
-            });
-            // A viewer's new filter with no value reads "any value"
-            setDraftFilterRule(
-                isCreatingTemporary
-                    ? getFilterRuleWithDisabledState(newRule, false)
-                    : newRule,
-            );
-
-            setSelectedField(newField);
-        }
-    };
-
-    const handleRevert = useCallback(() => {
-        if (!originalFilterRule) return;
-
-        setDraftFilterRule((oldDraftFilterRule) => {
-            if (!oldDraftFilterRule) return undefined;
-
-            const revertedRule = {
-                ...oldDraftFilterRule,
-                ...getFilterRuleRevertableObject(originalFilterRule),
-            };
-
-            // Mirror handleChangeFilterRule's disable logic: without this, reverting to
-            // a saved state of { disabled: false, values: [] } leaves Apply stuck disabled.
-            const isRevertedFilterDisabled =
-                revertedRule.disabled && !hasFilterValueSet(revertedRule);
-            const shouldDisableInViewMode =
-                !isEditMode &&
-                !revertedRule.required &&
-                !hasFilterValueSet(revertedRule);
-
-            return {
-                ...revertedRule,
-                disabled: isRevertedFilterDisabled || shouldDisableInViewMode,
-            };
-        });
-    }, [originalFilterRule, setDraftFilterRule, isEditMode]);
-
     const handleChangeFilterRule = useCallback(
         (newFilterRule: DashboardFilterRule) => {
             setDraftFilterRule(() =>
-                getFilterRuleWithDisabledState(newFilterRule, isEditMode),
+                getFilterRuleWithDisabledState(newFilterRule, true),
             );
         },
-        [setDraftFilterRule, isEditMode],
+        [setDraftFilterRule],
     );
     const sqlChartTilesMetadata = useDashboardSelector(
         selectSqlChartTilesMetadata,
@@ -185,33 +96,6 @@ const FilterConfiguration: FC<Props> = ({
     const columnsOptions = useMemo(
         () => getUniqueSqlColumns(sqlChartTilesMetadata),
         [sqlChartTilesMetadata],
-    );
-
-    const handleChangeColumn = useCallback(
-        (newColumn: ResultColumn) => {
-            const isCreatingTemporary = isCreatingNew && !isEditMode;
-
-            const allTileColumns = Object.fromEntries(
-                Object.entries(sqlChartTilesMetadata).map(
-                    ([tileUuid, tileMetadata]) => [
-                        tileUuid,
-                        tileMetadata.columns,
-                    ],
-                ),
-            );
-
-            const newRule = createDashboardFilterRuleFromSqlColumn({
-                column: newColumn,
-                availableTileColumns: allTileColumns,
-                isTemporary: isCreatingTemporary,
-            });
-            setDraftFilterRule(
-                isCreatingTemporary
-                    ? getFilterRuleWithDisabledState(newRule, false)
-                    : newRule,
-            );
-        },
-        [isCreatingNew, isEditMode, sqlChartTilesMetadata],
     );
 
     const filterType: FilterType = useMemo(
@@ -227,8 +111,8 @@ const FilterConfiguration: FC<Props> = ({
     // A tile turned off and on again in this draft keeps its saved per-source fields
     const getKeptTileTarget = useCallback(
         (tileUuid: string) =>
-            draftFilterRule?.tileTargets?.[tileUuid] ||
-            defaultFilterRule?.tileTargets?.[tileUuid],
+            draftFilterRule.tileTargets?.[tileUuid] ||
+            defaultFilterRule.tileTargets?.[tileUuid],
         [draftFilterRule, defaultFilterRule],
     );
 
@@ -239,8 +123,6 @@ const FilterConfiguration: FC<Props> = ({
             newTarget?: DashboardFieldTarget,
         ) => {
             const changedFilterRule = produce(draftFilterRule, (draftState) => {
-                if (!draftState) return;
-
                 draftState.tileTargets = draftState.tileTargets ?? {};
 
                 switch (action) {
@@ -328,8 +210,6 @@ const FilterConfiguration: FC<Props> = ({
         (checked: boolean, targetTileUuids: string[]) => {
             if (!checked) {
                 const newFilterRule = produce(draftFilterRule, (draftState) => {
-                    if (!draftState) return;
-
                     draftState.tileTargets = draftState.tileTargets ?? {};
                     targetTileUuids.forEach((tileUuid) => {
                         if (!draftState.tileTargets) return;
@@ -341,8 +221,6 @@ const FilterConfiguration: FC<Props> = ({
                 setDraftFilterRule(newFilterRule);
             } else {
                 const newFilterRule = produce(draftFilterRule, (draftState) => {
-                    if (!draftState) return;
-
                     draftState.tileTargets = draftState.tileTargets ?? {};
                     targetTileUuids.forEach((tileUuid) => {
                         if (!draftState.tileTargets) return;
@@ -391,8 +269,7 @@ const FilterConfiguration: FC<Props> = ({
             flushSync(() => activeElement.blur());
         }
 
-        const ruleToSave = draftFilterRuleRef.current;
-        if (ruleToSave) onSave(ruleToSave);
+        onSave(draftFilterRuleRef.current);
     }, [onSave]);
 
     const isApplyDisabled = !isFilterEnabled(draftFilterRule);
@@ -423,78 +300,45 @@ const FilterConfiguration: FC<Props> = ({
                     if (tabId) setSelectedTabId(tabId as FilterTabs);
                 }}
             >
-                {isCreatingNew || isEditMode || isTemporary ? (
-                    <Tabs.List mb="md">
-                        <Tooltip
-                            label={getUiString(
-                                'filters.config.filterSettingsTabTooltip',
-                            )}
-                            position="top-start"
-                        >
-                            <Tabs.Tab value={FilterTabs.SETTINGS}>
-                                {getUiString(
-                                    'filters.config.filterSettingsTab',
-                                )}
-                            </Tabs.Tab>
-                        </Tooltip>
+                <Tabs.List mb="md">
+                    <Tooltip
+                        label={getUiString(
+                            'filters.config.filterSettingsTabTooltip',
+                        )}
+                        position="top-start"
+                    >
+                        <Tabs.Tab value={FilterTabs.SETTINGS}>
+                            {getUiString('filters.config.filterSettingsTab')}
+                        </Tabs.Tab>
+                    </Tooltip>
 
-                        <Tooltip
-                            label={getUiString(
+                    <Tooltip
+                        label={getUiString(
+                            tabs.length > 1
+                                ? 'filters.config.tabsAndTilesTabTooltip'
+                                : 'filters.config.tilesTabTooltip',
+                        )}
+                        position="top-start"
+                    >
+                        <Tabs.Tab value={FilterTabs.TILES}>
+                            {getUiString(
                                 tabs.length > 1
-                                    ? 'filters.config.tabsAndTilesTabTooltip'
-                                    : 'filters.config.tilesTabTooltip',
+                                    ? 'filters.config.tabsAndTilesTab'
+                                    : 'filters.config.tilesTab',
                             )}
-                            position="top-start"
-                        >
-                            <Tabs.Tab
-                                value={FilterTabs.TILES}
-                                disabled={!draftFilterRule}
-                            >
-                                {getUiString(
-                                    tabs.length > 1
-                                        ? 'filters.config.tabsAndTilesTab'
-                                        : 'filters.config.tilesTab',
-                                )}
-                            </Tabs.Tab>
-                        </Tooltip>
-                    </Tabs.List>
-                ) : null}
+                        </Tabs.Tab>
+                    </Tooltip>
+                </Tabs.List>
 
                 <Tabs.Panel
                     value={FilterTabs.SETTINGS}
                     w="min(400px, calc(100vw - 56px))"
                 >
                     <Stack gap="sm">
-                        {isCreatingNew ? (
-                            !!fields && fields.length > 0 ? (
-                                <FilterFieldSelect
-                                    fields={fields}
-                                    availableTileFilters={availableTileFilters}
-                                    tiles={tiles}
-                                    tabs={tabs}
-                                    activeTabUuid={activeTabUuid}
-                                    selectedField={selectedField}
-                                    onChange={handleChangeField}
-                                    popoverProps={inlinePopoverProps}
-                                />
-                            ) : (
-                                <SqlColumnSelect
-                                    columns={columnsOptions}
-                                    value={draftFilterRule?.target.fieldId}
-                                    popoverProps={inlinePopoverProps}
-                                    onChange={handleChangeColumn}
-                                />
-                            )
-                        ) : selectedField ? (
+                        {selectedField ? (
                             <Group gap="xs">
                                 <FieldIcon item={selectedField} />
-                                {originalFilterRule?.label && !isEditMode ? (
-                                    <Text span fz="sm" fw={500}>
-                                        {originalFilterRule.label}
-                                    </Text>
-                                ) : (
-                                    <FieldLabel item={selectedField} fz="sm" />
-                                )}
+                                <FieldLabel item={selectedField} fz="sm" />
                                 {selectedField.description?.trim() && (
                                     <Tooltip
                                         label={selectedField.description}
@@ -528,51 +372,26 @@ const FilterConfiguration: FC<Props> = ({
                                     size={'lg'}
                                     color={'#0E5A8A'}
                                 />
-                                {originalFilterRule?.label && !isEditMode ? (
-                                    <Text span fz="sm" fw={500}>
-                                        {originalFilterRule.label}
-                                    </Text>
-                                ) : (
-                                    <Text span fz="sm" fw={500}>
-                                        {draftFilterRule?.target.fieldId ||
-                                            'SQL column'}
-                                    </Text>
-                                )}
+                                <Text span fz="sm" fw={500}>
+                                    {draftFilterRule.target.fieldId ||
+                                        'SQL column'}
+                                </Text>
                             </Group>
                         )}
 
-                        {draftFilterRule && (
-                            <FilterSettings
-                                isEditMode={isEditMode}
-                                isCreatingNew={isCreatingNew}
-                                filterType={filterType}
-                                field={selectedField}
-                                filterRule={draftFilterRule}
-                                originalFilterRule={originalFilterRule}
-                                onChangeFilterRule={handleChangeFilterRule}
-                                onEditRequirementRules={onEditRequirementRules}
-                                popoverProps={inlinePopoverProps}
-                            />
-                        )}
-
-                        {isCreatingNew &&
-                            draftFilterRule &&
-                            tabs.length > 1 && (
-                                <FilterCoverageSummary
-                                    draftFilterRule={draftFilterRule}
-                                    tiles={tiles}
-                                    tabs={tabs}
-                                    activeTabUuid={activeTabUuid}
-                                    availableTileFilters={availableTileFilters}
-                                    onNavigateToTilesTab={() =>
-                                        setSelectedTabId(FilterTabs.TILES)
-                                    }
-                                />
-                            )}
+                        <FilterSettings
+                            filterType={filterType}
+                            field={selectedField}
+                            filterRule={draftFilterRule}
+                            originalFilterRule={originalFilterRule}
+                            onChangeFilterRule={handleChangeFilterRule}
+                            onEditRequirementRules={onEditRequirementRules}
+                            popoverProps={inlinePopoverProps}
+                        />
                     </Stack>
                 </Tabs.Panel>
 
-                {draftFilterRule && selectedTabId === FilterTabs.TILES && (
+                {selectedTabId === FilterTabs.TILES && (
                     <Tabs.Panel
                         value={FilterTabs.TILES}
                         w="min(500px, calc(100vw - 56px))"
@@ -594,30 +413,6 @@ const FilterConfiguration: FC<Props> = ({
 
             <Flex gap="sm">
                 <Box flex={1} />
-
-                {!isTemporary &&
-                    isFilterModified &&
-                    selectedTabId === FilterTabs.SETTINGS &&
-                    !isEditMode && (
-                        <Tooltip
-                            label={getUiString(
-                                'filters.config.resetToOriginal',
-                            )}
-                            position="left"
-                        >
-                            <Button
-                                aria-label={getUiString(
-                                    'filters.config.resetToOriginalAria',
-                                )}
-                                size="xs"
-                                variant="default"
-                                color="gray"
-                                onClick={handleRevert}
-                            >
-                                <MantineIcon icon={IconRotate2} />
-                            </Button>
-                        </Tooltip>
-                    )}
 
                 <Tooltip
                     label={applyDisabledTooltipLabel}

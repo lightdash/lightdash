@@ -13,6 +13,16 @@ import { DashboardStoreTestProvider } from '../../../testing/DashboardStoreTestP
 import { renderWithProviders as renderWithAppProviders } from '../../../testing/testUtils';
 import FilterRequirementsButton from './FilterRequirementsButton';
 
+type RenderTarget = Parameters<
+    typeof FilterRequirementsButton
+>[0]['renderTarget'];
+
+const renderTarget: RenderTarget = ({ open, close, isOpen }) => (
+    <button type="button" onClick={() => (isOpen ? close() : open())}>
+        Filter rules
+    </button>
+);
+
 const requiredRule: DashboardFilterRule = {
     id: 'filter-1',
     target: {
@@ -122,7 +132,9 @@ describe('FilterRequirementsButton explicit save', () => {
     });
 
     it('disables Save until something is edited', async () => {
-        renderWithProviders(<FilterRequirementsButton />);
+        renderWithProviders(
+            <FilterRequirementsButton renderTarget={renderTarget} />,
+        );
 
         expect(getSaveButton().disabled).toBe(true);
 
@@ -131,7 +143,9 @@ describe('FilterRequirementsButton explicit save', () => {
     });
 
     it('keeps note edits local and commits them on Save', async () => {
-        renderWithProviders(<FilterRequirementsButton />);
+        renderWithProviders(
+            <FilterRequirementsButton renderTarget={renderTarget} />,
+        );
 
         const textarea = getNoteTextarea();
         await userEvent.type(textarea, '!');
@@ -147,7 +161,9 @@ describe('FilterRequirementsButton explicit save', () => {
     });
 
     it('allows clearing a saved note', async () => {
-        renderWithProviders(<FilterRequirementsButton />);
+        renderWithProviders(
+            <FilterRequirementsButton renderTarget={renderTarget} />,
+        );
 
         const textarea = getNoteTextarea();
         await userEvent.clear(textarea);
@@ -158,7 +174,9 @@ describe('FilterRequirementsButton explicit save', () => {
     });
 
     it('stages member removal and applies it on Save', async () => {
-        renderWithProviders(<FilterRequirementsButton />);
+        renderWithProviders(
+            <FilterRequirementsButton renderTarget={renderTarget} />,
+        );
 
         const removeButton = queryRemoveChipButton();
         expect(removeButton).not.toBeNull();
@@ -188,7 +206,9 @@ describe('FilterRequirementsButton explicit save', () => {
     });
 
     it('keeps the member when last-member removal is cancelled', async () => {
-        renderWithProviders(<FilterRequirementsButton />);
+        renderWithProviders(
+            <FilterRequirementsButton renderTarget={renderTarget} />,
+        );
 
         await userEvent.click(queryRemoveChipButton()!);
         await userEvent.click(
@@ -204,7 +224,9 @@ describe('FilterRequirementsButton explicit save', () => {
     });
 
     it('saves via keyboard activation of the Save button', async () => {
-        renderWithProviders(<FilterRequirementsButton />);
+        renderWithProviders(
+            <FilterRequirementsButton renderTarget={renderTarget} />,
+        );
 
         await userEvent.type(getNoteTextarea(), '!');
 
@@ -223,7 +245,9 @@ describe('FilterRequirementsButton explicit save', () => {
                 tableCalculations: [],
             },
         };
-        renderWithProviders(<FilterRequirementsButton />);
+        renderWithProviders(
+            <FilterRequirementsButton renderTarget={renderTarget} />,
+        );
 
         await openFilterSelect('+ or another filter');
         clickFilterOption('customers_age');
@@ -268,7 +292,9 @@ describe('FilterRequirementsButton explicit save', () => {
                 tableCalculations: [],
             },
         };
-        renderWithProviders(<FilterRequirementsButton />);
+        renderWithProviders(
+            <FilterRequirementsButton renderTarget={renderTarget} />,
+        );
 
         await userEvent.click(
             screen.getByRole('button', { name: 'Delete rule', hidden: true }),
@@ -296,7 +322,9 @@ describe('FilterRequirementsButton explicit save', () => {
                 tableCalculations: [],
             },
         };
-        renderWithProviders(<FilterRequirementsButton />);
+        renderWithProviders(
+            <FilterRequirementsButton renderTarget={renderTarget} />,
+        );
 
         await userEvent.click(
             screen.getByRole('button', { name: 'Add rule', hidden: true }),
@@ -319,7 +347,9 @@ describe('FilterRequirementsButton explicit save', () => {
     });
 
     it('discards staged edits when the popover closes without saving', async () => {
-        renderWithProviders(<FilterRequirementsButton />);
+        renderWithProviders(
+            <FilterRequirementsButton renderTarget={renderTarget} />,
+        );
 
         await userEvent.type(getNoteTextarea(), '!');
         await userEvent.click(queryRemoveChipButton()!);

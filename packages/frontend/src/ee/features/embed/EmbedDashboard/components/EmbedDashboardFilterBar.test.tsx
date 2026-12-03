@@ -153,31 +153,12 @@ vi.mock('../../../../../features/dashboardControls/ParameterPills', () => ({
         <div data-testid="parameter-pills" data-group-class={groupClassName} />
     ),
 }));
-vi.mock('./EmbedDashboardParameters', () => ({
-    default: ({ parameters }: { parameters: Record<string, unknown> }) => (
-        <div
-            data-testid="shipped-parameters"
-            data-names={Object.keys(parameters).join(',')}
-        />
-    ),
-}));
 vi.mock('./EmbedDashboardFilters', () => ({
-    default: () => <div data-testid="shipped-filters" />,
     EmbedResetFiltersButton: () => <button type="button">Reset</button>,
 }));
 vi.mock('../../../../../features/dateZoom', () => ({
-    DateZoom: ({
-        dropdownClassName,
-        withControls = true,
-    }: {
-        dropdownClassName?: string;
-        withControls?: boolean;
-    }) => (
-        <div
-            data-testid="shipped-date-zoom"
-            data-with-controls={String(withControls)}
-            className={dropdownClassName}
-        />
+    DateZoom: ({ dropdownClassName }: { dropdownClassName?: string }) => (
+        <div data-testid="shipped-date-zoom" className={dropdownClassName} />
     ),
 }));
 
@@ -231,7 +212,6 @@ const sectionedStore = () => {
 
 const barElement = (
     canAddFilters: boolean,
-    isControlsEnabled: boolean,
     store = createDashboardTestStore({
         dashboardFilters: {
             dimensions: [savedRule],
@@ -245,29 +225,20 @@ const barElement = (
         <EmbedDashboardFilterBar
             dashboard={dashboard(canAddFilters)}
             shouldShowFilters
-            activeTiles={[]}
-            isControlsEnabled={isControlsEnabled}
         />
     </DashboardStoreTestProvider>
 );
 
-const renderBar = (canAddFilters: boolean, isControlsEnabled: boolean) =>
-    renderWithProviders(barElement(canAddFilters, isControlsEnabled));
+const renderBar = (canAddFilters: boolean) =>
+    renderWithProviders(barElement(canAddFilters));
 
 describe('EmbedDashboardFilterBar', () => {
     beforeEach(() => {
         mockDashboardContext.current = {};
     });
 
-    it('keeps the shipped filters while the controls bar is off', () => {
-        renderBar(true, false);
-        expect(screen.getByTestId('shipped-filters')).toBeInTheDocument();
-        expect(screen.queryByTestId('controls-pills')).not.toBeInTheDocument();
-        expect(screen.queryByTestId('mapping-swap')).not.toBeInTheDocument();
-    });
-
     it("gives the controls bar the mapping row's place, so a viewer can choose tiles", () => {
-        renderBar(true, true);
+        renderBar(true);
         expect(
             within(screen.getByTestId('mapping-swap')).getByTestId(
                 'controls-pills',
@@ -276,8 +247,7 @@ describe('EmbedDashboardFilterBar', () => {
     });
 
     it('opens the editor from "Add filter" and the pills, with the class contract', () => {
-        renderBar(true, true);
-        expect(screen.queryByTestId('shipped-filters')).not.toBeInTheDocument();
+        renderBar(true);
         expect(
             screen.getByRole('button', { name: 'Controls add' }),
         ).toHaveClass('ld-dashboard-add-filter');
@@ -296,14 +266,14 @@ describe('EmbedDashboardFilterBar', () => {
     });
 
     it('offers only the reset where viewers may not add filters', () => {
-        renderBar(false, true);
+        renderBar(false);
         expect(
             screen.getByRole('button', { name: 'Reset' }),
         ).toBeInTheDocument();
     });
 
     it("shows a dashboard's sections as the app's viewer bar, with the class contract", () => {
-        renderWithProviders(barElement(false, true, sectionedStore()));
+        renderWithProviders(barElement(false, sectionedStore()));
         const sectioned = screen.getByTestId('sectioned-filters');
         expect(sectioned).toHaveClass('ld-dashboard-filter');
         // "Add filter" and the reset lead the sectioned bar
@@ -336,34 +306,19 @@ describe('EmbedDashboardFilterBar', () => {
                 },
             },
         });
-        renderWithProviders(barElement(false, true, store));
+        renderWithProviders(barElement(false, store));
         expect(screen.getByTestId('sectioned-filters')).toBeInTheDocument();
         expect(screen.queryByTestId('controls-pills')).not.toBeInTheDocument();
-    });
-
-    it('keeps the shipped filters for a dashboard with sections while the flag is off', () => {
-        renderWithProviders(barElement(true, false, sectionedStore()));
-        expect(screen.getByTestId('shipped-filters')).toBeInTheDocument();
-        expect(
-            screen
-                .getByTestId('shipped-filters')
-                .closest('[class*="filterArea"]'),
-        ).toBeNull();
-        expect(
-            screen.queryByTestId('sectioned-filters'),
-        ).not.toBeInTheDocument();
     });
 
     describe("an editor's bar", () => {
         const renderEditor = ({
             canDateZoom,
             areParametersEnabled,
-            isControlsEnabled = true,
             token = {},
         }: {
             canDateZoom: boolean;
             areParametersEnabled: boolean;
-            isControlsEnabled?: boolean;
             token?: Partial<Dashboard & InteractivityOptions>;
         }) => {
             // A flat dashboard: no sections, no stored order
@@ -390,9 +345,7 @@ describe('EmbedDashboardFilterBar', () => {
                             ...token,
                         }}
                         shouldShowFilters
-                        activeTiles={[]}
                         isEditMode
-                        isControlsEnabled={isControlsEnabled}
                     />
                 </DashboardStoreTestProvider>,
             );
@@ -411,9 +364,6 @@ describe('EmbedDashboardFilterBar', () => {
                     'sectioned-filters',
                 ),
             ).toBeInTheDocument();
-            expect(
-                screen.queryByTestId('shipped-filters'),
-            ).not.toBeInTheDocument();
             expect(
                 screen.queryByRole('button', { name: 'Reset' }),
             ).not.toBeInTheDocument();
@@ -499,30 +449,10 @@ describe('EmbedDashboardFilterBar', () => {
                 screen.queryByTestId('default-zoom-button'),
             ).not.toBeInTheDocument();
         });
-
-        it('keeps the shipped editor and date zoom with the controls off', () => {
-            renderEditor({
-                canDateZoom: true,
-                areParametersEnabled: false,
-                isControlsEnabled: false,
-            });
-            expect(screen.getByTestId('shipped-filters')).toBeInTheDocument();
-            expect(screen.getByTestId('shipped-date-zoom')).toHaveAttribute(
-                'data-with-controls',
-                'true',
-            );
-            expect(
-                screen.queryByTestId('sectioned-filters'),
-            ).not.toBeInTheDocument();
-            expect(
-                screen.queryByTestId('default-zoom-button'),
-            ).not.toBeInTheDocument();
-        });
     });
 
     describe('parameters', () => {
         const renderParameters = ({
-            isControlsEnabled,
             areParametersEnabled,
             shouldShowFilters,
             hasControls = true,
@@ -530,7 +460,6 @@ describe('EmbedDashboardFilterBar', () => {
             hasSections = false,
             isEditMode = false,
         }: {
-            isControlsEnabled: boolean;
             areParametersEnabled: boolean;
             shouldShowFilters: boolean;
             hasControls?: boolean;
@@ -567,8 +496,6 @@ describe('EmbedDashboardFilterBar', () => {
                             parameterInteractivity,
                         )}
                         shouldShowFilters={shouldShowFilters}
-                        activeTiles={[{ uuid: 'tile-1' } as DashboardTile]}
-                        isControlsEnabled={isControlsEnabled}
                         isEditMode={isEditMode}
                     />
                 </DashboardStoreTestProvider>,
@@ -579,32 +506,24 @@ describe('EmbedDashboardFilterBar', () => {
             'renders no parameters while the list is not built (filters shown: %s)',
             (shouldShowFilters) => {
                 renderParameters({
-                    isControlsEnabled: true,
                     areParametersEnabled: true,
                     shouldShowFilters,
                     hasControls: false,
                 });
-                expect(
-                    screen.queryByTestId('shipped-parameters'),
-                ).not.toBeInTheDocument();
                 expect(
                     screen.queryByTestId('parameter-pills'),
                 ).not.toBeInTheDocument();
             },
         );
 
-        it('renders parameter pills after the filters with the controls on', () => {
+        it('renders parameter pills after the filters', () => {
             renderParameters({
-                isControlsEnabled: true,
                 areParametersEnabled: true,
                 shouldShowFilters: true,
             });
             expect(
                 screen.getByTestId('controls-pills').nextElementSibling,
             ).toBe(screen.getByTestId('parameter-pills'));
-            expect(
-                screen.queryByTestId('shipped-parameters'),
-            ).not.toBeInTheDocument();
         });
 
         it.each([
@@ -627,7 +546,6 @@ describe('EmbedDashboardFilterBar', () => {
             'gives the %s bar the parameters group class when filters are shown',
             (_, hasSections, isEditMode, testId, attribute) => {
                 renderParameters({
-                    isControlsEnabled: true,
                     areParametersEnabled: true,
                     shouldShowFilters: true,
                     hasSections,
@@ -642,7 +560,6 @@ describe('EmbedDashboardFilterBar', () => {
 
         it('keeps the parameters group class when filters are hidden', () => {
             renderParameters({
-                isControlsEnabled: true,
                 areParametersEnabled: true,
                 shouldShowFilters: false,
             });
@@ -660,7 +577,6 @@ describe('EmbedDashboardFilterBar', () => {
 
         it("keeps a dashboard's sections, without the filters, when filters are hidden", () => {
             renderParameters({
-                isControlsEnabled: true,
                 areParametersEnabled: true,
                 shouldShowFilters: false,
                 hasSections: true,
@@ -684,7 +600,6 @@ describe('EmbedDashboardFilterBar', () => {
 
         it("keeps an editor's sections, without the filters, when filters are hidden", () => {
             renderParameters({
-                isControlsEnabled: true,
                 areParametersEnabled: true,
                 shouldShowFilters: false,
                 hasSections: true,
@@ -700,62 +615,9 @@ describe('EmbedDashboardFilterBar', () => {
 
         it('hides parameter pills without parameter interactivity', () => {
             renderParameters({
-                isControlsEnabled: true,
                 areParametersEnabled: false,
                 shouldShowFilters: true,
             });
-            expect(
-                screen.queryByTestId('parameter-pills'),
-            ).not.toBeInTheDocument();
-        });
-
-        it('shows only the parameters the token lets the viewer change', () => {
-            renderParameters({
-                isControlsEnabled: false,
-                areParametersEnabled: true,
-                shouldShowFilters: true,
-                parameterInteractivity: { allowedParameters: ['currency'] },
-            });
-            expect(screen.getByTestId('shipped-parameters')).toHaveAttribute(
-                'data-names',
-                '',
-            );
-        });
-
-        it('shows the parameters the token allows', () => {
-            renderParameters({
-                isControlsEnabled: false,
-                areParametersEnabled: true,
-                shouldShowFilters: true,
-                parameterInteractivity: { allowedParameters: ['region'] },
-            });
-            expect(screen.getByTestId('shipped-parameters')).toHaveAttribute(
-                'data-names',
-                'region',
-            );
-        });
-
-        it('hides the parameters when the token hides them', () => {
-            renderParameters({
-                isControlsEnabled: false,
-                areParametersEnabled: true,
-                shouldShowFilters: true,
-                parameterInteractivity: { hidden: true },
-            });
-            expect(
-                screen.queryByTestId('shipped-parameters'),
-            ).not.toBeInTheDocument();
-        });
-
-        it('keeps the shipped parameters with the controls off', () => {
-            renderParameters({
-                isControlsEnabled: false,
-                areParametersEnabled: true,
-                shouldShowFilters: true,
-            });
-            expect(
-                screen.getByTestId('shipped-parameters'),
-            ).toBeInTheDocument();
             expect(
                 screen.queryByTestId('parameter-pills'),
             ).not.toBeInTheDocument();
@@ -828,13 +690,11 @@ describe('EmbedDashboardFilterBar', () => {
             return store;
         };
         const renderZoom = ({
-            isControlsEnabled,
             shouldShowFilters = true,
             isEditMode = false,
             hidden = false,
             hasSections = false,
         }: {
-            isControlsEnabled: boolean;
             shouldShowFilters?: boolean;
             isEditMode?: boolean;
             hidden?: boolean;
@@ -864,9 +724,7 @@ describe('EmbedDashboardFilterBar', () => {
                                 canDateZoom: true,
                             }}
                             shouldShowFilters={shouldShowFilters}
-                            activeTiles={[]}
                             isEditMode={isEditMode}
-                            isControlsEnabled={isControlsEnabled}
                         />
                     </ControlContractClasses.Provider>
                 </DashboardStoreTestProvider>,
@@ -877,12 +735,11 @@ describe('EmbedDashboardFilterBar', () => {
         it.each([true, false])(
             'renders date zoom pills in the flow and the shipped Default zoom alone on the right (filters shown: %s)',
             (shouldShowFilters) => {
-                renderZoom({ isControlsEnabled: true, shouldShowFilters });
+                renderZoom({ shouldShowFilters });
                 expect(zoomPill('Revenue zoom')).toHaveClass(
                     'ld-dashboard-date-zoom',
                 );
                 const shipped = screen.getByTestId('shipped-date-zoom');
-                expect(shipped).toHaveAttribute('data-with-controls', 'false');
                 expect(shipped).toHaveClass('ld-dashboard-date-zoom-dropdown');
                 expect(shipped.parentElement).toHaveClass(
                     'ld-dashboard-date-zoom',
@@ -892,7 +749,6 @@ describe('EmbedDashboardFilterBar', () => {
 
         it("keeps a dashboard's sections for named zooms when filters and parameters are hidden", () => {
             renderZoom({
-                isControlsEnabled: true,
                 shouldShowFilters: false,
                 hasSections: true,
             });
@@ -907,7 +763,7 @@ describe('EmbedDashboardFilterBar', () => {
 
         it('hides the bar behind the shipped Hide and summary with the controls on', async () => {
             const user = userEvent.setup();
-            renderBar(true, true);
+            renderBar(true);
             await user.click(screen.getByRole('button', { name: 'Hide' }));
             expect(
                 screen.queryByTestId('controls-pills'),
@@ -920,7 +776,7 @@ describe('EmbedDashboardFilterBar', () => {
 
         it('collapses named zooms alone behind Hide, counted in the summary', async () => {
             const user = userEvent.setup();
-            renderZoom({ isControlsEnabled: true });
+            renderZoom({});
             await user.click(screen.getByRole('button', { name: 'Hide' }));
             expect(
                 screen.queryByRole('button', { name: /^Revenue zoom is/ }),
@@ -934,33 +790,10 @@ describe('EmbedDashboardFilterBar', () => {
             expect(zoomPill('Revenue zoom')).toBeInTheDocument();
         });
 
-        it.each([
-            [
-                'a zoom hidden from viewers',
-                { isControlsEnabled: true, hidden: true },
-            ],
-            ['the controls are off', { isControlsEnabled: false }],
-        ])('offers no Hide for a named zoom alone when %s', (_, props) => {
-            renderZoom(props);
+        it('offers no Hide for a named zoom alone when it is hidden from viewers', () => {
+            renderZoom({ hidden: true });
             expect(
                 screen.queryByRole('button', { name: 'Hide' }),
-            ).not.toBeInTheDocument();
-        });
-
-        it.each([
-            ['the controls are off', { isControlsEnabled: false }],
-            [
-                'an editor is in edit mode',
-                { isControlsEnabled: false, isEditMode: true },
-            ],
-        ])('keeps the shipped date zoom group when %s', (_, props) => {
-            renderZoom(props);
-            const shipped = screen.getByTestId('shipped-date-zoom');
-            expect(shipped).toHaveAttribute('data-with-controls', 'true');
-            expect(shipped).toHaveClass('ld-dashboard-date-zoom-dropdown');
-            expect(shipped.parentElement).toHaveClass('ld-dashboard-date-zoom');
-            expect(
-                screen.queryByRole('button', { name: /^Default zoom is/ }),
             ).not.toBeInTheDocument();
         });
     });
@@ -973,7 +806,7 @@ describe('EmbedDashboardFilterBar', () => {
             allFilterableFields: [],
         };
         mockDashboardContext.current = loaded;
-        const { rerender } = renderBar(true, true);
+        const { rerender } = renderBar(true);
         expect(screen.getByTestId('controls-pills')).not.toHaveAttribute(
             'data-skeletons',
         );
@@ -986,7 +819,7 @@ describe('EmbedDashboardFilterBar', () => {
             filterableFieldsByTileUuid: undefined,
             allFilterableFields: undefined,
         };
-        rerender(barElement(true, true));
+        rerender(barElement(true));
         expect(screen.getByTestId('controls-pills')).not.toHaveAttribute(
             'data-skeletons',
         );

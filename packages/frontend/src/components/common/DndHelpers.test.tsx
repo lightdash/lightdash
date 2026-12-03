@@ -1,9 +1,8 @@
 import type * as DndKitCore from '@dnd-kit/core';
 import { DndContext } from '@dnd-kit/core';
 import { MantineProvider } from '@mantine/core';
-import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { DraggableItem, DroppableArea } from './DndHelpers';
+import { render } from '@testing-library/react';
+import { DroppableArea } from './DndHelpers';
 
 // A drop state dnd-kit would report mid-drag, without the gesture
 const mockDroppable = vi.hoisted(() => ({
@@ -75,49 +74,5 @@ describe('DroppableArea', () => {
             </MantineProvider>,
         );
         expect(container.querySelector('[class*="dropLine"]')).toBeNull();
-    });
-});
-
-describe('DraggableItem', () => {
-    it('keeps viewer controls keyboard-accessible when dragging is disabled', async () => {
-        const user = userEvent.setup();
-        const onClick = vi.fn();
-        render(
-            <MantineProvider env="test">
-                <DndContext>
-                    <DraggableItem id="status" disabled>
-                        <button onClick={onClick}>Subscription status</button>
-                    </DraggableItem>
-                </DndContext>
-            </MantineProvider>,
-        );
-
-        const control = screen.getByRole('button', {
-            name: 'Subscription status',
-        });
-        await user.tab();
-        expect(control).toHaveFocus();
-        expect(control.closest('[aria-disabled="true"]')).toBeNull();
-        await user.keyboard('{Enter}');
-        expect(onClick).toHaveBeenCalledOnce();
-    });
-
-    it('retains the keyboard drag target when dragging is enabled', async () => {
-        const user = userEvent.setup();
-        render(
-            <MantineProvider env="test">
-                <DndContext>
-                    <DraggableItem id="status">
-                        <span>Subscription status</span>
-                    </DraggableItem>
-                </DndContext>
-            </MantineProvider>,
-        );
-        const dragTarget = screen.getByRole('button', {
-            name: 'Subscription status',
-        });
-        await user.tab();
-        expect(dragTarget).toHaveFocus();
-        expect(dragTarget).toHaveAttribute('aria-roledescription', 'draggable');
     });
 });

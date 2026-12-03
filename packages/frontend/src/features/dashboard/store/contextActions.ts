@@ -52,9 +52,7 @@ import {
 import {
     selectDashboardFilters,
     selectDateZoomGranularity,
-    selectHasParameterOrderChanged,
     selectHaveFiltersChanged,
-    selectHavePinnedParametersChanged,
     selectParameterPicks,
     selectRawTemporaryFilters,
     selectSavedParameters,
@@ -299,17 +297,6 @@ export const createDashboardContextActions = (
                     category: 'dimensions',
                 }),
             ),
-        addMetricDashboardFilter: (
-            filter: DashboardFilterRule,
-            isTemporary: boolean,
-        ) =>
-            dispatch(
-                dashboardFiltersActions.addFilter({
-                    filter,
-                    isTemporary,
-                    category: 'metrics',
-                }),
-            ),
         updateMetricDashboardFilter: (
             filter: DashboardFilterRule,
             index: number,
@@ -428,32 +415,6 @@ export const createDashboardContextActions = (
         addParameterDefinitions: (parameters: ParameterDefinitions) =>
             dispatch(
                 dashboardParametersActions.addParameterDefinitions(parameters),
-            ),
-        setPinnedParameters: (parameters: string[]) =>
-            dispatch(
-                dashboardParametersActions.setPinnedParameters(parameters),
-            ),
-        toggleParameterPin: (parameterKey: string) =>
-            dispatch(
-                dashboardParametersActions.toggleParameterPin(parameterKey),
-            ),
-        setHavePinnedParametersChanged: (value: SetStateAction<boolean>) =>
-            dispatch(
-                dashboardParametersActions.setHavePinnedParametersChanged(
-                    resolve(value, () =>
-                        selectHavePinnedParametersChanged(getState()),
-                    ),
-                ),
-            ),
-        setParameterOrder: (order: string[]) =>
-            dispatch(dashboardParametersActions.setParameterOrder(order)),
-        setHasParameterOrderChanged: (value: SetStateAction<boolean>) =>
-            dispatch(
-                dashboardParametersActions.setHasParameterOrderChanged(
-                    resolve(value, () =>
-                        selectHasParameterOrderChanged(getState()),
-                    ),
-                ),
             ),
     };
 };
