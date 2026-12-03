@@ -12,12 +12,7 @@ Tests in `rotation.test.ts` pin the registry contents — update them together w
 
 ## Scheduler Job Priority
 
-Choose a `JobPriority` for every job you enqueue, including cron items and `graphile_worker.add_job` SQL. The enum in `packages/common/src/types/scheduler.ts` says what each level is for. If you leave it out, a default is picked for you:
-
--   **Graphile's `addJob`, cron items, and `add_job` SQL** default to `0`, which is `JobPriority.HIGH`, so background work runs ahead of project validation.
--   **`SchedulerClient.scheduleTask`** defaults to `LOW`, so a job someone is waiting for queues behind scheduled deliveries.
-
-Example: AI review classifier jobs were queued without a priority, so they ran at HIGH. A burst of them held project validation for up to 50 minutes and blocked deploys.
+Pass an explicit `JobPriority` for every job, including cron items and `add_job` SQL, chosen by who is waiting on the result. If omitted, it silently becomes `HIGH` (Graphile's default `0`), or `LOW` through `scheduleTask`. AI review classifier jobs queued without one blocked project validation for 50 minutes.
 
 ## Slugs — Project-Scoped Portable Identifiers
 
