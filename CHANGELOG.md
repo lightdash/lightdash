@@ -1,3 +1,10 @@
+# [3.508.0](https://github.com/lightdash/lightdash/compare/3.507.1...3.508.0) (2026-12-03)
+
+
+### Features
+
+* **semantic-studio:** send an event for each query run in Try it ([#33923](https://github.com/lightdash/lightdash/issues/33923)) ([176f2f8](https://github.com/lightdash/lightdash/commit/176f2f8edd90060cd523140c73fa3714aa047bbe))
+
 ## [3.507.1](https://github.com/lightdash/lightdash/compare/3.507.0...3.507.1) (2026-12-03)
 
 
