@@ -12,6 +12,53 @@ const OPTIONAL_TYPES_TO_PROCESS = [
     'ZodTuple',
 ] as const;
 
+/** Sent keys an option declares, doubled when it takes their value; null when it can take a non-object. */
+const scoreOption = (option: unknown, input: unknown): number | null => {
+    if (option instanceof z.ZodUnion) {
+        const scores = option.options.map((inner) => scoreOption(inner, input));
+        return scores.every((score) => score !== null)
+            ? Math.max(...scores)
+            : null;
+    }
+    if (!(option instanceof z.ZodObject)) return null;
+    const shape = new Map<string, z.ZodType>(Object.entries(option.shape));
+    return Object.entries(Object(input)).reduce((score, [key, value]) => {
+        const field = shape.get(key);
+        if (!field) return score;
+        return score + (field.safeParse(value).success ? 2 : 1);
+    }, 0);
+};
+
+/** The issues of the option the caller meant: the one its discriminator names, else the closest. */
+const getMeantIssues = (
+    union: z.ZodUnion,
+    { input, errors }: Pick<z.core.$ZodIssueInvalidUnion, 'input' | 'errors'>,
+): z.core.$ZodIssue[] => {
+    if (union instanceof z.ZodDiscriminatedUnion) {
+        const isTagIssue = ({ path }: z.core.$ZodIssue) =>
+            path[0] === union.def.discriminator;
+        return (
+            errors.find((issues) => !issues.some(isTagIssue)) ??
+            errors.flat().filter(isTagIssue)
+        );
+    }
+    const scores = union.options.map((option) => scoreOption(option, input));
+    return scores.every((score) => score !== null)
+        ? errors[scores.indexOf(Math.max(...scores))]
+        : [];
+};
+
+/** MCP clients see one message per union, so it has to name the wrong keys. */
+const describeUnionError = (
+    union: z.ZodUnion,
+    issue: Pick<z.core.$ZodIssueInvalidUnion, 'input' | 'errors'>,
+): string | undefined =>
+    getMeantIssues(union, issue)
+        .map(({ path, message }) =>
+            path.length > 0 ? `${z.core.toDotPath(path)}: ${message}` : message,
+        )
+        .join('; ') || undefined;
+
 export class McpSchemaCompatLayer extends SchemaCompatLayer {
     constructor() {
         // We don't need a real model for MCP, just pass dummy info
@@ -86,13 +133,13 @@ export class McpSchemaCompatLayer extends SchemaCompatLayer {
             return this.defaultZodArrayHandler(v, []);
         }
         if (this.isUnion(v)) {
-            const union = this.defaultZodUnionHandler(v) as z.ZodUnion;
-            const { error } = v.def;
-            if (!error) return union;
-            const withError = union.clone({ ...union.def, error });
-            return v.description
-                ? withError.describe(v.description)
-                : withError;
+            const union = z.union(
+                v.options.map((option) =>
+                    this.processZod4Type(option as z.ZodType),
+                ),
+                { error: (issue) => describeUnionError(v, issue) },
+            );
+            return v.description ? union.describe(v.description) : union;
         }
         if (this.isString(v)) {
             return v;

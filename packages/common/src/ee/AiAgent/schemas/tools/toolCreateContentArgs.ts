@@ -156,29 +156,11 @@ export type ToolComposerChartAsCodeContent = z.infer<
     typeof toolComposerChartAsCodeContentSchema
 >;
 
-/** Reports the option declaring most of the sent keys; a plain union error names no key. */
-export const contentUnion = <const T extends readonly z.ZodObject[]>(
-    options: T,
-) =>
-    z.union(options, {
-        error: ({ input, errors }) => {
-            const sentKeys = Object.keys(Object(input));
-            const matches = options.map(
-                ({ shape }) => sentKeys.filter((key) => key in shape).length,
-            );
-            return errors[matches.indexOf(Math.max(...matches))]
-                ?.map(({ path, message }) =>
-                    path.length > 0 ? `${path.join('.')}: ${message}` : message,
-                )
-                .join('; ');
-        },
-    });
-
 export const toolCreateContentArgsSchema = z.object({
     type: z
         .enum(['dashboard', 'chart', 'sql_chart', 'composer_chart'])
         .describe('Type of Lightdash content to create.'),
-    content: contentUnion([
+    content: z.union([
         baseContentSchema
             .extend({
                 tiles: z.array(z.unknown()),

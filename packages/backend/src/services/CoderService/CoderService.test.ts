@@ -3535,7 +3535,12 @@ describe('CoderService.upsertChart new chart defaults', () => {
         tableName: 'orders',
     };
 
-    const upload = async (existing: typeof existingChart | undefined) => {
+    const upload = async (
+        existing:
+            | (typeof existingChart & { dashboardUuid?: string })
+            | undefined,
+        overrides: object = {},
+    ) => {
         const create = vi.fn(async () => ({ uuid: 'new-chart-uuid' }));
         const upsertCharts = vi.fn(
             async (_user: AnyType, changes: AnyType) => changes,
@@ -3604,7 +3609,7 @@ describe('CoderService.upsertChart new chart defaults', () => {
             { userUuid: 'user-uuid' } as AnyType,
             'project-uuid',
             'orders',
-            chartAsCode as AnyType,
+            { ...chartAsCode, ...overrides } as AnyType,
         );
         return { create, upsertCharts };
     };
@@ -3626,6 +3631,35 @@ describe('CoderService.upsertChart new chart defaults', () => {
             },
         });
     });
+
+    const access = { users: [], groups: [] };
+
+    it.each([undefined, null, ''])(
+        'accepts an access block on a chart with dashboardSlug %j',
+        async (dashboardSlug) => {
+            const { create } = await upload(undefined, {
+                access,
+                dashboardSlug,
+            });
+            expect(create).toHaveBeenCalledTimes(1);
+        },
+    );
+
+    it.each([
+        ['names a dashboard', undefined, 'sales'],
+        [
+            'is stored in one',
+            { ...existingChart, dashboardUuid: 'dashboard-uuid' },
+            null,
+        ],
+    ])(
+        'refuses an access block on a chart that %s',
+        async (_, existing, dashboardSlug) => {
+            await expect(
+                upload(existing, { access, dashboardSlug }),
+            ).rejects.toThrow('cannot carry an access block');
+        },
+    );
 
     it('leaves an existing chart uploaded without it unchanged', async () => {
         const { create, upsertCharts } = await upload(existingChart);

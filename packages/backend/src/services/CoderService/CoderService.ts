@@ -5022,16 +5022,7 @@ export class CoderService extends BaseService {
             merge,
         };
 
-        // Access block preflight runs before any write; dashboard-owned
-        // chart definitions are not grantable and reject one outright.
-        if (
-            chartAsCode.access !== undefined &&
-            chartAsCode.dashboardSlug !== undefined
-        ) {
-            throw new ParameterError(
-                `Chart ${slug} is saved in a dashboard and cannot carry an access block`,
-            );
-        }
+        // Access block preflight runs before any write
         const directAccessAssignments = await this.prepareDirectAccessReplace({
             user,
             organizationUuid: project.organizationUuid,
@@ -5055,6 +5046,16 @@ export class CoderService extends BaseService {
             );
         }
         const [chart] = existingCharts;
+        // Dashboard-owned charts are not grantable. A null or empty
+        // dashboardSlug means no dashboard, as when the key is left out.
+        if (
+            chartAsCode.access !== undefined &&
+            (chartAsCode.dashboardSlug || chart?.dashboardUuid)
+        ) {
+            throw new ParameterError(
+                `Chart ${slug} is saved in a dashboard and cannot carry an access block`,
+            );
+        }
         const grantAccount =
             options.account?.authentication.type === 'oauth' &&
             options.account.authentication.agentConnectionGrant
