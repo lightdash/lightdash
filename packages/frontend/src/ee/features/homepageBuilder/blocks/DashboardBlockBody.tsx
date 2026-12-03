@@ -1,5 +1,6 @@
 import { type HomepageDashboardBlockHeight } from '@lightdash/common';
 import { Box, Button, Stack } from '@mantine/core';
+import { useElementSize } from '@mantine/hooks';
 import { useMemo, useState, type ComponentProps, type FC } from 'react';
 import {
     selectActiveTab,
@@ -11,6 +12,7 @@ import { ControlsEditorProvider } from '../../../../features/dashboardControls/C
 import { FilterBarPopoversProvider } from '../../../../features/dashboardFilters/FilterRequirements/FilterBarPopoversProvider';
 import DashboardTabs from '../../../../features/dashboardTabs';
 import { CanvasZoom } from '../../../../features/dashboardTabs/CanvasZoom';
+import { getViewModeActiveTabTiles } from '../../../../features/dashboardTabs/gridUtils';
 import DashboardProvider from '../../../../providers/Dashboard/DashboardProvider';
 import useDashboardContext from '../../../../providers/Dashboard/useDashboardContext';
 import '../../../../styles/react-grid.css';
@@ -18,9 +20,7 @@ import classes from './blockStyles.module.css';
 import {
     DASHBOARD_BLOCK_HEIGHT_PX,
     DASHBOARD_BLOCK_ZOOM,
-    doTilesOverflowHeight,
-    getTilesOnActiveTab,
-    getTilesWithinHeight,
+    startsBelowHeight,
 } from './dashboardBlockHeight';
 
 const noop = () => {};
@@ -76,29 +76,32 @@ const Preview: FC<{ height: HomepageDashboardBlockHeight }> = ({ height }) => {
     // The cap is in screen pixels; tiles are measured before the zoom
     const zoom = heightPx === null ? 1 : DASHBOARD_BLOCK_ZOOM;
     const unzoomedHeightPx = heightPx === null ? null : heightPx / zoom;
-    const { shownTiles, isOverflowing } = useMemo(() => {
+    const { shownTiles, hasTilesBelowHeight } = useMemo(() => {
         if (!dashboard || !storeTiles || unzoomedHeightPx === null) {
-            return { shownTiles: storeTiles, isOverflowing: false };
+            return { shownTiles: storeTiles, hasTilesBelowHeight: false };
         }
-        const tabTiles = getTilesOnActiveTab(
-            storeTiles,
-            dashboard.tabs,
-            activeTab?.uuid,
+        const firstVisibleTab = dashboard.tabs.find((tab) => !tab.hidden);
+        // Only this tab is cut: the other tabs are not mounted
+        const belowHeight = new Set(
+            getViewModeActiveTabTiles(
+                storeTiles,
+                dashboard.tabs,
+                activeTab?.uuid ?? firstVisibleTab?.uuid,
+            ).filter((tile) => startsBelowHeight(tile, unzoomedHeightPx)),
         );
-        if (!doTilesOverflowHeight(tabTiles, unzoomedHeightPx)) {
-            return { shownTiles: storeTiles, isOverflowing: false };
-        }
-        if (isExpanded) return { shownTiles: storeTiles, isOverflowing: true };
-        const visible = new Set(
-            getTilesWithinHeight(tabTiles, unzoomedHeightPx),
-        );
-        const hidden = new Set(tabTiles.filter((t) => !visible.has(t)));
         return {
-            // Only this tab is cut: the other tabs are not mounted
-            shownTiles: storeTiles.filter((tile) => !hidden.has(tile)),
-            isOverflowing: true,
+            shownTiles: isExpanded
+                ? storeTiles
+                : storeTiles.filter((tile) => !belowHeight.has(tile)),
+            hasTilesBelowHeight: belowHeight.size > 0,
         };
     }, [dashboard, storeTiles, activeTab?.uuid, isExpanded, unzoomedHeightPx]);
+    // Measured, not worked out from saved positions: a narrow screen stacks
+    // the tiles into one column
+    const { ref: contentRef, height: contentHeight } = useElementSize();
+    const isOverflowing =
+        heightPx !== null &&
+        (hasTilesBelowHeight || contentHeight * zoom > heightPx);
     const isClipped = isOverflowing && !isExpanded;
 
     if (!dashboard || !shownTiles) return null;
@@ -111,7 +114,11 @@ const Preview: FC<{ height: HomepageDashboardBlockHeight }> = ({ height }) => {
             >
                 <CanvasZoom zoom={zoom}>
                     {/* Laid out wider, then drawn smaller, to fill the column */}
-                    <Box w={`${100 / zoom}%`} ml={`${(100 - 100 / zoom) / 2}%`}>
+                    <Box
+                        ref={contentRef}
+                        w={`${100 / zoom}%`}
+                        ml={`${(100 - 100 / zoom) / 2}%`}
+                    >
                         <FilterBarPopoversProvider>
                             <DashboardTabs
                                 {...NO_EDITING}

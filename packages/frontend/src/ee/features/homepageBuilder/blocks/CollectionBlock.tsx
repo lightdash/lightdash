@@ -352,6 +352,9 @@ const CollectionPicker: FC<{
     registerApply: (commit: () => void) => void;
 }> = ({ projectUuid, initialSelected, onApply, registerApply }) => {
     const [tab, setTab] = useState<PickerTab>('content');
+    const [selectedSpaceUuid, setSelectedSpaceUuid] = useState<string | null>(
+        null,
+    );
     const [selected, setSelected] = useState<
         Map<string, HomepageCollectionItemRef>
     >(() => new Map(initialSelected.map((ref) => [ref.uuid, ref])));
@@ -416,7 +419,8 @@ const CollectionPicker: FC<{
                 {tab === 'content' && (
                     <SpaceBrowser
                         projectUuid={projectUuid}
-                        initialSpaceUuid={null}
+                        selectedSpaceUuid={selectedSpaceUuid}
+                        onSelectSpace={setSelectedSpaceUuid}
                         emptyHint="Pick a space on the left to add it, or to see its charts and dashboards."
                     >
                         {(space) => (

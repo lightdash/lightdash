@@ -1,13 +1,10 @@
 import {
-    type DashboardTab,
     type DashboardTile,
     type HomepageDashboardBlockHeight,
 } from '@lightdash/common';
 import {
     DEFAULT_ROW_HEIGHT,
-    getTilesOutsideHiddenTabs,
     GRID_MARGIN,
-    groupTilesByTab,
 } from '../../../../features/dashboardTabs/gridUtils';
 
 const GRID_ROW_PX = DEFAULT_ROW_HEIGHT + GRID_MARGIN[1];
@@ -28,29 +25,8 @@ export const DASHBOARD_BLOCK_HEIGHT_PX: Record<
     full: null,
 };
 
-/** Tiles that start inside the visible height: the rest wait for "Show more". */
-export const getTilesWithinHeight = (
-    tiles: DashboardTile[],
+/** True for a tile that starts below the visible height: it waits for "Show more". */
+export const startsBelowHeight = (
+    tile: Pick<DashboardTile, 'y'>,
     heightPx: number,
-): DashboardTile[] => tiles.filter((tile) => tile.y * GRID_ROW_PX < heightPx);
-
-export const doTilesOverflowHeight = (
-    tiles: DashboardTile[],
-    heightPx: number,
-): boolean => tiles.some((tile) => (tile.y + tile.h) * GRID_ROW_PX > heightPx);
-
-/** The tiles the dashboard shows for the tab the viewer is on. */
-export const getTilesOnActiveTab = (
-    tiles: DashboardTile[],
-    tabs: DashboardTab[],
-    activeTabUuid: string | undefined,
-): DashboardTile[] => {
-    const visibleTabs = tabs.filter((tab) => !tab.hidden);
-    // One visible tab or none: the dashboard shows a single grid
-    if (visibleTabs.length < 2) return getTilesOutsideHiddenTabs(tiles, tabs);
-    return (
-        groupTilesByTab(tiles, tabs).get(
-            activeTabUuid ?? visibleTabs[0].uuid,
-        ) ?? []
-    );
-};
+): boolean => tile.y * GRID_ROW_PX >= heightPx;

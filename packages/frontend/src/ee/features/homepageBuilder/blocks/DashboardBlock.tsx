@@ -115,6 +115,8 @@ const LiveDashboard: FC<LiveDashboardProps> = ({
             />
             {/* A dashboard that fails to render stays inside its block */}
             <SentryErrorBoundary
+                // A swapped dashboard starts without the last one's error
+                key={dashboard.uuid}
                 fallback={
                     <Text className={classes.dashedEmpty}>
                         This dashboard could not be shown here.

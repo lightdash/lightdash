@@ -96,12 +96,7 @@ export const getViewModeActiveTabTiles = (
 ): DashboardTile[] => {
     const visibleTabs = tabs.filter((tab) => !tab.hidden);
     if (visibleTabs.length <= 1) {
-        const hiddenTabUuids = new Set(
-            tabs.filter((tab) => tab.hidden).map((tab) => tab.uuid),
-        );
-        return tiles.filter(
-            (tile) => !tile.tabUuid || !hiddenTabUuids.has(tile.tabUuid),
-        );
+        return getTilesOutsideHiddenTabs(tiles, tabs);
     }
     const tabUuids = new Set(tabs.map((tab) => tab.uuid));
     const defaultTabUuid = tabs[0]?.uuid;

@@ -11,6 +11,7 @@ import {
     Stack,
     Text,
     TextInput,
+    UnstyledButton,
 } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconCheck, IconLock, IconSearch } from '@tabler/icons-react';
@@ -54,17 +55,21 @@ const DashboardList: FC<{
     currentDashboardUuid: string | null;
     onPick: (dashboardUuid: string) => void;
 }> = ({ projectUuid, spaceUuid, search, currentDashboardUuid, onPick }) => {
-    const { data, isFetching, hasNextPage, fetchNextPage, isFetchingNextPage } =
-        useInfiniteContent(
-            {
-                projectUuids: [projectUuid],
-                spaceUuids: spaceUuid ? [spaceUuid] : undefined,
-                contentTypes: [ContentType.DASHBOARD],
-                search: search.length > 0 ? search : undefined,
-                pageSize: PAGE_SIZE,
-            },
-            { keepPreviousData: true },
-        );
+    // No previous results kept: a stale row would pick the wrong dashboard
+    const {
+        data,
+        isFetching,
+        isError,
+        hasNextPage,
+        fetchNextPage,
+        isFetchingNextPage,
+    } = useInfiniteContent({
+        projectUuids: [projectUuid],
+        spaceUuids: spaceUuid ? [spaceUuid] : undefined,
+        contentTypes: [ContentType.DASHBOARD],
+        search: search.length > 0 ? search : undefined,
+        pageSize: PAGE_SIZE,
+    });
     const dashboards = (data?.pages ?? [])
         .flatMap((page) => page.data)
         .sort(byLastUpdated);
@@ -76,6 +81,13 @@ const DashboardList: FC<{
                 <Skeleton h={24} />
                 <Skeleton h={24} />
             </Stack>
+        );
+    }
+    if (isError) {
+        return (
+            <Text size="sm" c="dimmed" p="sm">
+                Could not load dashboards. Try again.
+            </Text>
         );
     }
     if (dashboards.length === 0) {
@@ -90,27 +102,28 @@ const DashboardList: FC<{
     return (
         <Stack gap={2}>
             {dashboards.map((dashboard) => (
-                <Group
+                <UnstyledButton
                     key={dashboard.uuid}
-                    gap="sm"
-                    wrap="nowrap"
+                    w="100%"
                     className={classes.pickerRow}
                     onClick={() => onPick(dashboard.uuid)}
                 >
-                    <MantineIcon icon={DashboardIcon} color="dimmed" />
-                    <Text size="sm" fw={500} flex={1} truncate>
-                        {dashboard.name}
-                    </Text>
-                    {/* Across spaces, the space is what tells two apart */}
-                    {spaceUuid === null ? (
-                        <Text size="xs" c="dimmed" truncate maw={200}>
-                            {dashboard.space?.name}
+                    <Group gap="sm" wrap="nowrap">
+                        <MantineIcon icon={DashboardIcon} color="dimmed" />
+                        <Text size="sm" fw={500} flex={1} truncate>
+                            {dashboard.name}
                         </Text>
-                    ) : null}
-                    {dashboard.uuid === currentDashboardUuid ? (
-                        <MantineIcon icon={IconCheck} />
-                    ) : null}
-                </Group>
+                        {/* Across spaces, the space is what tells two apart */}
+                        {spaceUuid === null ? (
+                            <Text size="xs" c="dimmed" truncate maw={200}>
+                                {dashboard.space?.name}
+                            </Text>
+                        ) : null}
+                        {dashboard.uuid === currentDashboardUuid ? (
+                            <MantineIcon icon={IconCheck} />
+                        ) : null}
+                    </Group>
+                </UnstyledButton>
             ))}
             {hasNextPage ? (
                 <Button
@@ -143,6 +156,8 @@ const DashboardPicker: FC<Omit<Props, 'opened' | 'onClose'>> = ({
     initialSpaceUuid,
     onPick,
 }) => {
+    const [selectedSpaceUuid, setSelectedSpaceUuid] =
+        useState(initialSpaceUuid);
     const [search, setSearch] = useState('');
     const [debouncedSearch] = useDebouncedValue(search.trim(), 300);
 
@@ -168,7 +183,8 @@ const DashboardPicker: FC<Omit<Props, 'opened' | 'onClose'>> = ({
                 ) : (
                     <SpaceBrowser
                         projectUuid={projectUuid}
-                        initialSpaceUuid={initialSpaceUuid}
+                        selectedSpaceUuid={selectedSpaceUuid}
+                        onSelectSpace={setSelectedSpaceUuid}
                         emptyHint="Pick a space on the left to see its dashboards."
                     >
                         {(space) => (
