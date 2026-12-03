@@ -54,20 +54,9 @@ export const isFirstSourceRemoved = ({
     hasSources: boolean;
 }): boolean => dbtConnectionType === DbtProjectType.NONE && hasSources;
 
-export const getPerSourceCompileState = ({
-    dbtConnectionType,
-    sources,
-}: {
-    dbtConnectionType: DbtProjectType;
-    sources: PerSourceCompileStateSource[];
-}): PerSourceCompileState | null => {
-    if (
-        isFirstSourceRemoved({
-            dbtConnectionType,
-            hasSources: sources.length > 0,
-        })
-    )
-        return 'firstSourceRemoved';
+const getStoredSourcesState = (
+    sources: PerSourceCompileStateSource[],
+): PerSourceCompileState | null => {
     if (
         sources.some(
             (source) =>
@@ -89,6 +78,20 @@ export const getPerSourceCompileState = ({
     return null;
 };
 
+export const getPerSourceCompileState = ({
+    dbtConnectionType,
+    sources,
+}: {
+    dbtConnectionType: DbtProjectType;
+    sources: PerSourceCompileStateSource[];
+}): PerSourceCompileState | null =>
+    isFirstSourceRemoved({
+        dbtConnectionType,
+        hasSources: sources.length > 0,
+    })
+        ? 'firstSourceRemoved'
+        : getStoredSourcesState(sources);
+
 const stateReasons: Record<
     PerSourceCompileState,
     (sources: PerSourceCompileStateSource[]) => string
@@ -102,12 +105,32 @@ const stateReasons: Record<
         `it has a source in ${findSourceInAnotherPlace(sources)}`,
 };
 
-export const assertFlagOffCompileSupported = (
-    project: Parameters<typeof getPerSourceCompileState>[0],
+const assertNoPerSourceCompileState = (
+    state: PerSourceCompileState | null,
+    sources: PerSourceCompileStateSource[],
 ): void => {
-    const state = getPerSourceCompileState(project);
     if (state === null) return;
     throw new ParameterError(
-        `This project uses per-source compile because ${stateReasons[state](project.sources)}. Turn on the feature flag "${FeatureFlags.IndividualDbtSourceCompile}" to refresh it.`,
+        `This project uses per-source compile because ${stateReasons[state](sources)}. Turn on the feature flag "${FeatureFlags.IndividualDbtSourceCompile}" to refresh it.`,
     );
+};
+
+export const assertFlagOffCompileSupported = (
+    project: Parameters<typeof getPerSourceCompileState>[0],
+): void =>
+    assertNoPerSourceCompileState(
+        getPerSourceCompileState(project),
+        project.sources,
+    );
+
+export const assertFlagOffPreviewCopySupported = (
+    sources: PerSourceCompileStateSource[],
+): void => {
+    if (
+        sources.every(
+            (source) => source.isPrimary || isCliDeployedSource(source),
+        )
+    )
+        return;
+    assertNoPerSourceCompileState(getStoredSourcesState(sources), sources);
 };

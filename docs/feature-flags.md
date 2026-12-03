@@ -881,7 +881,13 @@ The flag is a one-way switch for a project in one of these states:
 - an additional source is a source that the Lightdash CLI deploys.
 
 With the flag off, a refresh of such a project fails at the start with a
-message that names the flag. Nothing is deleted. The sources list of a project
+message that names the flag. Nothing is deleted. A preview with no dbt
+connection of its own is an exception to the first state: with the flag off,
+it copies the upstream explores when it has no sources, when its sources are
+dbt sources in GitHub or Bitbucket and uploaded manifests only, or when the
+CLI deploys every source. When its
+sources are in one of the other states, its refresh fails at the start with
+the same message and copies nothing. The sources list of a project
 with no dbt connection of its own and with sources shows only the stored
 sources, so the name of the removed first source is free. With the flag off,
 the sources API does not reserve that name.
