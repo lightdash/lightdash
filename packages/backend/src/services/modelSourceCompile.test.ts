@@ -9,22 +9,31 @@ import {
     serverCompilesModelSources,
 } from './modelSourceCompile';
 
-const models = (enabled: boolean, hasSources: boolean) => ({
+const models = (
+    enabled: boolean,
+    hasSources: boolean,
+    hasServerCompiledSources = hasSources,
+) => ({
     featureFlagModel: {
         get: vi.fn(async () => ({ id: 'flag', enabled })),
     },
-    projectDbtSourcesModel: { hasSources: vi.fn(async () => hasSources) },
+    projectDbtSourcesModel: {
+        hasSources: vi.fn(async () => hasSources),
+        hasServerCompiledSources: vi.fn(async () => hasServerCompiledSources),
+    },
 });
 
 const load = (
     loaded: ReturnType<typeof models>,
     dbtConnectionType: DbtProjectType,
+    includeCliDeployedSources?: boolean,
 ) =>
     loadModelSourceCompileState(loaded, {
         projectUuid: 'project',
         dbtConnectionType,
         userUuid: 'user',
         organizationUuid: 'org',
+        includeCliDeployedSources,
     });
 
 describe('loadModelSourceCompileState', () => {
@@ -36,6 +45,9 @@ describe('loadModelSourceCompileState', () => {
         );
         expect(loaded.featureFlagModel.get).not.toHaveBeenCalled();
         expect(loaded.projectDbtSourcesModel.hasSources).not.toHaveBeenCalled();
+        expect(
+            loaded.projectDbtSourcesModel.hasServerCompiledSources,
+        ).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -51,10 +63,30 @@ describe('loadModelSourceCompileState', () => {
                 expected,
             );
             expect(
-                loaded.projectDbtSourcesModel.hasSources,
+                loaded.projectDbtSourcesModel.hasServerCompiledSources,
             ).toHaveBeenCalledTimes(enabled ? 1 : 0);
         },
     );
+
+    it('treats a project whose only sources are deployed by the Lightdash CLI as a CLI project', async () => {
+        const loaded = models(true, true, false);
+
+        await expect(load(loaded, DbtProjectType.NONE)).resolves.toBe(
+            'cli_only',
+        );
+        expect(loaded.projectDbtSourcesModel.hasSources).not.toHaveBeenCalled();
+    });
+
+    it('counts the sources that the Lightdash CLI deploys when asked, with the same read as today', async () => {
+        const loaded = models(true, true, false);
+
+        await expect(load(loaded, DbtProjectType.NONE, true)).resolves.toBe(
+            'model_sources',
+        );
+        expect(
+            loaded.projectDbtSourcesModel.hasServerCompiledSources,
+        ).not.toHaveBeenCalled();
+    });
 });
 
 describe('serverCompilesModelSources', () => {

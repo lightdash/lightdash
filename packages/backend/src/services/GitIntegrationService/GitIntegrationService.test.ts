@@ -266,7 +266,11 @@ describe('GitIntegrationService', () => {
                 });
                 const restoreSources = Object.assign(
                     PROJECT_DBT_SOURCES_MODEL,
-                    { hasSources: vi.fn().mockResolvedValue(hasSources) },
+                    {
+                        hasServerCompiledSources: vi
+                            .fn()
+                            .mockResolvedValue(hasSources),
+                    },
                 );
                 return () => {
                     PROJECT_MODEL.get.mockResolvedValue(project);
@@ -274,7 +278,10 @@ describe('GitIntegrationService', () => {
                         id: 'individual-dbt-source-compile',
                         enabled: false,
                     });
-                    Reflect.deleteProperty(restoreSources, 'hasSources');
+                    Reflect.deleteProperty(
+                        restoreSources,
+                        'hasServerCompiledSources',
+                    );
                 };
             };
 

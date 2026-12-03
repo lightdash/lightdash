@@ -608,7 +608,7 @@ describe('a project whose models are only in its sources', () => {
     ) => `This deploy was not saved and nothing in the project changed.
 The project has several dbt sources and Lightdash could not tell which one these explores belong to: ${reason}.
 
-This project has no dbt connection of its own, so each deploy must match one of its sources. To fix it, add the repository you deploy from as a source in the project settings: Lightdash then compiles it, and you do not need to deploy it. If the sources show no dbt project name yet, refresh the project in Lightdash, then deploy again.
+This project has no dbt connection of its own, so each deploy must match one of its sources. To fix it, add the repository you deploy from as a source in the project settings: Lightdash then compiles it, and you do not need to deploy it. To keep deploying it with the Lightdash CLI, add a source that the Lightdash CLI deploys in the project settings, then deploy with --source <source name>. If the sources show no dbt project name yet, refresh the project in Lightdash, then deploy again.
 
 Sources in this project: Replica models.`;
 
@@ -651,6 +651,78 @@ Sources in this project: Replica models.`;
             statusCode: 409,
             message: expectedMessage(
                 'no source in this project provides the dbt project analytics',
+            ),
+        });
+    });
+});
+
+describe('a source that the Lightdash CLI deploys', () => {
+    const cliRow = {
+        projectDbtSourceUuid: 'marketing-cli',
+        name: 'marketing_cli',
+        warehouseConnectionUuid: null,
+        warehouseLocation: { database: null, schema: null },
+        dbtConnection: { type: 'none' },
+    };
+    const pulledRow = {
+        projectDbtSourceUuid: 'extra',
+        name: 'Replica models',
+        warehouseConnectionUuid: null,
+        warehouseLocation: { database: 'other', schema: null },
+    };
+    const withCliRow = () => {
+        const { models, args } = setup();
+        models.projectDbtSourcesModel.getSourcesWithBindings.mockResolvedValue([
+            pulledRow,
+            cliRow,
+        ]);
+        models.projectModel.getAllExploresFromCache.mockResolvedValue({
+            orders: explore('orders', 'extra'),
+        });
+        args.explores = [explore('campaigns', undefined, 'marketing')];
+        return { models, args };
+    };
+
+    test('takes the first deploy when it names the CLI source', async () => {
+        const { models, args } = withCliRow();
+
+        await expect(
+            inferCliDeploySource(models, {
+                ...args,
+                cliDeploy: { sourceUuid: 'marketing-cli', target: null },
+            }),
+        ).resolves.toMatchObject({
+            sourceUuid: 'marketing-cli',
+            method: 'explicit',
+            droppedExploreCount: 0,
+        });
+    });
+
+    test('finds the CLI source from its saved explores when a later deploy names no source', async () => {
+        const { models, args } = withCliRow();
+        models.projectModel.getAllExploresFromCache.mockResolvedValue({
+            orders: explore('orders', 'extra'),
+            campaigns: explore('campaigns', 'marketing-cli', 'marketing'),
+        });
+
+        await expect(inferCliDeploySource(models, args)).resolves.toMatchObject(
+            {
+                sourceUuid: 'marketing-cli',
+                method: 'package_match',
+            },
+        );
+    });
+
+    test('refuses a first deploy that names no source, and says how to add a CLI source', async () => {
+        const { models, args } = withCliRow();
+        const loadCompileState = vi.fn(async () => 'model_sources' as const);
+
+        await expect(
+            inferCliDeploySource({ ...models, loadCompileState }, args),
+        ).rejects.toMatchObject({
+            statusCode: 409,
+            message: expect.stringContaining(
+                'add a source that the Lightdash CLI deploys in the project settings, then deploy with --source <source name>',
             ),
         });
     });

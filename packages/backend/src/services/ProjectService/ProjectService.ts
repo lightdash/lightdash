@@ -566,6 +566,7 @@ import {
     withoutClientBindings,
     type CliDeploySelection,
 } from '../cliDeploy';
+import { splitCliDeployedSources } from '../cliDeployedSource';
 import type { DirectAccessService } from '../DirectAccess/DirectAccessService';
 import { inferCliDeploySource } from '../inferCliDeploySource';
 import {
@@ -4386,6 +4387,7 @@ export class ProjectService
                                       userUuid: args.userUuid,
                                       organizationUuid:
                                           project.organizationUuid,
+                                      includeCliDeployedSources: true,
                                   },
                               );
                           },
@@ -9345,13 +9347,18 @@ export class ProjectService
                   })),
               )
             : null;
-        const carriedDbtSourceUuids =
-            dbtSources !== null &&
+        const { compiledSources, cliDeployedSources } = splitCliDeployedSources(
+            dbtSources ?? [],
+        );
+        const carriedDbtSourceUuids = [
+            ...(dbtSources !== null &&
             !dbtSources.some((source) => source.isPrimary)
                 ? [identity.dbtSourceUuid]
-                : [];
+                : []),
+            ...cliDeployedSources.map((source) => source.projectDbtSourceUuid),
+        ];
         const tasks = dbtSources
-            ? dbtSources
+            ? compiledSources
                   .filter(
                       (source): source is CompilableDbtSource =>
                           source.dbtConnection !== null,
@@ -9580,8 +9587,9 @@ export class ProjectService
             mergedManifest,
         );
         const joinAvailability = compileGroupAvailability(
-            dbtSources ?? sources,
+            dbtSources ? compiledSources : sources,
             isolation.failedSourceUuids,
+            cliDeployedSources,
         );
         const compileWarehouseClient = shared.connection.deriveClient(
             shared.connection.connectionCredentials,
