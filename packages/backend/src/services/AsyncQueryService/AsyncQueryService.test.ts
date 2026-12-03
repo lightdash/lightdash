@@ -6,6 +6,7 @@ import {
     AgentCapability,
     AiAccessRefusalReason,
     AiAccessRefusedError,
+    AndFilterGroup,
     AnyType,
     ApiConnectorType,
     assertUnreachable,
@@ -17166,6 +17167,18 @@ describe('AsyncQueryService', () => {
                     });
                 },
             );
+
+            test('an aggregate ignores a limit and filters a search would reject', async () => {
+                const { prepare, search } = buildSearch();
+
+                await search({
+                    aggregate: 'max',
+                    limit: Number.MAX_SAFE_INTEGER,
+                    filters: {} as AndFilterGroup,
+                });
+
+                expect(prepare.mock.calls[0][0].metricQuery.limit).toBe(1);
+            });
 
             test.each([undefined, 'max' as const])(
                 'a user who cannot view the project is refused (aggregate: %s)',

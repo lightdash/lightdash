@@ -9168,9 +9168,10 @@ export class AsyncQueryService extends ProjectService {
             table,
             initialFieldId,
             search,
-            limit,
+            // An aggregate ignores limit and filters, so they are not validated either
+            limit: aggregate ? 1 : limit,
             maxLimit,
-            filters,
+            filters: aggregate ? undefined : filters,
             exploreResolver: this.projectModel,
             userAttributes: mergedUserAttributes,
         });
