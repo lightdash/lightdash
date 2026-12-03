@@ -1,3 +1,11 @@
+# [3.506.0](https://github.com/lightdash/lightdash/compare/3.505.2...3.506.0) (2026-12-03)
+
+
+### Features
+
+* create a spreadsheet from Google Sheets sync setup ([#33970](https://github.com/lightdash/lightdash/issues/33970)) ([5f3a32b](https://github.com/lightdash/lightdash/commit/5f3a32b563d1be11a0dd8eefe5ce2cdc6403d3b9))
+* **semantic-studio:** show where each model reaches in Explore and which AI agents can use it ([#33924](https://github.com/lightdash/lightdash/issues/33924)) ([33414d2](https://github.com/lightdash/lightdash/commit/33414d240231792bb2447d45f93e030509b3749d))
+
 ## [3.505.2](https://github.com/lightdash/lightdash/compare/3.505.1...3.505.2) (2026-12-03)
 
 
