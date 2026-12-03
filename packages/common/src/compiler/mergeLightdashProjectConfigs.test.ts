@@ -2,6 +2,7 @@ import {
     DEFAULT_SPOTLIGHT_CONFIG,
     type LightdashProjectConfig,
 } from '../types/lightdashProjectConfig';
+import { loadLightdashProjectConfig } from '../utils/loadLightdashProjectConfig';
 import { mergeLightdashProjectConfigs } from './mergeLightdashProjectConfigs';
 
 const none: LightdashProjectConfig = { spotlight: DEFAULT_SPOTLIGHT_CONFIG };
@@ -86,5 +87,156 @@ describe('mergeLightdashProjectConfigs', () => {
                 { sourceName: 'b', config: structuredClone(jaffle) },
             ]).warnings,
         ).toEqual([]);
+    });
+
+    describe('a section that is empty in a config file', () => {
+        it.each([
+            'spotlight',
+            'parameters',
+            'custom_granularities',
+            'defaults',
+            'table_groups',
+            'content_as_code',
+        ])('treats an empty %s section as absent', async (section) => {
+            const empty = await loadLightdashProjectConfig(`${section}:\n`);
+            const sources = [
+                { sourceName: 'empty', config: empty },
+                { sourceName: 'jaffle', config: jaffle },
+                { sourceName: 'yaml', config: yaml },
+            ];
+            const absent = [sources[1], sources[2]];
+
+            expect(mergeLightdashProjectConfigs(sources)).toEqual(
+                mergeLightdashProjectConfigs(absent),
+            );
+        });
+
+        it('takes an empty section from a later source as absent too', async () => {
+            const withEmptySections = await loadLightdashProjectConfig(
+                [
+                    'spotlight:',
+                    'parameters:',
+                    'custom_granularities:',
+                    'defaults:',
+                    'table_groups:',
+                    'content_as_code:',
+                    '',
+                ].join('\n'),
+            );
+
+            expect(
+                mergeLightdashProjectConfigs([
+                    { sourceName: 'jaffle', config: jaffle },
+                    { sourceName: 'empty', config: withEmptySections },
+                    { sourceName: 'yaml', config: yaml },
+                ]),
+            ).toEqual(
+                mergeLightdashProjectConfigs([
+                    { sourceName: 'jaffle', config: jaffle },
+                    { sourceName: 'yaml', config: yaml },
+                ]),
+            );
+        });
+
+        it('treats a config file with only empty sections as no config', async () => {
+            const onlyEmptySections = await loadLightdashProjectConfig(
+                'spotlight:\nparameters:\n',
+            );
+
+            expect(
+                mergeLightdashProjectConfigs([
+                    { sourceName: 'empty', config: onlyEmptySections },
+                    { sourceName: 'yaml', config: yaml },
+                ]),
+            ).toEqual({ config: yaml, warnings: [] });
+        });
+    });
+
+    describe('keys named like built-in object properties', () => {
+        const builtInNames = ['constructor', 'toString', 'hasOwnProperty'];
+        const parametersNamed = (
+            names: string[],
+            label: string,
+        ): LightdashProjectConfig => ({
+            spotlight: DEFAULT_SPOTLIGHT_CONFIG,
+            parameters: Object.fromEntries(
+                names.map((name) => [name, { label }]),
+            ),
+        });
+
+        it('keeps them', () => {
+            const { config, warnings } = mergeLightdashProjectConfigs([
+                {
+                    sourceName: 'a',
+                    config: parametersNamed(builtInNames, 'From a'),
+                },
+                { sourceName: 'b', config: jaffle },
+            ]);
+
+            expect(Object.keys(config.parameters ?? {}).sort()).toEqual(
+                [...builtInNames, 'region'].sort(),
+            );
+            expect(config.parameters?.constructor).toEqual({
+                label: 'From a',
+            });
+            expect(warnings).toEqual([]);
+        });
+
+        it('reports a conflict on them with the right source', () => {
+            const { config, warnings } = mergeLightdashProjectConfigs([
+                {
+                    sourceName: 'a',
+                    config: parametersNamed(['toString'], 'From a'),
+                },
+                {
+                    sourceName: 'b',
+                    config: parametersNamed(['toString'], 'From b'),
+                },
+            ]);
+
+            expect(config.parameters?.toString).toEqual({ label: 'From a' });
+            expect(warnings).toEqual([
+                'Project config "parameters.toString" is defined in sources "a" and "b" with different values. The value from "a" is used.',
+            ]);
+        });
+
+        it('keeps a __proto__ key as a plain key and does not change the prototype', async () => {
+            const withProtoKey = await loadLightdashProjectConfig(
+                [
+                    'parameters:',
+                    '  __proto__:',
+                    '    label: Proto',
+                    '    allow_custom_values: true',
+                    'table_groups:',
+                    '  __proto__:',
+                    '    label: Proto group',
+                    '',
+                ].join('\n'),
+            );
+
+            const { config } = mergeLightdashProjectConfigs([
+                { sourceName: 'a', config: withProtoKey },
+                { sourceName: 'b', config: jaffle },
+            ]);
+
+            expect(Object.keys(config.parameters ?? {}).sort()).toEqual([
+                '__proto__',
+                'region',
+            ]);
+            expect(
+                Object.getOwnPropertyDescriptor(config.parameters, '__proto__')
+                    ?.value,
+            ).toEqual({ label: 'Proto', allow_custom_values: true });
+            expect(Object.getPrototypeOf(config.parameters)).toBe(
+                Object.prototype,
+            );
+            expect(Object.getPrototypeOf(config.table_groups)).toBe(
+                Object.prototype,
+            );
+            expect(Object.keys(config.table_groups ?? {}).sort()).toEqual([
+                '__proto__',
+                'finance',
+            ]);
+        });
     });
 });
