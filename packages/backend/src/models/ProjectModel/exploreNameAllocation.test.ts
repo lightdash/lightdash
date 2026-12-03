@@ -4,10 +4,14 @@ import {
     SupportedDbtAdapter,
     type DbtExploreIdentity,
     type Explore,
+    type ExploreError,
 } from '@lightdash/common';
 import knex from 'knex';
 import { getTracker, MockClient, RawQuery, Tracker } from 'knex-mock-client';
-import { allocateStagedExploreNames } from './exploreNameAllocation';
+import {
+    allocateStagedExploreNames,
+    type ExploreNaming,
+} from './exploreNameAllocation';
 
 const projectUuid = 'project-uuid';
 const primaryUuid = 'primary-source';
@@ -96,19 +100,19 @@ describe('allocateStagedExploreNames', () => {
         allocations,
         staged,
         sourceName = 'jaffle_core',
+        sources = [{ project_dbt_source_uuid: yamlUuid, name: 'lyo' }],
     }: {
         allocations: object[];
         staged: Explore[];
         sourceName?: string;
+        sources?: { project_dbt_source_uuid: string; name: string }[];
     }) => {
         tracker.on
             .select(table('projects'))
             .response([
                 { dbt_source_uuid: primaryUuid, dbt_source_name: sourceName },
             ]);
-        tracker.on
-            .select(table('project_dbt_sources'))
-            .response([{ project_dbt_source_uuid: yamlUuid, name: 'lyo' }]);
+        tracker.on.select(table('project_dbt_sources')).response(sources);
         tracker.on.select(table('cached_explore')).response([]);
         tracker.on
             .select(table('explore_name_allocations'))
@@ -128,13 +132,17 @@ describe('allocateStagedExploreNames', () => {
         tracker.on.insert(table('cached_explore_staging')).response([]);
     };
 
-    const allocate = (models: DbtExploreIdentity[]) =>
+    const allocate = (
+        models: DbtExploreIdentity[],
+        naming: Partial<ExploreNaming> = {},
+    ) =>
         database.transaction((trx) =>
             allocateStagedExploreNames(trx, projectUuid, saveUuid, {
                 mode: 'refresh',
                 models,
                 refreshedSourceUuids: [primaryUuid, yamlUuid],
                 warnings: [],
+                ...naming,
             }),
         );
 
@@ -214,5 +222,125 @@ describe('allocateStagedExploreNames', () => {
         expect(
             (yamlExplore as Explore).warnings?.map(({ type }) => type),
         ).toEqual([InlineErrorType.EXPLORE_NAME_COLLISION]);
+    });
+    describe('a model whose qualified name another source holds', () => {
+        const zzUuid = 'zz-source';
+        const cliUuid = 'cli-source';
+        const zzCustomers = identity(zzUuid, 'zz', 'zz_models');
+        const zzJoiner: DbtExploreIdentity = {
+            sourceUuid: zzUuid,
+            sourceName: 'zz',
+            packageName: 'zz_models',
+            uniqueId: 'model.zz_models.joiner',
+            modelName: 'joiner',
+        };
+        const cliHolder: DbtExploreIdentity = {
+            sourceUuid: cliUuid,
+            sourceName: 'cli_b',
+            packageName: 'cli_models',
+            uniqueId: 'model.cli_models.zz__customers',
+            modelName: 'zz__customers',
+        };
+        const joinerExplore = (): Explore => {
+            const joiner = stagedExplore('joiner', zzJoiner);
+            return {
+                ...joiner,
+                label: 'Joiner',
+                tables: {
+                    joiner: {
+                        ...joiner.tables.joiner,
+                        label: 'Joiner',
+                        originalName: 'joiner',
+                    },
+                    customers: stagedExplore('customers', zzCustomers).tables
+                        .customers,
+                },
+            };
+        };
+        const refreshZz = (naming: Partial<ExploreNaming>) => {
+            respond({
+                sources: [
+                    { project_dbt_source_uuid: zzUuid, name: 'zz' },
+                    { project_dbt_source_uuid: cliUuid, name: 'cli_b' },
+                ],
+                allocations: [
+                    ownedAllocation(
+                        'customers',
+                        'primary',
+                        'jaffle_core',
+                        primaryCustomers,
+                    ),
+                    ownedAllocation(
+                        'zz__customers',
+                        cliUuid,
+                        'cli_b',
+                        cliHolder,
+                    ),
+                ],
+                staged: [
+                    stagedExplore('customers', zzCustomers),
+                    joinerExplore(),
+                ],
+            });
+            return allocate([zzCustomers, zzJoiner], {
+                refreshedSourceUuids: [zzUuid],
+                ...naming,
+            });
+        };
+        const errorExplores = (explores: (Explore | ExploreError)[]) =>
+            explores.filter(isExploreError);
+
+        test('gives both error explores the source that produced them', async () => {
+            const result = await refreshZz({
+                compileSourcesIndividually: true,
+            });
+
+            expect(
+                errorExplores(result.explores).map((explore) => [
+                    explore.name,
+                    (explore as ExploreError & { dbtSourceUuid?: string })
+                        .dbtSourceUuid,
+                ]),
+            ).toEqual([
+                ['zz__customers__conflict', zzUuid],
+                ['joiner', zzUuid],
+            ]);
+        });
+
+        test('tells the user to refresh, because Lightdash pulls the source', async () => {
+            const result = await refreshZz({
+                compileSourcesIndividually: true,
+            });
+
+            expect(
+                errorExplores(result.explores).map(
+                    (explore) => explore.errors[0].message,
+                ),
+            ).toEqual([
+                'Model "customers" (model.zz_models.customers) cannot use explore name "zz__customers" because it is owned by model "zz__customers" from source "cli_b" (model.cli_models.zz__customers). Rename the source, package or model, then refresh the project.',
+                'Model "customers" (model.zz_models.customers) cannot use explore name "zz__customers" because it is owned by model "zz__customers" from source "cli_b" (model.cli_models.zz__customers). Rename the source, package or model, then refresh the project.',
+            ]);
+        });
+
+        test('keeps the error explores and their text as before with the flag off', async () => {
+            const result = await refreshZz({});
+
+            expect(errorExplores(result.explores)).toEqual([
+                expect.not.objectContaining({
+                    dbtSourceUuid: expect.anything(),
+                }),
+                expect.not.objectContaining({
+                    dbtSourceUuid: expect.anything(),
+                }),
+            ]);
+            expect(
+                errorExplores(result.explores).map(
+                    (explore) => explore.errors[0].message,
+                ),
+            ).toEqual([
+                'Model "customers" (model.zz_models.customers) cannot use explore name "zz__customers" because it is owned by model "zz__customers" from source "cli_b" (model.cli_models.zz__customers). Rename the source, package or model and deploy again.',
+                'Model "customers" (model.zz_models.customers) cannot use explore name "zz__customers" because it is owned by model "zz__customers" from source "cli_b" (model.cli_models.zz__customers). Rename the source, package or model and deploy again.',
+            ]);
+        });
     });
 });

@@ -1,4 +1,10 @@
-import { ConflictError, WarehouseTypes, type Explore } from '@lightdash/common';
+import {
+    ConflictError,
+    InlineErrorType,
+    WarehouseTypes,
+    type Explore,
+    type ExploreError,
+} from '@lightdash/common';
 import { inferCliDeploySource } from './inferCliDeploySource';
 import { validExplore } from './ProjectService/ProjectService.mock';
 
@@ -833,5 +839,53 @@ describe('a first source bound to another connection', () => {
         expect(
             models.warehouseConnectionModel.getCredentials,
         ).not.toHaveBeenCalled();
+    });
+});
+
+describe("another source's name conflict", () => {
+    const conflictExplore = (
+        name: string,
+        sourceUuid?: string,
+    ): ExploreError & { dbtSourceUuid?: string } => ({
+        name,
+        label: name,
+        errors: [
+            {
+                type: InlineErrorType.EXPLORE_NAME_COLLISION,
+                message: 'Model "customers" cannot use explore name.',
+            },
+        ],
+        ...(sourceUuid ? { dbtSourceUuid: sourceUuid } : {}),
+    });
+
+    test('takes a deploy that names no source when the conflict error explores carry their source', async () => {
+        const { models, args } = setup();
+        models.projectModel.getAllExploresFromCache.mockResolvedValue({
+            orders: explore('orders', 'primary'),
+            extra__customers__conflict: conflictExplore(
+                'extra__customers__conflict',
+                'extra',
+            ),
+            joiner: conflictExplore('joiner', 'extra'),
+        });
+
+        await expect(inferCliDeploySource(models, args)).resolves.toMatchObject(
+            { sourceUuid: 'primary', method: 'package_match' },
+        );
+    });
+
+    test('still refuses a deploy that names no source while saved conflict error explores carry no source', async () => {
+        const { models, args } = setup();
+        models.projectModel.getAllExploresFromCache.mockResolvedValue({
+            orders: explore('orders', 'primary'),
+            joiner: conflictExplore('joiner'),
+        });
+
+        await expect(inferCliDeploySource(models, args)).rejects.toMatchObject({
+            statusCode: 409,
+            message: expectedMessage(
+                'the saved explores do not identify their dbt source; refresh the project in Lightdash',
+            ),
+        });
     });
 });
