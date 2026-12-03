@@ -24,6 +24,42 @@ import MantineModal from '../../components/common/MantineModal';
 import { useSaveAiServiceAccount, useTestAiServiceAccount } from './api';
 import { getSnowflakeAiPrincipal } from './snowflakeAiPrincipal';
 
+const PRIVATE_KEY_LABELS = [
+    'PRIVATE KEY',
+    'ENCRYPTED PRIVATE KEY',
+    'RSA PRIVATE KEY',
+];
+
+const PRIVATE_KEY_FORMAT_MESSAGE =
+    'Paste the whole private key, including the -----BEGIN PRIVATE KEY----- and -----END PRIVATE KEY----- lines.';
+
+const getPrivateKeyError = (value: string): string | null => {
+    const key = value
+        .trim()
+        .replace(/^(["'])([\s\S]*)\1$/, '$2')
+        .replace(/\\r\\n|\\n|\\r/g, '\n')
+        .trim();
+    if (!key) return 'Upload or paste the private key.';
+    if (/-----BEGIN (?:RSA )?PUBLIC KEY-----/.test(key))
+        return 'This is a public key. Use the private key that pairs with it.';
+    if (key.includes('-----BEGIN OPENSSH PRIVATE KEY-----'))
+        return 'OpenSSH private keys are not supported. Export the key as a PKCS#8 .p8 file.';
+    const envelope = key.match(
+        /-----BEGIN ([A-Z ]+)-----([\s\S]*?)-----END ([A-Z ]+)-----/,
+    );
+    if (envelope) {
+        const [, begin, body, end] = envelope;
+        return PRIVATE_KEY_LABELS.includes(begin) &&
+            begin === end &&
+            body.trim()
+            ? null
+            : PRIVATE_KEY_FORMAT_MESSAGE;
+    }
+    return /^MII[A-Za-z0-9+/]+={0,2}$/.test(key.replace(/\s+/g, ''))
+        ? null
+        : PRIVATE_KEY_FORMAT_MESSAGE;
+};
+
 const SnowflakeAiServiceAccountFeedback = ({
     result,
     error,
@@ -84,6 +120,7 @@ export const SnowflakeAiServiceAccountForm = ({
             role: '',
             warehouse: '',
         },
+        validateInputOnBlur: true,
         onValuesChange: () => {
             test.reset();
             save.reset();
@@ -92,12 +129,7 @@ export const SnowflakeAiServiceAccountForm = ({
             user: (value) => (value.trim() ? null : 'Enter a user.'),
             role: (value) => (value.trim() ? null : 'Enter a role.'),
             warehouse: (value) => (value.trim() ? null : 'Enter a warehouse.'),
-            privateKey: (value) =>
-                /^-----BEGIN (PRIVATE KEY|ENCRYPTED PRIVATE KEY|RSA PRIVATE KEY)-----\s+\S[\s\S]*?\s+-----END \1-----$/.test(
-                    value.trim(),
-                )
-                    ? null
-                    : 'Enter a PEM private key.',
+            privateKey: getPrivateKeyError,
         },
     });
     useEffect(
@@ -167,7 +199,7 @@ export const SnowflakeAiServiceAccountForm = ({
                 save.isLoading ? 'Checking and saving…' : 'Test and save'
             }
             confirmLoading={save.isLoading}
-            confirmDisabled={busy || reading || !form.isValid()}
+            confirmDisabled={busy || reading}
             onConfirm={() => {
                 if (form.validate().hasErrors || busy || reading) return;
                 save.mutate(credentials(), {
@@ -188,7 +220,7 @@ export const SnowflakeAiServiceAccountForm = ({
             actions={
                 <Button
                     variant="default"
-                    disabled={busy || reading || !form.isValid()}
+                    disabled={busy || reading}
                     loading={test.isLoading}
                     onClick={() => {
                         if (!form.validate().hasErrors)

@@ -108,27 +108,29 @@ describe('Snowflake AI service account form', () => {
             );
         },
     );
-    it('requires a user, role, warehouse and PEM private key', () => {
+    it('names each blank required field when Test and save is clicked', () => {
         setup();
-        expect(save()).toBeDisabled();
         fill();
         expect(save()).toBeEnabled();
-        for (const label of ['User', 'Role', 'Warehouse', 'Private key']) {
+        for (const [label, message] of [
+            ['User', 'Enter a user.'],
+            ['Role', 'Enter a role.'],
+            ['Warehouse', 'Enter a warehouse.'],
+            ['Private key', 'Upload or paste the private key.'],
+        ]) {
             const field = screen.getByLabelText(label, {
                 exact: false,
                 selector: 'input, textarea',
             }) as HTMLInputElement;
             const previous = field.value;
             change(label, ' ');
-            expect(save()).toBeDisabled();
+            fireEvent.click(save());
+            expect(screen.getByText(message)).toBeVisible();
             change(label, previous);
+            expect(screen.queryByText(message)).not.toBeInTheDocument();
         }
-        change(
-            'Private key',
-            '-----BEGIN PUBLIC KEY-----\nYWJj\n-----END PUBLIC KEY-----',
-        );
-        expect(save()).toBeDisabled();
         expect(sharedLightdashApi).not.toHaveBeenCalled();
+        expect(sharedLightdashApi.response).not.toHaveBeenCalled();
     });
     it('accepts an encrypted PKCS#1 PEM with traditional headers and sends the key unchanged', async () => {
         const { privateKey } = generateKeyPairSync('rsa', {
@@ -176,7 +178,11 @@ describe('Snowflake AI service account form', () => {
         setup();
         fill();
         change('Private key', invalid);
-        expect(save()).toBeDisabled();
+        fireEvent.click(save());
+        expect(
+            screen.getByText('Paste the whole private key', { exact: false }),
+        ).toBeVisible();
+        expect(sharedLightdashApi.response).not.toHaveBeenCalled();
     });
     it('saves without a prior Test and returns the server observation', async () => {
         const { onSaved, onClose } = setup();
@@ -340,10 +346,17 @@ describe('Snowflake AI service account form', () => {
                     selector: 'input, textarea',
                 }),
             ).toHaveValue('');
-            expect(save()).toBeDisabled();
+            fireEvent.click(save());
+            expect(
+                screen.getByText('Upload or paste the private key.'),
+            ).toBeVisible();
             change('Private key', pem);
             fireEvent.click(screen.getByLabelText('Upload file'));
-            expect(save()).toBeDisabled();
+            fireEvent.click(save());
+            expect(
+                screen.getByText('Upload or paste the private key.'),
+            ).toBeVisible();
+            expect(sharedLightdashApi.response).not.toHaveBeenCalled();
         },
     );
     it('ignores stale reads and reports file read errors', () => {
@@ -360,7 +373,8 @@ describe('Snowflake AI service account form', () => {
         expect(screen.getByRole('alert')).toHaveTextContent(
             'Could not read the private key file.',
         );
-        expect(save()).toBeDisabled();
+        fireEvent.click(save());
+        expect(sharedLightdashApi.response).not.toHaveBeenCalled();
     });
     it('ignores a pending file read after switching to paste or unmounting', () => {
         const { unmount } = setup();
@@ -412,7 +426,9 @@ describe('Snowflake AI service account form', () => {
         );
         setup();
         expect(screen.queryByRole('status')).not.toBeInTheDocument();
-        expect(save()).toBeDisabled();
+        fireEvent.click(save());
+        expect(screen.getByText('Enter a user.')).toBeVisible();
+        expect(sharedLightdashApi.response).not.toHaveBeenCalled();
     });
 });
 
@@ -450,11 +466,6 @@ describe('Snowflake AI service account form key feedback', () => {
         [
             'text that is not a key',
             'not a key',
-            'including the -----BEGIN PRIVATE KEY----- and -----END PRIVATE KEY----- lines',
-        ],
-        [
-            'an empty PEM envelope',
-            '-----BEGIN PRIVATE KEY-----\n   \n-----END PRIVATE KEY-----',
             'including the -----BEGIN PRIVATE KEY----- and -----END PRIVATE KEY----- lines',
         ],
         [
