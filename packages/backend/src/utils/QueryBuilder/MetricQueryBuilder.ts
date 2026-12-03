@@ -56,6 +56,7 @@ import {
     MetricFilterRule,
     MetricQuery,
     MetricType,
+    parameterRegex,
     parseAllReferences,
     parseTableCalculationFunctions,
     PivotConfiguration,
@@ -76,6 +77,7 @@ import {
     timeFrameConfigs,
     TimeFrames,
     truncatableTimeFrames,
+    unmarkBraces,
     UserAttributeValueMap,
     type CompiledMetricLevelOfDetail,
     type CompiledMetricSemiAdditive,
@@ -6880,8 +6882,14 @@ export class MetricQueryBuilder {
             fieldsContext: this.buildFieldsContext(),
         });
 
+        const referencesInSql = new Set(
+            Array.from(
+                unmarkBraces(query).matchAll(parameterRegex),
+                ([, name]) => name,
+            ),
+        );
         this.missingFilterParameters.forEach((name) => {
-            if (query.includes(`.parameters.${name}}`)) {
+            if (referencesInSql.has(name)) {
                 parameterReferences.add(name);
                 missingParameterReferences.add(name);
             }

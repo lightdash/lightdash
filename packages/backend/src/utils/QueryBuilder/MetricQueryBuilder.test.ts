@@ -1873,12 +1873,19 @@ LIMIT 10`;
                                         values: ['${ld.parameters.p}'],
                                         ...rule,
                                     },
+                                    {
+                                        id: 'lookalike-filter',
+                                        target: { fieldId: 'table1_shared' },
+                                        operator: FilterOperator.EQUALS,
+                                        values: ['${ld.parameters.label}'],
+                                    },
                                 ],
                             },
                         },
                     },
                     warehouseSqlBuilder: warehouseClientMock,
                     intrinsicUserAttributes: {},
+                    parameters: { label: 'doc.parameters.p}' },
                     timezone: QUERY_BUILDER_UTC_TIMEZONE,
                 });
 
