@@ -1,4 +1,9 @@
-import { GetObjectCommand, NoSuchKey, S3 } from '@aws-sdk/client-s3';
+import {
+    GetObjectCommand,
+    NoSuchKey,
+    PutObjectCommand,
+    S3,
+} from '@aws-sdk/client-s3';
 import { ResultsExpiredError } from '@lightdash/common';
 import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -37,6 +42,65 @@ describe('stageComposerResults', () => {
         vi.useRealTimers();
         clearComposerResultStagingCache();
         await rm(scratch, { recursive: true, force: true });
+    });
+
+    it('stages the first read from a successful small upload without an S3 GET', async () => {
+        const client = new S3ResultsFileStorageClient({
+            lightdashConfig: lightdashConfigMock,
+        });
+        const putStarted = Promise.withResolvers<void>();
+        const putFinished = Promise.withResolvers<object>();
+        const send = vi
+            .spyOn(S3.prototype, 'send')
+            .mockImplementation(async (command) => {
+                if (!(command instanceof PutObjectCommand))
+                    throw new Error('Unexpected S3 request');
+                putStarted.resolve();
+                return putFinished.promise;
+            });
+        const upload = client.createUploadStream('upstream.jsonl', {
+            contentType: 'application/jsonl',
+        });
+        await upload.write([{ value: 1 }]);
+        const closing = upload.close();
+        await putStarted.promise;
+        expect(getComposerResultStagingCacheStats().entries).toBe(0);
+        putFinished.resolve({});
+        await closing;
+
+        const result = await stageComposerResults(client, [
+            'upstream',
+            'upstream.jsonl',
+        ]);
+        expect(result.stats).toMatchObject({
+            cacheHits: 1,
+            cacheMisses: 0,
+            downloadedBytes: 0,
+        });
+        expect(await readFile(result.localPathByKey.upstream)).toEqual(
+            contents,
+        );
+        expect(send).toHaveBeenCalledExactlyOnceWith(
+            expect.any(PutObjectCommand),
+        );
+        await result.cleanup();
+    });
+
+    it('leaves the staging cache empty when the upload fails', async () => {
+        const client = new S3ResultsFileStorageClient({
+            lightdashConfig: lightdashConfigMock,
+        });
+        const failure = new Error('Upload failed');
+        const send = vi.spyOn(S3.prototype, 'send').mockRejectedValue(failure);
+        const upload = client.createUploadStream('upstream.jsonl', {
+            contentType: 'application/jsonl',
+        });
+        await upload.write([{ value: 1 }]);
+        await expect(upload.close()).rejects.toBe(failure);
+        expect(send).toHaveBeenCalledExactlyOnceWith(
+            expect.any(PutObjectCommand),
+        );
+        expect(getComposerResultStagingCacheStats().entries).toBe(0);
     });
 
     it.each([

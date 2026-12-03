@@ -1,4 +1,8 @@
-import { DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
+import {
+    DeleteObjectCommand,
+    HeadObjectCommand,
+    PutObjectCommand,
+} from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
 import {
     getErrorMessage,
@@ -7,7 +11,8 @@ import {
     WarehouseResults,
 } from '@lightdash/common';
 import fs from 'fs';
-import { PassThrough, Readable } from 'stream';
+import { PassThrough, Readable, Writable } from 'stream';
+import { finished } from 'stream/promises';
 import Logger from '../../logging/logger';
 import { createContentDispositionHeader } from '../../utils/FileDownloadUtils/FileDownloadUtils';
 import { createJsonlWriter } from '../../utils/streamUtils';
@@ -16,6 +21,9 @@ import {
     type S3CacheClientArguments,
 } from '../Aws/S3CacheClient';
 import { destroyS3Body } from '../Aws/s3Streams';
+import { seedComposerResultStagingCache } from './ComposerResultStagingCache';
+
+const UPLOAD_PART_SIZE = 5 * 1024 * 1024;
 
 export class S3ResultsFileStorageClient extends S3CacheClient {
     private readonly s3ExpiresIn: number | undefined;
@@ -52,65 +60,105 @@ export class S3ResultsFileStorageClient extends S3CacheClient {
             throw new MissingConfigError('S3 configuration is not set');
         }
 
-        // Use a larger buffer (16MB) to allow the S3 Upload to start consuming
-        // before backpressure kicks in. Without this, the first write() might
-        // return false immediately before Upload starts reading, causing deadlock.
-        const passThrough = new PassThrough({
-            highWaterMark: 16 * 1024 * 1024,
-        });
-
+        const { s3: client, configuration } = this;
+        const { bucket } = configuration;
         const contentDisposition = createContentDispositionHeader(
             attachmentDownloadName || fileName,
         );
 
         Logger.debug(
-            `Creating upload stream for ${this.configuration.bucket}/${fileName} with content disposition: ${contentDisposition} and contentType: ${opts.contentType}`,
+            `Creating upload stream for ${bucket}/${fileName} with content disposition: ${contentDisposition} and contentType: ${opts.contentType}`,
         );
 
-        const upload = new Upload({
-            client: this.s3,
-            params: {
-                Bucket: this.configuration.bucket,
-                Key: fileName,
-                Body: passThrough,
-                ContentType: opts.contentType,
-                ContentDisposition: contentDisposition,
+        const params = {
+            Bucket: bucket,
+            Key: fileName,
+            ContentType: opts.contentType,
+            ContentDisposition: contentDisposition,
+        };
+        const chunks: Buffer[] = [];
+        let bufferedBytes = 0;
+        let multipart: {
+            body: PassThrough;
+            done: ReturnType<Upload['done']>;
+        } | null = null;
+        const writeStream: Writable = new Writable({
+            highWaterMark: UPLOAD_PART_SIZE,
+            write(chunk: Buffer, _encoding, callback) {
+                if (multipart) {
+                    multipart.body.write(chunk, callback);
+                    return;
+                }
+                if (bufferedBytes + chunk.length <= UPLOAD_PART_SIZE) {
+                    if (chunk.length > 0) chunks.push(chunk);
+                    bufferedBytes += chunk.length;
+                    callback();
+                    return;
+                }
+
+                const body = new PassThrough({
+                    highWaterMark: 16 * 1024 * 1024,
+                });
+                const upload = new Upload({
+                    client,
+                    params: { ...params, Body: body },
+                    partSize: UPLOAD_PART_SIZE,
+                });
+                const done = upload.done();
+                multipart = { body, done };
+                void done.catch((error: Error) => writeStream.destroy(error));
+
+                // The buffered prefix fits in the fresh PassThrough's high water mark.
+                for (const bufferedChunk of chunks) body.write(bufferedChunk);
+                chunks.length = 0;
+                body.write(chunk, callback);
+            },
+            destroy(error, callback) {
+                if (!writeStream.writableFinished) {
+                    chunks.length = 0;
+                    multipart?.body.destroy();
+                }
+                callback(error);
             },
         });
+        const writesFinished = finished(writeStream, { cleanup: true });
+        void writesFinished.catch(() => {});
 
-        // Start the upload immediately so it begins consuming from the PassThrough.
-        // Without this, the Upload won't read until done() is called, causing deadlock
-        // when the PassThrough buffer fills up waiting for drain.
-        const uploadPromise = upload.done();
-
-        let isClosed = false;
-        const close = async () => {
-            if (!this.configuration) {
-                throw new MissingConfigError('S3 configuration is not set');
-            }
-
-            if (isClosed) return;
-            isClosed = true;
+        const finalize = async () => {
             try {
-                passThrough.end(); // signal EOF
-                await uploadPromise; // wait for upload to finish
+                if (!writeStream.destroyed) writeStream.end();
+                await writesFinished;
+                if (multipart) {
+                    multipart.body.end();
+                    await multipart.done;
+                } else {
+                    const body = Buffer.concat(chunks, bufferedBytes);
+                    chunks.length = 0;
+                    await client.send(
+                        new PutObjectCommand({ ...params, Body: body }),
+                    );
+                    if (
+                        opts.contentType === 'application/jsonl' &&
+                        fileName.endsWith('.jsonl')
+                    ) {
+                        seedComposerResultStagingCache(this, fileName, body);
+                    }
+                }
                 Logger.debug(
-                    `Successfully closed upload stream to ${this.configuration.bucket}/${fileName}`,
+                    `Successfully closed upload stream to ${bucket}/${fileName}`,
                 );
             } catch (error) {
                 Logger.error(
-                    `Error closing upload stream to ${
-                        this.configuration.bucket
-                    }/${fileName}: ${getErrorMessage(error)}`,
+                    `Error closing upload stream to ${bucket}/${fileName}: ${getErrorMessage(error)}`,
                 );
                 Logger.debug(`Full error: ${JSON.stringify(error)}`);
                 throw error;
             }
         };
+        let closePromise: Promise<void> | undefined;
+        const close = () => (closePromise ??= finalize());
 
-        // Create a function that can be used as a streamQuery callback
-        // This function handles backpressure by waiting for drain when buffer is full.
-        const writeRows = createJsonlWriter(passThrough);
+        const writeRows = createJsonlWriter(writeStream);
         const write = async (rows: WarehouseResults['rows']): Promise<void> => {
             try {
                 await writeRows(rows);
@@ -124,7 +172,7 @@ export class S3ResultsFileStorageClient extends S3CacheClient {
             }
         };
 
-        return { write, close, writeStream: passThrough };
+        return { write, close, writeStream };
     }
 
     async getFileSize(

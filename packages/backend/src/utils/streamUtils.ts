@@ -1,5 +1,6 @@
 import type { WarehouseResults } from '@lightdash/common';
 import { createTimeBudgetYield } from '@lightdash/warehouses';
+import { once } from 'node:events';
 import split2 from 'split2';
 import { pipeline, Readable, Writable } from 'stream';
 
@@ -11,11 +12,12 @@ export async function writeWithBackpressure(
     stream: Writable,
     data: string,
 ): Promise<void> {
+    if (!stream.writable) {
+        throw stream.errored ?? new Error('Cannot write to a closed stream');
+    }
     const canContinue = stream.write(data);
     if (!canContinue) {
-        await new Promise<void>((resolve) => {
-            stream.once('drain', resolve);
-        });
+        await once(stream, 'drain');
     }
 }
 
