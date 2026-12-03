@@ -92,16 +92,19 @@ const getExploreParameters = (
         label: definition.label,
         description: definition.description ?? null,
         type: definition.type ?? 'string',
-        default:
-            resolveParameterDefault(
-                definition,
-                new Date(),
-                queryTimezone ?? undefined,
-            ) ?? null,
+        // A data default overrides the static one and isn't looked up here
+        default: definition.default_from_dimension
+            ? null
+            : (resolveParameterDefault(
+                  definition,
+                  new Date(),
+                  queryTimezone ?? undefined,
+              ) ?? null),
         multiple: definition.multiple ?? false,
         allowCustomValues: definition.allow_custom_values ?? false,
         options: getParameterOptionValues(definition),
         optionsFromDimension: definition.options_from_dimension ?? null,
+        defaultFromDimension: definition.default_from_dimension ?? null,
     }));
 
 const renderParameter = (parameter: GetMetadataParameter): string => {
@@ -112,6 +115,10 @@ const renderParameter = (parameter: GetMetadataParameter): string => {
     ];
     if (parameter.default !== null) {
         parts.push(`default: ${JSON.stringify(parameter.default)}`);
+    }
+    if (parameter.defaultFromDimension) {
+        const { aggregate, model, dimension } = parameter.defaultFromDimension;
+        parts.push(`default: ${aggregate} of ${model}.${dimension}`);
     }
     if (parameter.options) {
         parts.push(`options: ${parameter.options.join(', ')}`);

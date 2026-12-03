@@ -224,6 +224,7 @@ import type {
 import {
     buildComposerPreview,
     buildComposerQueryPipeline,
+    getComposerAppliedParameters,
     getFailedRunNodes,
     hasReachedLimit,
     isSaved,
@@ -1209,7 +1210,10 @@ export class McpService extends BaseService {
     }): Promise<{
         query: MetricQuery;
         userAttributeOverrides: UserAttributeValueMap | undefined;
-        appliedParametersNote: string;
+        agentTags: string[] | null;
+        getAppliedParametersNote: (
+            usedParametersValues: ParametersValuesMap,
+        ) => string;
     }> {
         const toolsRuntime = await this.getToolsRuntime(
             ctx,
@@ -1257,21 +1261,28 @@ export class McpService extends BaseService {
                 queryTool.queryConfig.tableCalculations,
             ),
         };
+        const queryTimezone = await getQueryTimezoneIfNeeded(
+            projectParameterDefinitions,
+            [explore],
+            toolsRuntime.getQueryTimezone,
+        );
         return {
             query,
             userAttributeOverrides:
                 await this.getUserAttributeOverridesFromContext(ctx),
-            appliedParametersNote: summarizeAppliedParameters(
-                explore,
-                projectParameterDefinitions,
-                query,
-                queryTool.queryConfig.parameters,
-                await getQueryTimezoneIfNeeded(
+            agentTags: (
+                await this.getEffectiveScope(ctx, projectUuid, agentUuid)
+            ).tags,
+            getAppliedParametersNote: (usedParametersValues) =>
+                summarizeAppliedParameters(
+                    explore,
                     projectParameterDefinitions,
-                    [explore],
-                    toolsRuntime.getQueryTimezone,
+                    query,
+                    queryTool.queryConfig.parameters,
+                    queryTimezone,
+                    usedParametersValues,
+                    true,
                 ),
-            ),
         };
     }
 
@@ -1624,11 +1635,6 @@ export class McpService extends BaseService {
             args,
             explores,
             projectParameterDefinitions,
-            queryTimezone: await getQueryTimezoneIfNeeded(
-                projectParameterDefinitions,
-                explores,
-                toolsRuntime.getQueryTimezone,
-            ),
             reusableNodes,
             scopeName: 'session',
             enablePythonNodes: true,
@@ -1641,12 +1647,7 @@ export class McpService extends BaseService {
             ),
         });
         if ('error' in built) return mcpQueryTool.result.error(built.error);
-        const {
-            queries,
-            terminalNodeId,
-            otherUnreadNodeIds,
-            appliedParameters,
-        } = built.pipeline;
+        const { queries, terminalNodeId, otherUnreadNodeIds } = built.pipeline;
         // Reused nodes are held to this call's scope too.
         explores.push(
             ...(await loadExplores(
@@ -1807,6 +1808,20 @@ export class McpService extends BaseService {
             run.terminal,
             run.terminal.rowCount,
         );
+        const appliedParameters = getComposerAppliedParameters({
+            queries: queries.filter(({ nodeId }) =>
+                submittedNodeIds.has(nodeId ?? ''),
+            ),
+            submissions: run.submissions,
+            explores,
+            projectParameterDefinitions,
+            queryTimezone: await getQueryTimezoneIfNeeded(
+                projectParameterDefinitions,
+                explores,
+                toolsRuntime.getQueryTimezone,
+            ),
+            revealDataDefaults: true,
+        });
         const structuredContent: McpQueryStructuredContent = {
             sessionId,
             status: 'done',
@@ -1863,8 +1878,11 @@ export class McpService extends BaseService {
         noSeriesMessage: string;
     }): Promise<McpChartPivotResult> {
         const { account } = McpService.getAccount(ctx);
-        const parameters =
-            sourceQueryHistory.requestParameters?.parameters ?? null;
+        // The values the source query ran with, so no data default is looked up again
+        const parameters = {
+            ...sourceQueryHistory.requestParameters?.parameters,
+            ...sourceQueryHistory.usedParameters,
+        };
         const { queryUuid } =
             await this.asyncQueryService.executeAsyncMetricQuery({
                 account,
@@ -1873,7 +1891,7 @@ export class McpService extends BaseService {
                 context: QueryExecutionContext.MCP_RUN_METRIC_QUERY,
                 userAttributeOverrides:
                     await this.getUserAttributeOverridesFromContext(ctx),
-                parameters: parameters ?? undefined,
+                parameters,
                 pivotConfiguration,
             });
         const queryHistory =
@@ -4720,7 +4738,8 @@ export class McpService extends BaseService {
                         const {
                             query,
                             userAttributeOverrides,
-                            appliedParametersNote,
+                            agentTags,
+                            getAppliedParametersNote,
                         } = await this.buildMcpMetricQuery({
                             ctx,
                             projectUuid,
@@ -4728,7 +4747,7 @@ export class McpService extends BaseService {
                             queryTool,
                         });
 
-                        const { queryUuid } =
+                        const { queryUuid, usedParametersValues } =
                             await this.asyncQueryService.executeAsyncMetricQuery(
                                 {
                                     account,
@@ -4737,6 +4756,7 @@ export class McpService extends BaseService {
                                     context:
                                         QueryExecutionContext.MCP_RUN_METRIC_QUERY,
                                     userAttributeOverrides,
+                                    agentTags,
                                     parameters:
                                         queryTool.queryConfig.parameters ??
                                         undefined,
@@ -4801,7 +4821,8 @@ export class McpService extends BaseService {
                             rows: results.rows,
                             fields: results.fields,
                             exploreUrl,
-                            appliedParametersNote,
+                            appliedParametersNote:
+                                getAppliedParametersNote(usedParametersValues),
                             liveResultNotices: queryHistory.liveResultNotices,
                         });
                     } catch (e) {

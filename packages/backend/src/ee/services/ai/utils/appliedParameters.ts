@@ -32,6 +32,10 @@ export const getAppliedParameters = (
     query: QueryParameterScope,
     provided: ParametersValuesMap | null,
     queryTimezone: string,
+    // Values the executed query used; a data default (`default_from_dimension`) reports from these
+    dataDefaults: ParametersValuesMap,
+    // Without data access a data default is described ("max of orders.order_date"), not its warehouse value
+    revealDataDefaults: boolean,
 ): ToolRunQueryAppliedParameters | null => {
     const definitions = getReferencedParameterDefinitions(
         {
@@ -51,18 +55,33 @@ export const getAppliedParameters = (
     const defaulted = Object.fromEntries(
         referenced.flatMap((name) => {
             if (provided?.[name] !== undefined) return [];
-            const value = resolveParameterDefault(
-                definitions[name],
-                new Date(),
-                queryTimezone,
-            );
+            const source = definitions[name].default_from_dimension;
+            if (source && !revealDataDefaults) {
+                return dataDefaults[name] === undefined
+                    ? []
+                    : [
+                          [
+                              name,
+                              `${source.aggregate} of ${source.model}.${source.dimension}`,
+                          ] as const,
+                      ];
+            }
+            const value = source
+                ? dataDefaults[name]
+                : resolveParameterDefault(
+                      definitions[name],
+                      new Date(),
+                      queryTimezone,
+                  );
             return value !== undefined ? [[name, value] as const] : [];
         }),
     );
     const unset = referenced.filter(
         (name) =>
             provided?.[name] === undefined &&
-            definitions[name].default === undefined,
+            (definitions[name].default_from_dimension
+                ? dataDefaults[name] === undefined
+                : definitions[name].default === undefined),
     );
     return { applied, defaulted, unset };
 };
@@ -94,6 +113,8 @@ export const summarizeAppliedParameters = (
     query: QueryParameterScope,
     provided: ParametersValuesMap | null,
     queryTimezone: string,
+    dataDefaults: ParametersValuesMap,
+    revealDataDefaults: boolean,
 ): string =>
     renderAppliedParameters(
         getAppliedParameters(
@@ -102,5 +123,7 @@ export const summarizeAppliedParameters = (
             query,
             provided,
             queryTimezone,
+            dataDefaults,
+            revealDataDefaults,
         ),
     );

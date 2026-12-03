@@ -11,6 +11,7 @@ import {
     isAndFilterGroup,
     MetricType,
     NotFoundError,
+    ParameterError,
     QueryExecutionContext,
     QueryHistoryStatus,
     type Account,
@@ -298,6 +299,7 @@ const makeMcpService = ({
     runtimeErrors = {},
     filterExpressionsEnabled = false,
     agentIdentityEnabled = false,
+    projectParameterDefinitions = {},
 }: {
     context?: {
         projectUuid: string;
@@ -325,6 +327,7 @@ const makeMcpService = ({
     };
     filterExpressionsEnabled?: boolean;
     agentIdentityEnabled?: boolean;
+    projectParameterDefinitions?: Record<string, unknown>;
 } = {}) => {
     const aiAccessService = { getMyAccess: vi.fn() };
     const analytics = { track: vi.fn() };
@@ -468,7 +471,9 @@ const makeMcpService = ({
         const runtime = {
             resolveCustomChartType,
             listExplores: vi.fn(listScopedExplores),
-            getProjectParameterDefinitions: vi.fn(async () => ({})),
+            getProjectParameterDefinitions: vi.fn(
+                async () => projectParameterDefinitions,
+            ),
             getQueryTimezone: vi.fn(async () => 'UTC'),
             getVerifiedFieldUsage: vi.fn(async () => new Map<string, number>()),
             getExplore: vi.fn(async ({ table }: { table: string }) => {
@@ -1720,6 +1725,105 @@ describe('MCP async query polling', () => {
                 },
             },
         });
+    });
+
+    it("runs run_metric_query under the agent's tags, reports the values it ran with, and fails clearly when a data default can't load", async () => {
+        const orders = makeExplore({ tags: ['agent-tag'] });
+        const countReferencingAsOf = {
+            ...orders.tables.orders.metrics.orders_count,
+            parameterReferences: ['as_of'],
+        };
+        const { asyncQueryService } = makeMcpService({
+            context: {
+                projectUuid,
+                projectName: 'Project',
+                agentUuid: 'agent-uuid',
+                agentName: 'Agent',
+                tags: null,
+            },
+            agent: {
+                uuid: 'agent-uuid',
+                name: 'Agent',
+                tags: ['agent-tag'],
+                spaceAccess: [],
+            },
+            explores: {
+                orders: {
+                    ...orders,
+                    tables: {
+                        orders: {
+                            ...orders.tables.orders,
+                            metrics: { orders_count: countReferencingAsOf },
+                        },
+                    },
+                },
+            },
+            projectParameterDefinitions: {
+                as_of: {
+                    label: 'As of',
+                    default_from_dimension: {
+                        model: 'orders',
+                        dimension: 'status',
+                        aggregate: 'max',
+                    },
+                },
+            },
+        });
+        asyncQueryService.executeAsyncMetricQuery
+            .mockResolvedValueOnce({
+                queryUuid,
+                usedParametersValues: { as_of: 'executed' },
+            })
+            .mockRejectedValueOnce(
+                new ParameterError(
+                    'Couldn\'t load the default value for parameter "as_of" (max of orders.status): you don\'t have access to its source',
+                ),
+            );
+        asyncQueryService.pollQueryHistoryUntilDeadline.mockResolvedValue(
+            makeQueryHistory(
+                QueryHistoryStatus.READY,
+                QueryExecutionContext.MCP_RUN_METRIC_QUERY,
+            ),
+        );
+        asyncQueryService.getRawAsyncQueryResults.mockResolvedValue({
+            rows: [{ orders_count: 1 }],
+            fields: {},
+        });
+
+        const run = () =>
+            getToolCallback(McpToolName.RUN_METRIC_QUERY)(
+                {
+                    title: 'Orders',
+                    description: 'Orders count',
+                    agentUuid: 'agent-uuid',
+                    queryConfig: {
+                        exploreName: 'orders',
+                        dimensions: [],
+                        metrics: ['orders_orders_count'],
+                        sorts: [],
+                        limit: 10,
+                        customMetrics: null,
+                        tableCalculations: null,
+                        filters: null,
+                    },
+                    chartConfig: null,
+                },
+                extra,
+            );
+
+        const result = await run();
+        expect(asyncQueryService.executeAsyncMetricQuery).toHaveBeenCalledWith(
+            expect.objectContaining({ agentTags: ['agent-tag'] }),
+        );
+        expect(JSON.stringify(result)).toContain(
+            'resolved to defaults: {\\"as_of\\":\\"executed\\"}',
+        );
+
+        const failed = await run();
+        expect(failed).toMatchObject({ isError: true });
+        expect(JSON.stringify(failed)).toContain(
+            "Couldn't load the default value for parameter",
+        );
     });
 
     it('renders a chart for completed query results', async () => {

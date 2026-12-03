@@ -48,6 +48,8 @@ describe('getAppliedParameters', () => {
                 },
                 null,
                 'UTC',
+                {},
+                true,
             ),
         ).toBeNull();
     });
@@ -76,6 +78,8 @@ describe('getAppliedParameters', () => {
                 },
                 null,
                 'UTC',
+                {},
+                true,
             ),
         ).toEqual({
             applied: {},
@@ -105,6 +109,8 @@ describe('getAppliedParameters', () => {
                 { ...query, metrics: [] },
                 null,
                 'UTC',
+                {},
+                true,
             ),
         ).toBeNull();
         expect(
@@ -114,6 +120,8 @@ describe('getAppliedParameters', () => {
                 { ...query, metrics: ['orders_in_range_count'] },
                 null,
                 'UTC',
+                {},
+                true,
             )?.defaulted,
         ).toEqual({ 'orders.date_range': 'last 7 days' });
     });
@@ -148,11 +156,59 @@ describe('getAppliedParameters', () => {
                     },
                     null,
                     'Pacific/Auckland',
+                    {},
+                    true,
                 )?.defaulted,
             ).toEqual({ 'orders.date_range': '2026-09-11' });
         } finally {
             vi.useRealTimers();
         }
+    });
+
+    it('reports a data default as looked up or described without data access, never its static default', () => {
+        const withDataDefault = {
+            ...explore,
+            tables: {
+                orders: {
+                    ...explore.tables.orders,
+                    parameters: {
+                        date_range: {
+                            label: 'Date range',
+                            default: '2020-01-01',
+                            default_from_dimension: {
+                                model: 'orders',
+                                dimension: 'created',
+                                aggregate: 'max',
+                            },
+                        },
+                    },
+                },
+            },
+        } as unknown as Explore;
+        const applied = (dataDefaults: Record<string, string>, reveal = true) =>
+            getAppliedParameters(
+                withDataDefault,
+                {},
+                { dimensions: ['orders_in_range'], metrics: [], filters: {} },
+                null,
+                'UTC',
+                dataDefaults,
+                reveal,
+            );
+        const looked = { 'orders.date_range': '2026-09-01' };
+        expect(applied(looked)).toEqual({
+            applied: {},
+            defaulted: looked,
+            unset: [],
+        });
+        expect(applied({})).toEqual({
+            applied: {},
+            defaulted: {},
+            unset: ['orders.date_range'],
+        });
+        expect(applied(looked, false)?.defaulted).toEqual({
+            'orders.date_range': 'max of orders.created',
+        });
     });
 });
 

@@ -47,6 +47,7 @@ import { toolErrorOutput } from '../utils/toolErrorHandler';
 import {
     buildComposerPreview,
     buildComposerQueryPipeline,
+    getComposerAppliedParameters,
     getFailedRunNodes,
     isSaved,
     renderComposerNodeListing,
@@ -258,11 +259,11 @@ export const getRunComposerQueries = ({
                 const threadNodes = await listThreadComposerQueryNodes(
                     prompt.threadUuid,
                 );
+                const explores = agentContext.getAvailableExplores();
                 const built = buildComposerQueryPipeline({
                     args: { queries: queryNodes, terminalNodeId },
-                    explores: agentContext.getAvailableExplores(),
+                    explores,
                     projectParameterDefinitions,
-                    queryTimezone,
                     reusableNodes: threadNodes,
                     enablePythonNodes,
                     canRunSql,
@@ -279,7 +280,6 @@ export const getRunComposerQueries = ({
                     queries,
                     terminalNodeId: resolvedTerminalNodeId,
                     otherUnreadNodeIds,
-                    appliedParameters,
                 } = built.pipeline;
                 const submittedNodeIds = new Set(
                     queryNodes.map(({ nodeId }) => nodeId),
@@ -387,6 +387,14 @@ export const getRunComposerQueries = ({
                         : composerError;
                 }
                 const { terminal } = run;
+                const appliedParameters = getComposerAppliedParameters({
+                    queries,
+                    submissions: run.submissions,
+                    explores,
+                    projectParameterDefinitions,
+                    queryTimezone,
+                    revealDataDefaults: enableDataAccess,
+                });
                 const { nodeStatuses, terminalRowLimit } = shareComposerPreview(
                     run.nodeStatuses,
                     otherUnreadNodeIds,

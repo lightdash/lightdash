@@ -39,6 +39,7 @@ const fakeWarehouse = (draftMonths: Month[], viewMonths: Month[]) => {
         cacheMetadata: { cacheHit: false },
         fields: {},
         executionStats: null,
+        usedParametersValues: {},
     }));
     const runSqlJob = vi.fn<RunSqlJobFn>(async () => ({
         queryUuid: 'view-query',

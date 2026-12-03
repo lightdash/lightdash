@@ -356,6 +356,7 @@ describe('date-only filters on timestamp fields', () => {
             rows: [{ a_dim1: 'one', a_met1: 1 }],
             fields: queryFields,
             cacheMetadata: { cacheHit: false },
+            usedParametersValues: {},
             executionStats: null,
         });
         const tool = getRunMetricQuery({

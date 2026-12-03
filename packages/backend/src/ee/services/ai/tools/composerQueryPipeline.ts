@@ -25,6 +25,7 @@ import {
     type ToolRunQueryAppliedParameters,
 } from '@lightdash/common';
 import { stringify } from 'csv-stringify/sync';
+import type { InternalSourceQuerySubmission } from '../../../../services/QuerySourceService/QuerySourceService';
 import type { ComposerNodeStatus } from '../types/aiAgentDependencies';
 import { getAppliedParameters } from '../utils/appliedParameters';
 import { validateQueryParameters } from '../utils/validators';
@@ -84,8 +85,41 @@ export type ComposerQueryPipeline = {
     terminalNodeId: string;
     /** Unread nodes besides the terminal; their rows are returned too. */
     otherUnreadNodeIds: string[];
-    appliedParameters: ComposerAppliedParameters[];
 };
+
+// Each node reports the values its execution ran with; reused nodes run with the values they were defined with.
+export const getComposerAppliedParameters = ({
+    queries,
+    submissions,
+    explores,
+    projectParameterDefinitions,
+    queryTimezone,
+    revealDataDefaults,
+}: {
+    queries: ComposerPipelineNode[];
+    submissions: InternalSourceQuerySubmission[];
+    explores: Explore[];
+    projectParameterDefinitions: ParameterDefinitions;
+    queryTimezone: string;
+    revealDataDefaults: boolean;
+}): ComposerAppliedParameters[] =>
+    queries.flatMap((node) => {
+        if (node.sourceType !== QuerySourceType.SEMANTIC_LAYER) return [];
+        const explore = explores.find(({ name }) => name === node.exploreName);
+        const applied = explore
+            ? getAppliedParameters(
+                  explore,
+                  projectParameterDefinitions,
+                  node,
+                  node.parameters ?? null,
+                  queryTimezone,
+                  submissions.find(({ nodeId }) => nodeId === node.nodeId)
+                      ?.usedParametersValues ?? {},
+                  revealDataDefaults,
+              )
+            : null;
+        return applied ? [{ nodeId: node.nodeId, ...applied }] : [];
+    });
 
 /**
  * Turns submitted tool nodes into the pipeline to run: resolves filters,
@@ -97,7 +131,6 @@ export const buildComposerQueryPipeline = ({
     args: { queries: queryNodes, terminalNodeId },
     explores,
     projectParameterDefinitions,
-    queryTimezone,
     reusableNodes,
     scopeName = 'thread',
     enablePythonNodes,
@@ -108,7 +141,6 @@ export const buildComposerQueryPipeline = ({
     args: Pick<ToolComposerQueriesArgs, 'queries' | 'terminalNodeId'>;
     explores: Explore[];
     projectParameterDefinitions: ParameterDefinitions;
-    queryTimezone: string;
     reusableNodes: ThreadComposerQueryNode[];
     scopeName?: ComposerNodeScopeName;
     enablePythonNodes: boolean;
@@ -156,21 +188,6 @@ export const buildComposerQueryPipeline = ({
         threadNodes: reusableNodes,
         scopeName,
     });
-    // Reused nodes run with the values they were defined with.
-    const appliedParameters = queries.flatMap((node) => {
-        if (node.sourceType !== QuerySourceType.SEMANTIC_LAYER) return [];
-        const explore = explores.find(({ name }) => name === node.exploreName);
-        const applied = explore
-            ? getAppliedParameters(
-                  explore,
-                  projectParameterDefinitions,
-                  node,
-                  node.parameters ?? null,
-                  queryTimezone,
-              )
-            : null;
-        return applied ? [{ nodeId: node.nodeId, ...applied }] : [];
-    });
     const resultNodes = resolveResultNodes(submitted, terminalNodeId, queries);
 
     if (
@@ -203,7 +220,6 @@ export const buildComposerQueryPipeline = ({
         pipeline: {
             queries,
             ...resultNodes,
-            appliedParameters,
         },
     };
 };

@@ -542,6 +542,7 @@ describe('getRunQuery', () => {
             queryUuid: '11111111-1111-4111-8111-111111111111',
             rows: [{ a_dim1: 'one', a_met1: 1 }],
             cacheMetadata: { cacheHit: false },
+            usedParametersValues: {},
             fields: {},
             executionStats: null,
         });
@@ -1875,6 +1876,90 @@ describe('getRunQuery query UUID visibility', () => {
         );
 
         expect(output.result).toContain('11111111-1111-4111-8111-111111111111');
+    });
+});
+
+describe('getRunQuery data defaults', () => {
+    const dataDefaultExplore = {
+        ...validExplore,
+        tables: {
+            ...validExplore.tables,
+            a: {
+                ...validExplore.tables.a,
+                parameters: {
+                    as_of: {
+                        label: 'As of',
+                        default_from_dimension: {
+                            model: 'a',
+                            dimension: 'dim1',
+                            aggregate: 'max' as const,
+                        },
+                    },
+                },
+                dimensions: {
+                    ...validExplore.tables.a.dimensions,
+                    dim1: {
+                        ...validExplore.tables.a.dimensions.dim1,
+                        parameterReferences: ['a.as_of'],
+                    },
+                },
+            },
+        },
+    };
+
+    const run = async (enableDataAccess: boolean) => {
+        const queryTool = getRunQuery({
+            agentContext: new AgentContext([dataDefaultExplore]),
+            filterTimezone: null,
+            updateProgress: vi.fn().mockResolvedValue(undefined),
+            runAsyncQuery: vi.fn().mockResolvedValue({
+                queryUuid: '11111111-1111-4111-8111-111111111111',
+                rows: [{ a_dim1: 'one', a_met1: 1 }],
+                cacheMetadata: { cacheHit: false },
+                fields: {},
+                usedParametersValues: { 'a.as_of': '2026-09-01' },
+            }),
+            enableFilterExpressions: false,
+            projectParameterDefinitions: {},
+            queryTimezone: 'UTC',
+            // Without data access only a Slack prompt runs the query
+            getPrompt: vi
+                .fn()
+                .mockResolvedValue(
+                    enableDataAccess ? makePrompt() : makeSlackPrompt(),
+                ),
+            sendFile: vi.fn().mockResolvedValue(undefined),
+            createOrUpdateArtifact: vi.fn().mockResolvedValue(undefined),
+            maxLimit: 500,
+            maxContextRows: Number.POSITIVE_INFINITY,
+            exposeQueryUuid: false,
+            enableDataAccess,
+            slackLinksOnly: false,
+            resolveCustomChartType: vi.fn().mockResolvedValue(null),
+            exportCustomChartTypeImage: vi.fn() as ExportCustomChartTypeImageFn,
+        });
+        const output = await queryTool.execute!(toolInput, {
+            messages: [],
+            toolCallId: 'tool-call-1',
+            context: {},
+        });
+        if (Symbol.asyncIterator in output) {
+            throw new Error('Expected a non-streaming tool result');
+        }
+        return { output };
+    };
+
+    it('reports the data default the query ran with', async () => {
+        const { output } = await run(true);
+        expect(output.result).toContain(
+            'resolved to defaults: {"a.as_of":"2026-09-01"}',
+        );
+    });
+
+    it('describes the data default instead of its value without data access', async () => {
+        const { output } = await run(false);
+        expect(output.result).toContain('{"a.as_of":"max of a.dim1"}');
+        expect(JSON.stringify(output)).not.toContain('2026-09-01');
     });
 });
 

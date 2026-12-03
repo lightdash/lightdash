@@ -848,14 +848,6 @@ export const getRunQuery = ({
                         queryTool.queryConfig.tableCalculations,
                     ),
                 };
-                const appliedParameters = getAppliedParameters(
-                    explore,
-                    projectParameterDefinitions,
-                    metricQuery,
-                    queryTool.queryConfig.parameters,
-                    queryTimezone,
-                );
-
                 // Semantic checks advise the model; they must not reject a
                 // valid intermediate query. Overlap them with warehouse work.
                 const [queryResults, intentIssues] = await Promise.all([
@@ -888,6 +880,16 @@ export const getRunQuery = ({
                         : [],
                 ]);
                 const intentNote = queryReviewNote(intentIssues);
+                const dataDefaults = queryResults.usedParametersValues;
+                const appliedParameters = getAppliedParameters(
+                    explore,
+                    projectParameterDefinitions,
+                    metricQuery,
+                    queryTool.queryConfig.parameters,
+                    queryTimezone,
+                    dataDefaults,
+                    enableDataAccess,
+                );
 
                 if (queryResults.rows.length === 0) {
                     // Diagnosis and optional value lookup share the same wait window.
@@ -929,6 +931,8 @@ export const getRunQuery = ({
                                 metricQuery,
                                 queryTool.queryConfig.parameters,
                                 queryTimezone,
+                                dataDefaults,
+                                enableDataAccess,
                             ) +
                             getLiveResultNoticesNote(
                                 queryResults.liveResultNotices,
@@ -1057,6 +1061,8 @@ export const getRunQuery = ({
                         metricQuery,
                         queryTool.queryConfig.parameters,
                         queryTimezone,
+                        dataDefaults,
+                        enableDataAccess,
                     ) +
                     getExecutionStatsNote(queryResults.executionStats) +
                     getLiveResultNoticesNote(queryResults.liveResultNotices);

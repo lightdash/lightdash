@@ -2259,6 +2259,64 @@ describe('semanticLayer node parameters', () => {
         });
     });
 
+    it('reports the data default the node ran with', async () => {
+        const dataDefaultExplore: Explore = {
+            ...parameterizedExplore,
+            tables: {
+                ...parameterizedExplore.tables,
+                orders: {
+                    ...parameterizedExplore.tables.orders,
+                    parameters: {
+                        ...parameterizedExplore.tables.orders.parameters,
+                        region: {
+                            label: 'Region',
+                            default_from_dimension: {
+                                model: 'orders',
+                                dimension: 'customer_name',
+                                aggregate: 'max',
+                            },
+                        },
+                    },
+                },
+            },
+        };
+        const { tool, dependencies } = makeTool({
+            agentContext: new AgentContext([dataDefaultExplore]),
+        });
+        dependencies.runComposerQueries.mockImplementation(
+            async (args: { queries: SourceQuery[] }) => ({
+                ...defaultRunResult,
+                submissions: args.queries.map((node, index) => ({
+                    nodeId: node.nodeId,
+                    sourceType: node.sourceType,
+                    queryUuid: `run-query-${index}`,
+                    usedParametersValues: { 'orders.region': 'EMEA' },
+                })),
+                nodeStatuses: args.queries.map((node) =>
+                    readyNode(node.nodeId ?? '', 1),
+                ),
+            }),
+        );
+
+        const output = await executeTool(
+            tool,
+            makeArgs({ queries: [parameterizedNode(null)] }),
+        );
+
+        expect(output.structuredContent).toMatchObject({
+            parameters: [
+                {
+                    nodeId: 'orders',
+                    defaulted: {
+                        'orders.metric': 'revenue',
+                        'orders.region': 'EMEA',
+                    },
+                    unset: [],
+                },
+            ],
+        });
+    });
+
     it('reports the values a reused node was defined with', async () => {
         const { tool } = makeTool({
             agentContext: new AgentContext([parameterizedExplore]),
