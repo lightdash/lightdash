@@ -14,6 +14,7 @@ import {
     type ExternalConnection,
     type ExternalConnectionApiSource,
     type ExternalConnectionAsCode,
+    type ExternalConnectionAuthType,
     type ExternalConnectionMethod,
     type LiveSourceAsCode,
     type LiveSourceAsCodeAuth,
@@ -83,6 +84,18 @@ const toLiveSourceAsCode = (
     auth: toLiveSourceAuth(connection),
     settings: getLiveSourceSettings(connection.apiSource),
 });
+
+const AUTH_TYPES: readonly ExternalConnectionAuthType[] = [
+    'none',
+    'api_key',
+    'bearer_token',
+    'google_service_account',
+    'oauth_client_credentials',
+    'oauth_authorization_code',
+];
+
+const isAuthType = (value: unknown): value is ExternalConnectionAuthType =>
+    AUTH_TYPES.some((type) => type === value);
 
 const isApiConnectorType = (value: unknown): value is ApiConnectorType =>
     Object.values<unknown>(ApiConnectorType).includes(value);
@@ -644,9 +657,9 @@ export class ExternalConnectionCoderService extends BaseService {
 
         if (!existing) {
             const { auth } = liveSource;
-            if (!isPlainObject(auth) || typeof auth.type !== 'string') {
+            if (!isPlainObject(auth) || !isAuthType(auth.type)) {
                 throw new ParameterError(
-                    `Live source '${explorePrefix}' needs its auth type`,
+                    `Live source '${explorePrefix}' needs an auth type: one of ${AUTH_TYPES.join(', ')}`,
                 );
             }
             await this.externalConnectionService.createDisconnectedLiveSource(

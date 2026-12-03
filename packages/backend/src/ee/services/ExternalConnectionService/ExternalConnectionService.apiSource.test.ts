@@ -2965,6 +2965,10 @@ describe('ExternalConnectionService live source explores', () => {
         const { secret, ...disconnectedSource } = postHogSource;
         const disconnected = {
             ...disconnectedSource,
+            apiSource: {
+                connector: ApiConnectorType.POSTHOG as const,
+                projectId: '303731',
+            },
             explorePrefix: 'web_events',
         };
 

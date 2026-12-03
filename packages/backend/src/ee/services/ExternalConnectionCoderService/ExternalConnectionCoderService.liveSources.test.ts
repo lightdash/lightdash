@@ -287,17 +287,30 @@ describe('ExternalConnectionCoderService live source uploads', () => {
             'is a posthog source, not hubspot',
         ],
         ['no name', { name: ' ' }, 'needs a name'],
+        [
+            'an unknown auth type on a new source',
+            {
+                explore_prefix: 'posthog_new',
+                auth: { type: 'password' as 'none' },
+            },
+            'needs an auth type',
+        ],
     ])('refuses %s', async (_, change, message) => {
         const { service, externalConnectionService } = buildService();
+        // A source only checks its path against a prefix it names
+        const path =
+            'auth' in change
+                ? (change.explore_prefix ?? 'posthog_eu')
+                : 'posthog_eu';
 
         await expect(
-            service.upsertLiveSource(account, projectUuid, 'posthog_eu', {
+            service.upsertLiveSource(account, projectUuid, path, {
                 ...postHogAsCode,
                 ...change,
             }),
         ).rejects.toThrow(ParameterError);
         await expect(
-            service.upsertLiveSource(account, projectUuid, 'posthog_eu', {
+            service.upsertLiveSource(account, projectUuid, path, {
                 ...postHogAsCode,
                 ...change,
             }),
