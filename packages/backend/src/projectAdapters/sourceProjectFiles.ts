@@ -40,6 +40,12 @@ export class SourceProjectFilesRegistry {
         );
     }
 
+    unregister(dbtSourceUuids: string[]): void {
+        dbtSourceUuids.forEach((dbtSourceUuid) =>
+            this.sources.delete(dbtSourceUuid),
+        );
+    }
+
     private ordered(): (RegisteredSource & {
         projectFiles: SourceProjectFiles;
     })[] {
