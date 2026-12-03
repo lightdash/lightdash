@@ -46,7 +46,9 @@ it('links to the project in the error instead of the active project', () => {
             },
             queryClient,
         ),
-    ).toBe('/generalSettings/projectManagement/error-project/dataConnections/warehouse');
+    ).toBe(
+        '/generalSettings/projectManagement/error-project/dataConnections/warehouse',
+    );
 });
 
 describe('ApiErrorDisplay for an expired preview sign-in', () => {
