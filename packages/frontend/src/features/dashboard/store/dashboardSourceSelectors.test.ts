@@ -6,10 +6,7 @@ import {
 } from '@lightdash/common';
 import { omit } from 'es-toolkit/compat';
 import { describe, expect, it } from 'vitest';
-import {
-    getFilterableFieldsByTileUuid,
-    getTileCustomDimensions,
-} from './dashboardSourceSelectors';
+import { getFilterableFieldsByTileUuid } from './dashboardSourceSelectors';
 
 const customDimension: CustomSqlDimension = {
     id: 'region_group',
@@ -42,9 +39,6 @@ describe('chart custom dimensions in the dashboard filter fields', () => {
             availableFilters,
         );
         expect(fieldsByTile).toEqual({ 'tile-a': [customDimension] });
-        expect(getTileCustomDimensions(fieldsByTile)).toEqual([
-            customDimension,
-        ]);
     });
 
     it('reads a response without custom dimensions as before', () => {

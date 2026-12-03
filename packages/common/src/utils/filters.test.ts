@@ -3201,17 +3201,20 @@ describe('getAvailableCustomDimensionFilters', () => {
             dimensionType: DimensionType.NUMBER,
         };
         expect(
-            getAvailableCustomDimensionFilters([
-                { tileUuid: 'a', customDimensions: [customSqlDimension] },
-                {
-                    tileUuid: 'b',
-                    customDimensions: [
-                        { ...customSqlDimension, sql: 'other' },
-                        numberVersion,
-                    ],
-                },
-                { tileUuid: 'c', customDimensions: [] },
-            ]),
+            getAvailableCustomDimensionFilters(
+                [
+                    { tileUuid: 'a', customDimensions: [customSqlDimension] },
+                    {
+                        tileUuid: 'b',
+                        customDimensions: [
+                            { ...customSqlDimension, sql: 'other' },
+                            numberVersion,
+                        ],
+                    },
+                    { tileUuid: 'c', customDimensions: [] },
+                ],
+                false,
+            ),
         ).toEqual({
             allFilterableCustomDimensions: [customSqlDimension, numberVersion],
             savedQueryCustomDimensionFilters: { a: [0], b: [0, 1] },

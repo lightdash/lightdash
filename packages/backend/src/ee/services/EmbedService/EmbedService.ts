@@ -1112,17 +1112,13 @@ export class EmbedService extends BaseService {
                 savedChartUuidsAndTileUuids.map(
                     ({ savedChartUuid, tileUuid }) => ({
                         tileUuid,
-                        customDimensions: (
+                        customDimensions:
                             savedCharts.find(
                                 ({ uuid }) => uuid === savedChartUuid,
-                            )?.customSqlDimensions ?? []
-                        ).map((dimension) =>
-                            shouldRedactSql
-                                ? { ...dimension, sql: '' }
-                                : dimension,
-                        ),
+                            )?.customSqlDimensions ?? [],
                     }),
                 ),
+                shouldRedactSql,
             ),
             hiddenFilterableFieldIds,
         };

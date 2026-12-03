@@ -17070,6 +17070,7 @@ export class ProjectService
         };
 
         let allFilters: ChartFilters[] = [];
+        let shouldRedactSql = false;
 
         allFilters = await traceSpan(
             {
@@ -17160,7 +17161,7 @@ export class ProjectService
                     ),
                     ...composerSources.map(({ uuid }) => [uuid, true] as const),
                 ]);
-                const shouldRedactSql = this.cannotViewEmbedCompiledSql(
+                shouldRedactSql = this.cannotViewEmbedCompiledSql(
                     account,
                     projectUuid,
                 );
@@ -17229,14 +17230,9 @@ export class ProjectService
                         const mergeSources =
                             savedChartsByUuid.get(savedChart.uuid)
                                 ?.mergeSources ?? null;
-                        const customDimensions = (
+                        const customDimensions =
                             savedChartsByUuid.get(savedChart.uuid)
-                                ?.customSqlDimensions ?? []
-                        ).map((dimension) =>
-                            shouldRedactSql
-                                ? { ...dimension, sql: '' }
-                                : dimension,
-                        );
+                                ?.customSqlDimensions ?? [];
 
                         return {
                             uuid: savedChart.uuid,
@@ -17379,6 +17375,7 @@ export class ProjectService
                             (result) => result.uuid === chartUuidOf(tile),
                         )?.customDimensions ?? [],
                 })),
+                shouldRedactSql,
             ),
             hiddenFilterableFieldIds: Array.from(
                 new Set(

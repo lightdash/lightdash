@@ -536,6 +536,7 @@ export const getDashboardFilterableFieldTableLabel = (
 /** Each tile's chart custom SQL dimensions as indexes into one list; one entry per id and type. */
 export const getAvailableCustomDimensionFilters = (
     tiles: { tileUuid: string; customDimensions: CustomSqlDimension[] }[],
+    redactSql: boolean,
 ): Required<
     Pick<
         DashboardAvailableFilters,
@@ -552,7 +553,9 @@ export const getAvailableCustomDimensionFilters = (
             const key = getDashboardFilterableFieldKey(dimension);
             if (!(key in indexByKey)) {
                 indexByKey[key] = allFilterableCustomDimensions.length;
-                allFilterableCustomDimensions.push(dimension);
+                allFilterableCustomDimensions.push(
+                    redactSql ? { ...dimension, sql: '' } : dimension,
+                );
             }
             return indexByKey[key];
         });

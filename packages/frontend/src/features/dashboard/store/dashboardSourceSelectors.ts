@@ -1,6 +1,4 @@
 import {
-    getDashboardFilterableFieldKey,
-    isCustomSqlDimension,
     type CustomSqlDimension,
     getItemId,
     type Dashboard,
@@ -13,7 +11,6 @@ import {
     type TileSourceFilters,
 } from '@lightdash/common';
 import { createSelector } from '@reduxjs/toolkit';
-import { uniqBy } from 'es-toolkit/compat';
 import { type DashboardStoreState } from '.';
 import { selectSavedChartUuidsAndTileUuids } from './dashboardEditSelectors';
 import { type TemporaryFilterLocks } from './selectors';
@@ -109,8 +106,9 @@ export const selectFilterableFieldsByTileUuid = createSelector(
     getFilterableFieldsByTileUuid,
 );
 
-const selectAllFilterableCustomDimensions = (state: DashboardStoreState) =>
-    state.source.availableFilters?.allFilterableCustomDimensions;
+export const selectAllFilterableCustomDimensions = (
+    state: DashboardStoreState,
+) => state.source.availableFilters?.allFilterableCustomDimensions;
 
 const emptyFieldsMap: Record<string, FilterableDimension | CustomSqlDimension> =
     {};
@@ -127,17 +125,6 @@ export const selectAllFilterableFieldsMap = createSelector(
               )
             : emptyFieldsMap,
 );
-
-/** The chart custom dimensions the tiles offer, one per id and type */
-export const getTileCustomDimensions = (
-    fieldsByTile: Record<string, DashboardFilterableField[]> | undefined,
-): CustomSqlDimension[] =>
-    uniqBy(
-        Object.values(fieldsByTile ?? {})
-            .flat()
-            .filter(isCustomSqlDimension),
-        getDashboardFilterableFieldKey,
-    );
 
 const emptyMetricsMap: Record<string, Metric> = {};
 export const selectAllFilterableMetricsMap = createSelector(

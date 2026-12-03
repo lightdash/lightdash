@@ -173,7 +173,6 @@ import {
     type ComposerChartOwner,
     type ComposerChartRunSource,
     type CustomDimension,
-    type CustomSqlDimension,
     type DashboardDAO,
     type DashboardTileParameterInputs,
     type DateZoom,
@@ -9172,58 +9171,56 @@ export class AsyncQueryService extends ProjectService {
             ? { ...userAttributes, ...userAttributeOverrides }
             : userAttributes;
 
-        let customDimension: CustomSqlDimension | undefined;
-        let customDimensionExploreName = '';
-        if (savedChartUuid) {
-            // Embed access was checked in getEmbedFieldValueSearchScope
-            const chart = isJwtUser(account)
-                ? await this.savedChartModel.get(savedChartUuid, undefined, {
+        // Embed access was checked in getEmbedFieldValueSearchScope
+        const getChart = (chartUuid: string) =>
+            isJwtUser(account)
+                ? this.savedChartModel.get(chartUuid, undefined, {
                       projectUuid,
                   })
-                : await this.getViewableSavedChart({
+                : this.getViewableSavedChart({
                       account,
                       projectUuid,
-                      chartUuid: savedChartUuid,
+                      chartUuid,
                   });
-            if (chart.projectUuid !== projectUuid) {
-                throw new ForbiddenError('Chart does not belong to project');
-            }
-            customDimension = chart.metricQuery.customDimensions
-                ?.filter(isCustomSqlDimension)
-                .find((cd) => cd.id === initialFieldId);
-            if (!customDimension) {
-                throw new NotFoundError(
-                    `Custom dimension ${initialFieldId} not found on chart ${savedChartUuid}`,
-                );
-            }
-            customDimensionExploreName = chart.metricQuery.exploreName;
+        const chart = savedChartUuid ? await getChart(savedChartUuid) : null;
+        if (chart && chart.projectUuid !== projectUuid) {
+            throw new ForbiddenError('Chart does not belong to project');
+        }
+        const customDimension = chart?.metricQuery.customDimensions
+            ?.filter(isCustomSqlDimension)
+            .find((cd) => cd.id === initialFieldId);
+        if (chart && !customDimension) {
+            throw new NotFoundError(
+                `Custom dimension ${initialFieldId} not found on chart ${savedChartUuid}`,
+            );
         }
 
-        const fieldValuesQuery = customDimension
-            ? await getCustomDimensionFieldValuesMetricQuery({
-                  account,
-                  projectUuid,
-                  exploreName: customDimensionExploreName,
-                  customDimension,
-                  search,
-                  limit,
-                  maxLimit,
-                  filters,
-                  exploreResolver: this.projectModel,
-                  userAttributes: mergedUserAttributes,
-              })
-            : await getFieldValuesMetricQuery({
-                  account,
-                  projectUuid,
-                  table,
-                  initialFieldId,
-                  search,
-                  limit,
-                  maxLimit,
-                  filters,
-                  exploreResolver: this.projectModel,
-                  userAttributes: mergedUserAttributes,
-              });
+        const fieldValuesQuery =
+            chart && customDimension
+                ? await getCustomDimensionFieldValuesMetricQuery({
+                      account,
+                      projectUuid,
+                      exploreName: chart.metricQuery.exploreName,
+                      customDimension,
+                      search,
+                      limit,
+                      maxLimit,
+                      filters,
+                      exploreResolver: this.projectModel,
+                      userAttributes: mergedUserAttributes,
+                  })
+                : await getFieldValuesMetricQuery({
+                      account,
+                      projectUuid,
+                      table,
+                      initialFieldId,
+                      search,
+                      limit,
+                      maxLimit,
+                      filters,
+                      exploreResolver: this.projectModel,
+                      userAttributes: mergedUserAttributes,
+                  });
         const { metricQuery, explore, fieldId, labelFieldId, liveMatch } =
             fieldValuesQuery;
         this.unfilteredExploreSnapshots.set(

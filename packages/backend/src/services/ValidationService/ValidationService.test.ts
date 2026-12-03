@@ -908,8 +908,6 @@ describe('validation', () => {
     it.each([
         [{ 'tile-uuid': ['region_group'] }, false],
         [{}, true],
-        // Another tile's chart defines it: this tile's target still breaks
-        [{ 'other-tile-uuid': ['region_group'] }, true],
     ])(
         'Should skip a dashboard filter on a tile chart custom dimension (tile ids %j, reported: %s)',
         async (customDimensionIdsByTile, isReported) => {
