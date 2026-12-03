@@ -18,7 +18,7 @@ import {
     isSalesforceSystemField,
     SALESFORCE_EXPLORES,
     withSalesforceFields,
-} from './model';
+} from './models';
 import { OPPORTUNITY_DESCRIBE } from './salesforce.fixtures';
 import {
     salesforceRequestSchema,

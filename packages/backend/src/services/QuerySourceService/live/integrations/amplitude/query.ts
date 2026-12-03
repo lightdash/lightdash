@@ -5,12 +5,12 @@ import {
     type LiveQuery,
 } from '../../sdk';
 import { toAmplitudeError } from './api';
-import { compileAmplitudeQuery } from './compile';
 import {
     AMPLITUDE_DATE_FILTERS,
     AMPLITUDE_NUMBER_FILTERS,
     AMPLITUDE_PROPERTY_FILTERS,
-} from './model';
+} from './catalog';
+import { compileAmplitudeQuery } from './compile';
 import {
     AMPLITUDE_CALLS_PER_QUERY,
     AMPLITUDE_MAX_QUERY_ROWS,

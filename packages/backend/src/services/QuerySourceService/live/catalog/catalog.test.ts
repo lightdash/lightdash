@@ -10,6 +10,7 @@ import {
     buildLiveExploreDefinitions,
     column,
     toLiveColumnKey,
+    toLiveDefaultFields,
     toLiveDefaultModel,
     toUniqueLiveColumnKeys,
     type LiveCatalogTable,
@@ -342,6 +343,42 @@ describe('toLiveDefaultModel', () => {
         ]);
         expect(explore.metrics.map(({ apiName }) => apiName)).toStrictEqual([
             'amountUsd',
+        ]);
+    });
+});
+
+describe('toLiveDefaultFields', () => {
+    test('starts a system column off and labels a column of options by value', () => {
+        expect(
+            toLiveDefaultFields([
+                column({
+                    vendorKey: 'hs_object_source',
+                    system: true,
+                    type: DimensionType.STRING,
+                    filterOperators: [],
+                }),
+                column({
+                    vendorKey: 'dealstage',
+                    label: 'Deal stage',
+                    options: [
+                        { value: '2', label: 'Won' },
+                        { value: '1', label: 'Open' },
+                    ],
+                    type: DimensionType.STRING,
+                    filterOperators: [],
+                }),
+            ]).dimensions,
+        ).toStrictEqual([
+            {
+                column: 'hs_object_source',
+                label: 'hs_object_source',
+                onByDefault: false,
+            },
+            {
+                column: 'dealstage',
+                label: 'Deal stage',
+                valueLabels: { '1': 'Open', '2': 'Won' },
+            },
         ]);
     });
 });

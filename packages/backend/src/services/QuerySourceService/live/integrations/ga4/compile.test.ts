@@ -13,7 +13,7 @@ import { ga4Integration } from '.';
 import { compileLiveMetricQuery } from '../../explores/build';
 import { buildLiveExplore } from '../../explores/definition';
 import { compileGa4Query, GA4_EARLIEST_DATE } from './compile';
-import { GA4_REPORT_EXPLORE, withGa4MetadataFields } from './model';
+import { GA4_REPORT_EXPLORE, withGa4MetadataFields } from './models';
 
 const EXPLORE = 'ga4_report';
 

@@ -17,7 +17,7 @@ import { findAccessRule } from '../../integration';
 import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpRequest, type LiveHttpResponse } from '../../types';
 import { compilePylonQuery } from './compile';
-import { PYLON_EXPLORES, PYLON_ISSUES_EXPLORE } from './model';
+import { PYLON_EXPLORES, PYLON_ISSUES_EXPLORE } from './models';
 import {
     PYLON_ACCOUNT_CUSTOM_FIELDS,
     PYLON_ISSUE_CUSTOM_FIELDS,

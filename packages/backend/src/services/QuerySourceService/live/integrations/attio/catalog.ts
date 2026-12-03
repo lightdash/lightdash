@@ -1,33 +1,24 @@
 import {
-    ApiConnectorType,
     ATTIO_OBJECTS,
     ATTIO_OBJECTS_PATH,
     DimensionType,
     FilterOperator,
     getAttioAttributesPath,
     ParameterError,
+    type ApiConnectorType,
     type AttioObject,
 } from '@lightdash/common';
 import { z } from 'zod';
 import {
-    buildLiveExploreDefinition,
-    buildLiveExploreDefinitions,
     column,
-    defineLiveModel,
-    pickLiveFields,
-    toLiveColumnKey,
+    defineLiveCatalog,
     toLiveModelName,
     toUniqueLiveColumnKeys,
-    type LiveCatalog,
     type LiveCatalogColumn,
     type LiveCatalogTable,
-    type LiveDefaultModel,
-    type LiveExploreDefinition,
-    type LiveModel,
-    type LiveModelDimension,
     type LiveRuntime,
 } from '../../sdk';
-import { ATTIO_MAX_RECORDS, AttioObjectAccessError } from './api';
+import { AttioObjectAccessError } from './api';
 
 export const ATTIO_TEXT_FILTERS = [
     FilterOperator.EQUALS,
@@ -67,8 +58,6 @@ export const ATTIO_CHOICE_FILTERS = [
 
 export const ATTIO_BOOLEAN_FILTERS = [FilterOperator.EQUALS];
 
-const ATTIO_RECORDS_HINT = `Read live, one row per record; a query lists at most ${ATTIO_MAX_RECORDS.toLocaleString('en-US')} records. There is no Count metric: count or sum by aggregating rows in the query. Multi-select attributes join several values with commas. Owner name fields are empty when the access token lacks the user_management:read scope.`;
-
 /** The columns every object's table has: the record's ID, link and creation day. */
 const RECORD_COLUMNS: LiveCatalogColumn[] = [
     column({
@@ -89,7 +78,7 @@ const RECORD_COLUMNS: LiveCatalogColumn[] = [
 ];
 
 /** One object's table, read through Attio's records query. */
-const toAttioObjectTable = (
+export const toAttioObjectTable = (
     name: string,
     apiName?: string,
 ): LiveCatalogTable => ({
@@ -102,95 +91,10 @@ const toAttioObjectTable = (
     columns: RECORD_COLUMNS,
 });
 
-/** What Attio offers: each standard object's records. */
-export const ATTIO_CATALOG: LiveCatalog = {
-    kind: 'records',
-    tables: ATTIO_OBJECTS.map((object) => toAttioObjectTable(object)),
-};
-
-/** The record's ID, link and creation day, as every object's model names them. */
-const RECORD_DIMENSIONS: LiveModelDimension[] = [
-    {
-        column: 'record_id',
-        label: 'Record ID',
-        description: "Attio's ID for the record.",
-    },
-    {
-        column: 'web_url',
-        label: 'URL',
-        description: 'Link to open the record in Attio.',
-    },
-    {
-        column: 'created_at',
-        label: 'Created',
-        description: 'Day the record was created, in UTC.',
-    },
-];
-
-/** A default model of one Attio object's records, with the fields every record has. */
-const toAttioObjectModel = ({
-    name,
-    label,
-    description,
-}: Pick<
-    LiveDefaultModel,
-    'name' | 'label' | 'description'
->): LiveDefaultModel => ({
-    name,
-    table: name,
-    label,
-    description,
-    aiHint: ATTIO_RECORDS_HINT,
-    dimensions: RECORD_DIMENSIONS,
-    metrics: [],
-});
-
-/** Companies first: an integration's first explore is its main one. */
-export const ATTIO_MODELS: LiveDefaultModel[] = [
-    toAttioObjectModel({
-        name: 'companies',
-        label: 'Companies',
-        description:
-            'Company records in Attio, one row per company, with their attributes.',
-    }),
-    toAttioObjectModel({
-        name: 'people',
-        label: 'People',
-        description:
-            'People records in Attio, one row per person, with their attributes.',
-    }),
-    toAttioObjectModel({
-        name: 'deals',
-        label: 'Deals',
-        description:
-            'Deal records in Attio, one row per deal, with their attributes.',
-    }),
-    toAttioObjectModel({
-        name: 'users',
-        label: 'Users',
-        description:
-            "User records in Attio (users of your product, from Attio's Users object), one row per user, with their attributes.",
-    }),
-    toAttioObjectModel({
-        name: 'workspaces',
-        label: 'Workspaces',
-        description:
-            "Workspace records in Attio (your product's customer workspaces, from Attio's Workspaces object), one row per workspace, with their attributes.",
-    }),
-];
-
-export const ATTIO_EXPLORES = buildLiveExploreDefinitions(
-    ATTIO_CATALOG,
-    ATTIO_MODELS,
+/** The tables every Attio source has: each standard object's records. */
+export const ATTIO_TABLES: LiveCatalogTable[] = ATTIO_OBJECTS.map((object) =>
+    toAttioObjectTable(object),
 );
-
-export const [
-    ATTIO_COMPANIES_EXPLORE,
-    ATTIO_PEOPLE_EXPLORE,
-    ATTIO_DEALS_EXPLORE,
-    ATTIO_USERS_EXPLORE,
-    ATTIO_WORKSPACES_EXPLORE,
-] = ATTIO_EXPLORES;
 
 /**
  * How Lightdash reads, filters and sorts one Attio attribute type. A field's
@@ -205,7 +109,7 @@ type AttioAttributeRule = {
     filterOperators: FilterOperator[];
     /** Attio sorts it itself; the rest is sorted after reading. */
     sortable: boolean;
-    /** Ids nobody reads, kept out of the default field list. */
+    /** Ids nobody reads: the column is a system one. */
     system: boolean;
 };
 
@@ -306,39 +210,18 @@ export const ATTIO_ATTRIBUTE_RULES: Record<string, AttioAttributeRule> = {
 };
 
 /**
- * Fields an attribute type adds next to its own, read from the same values.
- * Their names end in `__<suffix>`, which real slugs can't take.
+ * Columns an attribute type adds next to its own, read from the same
+ * values.
  */
-type AttioDerivedField = {
-    suffix: string;
-    label: (title: string) => string;
-    description: (title: string) => string;
-    /** Guidance only the AI agent reads. */
-    aiHint?: string;
+type AttioDerivedColumn = {
     type: DimensionType;
     property: AttioValueProperty;
 };
 
-export const ATTIO_DERIVED_FIELDS: Record<string, AttioDerivedField[]> = {
-    status: [
-        {
-            suffix: 'entered_at',
-            label: (title) => `${title} entered at`,
-            description: (title) =>
-                `When the record moved into its current ${title} value, in UTC.`,
-            type: DimensionType.TIMESTAMP,
-            property: 'active_from',
-        },
-    ],
+export const ATTIO_DERIVED_COLUMNS: Record<string, AttioDerivedColumn[]> = {
+    status: [{ type: DimensionType.TIMESTAMP, property: 'active_from' }],
     'actor-reference': [
-        {
-            suffix: 'name',
-            label: (title) => `${title} name`,
-            description: (title) => `Name of the workspace member in ${title}.`,
-            aiHint: 'Empty when the access token lacks the user_management:read scope, or when the actor is not a workspace member.',
-            type: DimensionType.STRING,
-            property: 'member_name',
-        },
+        { type: DimensionType.STRING, property: 'member_name' },
     ],
 };
 
@@ -388,9 +271,6 @@ const ATTIO_SLUG = /^[a-z0-9_]+$/;
 /** An object's slug, as a records query names it. */
 export const ATTIO_OBJECT_SLUG = /^[a-z][a-z0-9_]*$/;
 
-const MULTISELECT_HINT =
-    'Multi-select attribute: values are joined with commas.';
-
 /** The object an explore definition reads. */
 export const toAttioObject = (definitionName: string): AttioObject => {
     const object = ATTIO_OBJECTS.find(
@@ -416,37 +296,6 @@ export const readAttioAttributes = (
         ? (scanned as Record<string, unknown>)[object]
         : undefined;
 
-/**
- * Names attribute fields can't take: declared fields, and fields of earlier
- * versions (created_at grains, count, total_*) that saved charts may still
- * name.
- */
-const RESERVED_NAMES = new Set([
-    // Every object's explore has the same declared fields
-    ...ATTIO_COMPANIES_EXPLORE.dimensions.map(({ name }) => name),
-    'created_at_week',
-    'created_at_month',
-    'created_at_year',
-    'count',
-]);
-
-/** Name endings derived fields use, which attribute fields can't take. */
-const DERIVED_SUFFIXES = Object.values(ATTIO_DERIVED_FIELDS).flatMap((fields) =>
-    fields.map(({ suffix }) => `__${suffix}`),
-);
-
-/**
- * The field name of an attribute. It depends on the slug alone, so it never
- * changes as attributes come and go. A slug ending like a derived field
- * (`stage__entered_at`) is prefixed so the two can't collide.
- */
-const toDimensionName = (slug: string) =>
-    RESERVED_NAMES.has(slug) ||
-    slug.startsWith('total_') ||
-    DERIVED_SUFFIXES.some((suffix) => slug.endsWith(suffix))
-        ? `attribute_${slug}`
-        : slug;
-
 const attributesSchema = z.object({
     data: z.array(
         z.object({
@@ -461,17 +310,20 @@ const attributesSchema = z.object({
 });
 
 /**
- * A column and a dimension per attribute of the object, plus the derived
- * ones its type adds. Column keys come from the API names, after the
- * `taken` ones. Unknown types and unreadable lists add nothing.
+ * A column per attribute of the object, plus the derived ones its type
+ * adds, each with the attribute's title as its label, the attribute's type
+ * as its vendor type and the `multiselect` fact when it holds several
+ * values. An attribute's own column also has its description. Column keys
+ * come from the API names, after the `taken` ones. Unknown types and
+ * unreadable lists add nothing.
  */
 export const toAttioAttributeColumns = (
     attributes: unknown,
     taken: Iterable<string> = [],
-): { columns: LiveCatalogColumn[]; dimensions: LiveModelDimension[] } => {
+): LiveCatalogColumn[] => {
     const parsed = attributesSchema.safeParse(attributes);
     if (!parsed.success) {
-        return { columns: [], dimensions: [] };
+        return [];
     }
     const scanned = parsed.data.data
         .filter(
@@ -482,7 +334,7 @@ export const toAttioAttributeColumns = (
                 Object.hasOwn(ATTIO_ATTRIBUTE_RULES, type),
         )
         .slice(0, MAX_SCANNED_ATTRIBUTES);
-    const fields = scanned.flatMap(
+    const columns = scanned.flatMap(
         ({
             api_slug: slug,
             title,
@@ -491,125 +343,36 @@ export const toAttioAttributeColumns = (
             is_multiselect: isMultiselect,
         }) => {
             const attributeRule = ATTIO_ATTRIBUTE_RULES[type];
-            const name = toDimensionName(slug);
-            const derived = (ATTIO_DERIVED_FIELDS[type] ?? []).map((field) => {
-                const aiHint = [
-                    isMultiselect ? MULTISELECT_HINT : '',
-                    field.aiHint ?? '',
-                ]
-                    .filter(Boolean)
-                    .join(' ');
-                return {
-                    vendorKey: toAttioApiName(slug, field.property),
-                    type: field.type,
-                    filterOperators: [],
-                    dimension: {
-                        name: `${name}__${field.suffix}`,
-                        label: field.label(title),
-                        description: field.description(title),
-                        ...(aiHint ? { aiHint } : {}),
-                    },
-                };
-            });
+            const facts = {
+                label: title,
+                vendorType: type,
+                facts: isMultiselect ? { multiselect: true } : undefined,
+            };
             return [
                 {
+                    ...facts,
                     vendorKey: toAttioApiName(slug, attributeRule.property),
+                    description: description?.trim() || undefined,
+                    system: attributeRule.system || undefined,
                     type: attributeRule.type,
                     filterOperators: attributeRule.filterOperators,
-                    dimension: {
-                        name,
-                        label: title,
-                        description:
-                            description?.trim() ||
-                            `The ${title} attribute in Attio.`,
-                        ...(isMultiselect ? { aiHint: MULTISELECT_HINT } : {}),
-                    },
                 },
-                ...derived,
+                ...(ATTIO_DERIVED_COLUMNS[type] ?? []).map((derived) => ({
+                    ...facts,
+                    vendorKey: toAttioApiName(slug, derived.property),
+                    type: derived.type,
+                    filterOperators: [],
+                })),
             ];
         },
     );
     const keys = toUniqueLiveColumnKeys(
-        fields.map(({ vendorKey }) => vendorKey),
+        columns.map(({ vendorKey }) => vendorKey),
         taken,
     );
-    return {
-        columns: fields.map(({ vendorKey, type, filterOperators }, index) =>
-            column({ key: keys[index], vendorKey, type, filterOperators }),
-        ),
-        dimensions: fields.map(({ dimension }, index) => ({
-            ...dimension,
-            column: keys[index],
-        })),
-    };
-};
-
-/** Attribute dimensions with the reference ids nobody reads turned off. */
-const withSystemFieldsOff = ({
-    columns,
-    dimensions,
-}: {
-    columns: LiveCatalogColumn[];
-    dimensions: LiveModelDimension[];
-}): LiveModelDimension[] => {
-    const system = new Set(
-        columns.flatMap(({ key, vendorKey }) =>
-            isAttioSystemField(vendorKey) ? [key] : [],
-        ),
+    return columns.map((scannedColumn, index) =>
+        column({ ...scannedColumn, key: keys[index] }),
     );
-    return dimensions.map((dimension) =>
-        system.has(dimension.column)
-            ? { ...dimension, onByDefault: false }
-            : dimension,
-    );
-};
-
-/** Joins attribute columns and dimensions onto an object's table and model. */
-const withAttributes = (
-    table: LiveCatalogTable,
-    model: LiveDefaultModel,
-    scanned: { columns: LiveCatalogColumn[]; dimensions: LiveModelDimension[] },
-): { table: LiveCatalogTable; model: LiveDefaultModel } => ({
-    table: { ...table, columns: [...table.columns, ...scanned.columns] },
-    model: {
-        ...model,
-        dimensions: [...model.dimensions, ...scanned.dimensions],
-    },
-});
-
-/**
- * Adds a dimension per attribute of the object (see
- * `toAttioAttributeColumns`). Unknown types and unreadable lists add nothing.
- */
-export const withAttioAttributeFields = <D extends LiveExploreDefinition>(
-    definition: D,
-    attributes: unknown,
-): D => {
-    const scanned = toAttioAttributeColumns(
-        attributes,
-        [...definition.dimensions, ...definition.metrics].map(
-            (field) => field.column ?? toLiveColumnKey(field.apiName),
-        ),
-    );
-    if (scanned.columns.length === 0) {
-        return definition;
-    }
-    const tableName = definition.table ?? definition.name;
-    const { dimensions } = buildLiveExploreDefinition(
-        { ...toAttioObjectTable(tableName), columns: scanned.columns },
-        {
-            name: definition.name,
-            table: tableName,
-            label: definition.label,
-            description: definition.description,
-            dimensions: scanned.dimensions,
-            metrics: [],
-        },
-    );
-    return {
-        ...definition,
-        dimensions: [...definition.dimensions, ...dimensions],
-    };
 };
 
 const objectsSchema = z.object({
@@ -731,81 +494,66 @@ export const scanAttioAttributes = async ({
 };
 
 /**
- * One custom object's table and default model, keyed by its slug and named
- * by the core: the fields every record has, then one per attribute. It
- * starts off, and reference ids start hidden, as on the standard objects.
+ * One custom object's table, keyed by its slug and named by the core: the
+ * columns every record has, then its attributes'. Its label is the
+ * object's plural noun, and the `singular` fact its singular one.
  */
 export const toAttioCustomObjectTable = (
     object: AttioCustomObject,
     attributes: unknown,
-): { table: LiveCatalogTable; model: LiveDefaultModel } => {
-    const name = toLiveModelName(object.slug);
-    const scanned = toAttioAttributeColumns(
-        attributes,
-        RECORD_COLUMNS.map(({ key }) => key),
-    );
-    return withAttributes(
-        toAttioObjectTable(name, object.slug),
-        {
-            ...toAttioObjectModel({
-                name,
-                label: object.label,
-                description: `${object.label} records in Attio (a custom object of the workspace), one row per ${object.singular.toLowerCase()}, with their attributes.`,
-            }),
-            onByDefault: false,
-        },
-        { ...scanned, dimensions: withSystemFieldsOff(scanned) },
-    );
+): LiveCatalogTable => {
+    const table = toAttioObjectTable(toLiveModelName(object.slug), object.slug);
+    return {
+        ...table,
+        label: object.label,
+        facts: { singular: object.singular },
+        columns: [
+            ...table.columns,
+            ...toAttioAttributeColumns(
+                attributes,
+                table.columns.map(({ key }) => key),
+            ),
+        ],
+    };
 };
 
-export const attioModel: LiveModel<ApiConnectorType.ATTIO> = defineLiveModel({
-    catalog: ATTIO_CATALOG,
-    models: ATTIO_MODELS,
-    // Every object's table gets the attributes the workspace has, and
-    // each custom object adds a table
+const metadataSchema = z.object({
+    attributes: z.record(
+        z.string(),
+        attributesSchema.optional().catch(undefined),
+    ),
+    customObjects: z.array(customObjectSchema).optional().catch(undefined),
+});
+
+/**
+ * What Attio offers: each standard object's records, with the attributes
+ * the workspace has as more columns, and a table per custom object.
+ */
+export const attioCatalog = defineLiveCatalog<
+    ApiConnectorType.ATTIO,
+    z.infer<typeof metadataSchema>
+>({
+    kind: 'records',
+    tables: ATTIO_TABLES,
     scan: scanAttioAttributes,
-    metadata: z.object({
-        attributes: z.record(
-            z.string(),
-            attributesSchema.optional().catch(undefined),
+    metadata: metadataSchema,
+    extend: ({ attributes, customObjects = [] }) => ({
+        columns: Object.fromEntries(
+            ATTIO_TABLES.map((table) => [
+                table.name,
+                toAttioAttributeColumns(
+                    readAttioAttributes(attributes, toAttioObject(table.name)),
+                    table.columns.map(({ key }) => key),
+                ),
+            ]),
         ),
-        customObjects: z.array(customObjectSchema).optional().catch(undefined),
-    }),
-    extend: ({ attributes, customObjects = [] }) => {
-        const scanned = ATTIO_MODELS.map((model) => {
-            const columns = toAttioAttributeColumns(
-                readAttioAttributes(attributes, toAttioObject(model.name)),
-                RECORD_COLUMNS.map(({ key }) => key),
-            );
-            return {
-                model,
-                ...columns,
-                dimensions: withSystemFieldsOff(columns),
-            };
-        });
-        // Each custom object is a table of its own, off until turned on
-        const custom = customObjects.map((object) =>
+        tables: customObjects.map((object) =>
             toAttioCustomObjectTable(
                 object,
                 Object.hasOwn(attributes, object.slug)
                     ? attributes[object.slug]
                     : undefined,
             ),
-        );
-        return {
-            catalog: {
-                columns: Object.fromEntries(
-                    scanned.map(({ model, columns }) => [model.table, columns]),
-                ),
-                tables: custom.map(({ table }) => table),
-            },
-            fields: Object.fromEntries(
-                scanned.map(({ model, dimensions }) => [
-                    model.name,
-                    { dimensions },
-                ]),
-            ),
-            models: custom.map(({ model }) => model),
-        };
-    },
+        ),
+    }),
 });

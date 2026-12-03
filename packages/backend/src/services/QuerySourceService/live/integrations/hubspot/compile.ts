@@ -33,7 +33,7 @@ import {
     toHubspotSearchObject,
     type HubspotPipelineColumn,
 } from './api';
-import { toHubspotPropertyName } from './model';
+import { toHubspotPropertyName } from './catalog';
 import { type HubspotFilter, type HubspotRequest } from './run';
 
 // Placeholder for the open side of a one-sided date filter; never sent

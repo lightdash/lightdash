@@ -11,12 +11,9 @@ import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { airtableIntegration } from '.';
 import { buildLiveExplore } from '../../explores/definition';
 import { TABLE_ID, TICKETS_TABLE } from './airtable.fixtures';
+import { readAirtableTables } from './catalog';
 import { compileAirtableQuery, toFieldReference } from './compile';
-import {
-    AIRTABLE_TABLES_EXPLORE,
-    readAirtableTables,
-    toAirtableTableExplore,
-} from './model';
+import { AIRTABLE_TABLES_EXPLORE, toAirtableTableExplore } from './models';
 
 const [TICKETS] = readAirtableTables([TICKETS_TABLE]);
 const DEFINITION = toAirtableTableExplore(TICKETS);

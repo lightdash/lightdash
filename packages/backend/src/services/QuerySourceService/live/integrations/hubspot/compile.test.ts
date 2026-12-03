@@ -14,18 +14,14 @@ import { hubspotIntegration } from '.';
 import { compileLiveMetricQuery } from '../../explores/build';
 import { buildLiveExplore } from '../../explores/definition';
 import { HUBSPOT_MAX_ROWS } from './api';
+import { isHubspotSystemField, toHubspotOwnerLabels } from './catalog';
 import { compileHubspotQuery } from './compile';
 import {
     HUBSPOT_DEAL_PROPERTIES,
     HUBSPOT_OWNER_PROPERTIES,
     HUBSPOT_OWNERS,
 } from './hubspot.fixtures';
-import {
-    HUBSPOT_EXPLORES,
-    isHubspotSystemField,
-    toHubspotOwnerLabels,
-    withHubspotPropertyFields,
-} from './model';
+import { HUBSPOT_EXPLORES, withHubspotPropertyFields } from './models';
 
 const [DEALS_EXPLORE] = HUBSPOT_EXPLORES;
 

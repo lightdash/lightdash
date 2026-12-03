@@ -5,12 +5,12 @@ import {
     type LiveQuery,
 } from '../../sdk';
 import { toGoogleAdsApiError } from './api';
-import { compileGoogleAdsQuery } from './compile';
 import {
     GOOGLE_ADS_DATE_FILTERS,
     GOOGLE_ADS_METRIC_FILTERS,
     GOOGLE_ADS_STRING_FILTERS,
-} from './model';
+} from './catalog';
+import { compileGoogleAdsQuery } from './compile';
 import {
     GOOGLE_ADS_MAX_QUERY_ROWS,
     parseGoogleAdsRequest,

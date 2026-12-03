@@ -18,7 +18,7 @@ import { findAccessRule } from '../../integration';
 import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpResponse } from '../../types';
 import { compilePylonQuery } from './compile';
-import { PYLON_EXPLORES } from './model';
+import { PYLON_EXPLORES } from './models';
 import { pylonCustomObject, pylonCustomObjectPage } from './pylon.fixtures';
 
 const SETTINGS: PylonApiSource = {

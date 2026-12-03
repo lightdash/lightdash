@@ -38,6 +38,8 @@ export type LiveCatalogTable = {
     label?: string;
     /** The vendor's description of the object. */
     description?: string;
+    /** Other facts the vendor states about the object, which the integration's models read. */
+    facts?: Record<string, string | number | boolean>;
     columns: LiveCatalogColumn[];
     maxDimensions: number | null;
     maxMetrics: number | null;
@@ -84,6 +86,14 @@ export type LiveCatalogColumn = {
     label?: string;
     /** The vendor's description of the column. */
     description?: string;
+    /** The vendor's own name for the column's type, such as `currency`. */
+    vendorType?: string;
+    /** A column the vendor adds to every object, not one the workspace made. */
+    system?: boolean;
+    /** For a column of options: each stored value and the label the vendor shows, in the vendor's order. */
+    options?: { value: string; label: string }[];
+    /** Other facts the vendor states about the column, which the integration's models read. */
+    facts?: Record<string, string | number | boolean>;
     type: DimensionType;
     /** Filters the vendor applies to the column itself. */
     filterOperators: FilterOperator[];
@@ -303,29 +313,48 @@ export const buildLiveExploreDefinition = (
 };
 
 /**
- * A catalog table's default model, for a table no model is written for:
- * named like the table, a dimension per column and a metric per value the
- * vendor computes, labelled and described as the vendor has them.
+ * Default fields for catalog columns: a dimension per column and a metric
+ * per value the vendor computes, named by the column key and labelled and
+ * described as the vendor has them. A system column starts off.
  */
-export const toLiveDefaultModel = (
-    table: LiveCatalogTable,
-): LiveDefaultModel => {
-    const label = table.label ?? table.name;
+export const toLiveDefaultFields = (
+    columns: readonly LiveCatalogColumn[],
+): { dimensions: LiveModelDimension[]; metrics: LiveModelMetric[] } => {
     const toField = (col: LiveCatalogColumn) =>
         compact({
             column: col.key,
             label: col.label ?? col.key,
             description: col.description,
+            valueLabels: col.options
+                ? Object.fromEntries(
+                      col.options.map(({ value, label }) => [value, label]),
+                  )
+                : undefined,
+            onByDefault: col.system ? false : undefined,
         });
+    return {
+        dimensions: columns.filter((col) => !col.regroup).map(toField),
+        metrics: columns
+            .filter((col) => col.regroup)
+            .map((col) => ({ ...toField(col), type: MetricType.NUMBER })),
+    };
+};
+
+/**
+ * A catalog table's default model, for a table no model is written for:
+ * named like the table, with its columns' default fields, labelled and
+ * described as the vendor has it.
+ */
+export const toLiveDefaultModel = (
+    table: LiveCatalogTable,
+): LiveDefaultModel => {
+    const label = table.label ?? table.name;
     return {
         name: table.name,
         table: table.name,
         label,
         description: table.description ?? label,
-        dimensions: table.columns.filter((col) => !col.regroup).map(toField),
-        metrics: table.columns
-            .filter((col) => col.regroup)
-            .map((col) => ({ ...toField(col), type: MetricType.NUMBER })),
+        ...toLiveDefaultFields(table.columns),
     };
 };
 

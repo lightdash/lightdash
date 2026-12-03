@@ -25,7 +25,7 @@ import {
     ATTIO_OBJECT_SLUG,
     parseAttioApiName,
     type AttioValueProperty,
-} from './model';
+} from './catalog';
 
 const LABEL = 'Attio';
 

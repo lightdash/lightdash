@@ -12,9 +12,9 @@ import {
     type ItemsMap,
     type MetricQuery,
 } from '@lightdash/common';
-import { HYDRA_USERS_EXPLORE } from '../integrations/hydra/model';
+import { HYDRA_USERS_EXPLORE } from '../integrations/hydra/models';
 import { compileSearchConsoleQuery } from '../integrations/searchConsole/compile';
-import { SEARCH_CONSOLE_PERFORMANCE_EXPLORE } from '../integrations/searchConsole/model';
+import { SEARCH_CONSOLE_PERFORMANCE_EXPLORE } from '../integrations/searchConsole/models';
 import { SEARCH_CONSOLE_MAX_QUERY_ROWS } from '../integrations/searchConsole/run';
 import { getRefreshedLiveState } from '../liveSource.mock';
 import { getLiveIntegration } from '../registry';

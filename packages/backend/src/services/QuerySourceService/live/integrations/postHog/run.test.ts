@@ -14,7 +14,7 @@ import { type LiveExploreDefinition } from '../../explores/definition';
 import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpResponse } from '../../types';
 import { getPostHogPropertyDefinitionsPrefix } from './api';
-import { POSTHOG_EVENTS_EXPLORE } from './model';
+import { POSTHOG_EVENTS_EXPLORE } from './models';
 import { clickHouseTypeToDimensionType, parsePostHogQuery } from './run';
 
 // Trimmed from real PostHog responses; values replaced with neutral ones.

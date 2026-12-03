@@ -33,9 +33,9 @@ import type {
 } from './spec/types';
 
 /**
- * One external API Lightdash queries live, in four parts read top to
- * bottom: how a source connects, what it can query, how a query runs, and
- * what the vendor's workspace adds. Write one with `defineLiveIntegration` and list it in
+ * One external API Lightdash queries live, in parts read top to bottom:
+ * how a source connects, what it offers (its catalog), how Lightdash
+ * presents that (its models), and how a query runs. Write one with `defineLiveIntegration` and list it in
  * `registry.ts`.
  *
  * Integrations hold no state. A function that takes `runtime` may call the
@@ -48,13 +48,12 @@ export type LiveIntegration<
 > = {
     connector: C;
     label: string;
-    /**
-     * How Integrations 2.0 answers it: `reports` when the API computes
-     * totals at a grain, `records` when it returns rows, `sql` when it runs a
-     * query language. Nothing reads it yet.
-     */
-    kind: LiveIntegrationKind;
     connection: LiveConnection<C>;
+    /** What a source offers and how to query it: the facts. */
+    catalog: LiveCatalogSource<C>;
+    /** How Lightdash presents the catalog as explores. */
+    models: LiveModels;
+    /** Built by `defineLiveIntegration` from `catalog` and `models`; the core reads it. */
     model: LiveModel<C>;
     query: LiveQuery<C, Request>;
     spec: LiveIntegrationSpec;
@@ -123,10 +122,9 @@ export type LiveExtraFields = {
 };
 
 /**
- * What stored metadata adds to a model, built: more fields for the
- * explores the code declares, and explores only the vendor has. An
- * integration states it as a `LiveModelExtension`, which `defineLiveModel`
- * builds into this. It can't change or remove anything declared.
+ * What stored metadata adds to a source, built: more fields for the
+ * explores the code declares, explores only the vendor has, and the
+ * catalog behind both. It can't change or remove anything declared.
  */
 export type LiveExtension = {
     /**
@@ -150,42 +148,106 @@ export type LiveExtension = {
     };
 };
 
-/**
- * What an integration's `extend` states for stored metadata, in catalog
- * terms: the tables and columns the scan found, and the models over them.
- * The core builds the explores; a scanned table without a model gets its
- * default one (`toLiveDefaultModel`).
- */
-export type LiveModelExtension = {
-    /**
-     * The tables only the vendor has, and more columns for declared
-     * tables, by table name. A column keyed like a declared one is left out.
-     */
-    catalog?: {
-        tables?: LiveCatalogTable[];
-        columns?: Record<string, LiveCatalogColumn[]>;
-    };
-    /** Models over the scanned tables, each with a `name` made from its table's `apiName`. */
-    models?: LiveDefaultModel[];
-    /**
-     * More fields for a declared model, by its `name`, reading its table's
-     * columns or the ones `catalog.columns` adds. A field named like one the
-     * model declares is left out.
-     */
-    fields?: Record<
-        string,
-        { dimensions?: LiveModelDimension[]; metrics?: LiveModelMetric[] }
-    >;
+/** What stored metadata adds to a catalog. It can't change or remove anything declared. */
+export type LiveCatalogExtension = {
+    /** The tables only the vendor has, each with its `apiName` and a `name` made from it. */
+    tables?: LiveCatalogTable[];
+    /** More columns for declared tables, by table name. A column keyed like a declared one is left out. */
+    columns?: Record<string, LiveCatalogColumn[]>;
 };
 
 /**
- * What a source offers. `catalog` holds the tables every source has, and
- * `explores` the default models built over them. For an API with a schema
- * of its own, `scan` reads what the vendor's workspace has, the core stores
- * that metadata, and `extend` turns it into more tables, columns, fields
- * and explores on every build, so a deploy changes every source's explores
- * without calling any API. `scan`, `metadata` and `extend` come together or
- * not at all. Write a model with `defineLiveModel`.
+ * An integration's catalog: the tables every source has, and for an API
+ * with a schema of its own, how a Refresh reads the rest. `scan` reads what
+ * the vendor's workspace has, the core stores the parts `metadata` keeps,
+ * and `extend` turns them into more tables and columns on every build, so
+ * a deploy changes every source without calling any API. `scan`,
+ * `metadata` and `extend` come together or not at all. It never names a
+ * model or a field. Write one with `defineLiveCatalog`.
+ */
+export type LiveCatalogSource<
+    C extends ApiConnectorType = ApiConnectorType,
+    Metadata = unknown,
+> = {
+    /**
+     * How the vendor answers: `reports` when the API computes totals at a
+     * grain, `records` when it returns rows, `sql` when it runs a query
+     * language.
+     */
+    kind: LiveIntegrationKind;
+    /** The tables every source has, with their columns and rules. */
+    tables: LiveCatalogTable[];
+} & (
+    | { scan?: undefined; metadata?: undefined; extend?: undefined }
+    | {
+          /**
+           * Reads what the vendor's workspace has now, as plain JSON in
+           * the vendor's terms. The service runs it on Refresh and stores
+           * the parts `metadata` keeps.
+           */
+          scan: (args: {
+              settings: ApiSourceOf<C>;
+              runtime: LiveRuntime;
+              /** The metadata the last Refresh stored; null before the first. */
+              previous: Metadata | null;
+          }) => Promise<unknown>;
+          /**
+           * The parts of a scan the catalog reads, with their types. A
+           * Refresh stores only these, and the core checks stored metadata
+           * against it before `extend` reads it, so metadata an older
+           * version stored in another shape reads as none until the next
+           * Refresh. Only ever add optional keys to it, so what sources
+           * already stored still fits.
+           */
+          metadata: z.ZodType<Metadata>;
+          /** The tables and columns the stored metadata adds. */
+          extend: (metadata: Metadata) => LiveCatalogExtension;
+      }
+);
+
+/** The fields a model gains over columns a scan added to its table. */
+export type LiveModelFields = {
+    dimensions?: LiveModelDimension[];
+    metrics?: LiveModelMetric[];
+};
+
+/**
+ * An integration's models: how Lightdash presents its catalog as explores.
+ * They read only the catalog, never the vendor's metadata, so every model
+ * names a table and every field a column.
+ */
+export type LiveModels = {
+    /**
+     * The models every source has, each with its fixed name and the
+     * catalog table it reads. The first one's field edits are stored under
+     * bare field names. Empty for an integration whose tables all come
+     * from a scan.
+     */
+    declared: readonly LiveDefaultModel[];
+    /**
+     * The model of a table a scan found. Omitted, the table's default
+     * model (`toLiveDefaultModel`).
+     */
+    toModel?: (table: LiveCatalogTable) => LiveDefaultModel;
+    /**
+     * The fields a declared model gains over the columns a scan added to
+     * its table. A field named like one the model declares is left out.
+     * Omitted, each column's default field (`toLiveDefaultFields`).
+     */
+    toFields?: (args: {
+        /** The declared table, without the added columns. */
+        table: LiveCatalogTable;
+        model: LiveDefaultModel;
+        /** The columns the scan added to the table. */
+        columns: LiveCatalogColumn[];
+    }) => LiveModelFields;
+};
+
+/**
+ * An integration's catalog and models, built for the core: the declared
+ * catalog and the explores of the declared models, and for an integration
+ * that scans, `extend`, which builds what stored metadata adds.
+ * `defineLiveIntegration` builds it; nothing writes one by hand.
  */
 export type LiveModel<C extends ApiConnectorType = ApiConnectorType> = {
     /**
@@ -224,9 +286,9 @@ export type LiveModel<C extends ApiConnectorType = ApiConnectorType> = {
            */
           metadata: z.ZodType<unknown>;
           /**
-           * What the stored metadata adds to `explores`, built from the
-           * integration's catalog extension. The core calls it on every
-           * build.
+           * What the stored metadata adds, built: the catalog's extension,
+           * and the explores and fields the models give over it. The core
+           * calls it on every build.
            */
           extend: (metadata: unknown) => LiveExtension;
       }

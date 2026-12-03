@@ -12,7 +12,7 @@ import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpResponse } from '../../types';
 import { ATTIO_DEAL_ATTRIBUTES, attioDeal } from './attio.fixtures';
 import { compileAttioQuery } from './compile';
-import { ATTIO_EXPLORES } from './model';
+import { ATTIO_EXPLORES } from './models';
 
 const SETTINGS = { connector: ApiConnectorType.ATTIO } as const;
 

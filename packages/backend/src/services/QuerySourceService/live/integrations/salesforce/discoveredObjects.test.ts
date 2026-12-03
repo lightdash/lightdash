@@ -20,9 +20,9 @@ import {
 import { type LiveHttpResponse } from '../../types';
 import {
     pickSalesforceDiscoveredObjects,
-    SALESFORCE_EXPLORES,
     SALESFORCE_MAX_DISCOVERED_OBJECTS,
-} from './model';
+} from './catalog';
+import { SALESFORCE_EXPLORES } from './models';
 import {
     CASE_DESCRIBE,
     INVOICE_DESCRIBE,

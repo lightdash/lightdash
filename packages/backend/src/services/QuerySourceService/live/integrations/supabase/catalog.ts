@@ -1,25 +1,19 @@
 import {
-    ApiConnectorType,
     DimensionType,
     FilterOperator,
     isSupabaseTableName,
     ParameterError,
     SUPABASE_REST_PATH,
+    type ApiConnectorType,
 } from '@lightdash/common';
 import { z } from 'zod';
 import {
-    buildLiveExploreDefinition,
     column as catalogColumn,
-    defineLiveModel,
+    defineLiveCatalog,
     toLiveModelName,
     toUniqueLiveColumnKeys,
     type LiveCatalogColumn,
     type LiveCatalogTable,
-    type LiveDefaultModel,
-    type LiveDimensionDefinition,
-    type LiveExploreDefinition,
-    type LiveModel,
-    type LiveModelDimension,
     type LiveRuntime,
 } from '../../sdk';
 
@@ -86,10 +80,6 @@ export const SUPABASE_TIMESTAMP_FILTERS = [
 
 /** JSON, arrays, geometry and XML read as text; they can only be checked for being empty. */
 export const SUPABASE_STRUCTURED_FILTERS = SUPABASE_SET_FILTERS;
-
-/** What the agent should know about any table explore. */
-const TABLE_AI_HINT =
-    'Read live from the Supabase Data API (PostgREST), one row per record of the table. There are no metrics: count, sum or average by aggregating rows. Filters, sorts and the row limit run in Supabase; one query reads at most 4,999 rows, so filter large tables.';
 
 /** Most columns one table brings in; wider tables keep their first ones. */
 export const SUPABASE_MAX_COLUMNS = 200;
@@ -199,114 +189,33 @@ const toFieldRules = ({
     };
 };
 
-/** A column's field name: lowercase letters, digits and underscores. */
-const toBaseFieldName = (column: string) =>
-    column
-        .toLowerCase()
-        .replace(/[^a-z0-9_]+/g, '_')
-        .replace(/^_+|_+$/g, '') || 'column';
-
-/** "created_at" reads as "Created at". */
-const toLabel = (column: string) => {
-    const words = column.replace(/_+/g, ' ').trim();
-    return words ? `${words[0].toUpperCase()}${words.slice(1)}` : column;
-};
-
-/** PostgREST appends key notes such as "<pk/>" to column comments. */
-const toDescription = ({ name, description, format }: SupabaseColumn) => {
-    const comment = (description ?? '')
-        .replace(/<(pk|fk)[^>]*\/>/g, '')
-        .replace(/^Note:\s*/m, '')
-        .trim();
-    return comment || `${name}${format ? ` (${format})` : ''}`;
-};
-
-/** A column and a dimension per column of a table, in the Data API's order. */
-const toSupabaseColumns = (
+/**
+ * A table or view as a catalog table, named after it: a column per column
+ * of it, in the Data API's order, each with its Postgres type and comment.
+ */
+export const toSupabaseTable = (
+    table: string,
     columns: SupabaseColumn[],
-): { columns: LiveCatalogColumn[]; dimensions: LiveModelDimension[] } => {
+): LiveCatalogTable => {
     const kept = columns.slice(0, SUPABASE_MAX_COLUMNS);
     const keys = toUniqueLiveColumnKeys(kept.map(({ name }) => name));
-    const taken = new Set<string>();
-    const scanned = kept.map((column, index) => {
-        const base = toBaseFieldName(column.name);
-        let name = base;
-        for (let suffix = 2; taken.has(name); suffix += 1) {
-            name = `${base}_${suffix}`;
-        }
-        taken.add(name);
-        const key = keys[index];
-        return {
-            column: catalogColumn({
-                key,
+    return {
+        name: toLiveModelName(table),
+        apiName: table,
+        maxDimensions: null,
+        maxMetrics: null,
+        dateRange: null,
+        incompatible: [],
+        columns: kept.map((column, index) =>
+            catalogColumn({
+                key: keys[index],
                 vendorKey: column.name,
+                description: column.description ?? undefined,
+                vendorType: column.format ?? undefined,
                 ...toFieldRules(column),
             }),
-            dimension: {
-                ...(name !== key ? { name } : {}),
-                column: key,
-                label: toLabel(column.name),
-                description: toDescription(column),
-            },
-        };
-    });
-    return {
-        columns: scanned.map(({ column }) => column),
-        dimensions: scanned.map(({ dimension }) => dimension),
+        ),
     };
-};
-
-/** A table or view's catalog table and default model over its columns. */
-const toTableAndModel = (
-    table: string,
-    tableColumns: SupabaseColumn[],
-): { table: LiveCatalogTable; model: LiveDefaultModel } => {
-    const name = toLiveModelName(table);
-    const { columns, dimensions } = toSupabaseColumns(tableColumns);
-    return {
-        table: {
-            name,
-            apiName: table,
-            maxDimensions: null,
-            maxMetrics: null,
-            dateRange: null,
-            incompatible: [],
-            columns,
-        },
-        model: {
-            name,
-            table: name,
-            label: toLabel(table),
-            description: `Rows of the ${table} table or view in a Supabase project, read live through its Data API, one row per record.`,
-            aiHint: TABLE_AI_HINT,
-            dimensions,
-            metrics: [],
-        },
-    };
-};
-
-/**
- * One table or view's catalog table and default model, named after it and
- * with its columns. Every table starts on.
- */
-export const toSupabaseTable = (table: string, definition: unknown) =>
-    toTableAndModel(table, readSupabaseColumns(definition));
-
-/** One table or view as an explore: its default model over its table. */
-export const toSupabaseTableExplore = (
-    table: string,
-    definition: unknown,
-): LiveExploreDefinition => {
-    const { table: catalogTable, model } = toSupabaseTable(table, definition);
-    return buildLiveExploreDefinition(catalogTable, model);
-};
-
-/** One dimension per column of a table, as its explore has them. */
-export const toSupabaseDimensions = (
-    columns: SupabaseColumn[],
-): LiveDimensionDefinition[] => {
-    const { table, model } = toTableAndModel('table', columns);
-    return buildLiveExploreDefinition(table, model).dimensions;
 };
 
 const openApiSchema = z.object({
@@ -339,25 +248,24 @@ export const scanSupabaseTables = async ({
     return { tables };
 };
 
-export const supabaseModel: LiveModel<ApiConnectorType.SUPABASE> =
-    defineLiveModel({
-        // Every table is its own table and explore, named after it
-        catalog: { kind: 'records', tables: [] },
-        models: [],
-        scan: scanSupabaseTables,
-        metadata: z.object({
-            tables: z
-                .record(z.string(), tableSchema.optional().catch(undefined))
-                .optional(),
-        }),
-        extend: ({ tables }) => {
-            const scanned = Object.entries(tables ?? {}).flatMap(
-                ([table, definition]) =>
-                    definition ? [toSupabaseTable(table, definition)] : [],
-            );
-            return {
-                catalog: { tables: scanned.map(({ table }) => table) },
-                models: scanned.map(({ model }) => model),
-            };
-        },
-    });
+/** What Supabase offers: every table and view a Refresh finds, each a table named after it. */
+export const supabaseCatalog = defineLiveCatalog<
+    ApiConnectorType.SUPABASE,
+    { tables?: Record<string, z.infer<typeof tableSchema> | undefined> }
+>({
+    kind: 'records',
+    tables: [],
+    scan: scanSupabaseTables,
+    metadata: z.object({
+        tables: z
+            .record(z.string(), tableSchema.optional().catch(undefined))
+            .optional(),
+    }),
+    extend: ({ tables }) => ({
+        tables: Object.entries(tables ?? {}).flatMap(([table, definition]) =>
+            definition
+                ? [toSupabaseTable(table, readSupabaseColumns(definition))]
+                : [],
+        ),
+    }),
+});

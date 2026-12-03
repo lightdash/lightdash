@@ -12,13 +12,9 @@ import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { supabaseIntegration } from '.';
 import { buildLiveExplore } from '../../explores/definition';
 import { parseLiveRequest } from '../../integration';
+import { readSupabaseColumns, SUPABASE_STRUCTURED_FILTERS } from './catalog';
 import { compileSupabaseQuery } from './compile';
-import {
-    readSupabaseColumns,
-    SUPABASE_STRUCTURED_FILTERS,
-    toSupabaseDimensions,
-    toSupabaseTableExplore,
-} from './model';
+import { toSupabaseDimensions, toSupabaseTableExplore } from './models';
 import { ORDERS_TABLE } from './supabase.fixtures';
 
 const DEFINITION = {

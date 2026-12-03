@@ -214,7 +214,7 @@ describe.each(Object.values(SAMPLE_SETTINGS))(
 
         test('builds its explores from its catalog, keyed by the vendor key', () => {
             const { catalog } = integration.model;
-            expect(catalog.kind).toBe(integration.kind);
+            expect(catalog.kind).toBe(integration.catalog.kind);
             const metadata =
                 CATALOG_METADATA[settings.connector] ??
                 SAMPLE_METADATA[settings.connector];

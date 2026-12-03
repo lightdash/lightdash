@@ -14,12 +14,9 @@ import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { postHogIntegration } from '.';
 import { compileLiveMetricQuery } from '../../explores/build';
 import { buildLiveExplore } from '../../explores/definition';
+import { POSTHOG_MAX_SCANNED_PROPERTIES } from './catalog';
 import { compilePostHogQuery } from './compile';
-import {
-    POSTHOG_EVENTS_EXPLORE,
-    POSTHOG_MAX_SCANNED_PROPERTIES,
-    withPostHogPropertyFields,
-} from './model';
+import { POSTHOG_EVENTS_EXPLORE, withPostHogPropertyFields } from './models';
 
 const EXPLORE = 'posthog_events';
 const warehouseSqlBuilder = warehouseSqlBuilderFromType(

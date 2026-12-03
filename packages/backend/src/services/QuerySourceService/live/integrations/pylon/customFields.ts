@@ -4,7 +4,7 @@ import {
     column,
     toUniqueLiveColumnKeys,
     type LiveCatalogColumn,
-    type LiveModelDimension,
+    type LiveCatalogTable,
     type LiveRuntime,
 } from '../../sdk';
 import { PylonAccessError } from './api';
@@ -98,9 +98,9 @@ export const PYLON_CUSTOM_FIELD_OBJECTS = {
     contacts: 'contact',
 } as const;
 
-export type PylonCustomFieldExplore = keyof typeof PYLON_CUSTOM_FIELD_OBJECTS;
+export type PylonCustomFieldTable = keyof typeof PYLON_CUSTOM_FIELD_OBJECTS;
 
-/** Custom fields a declared field already reads, by explore. */
+/** Custom fields a declared column already reads, by table. */
 const DECLARED_CUSTOM_FIELDS: Record<string, readonly string[]> = {
     issues: ['priority'],
 };
@@ -192,17 +192,17 @@ export const scanPylonCustomFields = async (
 ): Promise<PylonCustomFieldsMetadata> => {
     const entries = await Promise.all(
         Object.entries(PYLON_CUSTOM_FIELD_OBJECTS).map(
-            async ([explore, objectType]) => {
+            async ([table, objectType]) => {
                 try {
                     return [
-                        explore,
+                        table,
                         await readDefinitions(runtime, objectType),
                     ] as const;
                 } catch (error) {
                     // Only a token that can't read the object skips it; any
                     // other failure fails the Refresh, so the last good scan stays
                     if (!(error instanceof PylonAccessError)) throw error;
-                    return [explore, []] as const;
+                    return [table, []] as const;
                 }
             },
         ),
@@ -229,8 +229,6 @@ const DATE_FILTERS = [
 type CustomFieldRule = {
     type: DimensionType;
     filterOperators: FilterOperator[];
-    /** Values are joined with commas. */
-    isList?: boolean;
     /** Values are option slugs. */
     hasOptions?: boolean;
 };
@@ -256,7 +254,6 @@ const CUSTOM_FIELD_RULES: Record<string, CustomFieldRule> = {
     multiselect: {
         type: DimensionType.STRING,
         filterOperators: [...VALUE_FILTERS, ...SET_FILTERS],
-        isList: true,
         hasOptions: true,
     },
     user: {
@@ -299,40 +296,32 @@ export const toPylonCustomFieldValueType = (
     }
 };
 
-const MAX_LISTED_OPTIONS = 20;
-
-const describeOptions = (field: PylonCustomField) => {
-    const options = field.select_metadata?.options ?? [];
-    if (options.length === 0) return '';
-    const listed = options
-        .slice(0, MAX_LISTED_OPTIONS)
-        .map(({ slug, label }) =>
-            slug === label.trim() ? slug : `${slug} (${label.trim()})`,
-        );
-    const more = options.length - listed.length;
-    return `Filter by option slug: ${listed.join(', ')}${
-        more > 0 ? ` and ${more} more` : ''
-    }.`;
-};
-
-const toFieldName = (slug: string, reserved: ReadonlySet<string>) => {
+/**
+ * A custom field's name among `taken` ones: its slug in lower case with
+ * `_` for other characters, prefixed when that is taken or doesn't start
+ * with a letter.
+ */
+export const toPylonCustomFieldName = (
+    slug: string,
+    taken: ReadonlySet<string>,
+) => {
     const name = slug.toLowerCase().replace(/[^a-z0-9_]+/g, '_');
-    return /^[a-z]/.test(name) && !reserved.has(name) ? name : `field_${name}`;
+    return /^[a-z]/.test(name) && !taken.has(name) ? name : `field_${name}`;
 };
 
 /**
- * A column and a dimension per custom field the explore doesn't declare.
- * Each dimension is named after its slug, or prefixed when that is taken,
- * and each column key comes from its API name, after the `taken` ones;
- * unknown types add nothing.
+ * A column per custom field the table doesn't declare, keyed from its API
+ * name after the table's own keys, with Pylon's label, description, type
+ * and, for a select, options. Unknown types add nothing, and
+ * neither does a field whose name the table's columns or an earlier field
+ * already have.
  */
 export const toPylonCustomFieldColumns = (
-    explore: string,
+    table: LiveCatalogTable,
     fields: PylonCustomField[] | undefined,
-    taken: { names: Iterable<string>; keys: Iterable<string> },
-): { columns: LiveCatalogColumn[]; dimensions: LiveModelDimension[] } => {
-    const names = new Set(taken.names);
-    const declaredSlugs = DECLARED_CUSTOM_FIELDS[explore] ?? [];
+): LiveCatalogColumn[] => {
+    const names = new Set(table.columns.map(({ key }) => key));
+    const declaredSlugs = DECLARED_CUSTOM_FIELDS[table.name] ?? [];
     const kept = (fields ?? [])
         .filter(
             ({ slug, type }) =>
@@ -341,54 +330,33 @@ export const toPylonCustomFieldColumns = (
                 !declaredSlugs.includes(slug),
         )
         .slice(0, MAX_CUSTOM_FIELDS)
-        .flatMap((field) => {
-            const name = toFieldName(field.slug, names);
-            if (names.has(name)) return [];
+        .filter(({ slug }) => {
+            const name = toPylonCustomFieldName(slug, names);
+            if (names.has(name)) return false;
             names.add(name);
-            return [{ field, name }];
+            return true;
         });
     const keys = toUniqueLiveColumnKeys(
-        kept.map(({ field }) => toPylonCustomFieldApiName(field.slug)),
-        taken.keys,
+        kept.map(({ slug }) => toPylonCustomFieldApiName(slug)),
+        table.columns.map(({ key }) => key),
     );
-    return kept.reduce<{
-        columns: LiveCatalogColumn[];
-        dimensions: LiveModelDimension[];
-    }>(
-        (result, { field, name }, index) => {
-            const rule = CUSTOM_FIELD_RULES[field.type];
-            const aiHint = [
-                rule.isList
-                    ? 'Several values are joined with commas; "is" keeps records with any of them.'
-                    : '',
-                rule.hasOptions ? describeOptions(field) : '',
-            ]
-                .filter(Boolean)
-                .join(' ');
-            return {
-                columns: [
-                    ...result.columns,
-                    column({
-                        key: keys[index],
-                        vendorKey: toPylonCustomFieldApiName(field.slug),
-                        type: rule.type,
-                        filterOperators: rule.filterOperators,
-                    }),
-                ],
-                dimensions: [
-                    ...result.dimensions,
-                    {
-                        name,
-                        column: keys[index],
-                        label: field.label.trim() || field.slug,
-                        description:
-                            field.description?.trim() ||
-                            `The ${field.label.trim() || field.slug} custom field in Pylon.`,
-                        ...(aiHint ? { aiHint } : {}),
-                    },
-                ],
-            };
-        },
-        { columns: [], dimensions: [] },
-    );
+    return kept.map((field, index) => {
+        const rule = CUSTOM_FIELD_RULES[field.type];
+        const options = rule.hasOptions
+            ? (field.select_metadata?.options ?? [])
+            : [];
+        return column({
+            key: keys[index],
+            vendorKey: toPylonCustomFieldApiName(field.slug),
+            label: field.label,
+            description: field.description ?? undefined,
+            vendorType: field.type,
+            options:
+                options.length > 0
+                    ? options.map(({ slug, label }) => ({ value: slug, label }))
+                    : undefined,
+            type: rule.type,
+            filterOperators: rule.filterOperators,
+        });
+    });
 };

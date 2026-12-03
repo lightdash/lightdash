@@ -1,6 +1,6 @@
 import { isSummable, MetricType } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
-import { GA4_REPORT_EXPLORE } from './model';
+import { GA4_REPORT_EXPLORE } from './models';
 
 describe('GA4 user and session counts', () => {
     it.each([

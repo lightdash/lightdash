@@ -10,8 +10,8 @@ import {
     STATSIG_PAGE_SIZE,
     toStatsigError,
 } from './api';
+import { STATSIG_DATE_FILTERS, STATSIG_VALUE_FILTERS } from './catalog';
 import { compileStatsigQuery } from './compile';
-import { STATSIG_DATE_FILTERS, STATSIG_VALUE_FILTERS } from './model';
 import {
     runStatsigQuery,
     statsigRequestSchema,

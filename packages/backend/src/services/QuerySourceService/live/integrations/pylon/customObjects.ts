@@ -15,8 +15,6 @@ import {
     toUniqueLiveColumnKeys,
     type LiveCatalogColumn,
     type LiveCatalogTable,
-    type LiveDefaultModel,
-    type LiveModelDimension,
     type LiveRuntime,
 } from '../../sdk';
 import {
@@ -176,17 +174,12 @@ export const scanPylonCustomObjects = async ({
     return { customObjects };
 };
 
-/** "renewal_date" → "Renewal date". */
-const toLabel = (slug: string) => {
-    const words = slug.replace(/[_-]+/g, ' ').trim();
-    return words.charAt(0).toUpperCase() + words.slice(1);
-};
-
 /**
- * The field name of a custom field: its slug, unless that is a record
- * field's name or not a field name at all.
+ * The name of a custom field of a custom object: its slug in lower case
+ * with `_` for other characters, prefixed when that is a record field's
+ * name or doesn't start with a letter.
  */
-const toFieldName = (slug: string) => {
+export const toPylonCustomObjectFieldName = (slug: string) => {
     const name = slug.toLowerCase().replace(/[^a-z0-9_]+/g, '_');
     return /^[a-z]/.test(name) &&
         !PYLON_CUSTOM_OBJECT_COLUMNS.some((record) => record === name)
@@ -194,98 +187,56 @@ const toFieldName = (slug: string) => {
         : `field_${name}`;
 };
 
-const CUSTOM_FIELD_HINT =
-    'Values are the text Pylon stores: select fields show option slugs, and several values are joined with commas.';
-
-/** A column and a dimension per custom field, after the `taken` column keys. */
-const toCustomFieldColumns = (
-    fields: string[],
-    filterOperators: FilterOperator[],
-    taken: Iterable<string>,
-): { columns: LiveCatalogColumn[]; dimensions: LiveModelDimension[] } => {
-    const names = new Set<string>();
-    const kept = fields.flatMap((slug) => {
-        const name = toFieldName(slug);
-        if (names.has(name)) return [];
-        names.add(name);
-        return [{ slug, name }];
-    });
-    const keys = toUniqueLiveColumnKeys(
-        kept.map(({ slug }) => toPylonCustomFieldApiName(slug)),
-        taken,
-    );
-    return {
-        columns: kept.map(({ slug }, index) =>
-            column({
-                key: keys[index],
-                vendorKey: toPylonCustomFieldApiName(slug),
-                type: DimensionType.STRING,
-                filterOperators,
-            }),
-        ),
-        dimensions: kept.map(({ slug, name }, index) => ({
-            name,
-            column: keys[index],
-            label: toLabel(slug),
-            description: `The ${slug} custom field in Pylon.`,
-            aiHint: CUSTOM_FIELD_HINT,
-        })),
-    };
-};
-
 /**
- * One custom object type's table and default model: the fields every
- * record has, then one per custom field a Refresh saw. Named for the type,
- * unless that is a fixed explore's name.
+ * One custom object type's table: the columns every record has, then one
+ * per custom field a Refresh saw, keyed from its API name after those and
+ * left out when an earlier field has its name. Named for the type, unless
+ * that is a declared table's name.
  */
 export const toPylonCustomObjectTable = (
     { type, fields }: PylonCustomObjectType,
     {
         reservedNames,
-        maxRows,
-        record,
+        recordColumns,
         customFieldFilters,
     }: {
         reservedNames: readonly string[];
-        maxRows: number;
-        /** The columns every record has, and the model's dimensions over them. */
-        record: {
-            columns: LiveCatalogColumn[];
-            dimensions: LiveModelDimension[];
-        };
+        /** The columns every record has. */
+        recordColumns: LiveCatalogColumn[];
         customFieldFilters: FilterOperator[];
     },
-): { table: LiveCatalogTable; model: LiveDefaultModel } => {
-    const modelName = toLiveModelName(type);
-    const name = reservedNames.includes(modelName)
-        ? toLiveModelName(`custom_${modelName}`)
-        : modelName;
-    const label = toLabel(type);
-    const scanned = toCustomFieldColumns(
-        fields,
-        customFieldFilters,
-        record.columns.map(({ key }) => key),
+): LiveCatalogTable => {
+    const tableName = toLiveModelName(type);
+    const names = new Set<string>();
+    const kept = fields.filter((slug) => {
+        const name = toPylonCustomObjectFieldName(slug);
+        if (names.has(name)) return false;
+        names.add(name);
+        return true;
+    });
+    const keys = toUniqueLiveColumnKeys(
+        kept.map(toPylonCustomFieldApiName),
+        recordColumns.map(({ key }) => key),
     );
     return {
-        table: {
-            name,
-            apiName: type,
-            maxDimensions: null,
-            maxMetrics: null,
-            dateRange: null,
-            incompatible: [],
-            columns: [...record.columns, ...scanned.columns],
-        },
-        model: {
-            name,
-            table: name,
-            label,
-            description: `${label} records in Pylon (a custom object type of the workspace), one row per record.`,
-            aiHint: `Read live from Pylon custom object search, one row per record; a query reads at most ${maxRows.toLocaleString(
-                'en-US',
-            )} records. There are no metrics: count by aggregating rows. ${CUSTOM_FIELD_HINT} A custom field shows once a record carried it at a Refresh.`,
-            dimensions: [...record.dimensions, ...scanned.dimensions],
-            metrics: [],
-        },
+        name: reservedNames.includes(tableName)
+            ? toLiveModelName(`custom_${tableName}`)
+            : tableName,
+        apiName: type,
+        maxDimensions: null,
+        maxMetrics: null,
+        dateRange: null,
+        incompatible: [],
+        columns: [
+            ...recordColumns,
+            ...kept.map((slug, index) =>
+                column({
+                    key: keys[index],
+                    vendorKey: toPylonCustomFieldApiName(slug),
+                    type: DimensionType.STRING,
+                    filterOperators: customFieldFilters,
+                }),
+            ),
+        ],
     };
 };

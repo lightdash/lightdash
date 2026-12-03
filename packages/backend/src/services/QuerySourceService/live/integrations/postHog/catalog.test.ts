@@ -6,7 +6,7 @@ import {
     scanPostHogSchema,
     toFailedScan,
     toPostHogSchemaTable,
-} from './model';
+} from './catalog';
 
 const now = new Date('2026-11-02T10:00:00Z');
 

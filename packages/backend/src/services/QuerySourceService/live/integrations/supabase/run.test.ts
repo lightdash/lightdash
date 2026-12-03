@@ -10,7 +10,7 @@ import { supabaseIntegration } from '.';
 import { findAccessRule } from '../../integration';
 import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpRequest, type LiveHttpResponse } from '../../types';
-import { toSupabaseTableExplore } from './model';
+import { toSupabaseTableExplore } from './models';
 import {
     SUPABASE_MAX_CALLS,
     SUPABASE_MAX_QUERY_ROWS,

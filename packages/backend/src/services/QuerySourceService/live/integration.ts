@@ -9,8 +9,10 @@ import { type z } from 'zod';
 import {
     buildLiveExploreDefinition,
     buildLiveExploreDefinitions,
+    toLiveDefaultFields,
     toLiveDefaultModel,
     type LiveCatalog,
+    type LiveCatalogColumn,
     type LiveDefaultModel,
 } from './catalog/catalog';
 import { type LiveExploreDefinition } from './explores/definition';
@@ -18,142 +20,131 @@ import { refuseLiveQuery } from './query/refuse';
 import type {
     LiveAccessRule,
     LiveCapabilities,
+    LiveCatalogExtension,
+    LiveCatalogSource,
     LiveExtension,
     LiveExtraFields,
     LiveIntegration,
     LiveLimits,
     LiveModel,
-    LiveModelExtension,
+    LiveModelFields,
+    LiveModels,
     LiveRuntime,
 } from './types';
 
-/**
- * Checks an integration against the contract. Its request type stays
- * inside it: everything outside sends the query text through `parseLiveRequest`.
- */
-export const defineLiveIntegration = <C extends ApiConnectorType, Request>(
-    integration: LiveIntegration<C, Request>,
-): LiveIntegration<C> => integration as unknown as LiveIntegration<C>;
-
 /** An explore's fields, as an extension gives them for a declared explore. */
-export const pickLiveFields = ({
+const pickLiveFields = ({
     dimensions,
     metrics,
 }: LiveExtraFields): LiveExtraFields => ({ dimensions, metrics });
 
 /**
- * The explores and fields an integration's extension adds, built the same
- * way as declared ones: each scanned table joined with its models, or its
- * default model when it has none, and each declared model's added fields
- * joined with its table and the columns the scan added to it. Throws on a
- * model over a table the scan didn't find, or fields for a model the
- * integration doesn't declare: a mistake in the integration.
+ * An integration's catalog and models, built for the core. The explores of
+ * the declared models are joined with their tables once; what a scan adds
+ * is joined on every build: each scanned table with its model, and each
+ * declared model with the fields it gains over the columns added to its
+ * table.
  */
-const buildLiveExtension = (
-    catalog: LiveCatalog,
-    models: readonly LiveDefaultModel[],
-    extension: LiveModelExtension,
-): LiveExtension => {
-    const tables = extension.catalog?.tables ?? [];
-    const added = extension.catalog?.columns ?? {};
-    const scannedModels = extension.models ?? [];
-    const lost = scannedModels.filter(
-        (model) => !tables.some(({ name }) => name === model.table),
-    );
-    if (lost.length > 0) {
-        throw new Error(
-            `Live models over tables the scan didn't find: ${lost.map(({ name }) => name).join(', ')}`,
-        );
+export const buildLiveModel = <C extends ApiConnectorType>(
+    catalog: LiveCatalogSource<C>,
+    models: LiveModels,
+): LiveModel<C> => {
+    const declared: LiveCatalog = {
+        kind: catalog.kind,
+        tables: catalog.tables,
+    };
+    const explores = buildLiveExploreDefinitions(declared, models.declared);
+    if (!catalog.extend) {
+        return { catalog: declared, explores };
     }
-    const fields = Object.entries(extension.fields ?? {}).map(
-        ([name, extra]): [string, LiveExtraFields] => {
-            const model = models.find((declared) => declared.name === name);
-            const table = catalog.tables.find(
-                (declared) => declared.name === model?.table,
-            );
-            if (!model || !table) {
-                throw new Error(
-                    `Live fields for model "${name}", which the integration doesn't declare`,
-                );
-            }
-            const columns = Object.hasOwn(added, table.name)
-                ? added[table.name]
-                : [];
-            return [
-                name,
-                pickLiveFields(
-                    buildLiveExploreDefinition(
-                        { ...table, columns: [...table.columns, ...columns] },
-                        {
-                            ...model,
-                            dimensions: [
-                                ...model.dimensions,
-                                ...(extra.dimensions ?? []),
-                            ],
-                            metrics: [
-                                ...model.metrics,
-                                ...(extra.metrics ?? []),
-                            ],
-                        },
-                    ),
-                ),
-            ];
-        },
-    );
-    const explores = tables.flatMap((table) => {
-        const own = scannedModels.filter((model) => model.table === table.name);
-        return (own.length > 0 ? own : [toLiveDefaultModel(table)]).map(
-            (model) => buildLiveExploreDefinition(table, model),
-        );
-    });
+    const { scan, metadata, extend } = catalog;
+    const toModel = models.toModel ?? toLiveDefaultModel;
+    const toFields =
+        models.toFields ??
+        (({ columns }: { columns: LiveCatalogColumn[] }) =>
+            toLiveDefaultFields(columns));
     return {
-        ...(extension.catalog ? { catalog: extension.catalog } : {}),
-        ...(extension.fields ? { fields: Object.fromEntries(fields) } : {}),
+        catalog: declared,
         explores,
+        scan,
+        metadata,
+        extend: (stored: unknown): LiveExtension => {
+            const extension = extend(stored);
+            const added = extension.columns;
+            const fields = added
+                ? models.declared.flatMap(
+                      (model): [string, LiveExtraFields][] => {
+                          const table = catalog.tables.find(
+                              ({ name }) => name === model.table,
+                          );
+                          if (!table || !Object.hasOwn(added, table.name)) {
+                              return [];
+                          }
+                          const columns = added[table.name];
+                          const extra = toFields({ table, model, columns });
+                          return [
+                              [
+                                  model.name,
+                                  pickLiveFields(
+                                      buildLiveExploreDefinition(
+                                          {
+                                              ...table,
+                                              columns: [
+                                                  ...table.columns,
+                                                  ...columns,
+                                              ],
+                                          },
+                                          {
+                                              ...model,
+                                              dimensions: [
+                                                  ...model.dimensions,
+                                                  ...(extra.dimensions ?? []),
+                                              ],
+                                              metrics: [
+                                                  ...model.metrics,
+                                                  ...(extra.metrics ?? []),
+                                              ],
+                                          },
+                                      ),
+                                  ),
+                              ],
+                          ];
+                      },
+                  )
+                : null;
+            return {
+                catalog: extension,
+                ...(fields ? { fields: Object.fromEntries(fields) } : {}),
+                explores: (extension.tables ?? []).map((table) =>
+                    buildLiveExploreDefinition(table, toModel(table)),
+                ),
+            };
+        },
     };
 };
 
 /**
- * An integration's model: its catalog, and the default models over the
- * catalog's tables, which the core builds into its explores. A model that
- * reads the vendor's schema adds `scan`, which returns what the vendor
- * answered, `metadata`, which states the parts kept of it, and `extend`,
- * which receives those and states, in catalog terms, the tables and
- * columns the scan found and the models and fields over them.
+ * An integration's catalog. One that reads the vendor's schema adds `scan`,
+ * which returns what the vendor answered, `metadata`, which states the
+ * parts kept of it, and `extend`, which receives those and states the
+ * tables and columns they add.
  */
-export const defineLiveModel = <C extends ApiConnectorType, Metadata>({
-    catalog,
-    models,
-    ...scanning
-}: {
-    catalog: LiveCatalog;
-    models: readonly LiveDefaultModel[];
-} & (
-    | { scan?: undefined; metadata?: undefined; extend?: undefined }
-    | {
-          scan: (args: {
-              settings: ApiSourceOf<C>;
-              runtime: LiveRuntime;
-              previous: Metadata | null;
-          }) => Promise<unknown>;
-          metadata: z.ZodType<Metadata>;
-          extend: (metadata: Metadata) => LiveModelExtension;
-      }
-)): LiveModel<C> => {
-    const { extend } = scanning;
-    return {
-        catalog,
-        explores: buildLiveExploreDefinitions(catalog, models),
-        ...(extend
-            ? {
-                  scan: scanning.scan,
-                  metadata: scanning.metadata,
-                  extend: (metadata: Metadata) =>
-                      buildLiveExtension(catalog, models, extend(metadata)),
-              }
-            : {}),
-    } as unknown as LiveModel<C>;
-};
+export const defineLiveCatalog = <C extends ApiConnectorType, Metadata = never>(
+    catalog: LiveCatalogSource<C, Metadata>,
+): LiveCatalogSource<C> => catalog as unknown as LiveCatalogSource<C>;
+
+/**
+ * Checks an integration against the contract and builds its explores from
+ * its catalog and models. Its request type stays inside it: everything
+ * outside sends the query text through `parseLiveRequest`.
+ */
+export const defineLiveIntegration = <C extends ApiConnectorType, Request>(
+    integration: Omit<LiveIntegration<C, Request>, 'model'>,
+): LiveIntegration<C> =>
+    ({
+        ...integration,
+        model: buildLiveModel(integration.catalog, integration.models),
+    }) as unknown as LiveIntegration<C>;
 
 const MODEL_NAME_MAX_LENGTH = 40;
 
