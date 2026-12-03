@@ -140,6 +140,20 @@ describe('homepage content-as-code translation', () => {
             { id: '9', type: 'favorites', config: { title: 'Favorites' } },
             { id: '10', type: 'recent', config: { title: 'Recent' } },
             { id: '11', type: 'markdown', config: { content: '# Hello' } },
+            {
+                id: 'dashboard-block',
+                type: 'dashboard',
+                config: {
+                    title: 'KPIs',
+                    dashboardUuid: 'dashboard-uuid',
+                    height: 'compact',
+                },
+            },
+            {
+                id: 'unpicked-dashboard-block',
+                type: 'dashboard',
+                config: { title: '', dashboardUuid: null, height: 'regular' },
+            },
         ]);
         const portable = downloadHomepageConfig(
             config,
@@ -176,6 +190,14 @@ describe('homepage content-as-code translation', () => {
             siteUrl,
         );
         expect(JSON.stringify(imported)).not.toContain('"uuid":"chart-uuid"');
+        expect(
+            imported.rows
+                .flatMap((row) => row.blocks)
+                .filter((block) => block.type === 'dashboard'),
+        ).toMatchObject([
+            { config: { dashboardUuid: 'destination-dashboard-uuid' } },
+            { config: { dashboardUuid: null } },
+        ]);
         expect(imported.rows[2].blocks[0]).toMatchObject({
             config: {
                 items: [

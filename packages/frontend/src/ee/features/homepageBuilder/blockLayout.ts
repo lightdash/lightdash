@@ -118,6 +118,14 @@ const blockLayoutTraits: Record<HomepageBlock['type'], BlockLayoutTrait> = {
         fullRowOnly: false,
         itemSpan: null,
     },
+    dashboard: {
+        // A dashboard grid needs the full row to keep its tiles readable.
+        widthTier: 'full',
+        columnWeight: 2,
+        rhythm: 'section',
+        fullRowOnly: true,
+        itemSpan: null,
+    },
     markdown: {
         // Full width even alone: a text banner joins the page's card-grid
         // axis instead of floating as a narrow reading column.

@@ -197,6 +197,16 @@ const learnBlockSchema = z.object({
     }),
 });
 
+export const dashboardBlockSchema = z.object({
+    id: z.string(),
+    type: z.literal('dashboard'),
+    config: z.object({
+        title: z.string(),
+        dashboardUuid: z.string().nullable(),
+        height: z.enum(['compact', 'regular', 'full']),
+    }),
+});
+
 export const homepageBlockSchema = z.discriminatedUnion('type', [
     markdownBlockSchema,
     askAiHeroBlockSchema,
@@ -210,6 +220,7 @@ export const homepageBlockSchema = z.discriminatedUnion('type', [
     favoritesBlockSchema,
     recentBlockSchema,
     learnBlockSchema,
+    dashboardBlockSchema,
 ]) satisfies z.ZodType<HomepageBlock>;
 
 const homepageRowSchema = z.object({

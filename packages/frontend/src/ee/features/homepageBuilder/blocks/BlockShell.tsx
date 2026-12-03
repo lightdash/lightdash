@@ -19,6 +19,8 @@ type BlockHeaderProps = {
     actions?: ReactNode;
     /** Editor only: makes the title editable in place. */
     onTitleChange?: (title: string) => void;
+    /** Editor only: what an empty editable title falls back to. */
+    titlePlaceholder?: string;
 };
 
 export const BlockHeader: FC<BlockHeaderProps> = ({
@@ -28,6 +30,7 @@ export const BlockHeader: FC<BlockHeaderProps> = ({
     centered = false,
     actions,
     onTitleChange,
+    titlePlaceholder = 'Add a title',
 }) => (
     <Box
         className={`${classes.sectionHeader}${
@@ -40,9 +43,9 @@ export const BlockHeader: FC<BlockHeaderProps> = ({
             <input
                 className={`${classes.sectionTitle} ${classes.inlineTitle}`}
                 aria-label="Block title"
-                placeholder="Add a title"
+                placeholder={titlePlaceholder}
                 value={title}
-                size={Math.max(title.length, 11)}
+                size={Math.max(title.length, titlePlaceholder.length, 11)}
                 onChange={(e) => onTitleChange(e.currentTarget.value)}
             />
         ) : (

@@ -290,6 +290,8 @@ type DashboardTabsProps = {
     gridContainerRef: (element: HTMLDivElement | null) => void;
 
     hasTilesThatSupportFilters: boolean;
+    // Shown inside another page: tabs switch in place, no page-level chrome
+    isInline?: boolean;
 };
 
 const DashboardTabs: FC<DashboardTabsProps> = ({
@@ -311,6 +313,7 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
     isFitToScreenSnapping,
     gridContainerRef,
     hasTilesThatSupportFilters,
+    isInline = false,
 }) => {
     const gridWrapperRef = useRef<HTMLDivElement>(null);
     const dashboardDispatch = useDashboardDispatch();
@@ -590,6 +593,7 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
     const setHaveTabsChanged = useDashboardContext((c) => c.setHaveTabsChanged);
     const dashboardTabs = useDashboardSelector(selectDashboardTabs);
     const setDashboardTabs = useDashboardContext((c) => c.setDashboardTabs);
+    const setActiveTab = useDashboardContext((c) => c.setActiveTab);
     const setDashboardTiles = useDashboardContext((c) => c.setDashboardTiles);
     const setHaveTilesChanged = useDashboardContext(
         (c) => c.setHaveTilesChanged,
@@ -948,6 +952,11 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                 }
             }
 
+            if (isInline) {
+                startTabTransition(() => setActiveTab(tab));
+                return;
+            }
+
             const newParams = new URLSearchParams(search);
             startTabTransition(() => {
                 void navigate(
@@ -972,6 +981,8 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
             dashboardIdentifier,
             navigate,
             startTabTransition,
+            isInline,
+            setActiveTab,
         ],
     );
 
@@ -1279,7 +1290,7 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                             data-is-stuck={isHeaderStuck}
                         >
                             {sortedTabs && sortedTabs?.length > 0 && (
-                                <Tabs.List px="lg">
+                                <Tabs.List px={isInline ? 0 : 'lg'}>
                                     {sortedTabs.map((tab, idx) => (
                                         <DraggableTab
                                             key={tab.uuid}
@@ -1405,8 +1416,12 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
 
                     <Group
                         grow
-                        pb={isCanvasFilled ? 0 : dashboardGridBottomPadding}
-                        px="xs"
+                        pb={
+                            isCanvasFilled || isInline
+                                ? 0
+                                : dashboardGridBottomPadding
+                        }
+                        px={isInline ? 0 : 'xs'}
                     >
                         <div
                             ref={mergedGridWrapperRef}
@@ -1628,7 +1643,9 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                 </Tabs>
             </Flex>
 
-            <ScrollToTop show={isHeaderStuck} bottom={scrollToTopBottom} />
+            {isInline ? null : (
+                <ScrollToTop show={isHeaderStuck} bottom={scrollToTopBottom} />
+            )}
         </SortableList>
     );
 };

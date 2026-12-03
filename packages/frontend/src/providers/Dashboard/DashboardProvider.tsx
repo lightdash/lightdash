@@ -96,6 +96,10 @@ type DashboardProviderProps = React.PropsWithChildren<{
     // A child sets the store's edit mode, not the route (default false): an
     // embed has no route for it. The parameters and the date zoom follow it
     isEditModeExternal?: boolean;
+    // The dashboard to load when the route does not name one
+    dashboardUuid?: string;
+    // The page is not this dashboard's: its state stays out of the URL
+    isUrlSyncDisabled?: boolean;
 }>;
 
 const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
@@ -111,6 +115,8 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
     defaultInvalidateCache,
     includeUnpublishedDraft = false,
     isEditModeExternal = false,
+    dashboardUuid: dashboardUuidProp,
+    isUrlSyncDisabled = false,
     parameterLabelOverrides,
     children,
 }) => {
@@ -118,7 +124,7 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
     const { showToastWarning } = useToaster();
 
     const {
-        dashboardUuid: dashboardIdentifier,
+        dashboardUuid: routeDashboardIdentifier,
         tabUuid,
         mode,
     } = useParams<{
@@ -131,6 +137,7 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
         mode?: string;
     };
 
+    const dashboardIdentifier = dashboardUuidProp ?? routeDashboardIdentifier;
     const isEditMode = mode === 'edit';
 
     const {
@@ -173,7 +180,7 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
     // the components that select it
     const [{ store, urlRestoreErrors }] = useState(() => {
         const initial = buildInitialDashboardState({
-            search,
+            search: isUrlSyncDisabled ? '' : search,
             isEditMode,
             parameterLabelOverrides,
             dateZoom,
@@ -513,15 +520,18 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
                 savedChartUuidsAndTileUuids={savedChartUuidsAndTileUuids}
                 filterableFieldsByTileUuid={filterableFieldsByTileUuid}
                 temporaryFilterLocks={temporaryFilterLocks}
+                isUrlSyncDisabled={isUrlSyncDisabled}
             />
             <DashboardParametersSync
                 projectUuid={projectUuid}
+                isUrlSyncDisabled={isUrlSyncDisabled}
                 isEditMode={isEditModeExternal ? isStoreEditMode : isEditMode}
             />
             <ConnectedDashboardDateZoomSync
                 dashboardConfig={currentDashboardConfig}
                 dashboardUuid={dashboard?.uuid}
                 isDashboardLoaded={isDashboardLoaded}
+                isUrlSyncDisabled={isUrlSyncDisabled}
                 // No saved default over an embed editor's edit mode
                 isEditMode={isEditModeExternal ? isStoreEditMode : isEditMode}
                 configDefaultDateZoomGranularity={

@@ -4,6 +4,7 @@ import {
     IconBook,
     IconChartDots,
     IconClock,
+    IconLayoutDashboard,
     IconLayoutGrid,
     IconMarkdown,
     IconMessageChatbot,
@@ -23,6 +24,7 @@ import {
 import { AskAiHeroBlockBuild, AskAiHeroBlockView } from './AskAiHeroBlock';
 import { CollectionBlockBuild, CollectionBlockView } from './CollectionBlock';
 import { CtaBlockBuild, CtaBlockView } from './CtaBlock';
+import { DashboardBlockBuild, DashboardBlockView } from './DashboardBlock';
 import { FavoritesBlockBuild, FavoritesBlockView } from './FavoritesBlock';
 import { GreetingBlockBuild, GreetingBlockView } from './GreetingBlock';
 import { LearnBlockBuild, LearnBlockView } from './LearnBlock';
@@ -211,6 +213,19 @@ export const blockLibrary: BlockDefinition[] = [
         }),
         View: LearnBlockView,
         Build: LearnBlockBuild,
+    },
+    {
+        type: 'dashboard',
+        label: 'Dashboard',
+        description: 'Show a dashboard live on the homepage.',
+        icon: IconLayoutDashboard,
+        create: () => ({
+            id: uuidv4(),
+            type: 'dashboard',
+            config: { title: '', dashboardUuid: null, height: 'regular' },
+        }),
+        View: DashboardBlockView,
+        Build: DashboardBlockBuild,
     },
     {
         type: 'markdown',

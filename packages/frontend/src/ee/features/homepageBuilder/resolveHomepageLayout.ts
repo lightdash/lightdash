@@ -175,6 +175,8 @@ const isConfigEmptyBlock = (block: HomepageBlock): boolean => {
             return isBlankText(block.config.buttonLabel);
         case 'markdown':
             return isBlankText(block.config.content);
+        case 'dashboard':
+            return block.config.dashboardUuid === null;
         // Visibility depends on runtime data (viewer, AI availability, the
         // announcements feed), not config — always treat as visible.
         case 'announcements':
@@ -235,6 +237,7 @@ const hugUnitsFor = (block: HomepageBlock): ResolvedColumn['hugUnits'] => {
         case 'recent':
         case 'learn':
         case 'markdown':
+        case 'dashboard':
         case 'quick-actions':
         case 'cta':
         case 'ask-ai-hero':

@@ -7,11 +7,12 @@ import {
 import { Group, Menu, Text } from '@mantine/core';
 import { IconFilter, IconFilterX } from '@tabler/icons-react';
 import { isNil } from 'es-toolkit/compat';
-import { Fragment, type FC } from 'react';
+import { Fragment, useContext, type FC } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
 import TruncatedText from '../../components/common/TruncatedText';
 import { useUiStrings } from '../../ee/providers/Embed/useUiStrings';
 import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
+import { ReadOnlyDashboardContext } from '../dashboard/ReadOnlyDashboardContext';
 
 const MAX_FILTER_VALUE_WIDTH = 250;
 
@@ -42,6 +43,8 @@ export const FilterDashboardTo: FC<Props> = ({
         (c) => c.addDimensionDashboardFilter,
     );
     const addFilterCallback = onAddFilter ?? addDimensionDashboardFilter;
+    const isReadOnly = useContext(ReadOnlyDashboardContext);
+    if (isReadOnly) return null;
     return (
         <>
             {withDivider && <Menu.Divider />}

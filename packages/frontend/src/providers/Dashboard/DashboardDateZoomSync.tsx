@@ -21,6 +21,7 @@ type Props = {
     isDateZoomDisabledInConfig: boolean | undefined;
     dateZoomGranularities: (DateGranularity | string)[];
     defaultDateZoomGranularity: DateGranularity | string | undefined;
+    isUrlSyncDisabled: boolean;
 };
 
 /**
@@ -35,6 +36,7 @@ const DashboardDateZoomSync: FC<Props> = ({
     isDateZoomDisabledInConfig,
     dateZoomGranularities,
     defaultDateZoomGranularity,
+    isUrlSyncDisabled,
 }) => {
     const { search, pathname } = useLocation();
     // Mirrors `search` without re-triggering effects that should fire on other
@@ -66,7 +68,7 @@ const DashboardDateZoomSync: FC<Props> = ({
     // Update dashboard url date zoom change
     // Only sync URL in regular dashboards or 'direct' embed mode (not 'sdk' mode)
     useEffect(() => {
-        if (embed.mode === 'sdk') {
+        if (embed.mode === 'sdk' || isUrlSyncDisabled) {
             return;
         }
 
@@ -90,14 +92,21 @@ const DashboardDateZoomSync: FC<Props> = ({
                 { replace: true },
             );
         }
-    }, [dateZoomGranularity, search, navigate, pathname, embed.mode]);
+    }, [
+        dateZoomGranularity,
+        search,
+        navigate,
+        pathname,
+        embed.mode,
+        isUrlSyncDisabled,
+    ]);
 
     // Sync per-control runtime grain overrides to `dateZoom.<controlUuid>` URL
     // params (the global `?dateZoom` above is unchanged and drives the Default).
     // Written lowercased to match the global write; normalized back to canonical
     // DateGranularity case on read.
     useEffect(() => {
-        if (embed.mode === 'sdk') {
+        if (embed.mode === 'sdk' || isUrlSyncDisabled) {
             return;
         }
 
@@ -130,7 +139,14 @@ const DashboardDateZoomSync: FC<Props> = ({
             { pathname, search: params.toString() },
             { replace: true },
         );
-    }, [controlGranularities, search, navigate, pathname, embed.mode]);
+    }, [
+        controlGranularities,
+        search,
+        navigate,
+        pathname,
+        embed.mode,
+        isUrlSyncDisabled,
+    ]);
 
     // Apply default date zoom granularity when dashboard loads (if no URL override).
     // Uses `searchRef` so URL changes don't re-trigger this effect — it should

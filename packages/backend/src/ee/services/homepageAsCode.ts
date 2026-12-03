@@ -199,6 +199,19 @@ export const downloadHomepageConfig = (
                                 : action(value.config.target),
                     },
                 };
+            case 'dashboard': {
+                const { dashboardUuid, ...rest } = value.config;
+                return {
+                    ...value,
+                    config: {
+                        ...rest,
+                        dashboardSlug:
+                            dashboardUuid === null
+                                ? null
+                                : ref('dashboard', dashboardUuid),
+                    },
+                };
+            }
             case 'markdown':
                 return {
                     ...value,
@@ -310,6 +323,19 @@ export const uploadHomepageConfig = (
                                 : action(value.config.target),
                     },
                 };
+            case 'dashboard': {
+                const { dashboardSlug, ...rest } = value.config;
+                return {
+                    ...value,
+                    config: {
+                        ...rest,
+                        dashboardUuid:
+                            dashboardSlug === null
+                                ? null
+                                : ref('dashboard', dashboardSlug),
+                    },
+                };
+            }
             case 'markdown':
                 return {
                     ...value,

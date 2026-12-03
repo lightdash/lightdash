@@ -5,7 +5,7 @@ import {
     type Dashboard as IDashboard,
 } from '@lightdash/common';
 import { Box } from '@mantine/core';
-import { memo, type FC, type MouseEvent } from 'react';
+import { memo, useContext, type FC, type MouseEvent } from 'react';
 import ChartTile from '../../components/DashboardTiles/DashboardChartTile';
 import DataAppTile from '../../components/DashboardTiles/DashboardDataAppTile';
 import HeadingTile from '../../components/DashboardTiles/DashboardHeadingTile';
@@ -15,6 +15,7 @@ import SqlChartTile from '../../components/DashboardTiles/DashboardSqlChartTile'
 import TileBase from '../../components/DashboardTiles/TileBase';
 import UnmetRequirementsPlaceholder from '../../components/DashboardTiles/UnmetRequirementsPlaceholder';
 import DashboardComposerChartTile from '../composerCharts/components/DashboardComposerChartTile';
+import { ReadOnlyDashboardContext } from '../dashboard/ReadOnlyDashboardContext';
 import ErrorBoundary from '../errorBoundary/ErrorBoundary';
 import styles from './tabs.module.css';
 
@@ -33,14 +34,16 @@ type GridTileProps = Pick<
 
 const GridTileInner: FC<GridTileProps> = memo((props) => {
     const { tile } = props;
+    // Read-only tiles render as in an export: no menus, no editing
+    const minimal = useContext(ReadOnlyDashboardContext);
 
     if (props.locked) {
         // Allow non-filterable tiles to show even when locked.
         if (tile.type === DashboardTileTypes.MARKDOWN) {
-            return <MarkdownTile {...props} tile={tile} />;
+            return <MarkdownTile {...props} tile={tile} minimal={minimal} />;
         }
         if (tile.type === DashboardTileTypes.LOOM) {
-            return <LoomTile {...props} tile={tile} />;
+            return <LoomTile {...props} tile={tile} minimal={minimal} />;
         }
         if (tile.type === DashboardTileTypes.HEADING) {
             return <HeadingTile {...props} tile={tile} />;
@@ -49,12 +52,23 @@ const GridTileInner: FC<GridTileProps> = memo((props) => {
             return <DataAppTile {...props} tile={tile} />;
         }
         if (tile.type === DashboardTileTypes.COMPOSER_CHART) {
-            return <DashboardComposerChartTile {...props} tile={tile} />;
+            return (
+                <DashboardComposerChartTile
+                    {...props}
+                    tile={tile}
+                    minimal={minimal}
+                />
+            );
         }
 
         return (
             <Box h="100%">
-                <TileBase isLoading={false} title={''} {...props}>
+                <TileBase
+                    isLoading={false}
+                    title={''}
+                    {...props}
+                    minimal={minimal}
+                >
                     <UnmetRequirementsPlaceholder />
                 </TileBase>
             </Box>
@@ -63,19 +77,25 @@ const GridTileInner: FC<GridTileProps> = memo((props) => {
 
     switch (tile.type) {
         case DashboardTileTypes.SAVED_CHART:
-            return <ChartTile {...props} tile={tile} />;
+            return <ChartTile {...props} tile={tile} minimal={minimal} />;
         case DashboardTileTypes.MARKDOWN:
-            return <MarkdownTile {...props} tile={tile} />;
+            return <MarkdownTile {...props} tile={tile} minimal={minimal} />;
         case DashboardTileTypes.LOOM:
-            return <LoomTile {...props} tile={tile} />;
+            return <LoomTile {...props} tile={tile} minimal={minimal} />;
         case DashboardTileTypes.SQL_CHART:
-            return <SqlChartTile {...props} tile={tile} />;
+            return <SqlChartTile {...props} tile={tile} minimal={minimal} />;
         case DashboardTileTypes.HEADING:
             return <HeadingTile {...props} tile={tile} />;
         case DashboardTileTypes.DATA_APP:
             return <DataAppTile {...props} tile={tile} />;
         case DashboardTileTypes.COMPOSER_CHART:
-            return <DashboardComposerChartTile {...props} tile={tile} />;
+            return (
+                <DashboardComposerChartTile
+                    {...props}
+                    tile={tile}
+                    minimal={minimal}
+                />
+            );
         default: {
             return assertUnreachable(
                 tile,

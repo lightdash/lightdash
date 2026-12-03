@@ -244,6 +244,35 @@ describe('parseHomepageConfig', () => {
         );
     });
 
+    it('round-trips a dashboard block, picked or not, and rejects one without a dashboard field', () => {
+        const withBlock = (config: unknown) => ({
+            version: 1,
+            rows: [
+                {
+                    id: 'row-1',
+                    blocks: [{ id: 'b1', type: 'dashboard', config }],
+                },
+            ],
+        });
+        const picked = withBlock({
+            title: '',
+            dashboardUuid: 'd1',
+            height: 'regular',
+        });
+        const unpicked = withBlock({
+            title: 'KPIs',
+            dashboardUuid: null,
+            height: 'full',
+        });
+        expect(parseHomepageConfig(picked)).toEqual(picked);
+        expect(parseHomepageConfig(unpicked)).toEqual(unpicked);
+        expect(() =>
+            parseHomepageConfig(
+                withBlock({ title: '', dashboardUuid: 'd1', height: 'huge' }),
+            ),
+        ).toThrow(/Invalid homepage config/);
+    });
+
     it('rejects a block with a wrong config shape', () => {
         const config = {
             version: 1,

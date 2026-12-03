@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
     collectionBlockSchema,
     ctaBlockSchema,
+    dashboardBlockSchema,
     homepageBlockSchema,
     quickActionsBlockSchema,
     resourcesBlockSchema,
@@ -11,6 +12,7 @@ import type {
     HomepageCollectionBlock,
     HomepageCollectionItemRef,
     HomepageCtaBlock,
+    HomepageDashboardBlock,
     HomepageQuickAction,
     HomepageQuickActionsBlock,
     HomepageResourcesBlock,
@@ -40,6 +42,7 @@ export type HomepageBlockAsCode =
           | HomepageResourcesBlock
           | HomepageQuickActionsBlock
           | HomepageCtaBlock
+          | HomepageDashboardBlock
       >
     | {
           id: string;
@@ -71,6 +74,13 @@ export type HomepageBlockAsCode =
           type: 'cta';
           config: Omit<HomepageCtaBlock['config'], 'target'> & {
               target: HomepageActionAsCode | { type: 'link'; url: string };
+          };
+      }
+    | {
+          id: string;
+          type: 'dashboard';
+          config: Omit<HomepageDashboardBlock['config'], 'dashboardUuid'> & {
+              dashboardSlug: string | null;
           };
       };
 
@@ -125,9 +135,13 @@ const actionSchema = z.union([
 const blockSchema = z.union([
     ...homepageBlockSchema.options.filter(
         (schema) =>
-            !['collection', 'resources', 'quick-actions', 'cta'].includes(
-                schema.shape.type.value,
-            ),
+            ![
+                'collection',
+                'resources',
+                'quick-actions',
+                'cta',
+                'dashboard',
+            ].includes(schema.shape.type.value),
     ),
     collectionBlockSchema.extend({
         config: collectionBlockSchema.shape.config.extend({
@@ -160,6 +174,11 @@ const blockSchema = z.union([
                 z.object({ type: z.literal('link'), url: z.string() }),
             ]),
         }),
+    }),
+    dashboardBlockSchema.extend({
+        config: dashboardBlockSchema.shape.config
+            .omit({ dashboardUuid: true })
+            .extend({ dashboardSlug: reference.nullable() }),
     }),
 ]);
 

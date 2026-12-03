@@ -72,6 +72,16 @@ const makeBlock = (
             };
         case 'greeting':
             return { id, type, config: { subtitle: 's' } };
+        case 'dashboard':
+            return {
+                id,
+                type,
+                config: {
+                    title: 't',
+                    dashboardUuid: empty ? null : 'd',
+                    height: 'regular',
+                },
+            };
         default:
             return assertUnreachable(type, 'Unknown homepage block type');
     }
@@ -150,6 +160,20 @@ describe('empty rows', () => {
         const build = resolveHomepageLayout(config, { surface: 'build' });
         expect(build.rows).toHaveLength(3);
         expect(build.rows[1].columns).toHaveLength(0);
+    });
+});
+
+describe('dashboard block', () => {
+    it('owns a full-width row and is dropped until a dashboard is picked', () => {
+        const { rows } = resolveHomepageLayout(
+            makeConfig([
+                [makeBlock('a', 'dashboard')],
+                [emptyBlock('b', 'dashboard')],
+            ]),
+        );
+        expect(rows).toHaveLength(1);
+        expect(rows[0].widthTier).toBe('full');
+        expect(rows[0].columns.map((column) => column.block.id)).toEqual(['a']);
     });
 });
 

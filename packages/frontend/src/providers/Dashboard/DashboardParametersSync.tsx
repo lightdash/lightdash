@@ -30,13 +30,18 @@ import {
 type Props = {
     projectUuid: string | undefined;
     isEditMode: boolean;
+    isUrlSyncDisabled: boolean;
 };
 
 /**
  * Keeps runtime parameter overrides in the URL and loads definitions for the
  * parameters the tiles reference. Renders nothing.
  */
-const DashboardParametersSync: FC<Props> = ({ projectUuid, isEditMode }) => {
+const DashboardParametersSync: FC<Props> = ({
+    projectUuid,
+    isEditMode,
+    isUrlSyncDisabled,
+}) => {
     const { search, pathname } = useLocation();
     const navigate = useNavigate();
     const embed = useEmbed();
@@ -63,7 +68,7 @@ const DashboardParametersSync: FC<Props> = ({ projectUuid, isEditMode }) => {
     // Keep runtime parameter overrides in shared dashboard URLs. Saved defaults
     // are omitted so unchanged dashboards keep clean, stable URLs.
     useEffect(() => {
-        if (embed.mode === 'sdk' || isEditMode) return;
+        if (embed.mode === 'sdk' || isEditMode || isUrlSyncDisabled) return;
         // What a reload gives the controls by name: the token's values, then the picks the URL keeps
         const namedValues = {
             ...tokenParameterValues,
@@ -129,6 +134,7 @@ const DashboardParametersSync: FC<Props> = ({ projectUuid, isEditMode }) => {
         areParameterControlsSaved,
         embed.mode,
         isEditMode,
+        isUrlSyncDisabled,
         navigate,
         parameterControlPicks,
         parameterControls,

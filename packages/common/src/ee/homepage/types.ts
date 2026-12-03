@@ -276,6 +276,22 @@ export type HomepageLearnBlock = {
     };
 };
 
+/** How much of the dashboard shows before "Show more"; `full` shows it all. */
+export type HomepageDashboardBlockHeight = 'compact' | 'regular' | 'full';
+
+/** One dashboard, running live on the homepage. */
+export type HomepageDashboardBlock = {
+    id: string;
+    type: 'dashboard';
+    config: {
+        /** Empty string means the dashboard's own name is shown. */
+        title: string;
+        /** null until the admin picks a dashboard. */
+        dashboardUuid: string | null;
+        height: HomepageDashboardBlockHeight;
+    };
+};
+
 export type HomepageRecommendedActionKey =
     | 'connect-warehouse'
     | 'add-semantic-layer'
@@ -321,7 +337,8 @@ export type HomepageBlock =
     | HomepageCtaBlock
     | HomepageFavoritesBlock
     | HomepageRecentBlock
-    | HomepageLearnBlock;
+    | HomepageLearnBlock
+    | HomepageDashboardBlock;
 
 export type HomepageAudience =
     | { type: 'everyone' }
