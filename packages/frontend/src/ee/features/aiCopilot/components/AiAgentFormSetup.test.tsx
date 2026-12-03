@@ -47,7 +47,13 @@ vi.mock('../../../components/UserAccessMultiSelect', () => ({
 }));
 vi.mock('./SpaceAccessSelect', () => ({ SpaceAccessSelect: () => null }));
 vi.mock('./AiAgentMcpServersInput', () => ({
-    AiAgentMcpServersInput: () => null,
+    AiAgentMcpServersInput: () => <div>Editable MCP servers</div>,
+    AiAgentMcpServersReadOnlyList: () => <div>Read-only MCP servers</div>,
+}));
+vi.mock('./AiAgentKnowledgeFilesSection', () => ({
+    AiAgentKnowledgeFilesSection: ({ readOnly }: { readOnly?: boolean }) => (
+        <div>{readOnly ? 'Read-only documents' : 'Editable documents'}</div>
+    ),
 }));
 vi.mock('./AiAgentAsCodeModal', () => ({ default: () => null }));
 
@@ -62,8 +68,12 @@ const groups = [
 
 const AgentForm = ({
     onSubmit,
+    mode = 'create',
+    readOnly,
 }: {
     onSubmit: (values: FormValues) => void;
+    mode?: 'create' | 'edit';
+    readOnly?: boolean;
 }) => {
     const form = useForm<FormValues>({
         initialValues: {
@@ -95,7 +105,9 @@ const AgentForm = ({
     return (
         <MemoryRouter>
             <AiAgentFormSetup
-                mode="create"
+                mode={mode}
+                agentUuid={mode === 'edit' ? 'agent-1' : undefined}
+                readOnly={readOnly}
                 projectUuid="project-1"
                 form={form}
                 onSubmit={() => onSubmit(form.values)}
@@ -186,4 +198,52 @@ describe('AI agent Group Access', () => {
             expect(screen.getByPlaceholderText(placeholder)).toBeDisabled();
         },
     );
+});
+
+describe('AI agent settings for people who can only view the agent', () => {
+    beforeEach(() => {
+        vi.mocked(useOrganizationGroups).mockReturnValue({
+            data: groups,
+            isLoading: false,
+        } as ReturnType<typeof useOrganizationGroups>);
+    });
+
+    it('shows every setting disabled, without the danger zone', () => {
+        renderWithProviders(
+            <AgentForm onSubmit={vi.fn()} mode="edit" readOnly />,
+        );
+
+        expect(screen.getByRole('textbox', { name: 'Name' })).toBeDisabled();
+        expect(
+            screen.getByRole('textbox', { name: 'Instructions' }),
+        ).toBeDisabled();
+        const controls = [
+            ...screen.getAllByRole('textbox'),
+            ...screen.getAllByRole('switch'),
+            ...screen.getAllByRole('radio'),
+            ...screen.getAllByRole('combobox'),
+        ];
+        expect(controls.length).toBeGreaterThan(0);
+        controls.forEach((control) => expect(control).toBeDisabled());
+        expect(
+            screen.getByRole('button', { name: 'Upload image' }),
+        ).toBeDisabled();
+
+        expect(screen.getByText('Read-only documents')).toBeInTheDocument();
+        expect(screen.getByText('Read-only MCP servers')).toBeInTheDocument();
+        expect(screen.queryByText('Danger zone')).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Delete' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('leaves the settings editable for people who can manage the agent', () => {
+        renderWithProviders(<AgentForm onSubmit={vi.fn()} mode="edit" />);
+
+        expect(screen.getByRole('textbox', { name: 'Name' })).toBeEnabled();
+        expect(screen.getByText('Editable documents')).toBeInTheDocument();
+        expect(screen.getByText('Editable MCP servers')).toBeInTheDocument();
+        expect(screen.getByText('Danger zone')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled();
+    });
 });

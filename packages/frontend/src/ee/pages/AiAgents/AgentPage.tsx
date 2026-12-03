@@ -55,8 +55,9 @@ const AgentPage = () => {
     const [searchParams] = useSearchParams();
     const navigate = useNavigate();
     const isEmbed = useIsEmbedded();
-    const canManageAgents = useAiAgentPermission({
-        action: 'manage',
+    // Viewers open the settings read-only; managers can change them.
+    const canViewAgentSettings = useAiAgentPermission({
+        action: 'view',
         projectUuid,
     });
 
@@ -260,7 +261,7 @@ const AgentPage = () => {
         );
     }
 
-    const agentSettingsHref = canManageAgents
+    const agentSettingsHref = canViewAgentSettings
         ? `/projects/${projectUuid}/ai-agents/${agent.uuid}/edit`
         : undefined;
 
