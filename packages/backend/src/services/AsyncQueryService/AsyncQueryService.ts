@@ -10273,20 +10273,16 @@ export class AsyncQueryService extends ProjectService {
         const entries = await Promise.all(
             mergeQuery.sources
                 .filter(isMergeMetricSource)
-                .map(
-                    async (source): Promise<[string, Explore]> => [
-                        source.id,
-                        preloadedExploresByName[
-                            source.metricQuery.exploreName
-                        ] ??
-                            (await this.getExplore(
-                                account,
-                                projectUuid,
-                                source.metricQuery.exploreName,
-                                organizationUuid,
-                            )),
-                    ],
-                ),
+                .map(async (source): Promise<[string, Explore]> => [
+                    source.id,
+                    preloadedExploresByName[source.metricQuery.exploreName] ??
+                        (await this.getExplore(
+                            account,
+                            projectUuid,
+                            source.metricQuery.exploreName,
+                            organizationUuid,
+                        )),
+                ]),
         );
         return Object.fromEntries(entries);
     }

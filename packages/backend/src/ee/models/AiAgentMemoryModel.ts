@@ -1535,8 +1535,8 @@ export class AiAgentMemoryModel {
                                 organizationUuid: args.run.organizationUuid,
                                 projectUuid: args.run.projectUuid,
                                 ownerUserUuid: args.run.ownerUserUuid,
-                                sources: operation.source_slugs.map(
-                                    (slug) => currentBySlug.get(slug)!,
+                                sources: operation.source_slugs.map((slug) =>
+                                    currentBySlug.get(slug)!,
                                 ),
                                 unresolvedObjectKeys: args.unresolvedObjectKeys,
                             }),

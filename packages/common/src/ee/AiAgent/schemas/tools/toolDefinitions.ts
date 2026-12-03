@@ -761,10 +761,10 @@ export const runSqlToolDefinition: ToolDefinitionWithMcpOutput<
     title: 'Run SQL',
     description: ({ runtime }) =>
         (
-            ({
+            {
                 agent: buildAgentRunSqlDescription,
                 mcp: buildRunSqlDescription,
-            }) satisfies Record<
+            } satisfies Record<
                 ToolDescriptionContext['runtime'],
                 typeof buildRunSqlDescription
             >

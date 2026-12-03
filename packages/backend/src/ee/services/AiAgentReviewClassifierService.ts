@@ -1941,8 +1941,9 @@ Existing review items — dedup rules. The evidence packet field existingReviewI
                       redacted: false,
                   }
                 : null,
-            ...candidate.contextTurns.slice(-3).map(
-                (contextTurn): AiAgentEvidenceExcerpt => ({
+            ...candidate.contextTurns
+                .slice(-3)
+                .map((contextTurn): AiAgentEvidenceExcerpt => ({
                     source: 'conversation_context',
                     text: truncate(
                         AiAgentReviewClassifierService.buildContextTurnText(
@@ -1950,8 +1951,7 @@ Existing review items — dedup rules. The evidence packet field existingReviewI
                         ),
                     ),
                     redacted: false,
-                }),
-            ),
+                })),
             candidate.nextUserPrompt
                 ? {
                       source: 'next_user_prompt' as const,
@@ -1978,8 +1978,9 @@ Existing review items — dedup rules. The evidence packet field existingReviewI
                       redacted: false,
                   }
                 : null,
-            ...candidate.supportingEvidence.slice(0, 3).map(
-                (evidence): AiAgentEvidenceExcerpt => ({
+            ...candidate.supportingEvidence
+                .slice(0, 3)
+                .map((evidence): AiAgentEvidenceExcerpt => ({
                     source: 'tool_call',
                     text: truncate(
                         AiAgentReviewClassifierService.buildSupportingEvidenceText(
@@ -1987,8 +1988,7 @@ Existing review items — dedup rules. The evidence packet field existingReviewI
                         ),
                     ),
                     redacted: false,
-                }),
-            ),
+                })),
         ].filter((excerpt): excerpt is AiAgentEvidenceExcerpt => !!excerpt);
     }
 

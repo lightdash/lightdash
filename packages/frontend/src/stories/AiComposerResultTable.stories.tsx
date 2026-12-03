@@ -23,14 +23,13 @@ const toResults = (
     queryUuid: 'story-query',
     totalResults: rows.length,
     columns: Object.fromEntries(columns.map((c) => [c.reference, c])),
-    rows: rows.map(
-        (row): ResultRow =>
-            Object.fromEntries(
-                row.map((cell, index) => [
-                    columns[index].reference,
-                    { value: cell },
-                ]),
-            ),
+    rows: rows.map((row): ResultRow =>
+        Object.fromEntries(
+            row.map((cell, index) => [
+                columns[index].reference,
+                { value: cell },
+            ]),
+        ),
     ),
     isInitialLoading: false,
     isFetchingFirstPage: false,

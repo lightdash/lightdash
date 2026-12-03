@@ -2213,30 +2213,26 @@ export class AiAgentToolsService extends BaseService {
                             slug.includes(searchQuery)
                         );
                     })
-                    .map(
-                        (space): FindContentResult => ({
-                            contentType: 'space',
-                            uuid: space.uuid,
-                            name: space.name,
-                            slug: getContentAsCodePathFromLtreePath(space.path),
-                            search_rank:
-                                space.name.toLowerCase() === searchQuery
-                                    ? 1
-                                    : 0,
-                            chartCount: space.chartCount,
-                            dashboardCount: space.dashboardCount,
-                            childSpaceCount: space.childSpaceCount,
-                            appCount: space.appCount,
-                            directAccess:
-                                space.userAccess?.hasDirectAccess === true,
-                            canEdit: editableSpaceUuids.has(space.uuid),
-                            space: AiAgentToolsService.getSpaceMetadata(
-                                space,
-                                spacesByPath,
-                            ),
-                            verification: null,
-                        }),
-                    );
+                    .map((space): FindContentResult => ({
+                        contentType: 'space',
+                        uuid: space.uuid,
+                        name: space.name,
+                        slug: getContentAsCodePathFromLtreePath(space.path),
+                        search_rank:
+                            space.name.toLowerCase() === searchQuery ? 1 : 0,
+                        chartCount: space.chartCount,
+                        dashboardCount: space.dashboardCount,
+                        childSpaceCount: space.childSpaceCount,
+                        appCount: space.appCount,
+                        directAccess:
+                            space.userAccess?.hasDirectAccess === true,
+                        canEdit: editableSpaceUuids.has(space.uuid),
+                        space: AiAgentToolsService.getSpaceMetadata(
+                            space,
+                            spacesByPath,
+                        ),
+                        verification: null,
+                    }));
 
                 const documentResults =
                     context.source === 'mcp' || context.enableDocuments
@@ -6932,12 +6928,10 @@ export class AiAgentToolsService extends BaseService {
                                 read.catalog[table.database]?.[table.schema]?.[
                                     table.table
                                 ] ?? {},
-                            ).map(
-                                ([name, type]): WarehouseColumn => ({
-                                    name,
-                                    type: String(type),
-                                }),
-                            ),
+                            ).map(([name, type]): WarehouseColumn => ({
+                                name,
+                                type: String(type),
+                            })),
                         })),
                     );
                 }
@@ -7569,20 +7563,18 @@ export class AiAgentToolsService extends BaseService {
                     !space.parentSpaceUuid ||
                     !visibleSpaceUuids.has(space.parentSpaceUuid),
             )
-            .map(
-                (space): AgentListContentItem => ({
-                    contentType: ContentType.SPACE,
-                    name: space.name,
-                    slug: getContentAsCodePathFromLtreePath(space.path),
-                    href: AiAgentToolsService.getSpaceUrl(context, space.uuid),
-                    chartCount: space.chartCount,
-                    dashboardCount: space.dashboardCount,
-                    childSpaceCount: space.childSpaceCount,
-                    appCount: space.appCount,
-                    directAccess: space.userAccess?.hasDirectAccess === true,
-                    canEdit: editableSpaceUuids.has(space.uuid),
-                }),
-            );
+            .map((space): AgentListContentItem => ({
+                contentType: ContentType.SPACE,
+                name: space.name,
+                slug: getContentAsCodePathFromLtreePath(space.path),
+                href: AiAgentToolsService.getSpaceUrl(context, space.uuid),
+                chartCount: space.chartCount,
+                dashboardCount: space.dashboardCount,
+                childSpaceCount: space.childSpaceCount,
+                appCount: space.appCount,
+                directAccess: space.userAccess?.hasDirectAccess === true,
+                canEdit: editableSpaceUuids.has(space.uuid),
+            }));
 
         return AiAgentToolsService.paginateListContent(items, page, pageSize);
     }

@@ -33,9 +33,8 @@ export const describeMergeQueryShape = ({
     projectId: projectUuid,
     context,
     joinType: mergeQuery.joinType,
-    sourceKinds: mergeQuery.sources.map(
-        (source): MergeSourceKind =>
-            isMergeMetricSource(source) ? 'metric' : 'result',
+    sourceKinds: mergeQuery.sources.map((source): MergeSourceKind =>
+        isMergeMetricSource(source) ? 'metric' : 'result',
     ),
     sourceCount: mergeQuery.sources.length,
     joinKeyCount: mergeQuery.joinKey.length,

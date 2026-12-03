@@ -410,8 +410,8 @@ export const CustomMetricModal = memo(() => {
                             : metricQuery.dimensionOverrides
                         : mergeSourceId
                           ? undefined
-                          : metricQuery.metricOverrides)?.[getItemId(item)]
-                        ?.formatOptions,
+                          : metricQuery.metricOverrides
+                    )?.[getItemId(item)]?.formatOptions,
                 );
                 if (baseFormat) {
                     setFieldValue('format', {

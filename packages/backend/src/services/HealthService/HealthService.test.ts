@@ -554,12 +554,10 @@ describe('health', () => {
     });
 
     it('reports a parked migration warning', async () => {
-        const getReadiness = vi.fn(
-            async (): Promise<ReadinessResult> => ({
-                status: 'ready',
-                warnings: ['migration_parked'],
-            }),
-        );
+        const getReadiness = vi.fn(async (): Promise<ReadinessResult> => ({
+            status: 'ready',
+            warnings: ['migration_parked'],
+        }));
         const service = new HealthService({
             organizationModel:
                 organizationModel as unknown as OrganizationModel,

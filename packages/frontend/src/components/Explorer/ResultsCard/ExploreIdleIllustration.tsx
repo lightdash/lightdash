@@ -77,18 +77,16 @@ const FIELDS: Piece[] = [
         tone: 'metric',
         rises: true,
     },
-    ...[0, 1, 2].map(
-        (i): Piece => ({
-            x: 5 + 30 * i,
-            y: 62,
-            z: 0,
-            w: 26,
-            d: 22,
-            h: 4,
-            tone: 'dimension',
-            rises: false,
-        }),
-    ),
+    ...[0, 1, 2].map((i): Piece => ({
+        x: 5 + 30 * i,
+        y: 62,
+        z: 0,
+        w: 26,
+        d: 22,
+        h: 4,
+        tone: 'dimension',
+        rises: false,
+    })),
 ];
 
 // A stack of tables to choose from, the top one lifted

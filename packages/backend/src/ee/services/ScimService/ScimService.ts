@@ -2572,14 +2572,16 @@ export class ScimService extends BaseService {
     private static buildUserSchemaAttributes(): ScimSchemaAttribute[] {
         // Type-safe field mapping - TypeScript will catch if ScimUser interface changes
         type ScimUserFieldMap = {
-            [K in keyof Omit<
-                ScimUser,
-                | 'schemas'
-                | 'id'
-                | 'externalId'
-                | 'meta'
-                | ScimSchemaType.LIGHTDASH_USER_EXTENSION
-            >]: ScimSchemaAttribute;
+            [
+                K in keyof Omit<
+                    ScimUser,
+                    | 'schemas'
+                    | 'id'
+                    | 'externalId'
+                    | 'meta'
+                    | ScimSchemaType.LIGHTDASH_USER_EXTENSION
+                >
+            ]: ScimSchemaAttribute;
         };
 
         // These attributes should match the ScimUser interface

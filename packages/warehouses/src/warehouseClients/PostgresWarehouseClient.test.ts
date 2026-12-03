@@ -333,19 +333,19 @@ describe('PostgresWarehouseClient', () => {
             });
             const getAllTables = vi
                 .spyOn(PostgresWarehouseClient.prototype, 'getAllTables')
-                .mockImplementation(
-                    async function (this: PostgresWarehouseClient) {
-                        expect(this.credentials.dbname).toBe('analytics');
-                        return [
-                            {
-                                database: 'reported_database',
-                                schema: 'public',
-                                table: 'orders',
-                                tableType: WarehouseTableType.TABLE,
-                            },
-                        ];
-                    },
-                );
+                .mockImplementation(async function (
+                    this: PostgresWarehouseClient,
+                ) {
+                    expect(this.credentials.dbname).toBe('analytics');
+                    return [
+                        {
+                            database: 'reported_database',
+                            schema: 'public',
+                            table: 'orders',
+                            tableType: WarehouseTableType.TABLE,
+                        },
+                    ];
+                });
 
             try {
                 const result = await warehouse.getTablesForDatabase({
@@ -377,12 +377,12 @@ describe('PostgresWarehouseClient', () => {
             const clients: PostgresWarehouseClient[] = [];
             const getAllTables = vi
                 .spyOn(PostgresWarehouseClient.prototype, 'getAllTables')
-                .mockImplementation(
-                    async function (this: PostgresWarehouseClient) {
-                        clients.push(this);
-                        return [];
-                    },
-                );
+                .mockImplementation(async function (
+                    this: PostgresWarehouseClient,
+                ) {
+                    clients.push(this);
+                    return [];
+                });
 
             try {
                 await warehouse.getTablesForDatabase({

@@ -217,12 +217,10 @@ const organizationSsoModel = {
 };
 
 const organizationSettingsModel = {
-    get: vi.fn(
-        async (): Promise<Partial<OrganizationSettings>> => ({
-            oidcLinkingEnabled: null,
-            oidcToEmailLinkingEnabled: null,
-        }),
-    ),
+    get: vi.fn(async (): Promise<Partial<OrganizationSettings>> => ({
+        oidcLinkingEnabled: null,
+        oidcToEmailLinkingEnabled: null,
+    })),
     update: vi.fn(),
 };
 

@@ -84,16 +84,13 @@ export const buildHydraDataset = ({
 }): HydraDataset => {
     const random = createRandom(toSeed(seed));
     const userCount = Math.max(10, Math.round(rowCount / 10));
-    const users = Array.from(
-        { length: userCount },
-        (_, index): HydraUser => ({
-            user_id: `user_${String(index + 1).padStart(4, '0')}`,
-            plan: pick(random, HYDRA_PLANS),
-            country: pick(random, HYDRA_COUNTRIES),
-            signup_date: addDays(today, -Math.floor(random() * 365)),
-            seats: 1 + Math.floor(random() * 50),
-        }),
-    );
+    const users = Array.from({ length: userCount }, (_, index): HydraUser => ({
+        user_id: `user_${String(index + 1).padStart(4, '0')}`,
+        plan: pick(random, HYDRA_PLANS),
+        country: pick(random, HYDRA_COUNTRIES),
+        signup_date: addDays(today, -Math.floor(random() * 365)),
+        seats: 1 + Math.floor(random() * 50),
+    }));
     const events = Array.from({ length: rowCount }, (): HydraEvent => {
         const user = pick(random, users);
         const eventType = pickEventType(random);
