@@ -333,8 +333,8 @@ const CASES: Case[] = [
                 ).expected,
             ).map(([connector, messages]) => [
                 connector,
-                getLiveIntegration(connector as ApiConnectorType).kind ===
-                'reports'
+                getLiveIntegration(connector as ApiConnectorType).catalog
+                    .kind === 'reports'
                     ? []
                     : messages,
             ]),
