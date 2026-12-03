@@ -1349,6 +1349,20 @@ describe('MCP tool contracts', () => {
                 error: 'sourceType: Invalid input: expected "semanticLayer"',
             },
             {
+                tool: 'query',
+                args: {
+                    queries: [
+                        {
+                            sourceType: 'duckdb',
+                            nodeId: 'a',
+                            sql: 'select 1',
+                            references: { orders: 12 },
+                        },
+                    ],
+                },
+                error: 'references: orders: Invalid input: expected string, received number',
+            },
+            {
                 tool: 'render_chart',
                 args: {
                     chartConfig: {

@@ -1,5 +1,6 @@
 /* eslint-disable class-methods-use-this */
 import { SchemaCompatLayer } from '@mastra/schema-compat';
+import { uniqBy } from 'es-toolkit/compat';
 import { z } from 'zod';
 import { type ZodType as ZodTypeV3 } from 'zod/v3';
 
@@ -17,15 +18,14 @@ const isTag = (field: z.ZodType): boolean =>
     (field instanceof z.ZodUnion &&
         field.options.every((option) => option instanceof z.ZodLiteral));
 
-/** Sent keys an option declares, matching literal tags first; null when it can take a non-object. */
-const scoreOption = (option: unknown, input: unknown): number | null => {
+/** Sent keys an option declares, matching literal tags first. */
+const scoreOption = (option: unknown, input: unknown): number => {
     if (option instanceof z.ZodUnion) {
-        const scores = option.options.map((inner) => scoreOption(inner, input));
-        return scores.every((score) => score !== null)
-            ? Math.max(...scores)
-            : null;
+        return Math.max(
+            ...option.options.map((inner) => scoreOption(inner, input)),
+        );
     }
-    if (!(option instanceof z.ZodObject)) return null;
+    if (!(option instanceof z.ZodObject)) return 0;
     const shape = new Map<string, z.ZodType>(Object.entries(option.shape));
     return Object.entries(Object(input)).reduce((score, [key, value]) => {
         const field = shape.get(key);
@@ -35,6 +35,15 @@ const scoreOption = (option: unknown, input: unknown): number | null => {
         );
     }, 0);
 };
+
+/** False when the option refuses the value as a whole, such as an array for a record. */
+const failsInside = (issues: z.core.$ZodIssue[]): boolean =>
+    issues.some(
+        ({ code, path }) =>
+            path.length > 0 ||
+            code === 'unrecognized_keys' ||
+            code === 'invalid_union',
+    );
 
 /** The issues of the option the caller meant: the one its discriminator names, else the closest. */
 const getMeantIssues = (
@@ -49,10 +58,14 @@ const getMeantIssues = (
             errors.flat().filter(isTagIssue)
         );
     }
-    const scores = union.options.map((option) => scoreOption(option, input));
-    return scores.every((score) => score !== null)
-        ? errors[scores.indexOf(Math.max(...scores))]
-        : [];
+    const [closest] = errors
+        .map((issues, index) => ({
+            issues,
+            score: scoreOption(union.options[index], input),
+        }))
+        .filter(({ issues }) => failsInside(issues))
+        .sort((a, b) => b.score - a.score);
+    return closest?.issues ?? uniqBy(errors.flat(), 'message');
 };
 
 /** MCP clients see one message per union, so it has to name the wrong keys. */
