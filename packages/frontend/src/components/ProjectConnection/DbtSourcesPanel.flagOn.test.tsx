@@ -1,4 +1,8 @@
-import { DbtProjectType, type DbtProjectConfig } from '@lightdash/common';
+import {
+    DbtProjectType,
+    type DbtProjectConfig,
+    type ProjectDbtSourceSummary,
+} from '@lightdash/common';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
@@ -78,7 +82,7 @@ const apiError = (message: string) => ({
 type Handler = (body: unknown) => unknown;
 
 const routeApi = (
-    sources: () => ReturnType<typeof summary>[],
+    sources: () => ProjectDbtSourceSummary[],
     handlers: Record<string, Handler> = {},
 ) => {
     mockApi.mockImplementation(
@@ -111,7 +115,7 @@ const routeApi = (
             if (single && method === 'GET') {
                 return Promise.resolve({
                     ...single,
-                    dbtConnection: githubConnection(single.repository),
+                    dbtConnection: githubConnection(single.repository ?? ''),
                 });
             }
             if (url.startsWith('/projects/project-uuid/compile-logs')) {
@@ -136,7 +140,10 @@ const routeApi = (
 
 const OLD_PROJECT_FORM = 'Old project dbt form';
 
-const renderPanel = (primaryConnection: DbtProjectConfig = noConnection) =>
+const renderPanel = (
+    primaryConnection: DbtProjectConfig = noConnection,
+    localDbtEnabled = false,
+) =>
     renderWithProviders(
         <MemoryRouter>
             <DbtSourcesPanel
@@ -146,6 +153,7 @@ const renderPanel = (primaryConnection: DbtProjectConfig = noConnection) =>
                 primarySaveLabel="Save and compile"
             />
         </MemoryRouter>,
+        { health: { localDbtEnabled } },
     );
 
 const openRow = async (name: string) => {
@@ -167,6 +175,121 @@ const removeFrom = async (
 
 const deleteCalls = () =>
     mockApi.mock.calls.filter(([request]) => request.method === 'DELETE');
+
+const requestBodies = (method: string, url: string) =>
+    mockApi.mock.calls
+        .filter(([request]) => request.method === method && request.url === url)
+        .map(([request]) => JSON.parse(request.body));
+
+const createdSource = (body: unknown) => {
+    const { name } = body as { name: string };
+    return {
+        ...summary('created-uuid', name, false),
+        type: DbtProjectType.GITLAB,
+    };
+};
+
+const noLocation = { database: null, schema: null };
+
+const placeSummary = (
+    projectDbtSourceUuid: string,
+    name: string,
+    type: DbtProjectType,
+    place: { repository: string; branch: string } | null,
+) => ({
+    ...summary(projectDbtSourceUuid, name, false),
+    type,
+    repository: place?.repository ?? null,
+    branch: place?.branch ?? null,
+    projectSubPath: place ? '/' : null,
+    semanticLayer: place ? ('dbt' as const) : undefined,
+});
+
+const gitlabConnection = {
+    type: DbtProjectType.GITLAB,
+    target: '',
+    environment: [],
+    selector: '',
+    repository: 'analytics/marketing',
+    branch: 'main',
+    project_sub_path: '/',
+    host_domain: 'gitlab.com',
+};
+
+const azureConnection = {
+    type: DbtProjectType.AZURE_DEVOPS,
+    target: '',
+    environment: [],
+    selector: '',
+    organization: 'example-org',
+    project: 'analytics',
+    repository: 'finance',
+    branch: 'main',
+    project_sub_path: '/',
+};
+
+const dbtCloudConnection = {
+    type: DbtProjectType.DBT_CLOUD_IDE,
+    environment_id: '4242',
+    discovery_api_endpoint: '',
+    tags: [],
+};
+
+const localConnection = {
+    type: DbtProjectType.DBT,
+    target: '',
+    environment: [],
+    selector: '',
+};
+
+const startAdding = async (
+    user: ReturnType<typeof userEvent.setup>,
+    placeName: string,
+) => {
+    await user.click(await screen.findByRole('button', { name: 'Add source' }));
+    const newRow = await screen.findByRole('tabpanel', { name: 'New source' });
+    await user.click(within(newRow).getByRole('button', { name: /^dbt$/ }));
+    await user.click(
+        within(newRow).getByRole('button', {
+            name: new RegExp(`^${placeName}`),
+        }),
+    );
+    return newRow;
+};
+
+const addAndCompile = async (
+    user: ReturnType<typeof userEvent.setup>,
+    newRow: HTMLElement,
+) => {
+    await user.click(
+        within(newRow).getByRole('button', { name: 'Add and compile' }),
+    );
+    await waitFor(() =>
+        expect(requestBodies('POST', sourcesUrl)).toHaveLength(1),
+    );
+    return requestBodies('POST', sourcesUrl)[0];
+};
+
+const saveAndCompile = async (
+    user: ReturnType<typeof userEvent.setup>,
+    panel: HTMLElement,
+    url: string,
+) => {
+    await user.click(
+        within(panel).getByRole('button', { name: 'Save and compile' }),
+    );
+    await waitFor(() => expect(requestBodies('PATCH', url)).toHaveLength(1));
+    return requestBodies('PATCH', url)[0];
+};
+
+const typeInto = async (
+    user: ReturnType<typeof userEvent.setup>,
+    field: HTMLElement,
+    value: string,
+) => {
+    await user.clear(field);
+    await user.type(field, value);
+};
 
 describe('DbtSourcesPanel with individual source compile on', () => {
     beforeEach(() => {
@@ -397,5 +520,466 @@ describe('DbtSourcesPanel with individual source compile on', () => {
                 within(newRow).getByRole('button', { name: /^dbt$/ }),
             ).toHaveFocus(),
         );
+    });
+});
+
+describe('DbtSourcesPanel adds and edits a source in every place', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        activeJobState.activeJob = undefined;
+    });
+
+    const tokenInput = (container: HTMLElement) =>
+        within(container).getByLabelText(/^Personal access token/, {
+            selector: 'input',
+        });
+
+    it('adds a GitLab source with the GitLab form and sends its connection', async () => {
+        routeApi(() => [], { [`POST ${sourcesUrl}`]: createdSource });
+        const user = userEvent.setup();
+        renderPanel();
+
+        const newRow = await startAdding(user, 'GitLab');
+        expect(
+            within(newRow).getByLabelText(/^Host domain/),
+        ).toBeInTheDocument();
+        expect(
+            within(newRow).queryByText(/dbt version/),
+        ).not.toBeInTheDocument();
+        await typeInto(user, tokenInput(newRow), 'made-up-token');
+        await typeInto(
+            user,
+            within(newRow).getByLabelText(/^Repository/),
+            'analytics/marketing',
+        );
+        expect(within(newRow).getByLabelText(/^Name/)).toHaveValue('marketing');
+
+        expect(await addAndCompile(user, newRow)).toEqual({
+            name: 'marketing',
+            dbtConnection: {
+                ...gitlabConnection,
+                personal_access_token: 'made-up-token',
+            },
+            warehouseLocation: noLocation,
+        });
+    });
+
+    it('adds an Azure DevOps source with the Azure DevOps form and sends its connection', async () => {
+        routeApi(() => [], { [`POST ${sourcesUrl}`]: createdSource });
+        const user = userEvent.setup();
+        renderPanel();
+
+        const newRow = await startAdding(user, 'Azure DevOps');
+        await typeInto(user, tokenInput(newRow), 'made-up-token');
+        await typeInto(
+            user,
+            within(newRow).getByLabelText(/^Organization/),
+            'example-org',
+        );
+        await typeInto(
+            user,
+            within(newRow).getByRole('textbox', { name: /^Project(\s\*)?$/ }),
+            'analytics',
+        );
+        await typeInto(
+            user,
+            within(newRow).getByLabelText(/^Repository/),
+            'finance',
+        );
+        expect(within(newRow).getByLabelText(/^Name/)).toHaveValue('finance');
+
+        expect(await addAndCompile(user, newRow)).toEqual({
+            name: 'finance',
+            dbtConnection: {
+                ...azureConnection,
+                personal_access_token: 'made-up-token',
+            },
+            warehouseLocation: noLocation,
+        });
+    });
+
+    it('adds a dbt Cloud source without the fields only the project connection uses', async () => {
+        routeApi(() => [], { [`POST ${sourcesUrl}`]: createdSource });
+        const user = userEvent.setup();
+        renderPanel();
+
+        const newRow = await startAdding(user, 'dbt Cloud');
+        await typeInto(
+            user,
+            within(newRow).getByLabelText(/^Name/),
+            'cloud_models',
+        );
+        await typeInto(
+            user,
+            within(newRow).getByLabelText(/^Service token/, {
+                selector: 'input',
+            }),
+            'made-up-key',
+        );
+        await typeInto(
+            user,
+            within(newRow).getByLabelText(/^Environment ID/),
+            '4242',
+        );
+        await user.click(
+            within(newRow).getByRole('button', { name: 'More settings' }),
+        );
+        expect(
+            within(newRow).queryByLabelText(/^Webhook secret/),
+        ).not.toBeInTheDocument();
+        expect(
+            within(newRow).queryByLabelText(/^Target name/),
+        ).not.toBeInTheDocument();
+        expect(
+            within(newRow).queryByText('Environment variables'),
+        ).not.toBeInTheDocument();
+
+        expect(await addAndCompile(user, newRow)).toEqual({
+            name: 'cloud_models',
+            dbtConnection: {
+                ...dbtCloudConnection,
+                api_key: 'made-up-key',
+                webhook_hmac_secret: '',
+            },
+            warehouseLocation: noLocation,
+        });
+    });
+
+    it('adds a local dbt project when the server allows it', async () => {
+        routeApi(() => [], { [`POST ${sourcesUrl}`]: createdSource });
+        const user = userEvent.setup();
+        renderPanel(noConnection, true);
+
+        const newRow = await startAdding(user, 'Local dbt project');
+        await typeInto(
+            user,
+            within(newRow).getByLabelText(/^Name/),
+            'local_models',
+        );
+
+        expect(await addAndCompile(user, newRow)).toEqual({
+            name: 'local_models',
+            dbtConnection: localConnection,
+            warehouseLocation: noLocation,
+        });
+    });
+
+    it('sends the folder of a local dbt project', async () => {
+        routeApi(() => [], { [`POST ${sourcesUrl}`]: createdSource });
+        const user = userEvent.setup();
+        renderPanel(noConnection, true);
+
+        const newRow = await startAdding(user, 'Local dbt project');
+        await typeInto(
+            user,
+            within(newRow).getByLabelText(/^Name/),
+            'finance_models',
+        );
+        await typeInto(
+            user,
+            within(newRow).getByLabelText(/^Project folder/),
+            '/srv/dbt/finance',
+        );
+
+        expect(await addAndCompile(user, newRow)).toEqual({
+            name: 'finance_models',
+            dbtConnection: {
+                ...localConnection,
+                project_dir: '/srv/dbt/finance',
+            },
+            warehouseLocation: noLocation,
+        });
+    });
+
+    it('offers no local dbt project when the server does not allow it', async () => {
+        routeApi(() => []);
+        const user = userEvent.setup();
+        renderPanel(noConnection, false);
+
+        await user.click(
+            await screen.findByRole('button', { name: 'Add source' }),
+        );
+        const newRow = await screen.findByRole('tabpanel', {
+            name: 'New source',
+        });
+        expect(
+            within(newRow).getByRole('button', { name: /^dbt Cloud/ }),
+        ).toBeInTheDocument();
+        expect(
+            within(newRow).queryByRole('button', {
+                name: /^Local dbt project/,
+            }),
+        ).not.toBeInTheDocument();
+    });
+
+    it.each([
+        {
+            kind: 'GitLab',
+            type: DbtProjectType.GITLAB,
+            connection: gitlabConnection,
+            secretLabel: /^Personal access token/,
+            secretKey: 'personal_access_token',
+            field: /^Branch/,
+            fieldKey: 'branch',
+            value: 'release',
+        },
+        {
+            kind: 'Azure DevOps',
+            type: DbtProjectType.AZURE_DEVOPS,
+            connection: azureConnection,
+            secretLabel: /^Personal access token/,
+            secretKey: 'personal_access_token',
+            field: /^Branch/,
+            fieldKey: 'branch',
+            value: 'release',
+        },
+        {
+            kind: 'dbt Cloud',
+            type: DbtProjectType.DBT_CLOUD_IDE,
+            connection: dbtCloudConnection,
+            secretLabel: /^Service token/,
+            secretKey: 'api_key',
+            field: /^Environment ID/,
+            fieldKey: 'environment_id',
+            value: '4343',
+        },
+    ])(
+        'edits a $kind source with its saved values and keeps an empty secret out of the request',
+        async ({
+            type,
+            connection,
+            secretLabel,
+            secretKey,
+            field,
+            fieldKey,
+            value,
+        }) => {
+            const listed = placeSummary('placed-uuid', 'placed', type, null);
+            const url = `${sourcesUrl}/placed-uuid`;
+            routeApi(() => [listed], {
+                [`GET ${url}`]: () => ({
+                    ...listed,
+                    dbtConnection: connection,
+                }),
+                [`PATCH ${url}`]: () => listed,
+            });
+            const user = userEvent.setup();
+            renderPanel();
+
+            const panel = await openRow('placed');
+            const secret = await within(panel).findByLabelText(secretLabel, {
+                selector: 'input',
+            });
+            expect(secret).toHaveValue('');
+            expect(secret).not.toBeRequired();
+            expect(secret).toHaveAttribute('placeholder', '**************');
+            const edited = within(panel).getByLabelText(field);
+            expect(edited).toHaveValue(
+                String(Reflect.get(connection, fieldKey)),
+            );
+            await typeInto(user, edited, value);
+
+            const body = await saveAndCompile(user, panel, url);
+            expect(body).toEqual({
+                dbtConnection: { ...connection, [fieldKey]: value },
+                warehouseLocation: noLocation,
+            });
+            expect(body.dbtConnection).not.toHaveProperty(secretKey);
+        },
+    );
+
+    it('edits a local dbt project source', async () => {
+        const listed = placeSummary(
+            'local-uuid',
+            'local_models',
+            DbtProjectType.DBT,
+            null,
+        );
+        const url = `${sourcesUrl}/local-uuid`;
+        routeApi(() => [listed], {
+            [`GET ${url}`]: () => ({
+                ...listed,
+                dbtConnection: localConnection,
+            }),
+            [`PATCH ${url}`]: () => listed,
+        });
+        const user = userEvent.setup();
+        renderPanel(noConnection, true);
+
+        const panel = await openRow('local_models');
+        await typeInto(
+            user,
+            within(panel).getByLabelText(/^Name/),
+            'local_finance',
+        );
+
+        expect(await saveAndCompile(user, panel, url)).toEqual({
+            name: 'local_finance',
+            dbtConnection: localConnection,
+            warehouseLocation: noLocation,
+        });
+    });
+
+    it('shows a refusal for a missing token next to the token when the place changed', async () => {
+        const listed = placeSummary(
+            'gitlab-uuid',
+            'marketing',
+            DbtProjectType.GITLAB,
+            { repository: 'analytics/marketing', branch: 'main' },
+        );
+        const url = `${sourcesUrl}/gitlab-uuid`;
+        const refusal =
+            'A GitLab source needs a personal access token. Enter the token again when you change the repository or host.';
+        routeApi(() => [listed], {
+            [`GET ${url}`]: () => ({
+                ...listed,
+                dbtConnection: gitlabConnection,
+            }),
+            [`PATCH ${url}`]: () => {
+                throw apiError(refusal);
+            },
+        });
+        const user = userEvent.setup();
+        renderPanel();
+
+        const panel = await openRow('marketing');
+        await typeInto(
+            user,
+            within(panel).getByLabelText(/^Repository/),
+            'analytics/finance',
+        );
+        await user.click(
+            within(panel).getByRole('button', { name: 'Save and compile' }),
+        );
+
+        await waitFor(() =>
+            expect(tokenInput(panel)).toHaveAttribute('data-invalid', 'true'),
+        );
+        expect(within(panel).getByText(refusal)).toBeInTheDocument();
+        expect(
+            within(panel).queryByText("Couldn't save the source"),
+        ).not.toBeInTheDocument();
+        expect(compile).not.toHaveBeenCalled();
+    });
+
+    it('keeps other refusals in the form alert when the place did not change', async () => {
+        const listed = placeSummary(
+            'gitlab-uuid',
+            'marketing',
+            DbtProjectType.GITLAB,
+            { repository: 'analytics/marketing', branch: 'main' },
+        );
+        const url = `${sourcesUrl}/gitlab-uuid`;
+        routeApi(() => [listed], {
+            [`GET ${url}`]: () => ({
+                ...listed,
+                dbtConnection: gitlabConnection,
+            }),
+            [`PATCH ${url}`]: () => {
+                throw apiError('The schema does not exist');
+            },
+        });
+        const user = userEvent.setup();
+        renderPanel();
+
+        const panel = await openRow('marketing');
+        await typeInto(user, within(panel).getByLabelText(/^Name/), 'mkt');
+        await user.click(
+            within(panel).getByRole('button', { name: 'Save and compile' }),
+        );
+
+        expect(
+            await within(panel).findByText("Couldn't save the source"),
+        ).toBeInTheDocument();
+        expect(
+            within(panel).getByText('The schema does not exist'),
+        ).toBeInTheDocument();
+        expect(tokenInput(panel)).not.toHaveAttribute('data-invalid');
+    });
+
+    it('shows the repository and branch of a read-only GitLab source and the type of a dbt Cloud source', async () => {
+        const gitlab = placeSummary(
+            'gitlab-uuid',
+            'marketing',
+            DbtProjectType.GITLAB,
+            { repository: 'analytics/marketing', branch: 'main' },
+        );
+        const cloud = placeSummary(
+            'cloud-uuid',
+            'cloud_models',
+            DbtProjectType.DBT_CLOUD_IDE,
+            null,
+        );
+        routeApi(() => [gitlab, cloud], {
+            [`GET ${sourcesUrl}/gitlab-uuid`]: () => ({
+                ...gitlab,
+                dbtConnection: gitlabConnection,
+            }),
+            [`GET ${sourcesUrl}/cloud-uuid`]: () => ({
+                ...cloud,
+                dbtConnection: dbtCloudConnection,
+            }),
+        });
+        renderWithProviders(
+            <MemoryRouter>
+                <DbtSourcesPanel project={project} readOnly />
+            </MemoryRouter>,
+        );
+
+        const gitlabPanel = await openRow('marketing');
+        expect(within(gitlabPanel).getByText('GitLab')).toBeInTheDocument();
+        expect(
+            await within(gitlabPanel).findByRole('link', {
+                name: 'analytics/marketing',
+            }),
+        ).toHaveAttribute('href', 'https://gitlab.com/analytics/marketing');
+        expect(within(gitlabPanel).getByText('main')).toBeInTheDocument();
+
+        const cloudPanel = await openRow('cloud_models');
+        expect(within(cloudPanel).getByText('dbt cloud')).toBeInTheDocument();
+        expect(
+            within(cloudPanel).queryByText('Repository'),
+        ).not.toBeInTheDocument();
+    });
+
+    it('names a GitLab source that did not compile with its reason', async () => {
+        const listed = placeSummary(
+            'gitlab-uuid',
+            'marketing',
+            DbtProjectType.GITLAB,
+            { repository: 'analytics/marketing', branch: 'main' },
+        );
+        routeApi(() => [listed], {
+            [`GET ${sourcesUrl}/gitlab-uuid`]: () => ({
+                ...listed,
+                dbtConnection: gitlabConnection,
+            }),
+        });
+        activeJobState.activeJob = {
+            jobUuid: 'job',
+            projectUuid: 'project-uuid',
+            jobType: 'COMPILE_PROJECT',
+            jobStatus: 'DONE',
+            steps: [],
+            jobResults: {
+                total: 3,
+                errorCount: 0,
+                connectionWarnings: [
+                    'Source "marketing" failed: could not read the repository.',
+                ],
+            },
+        };
+        renderPanel();
+
+        const panel = await openRow('marketing');
+        expect(
+            screen.getByRole('tab', { name: 'marketing' }),
+        ).toHaveAccessibleDescription("Didn't compile");
+        expect(
+            within(panel).getByText(
+                'Could not read the repository. The other sources compiled.',
+            ),
+        ).toBeInTheDocument();
+        activeJobState.activeJob = undefined;
     });
 });
