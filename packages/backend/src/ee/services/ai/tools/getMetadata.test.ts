@@ -476,6 +476,27 @@ describe('getMetadata parameters', () => {
         expect(result.result).toContain('options: revenue, active_users');
     });
 
+    it('describes a default looked up from the data by its source', async () => {
+        const explore = makeParameterizedExplore();
+        explore.tables.orders.parameters = {
+            metric: {
+                label: 'Metric',
+                allow_custom_values: true,
+                default_from_dimension: {
+                    model: 'orders',
+                    dimension: 'order_date',
+                    aggregate: 'max',
+                },
+            },
+        };
+
+        const result = await execute(explore, [
+            { type: 'explore', exploreIds: ['sales'] },
+        ]);
+
+        expect(result.result).toContain('default: max of orders.order_date');
+    });
+
     it('omits the parameters block when nothing references one', async () => {
         const result = await execute(makeExplore({}), [
             { type: 'explore', exploreIds: ['sales'] },

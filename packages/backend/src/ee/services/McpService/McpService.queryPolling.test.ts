@@ -867,6 +867,7 @@ const makePivotSourceQueryHistory = (metrics = pivotMetricQuery.metrics) => ({
 // Source query rows are long; the grouped query returns them pivoted by status
 const makePivotRenderService = ({
     status = QueryHistoryStatus.READY,
+    explore = makePivotExplore(),
     error = null,
     metrics = pivotMetricQuery.metrics,
     pivoted = {
@@ -890,8 +891,9 @@ const makePivotRenderService = ({
         rows: Record<string, unknown>[];
         valuesColumns: ReturnType<typeof makePivotValuesColumn>[];
     } | null;
+    explore?: ReturnType<typeof makeExplore>;
 } = {}) => {
-    const mcp = makeMcpService({ explores: { orders: makePivotExplore() } });
+    const mcp = makeMcpService({ explores: { orders: explore } });
     const { asyncQueryService } = mcp;
     asyncQueryService.getAsyncQueryHistory.mockResolvedValue(
         makePivotSourceQueryHistory(metrics),
@@ -1323,6 +1325,51 @@ describe('MCP async query polling', () => {
         const verifiedContentResult = JSON.parse(getTextResult(verifiedResult));
 
         expect(verifiedContentResult).toEqual([allowedVerifiedContent]);
+    });
+
+    it("passes the agent's tags to run_metric_query, so a data default outside them is refused", async () => {
+        const { asyncQueryService } = makeMcpService({
+            agent: {
+                uuid: 'agent-uuid',
+                name: 'Agent',
+                tags: ['ai'],
+                spaceAccess: [],
+            },
+            explores: { orders: makeExplore({ tags: ['ai'] }) },
+        });
+        asyncQueryService.executeAsyncMetricQuery.mockResolvedValue({
+            queryUuid,
+        });
+        asyncQueryService.pollQueryHistoryUntilDeadline.mockResolvedValue(
+            makeQueryHistory(
+                QueryHistoryStatus.QUEUED,
+                QueryExecutionContext.MCP_RUN_METRIC_QUERY,
+            ),
+        );
+
+        await getToolCallback(McpToolName.RUN_METRIC_QUERY)(
+            {
+                title: 'Orders',
+                description: 'Orders count',
+                agentUuid: 'agent-uuid',
+                queryConfig: {
+                    exploreName: 'orders',
+                    dimensions: [],
+                    metrics: ['orders_count'],
+                    sorts: [],
+                    limit: 10,
+                    customMetrics: null,
+                    tableCalculations: null,
+                    filters: null,
+                },
+                chartConfig: null,
+            },
+            extra,
+        );
+
+        expect(asyncQueryService.executeAsyncMetricQuery).toHaveBeenCalledWith(
+            expect.objectContaining({ agentAvailableTags: ['ai'] }),
+        );
     });
 
     it('resolves run_metric_query filter expressions before execution', async () => {
@@ -1768,6 +1815,43 @@ describe('MCP async query polling', () => {
         expect(
             asyncQueryService.executeAsyncMetricQuery,
         ).not.toHaveBeenCalled();
+    });
+
+    it("re-runs a grouped chart inside the agent's tags", async () => {
+        const { asyncQueryService, service } = makePivotRenderService({
+            explore: { ...makePivotExplore(), tags: ['ai'] },
+        });
+        const getEffectiveScope = vi
+            .spyOn(
+                service as unknown as { getEffectiveScope: () => unknown },
+                'getEffectiveScope',
+            )
+            .mockResolvedValue({
+                tags: ['ai'],
+                spaceAccess: null,
+                agentUuid: 'agent-uuid',
+                agentName: 'Agent',
+            });
+
+        await getToolCallback(McpToolName.RENDER_CHART)(
+            {
+                queryUuid,
+                title: 'Orders by status',
+                description: 'Orders count by status',
+                agentUuid: 'agent-uuid',
+                chartConfig: makeBarChartConfig(['orders_status']),
+            },
+            extra,
+        );
+
+        expect(getEffectiveScope).toHaveBeenCalledWith(
+            expect.anything(),
+            projectUuid,
+            'agent-uuid',
+        );
+        expect(asyncQueryService.executeAsyncMetricQuery).toHaveBeenCalledWith(
+            expect.objectContaining({ agentAvailableTags: ['ai'] }),
+        );
     });
 
     it('renders a grouped chart from one warehouse pivoted query', async () => {

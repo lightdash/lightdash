@@ -506,9 +506,12 @@ export class QuerySourceService extends BaseService {
         invalidateCache,
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
+        agentAvailableTags,
     }: Pick<
         SourceQueryExecutionContext,
-        'userAttributeOverrides' | 'intrinsicUserAttributeOverrides'
+        | 'userAttributeOverrides'
+        | 'intrinsicUserAttributeOverrides'
+        | 'agentAvailableTags'
     > & {
         account: Account;
         projectUuid: string;
@@ -525,6 +528,7 @@ export class QuerySourceService extends BaseService {
             parameters: binding.parameters,
             userAttributeOverrides,
             intrinsicUserAttributeOverrides,
+            agentAvailableTags,
             invalidateCache,
             plans: {},
             authority: { kind: 'composer', binding },
@@ -559,6 +563,7 @@ export class QuerySourceService extends BaseService {
         plans,
         authority,
         aiAttribution,
+        agentAvailableTags,
     }: SubmitQueriesArgs & {
         authority: QueryRunAuthority;
     }): Promise<{ queries: InternalSourceQuerySubmission[] }> {
@@ -626,6 +631,7 @@ export class QuerySourceService extends BaseService {
                 parameters,
                 userAttributeOverrides,
                 intrinsicUserAttributeOverrides,
+                agentAvailableTags,
                 invalidateCache,
                 pivotConfiguration: entry.query.pivotConfiguration ?? null,
                 dateZoom:

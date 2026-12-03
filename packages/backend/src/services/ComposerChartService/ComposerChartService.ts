@@ -119,6 +119,11 @@ export type ComposerChartViewRunContext =
     | QueryExecutionContext.COMPOSER_CHART_VIEW
     | QueryExecutionContext.AI;
 
+// An agent's run carries its tags, so a parameter default it looks up stays inside them
+type ComposerRunOverrides = UserAccessControlOverrides & {
+    agentAvailableTags?: string[] | null;
+};
+
 export type ComposerBoundRunContext =
     | ComposerChartRunContext
     | ComposerChartViewRunContext;
@@ -129,7 +134,7 @@ type ComposerTileRunRequest = Pick<
 > & {
     context: ComposerChartRunContext;
     dateZoom: DateZoom | null;
-    attributeOverrides: UserAccessControlOverrides;
+    attributeOverrides: ComposerRunOverrides;
     dashboardState:
         | ({ type: 'request' } & Pick<
               ComposerChartRunRequest,
@@ -1284,7 +1289,7 @@ export class ComposerChartService extends BaseService {
             ComposerChartRunRequest,
             'dashboardUuid' | 'tileUuid' | 'invalidateCache'
         >,
-        attributeOverrides: UserAccessControlOverrides,
+        attributeOverrides: ComposerRunOverrides,
     ): Promise<ComposerChartRunResults> {
         return this.runOnTile(account, projectUuid, composerChartUuid, {
             ...tile,
@@ -1301,7 +1306,7 @@ export class ComposerChartService extends BaseService {
         projectUuid: UUID,
         body: ExecuteComposerChartRequest,
         context: ComposerChartViewRunContext,
-        attributeOverrides: UserAccessControlOverrides = {},
+        attributeOverrides: ComposerRunOverrides = {},
     ): Promise<ComposerChartRunResults> {
         const request = parseExecuteComposerChartRequest(body);
         return this.runBound(account, projectUuid, {
@@ -1482,7 +1487,7 @@ export class ComposerChartService extends BaseService {
             resolve: () => Promise<ComposerResolvedRun>;
             context: ComposerBoundRunContext;
             invalidateCache: boolean;
-            attributeOverrides: UserAccessControlOverrides;
+            attributeOverrides: ComposerRunOverrides;
         },
     ): Promise<ComposerChartRunResults> {
         // Tagged before resolving so access errors carry the chart kind
@@ -1525,6 +1530,7 @@ export class ComposerChartService extends BaseService {
                     intrinsicUserAttributeOverrides:
                         attributeOverrides.intrinsicUserAttributeOverrides ??
                         null,
+                    agentAvailableTags: attributeOverrides.agentAvailableTags,
                 }),
         );
         const queryUuidOf = (nodeId: string | null) =>

@@ -112,6 +112,7 @@ export class SqlQuerySource implements QuerySourceClient {
         invalidateCache,
         pivotConfiguration,
         authority,
+        agentAvailableTags,
     }: SubmitSourceQueryArgs): Promise<{
         queryUuid: string;
         cacheHit: boolean;
@@ -129,6 +130,7 @@ export class SqlQuerySource implements QuerySourceClient {
             parameters,
             userAttributeOverrides,
             intrinsicUserAttributeOverrides,
+            agentAvailableTags,
             invalidateCache,
             pivotConfiguration: pivotConfiguration ?? undefined,
         });

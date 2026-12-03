@@ -1884,9 +1884,11 @@ describe('composer bound run', () => {
         const { registry, asyncQueryService } = createBoundSources();
         const { service } = createService(registry);
         const binding = bindingFor(account);
+        // An agent's tags travel with its attributes, so data defaults stay inside them
         const viewerIdentity = {
             userAttributeOverrides: { tenant: ['viewer-tenant'] },
             intrinsicUserAttributeOverrides: { email: 'viewer@customer.com' },
+            agentAvailableTags: ['finance'],
         };
 
         const { queries } = await service.submitComposerRun({

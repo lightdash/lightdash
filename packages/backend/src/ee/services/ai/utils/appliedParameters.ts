@@ -2,6 +2,7 @@ import {
     getExploreParameterDefinitions,
     getQueryParameterReferences,
     getReferencedParameterDefinitions,
+    hasParameterDefault,
     isRelativeParameterDefault,
     resolveParameterDefault,
     type Explore,
@@ -62,7 +63,7 @@ export const getAppliedParameters = (
     const unset = referenced.filter(
         (name) =>
             provided?.[name] === undefined &&
-            definitions[name].default === undefined,
+            !hasParameterDefault(definitions[name]),
     );
     return { applied, defaulted, unset };
 };

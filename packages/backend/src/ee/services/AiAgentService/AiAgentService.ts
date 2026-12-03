@@ -4908,7 +4908,9 @@ export class AiAgentService extends BaseService {
         // envelope): pivot derivation follows the type's schema instead of
         // the builtin groupBy path.
         customChartType?: DataAppVizChart,
-        attributeOverrides: UserAccessControlOverrides = {},
+        attributeOverrides: UserAccessControlOverrides & {
+            agentAvailableTags?: string[] | null;
+        } = {},
         account: RegisteredAccount = fromSession(user),
     ) {
         const explore = await this.getExplore(
@@ -11806,7 +11808,10 @@ export class AiAgentService extends BaseService {
             parsedVizConfig.parameters,
             await this.getArtifactQuerySurface(artifact.promptUuid),
             customChartType,
-            AiAgentService.getAttributeOverrides(runtimeOptions),
+            {
+                ...AiAgentService.getAttributeOverrides(runtimeOptions),
+                agentAvailableTags: agent.tags,
+            },
             account,
         );
 
@@ -11981,7 +11986,10 @@ export class AiAgentService extends BaseService {
             parsedVizConfig.parameters,
             await this.getArtifactQuerySurface(artifact.promptUuid),
             undefined,
-            AiAgentService.getAttributeOverrides(runtimeOptions),
+            {
+                ...AiAgentService.getAttributeOverrides(runtimeOptions),
+                agentAvailableTags: agent.tags,
+            },
             account,
         );
 

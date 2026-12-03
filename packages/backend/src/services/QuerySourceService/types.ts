@@ -39,6 +39,8 @@ export type SourceQueryExecutionContext = {
     /** Replaces the caller's intrinsic attributes (an embed viewer's email); null keeps them. */
     intrinsicUserAttributeOverrides: IntrinsicUserAttributes | null;
     invalidateCache: boolean;
+    /** An AI agent's tags: a parameter default looked up from a model they hide is refused. */
+    agentAvailableTags?: string[] | null;
 };
 
 /** The AI agent run a batch belongs to, for analytics. */
