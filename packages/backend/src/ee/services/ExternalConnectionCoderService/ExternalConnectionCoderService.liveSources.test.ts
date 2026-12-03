@@ -83,15 +83,12 @@ const postHogSource: ExternalConnection = {
 const postHogAsCode: LiveSourceAsCode = {
     contentType: ContentAsCodeType.LIVE_SOURCE,
     version: 1,
+    slug: 'posthog-eu',
     name: 'PostHog EU',
     integration: ApiConnectorType.POSTHOG,
     explorePrefix: 'posthog_eu',
     origin: 'https://eu.posthog.com',
     authType: 'bearer_token',
-    apiKeyName: null,
-    apiKeyLocation: null,
-    oauthTokenUrl: null,
-    oauthClientId: null,
     settings: { projectId: '123' },
 };
 
@@ -129,7 +126,7 @@ describe('ExternalConnectionCoderService live source downloads', () => {
         );
         expect(result).toEqual({
             liveSources: [postHogAsCode],
-            missingExplorePrefixes: [],
+            missingSlugs: [],
             total: 1,
             offset: 1,
         });
@@ -145,7 +142,7 @@ describe('ExternalConnectionCoderService live source downloads', () => {
         expect(result.liveSources[0].explorePrefix).toBe('posthog_connuuid');
     });
 
-    it('keeps sign-in fields but no tokens for a signed-in source', async () => {
+    it('writes only the auth type of a signed-in source', async () => {
         const { service } = buildService([
             {
                 ...postHogSource,
@@ -157,23 +154,22 @@ describe('ExternalConnectionCoderService live source downloads', () => {
 
         const result = await service.downloadLiveSources(account, projectUuid);
 
-        expect(result.liveSources[0]).toMatchObject({
+        expect(result.liveSources[0]).toEqual({
+            ...postHogAsCode,
             authType: 'oauth_authorization_code',
-            oauthTokenUrl: 'https://eu.posthog.com/oauth/token',
-            oauthClientId: 'client-id',
         });
     });
 
-    it('filters by explore prefix and reports the missing ones', async () => {
+    it('filters by slug and reports the missing ones', async () => {
         const { service } = buildService();
 
         const result = await service.downloadLiveSources(account, projectUuid, [
-            'posthog_eu',
+            'posthog-eu',
             'hubspot',
         ]);
 
         expect(result.liveSources).toEqual([postHogAsCode]);
-        expect(result.missingExplorePrefixes).toEqual(['hubspot']);
+        expect(result.missingSlugs).toEqual(['hubspot']);
     });
 
     it('needs manage:LiveSource, not manage:ExternalConnection', async () => {
@@ -196,30 +192,104 @@ describe('ExternalConnectionCoderService live source uploads', () => {
         const result = await service.upsertLiveSource(
             account,
             projectUuid,
-            'posthog_eu',
+            'posthog-eu',
             postHogAsCode,
         );
 
         expect(result).toEqual({ action: PromotionAction.CREATE });
         expect(
             externalConnectionService.createDisconnectedLiveSource,
-        ).toHaveBeenCalledWith(account, projectUuid, {
-            name: 'PostHog EU',
-            type: 'bearer_token',
-            origin: 'https://eu.posthog.com',
-            apiKeyName: null,
-            apiKeyLocation: null,
-            oauthTokenUrl: null,
-            oauthClientId: null,
-            allowedPathPrefixes: [],
-            allowedMethods: [],
-            allowedContentTypes: [],
-            apiSource: {
-                connector: ApiConnectorType.POSTHOG,
-                projectId: '123',
+        ).toHaveBeenCalledWith(
+            account,
+            projectUuid,
+            {
+                name: 'PostHog EU',
+                type: 'bearer_token',
+                origin: 'https://eu.posthog.com',
+                apiKeyName: null,
+                apiKeyLocation: null,
+                oauthTokenUrl: null,
+                oauthClientId: null,
+                allowedPathPrefixes: [],
+                allowedMethods: [],
+                allowedContentTypes: [],
+                apiSource: {
+                    connector: ApiConnectorType.POSTHOG,
+                    projectId: '123',
+                },
+                explorePrefix: 'posthog_eu',
             },
-            explorePrefix: 'posthog_eu',
+            { slug: 'posthog-eu' },
+        );
+    });
+
+    it("gives a new API key source its integration's key header", async () => {
+        const { service, externalConnectionService } = buildService([]);
+
+        await service.upsertLiveSource(account, projectUuid, 'mixpanel', {
+            ...postHogAsCode,
+            slug: 'mixpanel',
+            integration: ApiConnectorType.MIXPANEL,
+            explorePrefix: 'mixpanel',
+            origin: 'https://eu.mixpanel.com',
+            authType: 'api_key',
+            settings: { projectId: '42' },
         });
+
+        expect(
+            externalConnectionService.createDisconnectedLiveSource,
+        ).toHaveBeenCalledWith(
+            account,
+            projectUuid,
+            expect.objectContaining({
+                type: 'api_key',
+                apiKeyName: 'Authorization',
+                apiKeyLocation: 'header',
+            }),
+            expect.anything(),
+        );
+    });
+
+    it('creates a sign-in source that waits for someone to sign in', async () => {
+        const { service, externalConnectionService } = buildService([]);
+
+        await service.upsertLiveSource(account, projectUuid, 'ga4', {
+            ...postHogAsCode,
+            slug: 'ga4',
+            integration: ApiConnectorType.GA4,
+            explorePrefix: 'ga4',
+            origin: 'https://analyticsdata.googleapis.com',
+            authType: 'oauth_authorization_code',
+            settings: { propertyId: '123456789' },
+        });
+
+        expect(
+            externalConnectionService.createDisconnectedLiveSource,
+        ).toHaveBeenCalledWith(
+            account,
+            projectUuid,
+            expect.objectContaining({
+                type: 'oauth_authorization_code',
+                oauthTokenUrl: null,
+                oauthClientId: null,
+                apiKeyName: null,
+            }),
+            expect.anything(),
+        );
+    });
+
+    it('refuses an API key for an integration that signs in another way', async () => {
+        const { service, externalConnectionService } = buildService([]);
+
+        await expect(
+            service.upsertLiveSource(account, projectUuid, 'posthog-eu', {
+                ...postHogAsCode,
+                authType: 'api_key',
+            }),
+        ).rejects.toThrow("posthog doesn't sign in with an API key");
+        expect(
+            externalConnectionService.createDisconnectedLiveSource,
+        ).not.toHaveBeenCalled();
     });
 
     it('reports no changes for a live source as it was downloaded', async () => {
@@ -228,7 +298,7 @@ describe('ExternalConnectionCoderService live source uploads', () => {
         const result = await service.upsertLiveSource(
             account,
             projectUuid,
-            'posthog_eu',
+            'posthog-eu',
             postHogAsCode,
         );
 
@@ -242,7 +312,7 @@ describe('ExternalConnectionCoderService live source uploads', () => {
         const result = await service.upsertLiveSource(
             account,
             projectUuid,
-            'posthog_eu',
+            'posthog-eu',
             {
                 ...postHogAsCode,
                 name: 'PostHog',
@@ -278,9 +348,14 @@ describe('ExternalConnectionCoderService live source uploads', () => {
             "unknown integration 'nope'",
         ],
         [
-            'another explore prefix than its path',
-            { explorePrefix: 'other' },
+            'another slug than its path',
+            { slug: 'other' },
             'does not match the request path',
+        ],
+        [
+            'another explore prefix than the existing source',
+            { explorePrefix: 'posthog_us' },
+            "can't change to 'posthog_us'",
         ],
         [
             'another integration than the existing source',
@@ -294,18 +369,16 @@ describe('ExternalConnectionCoderService live source uploads', () => {
         [
             'an unknown auth type on a new source',
             {
-                explorePrefix: 'posthog_new',
+                slug: 'posthog-new',
                 authType: 'password' as 'none',
             },
             'needs an auth type',
         ],
     ])('refuses %s', async (_, change, message) => {
         const { service, externalConnectionService } = buildService();
-        // A source only checks its path against a prefix it names
+        // A source only checks its path against a slug it names
         const path =
-            'authType' in change
-                ? (change.explorePrefix ?? 'posthog_eu')
-                : 'posthog_eu';
+            'authType' in change ? (change.slug ?? 'posthog-eu') : 'posthog-eu';
 
         await expect(
             service.upsertLiveSource(account, projectUuid, path, {

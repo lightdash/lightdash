@@ -1396,29 +1396,23 @@ describe('live sources as code', () => {
     const liveSource = {
         contentType: 'live_source',
         version: 1,
+        slug: 'hubspot-eu',
         name: 'HubSpot EU',
         integration: 'hubspot',
         explorePrefix: 'hubspot_eu',
         origin: 'https://api.hubapi.com',
         authType: 'bearer_token',
-        apiKeyName: null,
-        apiKeyLocation: null,
-        oauthTokenUrl: null,
-        oauthClientId: null,
         settings: {},
     };
     const liveSourceYaml = [
         'contentType: live_source',
         'version: 1',
+        'slug: hubspot-eu',
         'name: HubSpot EU',
         'integration: hubspot',
         'explorePrefix: hubspot_eu',
         'origin: https://api.hubapi.com',
         'authType: bearer_token',
-        'apiKeyName: null',
-        'apiKeyLocation: null',
-        'oauthTokenUrl: null',
-        'oauthClientId: null',
         'settings: {}',
         '',
     ].join('\n');
@@ -1443,7 +1437,7 @@ describe('live sources as code', () => {
             } as never)
             .mockResolvedValueOnce({
                 liveSources: [liveSource],
-                missingExplorePrefixes: [],
+                missingSlugs: [],
                 total: 1,
                 offset: 1,
             } as never);
@@ -1461,7 +1455,7 @@ describe('live sources as code', () => {
         );
         await expect(
             fs.readFile(
-                path.join(tmpDir, 'live-sources', 'hubspot_eu.yml'),
+                path.join(tmpDir, 'live-sources', 'hubspot-eu.yml'),
                 'utf8',
             ),
         ).resolves.toBe(liveSourceYaml);
@@ -1492,7 +1486,7 @@ describe('live sources as code', () => {
     it('uploads each live source file to its explore prefix', async () => {
         await fs.mkdir(path.join(tmpDir, 'live-sources'));
         await fs.writeFile(
-            path.join(tmpDir, 'live-sources', 'hubspot_eu.yml'),
+            path.join(tmpDir, 'live-sources', 'hubspot-eu.yml'),
             liveSourceYaml,
         );
         vi.mocked(lightdashApi).mockResolvedValueOnce({
@@ -1512,7 +1506,7 @@ describe('live sources as code', () => {
         expect(changes).toEqual({ 'live sources created': 1 });
         const request = vi.mocked(lightdashApi).mock.calls[0][0];
         expect(request.url).toBe(
-            '/api/v1/projects/project-uuid/code/liveSources/hubspot_eu?force=false',
+            '/api/v1/projects/project-uuid/code/liveSources/hubspot-eu?force=false',
         );
         expect(JSON.parse(request.body as string)).toEqual({ liveSource });
     });
@@ -1520,7 +1514,7 @@ describe('live sources as code', () => {
     it('refuses to upload live sources without manage:LiveSource', async () => {
         await fs.mkdir(path.join(tmpDir, 'live-sources'));
         await fs.writeFile(
-            path.join(tmpDir, 'live-sources', 'hubspot_eu.yml'),
+            path.join(tmpDir, 'live-sources', 'hubspot-eu.yml'),
             liveSourceYaml,
         );
 

@@ -84,7 +84,8 @@ export const salesforceConnection: LiveConnection<ApiConnectorType.SALESFORCE> =
         checkAuth: ({ type, oauthTokenUrl }) => {
             if (
                 type !== 'oauth_authorization_code' ||
-                getSalesforceEnvironment(oauthTokenUrl ?? null) === null
+                (oauthTokenUrl &&
+                    getSalesforceEnvironment(oauthTokenUrl) === null)
             ) {
                 throw new ParameterError(
                     'Salesforce live sources sign in with Salesforce',

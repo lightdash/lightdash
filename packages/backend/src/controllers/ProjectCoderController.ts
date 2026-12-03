@@ -129,13 +129,13 @@ type ExternalConnectionCoder = {
     downloadLiveSources(
         account: RegisteredAccount,
         projectUuid: string,
-        explorePrefixes?: string[],
+        slugs?: string[],
         offset?: number,
     ): Promise<ApiLiveSourceAsCodeListResponse['results']>;
     upsertLiveSource(
         account: RegisteredAccount,
         projectUuid: string,
-        explorePrefix: string,
+        slug: string,
         liveSource: LiveSourceAsCode,
         force?: boolean,
     ): Promise<ApiLiveSourceAsCodeUpsertResponse['results']>;
@@ -966,7 +966,7 @@ export class ProjectCoderController extends BaseController {
     }
 
     /**
-     * Get live sources in code representation, one per explore prefix.
+     * Get live sources in code representation, one per slug.
      * Enterprise only; requires the manage LiveSource permission.
      * Credentials, tokens and OAuth state are never included.
      * @summary List live sources as code
@@ -979,7 +979,7 @@ export class ProjectCoderController extends BaseController {
     async getLiveSourcesAsCode(
         @Request() req: express.Request,
         @Path() projectUuid: string,
-        @Query() explorePrefixes?: string[],
+        @Query() slugs?: string[],
         @Query() offset?: number,
     ): Promise<ApiLiveSourceAsCodeListResponse> {
         assertRegisteredAccount(req.account);
@@ -987,12 +987,7 @@ export class ProjectCoderController extends BaseController {
         return codeSuccess(
             await this.services
                 .getExternalConnectionCoderService<ExternalConnectionCoder>()
-                .downloadLiveSources(
-                    req.account,
-                    projectUuid,
-                    explorePrefixes,
-                    offset,
-                ),
+                .downloadLiveSources(req.account, projectUuid, slugs, offset),
         );
     }
 
@@ -1404,19 +1399,19 @@ export class ProjectCoderController extends BaseController {
 
     /**
      * Create a missing live source disconnected, or update the name and
-     * settings of the one with this explore prefix. Enterprise only; requires
+     * settings of the one with this slug. Enterprise only; requires
      * the manage LiveSource permission. It connects in the app.
      * @summary Upsert live source as code
      */
     @Tags('Projects')
     @Middlewares(CODE_WRITE_MIDDLEWARES)
     @SuccessResponse('200', 'Success')
-    @Post('/code/liveSources/{explorePrefix}')
+    @Post('/code/liveSources/{slug}')
     @OperationId('upsertCodeLiveSource')
     async upsertLiveSourceAsCode(
         @Request() req: express.Request,
         @Path() projectUuid: string,
-        @Path() explorePrefix: string,
+        @Path() slug: string,
         @Body() body: ApiLiveSourceAsCodeUpsertRequest,
         @Query() force?: boolean,
     ): Promise<ApiLiveSourceAsCodeUpsertResponse> {
@@ -1428,7 +1423,7 @@ export class ProjectCoderController extends BaseController {
                 .upsertLiveSource(
                     req.account,
                     projectUuid,
-                    explorePrefix,
+                    slug,
                     body.liveSource,
                     force,
                 ),

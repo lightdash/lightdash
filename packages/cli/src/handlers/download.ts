@@ -1515,19 +1515,17 @@ const isAiAgentsUnavailableError = (error: unknown): boolean =>
  */
 const downloadLiveSources = async (
     projectId: string,
-    explorePrefixes: string[],
+    slugs: string[],
     customPath?: string,
 ): Promise<LiveSourceAsCode[] | null> => {
-    const prefixQuery = explorePrefixes.map(
-        (prefix) => ['explorePrefixes', prefix] as [string, string],
-    );
+    const slugQuery = slugs.map((slug) => ['slugs', slug] as [string, string]);
     let offset = 0;
     let total = 0;
     const liveSources: LiveSourceAsCode[] = [];
     try {
         do {
             const query = new URLSearchParams([
-                ...prefixQuery,
+                ...slugQuery,
                 ['offset', String(offset)],
             ]).toString();
             const results = await lightdashApi<
@@ -1559,7 +1557,7 @@ const downloadLiveSources = async (
         definition: LIVE_SOURCE_CODE_RESOURCE,
         basePath: getDownloadFolder(customPath),
         documents: liveSources,
-        pruneOtherDocuments: explorePrefixes.length === 0,
+        pruneOtherDocuments: slugs.length === 0,
     });
     if (liveSources.length > 0) {
         GlobalState.log(
@@ -1622,14 +1620,13 @@ const downloadExternalConnections = async (
         throw error;
     }
 
-    // A filter names data app connections by slug and live sources by
-    // explore prefix, so a name is missing only when neither has it.
+    // One slug list covers both, so a slug is missing only when neither has it
     const liveSources = await downloadLiveSources(projectId, slugs, customPath);
-    const foundExplorePrefixes = new Set(
-        (liveSources ?? []).map(({ explorePrefix: prefix }) => prefix),
+    const liveSourceSlugs = new Set(
+        (liveSources ?? []).map(({ slug }) => slug),
     );
     missingSlugs
-        .filter((slug) => !foundExplorePrefixes.has(slug))
+        .filter((slug) => !liveSourceSlugs.has(slug))
         .forEach((slug) =>
             GlobalState.log(
                 styles.warning(
@@ -1678,15 +1675,13 @@ const readLiveSourceFiles = async (
 const upsertLiveSources = async (
     projectId: string,
     liveSources: LiveSourceAsCode[],
-    explorePrefixes: string[],
+    slugs: string[],
     changes: Record<string, number>,
     force: boolean,
     canUpload: boolean,
 ): Promise<Record<string, number>> => {
-    const selected = explorePrefixes.length
-        ? liveSources.filter(({ explorePrefix: prefix }) =>
-              explorePrefixes.includes(prefix),
-          )
+    const selected = slugs.length
+        ? liveSources.filter(({ slug }) => slugs.includes(slug))
         : liveSources;
     if (selected.length > 0 && !canUpload) {
         GlobalState.log(
@@ -1697,7 +1692,7 @@ const upsertLiveSources = async (
         return changes;
     }
     for (const liveSource of selected.sort((left, right) =>
-        left.explorePrefix.localeCompare(right.explorePrefix),
+        left.slug.localeCompare(right.slug),
     )) {
         try {
             const result = await lightdashApi<
@@ -1705,7 +1700,7 @@ const upsertLiveSources = async (
             >({
                 method: 'POST',
                 url: `/api/v1/projects/${projectId}/code/liveSources/${encodeURIComponent(
-                    liveSource.explorePrefix,
+                    liveSource.slug,
                 )}?force=${force}`,
                 body: JSON.stringify({ liveSource }),
             });
@@ -1716,7 +1711,7 @@ const upsertLiveSources = async (
             changes[errorKey] = (changes[errorKey] ?? 0) + 1;
             GlobalState.log(
                 styles.error(
-                    `Error upserting live source:\n\t"${liveSource.name}" (explore prefix: "${liveSource.explorePrefix}")\n\t${getErrorMessage(error)}`,
+                    `Error upserting live source:\n\t"${liveSource.name}" (slug: "${liveSource.slug}")\n\t${getErrorMessage(error)}`,
                 ),
             );
         }
@@ -1760,7 +1755,7 @@ const upsertExternalConnections = async (
         : connections;
     const selectedSlugs = new Set([
         ...selected.map(({ slug }) => slug),
-        ...liveSources.map(({ explorePrefix: prefix }) => prefix),
+        ...liveSources.map(({ slug }) => slug),
     ]);
     slugs
         .filter((slug) => !selectedSlugs.has(slug))

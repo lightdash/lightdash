@@ -784,6 +784,7 @@ export class ExternalConnectionService extends BaseService {
             apiSource: ExternalConnectionApiSource;
             explorePrefix: string;
         },
+        options?: { slug?: string },
     ): Promise<ExternalConnection> {
         const organizationUuid =
             await this.externalConnectionModel.getProjectOrganizationUuid(
@@ -803,8 +804,11 @@ export class ExternalConnectionService extends BaseService {
             data.apiSource.connector,
         );
         const config = withApiSourceAccessRules(data);
-        // Checked as it will be once connected, so connecting needs only the credential
-        validateExternalConnectionConfig(config, true);
+        // Checked as it will be once connected, so connecting needs only the
+        // credential, or for a sign-in source, signing in
+        validateExternalConnectionConfig(config, true, {
+            awaitingSignIn: true,
+        });
         validateApiSourceConnection(config);
         const explorePrefix = await this.resolveNewExplorePrefix(
             projectUuid,
@@ -816,6 +820,7 @@ export class ExternalConnectionService extends BaseService {
                 organizationUuid,
                 account.user.id,
                 config,
+                options,
             ),
             explorePrefix,
         );
@@ -1133,6 +1138,7 @@ export class ExternalConnectionService extends BaseService {
         validateExternalConnectionConfig(
             resolved,
             hasSecretAfter || staysDisconnected,
+            { awaitingSignIn: staysDisconnected },
         );
         validateApiSourceConnection({ ...resolved, secret: data.secret });
         // A secret-less same-type update keeps the already-validated stored
@@ -4366,6 +4372,8 @@ export class ExternalConnectionService extends BaseService {
         }
         const { connectionUuid } = request;
         let environment: SalesforceEnvironment;
+        // Set by the first sign-in; a source created from a file has none yet
+        let signedInEnvironment: SalesforceEnvironment | null = null;
         if (connectionUuid) {
             const existing = await this.getOwnedConnection(
                 account,
@@ -4375,9 +4383,12 @@ export class ExternalConnectionService extends BaseService {
             ExternalConnectionService.assertSameSalesforceSource(existing, {
                 origin: null,
             });
-            environment =
-                getSalesforceEnvironment(existing.oauthTokenUrl ?? null) ??
-                'production';
+            signedInEnvironment = getSalesforceEnvironment(
+                existing.oauthTokenUrl ?? null,
+            );
+        }
+        if (signedInEnvironment) {
+            environment = signedInEnvironment;
         } else if (request.environment === undefined) {
             environment = 'production';
         } else if (isSalesforceEnvironment(request.environment)) {

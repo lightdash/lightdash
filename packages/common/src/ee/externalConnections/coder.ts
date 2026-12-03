@@ -96,15 +96,14 @@ export type ApiExternalConnectionAsCodeUpsertResponse = {
 export type LiveSourceAsCode = {
     contentType: ContentAsCodeType.LIVE_SOURCE;
     version: number;
+    slug: string;
     name: string;
     integration: ApiConnectorType;
+    /** Fixed once created: charts and models refer to its explores by it. */
     explorePrefix: string;
     origin: string;
+    /** How it signs in; the credential itself is added in the app. */
     authType: ExternalConnectionAuthType;
-    apiKeyName: string | null;
-    apiKeyLocation: ApiKeyLocation | null;
-    oauthTokenUrl: string | null;
-    oauthClientId: string | null;
     /** The integration's own settings, such as the GA4 property. */
     settings: Record<string, unknown>;
 };
@@ -113,7 +112,7 @@ export type ApiLiveSourceAsCodeListResponse = {
     status: 'ok';
     results: {
         liveSources: LiveSourceAsCode[];
-        missingExplorePrefixes: string[];
+        missingSlugs: string[];
         total: number;
         offset: number;
     };

@@ -59,16 +59,13 @@ const toLiveSourceAsCode = (
 ): LiveSourceAsCode => ({
     contentType: ContentAsCodeType.LIVE_SOURCE,
     version: LIVE_SOURCE_AS_CODE_VERSION,
+    slug: connection.slug,
     name: connection.name,
     integration: connection.apiSource.connector,
     explorePrefix: getExplorePrefix(connection),
     origin: connection.origin,
-    // Never the credential, tokens or OAuth state
+    // Never the credential, tokens or sign-in details
     authType: connection.type,
-    apiKeyName: connection.apiKeyName ?? null,
-    apiKeyLocation: connection.apiKeyLocation ?? null,
-    oauthTokenUrl: connection.oauthTokenUrl ?? null,
-    oauthClientId: connection.oauthClientId ?? null,
     settings: getLiveSourceSettings(connection.apiSource),
 });
 
@@ -94,15 +91,15 @@ const isPlainObject = (value: unknown): value is Record<string, unknown> =>
 const parseLiveSourceSettings = (
     liveSource: LiveSourceAsCode,
 ): ExternalConnectionApiSource => {
-    const { integration, settings, explorePrefix } = liveSource;
+    const { integration, settings, slug } = liveSource;
     if (!isApiConnectorType(integration)) {
         throw new ParameterError(
-            `Live source '${explorePrefix}' has an unknown integration '${integration}'`,
+            `Live source '${slug}' has an unknown integration '${integration}'`,
         );
     }
     if (!isPlainObject(settings)) {
         throw new ParameterError(
-            `Live source '${explorePrefix}' needs its settings as an object`,
+            `Live source '${slug}' needs its settings as an object`,
         );
     }
     const parsed = LIVE_INTEGRATION_CATALOG[integration].settings.safeParse({
@@ -111,7 +108,7 @@ const parseLiveSourceSettings = (
     });
     if (!parsed.success) {
         throw new ParameterError(
-            `Live source '${explorePrefix}' has invalid ${integration} settings: ${parsed.error.issues
+            `Live source '${slug}' has invalid ${integration} settings: ${parsed.error.issues
                 .map(({ path, message }) =>
                     path.length > 0 ? `${path.join('.')}: ${message}` : message,
                 )
@@ -547,11 +544,11 @@ export class ExternalConnectionCoderService extends BaseService {
     async downloadLiveSources(
         account: RegisteredAccount,
         projectUuid: string,
-        explorePrefixes?: string[],
+        slugs?: string[],
         offset?: number,
     ): Promise<{
         liveSources: LiveSourceAsCode[];
-        missingExplorePrefixes: string[];
+        missingSlugs: string[];
         total: number;
         offset: number;
     }> {
@@ -564,28 +561,24 @@ export class ExternalConnectionCoderService extends BaseService {
             await this.listLiveSources(projectUuid, organizationUuid)
         ).map(toLiveSourceAsCode);
         const filtered =
-            explorePrefixes === undefined
+            slugs === undefined
                 ? liveSources
-                : liveSources.filter(({ explorePrefix: prefix }) =>
-                      explorePrefixes.includes(prefix),
-                  );
-        const missingExplorePrefixes =
-            explorePrefixes?.filter(
-                (prefix) =>
-                    !liveSources.some(
-                        ({ explorePrefix }) => explorePrefix === prefix,
-                    ),
+                : liveSources.filter(({ slug }) => slugs.includes(slug));
+        const missingSlugs =
+            slugs?.filter(
+                (slug) =>
+                    !liveSources.some((liveSource) => liveSource.slug === slug),
             ) ?? [];
         const page = paginateAsCode({
             items: [...filtered].sort((left, right) =>
-                left.explorePrefix.localeCompare(right.explorePrefix),
+                left.slug.localeCompare(right.slug),
             ),
             offset,
             pageSize: this.lightdashConfig.contentAsCode.maxDownloads,
         });
         return {
             liveSources: page.page,
-            missingExplorePrefixes,
+            missingSlugs,
             total: page.total,
             offset: page.offset,
         };
@@ -593,13 +586,14 @@ export class ExternalConnectionCoderService extends BaseService {
 
     /**
      * Creates a missing live source disconnected, or updates the name and
-     * settings of the one with this explore prefix. How an existing source
-     * signs in belongs to the app, so its auth and origin are left alone.
+     * settings of the one with this slug. How an existing source signs in
+     * belongs to the app, so its auth and origin are left alone, and its
+     * explore prefix is fixed because charts and models refer to it.
      */
     async upsertLiveSource(
         account: RegisteredAccount,
         projectUuid: string,
-        explorePrefix: string,
+        slug: string,
         liveSource: LiveSourceAsCode,
         force = false,
     ): Promise<{
@@ -615,7 +609,7 @@ export class ExternalConnectionCoderService extends BaseService {
         );
         if (liveSource.contentType !== ContentAsCodeType.LIVE_SOURCE) {
             throw new ParameterError(
-                `Invalid content type for live source '${explorePrefix}'`,
+                `Invalid content type for live source '${slug}'`,
             );
         }
         if (liveSource.version !== LIVE_SOURCE_AS_CODE_VERSION) {
@@ -623,30 +617,46 @@ export class ExternalConnectionCoderService extends BaseService {
                 `Unsupported live source as-code version ${liveSource.version}`,
             );
         }
-        if (liveSource.explorePrefix !== explorePrefix) {
+        if (liveSource.slug !== slug) {
             throw new ParameterError(
-                `Live source explore prefix '${liveSource.explorePrefix}' does not match the request path '${explorePrefix}'`,
+                `Live source slug '${liveSource.slug}' does not match the request path '${slug}'`,
             );
         }
         const name =
             typeof liveSource.name === 'string' ? liveSource.name.trim() : '';
         if (!name) {
+            throw new ParameterError(`Live source '${slug}' needs a name`);
+        }
+        const explorePrefix =
+            typeof liveSource.explorePrefix === 'string'
+                ? liveSource.explorePrefix.trim()
+                : '';
+        if (!explorePrefix) {
             throw new ParameterError(
-                `Live source '${explorePrefix}' needs a name`,
+                `Live source '${slug}' needs an explore prefix`,
             );
         }
         const apiSource = parseLiveSourceSettings(liveSource);
 
         const existing = (
             await this.listLiveSources(projectUuid, organizationUuid)
-        ).find((connection) => getExplorePrefix(connection) === explorePrefix);
+        ).find((connection) => connection.slug === slug);
 
         if (!existing) {
             if (!isAuthType(liveSource.authType)) {
                 throw new ParameterError(
-                    `Live source '${explorePrefix}' needs an auth type: one of ${AUTH_TYPES.join(', ')}`,
+                    `Live source '${slug}' needs an auth type: one of ${AUTH_TYPES.join(', ')}`,
                 );
             }
+            // The integration knows its key header; sign-in sets the rest
+            const { apiKeyHeader } =
+                LIVE_INTEGRATION_CATALOG[apiSource.connector];
+            if (liveSource.authType === 'api_key' && !apiKeyHeader) {
+                throw new ParameterError(
+                    `Live source '${slug}': ${apiSource.connector} doesn't sign in with an API key`,
+                );
+            }
+            const usesApiKey = liveSource.authType === 'api_key';
             await this.externalConnectionService.createDisconnectedLiveSource(
                 account,
                 projectUuid,
@@ -654,10 +664,10 @@ export class ExternalConnectionCoderService extends BaseService {
                     name,
                     type: liveSource.authType,
                     origin: liveSource.origin,
-                    apiKeyName: liveSource.apiKeyName ?? null,
-                    apiKeyLocation: liveSource.apiKeyLocation ?? null,
-                    oauthTokenUrl: liveSource.oauthTokenUrl ?? null,
-                    oauthClientId: liveSource.oauthClientId ?? null,
+                    apiKeyName: usesApiKey ? (apiKeyHeader ?? null) : null,
+                    apiKeyLocation: usesApiKey ? 'header' : null,
+                    oauthTokenUrl: null,
+                    oauthClientId: null,
                     // The integration's own rules replace these
                     allowedPathPrefixes: [],
                     allowedMethods: [],
@@ -665,13 +675,19 @@ export class ExternalConnectionCoderService extends BaseService {
                     apiSource,
                     explorePrefix,
                 },
+                { slug },
             );
             return { action: PromotionAction.CREATE };
         }
 
         if (existing.apiSource.connector !== apiSource.connector) {
             throw new ParameterError(
-                `Live source '${explorePrefix}' is a ${existing.apiSource.connector} source, not ${apiSource.connector}`,
+                `Live source '${slug}' is a ${existing.apiSource.connector} source, not ${apiSource.connector}`,
+            );
+        }
+        if (getExplorePrefix(existing) !== explorePrefix) {
+            throw new ParameterError(
+                `Live source '${slug}' has the explore prefix '${getExplorePrefix(existing)}', which can't change to '${explorePrefix}'`,
             );
         }
         const isUnchanged =

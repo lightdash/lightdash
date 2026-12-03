@@ -18,7 +18,7 @@ export const assertGoogleSignIn = (
 ) => {
     if (
         type !== 'oauth_authorization_code' ||
-        oauthTokenUrl !== GOOGLE_TOKEN_URL
+        (oauthTokenUrl && oauthTokenUrl !== GOOGLE_TOKEN_URL)
     ) {
         throw new ParameterError(
             `${label} connections authenticate by signing in with Google`,
