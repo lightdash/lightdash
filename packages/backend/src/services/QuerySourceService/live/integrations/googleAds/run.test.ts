@@ -338,7 +338,11 @@ describe('googleAdsIntegration run', () => {
             );
             expect(warn).toHaveBeenCalledWith('Google Ads call failed', {
                 status: 403,
-                error: error.message,
+                error: 'WarehouseConnectionError',
+                codes: [
+                    'PERMISSION_DENIED',
+                    'AuthorizationError.CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION',
+                ],
             });
             warn.mockRestore();
         });

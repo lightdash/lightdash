@@ -64,10 +64,11 @@ export const createLiveRuntime = (
         if (!isOk(response.status)) {
             const error = getLiveHttpError(integration, response, settings);
             // So a vendor refusal shows up in server logs, not only in the
-            // error the user sees.
+            // error the user sees, whose text can echo filter values.
             Logger.warn(`${integration.label} call failed`, {
                 status: response.status,
-                error: error.message,
+                error: error.name,
+                codes: integration.query.readErrorCodes?.(response.body) ?? [],
             });
             throw error;
         }

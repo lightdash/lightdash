@@ -43,13 +43,12 @@ const googleAdsFailureSchema = z.object({
     }),
 });
 
-// Test access can't read production accounts; v25+ says
-// CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION, older versions ACTION_NOT_PERMITTED
+// Test access can't read production accounts. From v25 Google says so with
+// this code; v24 and earlier said ACTION_NOT_PERMITTED, which v26 uses for
+// other refusals
 // (https://developers.google.com/google-ads/api/docs/api-policy/access-levels).
-const GOOGLE_ADS_ACCESS_LEVEL_CODES: ReadonlySet<string> = new Set([
-    'AuthorizationError.CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION',
-    'AuthorizationError.ACTION_NOT_PERMITTED',
-]);
+const GOOGLE_ADS_ACCESS_LEVEL_CODE =
+    'AuthorizationError.CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION';
 
 export const GOOGLE_ADS_ACCESS_LEVEL_HINT =
     "This server's Google Cloud project can only read Google Ads test accounts. Whoever runs this Lightdash server needs to apply for Explorer or Basic Google Ads API access for the Cloud project that owns its Google sign-in client.";
@@ -94,9 +93,7 @@ export const readGoogleAdsFailure = (
         status: error.status,
         message: reasons.length > 0 ? reasons.join(' ') : error.message,
         codes,
-        isAccessLevel: codes.some((code) =>
-            GOOGLE_ADS_ACCESS_LEVEL_CODES.has(code),
-        ),
+        isAccessLevel: codes.includes(GOOGLE_ADS_ACCESS_LEVEL_CODE),
     };
 };
 

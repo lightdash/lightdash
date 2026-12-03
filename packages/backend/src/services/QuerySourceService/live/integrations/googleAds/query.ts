@@ -4,7 +4,7 @@ import {
     getIsoDateInTimeZone,
     type LiveQuery,
 } from '../../sdk';
-import { toGoogleAdsApiError } from './api';
+import { readGoogleAdsFailure, toGoogleAdsApiError } from './api';
 import { compileGoogleAdsQuery } from './compile';
 import {
     GOOGLE_ADS_DATE_FILTERS,
@@ -32,6 +32,12 @@ export const googleAdsQuery: LiveQuery<
     run: runGoogleAdsQuery,
     toError: (response, { customerId }) =>
         toGoogleAdsApiError(response, `Google Ads account ${customerId}`),
+    readErrorCodes: (body) => {
+        const failure = readGoogleAdsFailure(body);
+        return [failure?.status, ...(failure?.codes ?? [])].flatMap(
+            (code) => code ?? [],
+        );
+    },
     capabilities: {
         filters: {
             operators: {

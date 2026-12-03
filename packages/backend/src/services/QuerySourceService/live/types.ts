@@ -194,6 +194,11 @@ export type LiveQuery<
     run: (args: LiveRunArgs<C, Request>) => Promise<LiveRunResult>;
     /** Turns a response outside 2xx into an error that says what to change. */
     toError: (response: LiveHttpResponse, settings: ApiSourceOf<C>) => Error;
+    /**
+     * The vendor's error codes in a failed response, for server logs. Codes
+     * only: messages can echo filter values.
+     */
+    readErrorCodes?: (body: unknown) => string[];
     capabilities: LiveCapabilities;
     limits: LiveLimits;
     /** A source's own limits, when its settings set them; omitted, every source gets `limits`. */
