@@ -550,7 +550,7 @@ export class CartesianChartDataModel {
     }
 
     // Display only: saved charts key series settings by pivotColumnName
-    private static getColumnLabel(column: PivotValuesColumn): string {
+    static getColumnLabel(column: PivotValuesColumn): string {
         if (!column.pivotValues.length) return column.pivotColumnName;
         return getPivotValueColumnName(
             column.referenceField,
