@@ -71,6 +71,10 @@ import {
     unauthorisedInDemo,
 } from '../../controllers/authentication';
 import { BaseController } from '../../controllers/baseController';
+import {
+    shouldHideComposerChartTiles,
+    withoutComposerChartTiles,
+} from '../../utils/embedComposerChartTiles';
 import { AppGenerateService } from '../services/AppGenerateService/AppGenerateService';
 import { EmbedService } from '../services/EmbedService/EmbedService';
 
@@ -278,13 +282,16 @@ export class EmbedController extends BaseController {
 
         assertEmbeddedAuth(req.account);
 
+        const dashboard = await this.getEmbedService().getDashboard(
+            projectUuid,
+            req.account,
+            { paletteUuid: body?.paletteUuid },
+        );
         return {
             status: 'ok',
-            results: await this.getEmbedService().getDashboard(
-                projectUuid,
-                req.account,
-                { paletteUuid: body?.paletteUuid },
-            ),
+            results: shouldHideComposerChartTiles(req)
+                ? withoutComposerChartTiles(dashboard)
+                : dashboard,
         };
     }
 
