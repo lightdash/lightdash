@@ -9912,6 +9912,8 @@ export class AsyncQueryService extends ProjectService {
                 account,
                 projectUuid,
                 queryUuid,
+                // A one-row lookup usually finishes at once, and the chart query waits on it
+                initialBackoffMs: 50,
                 timeoutMs: Math.max(deadline - Date.now(), 0),
             }),
             deadline,
