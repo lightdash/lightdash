@@ -6,6 +6,7 @@ import {
     customMetricsSchema,
     periodComparisonCustomMetricSchema,
 } from '../customMetrics';
+import { TIMESTAMP_DATE_ONLY_FILTER_GUIDANCE } from '../filters/dateFilters';
 import {
     formulaTableCalcsSchema,
     tableCalcsSchema,
@@ -85,7 +86,7 @@ const getFilterTypeGrammar = (filterType: FilterType): string => {
 
     const dateGuidance =
         filterType === FilterType.DATE
-            ? `\n- Units: ${filterExpressionDateUnits.join(', ')}; completed=false includes partial, true completed only.\n- Current-period bounds: {toDate:true} ends the current week/month/quarter/year at today ("month to date"); {toDate:true,excludeToday:true} ends it at yesterday (today's partial data excluded). Not valid for days.`
+            ? `\n- Values: YYYY-MM-DD, or an ISO datetime with Z or an offset (2025-01-01T09:00:00+09:00). ${TIMESTAMP_DATE_ONLY_FILTER_GUIDANCE}\n- Units: ${filterExpressionDateUnits.join(', ')}; completed=false includes partial, true completed only.\n- Current-period bounds: {toDate:true} ends the current week/month/quarter/year at today ("month to date"); {toDate:true,excludeToday:true} ends it at yesterday (today's partial data excluded). Not valid for days.`
             : '';
 
     return `### ${filterType}\nGrammar: <field> <operator form>\n${operators.join('\n')}${dateGuidance}`;

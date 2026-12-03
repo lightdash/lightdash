@@ -34,6 +34,7 @@ import { filterOperatorLabel } from '../../../common/Filters/FilterInputs/consta
 import MantineIcon from '../../../common/MantineIcon';
 import classes from './ItemDetailPreview.module.css';
 import { ITEM_DETAIL_PREVIEW_TRANSITION_PROPS } from './itemDetailPreviewTransition';
+import { type MetricGrainDetail } from './metricGrainDetail';
 
 export const MetricTypeBadge: FC<{ type: string }> = ({ type }) => (
     <Badge className={classes.metricTypeBadge} color="indigo" p={2}>
@@ -96,6 +97,59 @@ const SourceFieldRow: FC<{ label: string; field: Dimension | Metric }> = ({
     </>
 );
 
+const MetricGrainSection: FC<{ grain: MetricGrainDetail }> = ({ grain }) => (
+    <>
+        <Divider color="ldGray.2" />
+        <Stack gap="xs">
+            <Group gap="xs" justify="space-between" wrap="nowrap">
+                <Text fz="xs" fw={500} c="ldDark.7">
+                    How it's calculated
+                </Text>
+                <Badge variant="light" color="gray" size="sm" radius="sm">
+                    {grain.badge}
+                </Badge>
+            </Group>
+            <Text fz="sm" c="dimmed">
+                {grain.summary}
+            </Text>
+            <Stack gap={4}>
+                {grain.rows.map((row) => (
+                    <Group
+                        key={row.label}
+                        gap="xs"
+                        wrap="nowrap"
+                        align="flex-start"
+                    >
+                        <Text fz="xs" c="dimmed" w={96} flex="none">
+                            {row.label}
+                        </Text>
+                        <Group gap="xs">
+                            {row.value && (
+                                <Text fz="xs" fw={500} c="ldDark.7">
+                                    {row.value}
+                                </Text>
+                            )}
+                            {row.fields.map((field) => (
+                                <Group key={field.label} gap={6} wrap="nowrap">
+                                    {field.dimension && (
+                                        <FieldIcon
+                                            item={field.dimension}
+                                            size="sm"
+                                        />
+                                    )}
+                                    <Text fz="xs" fw={500} c="ldDark.7">
+                                        {field.label}
+                                    </Text>
+                                </Group>
+                            ))}
+                        </Group>
+                    </Group>
+                ))}
+            </Stack>
+        </Stack>
+    </>
+);
+
 /**
  * Renders a truncated version of an item's description, with an option
  * to read the full description if necessary.
@@ -112,6 +166,7 @@ export const ItemDetailPreview: FC<{
         filters?: CompiledMetric['filters'];
         baseDimension?: Dimension;
         baseMetric?: Metric;
+        grain?: MetricGrainDetail | null;
     };
 }> = ({ description, sourceLabel, onViewDescription, metricInfo }) => {
     /**
@@ -195,6 +250,9 @@ export const ItemDetailPreview: FC<{
                         Read full description
                     </Button>
                 </Box>
+            )}
+            {metricInfo?.grain && (
+                <MetricGrainSection grain={metricInfo.grain} />
             )}
             {metricInfo && (canViewSql || hasFilters) && (
                 <>

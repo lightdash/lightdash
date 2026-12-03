@@ -50,10 +50,34 @@ export class UserFavoritesModel {
             content_type: contentType,
             content_uuid: contentUuid,
         };
+        // Stays null until the user arranges their list; after that a new
+        // favorite goes last.
+        const nextSortOrder = this.database.raw(
+            `(select max(sort_order) + 1 from ?? where user_uuid = ? and project_uuid = ?)`,
+            [UserFavoritesTableName, userUuid, projectUuid],
+        );
         await this.database(UserFavoritesTableName)
-            .insert(row)
+            .insert({ ...row, sort_order: nextSortOrder })
             .onConflict(['user_uuid', 'content_type', 'content_uuid'])
             .ignore();
+    }
+
+    /** Favorites left out of `contentUuids` go back to the default order. */
+    async setFavoritesOrder(
+        userUuid: string,
+        projectUuid: string,
+        contentUuids: string[],
+    ): Promise<void> {
+        await this.database(UserFavoritesTableName)
+            .where({ user_uuid: userUuid, project_uuid: projectUuid })
+            .update({
+                sort_order: this.database.raw(
+                    `(select arranged.position::int
+                      from unnest(?::uuid[]) with ordinality as arranged(content_uuid, position)
+                      where arranged.content_uuid = ??.content_uuid)`,
+                    [contentUuids, UserFavoritesTableName],
+                ),
+            });
     }
 
     async removeFavorite(
@@ -88,16 +112,23 @@ export class UserFavoritesModel {
     async getFavoriteUuids(
         userUuid: string,
         projectUuid: string,
-    ): Promise<{ contentType: ContentType; contentUuid: string }[]> {
+    ): Promise<
+        {
+            contentType: ContentType;
+            contentUuid: string;
+            sortOrder: number | null;
+        }[]
+    > {
         const rows = await this.database(UserFavoritesTableName)
             .where({
                 user_uuid: userUuid,
                 project_uuid: projectUuid,
             })
-            .select('content_type', 'content_uuid');
+            .select('content_type', 'content_uuid', 'sort_order');
         return rows.map((row) => ({
             contentType: row.content_type as ContentType,
             contentUuid: row.content_uuid,
+            sortOrder: row.sort_order,
         }));
     }
 

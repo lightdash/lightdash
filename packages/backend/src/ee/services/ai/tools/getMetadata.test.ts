@@ -79,6 +79,7 @@ const executeWith = async (
     const tool = getGetMetadata({
         availableExplores,
         projectParameterDefinitions: {},
+        queryTimezone: 'UTC',
     });
     if (!tool.execute) throw new Error('getMetadata tool has no execute');
     const output = await tool.execute({ requests }, toolCallOptions);
@@ -366,7 +367,11 @@ describe('getMetadata default time dimensions', () => {
                     },
                 ],
             },
-            { availableExplores: [explore], projectParameterDefinitions: {} },
+            {
+                availableExplores: [explore],
+                projectParameterDefinitions: {},
+                queryTimezone: 'UTC',
+            },
         );
         expect(structured.structuredContent.fields[0]).toMatchObject({
             status: 'found',
@@ -404,6 +409,37 @@ describe('getMetadata parameters', () => {
         return explore;
     };
 
+    it('returns the resolved date for a relative date default', () => {
+        vi.useFakeTimers({ now: new Date('2026-09-17T23:30:00Z') });
+        try {
+            const explore = makeParameterizedExplore();
+            explore.tables.orders.parameters = {
+                period_from: {
+                    label: 'From',
+                    type: 'date',
+                    default: '7 days ago',
+                },
+            };
+            explore.tables.orders.dimensions.selected_metric.parameterReferences =
+                ['orders.period_from'];
+            const structured = executeGetMetadata(
+                { requests: [{ type: 'explore', exploreIds: ['sales'] }] },
+                {
+                    availableExplores: [explore],
+                    projectParameterDefinitions: {},
+                    queryTimezone: 'Pacific/Auckland',
+                },
+            );
+            expect(structured.structuredContent.explores[0]).toMatchObject({
+                parameters: [
+                    { name: 'orders.period_from', default: '2026-09-11' },
+                ],
+            });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('omits only field inventories for internal preload while preserving rules and parameters', () => {
         const explore = makeParameterizedExplore();
         explore.aiHint = 'Use net revenue after refunds.';
@@ -413,6 +449,7 @@ describe('getMetadata parameters', () => {
         const dependencies = {
             availableExplores: [explore],
             projectParameterDefinitions: {},
+            queryTimezone: 'UTC',
         };
         const full = executeGetMetadata(args, dependencies);
         const compact = executeGetMetadata(args, dependencies, {
@@ -457,6 +494,7 @@ describe('getMetadata parameters', () => {
             { requests: [{ type: 'explore', exploreIds: ['sales'] }] },
             {
                 availableExplores: [explore],
+                queryTimezone: 'UTC',
                 projectParameterDefinitions: {
                     region: {
                         label: 'Region',
@@ -508,7 +546,11 @@ describe('getMetadata parameters', () => {
                     },
                 ],
             },
-            { availableExplores: [explore], projectParameterDefinitions: {} },
+            {
+                availableExplores: [explore],
+                projectParameterDefinitions: {},
+                queryTimezone: 'UTC',
+            },
         );
         expect(structured.structuredContent.fields[0]).toMatchObject({
             status: 'found',
@@ -535,6 +577,7 @@ describe('fast source details', () => {
         const dependencies = {
             availableExplores: [explore],
             projectParameterDefinitions: {},
+            queryTimezone: 'UTC',
         };
         const legacy = executeGetMetadata(args, dependencies);
         const fast = executeGetMetadata(args, {

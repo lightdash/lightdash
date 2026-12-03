@@ -273,6 +273,7 @@ const makeMcpService = ({
     const projectService = {
         getProject: vi.fn().mockResolvedValue({ organizationUuid }),
         getSpaces: vi.fn().mockResolvedValue(spaces),
+        getAiFilterTimezone: vi.fn().mockResolvedValue('Asia/Tokyo'),
     };
 
     const service = new McpService({
@@ -358,6 +359,7 @@ describe('MCP list_content', () => {
                 type: 'DEFAULT',
                 isPinned: false,
                 selectedTags: null,
+                timezone: 'Asia/Tokyo',
             },
             activeAgent: null,
             availableProjects: [

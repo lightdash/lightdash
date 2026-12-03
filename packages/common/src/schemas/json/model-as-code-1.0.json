@@ -796,6 +796,168 @@
                     ],
                     "description": "Tags for organizing and filtering metrics"
                 },
+                "semi_additive": {
+                    "type": "object",
+                    "description": "Aggregate only the rows at the first or last value of a time dimension (e.g. account balances, inventory).",
+                    "required": ["time_dimension"],
+                    "additionalProperties": false,
+                    "properties": {
+                        "time_dimension": {
+                            "type": "string",
+                            "description": "Dimension the metric is not additive over"
+                        },
+                        "position": {
+                            "type": "string",
+                            "enum": ["first", "last"],
+                            "description": "Which rows to keep. Defaults to last"
+                        },
+                        "group_by": {
+                            "description": "Dimensions that identify an entity. The first/last row is picked per entity instead of per result row",
+                            "oneOf": [
+                                { "type": "string" },
+                                {
+                                    "type": "array",
+                                    "items": { "type": "string" }
+                                }
+                            ]
+                        }
+                    }
+                },
+                "level_of_detail": {
+                    "type": "object",
+                    "description": "Aggregate the metric at its own grain, independent of the dimensions selected in the query.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "fixed": {
+                            "description": "Aggregate at exactly these dimensions",
+                            "oneOf": [
+                                { "type": "string" },
+                                {
+                                    "type": "array",
+                                    "items": { "type": "string" }
+                                }
+                            ]
+                        },
+                        "include": {
+                            "description": "Aggregate at the selected dimensions plus these, then re-aggregate",
+                            "oneOf": [
+                                { "type": "string" },
+                                {
+                                    "type": "array",
+                                    "items": { "type": "string" }
+                                }
+                            ]
+                        },
+                        "exclude": {
+                            "description": "Aggregate at the selected dimensions minus these",
+                            "oneOf": [
+                                { "type": "string" },
+                                {
+                                    "type": "array",
+                                    "items": { "type": "string" }
+                                }
+                            ]
+                        },
+                        "aggregate": {
+                            "type": "string",
+                            "enum": [
+                                "sum",
+                                "average",
+                                "min",
+                                "max",
+                                "count",
+                                "median"
+                            ],
+                            "description": "How grain values are re-aggregated to the query's dimensions"
+                        }
+                    },
+                    "oneOf": [
+                        { "required": ["fixed"] },
+                        { "required": ["include"] },
+                        { "required": ["exclude"] }
+                    ]
+                },
+                "semi_additive": {
+                    "type": "object",
+                    "description": "Aggregate only the rows at the first or last value of a time dimension (e.g. account balances, inventory).",
+                    "required": ["time_dimension"],
+                    "additionalProperties": false,
+                    "properties": {
+                        "time_dimension": {
+                            "type": "string",
+                            "description": "Dimension the metric is not additive over"
+                        },
+                        "position": {
+                            "type": "string",
+                            "enum": ["first", "last"],
+                            "description": "Which rows to keep. Defaults to last"
+                        },
+                        "group_by": {
+                            "description": "Dimensions that identify an entity. The first/last row is picked per entity instead of per result row",
+                            "oneOf": [
+                                { "type": "string" },
+                                {
+                                    "type": "array",
+                                    "items": { "type": "string" }
+                                }
+                            ]
+                        }
+                    }
+                },
+                "level_of_detail": {
+                    "type": "object",
+                    "description": "Aggregate the metric at its own grain, independent of the dimensions selected in the query.",
+                    "additionalProperties": false,
+                    "properties": {
+                        "fixed": {
+                            "description": "Aggregate at exactly these dimensions",
+                            "oneOf": [
+                                { "type": "string" },
+                                {
+                                    "type": "array",
+                                    "items": { "type": "string" }
+                                }
+                            ]
+                        },
+                        "include": {
+                            "description": "Aggregate at the selected dimensions plus these, then re-aggregate",
+                            "oneOf": [
+                                { "type": "string" },
+                                {
+                                    "type": "array",
+                                    "items": { "type": "string" }
+                                }
+                            ]
+                        },
+                        "exclude": {
+                            "description": "Aggregate at the selected dimensions minus these",
+                            "oneOf": [
+                                { "type": "string" },
+                                {
+                                    "type": "array",
+                                    "items": { "type": "string" }
+                                }
+                            ]
+                        },
+                        "aggregate": {
+                            "type": "string",
+                            "enum": [
+                                "sum",
+                                "average",
+                                "min",
+                                "max",
+                                "count",
+                                "median"
+                            ],
+                            "description": "How grain values are re-aggregated to the query's dimensions"
+                        }
+                    },
+                    "oneOf": [
+                        { "required": ["fixed"] },
+                        { "required": ["include"] },
+                        { "required": ["exclude"] }
+                    ]
+                },
                 "default_time_dimension": {
                     "type": "object",
                     "required": ["field", "interval"],

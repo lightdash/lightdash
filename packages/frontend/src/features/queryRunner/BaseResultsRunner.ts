@@ -71,21 +71,26 @@ export class BaseResultsRunner implements IResultsRunner {
 
     private readonly projectUuid?: string;
 
+    private readonly columnTypes: Record<string, DimensionType>;
+
     constructor({
         fields,
         rows,
         columnNames,
         runPivotQuery,
         projectUuid,
+        columnTypes,
     }: {
         rows: RawResultRow[];
         columnNames: string[];
         fields: SqlRunnerField[];
         runPivotQuery: RunPivotQuery;
         projectUuid?: string;
+        columnTypes: Record<string, DimensionType>;
     }) {
         this.runPivotQuery = runPivotQuery;
         this.projectUuid = projectUuid;
+        this.columnTypes = columnTypes;
 
         this.rows = rows;
 
@@ -225,6 +230,11 @@ export class BaseResultsRunner implements IResultsRunner {
             return [];
         }
         return Object.keys(this.rows[0]);
+    }
+
+    // SqlRunnerFieldType merges DATE and TIMESTAMP; these types keep them apart
+    getColumnTypes() {
+        return this.columnTypes;
     }
 
     // TODO: Powers the table visualization - move this out the runner

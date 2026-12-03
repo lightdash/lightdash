@@ -28,6 +28,7 @@ import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
+    unauthorisedInDemo,
 } from '../../controllers/authentication';
 import { BaseController } from '../../controllers/baseController';
 import { type MobilePushNotificationService } from '../services/MobilePushNotificationService/MobilePushNotificationService';
@@ -64,6 +65,7 @@ export class MobilePushNotificationController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation(
             'MobilePushNotificationController.registerInstallation',
         ),
@@ -96,6 +98,7 @@ export class MobilePushNotificationController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation(
             'MobilePushNotificationController.registerLiveActivityPushToStartToken',
         ),
@@ -121,6 +124,7 @@ export class MobilePushNotificationController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation(
             'MobilePushNotificationController.revokeInstallation',
         ),

@@ -18,6 +18,11 @@ export type ToggleFavoriteResponse = {
     contentUuid: string;
 };
 
+export type ReorderFavoritesRequest = {
+    /** Every favorite in the project, in the order to show them */
+    contentUuids: string[];
+};
+
 export type FavoriteItems = Array<
     | ResourceViewChartItem
     | ResourceViewDashboardItem

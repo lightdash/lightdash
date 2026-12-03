@@ -132,6 +132,8 @@ import {
     DateZoomInfoOnTile,
     DateZoomNotAppliedOnTile,
 } from '../../features/dateZoom';
+import { openDemoBookCallPrompt } from '../../features/demoMode/openDemoBookCallPrompt';
+import { useIsDemoMode } from '../../features/demoMode/useIsDemoMode';
 import { ExportToGoogleSheet } from '../../features/export';
 import { LiveResultNoticesOnTile } from '../../features/externalConnections/liveSources/LiveResultNotices';
 import { getExploreFromHereUrl } from '../../features/mergeQuery/utils/getExploreFromHereUrl';
@@ -682,6 +684,9 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
             top: number;
         }>();
         const [isMovingChart, setIsMovingChart] = useState(false);
+        // The public demo shows "Move to space" to everyone and opens the
+        // book-a-call prompt in place of the move
+        const isDemoMode = useIsDemoMode();
 
         // State used to only track event on initial load. Excluding lazy load updates for table charts.
         const hasTrackedLoadEvent = useRef(false);
@@ -1361,7 +1366,8 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
                         savedChartUuid !== null &&
                         (userCanViewExplore ||
                             userCanManageChart ||
-                            userCanExportData) && (
+                            userCanExportData ||
+                            isDemoMode) && (
                             <>
                                 {/* TODO: add a create-issue entry point once the issues flow is finalized */}
                                 <Tooltip
@@ -1500,7 +1506,8 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
                                             )}
 
                                         {chart.dashboardUuid &&
-                                            userCanManageChart && (
+                                            (userCanManageChart ||
+                                                isDemoMode) && (
                                                 <Menu.Item
                                                     leftSection={
                                                         <MantineIcon
@@ -1508,7 +1515,13 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
                                                         />
                                                     }
                                                     onClick={() =>
-                                                        setIsMovingChart(true)
+                                                        isDemoMode
+                                                            ? openDemoBookCallPrompt(
+                                                                  'moveToSpace',
+                                                              )
+                                                            : setIsMovingChart(
+                                                                  true,
+                                                              )
                                                     }
                                                     disabled={isEditMode}
                                                 >

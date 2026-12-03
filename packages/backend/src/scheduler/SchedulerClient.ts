@@ -1588,7 +1588,7 @@ export class SchedulerClient {
             task,
             payload,
             now,
-            priority || JobPriority.LOW,
+            priority ?? JobPriority.LOW,
             retries || 1,
         );
 

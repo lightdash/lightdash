@@ -4,7 +4,10 @@ import {
     type AdditionalMetric,
     type Explore,
 } from '@lightdash/common';
-import { getAppliedParameters } from './appliedParameters';
+import {
+    getAppliedParameters,
+    getQueryTimezoneIfNeeded,
+} from './appliedParameters';
 
 const explore = {
     name: 'orders',
@@ -44,6 +47,7 @@ describe('getAppliedParameters', () => {
                     filters: {},
                 },
                 null,
+                'UTC',
             ),
         ).toBeNull();
     });
@@ -71,6 +75,7 @@ describe('getAppliedParameters', () => {
                     },
                 },
                 null,
+                'UTC',
             ),
         ).toEqual({
             applied: {},
@@ -94,7 +99,13 @@ describe('getAppliedParameters', () => {
             additionalMetrics: [customMetric],
         };
         expect(
-            getAppliedParameters(explore, {}, { ...query, metrics: [] }, null),
+            getAppliedParameters(
+                explore,
+                {},
+                { ...query, metrics: [] },
+                null,
+                'UTC',
+            ),
         ).toBeNull();
         expect(
             getAppliedParameters(
@@ -102,7 +113,94 @@ describe('getAppliedParameters', () => {
                 {},
                 { ...query, metrics: ['orders_in_range_count'] },
                 null,
+                'UTC',
             )?.defaulted,
         ).toEqual({ 'orders.date_range': 'last 7 days' });
+    });
+
+    it('reports relative date defaults as the date resolved in the query timezone', () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-09-17T21:00:00Z'));
+        try {
+            const dateExplore = {
+                ...explore,
+                tables: {
+                    orders: {
+                        ...explore.tables.orders,
+                        parameters: {
+                            date_range: {
+                                label: 'Date range',
+                                type: 'date',
+                                default: '7 days ago',
+                            },
+                        },
+                    },
+                },
+            } as unknown as Explore;
+            expect(
+                getAppliedParameters(
+                    dateExplore,
+                    {},
+                    {
+                        dimensions: ['orders_in_range'],
+                        metrics: [],
+                        filters: {},
+                    },
+                    null,
+                    'Pacific/Auckland',
+                )?.defaulted,
+            ).toEqual({ 'orders.date_range': '2026-09-11' });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+});
+
+describe('getQueryTimezoneIfNeeded', () => {
+    it('skips the lookup when no default depends on the date', async () => {
+        const lookup = vi.fn().mockResolvedValue('Pacific/Auckland');
+        await expect(
+            getQueryTimezoneIfNeeded(
+                { region: { label: 'Region', default: 'EMEA' } },
+                [explore],
+                lookup,
+            ),
+        ).resolves.toBe('UTC');
+        expect(lookup).not.toHaveBeenCalled();
+    });
+
+    it('looks the timezone up for a project-level today default', async () => {
+        await expect(
+            getQueryTimezoneIfNeeded(
+                { as_of: { label: 'As of', type: 'date', default: 'today' } },
+                [],
+                async () => 'Pacific/Auckland',
+            ),
+        ).resolves.toBe('Pacific/Auckland');
+    });
+
+    it('looks the timezone up for a relative default on the explore', async () => {
+        const dateExplore = {
+            ...explore,
+            tables: {
+                orders: {
+                    ...explore.tables.orders,
+                    parameters: {
+                        date_range: {
+                            label: 'Date range',
+                            type: 'date',
+                            default: '7 days ago',
+                        },
+                    },
+                },
+            },
+        } as unknown as Explore;
+        await expect(
+            getQueryTimezoneIfNeeded(
+                {},
+                [dateExplore],
+                async () => 'Pacific/Auckland',
+            ),
+        ).resolves.toBe('Pacific/Auckland');
     });
 });

@@ -13981,7 +13981,37 @@ describe('ProjectService', () => {
                 );
             });
 
-            test('does not look up the timezone when no default is `today`', async () => {
+            test('resolves a relative default in the project query timezone', async () => {
+                vi.setSystemTime(new Date('2026-09-17T23:30:00Z'));
+                projectModel.getQueryTimezone.mockResolvedValue(
+                    'Pacific/Auckland',
+                );
+                (
+                    service as unknown as {
+                        projectParametersModel: {
+                            find: import('vitest').Mock;
+                        };
+                    }
+                ).projectParametersModel.find.mockResolvedValueOnce([
+                    {
+                        name: 'period_from',
+                        config: {
+                            label: 'Period from',
+                            type: 'date',
+                            default: '7 days ago',
+                        },
+                    },
+                ]);
+
+                const result = await service.combineParameters(projectUuid);
+
+                expect(result.period_from).toBe('2026-09-11');
+                expect(projectModel.getQueryTimezone).toHaveBeenCalledWith(
+                    projectUuid,
+                );
+            });
+
+            test('does not look up the timezone when no default is `today` or relative', async () => {
                 (
                     service as unknown as {
                         projectParametersModel: {

@@ -6899,6 +6899,7 @@ export class AsyncQueryService extends ProjectService {
         convertTimestampsToUtc,
         sessionTimezone,
         applyDateZoomToFilters,
+        underlyingDataMetricId,
         context,
         preloadedUserAccessControls,
         preloadedProjectParameters,
@@ -6934,6 +6935,7 @@ export class AsyncQueryService extends ProjectService {
          * underlying-data path sets this (PROD-880).
          */
         applyDateZoomToFilters?: boolean;
+        underlyingDataMetricId?: string;
         skipModelRequiredFilters?: boolean;
         preloadedUserAccessControls?: UserAccessControls;
         preloadedProjectParameters?: DbProjectParameter[];
@@ -7007,6 +7009,7 @@ export class AsyncQueryService extends ProjectService {
                 dataTimezone,
                 convertTimestampsToUtc,
                 applyDateZoomToFilters,
+                underlyingDataMetricId,
                 displayTimezone,
                 queryExecutionContext: context,
             },
@@ -7866,10 +7869,6 @@ export class AsyncQueryService extends ProjectService {
                             this.logger.error(
                                 `Async query ${queryHistoryUuid} failed: ${getErrorMessage(e)}`,
                             );
-                            span.setStatus({
-                                code: 2, // ERROR
-                                message: getErrorMessage(e),
-                            });
                         });
                     };
 
@@ -8004,8 +8003,6 @@ export class AsyncQueryService extends ProjectService {
                         message: getErrorMessage(e),
                     });
                     throw e;
-                } finally {
-                    span.end();
                 }
             },
         );
@@ -11521,6 +11518,7 @@ export class AsyncQueryService extends ProjectService {
             dataTimezone: warehouseCredentials.dataTimezone,
             // PROD-880: rewrite WHERE LHS to zoom grain (safe here — filters are click-only)
             applyDateZoomToFilters: true,
+            underlyingDataMetricId: underlyingDataItemId,
             preloadedUserAccessControls,
         });
 

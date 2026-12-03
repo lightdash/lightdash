@@ -1,9 +1,5 @@
-import { Anchor, Box, CloseButton, Group, Text, Tooltip } from '@mantine/core';
-import {
-    IconExternalLink,
-    IconInfoCircle,
-    IconPlus,
-} from '@tabler/icons-react';
+import { Box, CloseButton, Group, Text, Tooltip } from '@mantine/core';
+import { IconInfoCircle, IconPlus } from '@tabler/icons-react';
 import { useCallback, useEffect, type FC } from 'react';
 import useDrivePicker from 'react-google-drive-picker';
 import { GSheetsIcon } from '../../../components/common/GSheetsIcon';
@@ -13,6 +9,7 @@ import TruncatedText from '../../../components/common/TruncatedText';
 import { useGdriveAccessToken } from '../../../hooks/gdrive/useGdrive';
 import useHealth from '../../../hooks/health/useHealth';
 import classes from './SelectGoogleSheetButton.module.css';
+import { OpenSpreadsheetLink } from './SyncDestinationLink';
 import { useSyncModalFormContext } from './syncModalFormContext';
 
 export const SelectGoogleSheetButton: FC = () => {
@@ -95,19 +92,10 @@ export const SelectGoogleSheetButton: FC = () => {
                         </Tooltip>
                     </Group>
                     <Group gap={6} wrap="nowrap">
-                        <Tooltip label="Open in Google Sheets">
-                            <Anchor
-                                href={googleDriveUrl}
-                                target="_blank"
-                                className={classes.externalLink}
-                            >
-                                <MantineIcon
-                                    icon={IconExternalLink}
-                                    color="ldGray.8"
-                                    size={16}
-                                />
-                            </Anchor>
-                        </Tooltip>
+                        <OpenSpreadsheetLink
+                            gdriveId={googleDriveId}
+                            url={googleDriveUrl}
+                        />
                         <Tooltip label="Remove">
                             <CloseButton
                                 size="sm"

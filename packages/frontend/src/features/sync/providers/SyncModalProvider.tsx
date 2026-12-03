@@ -8,12 +8,15 @@ export const SyncModalProvider: FC<
     const [action, setAction] = useState<SyncModalAction>(
         initialSchedulerUuid ? SyncModalAction.EDIT : SyncModalAction.VIEW,
     );
+    const [searchQuery, setSearchQuery] = useState<string>();
     const [currentSchedulerUuid, setCurrentSchedulerUuid] =
         useState(initialSchedulerUuid);
 
     return (
         <SyncModalContext.Provider
             value={{
+                searchQuery,
+                setSearchQuery,
                 action,
                 setAction,
                 currentSchedulerUuid,

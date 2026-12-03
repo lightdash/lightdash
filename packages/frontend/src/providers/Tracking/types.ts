@@ -202,8 +202,8 @@ export type SemanticStudioTryItOpenedEvent = {
     };
 };
 
-/** What was opened or edited: a model in the tree, or a file in the code view. Never its name. */
-type SemanticStudioItemKind = 'model' | 'file';
+/** What was opened or edited: a model, a file in the code view, or a field on a model's page. Never its name. */
+type SemanticStudioItemKind = 'model' | 'file' | 'field';
 
 export type SemanticStudioItemOpenedEvent = {
     name: EventName.SEMANTIC_STUDIO_ITEM_OPENED;

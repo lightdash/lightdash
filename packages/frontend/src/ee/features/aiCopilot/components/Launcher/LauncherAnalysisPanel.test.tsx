@@ -1,5 +1,5 @@
 import { type LightdashUserWithAbilityRules } from '@lightdash/common';
-import { act, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
@@ -214,6 +214,38 @@ describe('LauncherAnalysisPanel without agent access', () => {
             await screen.findByRole('button', { name: 'Investigate' }),
         ).toBeDisabled();
         expect(screen.queryByText('The view changed')).not.toBeInTheDocument();
+    });
+
+    it('keeps limitations folded behind their count until asked for', async () => {
+        renderPanel(
+            available,
+            buildController({
+                state: {
+                    status: 'ready',
+                    analysis: {
+                        ...readyAnalysis,
+                        limitations: ['No comparison period', 'March is blank'],
+                        dataAsOf: 'Orders to 2026-02-01',
+                    },
+                    stale: false,
+                    viewDiffers: false,
+                } as unknown as DataAppAnalysisController['state'],
+            }),
+        );
+        const toggle = await screen.findByRole('button', {
+            name: 'Limitations · 2',
+        });
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        fireEvent.click(toggle);
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByText('March is blank')).toBeInTheDocument();
+        // Facts about the analysis are folded the same way, one row each.
+        ['Data period', 'Scope · 1 query', /^Generated · /].forEach((name) =>
+            expect(screen.getByRole('button', { name })).toHaveAttribute(
+                'aria-expanded',
+                'false',
+            ),
+        );
     });
 
     it('offers Investigate when the viewer has an agent', async () => {

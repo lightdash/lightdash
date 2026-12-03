@@ -36,6 +36,7 @@ const buildRunner = (
     overrides: Partial<IResultsRunner> = {},
 ): IResultsRunner => ({
     getColumnNames: () => ['revenue', 'target', 'region'],
+    getColumnTypes: () => ({}),
     getRows: () => [],
     getPivotedVisualizationData: async () => pivotResults({ revenue_sum: 100 }),
     getPivotQueryDimensions: () => [

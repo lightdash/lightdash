@@ -50,6 +50,7 @@ import {
     transformToPercentageStacking,
 } from './helpers/tooltipFormatter';
 import {
+    getColumnTypes,
     SortByDirection,
     StackType,
     VizAggregationOptions,
@@ -662,6 +663,7 @@ export class CartesianChartDataModel {
         | {
               columns: string[];
               rows: RawResultRow[];
+              columnTypes: Record<string, DimensionType>;
           }
         | undefined {
         const transformedData = this.pivotedChartData;
@@ -685,6 +687,7 @@ export class CartesianChartDataModel {
                 ),
             ],
             rows: transformedData.results,
+            columnTypes: getColumnTypes(transformedData.columns),
         };
     }
 

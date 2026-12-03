@@ -1,5 +1,4 @@
 import {
-    FeatureFlags,
     type AiAgentSummary,
     type AiAgentThread,
     type AiAgentThreadSummary,
@@ -22,12 +21,10 @@ const MADE_UP_UUID = '00000000-0000-4000-8000-000000000000';
 describe('Semantic Studio built-in agent on agent routes', () => {
     let admin: ApiClient;
     let available = true;
-    let clearFlag = false;
     let projectUuid: string;
     let agentUuid: string;
     let threadUuid: string;
     let messageUuid: string;
-    const flagUrl = `/api/v2/feature-flag/${FeatureFlags.SemanticStudioEditing}`;
     const studio = () => `/api/v1/projects/${projectUuid}/semantic-studio`;
     const agents = () => `/api/v1/projects/${projectUuid}/aiAgents`;
 
@@ -45,19 +42,6 @@ describe('Semantic Studio built-in agent on agent routes', () => {
 
     beforeAll(async () => {
         admin = await login();
-        const flag = await admin.get<Body<{ enabled: boolean }>>(flagUrl);
-        if (!flag.body.results.enabled) {
-            const enabled = await admin.post(
-                flagUrl,
-                { enabled: true },
-                { failOnStatusCode: false },
-            );
-            if (enabled.status !== 200) {
-                available = false;
-                return;
-            }
-            clearFlag = true;
-        }
         const project = await admin.post<
             Body<{ project: { projectUuid: string } }>
         >('/api/v1/org/projects', {
@@ -96,7 +80,6 @@ describe('Semantic Studio built-in agent on agent routes', () => {
                 failOnStatusCode: false,
             });
         }
-        if (clearFlag) await admin.delete(flagUrl);
     });
 
     beforeEach((ctx) => {

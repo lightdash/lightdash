@@ -47,14 +47,11 @@ that race the one under test.
   `vitest.global-setup.ts` deletes such leftovers before a run, and after it
   fails the run listing any a file's cleanup missed.
 - Files run in parallel. A file that mutates state other files read through
-  (seed project settings or embed config, the admin user, org-wide flags,
-  seeded content) must
-  be added to `serialFiles` in `vitest.config.ts`, where it runs alone after
-  the parallel group.
-- Enable a feature flag through the org override (`POST
-  /api/v2/feature-flag/{flagId}`) in `beforeAll` and restore it (`DELETE`) in
-  `afterAll`, never via `LIGHTDASH_ENABLE_FEATURE_FLAGS`: ENV wins over
-  overrides (`docs/feature-flags.md`), so a test cannot turn it off.
+  (seed project settings or embed config, the admin user, seeded
+  content) must be added to `serialFiles` in `vitest.config.ts`, where it runs
+  alone after the parallel group.
+- Never override feature flags: the browser suite uses the same org at the same
+  time. Previews have flags on already; cover other flag states in unit tests.
 - Warehouse parity suites use `useSharedWarehouseProject(client, name)` from
   `helpers/shared-projects.ts` instead of creating their own remote project.
   Do not change a shared project's settings; create a dedicated project when

@@ -53,8 +53,8 @@ const SectionHeader: FC<{
     count: number;
     isOpen: boolean;
     /** How many headings sit above and below this one in the list. */
-    above: 0 | 1;
-    below: 0 | 1;
+    above: 0 | 1 | 2;
+    below: 0 | 1 | 2;
     onToggle: () => void;
 }> = ({ label, count, isOpen, above, below, onToggle }) => (
     <>
@@ -209,6 +209,28 @@ const Rail: FC<
             ? [...firstModels, openModelRow]
             : firstModels;
     const inCode = codeFiles !== null && onOpenFiles !== null;
+    const otherSources = inCode
+        ? []
+        : view.tree.nodes.filter(
+              ({ ref }) =>
+                  ref.type !== 'kind' ||
+                  (ref.kind !== 'modelled' && ref.kind !== 'sqlViews'),
+          );
+    // Virtual views run on the warehouse, so they list under it
+    const allViews = view.project.explores.filter(
+        ({ sourceId }) => getSource(view.project, sourceId).kind === 'sqlViews',
+    );
+    const views = allViews
+        .filter(({ label, name }) =>
+            `${label} ${name}`.toLowerCase().includes(query),
+        )
+        .sort((a, b) => a.label.localeCompare(b.label));
+    const areViewsOpen = toggled.views ?? true;
+    const hasModelsSection = view.project.explores.some(
+        ({ sourceId }) => getSource(view.project, sourceId).kind === 'modelled',
+    );
+    const hasViewsSection = !inCode && allViews.length > 0;
+    const hasTablesSection = !inCode && tableCount > 0;
     // A model's files: its YAML and SQL in a repository, or the one YAML the app keeps
     const filesOf = (explore: Explore) => {
         if (repoFiles === null)
@@ -273,40 +295,76 @@ const Rail: FC<
                     onChange={(event) => setSearch(event.currentTarget.value)}
                 />
             </Box>
+            {/* Sources apart from the warehouse sit above it, so they never hide under its lists */}
+            {otherSources.length > 0 ? (
+                <Box className={classes.railOthers}>
+                    {otherSources.map((node) => (
+                        <Box key={node.key}>
+                            <button
+                                type="button"
+                                className={classes.row}
+                                data-selected={
+                                    openTable === null &&
+                                    view.selectedKey === node.key
+                                }
+                                onClick={() => view.select(node.ref)}
+                            >
+                                <NodeIcon
+                                    project={view.project}
+                                    nodeRef={node.ref}
+                                    size={14}
+                                />
+                                <Text truncate inherit fw={500} flex={1}>
+                                    {node.label}
+                                </Text>
+                                <Text fz={11} c="dimmed">
+                                    {node.exploreCount}
+                                </Text>
+                            </button>
+                        </Box>
+                    ))}
+                </Box>
+            ) : null}
+            {/* Pinned, so the warehouse stays in view however long its lists get */}
+            {warehouse && !inCode ? (
+                <Box className={classes.railPinned}>
+                    <button
+                        type="button"
+                        className={classes.row}
+                        data-selected={
+                            openTable === null &&
+                            view.selectedKey === warehouse.key
+                        }
+                        onClick={() => view.select(warehouse.ref)}
+                    >
+                        <NodeIcon
+                            project={view.project}
+                            nodeRef={warehouse.ref}
+                            size={14}
+                        />
+                        <Text truncate inherit fw={500}>
+                            {warehouse.label}
+                        </Text>
+                    </button>
+                </Box>
+            ) : null}
             <Box
                 className={`${railClasses.treeScroll} ${classes.railScroll}`}
                 data-shares={(inCode && repoFiles !== null) || undefined}
                 data-closed={(inCode && !areModelsOpen) || undefined}
             >
                 <>
-                    {warehouse && !inCode ? (
-                        <button
-                            type="button"
-                            className={classes.row}
-                            data-selected={
-                                openTable === null &&
-                                view.selectedKey === warehouse.key
-                            }
-                            onClick={() => view.select(warehouse.ref)}
-                        >
-                            <NodeIcon
-                                project={view.project}
-                                nodeRef={warehouse.ref}
-                                size={14}
-                            />
-                            <Text truncate inherit fw={500}>
-                                {warehouse.label}
-                            </Text>
-                        </button>
-                    ) : null}
                     {/* No heading for a list with nothing in it */}
-                    {view.project.explores.length > 0 ? (
+                    {hasModelsSection ? (
                         <SectionHeader
                             label="Models"
                             count={models.length}
                             isOpen={areModelsOpen}
                             above={0}
-                            below={!inCode && tableCount > 0 ? 1 : 0}
+                            below={
+                                (Number(hasViewsSection) +
+                                    Number(hasTablesSection)) as 0 | 1 | 2
+                            }
                             onToggle={() =>
                                 setToggled({
                                     ...toggled,
@@ -420,12 +478,69 @@ const Rail: FC<
                         total={listedModels.length}
                         onMore={() => showMore('models')}
                     />
+                    {hasViewsSection ? (
+                        <SectionHeader
+                            label="Virtual views"
+                            count={views.length}
+                            isOpen={areViewsOpen}
+                            above={hasModelsSection ? 1 : 0}
+                            below={hasTablesSection ? 1 : 0}
+                            onToggle={() =>
+                                setToggled({
+                                    ...toggled,
+                                    views: !areViewsOpen,
+                                })
+                            }
+                        />
+                    ) : null}
+                    {hasViewsSection && (areViewsOpen || query !== '')
+                        ? views.map((explore) => (
+                              <button
+                                  key={explore.id}
+                                  type="button"
+                                  className={classes.row}
+                                  data-depth={1}
+                                  data-selected={
+                                      openTable === null &&
+                                      explore.id === openExplore
+                                  }
+                                  onClick={() =>
+                                      view.select({
+                                          type: 'explore',
+                                          exploreId: explore.id,
+                                      })
+                                  }
+                              >
+                                  <NodeIcon
+                                      project={view.project}
+                                      nodeRef={{
+                                          type: 'explore',
+                                          exploreId: explore.id,
+                                      }}
+                                      size={14}
+                                  />
+                                  <TruncatedText
+                                      fz={13}
+                                      maxWidth="100%"
+                                      inherit
+                                      miw={0}
+                                      tooltipPosition="right"
+                                      tooltipOpenDelay={400}
+                                  >
+                                      {explore.label}
+                                  </TruncatedText>
+                              </button>
+                          ))
+                        : null}
                     {tableCount > 0 && !inCode ? (
                         <SectionHeader
                             label="Tables"
                             count={tableCount}
                             isOpen={isRestOpen}
-                            above={view.project.explores.length > 0 ? 1 : 0}
+                            above={
+                                (Number(hasModelsSection) +
+                                    Number(hasViewsSection)) as 0 | 1 | 2
+                            }
                             below={0}
                             onToggle={() =>
                                 setToggled({ ...toggled, rest: !isRestOpen })
@@ -551,33 +666,6 @@ const Rail: FC<
                           })
                         : null}
                 </>
-                {view.tree.nodes
-                    .filter((node) => node !== warehouse && !inCode)
-                    .map((node) => (
-                        <Box key={node.key}>
-                            <button
-                                type="button"
-                                className={classes.row}
-                                data-selected={
-                                    openTable === null &&
-                                    view.selectedKey === node.key
-                                }
-                                onClick={() => view.select(node.ref)}
-                            >
-                                <NodeIcon
-                                    project={view.project}
-                                    nodeRef={node.ref}
-                                    size={14}
-                                />
-                                <Text truncate inherit fw={500} flex={1}>
-                                    {node.label}
-                                </Text>
-                                <Text fz={11} c="dimmed">
-                                    {node.exploreCount}
-                                </Text>
-                            </button>
-                        </Box>
-                    ))}
             </Box>
             {inCode && repoFiles !== null ? (
                 <>

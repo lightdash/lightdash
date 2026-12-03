@@ -368,6 +368,8 @@ export type AiAgentArgs = AnyAiModel & {
     // A web app thread whose UI renders askUser questions, so the tool is offered.
     enableAskUser: boolean;
     enableFilterExpressions: boolean;
+    // Zone for bare dates on timestamp-field filters; null reads them in UTC.
+    filterTimezone: string | null;
     // dbt project root within the repo (from project_sub_path); '.' = repo root,
     // null when repo discovery is off or there is no /dbt mount.
     repoFsRoot: string | null;
@@ -461,6 +463,7 @@ export type AiAgentDependencies = {
     listExplores: ListExploresFn;
     getExplore: GetExploreFn;
     getProjectParameterDefinitions: GetProjectParameterDefinitionsFn;
+    getQueryTimezone: () => Promise<string>;
     // The whole cached project_context document.
     getProjectContextDocument: () => Promise<ProjectContextEntry[]>;
     getAiAgentMemoryContextEntries: () => Promise<MemorySearchEntry[]>;

@@ -163,6 +163,9 @@
             },
             "HomepageMetricRef": {
                 "properties": {
+                    "flipColors": {
+                        "type": "boolean"
+                    },
                     "label": {
                         "type": "string"
                     },
@@ -20938,6 +20941,54 @@
                 "type": "object",
                 "additionalProperties": true
             },
+            "SemiAdditivePosition": {
+                "enum": ["first", "last"],
+                "type": "string"
+            },
+            "MetricSemiAdditive": {
+                "properties": {
+                    "groupBy": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "position": {
+                        "$ref": "#/components/schemas/SemiAdditivePosition"
+                    },
+                    "timeDimension": {
+                        "type": "string"
+                    }
+                },
+                "required": ["position", "timeDimension"],
+                "type": "object"
+            },
+            "LevelOfDetailType": {
+                "enum": ["fixed", "include", "exclude"],
+                "type": "string"
+            },
+            "LevelOfDetailAggregate": {
+                "type": "string",
+                "enum": ["sum", "average", "min", "max", "count", "median"]
+            },
+            "MetricLevelOfDetail": {
+                "properties": {
+                    "aggregate": {
+                        "$ref": "#/components/schemas/LevelOfDetailAggregate"
+                    },
+                    "dimensions": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array"
+                    },
+                    "type": {
+                        "$ref": "#/components/schemas/LevelOfDetailType"
+                    }
+                },
+                "required": ["dimensions", "type"],
+                "type": "object"
+            },
             "DefaultTimeDimension": {
                 "properties": {
                     "interval": {
@@ -21056,6 +21107,12 @@
                             "type": "string"
                         },
                         "type": "array"
+                    },
+                    "semiAdditive": {
+                        "$ref": "#/components/schemas/MetricSemiAdditive"
+                    },
+                    "levelOfDetail": {
+                        "$ref": "#/components/schemas/MetricLevelOfDetail"
                     },
                     "formatOptions": {
                         "$ref": "#/components/schemas/CustomFormat"
@@ -22152,6 +22209,54 @@
                 "type": "object",
                 "description": "Error information stored on a field when compilation fails but\npartial compilation mode is enabled."
             },
+            "CompiledGrainDimension": {
+                "properties": {
+                    "sql": {
+                        "type": "string"
+                    },
+                    "fieldId": {
+                        "type": "string"
+                    }
+                },
+                "required": ["sql", "fieldId"],
+                "type": "object"
+            },
+            "CompiledMetricSemiAdditive": {
+                "properties": {
+                    "groupBy": {
+                        "items": {
+                            "$ref": "#/components/schemas/CompiledGrainDimension"
+                        },
+                        "type": "array"
+                    },
+                    "position": {
+                        "$ref": "#/components/schemas/SemiAdditivePosition"
+                    },
+                    "timeDimension": {
+                        "$ref": "#/components/schemas/CompiledGrainDimension"
+                    }
+                },
+                "required": ["groupBy", "position", "timeDimension"],
+                "type": "object"
+            },
+            "CompiledMetricLevelOfDetail": {
+                "properties": {
+                    "aggregate": {
+                        "$ref": "#/components/schemas/LevelOfDetailAggregate"
+                    },
+                    "dimensions": {
+                        "items": {
+                            "$ref": "#/components/schemas/CompiledGrainDimension"
+                        },
+                        "type": "array"
+                    },
+                    "type": {
+                        "$ref": "#/components/schemas/LevelOfDetailType"
+                    }
+                },
+                "required": ["aggregate", "dimensions", "type"],
+                "type": "object"
+            },
             "CompiledMetricRelativeDateFilter": {
                 "properties": {
                     "compiledSql": {
@@ -22183,6 +22288,12 @@
                             "$ref": "#/components/schemas/CompiledMetricRelativeDateFilter"
                         },
                         "type": "array"
+                    },
+                    "compiledLevelOfDetail": {
+                        "$ref": "#/components/schemas/CompiledMetricLevelOfDetail"
+                    },
+                    "compiledSemiAdditive": {
+                        "$ref": "#/components/schemas/CompiledMetricSemiAdditive"
                     },
                     "compiledDistinctKeys": {
                         "items": {
@@ -63032,6 +63143,7 @@
                     "consolidateAiAgentMemories",
                     "consolidateAiAgentMemoryPartition",
                     "cleanMcpToolCalls",
+                    "summarizeQueryUsage",
                     "cleanRateCounters",
                     "cleanApiSourceRateLimits",
                     "rebuildOutdatedApiSourceExplores",
@@ -73344,6 +73456,19 @@
                 "required": ["contentUuid", "contentType"],
                 "type": "object"
             },
+            "ReorderFavoritesRequest": {
+                "properties": {
+                    "contentUuids": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "description": "Every favorite in the project, in the order to show them"
+                    }
+                },
+                "required": ["contentUuids"],
+                "type": "object"
+            },
             "NonNullable_Explore-at-warnings_": {
                 "allOf": [
                     {
@@ -82895,7 +83020,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.490.0",
+        "version": "3.503.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
@@ -108444,6 +108569,14 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "in": "query",
+                        "name": "includeLatestRun",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean"
+                        }
                     }
                 ]
             },
@@ -110096,6 +110229,106 @@
                         "description": "filter by resource UUIDs (comma-separated)",
                         "in": "query",
                         "name": "resourceUuids",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ]
+            }
+        },
+        "/api/v1/schedulers/{schedulerUuid}/history": {
+            "get": {
+                "operationId": "getSingleSchedulerRuns",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiSchedulerRunsResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "summary": "List runs for one scheduler",
+                "tags": ["Schedulers"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "schedulerUuid",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/components/schemas/UUID"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "pageSize",
+                        "required": false,
+                        "schema": {
+                            "format": "double",
+                            "type": "number"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "page",
+                        "required": false,
+                        "schema": {
+                            "format": "double",
+                            "type": "number"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "searchQuery",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "sortBy",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": ["scheduledTime", "createdAt"]
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "sortDirection",
+                        "required": false,
+                        "schema": {
+                            "type": "string",
+                            "enum": ["asc", "desc"]
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "statuses",
+                        "required": false,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "destinations",
                         "required": false,
                         "schema": {
                             "type": "string"
@@ -121387,6 +121620,60 @@
                             "schema": {
                                 "$ref": "#/components/schemas/ToggleFavoriteRequest",
                                 "description": "the content type and uuid to toggle"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/projects/{projectUuid}/favorites/order": {
+            "put": {
+                "operationId": "reorderFavorites",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiSuccessEmpty"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Set the order of the current user's favorite items in a project",
+                "summary": "Reorder favorites",
+                "tags": ["Content"],
+                "security": [],
+                "parameters": [
+                    {
+                        "description": "project uuid",
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "description": "every favorite in the project, in the order to show them",
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ReorderFavoritesRequest",
+                                "description": "every favorite in the project, in the order to show them"
                             }
                         }
                     }

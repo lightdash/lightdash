@@ -8,6 +8,7 @@ import {
     DimensionType,
     isCustomDimension,
     isDimension,
+    isGrainMetric,
     isMetric,
     isTableCalculation,
     TableCalculationType,
@@ -413,7 +414,14 @@ function getCartesianPivotConfiguration(
             !hasChartColumnLimit &&
             groupByColumns.length > 0 &&
             valuesColumns.length > 0 &&
-            valuesColumns.every((col) => isNumericItem(fields[col.reference]));
+            valuesColumns.every((col) => {
+                const item = fields[col.reference];
+                // The "Other" group sums its rows, which grain metrics don't allow.
+                return (
+                    isNumericItem(item) &&
+                    !(isMetric(item) && isGrainMetric(item))
+                );
+            });
 
         const partialPivotConfiguration: Omit<PivotConfiguration, 'sortBy'> = {
             indexColumn,

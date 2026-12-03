@@ -3,10 +3,16 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { useState, type FC, type PropsWithChildren } from 'react';
 import { MemoryRouter } from 'react-router';
 import SchedulersTable from '../components/SchedulersView/SchedulersTable';
+import { SyncModalView } from '../features/sync/components/SyncModalView';
+import { SyncModalProvider } from '../features/sync/providers/SyncModalProvider';
 import { LightdashApiContext } from '../providers/LightdashApi/LightdashApiContext';
 import { createQueryClient } from '../providers/ReactQuery/createQueryClient';
 import AppProviderMock from '../testing/__mocks__/providers/AppProvider.mock';
-import { projectUuid, schedulerStoryApi } from './fixtures/scheduledDeliveries';
+import {
+    projectUuid,
+    schedulerStoryApi,
+    sheetsSyncExamples,
+} from './fixtures/scheduledDeliveries';
 
 const StoryProviders: FC<PropsWithChildren> = ({ children }) => {
     const [client] = useState(() =>
@@ -46,3 +52,30 @@ const meta = {
 
 export default meta;
 export const AllDeliveries: StoryObj<typeof meta> = {};
+
+export const PausedSheetsSync: StoryObj<typeof meta> = {
+    render: () => {
+        const [searchQuery, setSearchQuery] = useState<string>();
+        return (
+            <SyncModalProvider>
+                <SyncModalView
+                    opened
+                    projectUuid={projectUuid}
+                    resourceLabel="chart"
+                    schedulers={sheetsSyncExamples.filter(
+                        (sync) =>
+                            !searchQuery ||
+                            sync.name
+                                .toLowerCase()
+                                .includes(searchQuery.toLowerCase()),
+                    )}
+                    loading={false}
+                    error={null}
+                    onClose={() => {}}
+                    searchQuery={searchQuery}
+                    onSearchQueryChange={setSearchQuery}
+                />
+            </SyncModalProvider>
+        );
+    },
+};

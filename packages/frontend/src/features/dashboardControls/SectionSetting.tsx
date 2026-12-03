@@ -19,9 +19,7 @@ export const SectionSetting: FC<{
         <Group justify="space-between" wrap="nowrap">
             <Group gap={6} wrap="nowrap">
                 <MantineIcon icon={IconLayoutList} size="sm" color="ldGray.6" />
-                <Text size="xs" fw={600}>
-                    Section
-                </Text>
+                <Text fw={500}>Section</Text>
             </Group>
             <Select
                 size="xs"

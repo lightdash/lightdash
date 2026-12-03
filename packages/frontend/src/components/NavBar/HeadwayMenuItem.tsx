@@ -1,3 +1,4 @@
+import { LightdashMode } from '@lightdash/common';
 import { Box, Button, Tooltip } from '@mantine/core';
 import { IconNews } from '@tabler/icons-react';
 import { useEffect, type FC } from 'react';
@@ -16,8 +17,11 @@ type Props = {
 
 const HeadwayMenuItem: FC<Props> = ({ projectUuid, withLabel = false }) => {
     const { track } = useTracking();
-    const { user } = useApp();
-    const isHeadwayloaded = useHeadway();
+    const { user, health } = useApp();
+    // The public demo is a shared anonymous login: no changelog widget there.
+    const isAllowed =
+        health.data !== undefined && health.data.mode !== LightdashMode.DEMO;
+    const isHeadwayloaded = useHeadway(isAllowed);
     const { layout, Trigger } = useNavLayout();
 
     useEffect(() => {
@@ -65,7 +69,7 @@ const HeadwayMenuItem: FC<Props> = ({ projectUuid, withLabel = false }) => {
         isHeadwayloaded,
     ]);
 
-    if (!isHeadwayloaded || !projectUuid) return null;
+    if (!isAllowed || !isHeadwayloaded || !projectUuid) return null;
 
     if (layout === 'sidebar') {
         return (

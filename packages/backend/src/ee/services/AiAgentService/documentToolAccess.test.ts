@@ -198,6 +198,9 @@ describe('Document runtime access', () => {
                 featureFlagService: {
                     get: vi.fn().mockResolvedValue({ enabled: false }),
                 },
+                projectService: {
+                    getAiFilterTimezone: vi.fn().mockResolvedValue(null),
+                },
                 externalConnectionService: {
                     listLiveSourcesForExplores: vi.fn().mockResolvedValue([]),
                 },

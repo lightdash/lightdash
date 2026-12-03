@@ -3,25 +3,30 @@ import { type EChartsOption } from 'echarts';
 import { useMemo, type FC } from 'react';
 import EChartsReact from '../../../../components/EChartsReactWrapper';
 import classes from './MetricSparkline.module.css';
+import { isFavorableChange } from './metricTrend';
 
 const NEUTRAL_COLOR = 'var(--mantine-color-ldGray-6)';
 const UP_COLOR = 'var(--mantine-color-green-6)';
 const DOWN_COLOR = 'var(--mantine-color-red-6)';
 
-const getSparklineColor = (change: number | undefined): string => {
+const getSparklineColor = (
+    change: number | undefined,
+    flipColors: boolean,
+): string => {
     if (change === undefined || change === 0) {
         return NEUTRAL_COLOR;
     }
-    return change > 0 ? UP_COLOR : DOWN_COLOR;
+    return isFavorableChange(change, flipColors) ? UP_COLOR : DOWN_COLOR;
 };
 
 type Props = {
     points: MetricExploreDataPointWithDateValue[];
     change: number | undefined;
+    flipColors?: boolean;
 };
 
-const MetricSparkline: FC<Props> = ({ points, change }) => {
-    const color = getSparklineColor(change);
+const MetricSparkline: FC<Props> = ({ points, change, flipColors = false }) => {
+    const color = getSparklineColor(change, flipColors);
 
     const option = useMemo<EChartsOption>(
         () => ({

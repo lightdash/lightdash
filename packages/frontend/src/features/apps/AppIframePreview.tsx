@@ -183,6 +183,8 @@ type Props = {
     // param. Leave unset where the page URL isn't the app's share surface
     // (dashboard tiles, screenshots).
     urlStateSync?: boolean;
+    /** See `useAppSdkBridge`. */
+    linkPageUrl?: string;
     /** Pins the scheme the app renders in, ignoring the host's own. Set by
      *  `MinimalApp` so scheduled screenshots don't depend on whichever theme
      *  the rendering browser happens to have stored. */
@@ -264,6 +266,7 @@ const AppIframePreview = forwardRef<AppIframePreviewHandle, Props>(
             onVizPointMenuIntent,
             onVizSubtotalsIntent,
             urlStateSync,
+            linkPageUrl,
             onSdkManifest,
             onVizRendered,
             vizRenderId,
@@ -424,6 +427,7 @@ const AppIframePreview = forwardRef<AppIframePreviewHandle, Props>(
             onVizPointMenuIntent: handleVizPointMenuIntent,
             onVizSubtotalsIntent,
             onUrlStateChange: urlStateSync ? handleUrlStateChange : undefined,
+            linkPageUrl,
             onSdkManifest: handleSdkManifest,
             onRuntimeError: handleRuntimeError,
             onVizRendered,

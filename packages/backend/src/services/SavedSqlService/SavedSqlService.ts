@@ -1120,6 +1120,7 @@ export class SavedSqlService
         user: SessionUser,
         projectUuid: string,
         savedSqlUuid: string,
+        includeLatestRun = false,
     ): Promise<SchedulerAndTargets[]> {
         const { organizationUuid } =
             await this.checkCreateScheduledDeliveryAccess(
@@ -1135,10 +1136,13 @@ export class SavedSqlService
                 projectUuid,
             }),
         );
-        return this.schedulerModel.getSqlChartSchedulers(
+        const schedulers = await this.schedulerModel.getSqlChartSchedulers(
             savedSqlUuid,
             canManageAll ? undefined : user.userUuid,
         );
+        return includeLatestRun
+            ? this.schedulerModel.attachLatestRunToSchedulerList(schedulers)
+            : schedulers;
     }
 
     async createScheduler(

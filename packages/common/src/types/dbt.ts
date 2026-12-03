@@ -17,12 +17,15 @@ import {
     FieldType,
     friendlyName,
     getMinMaxBaseDimensionMetadata,
+    LevelOfDetailType,
+    SemiAdditivePosition,
     type CompactOrAlias,
     type Dimension,
     type DimensionType,
     type FieldUrl,
     type FilterAutocompleteValue,
     type Format,
+    type LevelOfDetailAggregate,
     type Metric,
     type MetricType,
     type NumberSeparator,
@@ -380,6 +383,17 @@ export type DbtColumnLightdashMetric = {
     filters?: { [key: string]: AnyType }[];
     percentile?: number;
     distinct_keys?: string | string[]; // dimension references for sum_distinct deduplication key
+    semi_additive?: {
+        time_dimension: string;
+        position?: SemiAdditivePosition; // defaults to last
+        group_by?: string | string[];
+    };
+    level_of_detail?: {
+        fixed?: string | string[];
+        include?: string | string[];
+        exclude?: string | string[];
+        aggregate?: LevelOfDetailAggregate;
+    };
     default_time_dimension?: DefaultTimeDimension;
     // Override the parent dimension's attributes when set on a column-level metric
     required_attributes?: Record<string, string | string[]>;
@@ -708,6 +722,58 @@ export const isDbtRpcRunSqlResults = (
             Array.isArray(result.table.rows),
     );
 
+const toStringArray = (value: string | string[] | undefined): string[] => {
+    if (value === undefined) return [];
+    return Array.isArray(value) ? value : [value];
+};
+
+const convertSemiAdditive = (
+    metricName: string,
+    semiAdditive: DbtColumnLightdashMetric['semi_additive'],
+): Pick<Metric, 'semiAdditive'> => {
+    if (!semiAdditive) return {};
+    if (!semiAdditive.time_dimension) {
+        throw new ParseError(
+            `Metric "${metricName}" has a "semi_additive" property without a "time_dimension"`,
+            {},
+        );
+    }
+    const groupBy = toStringArray(semiAdditive.group_by);
+    return {
+        semiAdditive: {
+            timeDimension: semiAdditive.time_dimension,
+            position: semiAdditive.position ?? SemiAdditivePosition.LAST,
+            ...(groupBy.length > 0 ? { groupBy } : {}),
+        },
+    };
+};
+
+const convertLevelOfDetail = (
+    metricName: string,
+    levelOfDetail: DbtColumnLightdashMetric['level_of_detail'],
+): Pick<Metric, 'levelOfDetail'> => {
+    if (!levelOfDetail) return {};
+    const declaredTypes = Object.values(LevelOfDetailType).filter(
+        (type) => levelOfDetail[type] !== undefined,
+    );
+    if (declaredTypes.length !== 1) {
+        throw new ParseError(
+            `Metric "${metricName}" must set exactly one of "fixed", "include", or "exclude" in "level_of_detail"`,
+            {},
+        );
+    }
+    const [type] = declaredTypes;
+    return {
+        levelOfDetail: {
+            type,
+            dimensions: toStringArray(levelOfDetail[type]),
+            ...(levelOfDetail.aggregate
+                ? { aggregate: levelOfDetail.aggregate }
+                : {}),
+        },
+    };
+};
+
 type ConvertModelMetricArgs = {
     modelName: string;
     name: string;
@@ -793,6 +859,8 @@ export const convertModelMetric = ({
                       : [metric.distinct_keys],
               }
             : {}),
+        ...convertSemiAdditive(name, metric.semi_additive),
+        ...convertLevelOfDetail(name, metric.level_of_detail),
         dimensionReference,
         ...getMinMaxBaseDimensionMetadata(
             metric.type,

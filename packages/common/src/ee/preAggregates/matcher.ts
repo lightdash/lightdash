@@ -10,6 +10,7 @@ import {
     convertFieldRefToFieldId,
     isCustomBinDimension,
     isCustomSqlDimension,
+    isGrainMetric,
     MetricType,
     type CustomDimension,
     type CustomSqlDimension,
@@ -1281,6 +1282,13 @@ const getMissForDef = ({
         if (metric.type === MetricType.NUMBER) {
             // eslint-disable-next-line no-continue
             continue;
+        }
+        // Semi-additive and level of detail metrics need the raw rows.
+        if (isGrainMetric(metric)) {
+            return {
+                reason: PreAggregateMissReason.NON_ADDITIVE_METRIC,
+                fieldId: metricFieldId,
+            };
         }
         const representation = getMetricRepresentation(metric.type);
         switch (representation.kind) {

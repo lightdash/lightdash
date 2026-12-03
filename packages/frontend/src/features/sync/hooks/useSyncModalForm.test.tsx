@@ -142,6 +142,23 @@ describe('useSyncModalForm', () => {
         } as unknown as ReturnType<typeof useScheduler>);
     });
 
+    it('returns to the newly created sync even when the previous search would hide it', () => {
+        const { result, rerender } = renderSyncModalForm(chartResource);
+        act(() => {
+            result.current.modal.setSearchQuery('another sync');
+            result.current.modal.setAction(SyncModalAction.CREATE);
+        });
+        mockedChartMutation.mockReturnValue({
+            ...makeMutationResult(createChart),
+            data: { schedulerUuid: 'new-sync' },
+            isSuccess: true,
+        } as ReturnType<typeof useChartSchedulerCreateMutation>);
+        rerender();
+        expect(result.current.modal.action).toBe(SyncModalAction.VIEW);
+        expect(result.current.modal.currentSchedulerUuid).toBe('new-sync');
+        expect(result.current.modal.searchQuery).toBeUndefined();
+    });
+
     it('creates an app sync with format GSHEETS, gsheets options, and no csv options', () => {
         const { result } = renderSyncModalForm({
             type: 'app',
@@ -225,6 +242,7 @@ describe('useSyncModalForm', () => {
             data: {
                 ...formValues,
                 savedChartUuid: 'chart-1',
+                enabled: false,
                 format: SchedulerFormat.GSHEETS,
                 filters: chartFilters,
             },
@@ -238,6 +256,7 @@ describe('useSyncModalForm', () => {
         expect(form.values.chartFilters).toEqual(chartFilters);
 
         handleSubmit(form.values);
+        expect(update.mock.lastCall?.[0].enabled).toBe(false);
         expect(update.mock.lastCall?.[0].filters).toEqual(chartFilters);
 
         handleSubmit({ ...form.values, customizeFilters: false });

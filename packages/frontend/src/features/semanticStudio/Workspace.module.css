@@ -551,7 +551,6 @@
     border-radius: 0;
     box-shadow: 0 -1px 0 var(--mantine-color-default-border);
     font-size: 12px;
-    color: var(--mantine-color-dimmed);
 }
 
 .row[data-section]:hover {
@@ -580,6 +579,18 @@
 
 .sectionAnchor[data-above='1'] {
     scroll-margin-top: 28px;
+}
+
+.row[data-section][data-above='2'] {
+    top: 56px;
+}
+
+.row[data-section][data-below='2'] {
+    bottom: 56px;
+}
+
+.sectionAnchor[data-above='2'] {
+    scroll-margin-top: 56px;
 }
 
 /* The code beside a model keeps to its own half and scrolls on its own. */
@@ -1043,4 +1054,16 @@
 
 .line[data-static] {
     cursor: default;
+}
+
+.railPinned {
+    flex: none;
+    padding: 0 8px;
+}
+
+.railOthers {
+    flex: none;
+    max-height: 40%;
+    overflow: auto;
+    padding: 0 8px 4px;
 }

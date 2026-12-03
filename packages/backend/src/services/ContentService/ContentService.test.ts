@@ -195,6 +195,7 @@ const createService = ({
         directAccessService,
         documentService,
         composerChartService,
+        featureFlagModel,
     };
 };
 
@@ -299,6 +300,26 @@ describe('Document discovery', () => {
         });
         return { ...deps, findSummaryContents, resolveAccessBatch };
     };
+
+    it.each([
+        [true, { allowedSpaceUuids: ['space'] }],
+        [false, undefined],
+    ])(
+        'lists composer charts only with their flag on (%s)',
+        async (enabled, composerCharts) => {
+            const deps = createDocumentDiscovery();
+            deps.featureFlagModel.get.mockResolvedValue({ enabled });
+            await deps.service.find(
+                createUser(),
+                { contentTypes: [ContentType.COMPOSER_CHART] },
+                {},
+                { page: 1, pageSize: 10 },
+            );
+            expect(deps.findSummaryContents.mock.calls[0][0]).toMatchObject({
+                composerCharts,
+            });
+        },
+    );
 
     it('unions only authorized direct Documents into the top-level list before pagination', async () => {
         const deps = createDocumentDiscovery();

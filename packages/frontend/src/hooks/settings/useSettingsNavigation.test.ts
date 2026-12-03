@@ -1,5 +1,5 @@
 import { Ability } from '@casl/ability';
-import { type Project } from '@lightdash/common';
+import { LightdashMode, type Project } from '@lightdash/common';
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { type LimitedProjectSettingsPage } from './projectSettingsAccess';
@@ -163,10 +163,11 @@ describe('Agents settings navigation', () => {
 });
 
 describe('Mobile settings navigation', () => {
-    const yourSettingsLabels = () => {
+    const yourSettingsLabels = (health?: SettingsContext['health']) => {
         const { result } = renderHook(() =>
             useSettingsNavigation(
                 settingsContext({
+                    health,
                     user: {
                         ability: new Ability([
                             {
@@ -188,6 +189,15 @@ describe('Mobile settings navigation', () => {
             'Personal access tokens',
             'Mobile',
         ]);
+    });
+
+    it('hides Mobile in demo mode', () => {
+        const labels = yourSettingsLabels({
+            mode: LightdashMode.DEMO,
+            externalSources: { engineAvailable: false },
+        } as SettingsContext['health']);
+        expect(labels).toContain('Personal access tokens');
+        expect(labels).not.toContain('Mobile');
     });
 });
 

@@ -50,6 +50,15 @@ export type VizColumn = {
     type?: DimensionType;
 };
 
+export const getColumnTypes = (
+    columns: VizColumn[],
+): Record<string, DimensionType> =>
+    Object.fromEntries(
+        columns.flatMap((column) =>
+            column.type ? [[column.reference, column.type]] : [],
+        ),
+    );
+
 export enum VizIndexType {
     TIME = 'time',
     CATEGORY = 'category',

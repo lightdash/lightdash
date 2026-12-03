@@ -19,6 +19,10 @@ vi.mock('@uiw/react-markdown-preview', () => ({
 vi.mock('@uiw/react-markdown-preview/nohighlight', () => ({
     default: ReactMarkdownPreview,
 }));
+// Parameter inputs read the project timezone through a query; most tests render them without a QueryClient.
+vi.mock('../features/parameters/hooks/useProjectQueryTimezone', () => ({
+    useProjectQueryTimezone: (): undefined => undefined,
+}));
 
 beforeAll(() => {
     vi.spyOn(console, 'error').mockImplementation((message) => {

@@ -164,11 +164,11 @@ import {
     isMissingBigqueryKeyfile,
     isNotNull,
     isPeriodOverPeriodAdditionalMetric,
+    isRelativeParameterDefault,
     isReservedParameterName,
     isSqlTableCalculation,
     isSshTunnelErrorData,
     isTimestampConversionEnabled,
-    isTodayParameterDefault,
     isUserManagedExplore,
     isUserWithOrg,
     isValidTimezone,
@@ -425,7 +425,10 @@ import { OrganizationModel } from '../../models/OrganizationModel';
 import { OrganizationSettingsModel } from '../../models/OrganizationSettingsModel';
 import { ProjectCompileLogModel } from '../../models/ProjectCompileLogModel';
 import { ProjectDbtSourcesModel } from '../../models/ProjectDbtSourcesModel';
-import { type ExploreNaming } from '../../models/ProjectModel/exploreNameAllocation';
+import {
+    getExploreIdentities,
+    type ExploreNaming,
+} from '../../models/ProjectModel/exploreNameAllocation';
 import {
     ProjectModel,
     type ExploreWriteCheck,
@@ -895,7 +898,11 @@ type ResolvedCompileAdapter = {
     stagedMergedManifest?: Buffer;
     connectionWarnings?: string[];
     failedDbtSourceUuids?: string[];
-    exploreNaming?: ExploreNaming;
+    exploreNaming?: PendingExploreNaming;
+};
+/** Explore naming whose models are null until the compile reports the models it compiled. */
+type PendingExploreNaming = Omit<ExploreNaming, 'models'> & {
+    models: ExploreNaming['models'] | null;
 };
 /** What a compile that saved only the explores a change reaches reports to its job. */
 export type IncrementalCompileResult = {
@@ -1601,6 +1608,9 @@ export class ProjectService
         explore: Explore;
         parameters: ParametersValuesMap | undefined;
     }): MetricQueryExecutionProperties {
+        const queriedMetrics = getMetrics(explore).filter((metric) =>
+            metricQuery.metrics.includes(getItemId(metric)),
+        );
         return {
             exploreName: explore.name,
             dashboardId: queryTags.dashboard_uuid ?? null,
@@ -1704,6 +1714,12 @@ export class ProjectService
             ).length,
             limit: metricQuery.limit,
             parametersCount: Object.keys(parameters || {}).length,
+            semiAdditiveMetricsCount: queriedMetrics.filter(
+                ({ semiAdditive }) => semiAdditive !== undefined,
+            ).length,
+            levelOfDetailMetricsCount: queriedMetrics.filter(
+                ({ levelOfDetail }) => levelOfDetail !== undefined,
+            ).length,
         };
     }
 
@@ -7140,7 +7156,7 @@ export class ProjectService
                         let stagedMergedManifest: Buffer | undefined;
                         let connectionWarnings: string[] | undefined;
                         let failedDbtSourceUuids: string[] | undefined;
-                        let exploreNaming: ExploreNaming | undefined;
+                        let pendingNaming: PendingExploreNaming | undefined;
                         let multiConnection: MultiConnectionCompilation | null =
                             null;
                         try {
@@ -7186,7 +7202,7 @@ export class ProjectService
                                     stagedMergedManifest,
                                     connectionWarnings,
                                     failedDbtSourceUuids,
-                                    exploreNaming,
+                                    exploreNaming: pendingNaming,
                                 } = await this.resolveCompileAdapter({
                                     projectUuid,
                                     jobUuid: job.jobUuid,
@@ -7197,14 +7213,18 @@ export class ProjectService
                                 }));
                             }
                             timings.compileExplores.start = performance.now();
-                            const exploreStream =
-                                multiConnection?.exploreStream ??
-                                (await compileAdapter.prepareExploreStream(
-                                    trackingParams,
-                                    false, // loadSources
-                                    true, // allowPartialCompilation
-                                    exploreNaming !== undefined,
-                                ));
+                            const { exploreStream, exploreNaming } =
+                                multiConnection
+                                    ? {
+                                          exploreStream:
+                                              multiConnection.exploreStream,
+                                          exploreNaming: undefined,
+                                      }
+                                    : await ProjectService.prepareNamedExploreStream(
+                                          compileAdapter,
+                                          trackingParams,
+                                          pendingNaming,
+                                      );
                             await this.saveCompiledDbtManifestBestEffort(
                                 projectUuid,
                                 user.organizationUuid,
@@ -9393,15 +9413,9 @@ export class ProjectService
                 refreshedSourceUuids: successful.map(
                     ({ task }) => task.context.uuid,
                 ),
-                models: getModelsFromManifest(mergedManifest).map((model) => ({
-                    sourceUuid: model.lightdash_source_uuid ?? null,
-                    sourceName: model.lightdash_source_name ?? null,
-                    packageName: model.package_name,
-                    uniqueId: model.unique_id,
-                    version: model.version,
-                    latestVersion: model.latest_version,
-                    modelName: model.name,
-                })),
+                models: getExploreIdentities(
+                    getModelsFromManifest(mergedManifest),
+                ),
             },
         };
     }
@@ -9570,6 +9584,46 @@ export class ProjectService
         });
     }
 
+    /** Compiles explores; with naming deferred, the naming lists every model the compile named, including ones that get no explore. */
+    private static async prepareNamedExploreStream(
+        adapter: ProjectAdapter,
+        trackingParams: TrackingParams,
+        naming: PendingExploreNaming | undefined,
+    ): Promise<{
+        exploreStream: AsyncIterable<Explore | ExploreError>;
+        exploreNaming: ExploreNaming | undefined;
+    }> {
+        const exploreStream = await adapter.prepareExploreStream(
+            trackingParams,
+            false, // loadSources
+            true, // allowPartialCompilation
+            naming !== undefined,
+        );
+        if (naming === undefined)
+            return { exploreStream, exploreNaming: undefined };
+        if (naming.models !== null)
+            return {
+                exploreStream,
+                exploreNaming: { ...naming, models: naming.models },
+            };
+        if (!(adapter instanceof DbtBaseProjectAdapter)) {
+            // Only dbt adapters defer naming; the others compile final names.
+            return { exploreStream, exploreNaming: { ...naming, models: [] } };
+        }
+        if (adapter.lastCompiledModels === null) {
+            throw new UnexpectedServerError(
+                'The compile did not keep the models it named',
+            );
+        }
+        return {
+            exploreStream,
+            exploreNaming: {
+                ...naming,
+                models: getExploreIdentities(adapter.lastCompiledModels),
+            },
+        };
+    }
+
     private async resolveCompileAdapter({
         projectUuid,
         organizationUuid,
@@ -9595,7 +9649,9 @@ export class ProjectService
         manifestFetchAdapters: ProjectAdapter[];
         onDbtSourceCount?: (dbtSourceCount: number) => void;
     }): Promise<ResolvedCompileAdapter> {
-        const existingNaming = async (): Promise<ExploreNaming | undefined> => {
+        const existingNaming = async (): Promise<
+            PendingExploreNaming | undefined
+        > => {
             if (
                 !(await this.projectModel.hasExploreNameAllocations(
                     projectUuid,
@@ -9607,8 +9663,8 @@ export class ProjectService
             return {
                 mode: 'refresh',
                 warnings: [],
-                models: [],
                 refreshedSourceUuids: [identity.dbtSourceUuid],
+                models: null,
             };
         };
         const sources =
@@ -12688,8 +12744,6 @@ export class ProjectService
                         message: getErrorMessage(e),
                     });
                     throw e;
-                } finally {
-                    span.end();
                 }
             },
         );
@@ -13921,7 +13975,7 @@ export class ProjectService
                         let stagedMergedManifest: Buffer | undefined;
                         let connectionWarnings: string[] | undefined;
                         let failedDbtSourceUuids: string[] | undefined;
-                        let exploreNaming: ExploreNaming | undefined;
+                        let pendingNaming: PendingExploreNaming | undefined;
                         const trackingParams = {
                             projectUuid,
                             organizationUuid: project.organizationUuid,
@@ -13962,7 +14016,7 @@ export class ProjectService
                                 stagedMergedManifest,
                                 connectionWarnings,
                                 failedDbtSourceUuids,
-                                exploreNaming,
+                                exploreNaming: pendingNaming,
                             } = await this.resolveCompileAdapter({
                                 projectUuid,
                                 jobUuid,
@@ -13976,14 +14030,16 @@ export class ProjectService
                             }));
                         }
                         const packages = await adapter.getDbtPackages();
-                        const exploreStream =
-                            multiConnection?.exploreStream ??
-                            (await adapter.prepareExploreStream(
-                                trackingParams,
-                                false, // loadSources
-                                true, // allowPartialCompilation
-                                exploreNaming !== undefined,
-                            ));
+                        const { exploreStream, exploreNaming } = multiConnection
+                            ? {
+                                  exploreStream: multiConnection.exploreStream,
+                                  exploreNaming: undefined,
+                              }
+                            : await ProjectService.prepareNamedExploreStream(
+                                  adapter,
+                                  trackingParams,
+                                  pendingNaming,
+                              );
                         await this.saveCompiledDbtManifestBestEffort(
                             projectUuid,
                             project.organizationUuid,
@@ -19609,6 +19665,15 @@ export class ProjectService
         return projectTimezone ?? this.lightdashConfig.query.timezone ?? 'UTC';
     }
 
+    // Zone AI tools read bare filter dates in; null (UTC) without timezone support.
+    async getAiFilterTimezone(
+        user: { userUuid: string; organizationUuid?: string },
+        projectUuid: string,
+    ): Promise<string | null> {
+        if (!(await this.isTimezoneSupportEnabled(user))) return null;
+        return this.getQueryTimezoneForProject(projectUuid);
+    }
+
     async createTag(
         user: SessionUser,
         {
@@ -20587,15 +20652,15 @@ export class ProjectService
                 preloadedProjectParameters,
             );
 
-        // A `today` default is taken in the project's query timezone, so "today" means
+        // A `today` or relative default is taken in the project's query timezone, so "today" means
         // the same day the project's date dimensions report. Only look the zone up when
         // a definition actually needs it.
-        const hasTodayDefault = [
+        const hasRelativeDefault = [
             ...Object.values(projectDefinitions),
             ...Object.values(exploreDefinitions),
-        ].some(isTodayParameterDefault);
+        ].some(isRelativeParameterDefault);
         const now = new Date();
-        const timezone = hasTodayDefault
+        const timezone = hasRelativeDefault
             ? await this.getQueryTimezoneForProject(projectUuid)
             : null;
 

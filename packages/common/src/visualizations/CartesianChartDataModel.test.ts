@@ -108,6 +108,7 @@ describe('CartesianChartDataModel y-axis format options', () => {
             resultsRunner: {
                 getPivotedVisualizationData: async () => pivotChartData,
                 getColumnNames: () => ['month', 'sales', 'margin'],
+                getColumnTypes: () => ({}),
                 getRows: () => [],
                 getPivotQueryDimensions: () => [],
                 getPivotQueryMetrics: () => [],
@@ -289,6 +290,7 @@ describe('CartesianChartDataModel series draw order', () => {
             resultsRunner: {
                 getPivotedVisualizationData: async () => pivotChartData,
                 getColumnNames: () => ['month', ...references],
+                getColumnTypes: () => ({}),
                 getRows: () => [],
                 getPivotQueryDimensions: () => [],
                 getPivotQueryMetrics: () => [],
@@ -443,6 +445,7 @@ describe('CartesianChartDataModel getSpec', () => {
     const resultsRunner: IResultsRunner = {
         getPivotedVisualizationData: async () => pivotChartData,
         getColumnNames: () => ['month', 'month_count'],
+        getColumnTypes: () => ({}),
         getRows: () => [],
         getPivotQueryDimensions: () => [
             {

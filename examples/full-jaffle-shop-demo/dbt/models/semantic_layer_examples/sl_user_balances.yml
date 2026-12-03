@@ -1,0 +1,46 @@
+version: 2
+models:
+  - name: sl_user_balances
+    description: >-
+      Semi-additive example. Irregular balance snapshots per user, used to
+      show the first balance of each week.
+    meta:
+      label: "Semi-additive: user balances"
+      primary_key: balance_id
+    columns:
+      - name: balance_id
+        meta:
+          dimension:
+            type: number
+            hidden: true
+      - name: balance_date
+        meta:
+          dimension:
+            type: date
+            time_intervals: [DAY, WEEK]
+      - name: user_id
+        meta:
+          dimension:
+            type: string
+      - name: account_balance
+        meta:
+          dimension:
+            type: number
+          metrics:
+            first_balance:
+              type: sum
+              label: First balance
+              semi_additive:
+                time_dimension: balance_date
+                position: first
+            last_balance:
+              type: sum
+              label: Last balance
+              semi_additive:
+                time_dimension: balance_date
+            last_balance_per_user:
+              type: sum
+              label: Latest balance of every user
+              semi_additive:
+                time_dimension: balance_date
+                group_by: [user_id]
