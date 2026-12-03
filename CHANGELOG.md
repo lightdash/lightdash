@@ -1,3 +1,13 @@
+# [3.515.0](https://github.com/lightdash/lightdash/compare/3.514.0...3.515.0) (2026-12-03)
+
+
+### Features
+
+* **live-sources:** add the catalog type, with Hydra and HubSpot declaring catalogs ([#34071](https://github.com/lightdash/lightdash/issues/34071)) ([2ed3219](https://github.com/lightdash/lightdash/commit/2ed321983e3d4dcdaa9d1a709960af73a35d517d))
+* **live-sources:** declare catalogs for every Records integration ([#34095](https://github.com/lightdash/lightdash/issues/34095)) ([40c6f20](https://github.com/lightdash/lightdash/commit/40c6f20130b57486a757cbc119a02ee209162a7c))
+* **live-sources:** declare catalogs for every Reports integration ([#34096](https://github.com/lightdash/lightdash/issues/34096)) ([b114971](https://github.com/lightdash/lightdash/commit/b114971349dd1c8842861f1a870fdf480259312a))
+* **live-sources:** PostHog declares its catalog, and every model has one ([#34097](https://github.com/lightdash/lightdash/issues/34097)) ([df46c4d](https://github.com/lightdash/lightdash/commit/df46c4d712ca1e37de2928a4cc2c06a62206bc1d))
+
 # [3.514.0](https://github.com/lightdash/lightdash/compare/3.513.0...3.514.0) (2026-12-03)
 
 
