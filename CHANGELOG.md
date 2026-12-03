@@ -1,3 +1,10 @@
+# [3.499.0](https://github.com/lightdash/lightdash/compare/3.498.0...3.499.0) (2026-12-03)
+
+
+### Features
+
+* **explorer:** explain semi-additive and level of detail metrics on hover ([#33953](https://github.com/lightdash/lightdash/issues/33953)) ([c339372](https://github.com/lightdash/lightdash/commit/c339372ca761a1797c8ed57410177272d70e43bb))
+
 # [3.498.0](https://github.com/lightdash/lightdash/compare/3.497.1...3.498.0) (2026-12-03)
 
 
