@@ -1241,8 +1241,10 @@ describe('Explore compilation with model-level parameters', () => {
             table: 'a' | 'b',
             dimension: string,
             dim1Sql = '${TABLE}.dim1',
+            otherParameters: Record<string, LightdashProjectParameter> = {},
         ) => {
             const parameters = {
+                ...otherParameters,
                 [table === 'a' ? 'region' : 'active_status']: {
                     label: 'Data default',
                     default_from_dimension: {
@@ -1284,6 +1286,29 @@ describe('Explore compilation with model-level parameters', () => {
                     'a.region takes default_from_dimension from "a", whose SQL references',
                 ),
             ]);
+        });
+
+        test('warns when the source dimension SQL references another parameter with a data default', () => {
+            const warnings = compileWithDataDefault(
+                'a',
+                'dim1',
+                "CASE WHEN ${ld.parameters.a.other} = 'US' THEN ${TABLE}.dim1 END",
+                {
+                    other: {
+                        label: 'Other',
+                        default_from_dimension: {
+                            model: 'a',
+                            dimension: 'dim1',
+                            aggregate: 'min',
+                        },
+                    },
+                },
+            );
+            expect(warnings.map((w) => w.message)).toContainEqual(
+                expect.stringContaining(
+                    'a.region takes default_from_dimension from "a", whose SQL references another parameter that takes its default from data',
+                ),
+            );
         });
 
         test("doesn't warn when only a join the lookup doesn't need references the parameter", () => {

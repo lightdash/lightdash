@@ -76,6 +76,7 @@ import {
     validateParameterReferences,
 } from './parameters';
 import {
+    getChainedDataDefaultParameters,
     getCircularDataDefaultParameters,
     getMissingDataDefaultDimensionParameters,
 } from './queryParameterReferences';
@@ -860,6 +861,19 @@ export class ExploreCompiler {
                 message: dataDefaultLookupWarning(
                     circularDataDefaults,
                     `"${name}", whose SQL references the parameter itself`,
+                ),
+            });
+        }
+        const chainedDataDefaults = getChainedDataDefaultParameters(
+            dataDefaultExplore,
+            dataDefaultDefinitions,
+        );
+        if (chainedDataDefaults.length > 0) {
+            exploreWarnings.push({
+                type: InlineErrorType.INVALID_PARAMETER,
+                message: dataDefaultLookupWarning(
+                    chainedDataDefaults,
+                    `"${name}", whose SQL references another parameter that takes its default from data`,
                 ),
             });
         }

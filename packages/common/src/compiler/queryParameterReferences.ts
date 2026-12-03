@@ -160,6 +160,18 @@ const getDataDefaultSources = (
             : [],
     );
 
+const getDataDefaultLookupReferences = (
+    explore: DataDefaultSourceExplore,
+    source: NonNullable<LightdashProjectParameter['default_from_dimension']>,
+): string[] =>
+    getQueryParameterReferences(explore, {
+        dimensions: [
+            getItemId({ table: source.model, name: source.dimension }),
+        ],
+        metrics: [],
+        filters: {},
+    });
+
 // Data defaults reading this explore whose lookup SQL references the parameter itself, so they can't resolve
 export const getCircularDataDefaultParameters = (
     explore: DataDefaultSourceExplore,
@@ -167,13 +179,23 @@ export const getCircularDataDefaultParameters = (
 ): string[] =>
     getDataDefaultSources(explore, definitions)
         .filter(({ name, source }) =>
-            getQueryParameterReferences(explore, {
-                dimensions: [
-                    getItemId({ table: source.model, name: source.dimension }),
-                ],
-                metrics: [],
-                filters: {},
-            }).includes(name),
+            getDataDefaultLookupReferences(explore, source).includes(name),
+        )
+        .map(({ name }) => name);
+
+// Data defaults whose lookup SQL references another data default: lookups never chain
+export const getChainedDataDefaultParameters = (
+    explore: DataDefaultSourceExplore,
+    definitions: Record<string, LightdashProjectParameter>,
+): string[] =>
+    getDataDefaultSources(explore, definitions)
+        .filter(({ name, source }) =>
+            getDataDefaultLookupReferences(explore, source).some(
+                (reference) =>
+                    reference !== name &&
+                    definitions[reference]?.default_from_dimension !==
+                        undefined,
+            ),
         )
         .map(({ name }) => name);
 
