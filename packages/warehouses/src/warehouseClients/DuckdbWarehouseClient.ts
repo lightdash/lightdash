@@ -377,6 +377,10 @@ const DUCKDB_INTERNAL_CREDENTIALS: CreateDuckdbMotherduckCredentials = {
 };
 
 export class DuckdbSqlBuilder extends WarehouseBaseSqlBuilder {
+    getEscapeStringQuoteChar(): string {
+        return "'";
+    }
+
     getAdapterType(): SupportedDbtAdapter {
         return SupportedDbtAdapter.DUCKDB;
     }

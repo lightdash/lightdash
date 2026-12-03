@@ -52,6 +52,7 @@ import {
     ItemsMap,
     LevelOfDetailType,
     lightdashVariablePattern,
+    markBracesAsData,
     MetricFilterRule,
     MetricQuery,
     MetricType,
@@ -119,6 +120,7 @@ import {
     replaceUserAttributesRaw,
     sortDayOfWeekName,
     sortMonthName,
+    withValuesMarkedAsData,
     type TotalConfiguration,
 } from './utils';
 
@@ -536,7 +538,13 @@ export class MetricQueryBuilder {
     /** Totals mode: the uncompiled collapsed query, for request echo / routing. */
     private effectiveMetricQuery: MetricQuery | undefined;
 
+    private readonly missingFilterParameters = new Set<string>();
+
+    private readonly unmarkedSqlBuilder: WarehouseSqlBuilder;
+
     constructor(private args: BuildQueryProps) {
+        this.unmarkedSqlBuilder = args.warehouseSqlBuilder;
+
         // Totals mode: collapse the query to the requested grain up front, so
         // the rest of the builder sees the collapsed query as "the query" and
         // the original one only survives as the embedded source.
@@ -572,6 +580,13 @@ export class MetricQueryBuilder {
                 pivotConfiguration: collapsed.pivotConfiguration,
             };
         }
+
+        this.args = {
+            ...this.args,
+            warehouseSqlBuilder: withValuesMarkedAsData(
+                this.args.warehouseSqlBuilder,
+            ),
+        };
 
         const { explore, compiledMetricQuery } = this.args;
         this.exploreDimensions = getDimensionMapFromTables(explore.tables);
@@ -2212,10 +2227,13 @@ export class MetricQueryBuilder {
             ...filter,
             values: filter.values?.map((value) => {
                 if (typeof value === 'string') {
-                    const { replacedSql } = unsafeReplaceParametersAsRaw(
-                        value,
-                        this.args.parameters ?? {},
-                        this.args.warehouseSqlBuilder,
+                    const { replacedSql, missingReferences } =
+                        unsafeReplaceParametersAsRaw(
+                            value,
+                            this.args.parameters ?? {},
+                        );
+                    missingReferences.forEach((name) =>
+                        this.missingFilterParameters.add(name),
                     );
                     // Replace user attribute references (e.g., ${lightdash.user.email})
                     // Raw replacement is safe because the filter compiler handles quoting
@@ -2240,7 +2258,9 @@ export class MetricQueryBuilder {
                         // Return raw filter SQL with values as-is for debugging
                         const rawValues =
                             filterRuleWithParamReplacedValues.values
-                                ?.map((v) => JSON.stringify(v))
+                                ?.map((v) =>
+                                    markBracesAsData(JSON.stringify(v)),
+                                )
                                 .join(', ');
                         return `/* ERROR: ${error.message} */ ${filterRuleWithParamReplacedValues.target.fieldId} ${filterRuleWithParamReplacedValues.operator} (${rawValues})`;
                     }
@@ -2304,7 +2324,7 @@ export class MetricQueryBuilder {
             if (this.args.continueOnError) {
                 this.compilationErrors.push(errorMessage);
                 const rawValues = filterRuleWithParamReplacedValues.values
-                    ?.map((v) => JSON.stringify(v))
+                    ?.map((v) => markBracesAsData(JSON.stringify(v)))
                     .join(', ');
                 return `/* ERROR: ${errorMessage} */ ${filterRuleWithParamReplacedValues.target.fieldId} ${filterRuleWithParamReplacedValues.operator} (${rawValues})`;
             }
@@ -5752,12 +5772,17 @@ export class MetricQueryBuilder {
         compiledMetricQuery: CompiledMetricQuery;
         pivotConfiguration?: PivotConfiguration;
     }): ReturnType<MetricQueryBuilder['compileQueryAsCteBody']> {
-        return new MetricQueryBuilder({
+        const builder = new MetricQueryBuilder({
             ...this.args,
             compiledMetricQuery: source.compiledMetricQuery,
             pivotConfiguration: source.pivotConfiguration,
             totalConfiguration: undefined,
-        }).compileQueryAsCteBody();
+        });
+        const body = builder.compileQueryAsCteBody();
+        builder.missingFilterParameters.forEach((name) =>
+            this.missingFilterParameters.add(name),
+        );
+        return body;
     }
 
     /**
@@ -6851,8 +6876,13 @@ export class MetricQueryBuilder {
             sql: query,
             parameterValuesMap: this.args.parameters ?? {},
             parameterDefinitions: this.args.parameterDefinitions,
-            sqlBuilder: this.args.warehouseSqlBuilder,
+            sqlBuilder: this.unmarkedSqlBuilder,
             fieldsContext: this.buildFieldsContext(),
+        });
+
+        this.missingFilterParameters.forEach((name) => {
+            parameterReferences.add(name);
+            missingParameterReferences.add(name);
         });
 
         // Also collect parameter references from fields (e.g., format strings)

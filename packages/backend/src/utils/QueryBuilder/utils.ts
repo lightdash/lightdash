@@ -36,6 +36,7 @@ import {
     isSqlTableCalculation,
     JoinRelationship,
     lightdashVariablePattern,
+    markBracesAsData,
     MAX_FIXED_NUMBER_BINS,
     MetricQuery,
     MetricType,
@@ -215,6 +216,16 @@ const getWrapChars = (wrapChar: string): [string, string] => {
     }
 };
 
+/** A builder whose escaped strings are inert to later template passes. */
+export const withValuesMarkedAsData = (
+    sqlBuilder: WarehouseSqlBuilder,
+): WarehouseSqlBuilder => {
+    const markedSqlBuilder: WarehouseSqlBuilder = Object.create(sqlBuilder);
+    markedSqlBuilder.escapeString = (value) =>
+        markBracesAsData(sqlBuilder.escapeString(value));
+    return markedSqlBuilder;
+};
+
 export const replaceLightdashValues = (
     regex: RegExp,
     sql: string,
@@ -243,28 +254,20 @@ export const replaceLightdashValues = (
     references: Set<string>;
     missingReferences: Set<string>;
 } => {
-    const sqlAttributes = sql.match(regex);
     const [leftWrap, rightWrap] = getWrapChars(wrapChar);
     const references = new Set<string>();
     const missingReferences = new Set<string>();
 
-    if (sqlAttributes === null || sqlAttributes.length === 0) {
-        return {
-            replacedSql: sql,
-            references,
-            missingReferences,
-        };
-    }
-
-    const replacedUserAttributesSql = sqlAttributes.reduce<string>(
-        (acc, sqlAttribute) => {
-            const attribute = sqlAttribute.replace(regex, '$1');
+    // Single pass, so references inside substituted values are never expanded
+    const replacedUserAttributesSql = sql.replace(
+        regex,
+        (placeholder: string, attribute: string) => {
             const attributeValues = valuesMap[attribute];
             references.add(attribute);
 
             if (attributeValues === undefined) {
                 missingReferences.add(attribute);
-                if (!throwOnMissing) return acc;
+                if (!throwOnMissing) return placeholder;
                 throw new ForbiddenError(
                     `Missing ${replacementName} "${attribute}": "${sql}"`,
                 );
@@ -281,7 +284,7 @@ export const replaceLightdashValues = (
                 isEmptyString && allowEmptyKeys.has(attribute);
             if ((isEmptyArray || isEmptyString) && !emptyIsAllowed) {
                 missingReferences.add(attribute);
-                if (!throwOnMissing) return acc;
+                if (!throwOnMissing) return placeholder;
                 throw new ForbiddenError(
                     `Invalid or missing ${replacementName} "${attribute}": "${sql}"`,
                 );
@@ -310,10 +313,13 @@ export const replaceLightdashValues = (
                         : quotedValue;
             }
 
-            return acc.replace(sqlAttribute, valueString);
+            return valueString;
         },
-        sql,
     );
+
+    if (references.size === 0) {
+        return { replacedSql: sql, references, missingReferences };
+    }
 
     return {
         // NOTE: Wrap the replaced user attributes in parentheses to avoid issues with AND/OR operators
@@ -338,7 +344,11 @@ export const replaceUserAttributes = (
         userAttributes,
         quoteChar,
         wrapChar,
-        { escapeString },
+        {
+            // Hide references inside values from the intrinsic pass below
+            escapeString: (value) =>
+                escapeString(value).replaceAll('${', '$\0{'),
+        },
     );
 
     // Replace intrinsic user attributes in the SQL filter
@@ -351,7 +361,7 @@ export const replaceUserAttributes = (
         { escapeString },
     );
 
-    return replacedSql;
+    return replacedSql.replaceAll('$\0{', '${');
 };
 
 export const replaceUserAttributesAsStrings = (
@@ -508,15 +518,51 @@ export const sortQuarterName = (fieldSql: string, descending: boolean) => `(
             ELSE 0
         END
     )${descending ? ' DESC' : ''}`;
-// Remove comments and limit clauses from SQL
-export const removeComments = (sql: string): string => {
-    let s = sql.trim();
-    // remove single-line comments
-    s = s.replace(/--.*$/gm, '');
-    // remove multi-line comments
-    s = s.replace(/\/\*[\s\S]*?\*\//g, '');
-    return s;
+const ANSI_QUOTED = /'[^']*'|"[^"]*"/.source;
+const BACKSLASH_QUOTED = /'(?:[^'\\]|\\[\s\S])*'|"(?:[^"\\]|\\[\s\S])*"|`[^`]*`/
+    .source;
+const DOLLAR_QUOTED = /(?<![\w$])\$(?<tag>\w*)\$[\s\S]*?\$\k<tag>\$/.source;
+const RAW_QUOTED = /\b[rR]'[^']*'|\b[rR]"[^"]*"/.source;
+const E_QUOTED = /\b[eE]'(?:[^'\\]|\\[\s\S])*'/.source;
+const TRIPLE_QUOTED = /'''(?:[^\\]|\\[\s\S])*?'''|"""(?:[^\\]|\\[\s\S])*?"""/
+    .source;
+
+const getQuotedPattern = (adapterType: SupportedDbtAdapter): string => {
+    switch (adapterType) {
+        case SupportedDbtAdapter.POSTGRES:
+        case SupportedDbtAdapter.DUCKDB:
+            return `${E_QUOTED}|${DOLLAR_QUOTED}|${ANSI_QUOTED}`;
+        case SupportedDbtAdapter.TRINO:
+        case SupportedDbtAdapter.ATHENA:
+            return ANSI_QUOTED;
+        case SupportedDbtAdapter.BIGQUERY:
+            return `${TRIPLE_QUOTED}|${BACKSLASH_QUOTED}`;
+        case SupportedDbtAdapter.DATABRICKS:
+        case SupportedDbtAdapter.SPARK:
+            return `${RAW_QUOTED}|${BACKSLASH_QUOTED}`;
+        case SupportedDbtAdapter.SNOWFLAKE:
+        case SupportedDbtAdapter.REDSHIFT:
+        case SupportedDbtAdapter.CLICKHOUSE:
+            return `${DOLLAR_QUOTED}|${BACKSLASH_QUOTED}`;
+        default:
+            return assertUnreachable(adapterType, 'Unknown adapter type');
+    }
 };
+
+// Remove comments, leaving comment-like text inside quotes untouched
+export const removeComments = (
+    sql: string,
+    adapterType: SupportedDbtAdapter,
+): string =>
+    sql
+        .trim()
+        .replace(
+            new RegExp(
+                `(${getQuotedPattern(adapterType)})|--.*$|/\\*[\\s\\S]*?\\*/`,
+                'gm',
+            ),
+            (_match, quoted: string | undefined) => quoted ?? '',
+        );
 // Remove trailing semicolon
 export const removeTrailingSemicolon = (sql: string): string =>
     sql.trim().replace(/;+$/g, '').trim();
@@ -524,8 +570,9 @@ export const removeTrailingSemicolon = (sql: string): string =>
 // Replace strings with placeholders and return the placeholders
 const replaceStringsWithPlaceholders = (
     sql: string,
+    adapterType: SupportedDbtAdapter,
 ): { sqlWithoutStrings: string; placeholders: string[] } => {
-    const stringRegex = /('([^'\\]|\\.)*')|("([^"\\]|\\.)*")/gm;
+    const stringRegex = new RegExp(getQuotedPattern(adapterType), 'g');
     const placeholders: string[] = [];
     let index = 0;
     const sqlWithoutStrings = sql.replace(stringRegex, (match) => {
@@ -554,12 +601,16 @@ export interface LimitOffsetClause {
 // Extract the outer limit and offset clauses from a SQL query
 export const extractOuterLimitOffsetFromSQL = (
     sql: string,
+    adapterType: SupportedDbtAdapter,
 ): LimitOffsetClause | undefined => {
     let s = sql.trim();
     // remove comments
-    s = removeComments(s);
+    s = removeComments(s, adapterType);
     // replace strings with placeholders
-    const { sqlWithoutStrings } = replaceStringsWithPlaceholders(s);
+    const { sqlWithoutStrings } = replaceStringsWithPlaceholders(
+        s,
+        adapterType,
+    );
     // match both LIMIT and optional OFFSET in any order
     const limitOffsetRegex =
         /\b(?:(?:limit\s+(\d+)(?:\s+offset\s+(\d+))?)|(?:offset\s+(\d+)\s+limit\s+(\d+)))\s*(?:;|\s*$)/gi;
@@ -585,13 +636,18 @@ export const extractOuterLimitOffsetFromSQL = (
 };
 
 // Remove the outermost limit and offset clauses from SQL
-export const removeCommentsAndOuterLimitOffset = (sql: string): string => {
+export const removeCommentsAndOuterLimitOffset = (
+    sql: string,
+    adapterType: SupportedDbtAdapter,
+): string => {
     let s = sql.trim();
     // remove comments
-    s = removeComments(s);
+    s = removeComments(s, adapterType);
     // replace strings with placeholders
-    const { sqlWithoutStrings, placeholders } =
-        replaceStringsWithPlaceholders(s);
+    const { sqlWithoutStrings, placeholders } = replaceStringsWithPlaceholders(
+        s,
+        adapterType,
+    );
     // remove either "LIMIT x OFFSET y" or "OFFSET y LIMIT x" at the end of the query
     const limitOffsetRegex =
         /(\b(?:(?:limit\s+\d+(?:\s+offset\s+\d+)?)|(?:offset\s+\d+\s+limit\s+\d+))\s*(?:;|\s*)?)$/i;
@@ -612,32 +668,41 @@ export const removeCommentsAndOuterLimitOffset = (sql: string): string => {
 export const applyLimitToSqlQuery = ({
     sqlQuery,
     limit,
+    adapterType,
 }: {
     sqlQuery: string;
     limit: number | null | undefined;
+    adapterType: SupportedDbtAdapter;
 }): string => {
     // do nothing if limit is undefined or the statement can't take a limit
     if (limit === undefined || isMetadataStatement(sqlQuery)) {
         // strip any trailing semicolons and comments
-        let sql = removeComments(sqlQuery);
+        let sql = removeComments(sqlQuery, adapterType);
         sql = sql.trim().replace(/;+$/g, '');
         return sql.trim();
     }
     if (limit === null) {
-        return removeCommentsAndOuterLimitOffset(sqlQuery);
+        return removeCommentsAndOuterLimitOffset(sqlQuery, adapterType);
     }
     // get any existing outer limit and offset from the SQL query
-    const existingLimitOffset = extractOuterLimitOffsetFromSQL(sqlQuery);
+    const existingLimitOffset = extractOuterLimitOffsetFromSQL(
+        sqlQuery,
+        adapterType,
+    );
     // calculate the new limit
     const limitToAppend =
         existingLimitOffset?.limit !== undefined
             ? Math.min(existingLimitOffset.limit, limit)
             : limit;
     // remove comments and limit/offset clauses from the SQL query
-    const sqlWithoutCommentsAndLimits =
-        removeCommentsAndOuterLimitOffset(sqlQuery);
+    const sqlWithoutCommentsAndLimits = removeCommentsAndOuterLimitOffset(
+        sqlQuery,
+        adapterType,
+    );
     // append the limit and offset (if any) to the SQL query
-    let result = `${sqlWithoutCommentsAndLimits} LIMIT ${limitToAppend}`;
+    // A remaining `--` may still be a comment, so keep it off the LIMIT line
+    const separator = sqlWithoutCommentsAndLimits.includes('--') ? '\n' : ' ';
+    let result = `${sqlWithoutCommentsAndLimits}${separator}LIMIT ${limitToAppend}`;
     if (existingLimitOffset?.offset !== undefined) {
         result += ` OFFSET ${existingLimitOffset.offset}`;
     }
@@ -943,8 +1008,16 @@ export const getCustomBinDimensionSql = ({
                 break;
 
             case BinType.CUSTOM_GROUP:
+                const binGroups = customDimension.customGroups.map((group) => ({
+                    ...group,
+                    name: markBracesAsData(group.name),
+                    values: group.values.map((rule) => ({
+                        ...rule,
+                        value: markBracesAsData(rule.value),
+                    })),
+                }));
                 const customGroupExpr = getCustomGroupSelectSql({
-                    binGroups: customDimension.customGroups,
+                    binGroups,
                     baseDimensionSql: dimension.compiledSql,
                     warehouseSqlBuilder,
                 });
@@ -953,7 +1026,7 @@ export const getCustomBinDimensionSql = ({
                     `${customGroupExpr} AS ${quotedDimensionName}`;
 
                 selects[orderDimensionId] = `${getCustomGroupOrderSql({
-                    binGroups: customDimension.customGroups,
+                    binGroups,
                     baseDimensionSql: dimension.compiledSql,
                     warehouseSqlBuilder,
                 })} AS ${quotedDimensionOrder}`;

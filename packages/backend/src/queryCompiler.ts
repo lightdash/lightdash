@@ -26,6 +26,7 @@ import {
     isSqlTableCalculation,
     isTemplateTableCalculation,
     lightdashVariablePattern,
+    markBracesAsData,
     MetricQuery,
     MetricType,
     PivotConfiguration,
@@ -43,7 +44,10 @@ import {
 } from '@lightdash/formula';
 import { mapAdapterToFormulaDialect } from './formulaDialectMapper';
 import { compileTableCalculationFromTemplate } from './tableCalculationTemplateQueryCompiler';
-import { getDimensionFromId } from './utils/QueryBuilder/utils';
+import {
+    getDimensionFromId,
+    withValuesMarkedAsData,
+} from './utils/QueryBuilder/utils';
 
 const formatFormulaError = (displayName: string, error: unknown): string => {
     const message = error instanceof Error ? error.message : String(error);
@@ -231,8 +235,8 @@ const compileTableCalculation = (
 };
 
 // Caller-created identifiers are later rendered inside quoted SQL identifiers.
-// Reject every dialect's field quote chars and backslash before rendering.
-const forbiddenIdentifierChars = /["`\\]/;
+// Reject every dialect's field quote chars, backslash and template syntax before rendering.
+const forbiddenIdentifierChars = /["`\\]|[{$]\{|\{%/;
 
 const assertSafeGeneratedIdentifier = (
     value: string,
@@ -240,7 +244,7 @@ const assertSafeGeneratedIdentifier = (
 ): void => {
     if (forbiddenIdentifierChars.test(value)) {
         throw new CompileError(
-            `Invalid ${description} "${value}": identifiers cannot contain quote or backslash characters.`,
+            `The ${description} "${value}" cannot contain quote or backslash characters, or template syntax.`,
         );
     }
 };
@@ -335,7 +339,14 @@ const compileTableCalculations = (
             sortFields,
             customBinDimensionIds,
         );
-        compiledTableCalculations.push(compiled);
+        compiledTableCalculations.push(
+            isFormulaTableCalculation(tableCalculation)
+                ? {
+                      ...compiled,
+                      compiledSql: markBracesAsData(compiled.compiledSql),
+                  }
+                : compiled,
+        );
     }
 
     return compiledTableCalculations;
@@ -447,7 +458,9 @@ const compileAdditionalMetric = ({
             {},
         );
     }
-    const exploreCompiler = new ExploreCompiler(warehouseSqlBuilder);
+    const exploreCompiler = new ExploreCompiler(
+        withValuesMarkedAsData(warehouseSqlBuilder),
+    );
 
     const metric = convertAdditionalMetric({ additionalMetric, table });
     const compiledMetric = exploreCompiler.compileMetricSql(

@@ -12873,6 +12873,7 @@ export class ProjectService
                 const cteWithLimit = applyLimitToSqlQuery({
                     sqlQuery: sql,
                     limit: maxLimit,
+                    adapterType: warehouseClient.getAdapterType(),
                 });
 
                 const results = await warehouseClient.runQuery(
@@ -12900,8 +12901,6 @@ export class ProjectService
     }> {
         const { organizationUuid } =
             await this.projectModel.getSummary(projectUuid);
-
-        const query = applyLimitToSqlQuery({ sqlQuery: sql, limit });
 
         return this.warehouseClientFactory.withWarehouseClient(
             {
@@ -12942,6 +12941,12 @@ export class ProjectService
                         usingStreaming: true,
                         onboardingFlow: 'new',
                     },
+                });
+
+                const query = applyLimitToSqlQuery({
+                    sqlQuery: sql,
+                    limit,
+                    adapterType: warehouseClient.getAdapterType(),
                 });
 
                 this.logger.debug(`Stream query against warehouse`);

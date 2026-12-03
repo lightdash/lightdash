@@ -265,9 +265,6 @@ export class PostgresSqlBuilder extends WarehouseBaseSqlBuilder {
                 .replaceAll("'", "''")
                 // PostgreSQL LIKE wildcards need to be escaped with backslashes
                 .replaceAll('\\', '\\\\') // Escape backslashes first
-                // Remove SQL comments (-- and /* */)
-                .replace(/--.*$/gm, '')
-                .replace(/\/\*[\s\S]*?\*\//g, '')
                 // Remove null bytes
                 .replaceAll('\0', '')
         );

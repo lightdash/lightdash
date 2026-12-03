@@ -15966,6 +15966,7 @@ export class AsyncQueryService extends ProjectService {
             applyLimitToSqlQuery({
                 sqlQuery: sqlWithParameters,
                 limit: undefined,
+                adapterType: warehouseClient.getAdapterType(),
             }),
             referenceCtes,
         )}`;

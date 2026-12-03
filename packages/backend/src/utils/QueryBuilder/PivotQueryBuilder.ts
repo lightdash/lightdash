@@ -2410,6 +2410,7 @@ export class PivotQueryBuilder {
         return applyLimitToSqlQuery({
             sqlQuery: this.sql,
             limit: null,
+            adapterType: this.warehouseSqlBuilder.getAdapterType(),
         }).replace(/;\s*$/, '');
     }
 

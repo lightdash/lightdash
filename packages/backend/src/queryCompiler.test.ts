@@ -1811,6 +1811,7 @@ describe('compileMetricQuery rejects injected generated identifiers and template
         'injected" DESC --',
         'injected` DESC --',
         'injected\\',
+        'injected{{ 1 }}',
     ];
 
     it.each(injectedIdentifiers)(
