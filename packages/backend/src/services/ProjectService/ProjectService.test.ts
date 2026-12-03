@@ -119,6 +119,7 @@ import {
     type ExploreError,
     type Job,
     type LightdashProjectConfig,
+    type LightdashProjectParameter,
     type MergeQuery,
     type MergeQueryMetricSource,
     type PlainExploreNameOwners,
@@ -533,6 +534,7 @@ const projectModel = {
     getPreAggregateRefreshSummary:
         vi.fn<ProjectModel['getPreAggregateRefreshSummary']>(),
     getTableGroups: vi.fn(async () => ({})),
+    findProjectDefaults: vi.fn(async () => null),
     getCachedExploreNames: vi.fn(async () => []),
     getWarehouseFromCache: vi.fn(async () => undefined),
     saveWarehouseToCache: vi.fn(async () => undefined),
@@ -770,6 +772,7 @@ const catalogModel = {
 
 const tagsModel = {
     replaceYamlTags: vi.fn(async () => ({ yamlTagsToCreateOrUpdate: [] })),
+    getYamlTags: vi.fn(async () => []),
 };
 
 const projectCompileLogModel = {
@@ -18746,6 +18749,336 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                         from_c: { label: 'from_c' },
                     },
                 },
+            });
+        });
+
+        describe('the last saved project config of a skipped source', () => {
+            const savedAt = new Date('2026-08-16T00:00:00.000Z');
+            const savedYamlTag = (yamlReference: string, name: string) => ({
+                tag_uuid: `${yamlReference}-tag-uuid`,
+                project_uuid: 'project-uuid',
+                name,
+                color: 'gray',
+                created_by_user_uuid: null,
+                created_at: savedAt,
+                yaml_reference: yamlReference,
+            });
+            const savedParameter = (
+                name: string,
+                config: LightdashProjectParameter,
+            ) => ({
+                project_uuid: 'project-uuid',
+                name,
+                config,
+                created_at: savedAt,
+            });
+            const lastSaved = {
+                yamlTags: [
+                    savedYamlTag('from_b', 'From b'),
+                    savedYamlTag('from_c', 'Old from_c'),
+                    savedYamlTag('removed_from_c', 'Removed from c'),
+                ],
+                parameters: [
+                    savedParameter('b_param', { label: 'B param' }),
+                    savedParameter('c_param', { label: 'Old c param' }),
+                ],
+                tableGroups: { b_group: { label: 'B group' } } as Record<
+                    string,
+                    { label: string }
+                >,
+            };
+            const nothingSaved: typeof lastSaved = {
+                yamlTags: [],
+                parameters: [],
+                tableGroups: {},
+            };
+            const withMeta = (
+                manifest: DbtManifest,
+                uniqueId: string,
+                category: string,
+            ) => {
+                const copy = structuredClone(manifest);
+                (
+                    copy.nodes[uniqueId] as unknown as {
+                        meta: Record<string, unknown>;
+                    }
+                ).meta = { spotlight: { categories: [category] } };
+                return copy;
+            };
+            const adapterWithConfig = (
+                manifest: DbtManifest,
+                config: Omit<LightdashProjectConfig, 'spotlight'> & {
+                    categories: Record<string, { label: string }>;
+                },
+            ) => {
+                const { categories, ...rest } = config;
+                return {
+                    ...buildAdapterWithManifest(manifest),
+                    getLightdashProjectConfig: vi.fn(async () => ({
+                        spotlight: { default_visibility: 'show', categories },
+                        ...rest,
+                    })),
+                } as unknown as ProjectAdapter;
+            };
+            const compileWithSources = async ({
+                flagOn = true,
+                sourceBFails,
+                withSourceB = true,
+                saved,
+            }: {
+                flagOn?: boolean;
+                sourceBFails: boolean;
+                withSourceB?: boolean;
+                saved: typeof lastSaved;
+            }) => {
+                const projectService = buildService(2);
+                vi.spyOn(
+                    projectService.featureFlagModel,
+                    'get',
+                ).mockImplementation(async (args) => {
+                    const { featureFlagId } = args as {
+                        featureFlagId: string;
+                    };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            flagOn &&
+                            featureFlagId ===
+                                FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                });
+                const getYamlTags = vi.fn(async () => saved.yamlTags);
+                Object.assign(projectService, {
+                    tagsModel: { ...tagsModel, getYamlTags },
+                    projectParametersModel: {
+                        find: vi.fn(async () => saved.parameters),
+                        replace: vi.fn(async () => undefined),
+                    },
+                    projectModel: {
+                        ...projectModel,
+                        getTableGroups: vi.fn(async () => saved.tableGroups),
+                        countCachedExploresForDbtSource: vi.fn(async () => 1),
+                    },
+                });
+                const sourceB = { ...buildSource('source-b'), precedence: 1 };
+                const sourceC = { ...buildSource('source-c'), precedence: 2 };
+                const sourceBAdapter = adapterWithConfig(sourceManifest(), {
+                    categories: { from_b: { label: 'From b' } },
+                    parameters: { b_param: { label: 'B param' } },
+                    table_groups: { b_group: { label: 'B group' } },
+                });
+                const sourceAdapters = new Map<unknown, ProjectAdapter>([
+                    [
+                        sourceB.dbtConnection,
+                        sourceBFails
+                            ? ({
+                                  ...sourceBAdapter,
+                                  getDbtManifest: vi.fn(async () => {
+                                      throw new Error(
+                                          'Remote branch not found',
+                                      );
+                                  }),
+                              } as unknown as ProjectAdapter)
+                            : sourceBAdapter,
+                    ],
+                    [
+                        sourceC.dbtConnection,
+                        adapterWithConfig(
+                            withMeta(
+                                buildManifest([
+                                    {
+                                        uniqueId: 'model.pkg_c.payments',
+                                        name: 'payments',
+                                        packageName: 'pkg_c',
+                                    },
+                                ]),
+                                'model.pkg_c.payments',
+                                'from_b',
+                            ),
+                            {
+                                categories: { from_c: { label: 'from_c' } },
+                                parameters: { c_param: { label: 'C param' } },
+                            },
+                        ),
+                    ],
+                ]);
+                vi.spyOn(
+                    projectService,
+                    'buildSourceAdapter',
+                ).mockImplementation(async (dbtConnection) =>
+                    sourceAdapters.get(dbtConnection)!,
+                );
+                const resolved =
+                    await projectService.buildMergedManifestAdapter({
+                        userUuid: 'user-uuid',
+                        projectUuid: 'project-uuid',
+                        organizationUuid: 'org-uuid',
+                        primary: {
+                            ...primary,
+                            cachedWarehouse: {
+                                warehouseCatalog: {},
+                                warehouseTables: {},
+                                onWarehouseCatalogChange: vi.fn(),
+                            },
+                            connection: {
+                                ...primary.connection,
+                                deriveClient: () => ({
+                                    ...warehouseClientMock,
+                                    getCatalog: vi.fn(async () => ({
+                                        analytics: {
+                                            public: {
+                                                orders: {
+                                                    id: DimensionType.NUMBER,
+                                                },
+                                                payments: {
+                                                    id: DimensionType.NUMBER,
+                                                },
+                                            },
+                                        },
+                                    })),
+                                }),
+                            },
+                            adapter: adapterWithConfig(primaryManifest(), {
+                                categories: {
+                                    from_primary: { label: 'from_primary' },
+                                },
+                            }),
+                        },
+                        sources: withSourceB ? [sourceB, sourceC] : [sourceC],
+                        manifestFetchAdapters: [],
+                    });
+                const adapter = resolved.adapter as DbtBaseProjectAdapter;
+                const explores = await adapter.compileAllExplores(
+                    undefined,
+                    false,
+                    true,
+                    true,
+                );
+                const payments = explores.find(
+                    (explore) =>
+                        explore.dbtModelIdentity?.modelName === 'payments',
+                )!;
+                return {
+                    resolved,
+                    getYamlTags,
+                    paymentsErrors:
+                        'errors' in payments
+                            ? payments.errors.map(({ message }) => message)
+                            : [],
+                    config: await adapter.getLightdashProjectConfig(),
+                };
+            };
+
+            it('keeps the categories, parameters and table groups of a failed source so the other sources compile', async () => {
+                const { resolved, paymentsErrors, config } =
+                    await compileWithSources({
+                        sourceBFails: true,
+                        saved: lastSaved,
+                    });
+
+                expect(resolved.failedDbtSourceUuids).toEqual([
+                    'source-b-uuid',
+                ]);
+                expect(paymentsErrors).toEqual([]);
+                expect(config.spotlight.categories).toMatchObject({
+                    from_b: { label: 'From b', color: 'gray' },
+                });
+                expect(config.parameters).toMatchObject({
+                    b_param: { label: 'B param' },
+                });
+                expect(config.table_groups).toEqual({
+                    b_group: { label: 'B group' },
+                });
+                expect(resolved.connectionWarnings).toEqual([
+                    expect.stringContaining(
+                        'Source "source-b" failed: could not parse, list models, or validate the manifest; kept its 1 explores from the last successful refresh, and its project config from that refresh is still in use.',
+                    ),
+                ]);
+            });
+
+            it('uses the value of a source of this compile over the last saved value of the same key', async () => {
+                const { config } = await compileWithSources({
+                    sourceBFails: true,
+                    saved: lastSaved,
+                });
+
+                expect(config.spotlight.categories?.from_c).toEqual({
+                    label: 'from_c',
+                });
+                expect(config.parameters?.c_param).toEqual({
+                    label: 'C param',
+                });
+            });
+
+            it('reads no saved config when no source fails', async () => {
+                const { getYamlTags, paymentsErrors, config } =
+                    await compileWithSources({
+                        sourceBFails: false,
+                        saved: lastSaved,
+                    });
+
+                expect(getYamlTags).not.toHaveBeenCalled();
+                expect(paymentsErrors).toEqual([]);
+                expect(
+                    Object.keys(config.spotlight.categories ?? {}).sort(),
+                ).toEqual(['from_b', 'from_c', 'from_primary']);
+            });
+
+            it('keeps nothing on the first compile of a project', async () => {
+                const { resolved, paymentsErrors, config } =
+                    await compileWithSources({
+                        sourceBFails: true,
+                        saved: nothingSaved,
+                    });
+
+                expect(resolved.failedDbtSourceUuids).toEqual([
+                    'source-b-uuid',
+                ]);
+                expect(paymentsErrors).toEqual([
+                    expect.stringContaining('Invalid spotlight categories'),
+                ]);
+                expect(
+                    Object.keys(config.spotlight.categories ?? {}).sort(),
+                ).toEqual(['from_c', 'from_primary']);
+                expect(config.parameters).toEqual({
+                    c_param: { label: 'C param' },
+                });
+            });
+
+            it('drops the config of a removed source', async () => {
+                const { getYamlTags, paymentsErrors, config } =
+                    await compileWithSources({
+                        sourceBFails: false,
+                        withSourceB: false,
+                        saved: lastSaved,
+                    });
+
+                expect(getYamlTags).not.toHaveBeenCalled();
+                expect(paymentsErrors).toEqual([
+                    expect.stringContaining('Invalid spotlight categories'),
+                ]);
+                expect(
+                    Object.keys(config.spotlight.categories ?? {}).sort(),
+                ).toEqual(['from_c', 'from_primary']);
+                expect(config.table_groups).toBeUndefined();
+            });
+
+            it('reads no saved config and keeps the warning text with the flag off', async () => {
+                const { resolved, getYamlTags } = await compileWithSources({
+                    flagOn: false,
+                    sourceBFails: true,
+                    saved: lastSaved,
+                });
+
+                expect(getYamlTags).not.toHaveBeenCalled();
+                expect(resolved.connectionWarnings).toEqual([
+                    expect.stringContaining(
+                        'kept its 1 explores from the last successful refresh.',
+                    ),
+                ]);
+                expect(resolved.connectionWarnings?.[0]).not.toContain(
+                    'project config',
+                );
             });
         });
 
