@@ -505,6 +505,11 @@ describe('AiAgentToolsService', () => {
         const searchFieldUniqueValues = vi
             .fn()
             .mockResolvedValue({ results: ['paid'] });
+        const getAsyncQueryResults = vi.fn().mockResolvedValue({
+            status: QueryHistoryStatus.READY,
+            rows: [],
+            columns: {},
+        });
         const service = makeService({
             explores: {
                 orders: makeExplore({
@@ -523,11 +528,7 @@ describe('AiAgentToolsService', () => {
             asyncQueryService: {
                 executeAsyncSqlQuery,
                 executeMetricQueryAndGetResults,
-                getAsyncQueryResults: vi.fn().mockResolvedValue({
-                    status: QueryHistoryStatus.READY,
-                    rows: [],
-                    columns: {},
-                }),
+                getAsyncQueryResults,
                 getQueryExecutionStats: vi.fn().mockResolvedValue(null),
             },
         });
@@ -554,6 +555,10 @@ describe('AiAgentToolsService', () => {
         });
 
         expect(executeAsyncSqlQuery).toHaveBeenCalledWith(
+            expect.objectContaining(viewerIdentity),
+        );
+        // Results are checked against the controls they were run with
+        expect(getAsyncQueryResults).toHaveBeenCalledWith(
             expect.objectContaining(viewerIdentity),
         );
         expect(executeMetricQueryAndGetResults).toHaveBeenCalledWith(

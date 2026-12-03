@@ -218,6 +218,9 @@ export class MergeQuerySource implements QuerySourceClient {
                 labelBySourceId,
                 parameters,
                 invalidateCache: args.invalidateCache,
+                userAttributeOverrides: args.userAttributeOverrides,
+                intrinsicUserAttributeOverrides:
+                    args.intrinsicUserAttributeOverrides,
             });
         return { queryUuid, cacheHit: false };
     }
