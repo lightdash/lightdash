@@ -1,3 +1,10 @@
+# [3.505.0](https://github.com/lightdash/lightdash/compare/3.504.0...3.505.0) (2026-12-03)
+
+
+### Features
+
+* run a Google Sheets sync once from the editor ([#33915](https://github.com/lightdash/lightdash/issues/33915)) ([1a0878f](https://github.com/lightdash/lightdash/commit/1a0878f6d1dee201e77c39e1757acb7d9cd84c1f))
+
 # [3.504.0](https://github.com/lightdash/lightdash/compare/3.503.0...3.504.0) (2026-12-03)
 
 
