@@ -1,3 +1,10 @@
+# [3.511.0](https://github.com/lightdash/lightdash/compare/3.510.0...3.511.0) (2026-12-03)
+
+
+### Features
+
+* show the book-a-call prompt for every write refused in demo mode ([#33974](https://github.com/lightdash/lightdash/issues/33974)) ([14fb780](https://github.com/lightdash/lightdash/commit/14fb78035245ae52eb16519e8502b5cac1a4f31c))
+
 # [3.510.0](https://github.com/lightdash/lightdash/compare/3.509.2...3.510.0) (2026-12-03)
 
 
