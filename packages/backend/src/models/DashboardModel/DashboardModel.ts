@@ -92,7 +92,6 @@ import {
     ProjectTableName,
 } from '../../database/entities/projects';
 import {
-    latestSavedChartVersionColumnSql,
     SavedChartAdditionalMetricTableName,
     SavedChartCustomSqlDimensionsTableName,
     SavedChartsTableName,
@@ -850,7 +849,7 @@ export class DashboardModel {
                         `COALESCE(ARRAY_AGG(DISTINCT ${SavedChartsTableName}.saved_query_uuid) FILTER (WHERE ${SavedChartsTableName}.saved_query_uuid IS NOT NULL), '{}')`,
                     ),
                     customDimensionIdsByTile: this.database.raw(
-                        `COALESCE(JSONB_OBJECT_AGG(${DashboardTileChartTableName}.dashboard_tile_uuid, (SELECT COALESCE(JSONB_AGG(cd.id), '[]') FROM ${SavedChartCustomSqlDimensionsTableName} cd WHERE cd.saved_queries_version_id = ${latestSavedChartVersionColumnSql('saved_queries_version_id')})) FILTER (WHERE ${SavedChartsTableName}.saved_query_uuid IS NOT NULL), '{}')`,
+                        `COALESCE(JSONB_OBJECT_AGG(${DashboardTileChartTableName}.dashboard_tile_uuid, (SELECT COALESCE(JSONB_AGG(cd.id), '[]') FROM ${SavedChartCustomSqlDimensionsTableName} cd WHERE cd.saved_queries_version_id = (SELECT MAX(v.saved_queries_version_id) FROM ${SavedChartVersionsTableName} v WHERE v.saved_query_id = ${SavedChartsTableName}.saved_query_id))) FILTER (WHERE ${SavedChartsTableName}.saved_query_uuid IS NOT NULL), '{}')`,
                     ),
                 })
                 .from(cteName)
