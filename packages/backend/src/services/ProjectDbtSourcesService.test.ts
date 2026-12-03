@@ -83,6 +83,10 @@ const projectModel = {
     updateDbtSourceName: vi.fn(async () => undefined),
     removeDbtSourceAndItsExplores: vi.fn(async () => undefined),
     hasPrimaryExploreNameAllocations: vi.fn(async () => false),
+    runInDbtSourceWriteLock: vi.fn(
+        async (_projectUuid: string, writes: () => Promise<unknown>) =>
+            writes(),
+    ),
 };
 
 const projectDbtSourcesModel = {

@@ -650,6 +650,26 @@ export class ProjectDbtSourcesService extends BaseService {
             data.warehouseLocation,
             null,
         );
+        return this.projectModel.runInDbtSourceWriteLock(projectUuid, () =>
+            this.addSourceInWriteOrder(
+                account,
+                organizationUuid,
+                projectUuid,
+                data.name,
+                dbtConnection,
+                warehouseLocation,
+            ),
+        );
+    }
+
+    private async addSourceInWriteOrder(
+        account: Account,
+        organizationUuid: string,
+        projectUuid: string,
+        name: string,
+        dbtConnection: DbtProjectConfig,
+        warehouseLocation: WarehouseLocation | undefined,
+    ): Promise<ProjectDbtSourceSummary> {
         const hasNoProjectDbtSource = await this.hasNoProjectDbtSource(
             account,
             organizationUuid,
@@ -657,7 +677,7 @@ export class ProjectDbtSourcesService extends BaseService {
         );
         const identity =
             await this.projectModel.getDbtSourceIdentity(projectUuid);
-        if (!hasNoProjectDbtSource && data.name === identity.dbtSourceName) {
+        if (!hasNoProjectDbtSource && name === identity.dbtSourceName) {
             throw new AlreadyExistsError(
                 `A dbt source named "${identity.dbtSourceName}" already exists on this project`,
             );
@@ -667,7 +687,7 @@ export class ProjectDbtSourcesService extends BaseService {
                 account,
                 organizationUuid,
                 projectUuid,
-                data.name,
+                name,
                 identity.dbtSourceName,
             );
         const existing =
@@ -681,7 +701,7 @@ export class ProjectDbtSourcesService extends BaseService {
         const created = await this.projectDbtSourcesModel.createSource(
             projectUuid,
             {
-                name: data.name,
+                name,
                 isPrimary: false,
                 precedence,
                 dbtConnection,
@@ -763,6 +783,24 @@ export class ProjectDbtSourcesService extends BaseService {
             projectUuid,
             'manage',
         );
+        return this.projectModel.runInDbtSourceWriteLock(projectUuid, () =>
+            this.updateSourceInWriteOrder(
+                account,
+                organizationUuid,
+                projectUuid,
+                projectDbtSourceUuid,
+                data,
+            ),
+        );
+    }
+
+    private async updateSourceInWriteOrder(
+        account: Account,
+        organizationUuid: string,
+        projectUuid: string,
+        projectDbtSourceUuid: string,
+        data: ApiUpdateProjectDbtSource,
+    ): Promise<ProjectDbtSourceSummary> {
         const identity =
             await this.projectModel.getDbtSourceIdentity(projectUuid);
         const hasNoProjectDbtSource = await this.hasNoProjectDbtSource(
@@ -926,6 +964,22 @@ export class ProjectDbtSourcesService extends BaseService {
             projectUuid,
             'manage',
         );
+        await this.projectModel.runInDbtSourceWriteLock(projectUuid, () =>
+            this.deleteSourceInWriteOrder(
+                account,
+                organizationUuid,
+                projectUuid,
+                projectDbtSourceUuid,
+            ),
+        );
+    }
+
+    private async deleteSourceInWriteOrder(
+        account: Account,
+        organizationUuid: string,
+        projectUuid: string,
+        projectDbtSourceUuid: string,
+    ): Promise<void> {
         if (
             await this.isIndividualDbtSourceCompileEnabled(
                 account,

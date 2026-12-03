@@ -344,6 +344,7 @@ export type ProjectModelArguments = {
 };
 
 const CACHED_EXPLORES_PG_LOCK_NAMESPACE = 1;
+const DBT_SOURCE_WRITES_PG_LOCK_NAMESPACE = 6;
 
 type CachedWarehouseCredentials = {
     credentials: CreateWarehouseCredentials;
@@ -603,6 +604,19 @@ export class ProjectModel {
                 19350431,
                 organization.organization_id,
             ]);
+            return callback();
+        });
+    }
+
+    async runInDbtSourceWriteLock<T>(
+        projectUuid: string,
+        callback: () => Promise<T>,
+    ): Promise<T> {
+        return this.database.transaction(async (trx) => {
+            await trx.raw(
+                `SELECT pg_advisory_xact_lock(${DBT_SOURCE_WRITES_PG_LOCK_NAMESPACE}, project_id) FROM ?? WHERE project_uuid = ?`,
+                [ProjectTableName, projectUuid],
+            );
             return callback();
         });
     }
