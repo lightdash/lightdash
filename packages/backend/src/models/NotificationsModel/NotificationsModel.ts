@@ -26,8 +26,10 @@ type NotificationsModelArguments = {
 
 export type CreateInAppNotification = DbInAppNotificationMetadata & {
     userUuid: string;
-    eventKey: string;
-};
+} & (
+        | { eventKey: string; notificationId?: never }
+        | { notificationId: string; eventKey?: never }
+    );
 
 export class NotificationsModel {
     private readonly database: Knex;
@@ -174,15 +176,17 @@ export class NotificationsModel {
     async createInAppNotification({
         userUuid,
         eventKey,
+        notificationId,
         ...metadata
     }: CreateInAppNotification): Promise<void> {
-        const notificationId = uuidV5(
-            JSON.stringify([userUuid, eventKey]),
-            metadata.organizationUuid,
-        );
         await this.database(NotificationsTableName)
             .insert({
-                notification_id: notificationId,
+                notification_id:
+                    notificationId ??
+                    uuidV5(
+                        JSON.stringify([userUuid, eventKey]),
+                        metadata.organizationUuid,
+                    ),
                 user_uuid: userUuid,
                 resource_uuid: null,
                 resource_type: DbNotificationResourceType.InApp,
