@@ -76,6 +76,8 @@ const CollapsableCard: FC<React.PropsWithChildren<CollapsableCardProps>> = ({
             flex={shouldExpand ? 1 : undefined}
             className={classes.card}
             data-collapsable-card
+            data-open={isOpen || undefined}
+            data-disabled={disabled || undefined}
             data-drop-active={isDropActive || undefined}
             {...dropProps}
             {...tourProps}
