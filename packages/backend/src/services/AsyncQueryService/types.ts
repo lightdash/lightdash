@@ -585,7 +585,7 @@ export type BoundDuckdbQueryReferences = {
     aiSignInCredentialUuid?: string;
     referenceCtes: string[];
     resultFileUris: string[];
-    resultFiles: DuckdbInputFile[];
+    openResultFileByUri: Map<string, DuckdbInputFile['open']>;
 };
 
 export type RunDuckdbQueryArgs = {

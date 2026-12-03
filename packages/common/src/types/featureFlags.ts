@@ -292,11 +292,6 @@ export enum FeatureFlags {
      */
     LiveSourceHydra = 'live-source-hydra',
     /**
-     * Experiment, org-scoped, off: composer DuckDB nodes poll their referenced
-     * queries every 50 → 200 ms instead of 500 → 2000 ms.
-     */
-    ComposerOptimizationFastReferenceWait = 'composer-optimization-fast-reference-wait',
-    /**
      * Experiment, org-scoped, off: composer DuckDB nodes read input files this
      * process downloaded, in a session with no network access.
      */

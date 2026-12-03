@@ -6501,7 +6501,6 @@ describe('AsyncQueryService', () => {
                 projectUuid,
                 references,
                 labelByTable: { deals: 'HubSpot deals' },
-                backoff: null,
             });
 
         await expect(

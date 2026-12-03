@@ -243,8 +243,10 @@ import * as Sentry from '@sentry/node';
 import { omit } from 'es-toolkit/compat';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { Readable, Writable } from 'stream';
-import { buffer } from 'stream/consumers';
 import { getEmbeddedUsageAttribution } from '../../analytics/embeddedUsage';
 import { DownloadCsv } from '../../analytics/LightdashAnalytics';
 import { getEmbedActorChartSpaceUuids } from '../../auth/account';
@@ -12222,12 +12224,10 @@ export class AsyncQueryService extends ProjectService {
         projectUuid,
         references,
         labelByTable,
-        backoff,
     }: {
         projectUuid: string;
         references: Record<string, string>;
         labelByTable: Record<string, string>;
-        backoff: { initialBackoffMs: number; maxBackoffMs: number } | null;
     }): Promise<Record<string, QueryHistory>> {
         const queries = new Map<string, Promise<QueryHistory>>();
         const completed = await Promise.all(
@@ -12242,7 +12242,6 @@ export class AsyncQueryService extends ProjectService {
                                 projectUuid,
                                 timeoutMs:
                                     AsyncQueryService.REFERENCE_WAIT_TIMEOUT_MS,
-                                ...backoff,
                             },
                         );
                         queries.set(queryUuid, pending);
@@ -12340,11 +12339,9 @@ export class AsyncQueryService extends ProjectService {
                 return {
                     referenceCte: `${quoteDuckdbIdentifier(tableName)} AS (${select})`,
                     resultFileUri,
-                    load: async () =>
-                        buffer(
-                            await storageClient.getDownloadStream(
-                                key.replace(/\.jsonl$/i, ''),
-                            ),
+                    openResultFile: () =>
+                        storageClient.getDownloadStream(
+                            key.replace(/\.jsonl$/i, ''),
                         ),
                 };
             },
@@ -12356,14 +12353,12 @@ export class AsyncQueryService extends ProjectService {
         return {
             referenceCtes: bound.map(({ referenceCte }) => referenceCte),
             resultFileUris: bound.map(({ resultFileUri }) => resultFileUri),
-            resultFiles: [
-                ...new Map(
-                    bound.map(({ resultFileUri, load }) => [
-                        resultFileUri,
-                        { uri: resultFileUri, load },
-                    ]),
-                ).values(),
-            ],
+            openResultFileByUri: new Map(
+                bound.map(({ resultFileUri, openResultFile }) => [
+                    resultFileUri,
+                    openResultFile,
+                ]),
+            ),
             ...(credentialUuids.some(Boolean) ? { hasAgentResults: true } : {}),
             ...(credentialUuid &&
             credentialUuids.every((uuid) => uuid === credentialUuid)
@@ -12771,7 +12766,6 @@ export class AsyncQueryService extends ProjectService {
                                 projectUuid,
                                 references,
                                 labelByTable: {},
-                                backoff: null,
                             }),
                     );
 
@@ -15254,6 +15248,7 @@ export class AsyncQueryService extends ProjectService {
             user: { id: actor.userUuid },
             isRegisteredUser: () => actor.isRegisteredUser,
         };
+        let inputDirectory: string | null = null;
         try {
             let resolvedIdentityEnabled: boolean | null =
                 requestedIdentityEnabled;
@@ -15282,14 +15277,24 @@ export class AsyncQueryService extends ProjectService {
                     bound.aiSignInCredentialUuid,
                 );
             }
-            const { enabled: localInputs } = await this.featureFlagModel.get({
-                user: { organizationUuid },
-                featureFlagId: FeatureFlags.ComposerOptimizationLocalInputs,
-            });
+            if (
+                engine.kind === 'scopedToReferencedResults' &&
+                (
+                    await this.featureFlagModel.get({
+                        user: { organizationUuid },
+                        featureFlagId:
+                            FeatureFlags.ComposerOptimizationLocalInputs,
+                    })
+                ).enabled
+            ) {
+                inputDirectory = await fs.mkdtemp(
+                    path.join(os.tmpdir(), 'duckdb-inputs-'),
+                );
+            }
             const warehouseClient = this.resolveDuckdbQueryEngine(
                 engine,
                 bound,
-                localInputs,
+                inputDirectory,
             );
             const identityEnabled =
                 resolvedIdentityEnabled ??
@@ -15511,6 +15516,12 @@ export class AsyncQueryService extends ProjectService {
                 },
                 account,
             );
+        } finally {
+            if (inputDirectory) {
+                await fs
+                    .rm(inputDirectory, { recursive: true, force: true })
+                    .catch(() => {}); // best-effort cleanup
+            }
         }
     }
 
@@ -15711,7 +15722,7 @@ export class AsyncQueryService extends ProjectService {
     private resolveDuckdbQueryEngine(
         engine: DuckdbQueryEngine,
         bound: BoundDuckdbQueryReferences,
-        localInputs: boolean,
+        inputDirectory: string | null,
     ): WarehouseClient {
         switch (engine.kind) {
             case 'client':
@@ -15720,7 +15731,20 @@ export class AsyncQueryService extends ProjectService {
                 return this.composeEngineClient.createExecutionWarehouseClient({
                     storage: 'results',
                     scope: bound.resultFileUris,
-                    ...(localInputs ? { inputFiles: bound.resultFiles } : {}),
+                    ...(inputDirectory
+                        ? {
+                              inputFiles: [...bound.openResultFileByUri].map(
+                                  ([uri, open], index) => ({
+                                      uri,
+                                      path: path.join(
+                                          inputDirectory,
+                                          `${index}.jsonl`,
+                                      ),
+                                      open,
+                                  }),
+                              ),
+                          }
+                        : {}),
                 });
             default:
                 return assertUnreachable(engine, 'Unknown DuckDB query engine');
@@ -15754,18 +15778,12 @@ export class AsyncQueryService extends ProjectService {
                 return {
                     referenceCtes: references.referenceCtes,
                     resultFileUris: [],
-                    resultFiles: [],
+                    openResultFileByUri: new Map(),
                 };
             case 'queries': {
                 const referenceCount = Object.keys(
                     references.references,
                 ).length;
-                const { enabled: fastReferenceWait } =
-                    await this.featureFlagModel.get({
-                        user: { organizationUuid },
-                        featureFlagId:
-                            FeatureFlags.ComposerOptimizationFastReferenceWait,
-                    });
                 const completed = await this.traceComposerQueryStage(
                     'duckdb',
                     'wait_references',
@@ -15773,7 +15791,6 @@ export class AsyncQueryService extends ProjectService {
                         name: 'duckdb.query.wait_references',
                         attributes: {
                             'lightdash.referenceCount': referenceCount,
-                            'lightdash.fastReferenceWait': fastReferenceWait,
                         },
                     },
                     () =>
@@ -15781,9 +15798,6 @@ export class AsyncQueryService extends ProjectService {
                             projectUuid,
                             references: references.references,
                             labelByTable: references.labelByTable,
-                            backoff: fastReferenceWait
-                                ? { initialBackoffMs: 50, maxBackoffMs: 200 }
-                                : null,
                         }),
                 );
                 return this.traceComposerQueryStage(

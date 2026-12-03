@@ -38,6 +38,8 @@ import fsSync from 'fs';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
+import type { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
 import {
     AnalyticsQueryCancelledError,
     toAnalyticsQueryError,
@@ -223,15 +225,16 @@ export type DuckdbConnectionCredentials =
     | DuckdbS3Credentials
     | DuckdbParquetCredentials;
 
-/** A file an isolated session reads, loaded by the caller instead of DuckDB. */
+/** A file downloaded to `path` for an isolated session. The caller removes it. */
 export type DuckdbInputFile = {
     uri: string;
-    load: () => Promise<Buffer>;
+    path: string;
+    open: () => Promise<Readable>;
 };
 
 export type DuckdbWarehouseClientOptions = {
     agentSession?: boolean;
-    /** Read these files from a private directory, with no network access. */
+    /** Read only these files, with no network access. */
     inputFiles?: DuckdbInputFile[];
     /** Resource-constrained isolated sessions, used for materialization/parquet conversion and embedded databases. */
     resourceLimits?: DuckdbResourceLimits;
@@ -758,12 +761,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
 
     private readonly inputFiles: DuckdbInputFile[] | null;
 
-    private loadedInputFiles: Promise<Buffer[]> | null = null;
-
-    private readonly inputFilePaths = new WeakMap<
-        DuckdbConnection,
-        Map<string, string>
-    >();
+    private inputFilesDownload: Promise<void[]> | null = null;
 
     private allowsPreAggregateFileReads = false;
 
@@ -2366,53 +2364,45 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         };
     }
 
-    /** Bootstrap for isolated instances — no shared locks needed. */
-    /** Writes the input files next to the session, which then loses all other access. */
+    /** Leaves the session its input files and spill directory, and no network. */
     private async bootstrapOfflineSession(
         db: DuckdbConnection,
         tempDir: string,
         inputFiles: DuckdbInputFile[],
     ): Promise<void> {
-        this.loadedInputFiles ??= Promise.all(
-            inputFiles.map(({ load }) => load()),
-        );
-        const buffers = await this.loadedInputFiles;
-        const paths = new Map(
-            inputFiles.map(({ uri }, index) => [
-                uri,
-                path.join(tempDir, `input-${index}.jsonl`),
-            ]),
-        );
-        await Promise.all(
-            inputFiles.map(({ uri }, index) =>
-                fs.writeFile(paths.get(uri)!, buffers[index]),
+        this.inputFilesDownload ??= Promise.all(
+            inputFiles.map(async ({ open, path: filePath }) =>
+                pipeline(await open(), fsSync.createWriteStream(filePath)),
             ),
         );
-        this.inputFilePaths.set(db, paths);
+        await this.inputFilesDownload;
 
-        const directory = DuckdbWarehouseClient.escapeDuckdbString(tempDir);
-        await db.run(`SET temp_directory = '${directory}/spill';`);
+        const literal = (value: string) =>
+            `'${DuckdbWarehouseClient.escapeDuckdbString(value)}'`;
+        await db.run(`SET temp_directory = ${literal(tempDir)};`);
         await DuckdbWarehouseClient.applyResourceLimits(
             db,
             this.resourceLimits,
         );
-        await db.run(`SET allowed_directories = ['${directory}/'];`);
         await DuckdbWarehouseClient.hardenInstance(db);
+        await db.run(`SET allowed_directories = [${literal(`${tempDir}/`)}];`);
+        await db.run(
+            `SET allowed_paths = [${inputFiles.map((file) => literal(file.path)).join(', ')}];`,
+        );
         await db.run('SET enable_external_access = false;');
     }
 
-    private withInputFilePaths(db: DuckdbConnection, sql: string): string {
-        return [...(this.inputFilePaths.get(db) ?? [])].reduce(
-            (acc, [uri, filePath]) =>
-                acc.replaceAll(
-                    `'${DuckdbWarehouseClient.escapeDuckdbString(uri)}'`,
-                    () =>
-                        `'${DuckdbWarehouseClient.escapeDuckdbString(filePath)}'`,
-                ),
+    private withInputFilePaths(sql: string): string {
+        const literal = (value: string) =>
+            `'${DuckdbWarehouseClient.escapeDuckdbString(value)}'`;
+        return (this.inputFiles ?? []).reduce(
+            (acc, { uri, path: filePath }) =>
+                acc.replaceAll(literal(uri), () => literal(filePath)),
             sql,
         );
     }
 
+    /** Bootstrap for isolated instances — no shared locks needed. */
     private async bootstrapIsolatedSession(
         db: DuckdbConnection,
         tempDir: string,
@@ -3422,10 +3412,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     ): Promise<void> {
         const reportPhase = options?.onPhaseTiming;
         let hasEmittedRows = false;
+        const sql = this.withInputFilePaths(requestedSql);
         await this.withSession(
             async (db) => {
                 const sessionStart = performance.now();
-                const sql = this.withInputFilePaths(db, requestedSql);
                 if (options?.timezone) {
                     if (!this.isMotherduck()) {
                         await db.run(
@@ -3512,7 +3502,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             options?.tags?.organization_uuid,
             () => !hasEmittedRows,
             reportPhase,
-            requestedSql,
+            sql,
             options?.isQueuedQueryCancelled,
         );
     }
