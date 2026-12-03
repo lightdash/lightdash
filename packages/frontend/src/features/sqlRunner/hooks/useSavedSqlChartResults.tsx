@@ -49,15 +49,15 @@ type SavedSqlChartDashboardCommonArgs = SavedSqlChartBaseArgs & {
     dashboardSorts: SortField[];
     /** Keys the app's per-tile resolution leaves to the chart; set with the controls on */
     excludedParameterKeys?: string[];
+    /** Skips the results cache, set by the dashboard refresh */
+    invalidateCache?: boolean;
+    /** Bumped by every dashboard refresh so each one refetches */
+    refreshCounter?: number;
 };
 
 type SavedSqlChartRegisteredDashboardArgs = SavedSqlChartDashboardCommonArgs & {
     dashboardUuid: string;
     isEmbed?: false;
-    /** Skips the results cache, set by the dashboard refresh */
-    invalidateCache?: boolean;
-    /** Bumped by every dashboard refresh so each one refetches */
-    refreshCounter?: number;
 };
 
 // Embed callers don't pass dashboardUuid — the JWT carries it server-side.
@@ -179,6 +179,7 @@ export const useSavedSqlChartResults = (
                             dashboardSorts: args.dashboardSorts,
                             parameters,
                             excludedParameterKeys: args.excludedParameterKeys,
+                            invalidateCache: args.invalidateCache,
                         },
                     );
                 } else if (isRegisteredDashboardArgs(args) && savedSqlUuid) {
