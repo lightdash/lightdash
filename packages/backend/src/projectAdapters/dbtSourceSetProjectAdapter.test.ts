@@ -317,6 +317,95 @@ describe('DbtSourceSetProjectAdapter', () => {
         ]);
     });
 
+    describe('a join to the first source by its source name', () => {
+        const firstSource: SourceManifest = {
+            name: 'dbt_project',
+            precedence: 0,
+            dbtSourceUuid: 'first-source-uuid',
+            manifest: manifest('jaffle_shop', [
+                model('jaffle_shop', 'customers'),
+            ]),
+        };
+        const pgOrders: SourceManifest = {
+            name: 'pg_orders',
+            precedence: 1,
+            dbtSourceUuid: 'pg-orders-uuid',
+            manifest: manifest('postgres_dev', [
+                model('postgres_dev', 'pg_orders', {
+                    joins: [
+                        join(
+                            'dbt_project__customers',
+                            '${pg_orders.id} = ${dbt_project__customers.id}',
+                        ),
+                    ],
+                }),
+            ]),
+        };
+        const otherSource: SourceManifest = {
+            name: 'other_models',
+            precedence: 2,
+            dbtSourceUuid: 'other-models-uuid',
+            manifest: manifest('other_models', [
+                model('other_models', 'customers'),
+            ]),
+        };
+
+        it('is skipped while the first source is removed and no source holds its name', async () => {
+            const { explores } = await compileIndividually(
+                [pgOrders, otherSource],
+                true,
+            );
+            const orders = compiled(
+                explores,
+                deferredName(pgOrders, 'model.postgres_dev.pg_orders'),
+            );
+
+            expect(orders.joinedTables).toEqual([]);
+            expect(orders.warnings?.map(({ message }) => message)).toEqual([
+                'Join "dbt_project__customers" to table "dbt_project__customers" was skipped because the model is not available in this project. Check that the model exists, is included by the project\'s tags/selector, and compiles successfully, then refresh the project.',
+            ]);
+        });
+
+        it('reaches the model of the first source again when it returns under its own name', async () => {
+            const { explores } = await compileIndividually(
+                [firstSource, pgOrders, otherSource],
+                true,
+            );
+            const orders = compiled(
+                explores,
+                deferredName(pgOrders, 'model.postgres_dev.pg_orders'),
+            );
+
+            expect(orders.joinedTables.map(({ table }) => table)).toEqual([
+                'dbt_project__customers',
+            ]);
+            expect(orders.tables.dbt_project__customers).toMatchObject({
+                dbtSourceUuid: 'first-source-uuid',
+                dbtModelUniqueId: 'model.jaffle_shop.customers',
+            });
+        });
+
+        it('reaches the model of a source that already holds the name in a project that was saved before the name was reserved', async () => {
+            const holder: SourceManifest = {
+                ...otherSource,
+                name: 'dbt_project',
+            };
+            const { explores } = await compileIndividually(
+                [{ ...firstSource, name: 'dbt_project_2' }, pgOrders, holder],
+                true,
+            );
+            const orders = compiled(
+                explores,
+                deferredName(pgOrders, 'model.postgres_dev.pg_orders'),
+            );
+
+            expect(orders.tables.dbt_project__customers).toMatchObject({
+                dbtSourceUuid: 'other-models-uuid',
+                dbtModelUniqueId: 'model.other_models.customers',
+            });
+        });
+    });
+
     it('applies a selector to its own source only', async () => {
         const { explores } = await compileIndividually(sources, true);
 
