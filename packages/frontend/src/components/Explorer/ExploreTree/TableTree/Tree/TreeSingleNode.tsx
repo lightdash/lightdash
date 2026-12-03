@@ -505,9 +505,9 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
             keepMounted={false}
             withArrow
             disabled={isHoverCardDisabled}
-            position="right"
-            // The whole row is the target, so the card sits just past the sidebar
-            offset={16}
+            // Level with the row, just past the sidebar so the row's icons stay clear
+            position="right-start"
+            offset={10}
             transitionProps={ITEM_DETAIL_PREVIEW_TRANSITION_PROPS}
         >
             <HoverCard.Target>
