@@ -54,6 +54,7 @@ import classes from './SelectedFieldsSection.module.css';
 import { ItemDetailPreview } from './TableTree/ItemDetailPreview';
 import previewClasses from './TableTree/ItemDetailPreview.module.css';
 import { ITEM_DETAIL_PREVIEW_TRANSITION_PROPS } from './TableTree/itemDetailPreviewTransition';
+import { getMetricGrainDetail } from './TableTree/metricGrainDetail';
 import CustomMetricQuickCreate from './TableTree/Tree/CustomMetricQuickCreate';
 import TreeSingleNodeActions from './TableTree/Tree/TreeSingleNodeActions';
 import { type NodeItem } from './TableTree/Tree/types';
@@ -205,6 +206,7 @@ const SelectedFieldRow: FC<RowProps> = memo(({ row, source, onDeselect }) => {
                 filters: item.filters,
                 table: item.table,
                 name: item.name,
+                grain: getMetricGrainDetail(item, exploreData),
             };
         }
         if (isAdditionalMetric(item)) {

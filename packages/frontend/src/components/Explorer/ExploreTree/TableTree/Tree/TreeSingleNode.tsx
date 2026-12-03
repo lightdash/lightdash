@@ -74,6 +74,7 @@ import { useCustomMetricDelete } from '../../useCustomMetricDelete';
 import { ItemDetailPreview } from '../ItemDetailPreview';
 import previewClasses from '../ItemDetailPreview.module.css';
 import { ITEM_DETAIL_PREVIEW_TRANSITION_PROPS } from '../itemDetailPreviewTransition';
+import { getMetricGrainDetail } from '../metricGrainDetail';
 import { MAX_GROUP_DEPTH } from './constants';
 import CustomMetricQuickCreate from './CustomMetricQuickCreate';
 import styles from './TreeSingleNode.module.css';
@@ -254,6 +255,7 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
                 filters: item.filters,
                 table: item.table,
                 name: item.name,
+                grain: getMetricGrainDetail(item, exploreData),
             };
         }
         if (isAdditionalMetric(item)) {
