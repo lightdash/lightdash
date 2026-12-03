@@ -1508,6 +1508,8 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                             .isAiAgentReviewsEnabled({
                                 organizationUuid,
                             }),
+                    getParameterDataDefaultsService: () =>
+                        repository.getAsyncQueryService(),
                     // Lazy accessor (not the instance) to duplicate the
                     // upstream project's data apps when a preview is created.
                     // AppGenerateService depends on ProjectService, so resolving

@@ -291,6 +291,7 @@ const makeService = ({
         contentService,
         aiAgentContentValidation,
         projectContextModel: {},
+        projectParametersModel: { find: vi.fn().mockResolvedValue([]) },
         aiAgentDocumentModel,
         aiDeepResearchRunModel,
         aiAgentModel,
@@ -1003,6 +1004,65 @@ describe('AiAgentToolsService', () => {
                 href: `/projects/${projectUuid}/spaces/child-space-uuid`,
             },
         ]);
+    });
+
+    it("runs a query under the agent's tags, and fails it when a data default can't load", async () => {
+        const failed = new ParameterError(
+            'Couldn\'t load the default value for parameter "paid_at" (max of payroll.paid_at): you don\'t have access to its source',
+        );
+        const executeMetricQueryAndGetResults = vi
+            .fn()
+            .mockResolvedValueOnce({
+                queryUuid: 'result',
+                rows: [],
+                fields: {},
+                cacheMetadata: { cacheHit: false },
+                usedParametersValues: { as_of: '2026-09-01' },
+            })
+            .mockRejectedValueOnce(failed);
+        const service = makeService({
+            explores: {
+                orders: makeExplore({
+                    name: 'orders',
+                    tags: ['ai'],
+                    metrics: {
+                        count: {
+                            fieldType: FieldType.METRIC,
+                            name: 'count',
+                            table: 'orders',
+                        },
+                    },
+                }),
+            },
+            asyncQueryService: { executeMetricQueryAndGetResults },
+        });
+        const run = () =>
+            service
+                .createRuntime(
+                    makeRuntimeContext({ source: 'ai_agent', tags: ['ai'] }),
+                )
+                .runAsyncQuery({
+                    exploreName: 'orders',
+                    dimensions: [],
+                    metrics: ['orders_count'],
+                    filters: {},
+                    sorts: [],
+                    limit: 500,
+                    tableCalculations: [],
+                    additionalMetrics: [],
+                    customMetrics: null,
+                });
+
+        await expect(run()).resolves.toEqual(
+            expect.objectContaining({
+                usedParametersValues: { as_of: '2026-09-01' },
+            }),
+        );
+        expect(executeMetricQueryAndGetResults).toHaveBeenCalledWith(
+            expect.objectContaining({ agentTags: ['ai'] }),
+            expect.anything(),
+        );
+        await expect(run()).rejects.toBe(failed);
     });
 
     it('accepts a custom SQL dimension defined in the same query', async () => {
@@ -6654,6 +6714,7 @@ describe('AiAgentToolsService runComposerQueries', () => {
             userAttributeOverrides: {},
             intrinsicUserAttributeOverrides: null,
             invalidateCache: false,
+            agentTags: null,
             aiAttribution: {
                 aiAgentUuid: 'agent-uuid',
                 threadUuid: 'thread-uuid',
@@ -6671,6 +6732,44 @@ describe('AiAgentToolsService runComposerQueries', () => {
             rows: [{ orders_total: 42 }],
             rowCount: 1,
         });
+    });
+
+    it("runs composer queries under the agent's tags, and fails them when a data default can't load", async () => {
+        const failed = new ParameterError(
+            'Couldn\'t load the default value for parameter "paid_at" (max of payroll.paid_at): you don\'t have access to its source',
+        );
+        const executeSourceQueries = vi
+            .fn()
+            .mockResolvedValueOnce({ queries: submissions })
+            .mockRejectedValueOnce(failed);
+        const service = makeService({
+            querySourceService: {
+                executeSourceQueries,
+                getSourceQueryStatuses: vi
+                    .fn()
+                    .mockResolvedValue(readyStatuses),
+            },
+            asyncQueryService: {
+                getAsyncQueryResults: vi.fn().mockResolvedValue(readyResults),
+            },
+        });
+        const run = () =>
+            service
+                .createRuntime(makeRuntimeContext({ tags: ['ai'] }))
+                .runComposerQueries({
+                    queries: composerQueries,
+                    terminalNodeId: 'joined',
+                    otherUnreadNodeIds: [],
+                    sampleNodeIds: [],
+                });
+
+        await expect(run()).resolves.toEqual(
+            expect.objectContaining({ status: 'success' }),
+        );
+        expect(executeSourceQueries).toHaveBeenCalledWith(
+            expect.objectContaining({ agentTags: ['ai'] }),
+        );
+        await expect(run()).rejects.toBe(failed);
     });
 
     it.each([

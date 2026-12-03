@@ -122,7 +122,7 @@ export class QuerySourceController extends BaseController {
     ): Promise<ApiSuccess<ApiExecuteSourceQueriesResults>> {
         this.setStatus(200);
         const context = body.context ?? getContextFromHeader(req);
-        const results = await this.services
+        const { queries } = await this.services
             .getQuerySourceService()
             .executeSourceQueries({
                 account: req.account!,
@@ -137,7 +137,16 @@ export class QuerySourceController extends BaseController {
                 invalidateCache: body.invalidateCache ?? false,
                 aiAttribution: null,
             });
-        return { status: 'ok', results };
+        return {
+            status: 'ok',
+            results: {
+                queries: queries.map(({ nodeId, sourceType, queryUuid }) => ({
+                    nodeId,
+                    sourceType,
+                    queryUuid,
+                })),
+            },
+        };
     }
 
     /**

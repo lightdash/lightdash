@@ -185,6 +185,8 @@ export type ExecuteAsyncMetricQueryArgs = CommonAsyncQueryArgs & {
      * Mutually exclusive with `dashboardFilters`.
      */
     totalConfiguration?: TotalConfiguration;
+    // Server-set: an AI agent's tags; a parameter data default outside them fails the query
+    agentTags?: string[] | null;
 };
 
 export type ExecuteAsyncSavedChartQueryArgs = CommonAsyncQueryArgs & {

@@ -14,7 +14,7 @@ export type ContentParameterSource = 'project' | 'model';
 export type ContentParameter = {
     name: string;
     config: LightdashProjectParameter;
-    /** The value saved on the chart or dashboard, else the definition's default; null when neither */
+    /** The value saved on the chart or dashboard, else the definition's static default; null when neither or the default comes from the data */
     currentValue: ParameterValue | null;
     source: ContentParameterSource;
 };
@@ -67,9 +67,12 @@ export const getContentParameters = ({
             {
                 name,
                 config,
+                // A data default isn't looked up here, and it overrides the static default
                 currentValue:
                     allowedSavedValues[name] ??
-                    resolveParameterDefault(config, now, timezone) ??
+                    (config.default_from_dimension
+                        ? null
+                        : resolveParameterDefault(config, now, timezone)) ??
                     null,
                 source:
                     projectConfig !== undefined && projectConfig === config

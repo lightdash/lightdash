@@ -14,7 +14,6 @@ import {
     QuerySourceType,
     UnexpectedServerError,
     type Account,
-    type ApiExecuteSourceQueriesResults,
     type ApiGetSourceQueryStatusResults,
     type ApiListQuerySourcesResults,
     type ApiScanQuerySourceSchemaResults,
@@ -53,7 +52,7 @@ import type {
 
 /** A submission as the server sees it: the public row plus what the run reported. */
 export type InternalSourceQuerySubmission = SourceQuerySubmission &
-    Pick<SourceQuerySubmissionResult, 'cacheHit'>;
+    Pick<SourceQuerySubmissionResult, 'cacheHit' | 'usedParametersValues'>;
 
 type QuerySourceServiceArguments = {
     getAsyncQueryService?: () => Pick<
@@ -461,6 +460,7 @@ export class QuerySourceService extends BaseService {
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
         invalidateCache,
+        agentTags,
         aiAttribution,
     }: SourceQueryExecutionContext & {
         account: Account;
@@ -468,11 +468,11 @@ export class QuerySourceService extends BaseService {
         queries: SourceQuery[];
         context: QueryExecutionContext;
         aiAttribution: SourceQueryAiAttribution | null;
-    }): Promise<ApiExecuteSourceQueriesResults> {
+    }): Promise<{ queries: InternalSourceQuerySubmission[] }> {
         await this.throwIfComposeSqlRunnerDisabled(account);
         await this.throwIfCannotRunQueries(account, projectUuid);
 
-        const submitted = await this.submitQueries({
+        return this.submitQueries({
             account,
             projectUuid,
             queries,
@@ -482,19 +482,11 @@ export class QuerySourceService extends BaseService {
             userAttributeOverrides,
             intrinsicUserAttributeOverrides,
             invalidateCache,
+            agentTags,
             plans: {},
             authority: REQUEST_AUTHORITY,
             aiAttribution,
         });
-        return {
-            queries: submitted.queries.map(
-                ({ nodeId, sourceType, queryUuid }) => ({
-                    nodeId,
-                    sourceType,
-                    queryUuid,
-                }),
-            ),
-        };
     }
 
     /** The bound entry: runs exactly the binding's stored nodes; agent SQL rules and per-source switches still apply. */
@@ -556,6 +548,7 @@ export class QuerySourceService extends BaseService {
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
         invalidateCache,
+        agentTags,
         plans,
         authority,
         aiAttribution,
@@ -614,7 +607,7 @@ export class QuerySourceService extends BaseService {
         const submissions: InternalSourceQuerySubmission[] = [];
         for (const entry of ordered) {
             // eslint-disable-next-line no-await-in-loop -- dependency order: later submits need earlier queryUuids
-            const { queryUuid, cacheHit } = await entry.source.submitQuery({
+            const { queryUuid, ...result } = await entry.source.submitQuery({
                 authority,
                 account,
                 projectUuid,
@@ -627,6 +620,7 @@ export class QuerySourceService extends BaseService {
                 userAttributeOverrides,
                 intrinsicUserAttributeOverrides,
                 invalidateCache,
+                agentTags,
                 pivotConfiguration: entry.query.pivotConfiguration ?? null,
                 dateZoom:
                     authority.kind === 'composer'
@@ -640,7 +634,7 @@ export class QuerySourceService extends BaseService {
                 nodeId: entry.nodeId,
                 sourceType: entry.query.sourceType,
                 queryUuid,
-                cacheHit,
+                ...result,
             });
         }
 

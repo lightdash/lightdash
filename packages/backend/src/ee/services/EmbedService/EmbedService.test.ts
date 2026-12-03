@@ -29,6 +29,7 @@ import {
     type EmbedContent,
     type Explore,
     type MemberAbility,
+    type MetricQuery,
     type ParametersValuesMap,
     type PossibleAbilities,
     type SavedChartDAO,
@@ -538,6 +539,15 @@ describe('EmbedService', () => {
         const chart = {
             uuid: 'chart-uuid',
             parameters: { status: 'Cancelled' },
+            metricQuery: {
+                exploreName: 'valid_explore',
+                dimensions: [],
+                metrics: [],
+                filters: {},
+                sorts: [],
+                limit: 500,
+                tableCalculations: [],
+            },
         } as unknown as SavedChartDAO;
         const valueType = { type: 'string', multiple: false } as const;
         // Sales sets every tile but tile-3; ops takes tile-2
@@ -598,10 +608,12 @@ describe('EmbedService', () => {
             const combine = (
                 tileUuid: string | null,
                 excludedParameterKeys?: string[],
+                metricQuery: MetricQuery = chart.metricQuery,
             ) =>
                 (
                     embedService as unknown as {
                         _combineSavedChartParameters(args: {
+                            account: unknown;
                             projectUuid: string;
                             explore: Explore;
                             chart: SavedChartDAO;
@@ -611,9 +623,11 @@ describe('EmbedService', () => {
                             } | null;
                             acceptedUserParameters: ParametersValuesMap;
                             excludedParameterKeys: string[] | undefined;
+                            metricQuery: MetricQuery;
                         }): Promise<ParametersValuesMap>;
                     }
                 )._combineSavedChartParameters({
+                    account: { user: { id: 'embed-viewer' } },
                     projectUuid: mockProjectUuid,
                     explore: validExplore,
                     chart,
@@ -623,6 +637,7 @@ describe('EmbedService', () => {
                             : { dashboardUuid: 'dashboard-uuid', tileUuid },
                     acceptedUserParameters: { region: 'US' },
                     excludedParameterKeys,
+                    metricQuery,
                 });
             return {
                 combine,
@@ -631,6 +646,28 @@ describe('EmbedService', () => {
             };
         };
 
+        test('looks up data defaults for the query that runs, dashboard filters included', async () => {
+            const { combine, resolveDashboardTileParameters } = buildService();
+
+            await combine('tile-1', undefined, {
+                ...chart.metricQuery,
+                tableCalculations: [
+                    {
+                        name: 'tc',
+                        displayName: 'tc',
+                        sql: '${ld.parameters.as_of}',
+                    },
+                ],
+            });
+            expect(resolveDashboardTileParameters).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    lookup: expect.objectContaining({
+                        parameterReferences: ['as_of'],
+                    }),
+                }),
+            );
+        });
+
         test('a dashboard tile resolves its chart values against the dashboard', async () => {
             const { combine, resolveDashboardTileParameters } = buildService();
 
@@ -638,6 +675,7 @@ describe('EmbedService', () => {
                 status: 'resolved',
             });
             expect(resolveDashboardTileParameters).toHaveBeenCalledWith({
+                lookup: expect.anything(),
                 projectUuid: mockProjectUuid,
                 explore: validExplore,
                 dashboardValues: { status: 'Shipped', region: 'US' },
@@ -706,6 +744,7 @@ describe('EmbedService', () => {
                 status: 'combined',
             });
             expect(combineParameters).toHaveBeenCalledWith(
+                expect.anything(),
                 mockProjectUuid,
                 validExplore,
                 { region: 'US' },
@@ -2798,6 +2837,7 @@ describe('EmbedService', () => {
             ).resolves.toMatchObject({ results: ['warehouse value'] });
 
             expect(combineParameters).toHaveBeenCalledWith(
+                expect.anything(),
                 mockProjectUuid,
                 validExplore,
                 {},
@@ -3199,6 +3239,7 @@ describe('EmbedService', () => {
                 });
 
                 expect(combineParameters).toHaveBeenCalledWith(
+                    expect.anything(),
                     mockProjectUuid,
                     validExplore,
                     expectedRequestParameters,

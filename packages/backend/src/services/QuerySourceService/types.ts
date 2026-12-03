@@ -39,6 +39,8 @@ export type SourceQueryExecutionContext = {
     /** Replaces the caller's intrinsic attributes (an embed viewer's email); null keeps them. */
     intrinsicUserAttributeOverrides: IntrinsicUserAttributes | null;
     invalidateCache: boolean;
+    // Server-set: an AI agent's tags; a parameter data default outside them fails the query
+    agentTags?: string[] | null;
 };
 
 /** The AI agent run a batch belongs to, for analytics. */
@@ -103,6 +105,8 @@ export type SourceQuerySubmissionResult = {
     queryUuid: string;
     /** Whether the submission was served from an earlier result rather than run. */
     cacheHit: boolean;
+    /** The parameter values a semantic layer query ran with, data defaults included. */
+    usedParametersValues?: ParametersValuesMap;
 };
 
 export interface QuerySourceClient {

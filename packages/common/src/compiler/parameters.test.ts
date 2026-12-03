@@ -549,6 +549,24 @@ describe('getMissingRequiredParameters', () => {
         expect(result).toEqual([]);
     });
 
+    it('does not flag a parameter with a data default, which the query resolves', () => {
+        const result = getMissingRequiredParameters(
+            ['as_of'],
+            {},
+            {
+                as_of: {
+                    label: 'As of',
+                    default_from_dimension: {
+                        model: 'orders',
+                        dimension: 'order_date',
+                        aggregate: 'max',
+                    },
+                },
+            },
+        );
+        expect(result).toEqual([]);
+    });
+
     it('still flags a parameter declared with no default key', () => {
         const result = getMissingRequiredParameters(
             ['region'],
@@ -628,6 +646,21 @@ describe('validateParameterConfiguration', () => {
         });
         expect(result.isValid).toBe(false);
         expect(result.error).not.toBeNull();
+    });
+
+    it('should fail for parameter with only default_from_dimension', () => {
+        const result = validateParameterConfiguration({
+            as_of: {
+                label: 'As of',
+                default_from_dimension: {
+                    model: 'orders',
+                    dimension: 'order_date',
+                    aggregate: 'max',
+                },
+            },
+        });
+        expect(result.isValid).toBe(false);
+        expect(result.error).toContain('Must have one of the following');
     });
 
     it('should fail for parameter with allow_custom_values: false and no options', () => {

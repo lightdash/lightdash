@@ -22,6 +22,7 @@ const fallbackSources = (
     virtualViewSavedValues: {},
     now,
     timezone: 'UTC',
+    dataDefaults: {},
     ...overrides,
 });
 
@@ -68,6 +69,61 @@ describe('resolveFallbackParameterValues', () => {
                 timezone: 'Pacific/Auckland',
             }),
         ).toEqual({ period_to: '2026-09-18' });
+    });
+});
+
+describe('default_from_dimension', () => {
+    const latestDate: ParameterDefinitions = {
+        as_of: {
+            label: 'As of',
+            type: 'date',
+            default_from_dimension: {
+                model: 'orders',
+                dimension: 'order_date',
+                aggregate: 'max',
+            },
+        },
+    };
+
+    it('uses the resolved data default, or no default when the lookup had none', () => {
+        expect(
+            resolveFallbackParameterValues(
+                fallbackSources({
+                    projectDefinitions: latestDate,
+                    dataDefaults: { as_of: '2026-09-01' },
+                }),
+            ),
+        ).toEqual({ as_of: '2026-09-01' });
+        expect(
+            resolveFallbackParameterValues(
+                fallbackSources({ projectDefinitions: latestDate }),
+            ),
+        ).toEqual({});
+    });
+
+    it('counts as a definition default, so the chart saved value does not apply', () => {
+        expect(
+            resolveDashboardTileParameters({
+                fallbackSources: fallbackSources({
+                    exploreDefinitions: latestDate,
+                    dataDefaults: { as_of: '2026-09-01' },
+                }),
+                dashboardValues: {},
+                chartSavedValues: { as_of: '2020-01-01' },
+                excludedKeys: [],
+            }),
+        ).toEqual({ as_of: '2026-09-01' });
+        // An empty lookup still blocks the chart saved value, as the server runs it
+        expect(
+            resolveDashboardTileParameters({
+                fallbackSources: fallbackSources({
+                    exploreDefinitions: latestDate,
+                }),
+                dashboardValues: {},
+                chartSavedValues: { as_of: '2020-01-01' },
+                excludedKeys: [],
+            }),
+        ).toEqual({});
     });
 });
 
@@ -378,6 +434,32 @@ describe('dashboard parameter status', () => {
             definitions,
         };
         expect(getMissingRequiredDashboardParameters(inputs)).toEqual([]);
+    });
+
+    it('does not flag a key with a data default, which the query resolves', () => {
+        expect(
+            getMissingRequiredDashboardParameters({
+                tiles: [
+                    {
+                        parameterReferences: ['as_of'],
+                        chartSavedValues: {},
+                        dashboardValues: {},
+                        excludedKeys: [],
+                        virtualViewSavedValues: {},
+                    },
+                ],
+                definitions: {
+                    as_of: {
+                        label: 'As of',
+                        default_from_dimension: {
+                            model: 'orders',
+                            dimension: 'order_date',
+                            aggregate: 'max',
+                        },
+                    },
+                },
+            }),
+        ).toEqual([]);
     });
 
     it('flags a key when a referencing tile has no value, default or chart-saved value', () => {

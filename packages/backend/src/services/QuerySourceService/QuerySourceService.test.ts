@@ -281,6 +281,7 @@ describe('QuerySourceService', () => {
                     nodeId: 'merge',
                     sourceType: QuerySourceType.DUCKDB,
                     queryUuid: 'merge-query-uuid',
+                    cacheHit: false,
                 },
             ]);
         });
@@ -1148,6 +1149,50 @@ describe('composer pipelines return the standard results interface', () => {
         },
     );
 
+    it("runs semantic nodes under the agent's tags, returns the values each ran with, and fails when a data default can't load", async () => {
+        const { registry, asyncQueryService } = createRealSources();
+        const failed = new ParameterError(
+            'Couldn\'t load the default value for parameter "paid_at" (max of payroll.paid_at): you don\'t have access to its source',
+        );
+        asyncQueryService.executeAsyncMetricQuery
+            .mockResolvedValueOnce({
+                queryUuid: 'metric-query-uuid',
+                cacheMetadata: { cacheHit: false },
+                usedParametersValues: { as_of: '2026-09-01' },
+            })
+            .mockRejectedValueOnce(failed);
+        const { service } = createService(registry);
+        const run = () =>
+            service.executeSourceQueries({
+                ...executionContext,
+                agentTags: ['ai'],
+                account,
+                projectUuid,
+                context: QueryExecutionContext.AI,
+                queries: [
+                    {
+                        nodeId: 'metric',
+                        sourceType: QuerySourceType.SEMANTIC_LAYER,
+                        exploreName: 'orders',
+                        dimensions: [],
+                        metrics: [],
+                    },
+                ],
+            });
+
+        const { queries } = await run();
+        expect(asyncQueryService.executeAsyncMetricQuery).toHaveBeenCalledWith(
+            expect.objectContaining({ agentTags: ['ai'] }),
+        );
+        expect(queries).toEqual([
+            expect.objectContaining({
+                nodeId: 'metric',
+                usedParametersValues: { as_of: '2026-09-01' },
+            }),
+        ]);
+        await expect(run()).rejects.toBe(failed);
+    });
+
     it('keeps one trusted scope through semantic and planned DuckDB nodes and ignores a forged actor', async () => {
         const agentActor = {
             surface: AgentActorSurface.IN_APP_AGENT,
@@ -1479,6 +1524,7 @@ describe('composer pipelines return the standard results interface', () => {
                 nodeId: 'joined',
                 sourceType: QuerySourceType.DUCKDB,
                 queryUuid: 'compose-query-uuid',
+                cacheHit: false,
             },
         ]);
         expect(

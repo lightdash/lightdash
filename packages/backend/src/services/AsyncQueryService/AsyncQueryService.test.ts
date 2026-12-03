@@ -21,6 +21,7 @@ import {
     DatabricksAuthenticationType,
     DateGranularity,
     DbtProjectType,
+    defineUserAbility,
     DimensionType,
     DownloadFileType,
     DuckdbConnectionType,
@@ -54,6 +55,7 @@ import {
     NotFoundError,
     NotSupportedError,
     OrganizationAccessStatus,
+    OrganizationMemberRole,
     ParameterError,
     parameterRegex,
     PersistentDownloadFileAccessMode,
@@ -74,6 +76,7 @@ import {
     SignInSubjectBasis,
     SnowflakeAuthenticationType,
     SupportedDbtAdapter,
+    TimeFrames,
     upgradeSavedMergeQuery,
     VizAggregationOptions,
     VizIndexType,
@@ -83,6 +86,7 @@ import {
     type AgentIdentityClaim,
     type AuthType,
     type CaslSubjectNames,
+    type CompiledDimension,
     type ComposerChart,
     type ComposerChartOwner,
     type CreateBigqueryCredentials,
@@ -311,6 +315,7 @@ import {
 import { WarehouseClientFactory } from '../WarehouseClientFactory/WarehouseClientFactory';
 import {
     AsyncQueryService,
+    getParameterDataDefaultError,
     QUEUED_QUERY_EXPIRED_MESSAGE,
 } from './AsyncQueryService';
 import {
@@ -1269,7 +1274,7 @@ describe('underlying data parameters', () => {
                 parameters: { region: 'APAC', currency: 'USD' },
             }),
         ).rejects.toThrow('parameters resolved');
-        return combineParameters.mock.calls[0][2];
+        return combineParameters.mock.calls[0][3];
     };
 
     it('runs an embed drill-down with its source values under the token fixed values', async () => {
@@ -1305,6 +1310,84 @@ describe('underlying data parameters', () => {
             region: 'APAC',
             currency: 'USD',
         });
+    });
+
+    const drilledReferences = async (
+        tables: Explore['tables'],
+    ): Promise<string[]> => {
+        const service = getMockedAsyncQueryService(lightdashConfigMock);
+        vi.mocked(service.queryHistoryModel.get).mockResolvedValue({
+            queryUuid: 'source-query',
+            metricQuery: metricQueryMock,
+            fields: {},
+            requestParameters: {},
+            usedParameters: null,
+        } as unknown as QueryHistory);
+        vi.spyOn(
+            service as AnyType,
+            'getExploreWithUserAccessControls',
+        ).mockResolvedValue({
+            explore: { ...validExplore, joinedTables: [], tables },
+            userAccessControls: undefined,
+        });
+        const combineParameters = vi
+            .spyOn(service, 'combineParameters')
+            .mockRejectedValue(new Error('parameters resolved'));
+        const account = buildAccount();
+        account.user.ability = new Ability<PossibleAbilities>([
+            { action: 'manage', subject: 'all' },
+        ]);
+        await expect(
+            service.executeAsyncUnderlyingDataQuery({
+                account,
+                projectUuid,
+                underlyingDataSourceQueryUuid: 'source-query',
+                context: QueryExecutionContext.VIEW_UNDERLYING_DATA,
+                filters: {},
+            }),
+        ).rejects.toThrow('parameters resolved');
+        return combineParameters.mock.calls[0][0]!.parameterReferences;
+    };
+
+    it('looks up data defaults only for what the drill-down can select, not the whole explore', async () => {
+        const { dim1 } = validExplore.tables.a.dimensions;
+        const { met1 } = validExplore.tables.a.metrics;
+        const columnList = await drilledReferences({
+            a: {
+                ...validExplore.tables.a,
+                defaultShowUnderlyingValues: ['dim1'],
+                dimensions: {
+                    dim1: { ...dim1, parameterReferences: ['shown'] },
+                    other: {
+                        ...dim1,
+                        name: 'other',
+                        parameterReferences: ['not_shown'],
+                    },
+                },
+            },
+        });
+        expect(columnList).toContain('shown');
+        expect(columnList).not.toContain('not_shown');
+
+        const noColumnList = await drilledReferences({
+            a: {
+                ...validExplore.tables.a,
+                defaultShowUnderlyingValues: undefined,
+                dimensions: {
+                    dim1: { ...dim1, parameterReferences: ['shown'] },
+                },
+                metrics: {
+                    met1,
+                    other: {
+                        ...met1,
+                        name: 'other',
+                        parameterReferences: ['metric_only'],
+                    },
+                },
+            },
+        });
+        expect(noColumnList).toContain('shown');
+        expect(noColumnList).not.toContain('metric_only');
     });
 
     it('leaves the parameters of a signed-in user as sent', async () => {
@@ -14746,6 +14829,39 @@ describe('AsyncQueryService', () => {
             ).resolves.toEqual({ status: 'unavailable' });
             expect(warehouse).not.toHaveBeenCalled();
         });
+
+        it('runs no data-default lookups for an estimate', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock);
+            vi.spyOn(
+                service.warehouseClientFactory,
+                'resolveWarehouseCredentials',
+            ).mockResolvedValue({
+                warehouseCredentials: {
+                    type: WarehouseTypes.BIGQUERY,
+                    estimateQueryBytes: true,
+                },
+            } as AnyType);
+            const combine = vi
+                .spyOn(service, 'combineParameters')
+                .mockResolvedValue({});
+            (service as AnyType).prepareSqlChartAsyncQueryArgs = vi
+                .fn()
+                .mockRejectedValue(new Error('stop'));
+
+            await expect(
+                service.estimateAsyncSqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    sql: 'SELECT ${lightdash.parameters.as_of}',
+                }),
+            ).rejects.toThrow('stop');
+            expect(combine).toHaveBeenCalledWith(
+                null,
+                projectUuid,
+                undefined,
+                undefined,
+            );
+        });
     });
 
     describe('executeAsyncSqlQuery', () => {
@@ -16237,6 +16353,223 @@ describe('AsyncQueryService', () => {
                 );
             },
         );
+
+        describe('parameter data defaults', () => {
+            const dashboardFilters = {
+                dimensions: [],
+                metrics: [],
+                tableCalculations: [],
+            };
+            const intrinsicUserAttributeOverrides = {
+                email: 'viewer@customer.com',
+            };
+            const parameterisedExplore = {
+                ...validExplore,
+                tables: {
+                    ...validExplore.tables,
+                    a: {
+                        ...validExplore.tables.a,
+                        dimensions: {
+                            dim1: {
+                                ...validExplore.tables.a.dimensions.dim1,
+                                parameterReferences: ['as_of'],
+                            },
+                        },
+                    },
+                },
+            };
+            const parameterisedSql =
+                'select ${lightdash.parameters.as_of} as as_of';
+            // The real parameter step runs; only the lookup itself is replaced
+            const buildDataDefaultService = (dataDefault: boolean) => {
+                const built = buildService();
+                const internals = built.service as AnyType;
+                delete internals.combineParameters;
+                delete internals.resolveDashboardTileParameters;
+                internals.projectParametersModel = {
+                    find: vi.fn(async () => [
+                        {
+                            name: 'as_of',
+                            config: {
+                                label: 'As of',
+                                type: 'date',
+                                ...(dataDefault
+                                    ? {
+                                          default_from_dimension: {
+                                              model: 'a',
+                                              dimension: 'dim1',
+                                              aggregate: 'max',
+                                          },
+                                      }
+                                    : { default: '2026-01-01' }),
+                            },
+                        },
+                    ]),
+                };
+                internals.savedSqlModel = {
+                    getByUuid: vi.fn(async () => ({
+                        ...sqlChart,
+                        sql: parameterisedSql,
+                    })),
+                };
+                internals.getExploreWithUserAccessControls = vi
+                    .fn()
+                    .mockResolvedValue({
+                        explore: parameterisedExplore,
+                        userAccessControls: {
+                            userAttributes: {},
+                            intrinsicUserAttributes: {},
+                        },
+                    });
+                internals.getExploreForMetricQueryExecution = vi
+                    .fn()
+                    .mockResolvedValue({ explore: parameterisedExplore });
+                const lookup = vi.spyOn(
+                    built.service,
+                    'resolveParameterDataDefaults',
+                );
+                return { ...built, lookup };
+            };
+            // The scheduler runs deliveries through the same saved chart, dashboard chart and dashboard SQL chart methods
+            const producers = [
+                {
+                    producer: 'metric query',
+                    prepare: 'prepareMetricQueryAsyncQueryArgs',
+                    run: (service: AsyncQueryService) =>
+                        service.executeAsyncMetricQuery({
+                            account: sessionAccount,
+                            projectUuid,
+                            metricQuery: metricQueryMock,
+                            context: QueryExecutionContext.EXPLORE,
+                            intrinsicUserAttributeOverrides,
+                        }),
+                },
+                {
+                    producer: 'saved chart',
+                    prepare: 'prepareMetricQueryAsyncQueryArgs',
+                    run: (service: AsyncQueryService) =>
+                        service.executeAsyncSavedChartQuery({
+                            account: viewer,
+                            projectUuid,
+                            chartUuid: savedChart.uuid,
+                            context: QueryExecutionContext.SCHEDULED_DELIVERY,
+                            intrinsicUserAttributeOverrides,
+                        }),
+                },
+                {
+                    producer: 'dashboard chart',
+                    prepare: 'prepareMetricQueryAsyncQueryArgs',
+                    run: (service: AsyncQueryService) =>
+                        service.executeAsyncDashboardChartQuery({
+                            account: viewer,
+                            projectUuid,
+                            tileUuid: 'tile-1',
+                            chartUuid: savedChart.uuid,
+                            dashboardUuid: 'dashboard-uuid',
+                            dashboardFilters,
+                            dashboardSorts: [],
+                            context: QueryExecutionContext.SCHEDULED_DELIVERY,
+                            intrinsicUserAttributeOverrides,
+                        }),
+                },
+                {
+                    producer: 'SQL chart',
+                    prepare: 'prepareSqlChartAsyncQueryArgs',
+                    run: (service: AsyncQueryService) =>
+                        service.executeAsyncSqlChartQuery({
+                            account: viewer,
+                            projectUuid,
+                            savedSqlUuid: sqlChart.savedSqlUuid,
+                            context: QueryExecutionContext.SQL_CHART,
+                            intrinsicUserAttributeOverrides,
+                        }),
+                },
+                {
+                    producer: 'dashboard SQL chart',
+                    prepare: 'prepareSqlChartAsyncQueryArgs',
+                    run: (service: AsyncQueryService) =>
+                        service.executeAsyncDashboardSqlChartQuery({
+                            account: viewer,
+                            projectUuid,
+                            savedSqlUuid: sqlChart.savedSqlUuid,
+                            dashboardUuid: 'dashboard-uuid',
+                            tileUuid: 'tile-1',
+                            dashboardFilters,
+                            dashboardSorts: [],
+                            context: QueryExecutionContext.SCHEDULED_DELIVERY,
+                            intrinsicUserAttributeOverrides,
+                        } as never),
+                },
+            ];
+
+            test.each(producers)(
+                'the $producer query runs with the looked-up default, as the caller',
+                async ({ run, prepare }) => {
+                    const { service, execute, lookup } =
+                        buildDataDefaultService(true);
+                    lookup.mockResolvedValue({ as_of: '2026-09-01' });
+
+                    await run(service);
+
+                    expect(lookup).toHaveBeenCalledTimes(1);
+                    expect(lookup).toHaveBeenCalledWith(
+                        expect.objectContaining({
+                            projectUuid,
+                            intrinsicUserAttributeOverrides,
+                            agentTags: null,
+                        }),
+                    );
+                    expect((service as AnyType)[prepare]).toHaveBeenCalledWith(
+                        expect.objectContaining({
+                            parameters: { as_of: '2026-09-01' },
+                        }),
+                    );
+                    expect(execute).toHaveBeenCalledTimes(1);
+                },
+            );
+
+            test.each(producers)(
+                'the $producer query fails with the lookup error and is never submitted',
+                async ({ run }) => {
+                    const { service, execute, lookup } =
+                        buildDataDefaultService(true);
+                    const error = getParameterDataDefaultError(
+                        'as_of',
+                        {
+                            label: 'As of',
+                            default_from_dimension: {
+                                model: 'a',
+                                dimension: 'dim1',
+                                aggregate: 'max',
+                            },
+                        },
+                        'the lookup timed out',
+                    );
+                    lookup.mockRejectedValue(error);
+
+                    await expect(run(service)).rejects.toThrow(
+                        'Couldn\'t load the default value for parameter "as_of" (max of a.dim1): the lookup timed out',
+                    );
+                    expect(execute).not.toHaveBeenCalled();
+                },
+            );
+
+            test.each(producers)(
+                'the $producer query runs no lookup for a parameter without a data default',
+                async ({ run, prepare }) => {
+                    const { service, lookup } = buildDataDefaultService(false);
+
+                    await run(service);
+
+                    expect(lookup).not.toHaveBeenCalled();
+                    expect((service as AnyType)[prepare]).toHaveBeenCalledWith(
+                        expect.objectContaining({
+                            parameters: { as_of: '2026-01-01' },
+                        }),
+                    );
+                },
+            );
+        });
 
         describe("an embedded agent's viewer attributes", () => {
             const overrides = {
@@ -23958,6 +24291,7 @@ describe('embedded field value search dashboard scoping', () => {
             parameters: { region: 'viewer-override' },
         });
         expect(service.combineParameters).toHaveBeenCalledWith(
+            expect.anything(),
             projectUuid,
             expect.anything(),
             {},
@@ -23977,6 +24311,7 @@ describe('embedded field value search dashboard scoping', () => {
             },
         );
         expect(service.combineParameters).toHaveBeenCalledWith(
+            expect.anything(),
             projectUuid,
             expect.anything(),
             { region: 'viewer-override' },
@@ -23992,11 +24327,595 @@ describe('embedded field value search dashboard scoping', () => {
             parameters: { region: 'viewer-override' },
         });
         expect(service.combineParameters).toHaveBeenCalledWith(
+            expect.anything(),
             projectUuid,
             expect.anything(),
             { region: 'viewer-override' },
             undefined,
         );
+    });
+
+    describe('parameter data defaults', () => {
+        const asOf = (model: string) => ({
+            name: 'as_of',
+            config: {
+                label: 'As of',
+                type: 'date' as const,
+                default_from_dimension: {
+                    model,
+                    dimension: 'dim1',
+                    aggregate: 'max' as const,
+                },
+            },
+        });
+        const buildLookupService = ({
+            model = 'a',
+            explore = validExplore,
+        }: { model?: string; explore?: typeof validExplore } = {}) => {
+            const built = buildFieldValueSearchService();
+            const internals = built.service as AnyType;
+            internals.projectParametersModel = {
+                find: vi.fn().mockResolvedValue([asOf(model)]),
+            };
+            internals.getExploreForMetricQueryExecution = vi
+                .fn()
+                .mockResolvedValue({ explore });
+            internals.pollForQueryCompletion = vi.fn().mockResolvedValue({});
+            internals.getAsyncQueryResults = vi.fn().mockResolvedValue({
+                status: QueryHistoryStatus.READY,
+                rows: [
+                    {
+                        a_parameter_default__max: {
+                            value: {
+                                raw: '2026-09-01T00:00:00.000Z',
+                                formatted: '2026-09-01',
+                            },
+                        },
+                    },
+                ],
+            });
+            return built;
+        };
+        const getDefaults = async (
+            service: AsyncQueryService,
+            account: Account,
+            parameterValues: ParametersValuesMap = {},
+            agentTags: string[] | null = null,
+        ) => {
+            const [{ name, config }] = await (
+                service as AnyType
+            ).projectParametersModel.find();
+            return service.resolveParameterDataDefaults({
+                account,
+                projectUuid,
+                definitions: { [name]: config },
+                parameterValues,
+                userAttributeOverrides: undefined,
+                intrinsicUserAttributeOverrides: null,
+                agentTags,
+                invalidateCache: false,
+            });
+        };
+        const failure = (reason: string, model = 'a') =>
+            `Couldn't load the default value for parameter "as_of" (max of ${model}.dim1): ${reason}`;
+        const noAccess = "you don't have access to its source";
+
+        test('gives a plain project viewer the max of the dimension as a date, from a one-row metric query', async () => {
+            const { service, execute } = buildLookupService();
+            const viewerAccount = {
+                ...sessionAccount,
+                user: {
+                    ...sessionAccount.user,
+                    ability: defineUserAbility(
+                        {
+                            userUuid: sessionAccount.user.id,
+                            role: OrganizationMemberRole.VIEWER,
+                            organizationUuid: projectSummary.organizationUuid,
+                        },
+                        [],
+                    ),
+                },
+            } as unknown as Account;
+
+            await expect(getDefaults(service, viewerAccount)).resolves.toEqual({
+                as_of: '2026-09-01',
+            });
+            expect(execute).toHaveBeenCalledTimes(1);
+            expect(execute.mock.calls[0][1]).toEqual(
+                expect.objectContaining({
+                    query: expect.objectContaining({
+                        dimensions: [],
+                        metrics: ['a_parameter_default__max'],
+                        limit: 1,
+                        additionalMetrics: [
+                            expect.objectContaining({
+                                type: MetricType.MAX,
+                                baseDimensionName: 'dim1',
+                            }),
+                        ],
+                    }),
+                }),
+            );
+        });
+
+        test('reads the default of a 50-character model, whose alias the warehouse truncates', async () => {
+            const model = 'm'.repeat(50);
+            const { dim1 } = validExplore.tables.a.dimensions;
+            const explore = {
+                ...validExplore,
+                tables: {
+                    [model]: {
+                        ...validExplore.tables.a,
+                        name: model,
+                        dimensions: { dim1: { ...dim1, table: model } },
+                    },
+                },
+            };
+            const { service } = buildLookupService({ model, explore });
+            (service as AnyType).getAsyncQueryResults.mockResolvedValue({
+                status: QueryHistoryStatus.READY,
+                rows: [
+                    {
+                        [`${model}_parameter_default__max`.slice(0, 63)]: {
+                            value: { raw: '2026-09-01T00:00:00.000Z' },
+                        },
+                    },
+                ],
+            });
+
+            await expect(getDefaults(service, sessionAccount)).resolves.toEqual(
+                { as_of: '2026-09-01' },
+            );
+        });
+
+        test("runs on field value search's path: attribute and intrinsic overrides, scheduler tags, other parameters", async () => {
+            const { service, execute } = buildLookupService();
+            const prepare = (service as AnyType)
+                .prepareMetricQueryAsyncQueryArgs;
+
+            await ExecutionContext.run(
+                () =>
+                    service.resolveParameterDataDefaults({
+                        account: sessionAccount,
+                        projectUuid,
+                        definitions: { as_of: asOf('a').config },
+                        parameterValues: { as_of: 'ignored', region: 'EMEA' },
+                        userAttributeOverrides: { tenant: ['acme'] },
+                        intrinsicUserAttributeOverrides: {
+                            email: 'viewer@customer.com',
+                        },
+                        agentTags: null,
+                        invalidateCache: true,
+                    }),
+                { scheduler: { scheduler_uuid: 'schedule', job_id: 'job' } },
+            );
+
+            expect(prepare).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    userAttributeOverrides: { tenant: ['acme'] },
+                    intrinsicUserAttributeOverrides: {
+                        email: 'viewer@customer.com',
+                    },
+                }),
+            );
+            expect(execute.mock.calls[0][0]).toEqual(
+                expect.objectContaining({
+                    invalidateCache: true,
+                    queryTags: expect.objectContaining({
+                        scheduler_uuid: 'schedule',
+                        job_id: 'job',
+                    }),
+                }),
+            );
+            // The looked-up parameter's own value never reaches its lookup
+            expect(service.combineParameters).toHaveBeenCalledWith(
+                null,
+                projectUuid,
+                validExplore,
+                { region: 'EMEA' },
+            );
+        });
+
+        test('runs a lookup per call, even for identical calls started together', async () => {
+            const { service, execute } = buildLookupService();
+
+            await expect(
+                Promise.all([
+                    getDefaults(service, sessionAccount),
+                    getDefaults(service, sessionAccount),
+                ]),
+            ).resolves.toEqual([
+                { as_of: '2026-09-01' },
+                { as_of: '2026-09-01' },
+            ]);
+            expect(execute).toHaveBeenCalledTimes(2);
+        });
+
+        test('rejects with a ParameterError naming the parameter and source when the lookup throws', async () => {
+            const { service, execute } = buildLookupService();
+            execute.mockRejectedValueOnce(new Error('warehouse is down'));
+            const { logger } = service as AnyType;
+            const warn = vi.spyOn(logger, 'warn');
+
+            const error = await getDefaults(service, sessionAccount).catch(
+                (e) => e,
+            );
+
+            expect(error).toBeInstanceOf(ParameterError);
+            expect(error.statusCode).toBe(400);
+            expect(error.message).toBe(
+                failure('the lookup failed: warehouse is down'),
+            );
+            expect(error.message).not.toContain('Lightdash');
+            expect(error.data).toEqual({
+                parameter: 'as_of',
+                source: 'max of a.dim1',
+            });
+            expect(warn).toHaveBeenCalledWith(
+                expect.stringContaining('Data default lookup'),
+            );
+        });
+
+        const withSourceDimension = (
+            dimension: Partial<CompiledDimension>,
+        ) => ({
+            ...validExplore,
+            tables: {
+                ...validExplore.tables,
+                a: {
+                    ...validExplore.tables.a,
+                    dimensions: {
+                        ...validExplore.tables.a.dimensions,
+                        dim1: {
+                            ...validExplore.tables.a.dimensions.dim1,
+                            ...dimension,
+                        },
+                    },
+                },
+            },
+        });
+
+        test.each([
+            [
+                'a dimension that does not fetch from the warehouse',
+                withSourceDimension({
+                    filterAutocomplete: { fetchFromWarehouse: false },
+                }),
+                "the lookup failed: its source dimension doesn't fetch values from the warehouse",
+            ],
+            [
+                'a live source field',
+                { ...validExplore, type: ExploreType.API_SOURCE },
+                "the lookup failed: a live source field can't provide a default value",
+            ],
+        ])('fails for %s without a query', async (_, explore, reason) => {
+            const { service, execute } = buildLookupService({
+                explore: explore as typeof validExplore,
+            });
+
+            await expect(getDefaults(service, sessionAccount)).rejects.toThrow(
+                failure(reason),
+            );
+            expect(execute).not.toHaveBeenCalled();
+        });
+
+        test('fails, unchained, when the source depends on another data default', async () => {
+            const { service, execute } = buildLookupService({
+                explore: withSourceDimension({
+                    parameterReferences: ['cutoff'],
+                }),
+            });
+            const internals = service as AnyType;
+            internals.projectParametersModel.find.mockResolvedValue([
+                asOf('a'),
+                { ...asOf('a'), name: 'cutoff' },
+            ]);
+            service.combineParameters = vi.fn().mockResolvedValue({});
+
+            await expect(
+                service.resolveParameterDataDefaults({
+                    account: sessionAccount,
+                    projectUuid,
+                    definitions: { as_of: asOf('a').config },
+                    parameterValues: {},
+                    userAttributeOverrides: undefined,
+                    intrinsicUserAttributeOverrides: null,
+                    agentTags: null,
+                    invalidateCache: false,
+                }),
+            ).rejects.toThrow(
+                failure(
+                    'the lookup failed: its source depends on parameter "cutoff", which also takes its default from data',
+                ),
+            );
+            expect(execute).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            [[]],
+            [[{ a_parameter_default__max: { value: { raw: null } } }]],
+        ])('rejects when the source has no value (rows %j)', async (rows) => {
+            const { service } = buildLookupService();
+            (service as AnyType).getAsyncQueryResults.mockResolvedValue({
+                status: QueryHistoryStatus.READY,
+                rows,
+            });
+
+            await expect(getDefaults(service, sessionAccount)).rejects.toThrow(
+                failure('the source has no value'),
+            );
+        });
+
+        test("gives an agent the default of a source its tags allow, and no warehouse query for one they don't", async () => {
+            const tagged = buildLookupService({
+                explore: { ...validExplore, tags: ['ai'] },
+            });
+            await expect(
+                getDefaults(tagged.service, sessionAccount, {}, ['ai']),
+            ).resolves.toEqual({ as_of: '2026-09-01' });
+            expect(tagged.execute).toHaveBeenCalledTimes(1);
+
+            const untagged = buildLookupService();
+            await expect(
+                getDefaults(untagged.service, sessionAccount, {}, ['ai']),
+            ).rejects.toThrow(failure(noAccess));
+            expect(untagged.execute).not.toHaveBeenCalled();
+        });
+
+        test('gives up on a slow submit at 30 seconds and cancels the query once it starts', async () => {
+            vi.useFakeTimers();
+            try {
+                const { service, execute } = buildLookupService();
+                let started: (value: unknown) => void = () => {};
+                execute.mockReturnValue(
+                    new Promise((resolve) => {
+                        started = resolve;
+                    }),
+                );
+                const cancel = vi.fn().mockResolvedValue(undefined);
+                (service as AnyType).cancelTimedOutQuery = cancel;
+
+                // Caught up front so the rejection is handled before the timers advance
+                const result = getDefaults(service, sessionAccount).then(
+                    () => null,
+                    (e: Error) => e,
+                );
+                await vi.advanceTimersByTimeAsync(30_000);
+                expect((await result)?.message).toBe(
+                    failure('the lookup timed out'),
+                );
+                expect(
+                    (service as AnyType).pollForQueryCompletion,
+                ).not.toHaveBeenCalled();
+
+                started({
+                    queryUuid: 'late-query',
+                    cacheMetadata: { cacheHit: false },
+                });
+                await vi.advanceTimersByTimeAsync(0);
+                expect(cancel).toHaveBeenCalledWith(
+                    expect.objectContaining({ queryUuid: 'late-query' }),
+                );
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        test('cancels the query when a stalled poll reaches 30 seconds', async () => {
+            vi.useFakeTimers();
+            try {
+                const { service } = buildLookupService();
+                const internals = service as AnyType;
+                internals.pollForQueryCompletion.mockReturnValue(
+                    new Promise(() => {}),
+                );
+                const cancel = vi.fn().mockResolvedValue(undefined);
+                internals.cancelTimedOutQuery = cancel;
+                // Caught up front so the rejection is handled before the timers advance
+                const result = getDefaults(service, sessionAccount).then(
+                    () => null,
+                    (e: Error) => e,
+                );
+                await vi.advanceTimersByTimeAsync(30_000);
+                expect((await result)?.message).toBe(
+                    failure('the lookup timed out'),
+                );
+                expect(cancel).toHaveBeenCalledWith(
+                    expect.objectContaining({ queryUuid: 'queryUuid' }),
+                );
+            } finally {
+                vi.useRealTimers();
+            }
+        });
+
+        test('denies an embed token whose dashboard does not reach the model', async () => {
+            const { service, execute } = buildLookupService({
+                model: 'not_on_dashboard',
+            });
+
+            await expect(
+                getDefaults(service, buildDashboardEmbedAccount()),
+            ).rejects.toThrow(failure(noAccess, 'not_on_dashboard'));
+            expect(execute).not.toHaveBeenCalled();
+        });
+
+        const buildChartEmbedAccount = () => {
+            const account = buildDashboardEmbedAccount();
+            (account.access as AnyType).content = {
+                type: 'chart',
+                chartUuids: ['source-chart-uuid'],
+                explores: [validExplore.name],
+            };
+            return account;
+        };
+
+        test("allows a chart embed only when the chart's explore has the dimension", async () => {
+            const allowed = buildLookupService();
+            await expect(
+                getDefaults(allowed.service, buildChartEmbedAccount()),
+            ).resolves.toEqual({ as_of: '2026-09-01' });
+            expect(allowed.execute).toHaveBeenCalledTimes(1);
+
+            const denied = buildLookupService({ model: 'not_on_dashboard' });
+            await expect(
+                getDefaults(denied.service, buildChartEmbedAccount()),
+            ).rejects.toThrow(failure(noAccess, 'not_on_dashboard'));
+            expect(denied.execute).not.toHaveBeenCalled();
+        });
+
+        test('denies a dimension hidden by user attributes, logging at debug not warn', async () => {
+            const { service, execute } = buildLookupService({
+                explore: {
+                    ...validExplore,
+                    tables: {
+                        ...validExplore.tables,
+                        a: { ...validExplore.tables.a, dimensions: {} },
+                    },
+                },
+            });
+            const { logger } = service as AnyType;
+            const warn = vi.spyOn(logger, 'warn');
+            const debug = vi.spyOn(logger, 'debug');
+
+            await expect(getDefaults(service, sessionAccount)).rejects.toThrow(
+                failure(noAccess),
+            );
+            expect(execute).not.toHaveBeenCalled();
+            expect(warn).not.toHaveBeenCalled();
+            expect(debug).toHaveBeenCalledWith(
+                expect.stringContaining('Data default lookup'),
+            );
+        });
+
+        test.each([
+            [{ label: 'n', type: 'number' as const }, '42', null, 42],
+            [{ label: 's', type: 'string' as const }, 'zeta', null, 'zeta'],
+            [{ label: 's' }, 7, null, '7'],
+            [{ label: 'd', type: 'date' as const }, null, null, null],
+        ])(
+            'formats %o raw %p (timestamp zone %p) as %p',
+            (definition, raw, timezone, expected) => {
+                expect(
+                    AsyncQueryService.toParameterValue(
+                        definition,
+                        raw,
+                        timezone,
+                    ),
+                ).toBe(expected);
+            },
+        );
+
+        test('takes a TIMESTAMP max in the project timezone, a DATE max as is', async () => {
+            const timestampExplore = {
+                ...validExplore,
+                tables: {
+                    ...validExplore.tables,
+                    a: {
+                        ...validExplore.tables.a,
+                        dimensions: {
+                            ...validExplore.tables.a.dimensions,
+                            dim1: {
+                                ...validExplore.tables.a.dimensions.dim1,
+                                type: DimensionType.TIMESTAMP,
+                            },
+                        },
+                    },
+                },
+            };
+            const { service } = buildLookupService({
+                explore: timestampExplore,
+            });
+            const internals = service as AnyType;
+            internals.getQueryTimezoneForProject = vi
+                .fn()
+                .mockResolvedValue('Asia/Tokyo');
+            internals.getAsyncQueryResults.mockResolvedValue({
+                status: QueryHistoryStatus.READY,
+                rows: [
+                    {
+                        a_parameter_default__max: {
+                            value: { raw: '2026-09-01T22:00:00Z' },
+                        },
+                    },
+                ],
+            });
+            await expect(getDefaults(service, sessionAccount)).resolves.toEqual(
+                { as_of: '2026-09-02' },
+            );
+
+            const dateLookup = buildLookupService();
+            (dateLookup.service as AnyType).getQueryTimezoneForProject = vi
+                .fn()
+                .mockResolvedValue('America/New_York');
+            await expect(
+                getDefaults(dateLookup.service, sessionAccount),
+            ).resolves.toEqual({ as_of: '2026-09-01' });
+            expect(
+                (dateLookup.service as AnyType).getQueryTimezoneForProject,
+            ).not.toHaveBeenCalled();
+        });
+
+        const lookupIn = (explore: typeof validExplore, raw: string) => {
+            const built = buildLookupService({ explore });
+            const internals = built.service as AnyType;
+            internals.getQueryTimezoneForProject = vi
+                .fn()
+                .mockResolvedValue('America/Los_Angeles');
+            internals.getAsyncQueryResults.mockResolvedValue({
+                status: QueryHistoryStatus.READY,
+                rows: [{ a_parameter_default__max: { value: { raw } } }],
+            });
+            return built;
+        };
+
+        test.each([
+            ['a DATE dimension', { type: DimensionType.DATE }],
+            [
+                'a day-truncated dimension',
+                {
+                    type: DimensionType.DATE,
+                    timeInterval: TimeFrames.DAY,
+                    sql: "DATE_TRUNC('DAY', ${TABLE}.created)",
+                },
+            ],
+        ])(
+            'keeps %s a date west of UTC, whatever the warehouse reports',
+            async (_, dimension) => {
+                const explore = withSourceDimension(dimension);
+                const { service, execute } = lookupIn(
+                    explore,
+                    '2026-09-01T00:00:00.000Z',
+                );
+
+                await expect(
+                    getDefaults(service, sessionAccount),
+                ).resolves.toEqual({ as_of: '2026-09-01' });
+                expect(
+                    execute.mock.calls[0][1].query.additionalMetrics[0].sql,
+                ).toBe(`CAST(${explore.tables.a.dimensions.dim1.sql} AS DATE)`);
+                expect(
+                    (service as AnyType).getQueryTimezoneForProject,
+                ).not.toHaveBeenCalled();
+            },
+        );
+
+        test('takes the day a TIMESTAMP max falls on in a western project timezone', async () => {
+            const explore = withSourceDimension({
+                type: DimensionType.TIMESTAMP,
+                sql: '${TABLE}.created',
+            });
+            const { service, execute } = lookupIn(
+                explore,
+                '2026-09-01T03:00:00Z',
+            );
+
+            await expect(getDefaults(service, sessionAccount)).resolves.toEqual(
+                { as_of: '2026-08-31' },
+            );
+            expect(
+                execute.mock.calls[0][1].query.additionalMetrics[0].sql,
+            ).toBe('${TABLE}.created');
+        });
     });
 });
 

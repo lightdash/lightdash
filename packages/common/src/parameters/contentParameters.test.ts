@@ -105,6 +105,28 @@ describe('getContentParameters', () => {
         expect(result[0].currentValue).toBe('2026-11-05');
     });
 
+    it('never reports the static default of a parameter whose default comes from the data', () => {
+        const result = getContentParameters({
+            parameterReferences: ['as_of'],
+            definitions: {
+                as_of: {
+                    label: 'As of',
+                    type: 'date',
+                    default: 'today',
+                    default_from_dimension: {
+                        model: 'orders',
+                        dimension: 'order_date',
+                        aggregate: 'max',
+                    },
+                },
+            },
+            projectDefinitions: {},
+            savedValues: {},
+            now,
+        });
+        expect(result[0].currentValue).toBeNull();
+    });
+
     it('leaves out a reference with no definition', () => {
         const result = getContentParameters({
             parameterReferences: ['unknown', 'region'],

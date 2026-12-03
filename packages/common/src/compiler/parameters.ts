@@ -168,7 +168,11 @@ export const getMissingRequiredParameters = (
         if (isReservedParameterName(name)) return false;
         const hasValue = name in (parameterValues ?? {});
         const definition = parameterDefinitions?.[name];
-        const hasDefault = definition !== undefined && 'default' in definition;
+        // A data default resolves when the query runs
+        const hasDefault =
+            definition !== undefined &&
+            ('default' in definition ||
+                definition.default_from_dimension !== undefined);
         return !hasValue && !hasDefault;
     });
 

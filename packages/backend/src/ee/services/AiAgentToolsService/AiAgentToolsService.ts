@@ -5466,6 +5466,7 @@ export class AiAgentToolsService extends BaseService {
                         {
                             account: context.account,
                             projectUuid: context.projectUuid,
+                            agentTags: context.tags,
                             metricQuery: {
                                 ...metricQuery,
                                 additionalMetrics: populateCustomMetricsSQL(
@@ -6281,6 +6282,7 @@ export class AiAgentToolsService extends BaseService {
                                 context.intrinsicUserAttributeOverrides ?? null,
                             invalidateCache:
                                 context.invalidateQueryCache ?? false,
+                            agentTags: context.tags,
                             aiAttribution: {
                                 aiAgentUuid: context.agentUuid ?? null,
                                 threadUuid: context.threadUuid ?? null,
@@ -6570,7 +6572,9 @@ export class AiAgentToolsService extends BaseService {
         sampleNodeIds,
         ...args
     }: Parameters<AiAgentToolsService['pollComposerTerminal']>[0] & {
-        otherUnreadSubmissions: SourceQuerySubmission[];
+        otherUnreadSubmissions: Parameters<
+            AiAgentToolsService['pollComposerTerminal']
+        >[0]['submissions'];
         sampleNodeIds: string[];
     }): Promise<ComposerRunOutcome | ComposerRunningOutcome> {
         const samplesByNodeId = new Map<string, Record<string, AnyType>[]>();

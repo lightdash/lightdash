@@ -1439,22 +1439,28 @@ export class EmbedService extends BaseService {
 
     // Chart embeds (no dashboard) ignore the chart saved values, unchanged from before
     private async _combineSavedChartParameters({
+        account,
         projectUuid,
         explore,
         chart,
         dashboardTile,
         acceptedUserParameters,
         excludedParameterKeys,
+        metricQuery,
     }: {
+        account: AnonymousAccount;
         projectUuid: string;
         explore: Explore;
         chart: SavedChartDAO;
+        // The query that runs, with dashboard filters applied; its references decide the data-default lookups
+        metricQuery: MetricQuery;
         dashboardTile: { dashboardUuid: string; tileUuid: string } | null;
         acceptedUserParameters: ParametersValuesMap;
         excludedParameterKeys: string[] | undefined;
     }): Promise<ParametersValuesMap> {
         if (!dashboardTile) {
             return this.projectService.combineParameters(
+                ProjectService.metricQueryLookup(account, explore, metricQuery),
                 projectUuid,
                 explore,
                 acceptedUserParameters,
@@ -1467,6 +1473,11 @@ export class EmbedService extends BaseService {
         );
         const chartSavedValues = chart.parameters ?? {};
         return this.projectService.resolveDashboardTileParameters({
+            lookup: ProjectService.metricQueryLookup(
+                account,
+                explore,
+                metricQuery,
+            ),
             projectUuid,
             explore,
             ...(await this._getDashboardTileParameterLayer({
@@ -1977,6 +1988,11 @@ export class EmbedService extends BaseService {
         const chartSavedValues = chart.parameters ?? {};
         const combinedParameters =
             await this.projectService.resolveDashboardTileParameters({
+                lookup: ProjectService.metricQueryLookup(
+                    account,
+                    explore,
+                    metricQueryWithDashboardOverrides,
+                ),
                 projectUuid,
                 explore,
                 ...(await this._getDashboardTileParameterLayer({
@@ -2523,9 +2539,11 @@ export class EmbedService extends BaseService {
             userParameters,
         );
         const combinedParameters = await this._combineSavedChartParameters({
+            account,
             projectUuid,
             explore,
             chart,
+            metricQuery,
             dashboardTile,
             acceptedUserParameters,
             excludedParameterKeys: EmbedService.getGatedExcludedKeys(
@@ -2607,9 +2625,11 @@ export class EmbedService extends BaseService {
             userParameters,
         );
         const combinedParameters = await this._combineSavedChartParameters({
+            account,
             projectUuid,
             explore,
             chart,
+            metricQuery,
             dashboardTile,
             acceptedUserParameters,
             excludedParameterKeys: EmbedService.getGatedExcludedKeys(
@@ -2786,6 +2806,11 @@ export class EmbedService extends BaseService {
         );
 
         const combinedParameters = await this.projectService.combineParameters(
+            ProjectService.metricQueryLookup(
+                account,
+                explore,
+                data.metricQuery,
+            ),
             projectUuid,
             explore,
             acceptedUserParameters,
@@ -2868,6 +2893,11 @@ export class EmbedService extends BaseService {
         );
 
         const combinedParameters = await this.projectService.combineParameters(
+            ProjectService.metricQueryLookup(
+                account,
+                explore,
+                data.metricQuery,
+            ),
             projectUuid,
             explore,
             acceptedUserParameters,
@@ -3047,6 +3077,7 @@ export class EmbedService extends BaseService {
             parameters,
         );
         const combinedParameters = await this.projectService.combineParameters(
+            ProjectService.metricQueryLookup(account, explore, metricQuery),
             projectUuid,
             explore,
             acceptedUserParameters,
