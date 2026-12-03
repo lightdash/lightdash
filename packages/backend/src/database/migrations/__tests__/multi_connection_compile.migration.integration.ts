@@ -9553,7 +9553,7 @@ Sources in this project: Core models, marketing, finance.`,
             expect.objectContaining({
                 type: InlineErrorType.MISSING_TABLE,
                 message:
-                    'Join "region" to table "regions" was skipped because the bare model name can also match a model in these sources, whose models Lightdash cannot read: finance. Use one of: marketing__regions.',
+                    'Join "region" to table "regions" was skipped because source inventory is unavailable: finance.',
             }),
         ]);
         expect(get('failed', 'orders_gamma_regions').joinedTables).toEqual([]);
