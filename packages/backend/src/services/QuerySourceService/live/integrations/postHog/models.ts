@@ -1,19 +1,10 @@
 import { MetricType } from '@lightdash/common';
 import {
-    buildLiveExploreDefinition,
     buildLiveExploreDefinitions,
-    type LiveCatalogColumn,
     type LiveDefaultModel,
-    type LiveExploreDefinition,
-    type LiveModelFields,
     type LiveModels,
 } from '../../sdk';
-import {
-    POSTHOG_TABLES,
-    toPostHogPropertyColumns,
-    toPostHogPropertySlug,
-    type PostHogPropertyKind,
-} from './catalog';
+import { POSTHOG_TABLES, toPostHogPropertyLabel } from './catalog';
 
 const POSTHOG_EVENTS_MODEL: LiveDefaultModel = {
     name: 'events',
@@ -151,7 +142,7 @@ export const [POSTHOG_EVENTS_EXPLORE] = buildLiveExploreDefinitions(
 export const POSTHOG_EXPLORES = [POSTHOG_EVENTS_EXPLORE] as const;
 
 // Ad click ids PostHog captures from landing URLs: one value per click, never a useful dimension.
-const AD_CLICK_ID_PROPERTIES = new Set([
+const AD_CLICK_ID_PROPERTIES = [
     'gclid',
     'gad_source',
     'gbraid',
@@ -167,87 +158,30 @@ const AD_CLICK_ID_PROPERTIES = new Set([
     'rdt_cid',
     'irclid',
     '_kx',
-]);
+];
+
+/** The labels of the ad click id properties, of events and of persons. */
+const AD_CLICK_ID_LABELS = new Set(
+    AD_CLICK_ID_PROPERTIES.flatMap((name) => [
+        toPostHogPropertyLabel('event', name),
+        toPostHogPropertyLabel('person', name),
+    ]),
+);
 
 /**
- * The dimensions the events model gains over the project's property
- * columns: one per property, named `property_<name>` or `person_<name>`
- * and labelled by the property's name (person properties prefixed
- * "Person"). PostHog's own properties and ad click ids start off, and a
- * field named like a declared one is left out.
+ * The events model, with a dimension per property the project has. A
+ * person property says whose values it holds, and ad click ids start off.
  */
-const toPostHogPropertyFields = ({
-    model,
-    columns,
-}: {
-    model: LiveDefaultModel;
-    columns: LiveCatalogColumn[];
-}): Required<Pick<LiveModelFields, 'dimensions'>> => {
-    const declared = new Set(
-        [...model.dimensions, ...model.metrics].map(
-            (field) => field.name ?? field.column,
-        ),
-    );
-    return {
-        dimensions: columns.flatMap((col) => {
-            const isPerson = col.facts?.kind === 'person';
-            const property = col.label ?? col.vendorKey;
-            const name = `${isPerson ? 'person' : 'property'}_${toPostHogPropertySlug(property)}`;
-            if (declared.has(name)) {
-                return [];
-            }
-            return [
-                {
-                    name,
-                    column: col.key,
-                    label: `${isPerson ? 'Person ' : ''}${property}`,
-                    description:
-                        col.description ??
-                        `The ${property} ${isPerson ? 'person' : 'event'} property, as sent to PostHog.`,
-                    ...(isPerson
-                        ? {
-                              aiHint: "Person properties reflect the person's current values, not their values at the time of the event (depends on the project's person-on-events mode).",
-                          }
-                        : {}),
-                    ...(col.system || AD_CLICK_ID_PROPERTIES.has(property)
-                        ? { onByDefault: false }
-                        : {}),
-                },
-            ];
-        }),
-    };
-};
-
-/**
- * The explore with a dimension per property after its own, as a source's
- * events have them after a Refresh stored `propertyDefinitions`.
- */
-export const withPostHogPropertyFields = <D extends LiveExploreDefinition>(
-    definition: D,
-    propertyDefinitions: Record<PostHogPropertyKind, unknown>,
-): D => {
-    const [table] = POSTHOG_TABLES;
-    const [model] = POSTHOG_MODELS;
-    const columns = toPostHogPropertyColumns(propertyDefinitions);
-    if (columns.length === 0) {
-        return definition;
-    }
-    const { dimensions } = toPostHogPropertyFields({ model, columns });
-    const built = buildLiveExploreDefinition(
-        { ...table, columns: [...table.columns, ...columns] },
-        { ...model, dimensions: [...model.dimensions, ...dimensions] },
-    );
-    return {
-        ...definition,
-        dimensions: [
-            ...definition.dimensions,
-            ...built.dimensions.slice(model.dimensions.length),
-        ],
-    };
-};
-
-/** The events model, with a dimension per property the project has. */
 export const postHogModels: LiveModels = {
     declared: POSTHOG_MODELS,
-    toFields: toPostHogPropertyFields,
+    describeColumn: (col) => ({
+        ...(col.vendorType === 'person'
+            ? {
+                  aiHint: "Person properties reflect the person's current values, not their values at the time of the event (depends on the project's person-on-events mode).",
+              }
+            : {}),
+        ...(col.label && AD_CLICK_ID_LABELS.has(col.label)
+            ? { onByDefault: false }
+            : {}),
+    }),
 };

@@ -1,12 +1,10 @@
 import { MetricType } from '@lightdash/common';
 import {
     buildLiveExploreDefinitions,
-    type LiveCatalogTable,
     type LiveDefaultModel,
     type LiveModels,
 } from '../../sdk';
 import { HYDRA_TABLES } from './catalog';
-import { HYDRA_RECORD_COUNT } from './objects';
 
 const HYDRA_EVENTS_MODEL: LiveDefaultModel = {
     name: 'events',
@@ -136,42 +134,14 @@ export const HYDRA_EXPLORES = [
 ] as const;
 
 /**
- * A workspace object's model: a dimension per field, named by the field's
- * id in lower case (`Amount__c` → `amount__c`), and the count of records.
- * It starts off, and the vendor's system fields start hidden.
+ * A workspace object's explore starts off, and its count of records is a
+ * count; the rest is the default model over its table.
  */
-const toHydraObjectModel = (table: LiveCatalogTable): LiveDefaultModel => {
-    const label = table.label ?? table.name;
-    return {
-        name: table.name,
-        table: table.name,
-        onByDefault: false,
-        label,
-        description: `Records of the ${label} object in Hydra's test workspace.`,
-        aiHint: 'Seeded test data from a Hydra workspace object.',
-        dimensions: table.columns
-            .filter((col) => !col.regroup)
-            .map((col) => ({
-                name: col.vendorKey.toLowerCase(),
-                column: col.key,
-                label: col.label ?? col.key,
-                description: `${col.label ?? col.key} of the record.`,
-                ...(col.system ? { onByDefault: false } : {}),
-            })),
-        metrics: table.columns
-            .filter((col) => col.regroup)
-            .map((col) => ({
-                name: HYDRA_RECORD_COUNT,
-                column: col.key,
-                label: 'Records',
-                type: MetricType.COUNT,
-                description: 'Number of records.',
-            })),
-    };
-};
-
-/** The events and users models, then one per object the workspace has. */
 export const hydraModels: LiveModels = {
     declared: HYDRA_MODELS,
-    toModel: toHydraObjectModel,
+    describeTable: () => ({
+        onByDefault: false,
+        aiHint: 'Seeded test data from a Hydra workspace object.',
+    }),
+    describeColumn: (col) => (col.regroup ? { type: MetricType.COUNT } : {}),
 };

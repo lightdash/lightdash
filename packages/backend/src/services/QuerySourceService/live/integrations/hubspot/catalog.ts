@@ -73,21 +73,29 @@ const withPresence = (operators: FilterOperator[]) => [
 const RECORD_COLUMNS = [
     column({
         vendorKey: 'id',
+        label: 'Record ID',
+        description: "HubSpot's ID for the record.",
         type: DimensionType.STRING,
         filterOperators: HUBSPOT_CHOICE_FILTERS,
     }),
     column({
         vendorKey: 'createdAt',
+        label: 'Create Date',
+        description: 'When the record was created, in UTC.',
         type: DimensionType.TIMESTAMP,
         filterOperators: HUBSPOT_DATE_FILTERS,
     }),
     column({
         vendorKey: 'updatedAt',
+        label: 'Last Modified Date',
+        description: 'When the record last changed, in UTC.',
         type: DimensionType.TIMESTAMP,
         filterOperators: HUBSPOT_DATE_FILTERS,
     }),
     column({
         vendorKey: 'total',
+        label: 'Count',
+        description: 'Number of records that match the filters.',
         type: DimensionType.NUMBER,
         filterOperators: [],
         // HubSpot search's total counts the matching records
@@ -179,7 +187,7 @@ export const HUBSPOT_TABLES: LiveCatalogTable[] = [
 ];
 
 /** The keys of the columns every object's table has. */
-export const HUBSPOT_RECORD_COLUMN_KEYS = RECORD_COLUMNS.map(({ key }) => key);
+const RECORD_COLUMN_KEYS = RECORD_COLUMNS.map(({ key }) => key);
 
 /** Properties the record's own columns already read. */
 const DECLARED_PROPERTIES = new Set([
@@ -261,26 +269,9 @@ export const toHubspotPropertyName = (apiName: string) =>
         ? apiName.slice(0, -HUBSPOT_LABEL_SUFFIX.length)
         : apiName;
 
-export const isHubspotSystemField = (apiName: string) => {
-    const property = toHubspotPropertyName(apiName);
-    return property.startsWith('hs_') && !USEFUL_HS_PROPERTIES.has(property);
-};
-
-/**
- * The names an object's own columns go by in every source: the record's ID
- * and dates, and the count. A property named like one goes by its name with
- * a prefix, from its name alone, so it never changes.
- */
-const RECORD_NAMES = new Set([
-    'record_id',
-    'created_at',
-    'updated_at',
-    'count',
-]);
-
-/** The name a property goes by among its object's columns, which never changes. */
-export const toHubspotPropertyAlias = (property: string) =>
-    RECORD_NAMES.has(property) ? `property_${property}` : property;
+/** Whether a property is one of HubSpot's hs_ ones people seldom read. */
+export const isHubspotSystemProperty = (property: string) =>
+    property.startsWith('hs_') && !USEFUL_HS_PROPERTIES.has(property);
 
 const propertiesSchema = z.object({
     results: z.array(
@@ -398,33 +389,19 @@ const toIdLabels = (
 
 const NO_OWNER_LABELS: HubspotOwnerLabels = { owners: {}, teams: {} };
 
-type ColumnFacts = NonNullable<LiveCatalogColumn['facts']>;
-
-/** The facts that are stated; none reads as no facts at all. */
-const toFacts = (
-    facts: Record<string, ColumnFacts[string] | undefined>,
-): ColumnFacts | undefined => {
-    const stated = Object.entries(facts).flatMap(
-        ([name, value]): [string, ColumnFacts[string]][] =>
-            value === undefined ? [] : [[name, value]],
-    );
-    return stated.length > 0 ? Object.fromEntries(stated) : undefined;
-};
-
 /**
  * A column per property of the object, people's own before HubSpot's hs_
- * ones, each with what HubSpot states about it: its label, description and
- * type, and whether it is one of the hs_ properties (`system`). Its facts:
- * `fieldType` is how HubSpot edits it, such as `checkbox`; `ids` is `owner`
- * or `team` when its values are IDs whose names the scan read. A dropdown
- * has its options, in HubSpot's order.
+ * ones, each with what HubSpot states about it: its label, description,
+ * type and options in HubSpot's order, whether it is one of the hs_
+ * properties (`system`), and whether it holds several values (`multiple`),
+ * as a checkbox property does.
  *
  * A dropdown whose labels differ from its values, and an owner or team
- * property with names, adds a column of the labels HubSpot shows, whose
- * `labelOf` fact is the key of the column it labels. It is left out when
- * another property goes by its name. Unknown types and unreadable lists
- * add nothing. Column keys come from the property's name, after the `taken`
- * ones.
+ * property with names, adds a column of the labels HubSpot shows, derived
+ * from the property's column as its `label`, or as its `name` for owners
+ * and teams. Unknown types and unreadable lists add nothing. Column keys
+ * come from the property's name, after the `taken` ones; label columns take
+ * theirs after every property's.
  */
 export const toHubspotPropertyColumns = (
     properties: unknown,
@@ -443,41 +420,35 @@ export const toHubspotPropertyColumns = (
             Object.hasOwn(PROPERTY_RULES, type),
     );
     const scanned = [
-        ...kept.filter(({ name }) => !isHubspotSystemField(name)),
-        ...kept.filter(({ name }) => isHubspotSystemField(name)),
+        ...kept.filter(({ name }) => !isHubspotSystemProperty(name)),
+        ...kept.filter(({ name }) => isHubspotSystemProperty(name)),
     ].slice(0, MAX_SCANNED_PROPERTIES);
-    const names = new Set([
-        ...RECORD_NAMES,
-        ...scanned.map(({ name }) => toHubspotPropertyAlias(name)),
-    ]);
-    const keys = new Set(taken);
-    const toColumn = (
-        vendorKey: string,
-        rest: Omit<LiveCatalogColumn, 'key' | 'vendorKey'>,
-    ) => {
-        const [key] = toUniqueLiveColumnKeys([vendorKey], keys);
-        keys.add(key);
-        return column({ key, vendorKey, ...rest });
-    };
-    return scanned.flatMap((property) => {
+    const keys = toUniqueLiveColumnKeys(
+        scanned.map(({ name }) => name),
+        taken,
+    );
+    const labelKeys = toUniqueLiveColumnKeys(
+        scanned.map(({ name }) => `${name}${HUBSPOT_LABEL_SUFFIX}`),
+        [...taken, ...keys],
+    );
+    return scanned.flatMap((property, index) => {
         const idLabels = toIdLabels(property, ownerLabels);
         const options =
             property.type === 'enumeration' ? (property.options ?? []) : [];
-        const system = isHubspotSystemField(property.name) || undefined;
-        const idsOf = TEAM_PROPERTIES.has(property.name) ? 'team' : 'owner';
-        const raw = toColumn(property.name, {
-            label: property.label,
-            description: property.description ?? undefined,
+        const shared = {
+            label: property.label.trim() || undefined,
+            description: property.description?.trim() || undefined,
+            system: isHubspotSystemProperty(property.name) || undefined,
+            multiple: property.fieldType === 'checkbox' || undefined,
+        };
+        const raw = column({
+            ...shared,
+            key: keys[index],
+            vendorKey: property.name,
             vendorType: property.type,
-            system,
             options: options.length > 0 ? options : undefined,
-            facts: toFacts({
-                fieldType: property.fieldType,
-                ids: idLabels ? idsOf : undefined,
-            }),
             ...PROPERTY_RULES[property.type],
         });
-        const labelName = `${toHubspotPropertyAlias(property.name)}_label`;
         // A dropdown shows labels only when they differ from its values
         const shown = options.some(({ value, label }) => value !== label)
             ? options
@@ -489,17 +460,17 @@ export const toHubspotPropertyColumns = (
                   label,
               }))
             : shown;
-        if (labelled.length === 0 || names.has(labelName)) {
+        if (labelled.length === 0) {
             return [raw];
         }
-        names.add(labelName);
         return [
             raw,
-            toColumn(`${property.name}${HUBSPOT_LABEL_SUFFIX}`, {
-                label: property.label,
-                system,
+            column({
+                ...shared,
+                key: labelKeys[index],
+                vendorKey: `${property.name}${HUBSPOT_LABEL_SUFFIX}`,
                 options: labelled,
-                facts: { labelOf: raw.key },
+                derived: { from: raw.key, as: idLabels ? 'name' : 'label' },
                 type: DimensionType.STRING,
                 filterOperators: withPresence(HUBSPOT_CHOICE_FILTERS),
             }),
@@ -693,12 +664,13 @@ const toHubspotCustomObjectTable = (
     return {
         ...declared,
         label,
+        description: `${label}, a HubSpot custom object, one row per record, with their properties.`,
         columns: [
             ...declared.columns,
             ...toHubspotPropertyColumns(
                 properties,
                 ownerLabels,
-                HUBSPOT_RECORD_COLUMN_KEYS,
+                RECORD_COLUMN_KEYS,
             ),
         ],
     };
@@ -739,7 +711,7 @@ export const hubspotCatalog = defineLiveCatalog<
                     toHubspotPropertyColumns(
                         readHubspotProperties(properties, object),
                         ownerLabels,
-                        HUBSPOT_RECORD_COLUMN_KEYS,
+                        RECORD_COLUMN_KEYS,
                     ),
                 ]),
             ),

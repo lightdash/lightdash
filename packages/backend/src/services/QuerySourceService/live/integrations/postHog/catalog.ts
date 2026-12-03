@@ -217,30 +217,24 @@ const PROPERTY_PATHS: Record<PostHogPropertyKind, string> = {
     person: 'person.properties',
 };
 
-/**
- * A property's name in snake case: `$geoip_city_name` → `geoip_city_name`.
- * Properties of one kind whose names read alike in it are one to the table.
- */
-export const toPostHogPropertySlug = (property: string) =>
-    property
-        .replace(/[^A-Za-z0-9]+/g, '_')
-        .replace(/^_+|_+$/g, '')
-        .toLowerCase();
+/** What a property is called: its name, with "Person" before a person property's. */
+export const toPostHogPropertyLabel = (
+    kind: PostHogPropertyKind,
+    name: string,
+) => (kind === 'person' ? `Person ${name}` : name);
 
 /**
  * A column per event and person property PostHog knows, read from its
- * property definitions, with the kind in `facts.kind`. Properties the
- * declared columns already read are skipped, as is all but the first of a
- * kind whose names read alike; PostHog's own (`$lib_version`) are system
- * columns, and unreadable definitions add nothing. Column keys come after
- * the declared ones.
+ * property definitions, with the kind as its `vendorType`. Properties the
+ * declared columns already read are skipped; PostHog's own (`$lib_version`)
+ * are system columns, and unreadable definitions add nothing. Column keys
+ * come after the declared ones.
  */
 export const toPostHogPropertyColumns = (
     propertyDefinitions: Record<PostHogPropertyKind, unknown>,
 ): LiveCatalogColumn[] => {
     const [events] = POSTHOG_TABLES;
     const covered = new Set(events.columns.map(({ vendorKey }) => vendorKey));
-    const seen = new Set<string>();
     const toProperties = (kind: PostHogPropertyKind) => {
         const parsed = propertyDefinitionsSchema.safeParse(
             propertyDefinitions[kind],
@@ -255,7 +249,9 @@ export const toPostHogPropertyColumns = (
                 kind,
                 name,
                 vendorKey: `${PROPERTY_PATHS[kind]}.${name}`,
-                description: description?.trim() || undefined,
+                description:
+                    description?.trim() ||
+                    `The ${name} ${kind} property, as sent to PostHog.`,
                 type:
                     TYPES_BY_PROPERTY_TYPE[propertyType ?? ''] ??
                     DimensionType.STRING,
@@ -264,14 +260,7 @@ export const toPostHogPropertyColumns = (
     const scanned = [
         ...toProperties('event'),
         ...toProperties('person'),
-    ].filter(({ kind, name, vendorKey }) => {
-        const slug = `${kind}:${toPostHogPropertySlug(name)}`;
-        if (seen.has(slug) || covered.has(vendorKey)) {
-            return false;
-        }
-        seen.add(slug);
-        return true;
-    });
+    ].filter(({ vendorKey }) => !covered.has(vendorKey));
     const keys = toUniqueLiveColumnKeys(
         scanned.map(({ vendorKey }) => vendorKey),
         events.columns.map(({ key }) => key),
@@ -280,10 +269,10 @@ export const toPostHogPropertyColumns = (
         column({
             key: keys[index],
             vendorKey,
-            label: name,
+            label: toPostHogPropertyLabel(kind, name),
             description,
+            vendorType: kind,
             system: name.startsWith('$') || undefined,
-            facts: { kind },
             type,
             filterOperators: POSTHOG_FILTERS_BY_TYPE[type],
             sql:

@@ -14,6 +14,8 @@ import {
     ADDITIVE,
     column,
     defineLiveCatalog,
+    NON_ADDITIVE,
+    toLiveColumnKey,
     toLiveModelName,
     toUniqueLiveColumnKeys,
     type LiveCatalogColumn,
@@ -86,32 +88,40 @@ export const SALESFORCE_METRIC_FILTERS = [
 
 /** The coarser grains of a date, each a SOQL date function. */
 const GRAINS = [
-    { fn: 'CALENDAR_MONTH', grain: TimeFrames.MONTH },
-    { fn: 'CALENDAR_QUARTER', grain: TimeFrames.QUARTER },
-    { fn: 'CALENDAR_YEAR', grain: TimeFrames.YEAR },
+    { fn: 'CALENDAR_MONTH', grain: TimeFrames.MONTH, period: 'month' },
+    { fn: 'CALENDAR_QUARTER', grain: TimeFrames.QUARTER, period: 'quarter' },
+    { fn: 'CALENDAR_YEAR', grain: TimeFrames.YEAR, period: 'year' },
 ] as const;
 
 /** The columns every object's table has: the record's ID, when it was created, and Salesforce's count. */
 export const SALESFORCE_RECORD_COLUMNS = [
     column({
         vendorKey: 'Id',
+        label: 'Record ID',
+        description: "Salesforce's 18-character ID for the record.",
         type: DimensionType.STRING,
         filterOperators: [FilterOperator.EQUALS, FilterOperator.NOT_EQUALS],
     }),
     column({
         vendorKey: 'CreatedDate',
+        label: 'Created',
+        description: 'When the record was created, in UTC.',
         type: DimensionType.TIMESTAMP,
         filterOperators: SALESFORCE_DATE_FILTERS,
     }),
     column({
         vendorKey: 'DAY_ONLY(CreatedDate)',
+        label: 'Created day',
+        description: 'Day the record was created, in UTC.',
         type: DimensionType.DATE,
         filterOperators: SALESFORCE_DATE_FILTERS,
         grain: { column: 'created_date', grain: TimeFrames.DAY },
     }),
-    ...GRAINS.map(({ fn, grain }) =>
+    ...GRAINS.map(({ fn, grain, period }) =>
         column({
             vendorKey: `${fn}(CreatedDate)`,
+            label: `Created ${period}`,
+            description: `Created by ${period}, shown as the ${period}'s first day, in UTC.`,
             type: DimensionType.DATE,
             filterOperators: [],
             grain: { column: 'created_date', grain },
@@ -119,6 +129,9 @@ export const SALESFORCE_RECORD_COLUMNS = [
     ),
     column({
         vendorKey: 'COUNT(Id)',
+        label: 'Count',
+        description: 'Number of records that match.',
+        derived: { from: 'id', as: 'count' },
         type: DimensionType.NUMBER,
         filterOperators: SALESFORCE_METRIC_FILTERS,
         regroup: ADDITIVE,
@@ -156,12 +169,12 @@ const readSalesforceDescribe = (scanned: unknown, object: string): unknown =>
         : undefined;
 
 /** Picklist values a Refresh stores of a field, its first active ones. */
-export const SALESFORCE_MAX_LISTED_VALUES = 25;
+const SALESFORCE_MAX_LISTED_VALUES = 25;
 
 /**
- * A describe's field, keeping only its first SALESFORCE_MAX_LISTED_VALUES active
- * picklist values and how many it has, so a Refresh stores a few KB per
- * object rather than every inactive and long-tail value.
+ * A describe's field, keeping only its first SALESFORCE_MAX_LISTED_VALUES
+ * active picklist values, so a Refresh stores a few KB per object rather
+ * than every inactive and long-tail value.
  */
 const describeFieldSchema = z
     .object({
@@ -185,19 +198,13 @@ const describeFieldSchema = z
                 }),
             )
             .optional(),
-        // Set once trimmed, so a stored field reads the same again
-        picklistCount: z.number().optional(),
     })
-    .transform(({ picklistValues = [], picklistCount, ...field }) => {
-        const active = picklistValues.filter(
-            ({ active: isActive }) => isActive !== false,
-        );
-        return {
-            ...field,
-            picklistValues: active.slice(0, SALESFORCE_MAX_LISTED_VALUES),
-            picklistCount: picklistCount ?? active.length,
-        };
-    });
+    .transform(({ picklistValues = [], ...field }) => ({
+        ...field,
+        picklistValues: picklistValues
+            .filter(({ active }) => active !== false)
+            .slice(0, SALESFORCE_MAX_LISTED_VALUES),
+    }));
 
 const describeSchema = z.object({
     name: z.string(),
@@ -247,49 +254,42 @@ const SYSTEM_FIELDS = new Set([
     'ConnectionSentId',
 ]);
 
-/**
- * Whether a column reads one of Salesforce's bookkeeping fields, itself,
- * through a function or through its lookup.
- */
-export const isSalesforceSystemColumn = (vendorKey: string) => {
-    const field = vendorKey.replace(/^[A-Z_]+\((.*)\)$/, '$1').split('.')[0];
-    return SYSTEM_FIELDS.has(field) || SYSTEM_FIELDS.has(`${field}Id`);
-};
-
 /** A column a describe adds, before its key is set. */
 type ScannedColumn = {
-    column: Omit<LiveCatalogColumn, 'key' | 'grain'>;
+    column: Omit<LiveCatalogColumn, 'key' | 'grain' | 'derived'>;
     /** The grain Salesforce groups it by, of a day column: itself when `day` is absent. */
     grain?: { day?: ScannedColumn; grain: TimeFrames };
+    /** What it is of a field, named by its API name: its sum, or the name behind its lookup. */
+    derived?: { field: string; as: string };
 };
 
+const isSystemField = ({ name }: DescribeField) => SYSTEM_FIELDS.has(name);
+
 /** What Salesforce states of a field, on every column that reads it. */
-const toFieldFacts = ({ label, type }: DescribeField) => ({
-    label,
-    vendorType: type,
+const toFieldFacts = (field: DescribeField) => ({
+    vendorType: field.type,
+    ...(isSystemField(field) ? { system: true } : {}),
 });
+
+const toLabel = ({ label, name }: DescribeField) => label.trim() || name;
 
 /**
  * What Salesforce states of a field, on the column of the field itself:
- * also its help text, and its listed picklist values with their labels
- * and how many it has.
+ * its label, its help text, and its listed picklist values with their
+ * labels.
  */
 const toOwnFieldFacts = (field: DescribeField) => {
     const help = field.inlineHelpText?.trim();
-    const listed = field.picklistValues;
     return {
         ...toFieldFacts(field),
+        label: toLabel(field),
         ...(help ? { description: help } : {}),
-        ...(listed.length > 0
+        ...(field.picklistValues.length > 0
             ? {
-                  options: listed.map(({ value, label }) => ({
+                  options: field.picklistValues.map(({ value, label }) => ({
                       value,
                       label: label || value,
                   })),
-                  // A Refresh stores only the first values, so there can be more
-                  facts: {
-                      picklistCount: field.picklistCount,
-                  },
               }
             : {}),
     };
@@ -360,10 +360,11 @@ const toDimensionColumns = (field: DescribeField): ScannedColumn[] => {
                     column: {
                         vendorKey: `${relationshipName}.Name`,
                         ...toFieldFacts(field),
-                        facts: { referenceTo: referenceTo.join(',') },
+                        label: `${toLabel(field).replace(/ ID$/, '')} name`,
                         type: DimensionType.STRING,
                         filterOperators: SALESFORCE_TEXT_FILTERS,
                     },
+                    derived: { field: apiName, as: 'name' },
                 },
             ];
         }
@@ -394,10 +395,21 @@ const toDimensionColumns = (field: DescribeField): ScannedColumn[] => {
             if (field.calculated || (!isDatetime && !field.groupable)) {
                 return [];
             }
+            const facts = toOwnFieldFacts(field);
             const day: ScannedColumn = {
                 column: {
                     vendorKey: isDatetime ? `DAY_ONLY(${apiName})` : apiName,
-                    ...toOwnFieldFacts(field),
+                    ...facts,
+                    ...(isDatetime
+                        ? {
+                              description: [
+                                  facts.description,
+                                  'Shown as the day, in UTC.',
+                              ]
+                                  .filter(Boolean)
+                                  .join(' '),
+                          }
+                        : {}),
                     type: DimensionType.DATE,
                     filterOperators:
                         field.filterable === false
@@ -409,10 +421,12 @@ const toDimensionColumns = (field: DescribeField): ScannedColumn[] => {
             };
             return [
                 day,
-                ...GRAINS.map(({ fn, grain }): ScannedColumn => ({
+                ...GRAINS.map(({ fn, grain, period }): ScannedColumn => ({
                     column: {
                         vendorKey: `${fn}(${apiName})`,
                         ...toFieldFacts(field),
+                        label: `${facts.label} ${period}`,
+                        description: `${facts.label} by ${period}, shown as the ${period}'s first day, in UTC.`,
                         type: DimensionType.DATE,
                         filterOperators: [],
                     },
@@ -425,7 +439,13 @@ const toDimensionColumns = (field: DescribeField): ScannedColumn[] => {
     }
 };
 
-const AGGREGATES = ['SUM', 'AVG', 'MIN', 'MAX'] as const;
+/** The totals Salesforce computes of a number, each a SOQL function. */
+const AGGREGATES = [
+    { fn: 'SUM', as: 'sum' },
+    { fn: 'AVG', as: 'average' },
+    { fn: 'MIN', as: 'min' },
+    { fn: 'MAX', as: 'max' },
+] as const;
 
 const NUMERIC_TYPES = new Set(['int', 'double', 'currency', 'percent']);
 
@@ -433,14 +453,18 @@ const toMetricColumns = (field: DescribeField): ScannedColumn[] =>
     NUMERIC_TYPES.has(field.type) && field.aggregatable
         ? AGGREGATES.filter(
               // A total of percentages means nothing
-              (fn) => !(fn === 'SUM' && field.type === 'percent'),
-          ).map((fn) => ({
+              ({ fn }) => !(fn === 'SUM' && field.type === 'percent'),
+          ).map(({ fn, as }) => ({
               column: {
                   vendorKey: `${fn}(${field.name})`,
                   ...toFieldFacts(field),
+                  label: `${toLabel(field)} (${as})`,
                   type: DimensionType.NUMBER,
                   filterOperators: SALESFORCE_METRIC_FILTERS,
+                  // Salesforce computes it at the grain asked for
+                  regroup: NON_ADDITIVE,
               },
+              derived: { field: field.name, as },
           }))
         : [];
 
@@ -450,8 +474,8 @@ const toMetricColumns = (field: DescribeField): ScannedColumn[] =>
  * sum/average/min/max for numbers. Fields it can't group (long text,
  * multi-select picklists, decimals) get no column to group by, so every
  * one of those works with the totals too. Each carries what Salesforce
- * states of its field. Column keys come from the vendor keys, after the
- * `taken` ones. An unreadable describe adds nothing.
+ * states of its field, system fields last. Column keys come from the
+ * vendor keys, after the `taken` ones. An unreadable describe adds nothing.
  */
 export const toSalesforceFieldColumns = (
     describeBody: unknown,
@@ -468,8 +492,8 @@ export const toSalesforceFieldColumns = (
             !DECLARED_API_NAMES.has(name),
     );
     const people = [
-        ...fields.filter(({ name }) => !isSalesforceSystemColumn(name)),
-        ...fields.filter(({ name }) => isSalesforceSystemColumn(name)),
+        ...fields.filter((field) => !isSystemField(field)),
+        ...fields.filter(isSystemField),
     ];
     const dimensions = people
         .flatMap(toDimensionColumns)
@@ -482,12 +506,26 @@ export const toSalesforceFieldColumns = (
         scanned.map(({ column: { vendorKey } }) => vendorKey),
         taken,
     );
-    return scanned.map(({ column: stated, grain }, index) =>
+    const keyOf = new Map(
+        scanned.map(({ column: { vendorKey } }, index) => [
+            vendorKey,
+            keys[index],
+        ]),
+    );
+    return scanned.map(({ column: stated, grain, derived }, index) =>
         column({
             ...stated,
             key: keys[index],
-            ...(isSalesforceSystemColumn(stated.vendorKey)
-                ? { system: true }
+            ...(derived
+                ? {
+                      derived: {
+                          // A field Salesforce can't group has no column of its own
+                          from:
+                              keyOf.get(derived.field) ??
+                              toLiveColumnKey(derived.field),
+                          as: derived.as,
+                      },
+                  }
                 : {}),
             ...(grain
                 ? {
@@ -754,18 +792,17 @@ const toDiscoveredTableName = (apiName: string) =>
 
 /**
  * A discovered object's table: the columns every record has, then the ones
- * its describe adds, with the object's plural label and whether it is a
- * custom object.
+ * its describe adds, with the object's plural label.
  */
 const toSalesforceDiscoveredTable = (
-    { name, label, custom }: SalesforceDiscoveredObject,
+    { name, label }: SalesforceDiscoveredObject,
     describeBody: unknown,
 ): LiveCatalogTable => {
     const table = toSalesforceRecordsTable(toDiscoveredTableName(name), name);
     return {
         ...table,
         label,
-        facts: { custom },
+        description: `${label} in Salesforce, one row per record, with their fields.`,
         columns: [
             ...table.columns,
             ...toSalesforceFieldColumns(

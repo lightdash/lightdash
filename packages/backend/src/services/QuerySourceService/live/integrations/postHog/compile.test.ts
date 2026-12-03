@@ -14,9 +14,8 @@ import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { postHogIntegration } from '.';
 import { compileLiveMetricQuery } from '../../explores/build';
 import { buildLiveExplore } from '../../explores/definition';
-import { POSTHOG_MAX_SCANNED_PROPERTIES } from './catalog';
 import { compilePostHogQuery } from './compile';
-import { POSTHOG_EVENTS_EXPLORE, withPostHogPropertyFields } from './models';
+import { POSTHOG_EVENTS_EXPLORE } from './models';
 
 const EXPLORE = 'posthog_events';
 const warehouseSqlBuilder = warehouseSqlBuilderFromType(
@@ -313,83 +312,5 @@ describe('compilePostHogQuery with SQL features', () => {
         );
         expect(hogql).toMatch(/dateSub\(/);
         expect(hogql).not.toMatch(/date_sub\(/i);
-    });
-});
-
-describe('withPostHogPropertyFields', () => {
-    const results = (
-        ...definitions: { name: string; property_type?: string | null }[]
-    ) => ({ results: definitions });
-
-    test('adds event and person properties with their types', () => {
-        const definition = withPostHogPropertyFields(POSTHOG_EVENTS_EXPLORE, {
-            event: results(
-                { name: 'plan', property_type: 'String' },
-                { name: '$screen_width', property_type: 'Numeric' },
-                { name: 'is_trial', property_type: 'Boolean' },
-            ),
-            person: results({ name: 'email', property_type: null }),
-        });
-        expect(
-            definition.dimensions
-                .slice(POSTHOG_EVENTS_EXPLORE.dimensions.length)
-                .map(({ name, type, sql }) => ({ name, type, sql })),
-        ).toEqual([
-            {
-                name: 'property_plan',
-                type: DimensionType.STRING,
-                sql: '${TABLE}.properties.plan',
-            },
-            {
-                name: 'property_screen_width',
-                type: DimensionType.NUMBER,
-                sql: 'toFloat(${TABLE}.properties.$screen_width)',
-            },
-            {
-                name: 'property_is_trial',
-                type: DimensionType.BOOLEAN,
-                sql: '${TABLE}.properties.is_trial',
-            },
-            {
-                name: 'person_email',
-                type: DimensionType.STRING,
-                sql: '${TABLE}.person.properties.email',
-            },
-        ]);
-    });
-
-    test('skips covered, clashing and unquotable properties', () => {
-        const definition = withPostHogPropertyFields(POSTHOG_EVENTS_EXPLORE, {
-            event: results(
-                { name: '$browser' },
-                { name: 'plan' },
-                { name: 'Plan' },
-                { name: "x') OR 1=1 --" },
-                { name: 'with space' },
-            ),
-            person: results({ name: 'id' }),
-        });
-        expect(
-            definition.dimensions
-                .slice(POSTHOG_EVENTS_EXPLORE.dimensions.length)
-                .map(({ name, apiName }) => ({ name, apiName })),
-        ).toEqual([{ name: 'property_plan', apiName: 'properties.plan' }]);
-    });
-
-    test('caps each kind and ignores unreadable definitions', () => {
-        const many = results(
-            ...Array.from(
-                { length: POSTHOG_MAX_SCANNED_PROPERTIES + 5 },
-                (_, index) => ({ name: `p${index}` }),
-            ),
-        );
-        const definition = withPostHogPropertyFields(POSTHOG_EVENTS_EXPLORE, {
-            event: many,
-            person: { detail: 'Not found' },
-        });
-        expect(
-            definition.dimensions.length -
-                POSTHOG_EVENTS_EXPLORE.dimensions.length,
-        ).toBe(POSTHOG_MAX_SCANNED_PROPERTIES);
     });
 });

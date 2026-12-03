@@ -4,25 +4,20 @@ import {
     type HubspotObject,
 } from '@lightdash/common';
 import {
-    buildLiveExploreDefinition,
     buildLiveExploreDefinitions,
-    toLiveColumnKey,
     type LiveCatalogColumn,
-    type LiveCatalogTable,
     type LiveDefaultModel,
-    type LiveExploreDefinition,
     type LiveModelDimension,
     type LiveModelMetric,
     type LiveModels,
 } from '../../sdk';
 import { HUBSPOT_MAX_FILTERS, HUBSPOT_MAX_ROWS } from './api';
-import {
-    HUBSPOT_RECORD_COLUMN_KEYS,
-    HUBSPOT_TABLES,
-    toHubspotPropertyAlias,
-    toHubspotPropertyColumns,
-    type HubspotOwnerLabels,
-} from './catalog';
+import { HUBSPOT_TABLES } from './catalog';
+
+const CUSTOM_OBJECT_AI_HINT = `Read live from HubSpot search, one row per record; listing reads at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')} records. Count is HubSpot's search total for the filters (one call, any size) and cannot be split by any field: query Count alone with filters, or list records without Count. At most ${HUBSPOT_MAX_FILTERS} filters per query. Dropdown properties come as two fields: the internal value and the label HubSpot shows. Owner properties also come as two fields, the ID and the owner's name, once the token can read owners. Checkbox (multi-select) values are separated by semicolons. Text 'contains' matches whole words or part of a word.`;
+
+const COUNT_AI_HINT =
+    "HubSpot's search total: cannot be split by any field. Query it alone with filters, or list records without it.";
 
 const OBJECT_AI_HINT = `Read live from HubSpot search, one row per record; listing reads at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')} records. Count is HubSpot's search total for the filters (one call, any size) and cannot be split by any field: query Count alone with filters, or list records without Count. At most ${HUBSPOT_MAX_FILTERS} filters per query. Dropdown properties come as two fields: the internal value and the label HubSpot shows; filter the label field with labels and the internal-value field with internal values. Checkbox (multi-select) values are separated by semicolons. Text 'contains' matches whole words or part of a word. Most hs_ properties start hidden. Pipelines and stages also come as two fields, the ID and the name HubSpot shows, and so do owners and teams once the token can read owners (otherwise they show IDs only), so no merge is needed for names; the Pipeline stages explore adds stage order, probability and whether a stage is closed.`;
 
@@ -53,7 +48,7 @@ const toCountMetric = (description: string): LiveModelMetric => ({
     label: 'Count',
     type: MetricType.NUMBER,
     description,
-    aiHint: "HubSpot's search total: cannot be split by any field. Query it alone with filters, or list records without it.",
+    aiHint: COUNT_AI_HINT,
 });
 
 /** One CRM object's default model, named like its table. */
@@ -148,7 +143,7 @@ const MAX_LISTED_OPTIONS = 15;
 
 /**
  * Pipelines and stages whose values are ids (tickets' stages are 1, 2, ...),
- * so their descriptions list every value with its label.
+ * so their hints list every value with its label.
  */
 const PIPELINE_PROPERTIES = new Set([
     'pipeline',
@@ -156,12 +151,6 @@ const PIPELINE_PROPERTIES = new Set([
     'hs_pipeline',
     'hs_pipeline_stage',
 ]);
-
-const describeProperty = ({ label, description }: LiveCatalogColumn) => {
-    // HubSpot's own descriptions often end without a full stop
-    const own = description?.trim().replace(/([^.!?])$/, '$1.');
-    return own || `The ${label} property in HubSpot.`;
-};
 
 /** As many of a property's options as a hint lists, and how many it leaves out. */
 const listOptions = <T>({ vendorKey }: LiveCatalogColumn, options: T[]) => {
@@ -171,191 +160,82 @@ const listOptions = <T>({ vendorKey }: LiveCatalogColumn, options: T[]) => {
     return { listed, more: options.length - listed.length };
 };
 
-const isCheckbox = ({ facts }: LiveCatalogColumn) =>
-    facts?.fieldType === 'checkbox';
+const join = (...sentences: (string | false | undefined)[]) =>
+    sentences.filter(Boolean).join(' ') || undefined;
 
-/** How to filter a property: its option names, checkbox and text rules. */
-const hintProperty = (col: LiveCatalogColumn) => {
-    const { listed, more } = listOptions(col, col.options ?? []);
-    return [
-        listed.length > 0
-            ? `Values are HubSpot's internal option names: ${listed
-                  .map(({ value, label }) =>
-                      value === label ? value : `${value} (${label})`,
-                  )
-                  .join(', ')}${more > 0 ? ` and ${more} more` : ''}.`
-            : '',
-        isCheckbox(col) ? 'Checkbox values are separated by semicolons.' : '',
-        col.vendorType === 'string'
-            ? "Text 'contains' matches whole words or part of one word."
-            : '',
-    ]
-        .filter(Boolean)
-        .join(' ');
-};
-
-/** How to filter an owner or team field by ID. */
-const hintIds = (col: LiveCatalogColumn) =>
-    [
-        `Values are HubSpot ${col.facts?.ids} IDs; the "${col.label}" field shows names.`,
-        isCheckbox(col) ? 'Several IDs are separated by semicolons.' : '',
-    ]
-        .filter(Boolean)
-        .join(' ');
-
-/** How to filter a label field: the labels it shows, which filters take. */
-const hintLabels = (
+/**
+ * A property's field: how to filter it, by its option names, checkbox and
+ * text rules. One with a column of labels or names is marked as the
+ * internal value, so that column's field keeps HubSpot's name for it.
+ */
+const describeProperty = (
     col: LiveCatalogColumn,
-    valueLabels: Record<string, string>,
+    shown: LiveCatalogColumn | undefined,
 ) => {
-    const { listed, more } = listOptions(col, [
-        ...new Set(Object.values(valueLabels)),
+    const { listed, more } = listOptions(col, col.options ?? []);
+    return {
+        ...(shown ? { label: `${col.label} (internal value)` } : {}),
+        aiHint: join(
+            shown?.derived?.as === 'name' &&
+                `Values are HubSpot IDs; the "${shown.label}" field shows names.`,
+            listed.length > 0 &&
+                `Values are HubSpot's internal option names: ${listed
+                    .map(({ value, label }) =>
+                        value === label ? value : `${value} (${label})`,
+                    )
+                    .join(', ')}${more > 0 ? ` and ${more} more` : ''}.`,
+            col.multiple && 'Checkbox values are separated by semicolons.',
+            col.vendorType === 'string' &&
+                "Text 'contains' matches whole words or part of one word.",
+        ),
+    };
+};
+
+/** A label field: the labels it shows, which filters take. */
+const describeLabels = (
+    col: LiveCatalogColumn,
+    property: LiveCatalogColumn | undefined,
+) => {
+    const { listed, more } = listOptions(property ?? col, [
+        ...new Set((col.options ?? []).map(({ label }) => label)),
     ]);
-    return [
-        `Filter with these labels: ${listed.join(', ')}${
-            more > 0 ? ` and ${more} more` : ''
-        }.`,
-        isCheckbox(col) ? 'Checkbox values are separated by semicolons.' : '',
-        `The raw field is renamed "${col.label} (internal value)".`,
-    ]
-        .filter(Boolean)
-        .join(' ');
-};
-
-/**
- * A dimension per property column, named as the property goes by; HubSpot's
- * system ones start off. A property with a column of labels becomes two
- * fields: the label field takes HubSpot's name for the property, and the
- * raw one is marked as the internal value.
- */
-const toHubspotPropertyDimensions = (
-    columns: readonly LiveCatalogColumn[],
-): LiveModelDimension[] => {
-    const labelColumns = new Map(
-        columns.flatMap((col): [string, LiveCatalogColumn][] =>
-            typeof col.facts?.labelOf === 'string'
-                ? [[col.facts.labelOf, col]]
-                : [],
-        ),
-    );
-    return columns
-        .filter((col) => col.facts?.labelOf === undefined)
-        .flatMap((col) => {
-            const aiHint = col.facts?.ids ? hintIds(col) : hintProperty(col);
-            const onByDefault = col.system ? { onByDefault: false } : {};
-            const raw: LiveModelDimension = {
-                name: toHubspotPropertyAlias(col.vendorKey),
-                column: col.key,
-                label: col.label ?? col.key,
-                description: describeProperty(col),
-                ...(aiHint ? { aiHint } : {}),
-                ...onByDefault,
-            };
-            const labels = labelColumns.get(col.key);
-            if (!labels?.options) {
-                return [raw];
-            }
-            const valueLabels = Object.fromEntries(
-                labels.options.map(({ value, label }) => [value, label]),
-            );
-            return [
-                { ...raw, label: `${raw.label} (internal value)` },
-                {
-                    name: `${raw.name}_label`,
-                    column: labels.key,
-                    label: raw.label,
-                    description: col.facts?.ids
-                        ? `${raw.label} as HubSpot shows it, using the name rather than the ID.`
-                        : `${raw.label} as HubSpot shows it, using the option's label rather than its internal value.`,
-                    aiHint: hintLabels(col, valueLabels),
-                    valueLabels,
-                    ...onByDefault,
-                },
-            ];
-        });
-};
-
-/**
- * The object's explore with a dimension per property after its own, as a
- * Refresh that read `properties` and the owners builds it.
- */
-export const withHubspotPropertyFields = <D extends LiveExploreDefinition>(
-    definition: D,
-    properties: unknown,
-    ownerLabels?: HubspotOwnerLabels,
-): D => {
-    const columns = toHubspotPropertyColumns(
-        properties,
-        ownerLabels,
-        [...definition.dimensions, ...definition.metrics].map(
-            (field) => field.column ?? toLiveColumnKey(field.apiName),
-        ),
-    );
-    if (columns.length === 0) {
-        return definition;
-    }
-    const scanned = buildLiveExploreDefinition(
-        {
-            name: definition.table ?? definition.name,
-            columns,
-            maxDimensions: null,
-            maxMetrics: null,
-            dateRange: null,
-            incompatible: [],
-        },
-        {
-            name: definition.name,
-            table: definition.table ?? definition.name,
-            label: definition.label,
-            description: definition.description,
-            dimensions: toHubspotPropertyDimensions(columns),
-            metrics: [],
-        },
-    );
     return {
-        ...definition,
-        dimensions: [...definition.dimensions, ...scanned.dimensions],
+        aiHint: join(
+            `Filter with these labels: ${listed.join(', ')}${
+                more > 0 ? ` and ${more} more` : ''
+            }.`,
+            col.multiple && 'Checkbox values are separated by semicolons.',
+            `The raw field is renamed "${col.label} (internal value)".`,
+        ),
     };
 };
 
 /**
- * A custom object's model, named like its table: the record's ID and
- * dates, a Count, and a field per property. It starts off, so an admin
- * turns on the objects people need.
- */
-const toHubspotCustomObjectModel = (
-    table: LiveCatalogTable,
-): LiveDefaultModel => {
-    const label = table.label ?? table.name;
-    return {
-        name: table.name,
-        table: table.name,
-        onByDefault: false,
-        label,
-        description: `${label}, a HubSpot custom object, one row per record, with their properties.`,
-        aiHint: `Read live from HubSpot search, one row per record; listing reads at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')} records. Count is HubSpot's search total for the filters (one call, any size) and cannot be split by any field: query Count alone with filters, or list records without Count. At most ${HUBSPOT_MAX_FILTERS} filters per query. Dropdown properties come as two fields: the internal value and the label HubSpot shows. Owner properties also come as two fields, the ID and the owner's name, once the token can read owners. Checkbox (multi-select) values are separated by semicolons. Text 'contains' matches whole words or part of a word.`,
-        dimensions: [
-            ...RECORD_DIMENSIONS,
-            ...toHubspotPropertyDimensions(
-                table.columns.filter(
-                    ({ key }) => !HUBSPOT_RECORD_COLUMN_KEYS.includes(key),
-                ),
-            ),
-        ],
-        metrics: [
-            toCountMetric(`Number of ${label} records that match the filters.`),
-        ],
-    };
-};
-
-/**
- * Each CRM object's model and the pipeline stages, then one per custom
- * object; every object's model gains a field per property a scan found.
+ * Each CRM object's model and the pipeline stages. A custom object's model
+ * starts off, so an admin turns on the objects people need. A property with
+ * a column of labels is two fields: the label one has HubSpot's name for
+ * the property, and the raw one is marked as the internal value.
  */
 export const hubspotModels: LiveModels = {
     declared: HUBSPOT_MODELS,
-    toModel: toHubspotCustomObjectModel,
-    toFields: ({ columns }) => ({
-        dimensions: toHubspotPropertyDimensions(columns),
+    describeTable: () => ({
+        onByDefault: false,
+        aiHint: CUSTOM_OBJECT_AI_HINT,
     }),
+    describeColumn: (col, table) => {
+        if (col.regroup) {
+            return { aiHint: COUNT_AI_HINT };
+        }
+        return col.derived
+            ? describeLabels(
+                  col,
+                  table.columns.find(({ key }) => key === col.derived?.from),
+              )
+            : describeProperty(
+                  col,
+                  table.columns.find(
+                      ({ derived }) => derived?.from === col.key,
+                  ),
+              );
+    },
 };

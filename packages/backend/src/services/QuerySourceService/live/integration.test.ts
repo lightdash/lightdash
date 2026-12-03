@@ -101,43 +101,82 @@ describe('buildLiveModel', () => {
                 label,
                 getFields(dimensions),
             ]),
-        ).toStrictEqual([['tickets', 'tickets', [['name', 'Name']]]]);
+        ).toStrictEqual([['tickets', 'Tickets', [['name', 'Name']]]]);
         expect(getFields(extension?.fields?.deals.dimensions)).toStrictEqual([
-            ['id', 'ID'],
             ['stage', 'Stage'],
         ]);
     });
 
-    it('uses the models the integration writes over the catalog', () => {
+    it('adds what the integration says of a scanned table and column, never a name', () => {
         const model = buildLiveModel(catalog, {
             declared,
-            toModel: (table) => ({
-                name: table.name,
-                table: table.name,
+            describeTable: () => ({
                 label: 'Support tickets',
-                description: 'Tickets.',
-                dimensions: [{ column: 'name', label: 'Subject' }],
-                metrics: [],
+                onByDefault: false,
             }),
-            toFields: ({ columns }) => ({
-                dimensions: columns.map((col) => ({
-                    name: `property_${col.key}`,
-                    column: col.key,
-                    label: `Deal ${col.label}`,
-                })),
+            describeColumn: (col, table) => ({
+                aiHint: `${col.label} of ${table.name}`,
             }),
         });
         const extension = extendLiveModel(model, ['tickets']);
         expect(
-            extension?.explores?.map(({ label, dimensions }) => [
-                label,
-                getFields(dimensions),
-            ]),
-        ).toStrictEqual([['Support tickets', [['name', 'Subject']]]]);
-        expect(getFields(extension?.fields?.deals.dimensions)).toStrictEqual([
-            ['id', 'ID'],
-            ['property_stage', 'Deal Stage'],
+            extension?.explores?.map(
+                ({ name, label, onByDefault, dimensions }) => [
+                    name,
+                    label,
+                    onByDefault,
+                    dimensions.map((field) => [field.name, field.aiHint]),
+                ],
+            ),
+        ).toStrictEqual([
+            [
+                'tickets',
+                'Support tickets',
+                false,
+                [['name', 'Name of tickets']],
+            ],
         ]);
+        expect(
+            extension?.fields?.deals.dimensions.map((field) => [
+                field.name,
+                field.aiHint,
+            ]),
+        ).toStrictEqual([['stage', 'Stage of deals']]);
+    });
+
+    it('leaves out an added column keyed like a declared one', () => {
+        const model = buildLiveModel(
+            defineLiveCatalog<ApiConnectorType.HYDRA, string[]>({
+                kind: 'records',
+                tables: [toTable('deals', ['id'])],
+                scan: async () => [],
+                metadata: z.array(z.string()),
+                extend: (keys) => ({
+                    columns: { deals: toTable('deals', keys).columns },
+                }),
+            }),
+            { declared },
+        );
+        expect(
+            getFields(
+                extendLiveModel(model, ['id', 'Stage'])?.fields?.deals
+                    .dimensions,
+            ),
+        ).toStrictEqual([['stage', 'Stage']]);
+    });
+
+    it('names an added field with a suffix when a declared field has its name', () => {
+        const model = buildLiveModel(catalog, {
+            declared: [
+                {
+                    ...declared[0],
+                    dimensions: [{ name: 'stage', column: 'id', label: 'ID' }],
+                },
+            ],
+        });
+        expect(
+            getFields(extendLiveModel(model, [])?.fields?.deals.dimensions),
+        ).toStrictEqual([['stage_2', 'Stage']]);
     });
 
     it('builds the declared explores of a catalog that does not scan', () => {

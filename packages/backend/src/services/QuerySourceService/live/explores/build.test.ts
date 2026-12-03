@@ -204,10 +204,10 @@ describe('buildLiveExplores', () => {
             },
         });
         expect(Object.keys(scanned.apiSource?.fields ?? {})).toContain(
-            'posthog_03386598_events_property_plan',
+            'posthog_03386598_events_properties_plan',
         );
         expect(Object.keys(posthog().apiSource?.fields ?? {})).not.toContain(
-            'posthog_03386598_events_property_plan',
+            'posthog_03386598_events_properties_plan',
         );
     });
 });
@@ -420,10 +420,10 @@ describe('compileLiveMetricQuery', () => {
             name: 'PostHog',
             apiSource,
             state: getRefreshedLiveState(metadata, {
-                fields: { property_plan: { inUse: false, lastEdit: null } },
+                fields: { properties_plan: { inUse: false, lastEdit: null } },
             }),
         });
-        const plan = `${explore.name}_property_plan`;
+        const plan = `${explore.name}_properties_plan`;
         const event = `${explore.name}_event`;
         expect(Object.keys(getItemMap(explore))).not.toContain(plan);
 

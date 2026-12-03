@@ -11,6 +11,7 @@ import {
     buildLiveExploreDefinitions,
     toLiveDefaultFields,
     toLiveDefaultModel,
+    toUniqueLiveColumnKeys,
     type LiveCatalog,
     type LiveCatalogColumn,
     type LiveDefaultModel,
@@ -27,16 +28,9 @@ import type {
     LiveIntegration,
     LiveLimits,
     LiveModel,
-    LiveModelFields,
     LiveModels,
     LiveRuntime,
 } from './types';
-
-/** An explore's fields, as an extension gives them for a declared explore. */
-const pickLiveFields = ({
-    dimensions,
-    metrics,
-}: LiveExtraFields): LiveExtraFields => ({ dimensions, metrics });
 
 /**
  * An integration's catalog and models, built for the core. The explores of
@@ -58,11 +52,56 @@ export const buildLiveModel = <C extends ApiConnectorType>(
         return { catalog: declared, explores };
     }
     const { scan, metadata, extend } = catalog;
-    const toModel = models.toModel ?? toLiveDefaultModel;
-    const toFields =
-        models.toFields ??
-        (({ columns }: { columns: LiveCatalogColumn[] }) =>
-            toLiveDefaultFields(columns));
+    const { describeTable, describeColumn } = models;
+    /** A declared model's name with the fields it gains over columns added to its table. */
+    const toExtraFields = (
+        model: LiveDefaultModel,
+        added: Record<string, LiveCatalogColumn[]>,
+    ): [string, LiveExtraFields][] => {
+        const declaredTable = catalog.tables.find(
+            ({ name }) => name === model.table,
+        );
+        if (!declaredTable || !Object.hasOwn(added, declaredTable.name)) {
+            return [];
+        }
+        const keys = new Set(declaredTable.columns.map(({ key }) => key));
+        const columns = added[declaredTable.name].filter(
+            ({ key }) => !keys.has(key),
+        );
+        const table = {
+            ...declaredTable,
+            columns: [...declaredTable.columns, ...columns],
+        };
+        // A declared field can be named unlike its column, so an added
+        // column's key can be a declared field's name: it takes a suffix
+        const names = new Set(
+            [...model.dimensions, ...model.metrics].map(
+                (field) => field.name ?? field.column,
+            ),
+        );
+        const toFree = <F extends { column: string }>(field: F) => {
+            if (!names.has(field.column)) {
+                return field;
+            }
+            const [name] = toUniqueLiveColumnKeys([field.column], names);
+            return { ...field, name };
+        };
+        const extra = toLiveDefaultFields(table, columns, describeColumn);
+        const built = buildLiveExploreDefinition(table, {
+            ...model,
+            dimensions: [...model.dimensions, ...extra.dimensions.map(toFree)],
+            metrics: [...model.metrics, ...extra.metrics.map(toFree)],
+        });
+        return [
+            [
+                model.name,
+                {
+                    dimensions: built.dimensions.slice(model.dimensions.length),
+                    metrics: built.metrics.slice(model.metrics.length),
+                },
+            ],
+        ];
+    };
     return {
         catalog: declared,
         explores,
@@ -71,52 +110,25 @@ export const buildLiveModel = <C extends ApiConnectorType>(
         extend: (stored: unknown): LiveExtension => {
             const extension = extend(stored);
             const added = extension.columns;
-            const fields = added
-                ? models.declared.flatMap(
-                      (model): [string, LiveExtraFields][] => {
-                          const table = catalog.tables.find(
-                              ({ name }) => name === model.table,
-                          );
-                          if (!table || !Object.hasOwn(added, table.name)) {
-                              return [];
-                          }
-                          const columns = added[table.name];
-                          const extra = toFields({ table, model, columns });
-                          return [
-                              [
-                                  model.name,
-                                  pickLiveFields(
-                                      buildLiveExploreDefinition(
-                                          {
-                                              ...table,
-                                              columns: [
-                                                  ...table.columns,
-                                                  ...columns,
-                                              ],
-                                          },
-                                          {
-                                              ...model,
-                                              dimensions: [
-                                                  ...model.dimensions,
-                                                  ...(extra.dimensions ?? []),
-                                              ],
-                                              metrics: [
-                                                  ...model.metrics,
-                                                  ...(extra.metrics ?? []),
-                                              ],
-                                          },
-                                      ),
-                                  ),
-                              ],
-                          ];
-                      },
-                  )
-                : null;
             return {
                 catalog: extension,
-                ...(fields ? { fields: Object.fromEntries(fields) } : {}),
+                ...(added
+                    ? {
+                          fields: Object.fromEntries(
+                              models.declared.flatMap((model) =>
+                                  toExtraFields(model, added),
+                              ),
+                          ),
+                      }
+                    : {}),
                 explores: (extension.tables ?? []).map((table) =>
-                    buildLiveExploreDefinition(table, toModel(table)),
+                    buildLiveExploreDefinition(
+                        table,
+                        toLiveDefaultModel(table, {
+                            table: describeTable,
+                            column: describeColumn,
+                        }),
+                    ),
                 ),
             };
         },

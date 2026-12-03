@@ -71,11 +71,15 @@ export const AIRTABLE_TIMESTAMP_FILTERS = [
 const RECORD_COLUMNS: LiveCatalogColumn[] = [
     column({
         vendorKey: AIRTABLE_RECORD_ID,
+        label: 'Record ID',
+        description: "The record's Airtable id, rec followed by 14 characters.",
         type: DimensionType.STRING,
         filterOperators: [...VALUE_FILTERS],
     }),
     column({
         vendorKey: AIRTABLE_CREATED_TIME,
+        label: 'Created time',
+        description: 'When the record was created, in UTC.',
         type: DimensionType.TIMESTAMP,
         filterOperators: AIRTABLE_TIMESTAMP_FILTERS,
     }),
@@ -248,7 +252,7 @@ export const toAirtableRecordsTable = (
     return {
         name: toLiveModelName(table.id),
         apiName: table.id,
-        label: table.name,
+        label: table.name.trim() || undefined,
         ...(description ? { description } : {}),
         maxDimensions: null,
         maxMetrics: null,
@@ -260,7 +264,7 @@ export const toAirtableRecordsTable = (
                 column({
                     key: keys[index],
                     vendorKey: field.name,
-                    label: field.name,
+                    label: field.name.trim() || undefined,
                     description: field.description?.trim() || undefined,
                     vendorType: field.type,
                     ...toFieldRules(getValueType(field)),

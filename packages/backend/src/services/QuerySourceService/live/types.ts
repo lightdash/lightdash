@@ -15,9 +15,9 @@ import type {
     LiveCatalog,
     LiveCatalogColumn,
     LiveCatalogTable,
+    LiveColumnDescriber,
     LiveDefaultModel,
-    LiveModelDimension,
-    LiveModelMetric,
+    LiveTableDescriber,
 } from './catalog/catalog';
 import type {
     LiveCompiledRequest,
@@ -152,7 +152,11 @@ export type LiveExtension = {
 export type LiveCatalogExtension = {
     /** The tables only the vendor has, each with its `apiName` and a `name` made from it. */
     tables?: LiveCatalogTable[];
-    /** More columns for declared tables, by table name. A column keyed like a declared one is left out. */
+    /**
+     * More columns for declared tables, by table name. A column keyed like
+     * a declared one is left out; one keyed as a declared field is named
+     * gets a numeric suffix on its field name.
+     */
     columns?: Record<string, LiveCatalogColumn[]>;
 };
 
@@ -205,12 +209,6 @@ export type LiveCatalogSource<
       }
 );
 
-/** The fields a model gains over columns a scan added to its table. */
-export type LiveModelFields = {
-    dimensions?: LiveModelDimension[];
-    metrics?: LiveModelMetric[];
-};
-
 /**
  * An integration's models: how Lightdash presents its catalog as explores.
  * They read only the catalog, never the vendor's metadata, so every model
@@ -225,22 +223,16 @@ export type LiveModels = {
      */
     declared: readonly LiveDefaultModel[];
     /**
-     * The model of a table a scan found. Omitted, the table's default
-     * model (`toLiveDefaultModel`).
+     * What the integration says of the model of a table a scan found,
+     * over the table's default model (`toLiveDefaultModel`).
      */
-    toModel?: (table: LiveCatalogTable) => LiveDefaultModel;
+    describeTable?: LiveTableDescriber;
     /**
-     * The fields a declared model gains over the columns a scan added to
-     * its table. A field named like one the model declares is left out.
-     * Omitted, each column's default field (`toLiveDefaultFields`).
+     * What it says of the field of a column a scan found, over the
+     * column's default field (`toLiveDefaultFields`): a scanned table's
+     * columns, and the ones a scan adds to a declared table.
      */
-    toFields?: (args: {
-        /** The declared table, without the added columns. */
-        table: LiveCatalogTable;
-        model: LiveDefaultModel;
-        /** The columns the scan added to the table. */
-        columns: LiveCatalogColumn[];
-    }) => LiveModelFields;
+    describeColumn?: LiveColumnDescriber;
 };
 
 /**

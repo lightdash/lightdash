@@ -382,32 +382,45 @@ export const PYLON_TABLES: LiveCatalogTable[] = [
 const CUSTOM_OBJECT_RECORD_COLUMNS: LiveCatalogColumn[] = [
     column({
         vendorKey: 'id',
+        label: 'ID',
+        description: 'Pylon ID of the record.',
         type: DimensionType.STRING,
         filterOperators: [],
     }),
     column({
         vendorKey: 'name',
+        label: 'Name',
+        description: 'Name of the record.',
         type: DimensionType.STRING,
         filterOperators: [...PYLON_VALUE_FILTERS, ...PYLON_TEXT_FILTERS],
     }),
     column({
         vendorKey: 'account_name',
+        label: 'Account',
+        description: 'Name of the customer account the record relates to.',
+        derived: { from: 'account_id', as: 'name' },
         type: DimensionType.STRING,
         filterOperators: [],
     }),
     column({
         vendorKey: 'account_id',
+        label: 'Account ID',
+        description: 'Pylon ID of the customer account the record relates to.',
         type: DimensionType.STRING,
         // Pylon may accept "is empty" on the account relation without applying it
         filterOperators: PYLON_VALUE_FILTERS,
     }),
     column({
         vendorKey: 'created_at',
+        label: 'Created',
+        description: 'Day the record was created, in UTC.',
         type: DimensionType.DATE,
         filterOperators: PYLON_DATE_FILTERS,
     }),
     column({
         vendorKey: 'updated_at',
+        label: 'Updated',
+        description: 'Day the record last changed, in UTC.',
         type: DimensionType.DATE,
         filterOperators: PYLON_DATE_FILTERS,
     }),

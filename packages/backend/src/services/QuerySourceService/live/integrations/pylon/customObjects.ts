@@ -174,24 +174,18 @@ export const scanPylonCustomObjects = async ({
     return { customObjects };
 };
 
-/**
- * The name of a custom field of a custom object: its slug in lower case
- * with `_` for other characters, prefixed when that is a record field's
- * name or doesn't start with a letter.
- */
-export const toPylonCustomObjectFieldName = (slug: string) => {
-    const name = slug.toLowerCase().replace(/[^a-z0-9_]+/g, '_');
-    return /^[a-z]/.test(name) &&
-        !PYLON_CUSTOM_OBJECT_COLUMNS.some((record) => record === name)
-        ? name
-        : `field_${name}`;
+/** "renewal-date" → "Renewal date". */
+const toLabel = (slug: string) => {
+    const words = slug.replace(/[_-]+/g, ' ').trim();
+    return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
 /**
  * One custom object type's table: the columns every record has, then one
- * per custom field a Refresh saw, keyed from its API name after those and
- * left out when an earlier field has its name. Named for the type, unless
- * that is a declared table's name.
+ * per custom field a Refresh saw, keyed from its API name after those.
+ * Pylon names neither, so the table and its custom fields are labelled
+ * from their slugs. Named for the type, unless that is a declared table's
+ * name.
  */
 export const toPylonCustomObjectTable = (
     { type, fields }: PylonCustomObjectType,
@@ -207,15 +201,9 @@ export const toPylonCustomObjectTable = (
     },
 ): LiveCatalogTable => {
     const tableName = toLiveModelName(type);
-    const names = new Set<string>();
-    const kept = fields.filter((slug) => {
-        const name = toPylonCustomObjectFieldName(slug);
-        if (names.has(name)) return false;
-        names.add(name);
-        return true;
-    });
+    const label = toLabel(type);
     const keys = toUniqueLiveColumnKeys(
-        kept.map(toPylonCustomFieldApiName),
+        fields.map(toPylonCustomFieldApiName),
         recordColumns.map(({ key }) => key),
     );
     return {
@@ -223,16 +211,20 @@ export const toPylonCustomObjectTable = (
             ? toLiveModelName(`custom_${tableName}`)
             : tableName,
         apiName: type,
+        label,
+        description: `${label} records in Pylon (a custom object type of the workspace), one row per record.`,
         maxDimensions: null,
         maxMetrics: null,
         dateRange: null,
         incompatible: [],
         columns: [
             ...recordColumns,
-            ...kept.map((slug, index) =>
+            ...fields.map((slug, index) =>
                 column({
                     key: keys[index],
                     vendorKey: toPylonCustomFieldApiName(slug),
+                    label: toLabel(slug),
+                    description: `The ${slug} custom field in Pylon.`,
                     type: DimensionType.STRING,
                     filterOperators: customFieldFilters,
                 }),

@@ -1488,7 +1488,7 @@ describe('ExternalConnectionService live source explores', () => {
 
         const fieldIds = savedFieldIds(projectModel);
         expect(fieldIds).toContain('product_analytics_events_event');
-        expect(fieldIds).toContain('product_analytics_events_property_plan');
+        expect(fieldIds).toContain('product_analytics_events_properties_plan');
         expect(mockSecureFetch.mock.calls.map(([url]) => url)).toEqual([
             `https://eu.posthog.com${PROPERTY_DEFINITIONS}?type=event&limit=500`,
             `https://eu.posthog.com${PROPERTY_DEFINITIONS}?type=person&limit=500`,
@@ -1499,7 +1499,7 @@ describe('ExternalConnectionService live source explores', () => {
             'conn-1',
         );
         expect(
-            fields.find((field) => field.name === 'property_plan'),
+            fields.find((field) => field.name === 'properties_plan'),
         ).toMatchObject({ inUse: true, isBuiltIn: false });
     });
 
@@ -1509,7 +1509,7 @@ describe('ExternalConnectionService live source explores', () => {
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
 
         expect(savedFieldIds(projectModel)).toContain(
-            'posthog_conn1_events_property_plan',
+            'posthog_conn1_events_properties_plan',
         );
     });
 
@@ -1521,7 +1521,7 @@ describe('ExternalConnectionService live source explores', () => {
         const fieldIds = savedFieldIds(projectModel);
         expect(fieldIds).toContain('product_analytics_events_event');
         expect(fieldIds).not.toContain(
-            'product_analytics_events_property_plan',
+            'product_analytics_events_properties_plan',
         );
     });
 
@@ -2007,7 +2007,7 @@ describe('ExternalConnectionService live source explores', () => {
                 'conn-1',
                 [
                     {
-                        name: 'property_plan',
+                        name: 'properties_plan',
                         inUse: true,
                         label: '  Plan  ',
                         aiHint: 'Billing plan at event time',
@@ -2016,7 +2016,7 @@ describe('ExternalConnectionService live source explores', () => {
             );
 
             expect(
-                fields.find((field) => field.name === 'property_plan'),
+                fields.find((field) => field.name === 'properties_plan'),
             ).toMatchObject({
                 inUse: true,
                 label: 'Plan',
@@ -2025,7 +2025,7 @@ describe('ExternalConnectionService live source explores', () => {
             });
             expect(
                 lastSavedFields(projectModel)
-                    .product_analytics_events_property_plan,
+                    .product_analytics_events_properties_plan,
             ).toBeDefined();
         });
 
@@ -2034,7 +2034,7 @@ describe('ExternalConnectionService live source explores', () => {
                 await createScanned();
             projectModel.replaceApiSourceExplores.mockClear();
             await service.updateLiveSourceFields(account, 'proj-1', 'conn-1', [
-                { name: 'property_plan', inUse: true },
+                { name: 'properties_plan', inUse: true },
             ]);
 
             const editTrx =
@@ -2054,7 +2054,7 @@ describe('ExternalConnectionService live source explores', () => {
             );
             await expect(
                 service.updateLiveSourceFields(account, 'proj-1', 'conn-1', [
-                    { name: 'property_plan', inUse: true },
+                    { name: 'properties_plan', inUse: true },
                 ]),
             ).rejects.toThrow('rebuild failed');
         });
@@ -2095,7 +2095,7 @@ describe('ExternalConnectionService live source explores', () => {
                     account,
                     'proj-1',
                     'conn-1',
-                    [{ name: 'property_plan', inUse: true }],
+                    [{ name: 'properties_plan', inUse: true }],
                 );
                 const off = await service.updateLiveSourceFields(
                     account,
@@ -2128,7 +2128,7 @@ describe('ExternalConnectionService live source explores', () => {
                 ]);
                 expect(
                     lastSavedFields(projectModel)
-                        .product_analytics_events_property_plan,
+                        .product_analytics_events_properties_plan,
                 ).toBeDefined();
             });
 
@@ -2312,7 +2312,7 @@ describe('ExternalConnectionService live source explores', () => {
             const { service } = await createScanned();
             await expect(
                 service.updateLiveSourceFields(account, 'proj-1', 'conn-1', [
-                    { name: 'property_plan', group: 'g'.repeat(2001) },
+                    { name: 'properties_plan', group: 'g'.repeat(2001) },
                 ]),
             ).rejects.toThrow('over 2000 characters');
         });
@@ -2321,7 +2321,7 @@ describe('ExternalConnectionService live source explores', () => {
             const { service } = buildService({ canView: false });
             await expect(
                 service.updateLiveSourceFields(account, 'proj-1', 'conn-1', [
-                    { name: 'property_plan', inUse: true },
+                    { name: 'properties_plan', inUse: true },
                 ]),
             ).rejects.toThrow(ForbiddenError);
         });
@@ -2358,19 +2358,19 @@ describe('ExternalConnectionService live source explores', () => {
                 'conn-1',
                 [
                     {
-                        name: 'property_plan',
+                        name: 'properties_plan',
                         exploreName: 'product_analytics_events',
                         inUse: true,
                     },
                 ],
             );
             expect(
-                fields.find((field) => field.name === 'property_plan')?.inUse,
+                fields.find((field) => field.name === 'properties_plan')?.inUse,
             ).toBe(true);
             await expect(
                 service.updateLiveSourceFields(account, 'proj-1', 'conn-1', [
                     {
-                        name: 'property_plan',
+                        name: 'properties_plan',
                         exploreName: 'product_analytics_persons',
                         inUse: true,
                     },
@@ -2643,7 +2643,7 @@ describe('ExternalConnectionService live source explores', () => {
     it("reattaches a deleted source's prefix and field edits, then rebuilds", async () => {
         respondToScan('ok');
         const fieldEdits = {
-            property_plan: { inUse: true, label: 'Plan', lastEdit: null },
+            properties_plan: { inUse: true, label: 'Plan', lastEdit: null },
         };
         const { service, projectModel, externalConnectionModel } = buildService(
             { deletedSources: [deletedSource({ fieldEdits })] },
@@ -2757,7 +2757,7 @@ describe('ExternalConnectionService live source explores', () => {
             deletedSources: [
                 deletedSource({
                     fieldEdits: {
-                        property_plan: {
+                        properties_plan: {
                             inUse: true,
                             label: 'Plan',
                             lastEdit: null,
@@ -2777,7 +2777,7 @@ describe('ExternalConnectionService live source explores', () => {
         );
 
         expect(savedFieldIds(projectModel)).toContain(
-            'posthog_events_property_plan',
+            'posthog_events_properties_plan',
         );
     });
 
@@ -2797,7 +2797,7 @@ describe('ExternalConnectionService live source explores', () => {
         );
 
         expect(savedFieldIds(projectModel)).toContain(
-            'posthog_events_property_plan',
+            'posthog_events_properties_plan',
         );
     });
 

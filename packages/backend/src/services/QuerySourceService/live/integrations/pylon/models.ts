@@ -1,21 +1,11 @@
 import {
     buildLiveExploreDefinitions,
     type LiveCatalogColumn,
-    type LiveCatalogTable,
     type LiveDefaultModel,
-    type LiveModelDimension,
-    type LiveModelFields,
     type LiveModels,
 } from '../../sdk';
 import { PYLON_TABLES } from './catalog';
-import {
-    readPylonCustomFieldSlug,
-    toPylonCustomFieldName,
-} from './customFields';
-import {
-    getPylonCustomObjectMaxRows,
-    toPylonCustomObjectFieldName,
-} from './customObjects';
+import { getPylonCustomObjectMaxRows } from './customObjects';
 import { PYLON_MAX_PAGES } from './run';
 
 const PYLON_ISSUES_MODEL: LiveDefaultModel = {
@@ -376,7 +366,7 @@ const describeOptions = (
     const listed = options
         .slice(0, MAX_LISTED_OPTIONS)
         .map(({ value, label }) =>
-            value === label.trim() ? value : `${value} (${label.trim()})`,
+            value === label ? value : `${value} (${label})`,
         );
     const more = options.length - listed.length;
     return `Filter by option slug: ${listed.join(', ')}${
@@ -385,140 +375,31 @@ const describeOptions = (
 };
 
 /**
- * A dimension per custom field column a scan added to a declared table,
- * named after its slug, or prefixed when a field has that name, and
- * labelled and described as Pylon has it.
- */
-const toPylonCustomFieldDimensions = ({
-    model,
-    columns,
-}: {
-    model: LiveDefaultModel;
-    columns: LiveCatalogColumn[];
-}): LiveModelFields => {
-    const names = new Set(
-        model.dimensions.map((field) => field.name ?? field.column),
-    );
-    return {
-        dimensions: columns.flatMap((col): LiveModelDimension[] => {
-            const slug = readPylonCustomFieldSlug(col.vendorKey);
-            if (slug === null) return [];
-            const name = toPylonCustomFieldName(slug, names);
-            if (names.has(name)) return [];
-            names.add(name);
-            const label = col.label?.trim() || slug;
-            const aiHint = [
-                col.vendorType === 'multiselect'
-                    ? 'Several values are joined with commas; "is" keeps records with any of them.'
-                    : '',
-                col.options ? describeOptions(col.options) : '',
-            ]
-                .filter(Boolean)
-                .join(' ');
-            return [
-                {
-                    name,
-                    column: col.key,
-                    label,
-                    description:
-                        col.description?.trim() ||
-                        `The ${label} custom field in Pylon.`,
-                    ...(aiHint ? { aiHint } : {}),
-                },
-            ];
-        }),
-    };
-};
-
-/** The dimensions over the columns every custom object record has. */
-const CUSTOM_OBJECT_RECORD_DIMENSIONS: LiveModelDimension[] = [
-    {
-        column: 'id',
-        label: 'ID',
-        description: 'Pylon ID of the record.',
-    },
-    {
-        column: 'name',
-        label: 'Name',
-        description: 'Name of the record.',
-    },
-    {
-        column: 'account_name',
-        label: 'Account',
-        description: 'Name of the customer account the record relates to.',
-        aiHint: 'Filter Account ID, not this field, to choose accounts.',
-    },
-    {
-        column: 'account_id',
-        label: 'Account ID',
-        description: 'Pylon ID of the customer account the record relates to.',
-    },
-    {
-        column: 'created_at',
-        label: 'Created',
-        description: 'Day the record was created, in UTC.',
-    },
-    {
-        column: 'updated_at',
-        label: 'Updated',
-        description: 'Day the record last changed, in UTC.',
-    },
-];
-
-/** "renewal_date" → "Renewal date". */
-const toLabel = (slug: string) => {
-    const words = slug.replace(/[_-]+/g, ' ').trim();
-    return words.charAt(0).toUpperCase() + words.slice(1);
-};
-
-const CUSTOM_OBJECT_FIELD_HINT =
-    'Values are the text Pylon stores: select fields show option slugs, and several values are joined with commas.';
-
-/**
- * A custom object type's model, labelled from its slug: the dimensions of
- * the fields every record has, then one per custom field column, named
- * after its slug.
- */
-const toPylonCustomObjectModel = (
-    table: LiveCatalogTable,
-): LiveDefaultModel => {
-    const label = toLabel(table.apiName ?? table.name);
-    const maxRows = getPylonCustomObjectMaxRows(PYLON_MAX_PAGES);
-    return {
-        name: table.name,
-        table: table.name,
-        label,
-        description: `${label} records in Pylon (a custom object type of the workspace), one row per record.`,
-        aiHint: `Read live from Pylon custom object search, one row per record; a query reads at most ${maxRows.toLocaleString(
-            'en-US',
-        )} records. There are no metrics: count by aggregating rows. ${CUSTOM_OBJECT_FIELD_HINT} A custom field shows once a record carried it at a Refresh.`,
-        dimensions: table.columns.flatMap((col): LiveModelDimension[] => {
-            const slug = readPylonCustomFieldSlug(col.vendorKey);
-            if (slug === null) {
-                return CUSTOM_OBJECT_RECORD_DIMENSIONS.filter(
-                    (field) => field.column === col.key,
-                );
-            }
-            return [
-                {
-                    name: toPylonCustomObjectFieldName(slug),
-                    column: col.key,
-                    label: toLabel(slug),
-                    description: `The ${slug} custom field in Pylon.`,
-                    aiHint: CUSTOM_OBJECT_FIELD_HINT,
-                },
-            ];
-        }),
-        metrics: [],
-    };
-};
-
-/**
  * Issues, accounts and contacts, each with a dimension per custom field of
- * the workspace, then a model per custom object type a Refresh read.
+ * the workspace, then a model per custom object type a Refresh read. The
+ * hints say how a custom object's records and a custom field's values read
+ * and filter.
  */
 export const pylonModels: LiveModels = {
     declared: PYLON_MODELS,
-    toModel: toPylonCustomObjectModel,
-    toFields: toPylonCustomFieldDimensions,
+    describeTable: () => ({
+        aiHint: `Read live from Pylon custom object search, one row per record; a query reads at most ${getPylonCustomObjectMaxRows(
+            PYLON_MAX_PAGES,
+        ).toLocaleString(
+            'en-US',
+        )} records. There are no metrics: count by aggregating rows. Custom field values are the text Pylon stores: select fields show option slugs, and several values are joined with commas. A custom field shows once a record carried it at a Refresh.`,
+    }),
+    describeColumn: (col, table) => {
+        const from = table.columns.find(({ key }) => key === col.derived?.from);
+        const aiHint = [
+            col.multiple
+                ? 'Several values are joined with commas; "is" keeps records with any of them.'
+                : '',
+            col.options ? describeOptions(col.options) : '',
+            from ? `Filter ${from.label ?? from.key}, not this field.` : '',
+        ]
+            .filter(Boolean)
+            .join(' ');
+        return { aiHint: aiHint || undefined };
+    },
 };

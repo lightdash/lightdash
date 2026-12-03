@@ -62,16 +62,22 @@ export const ATTIO_BOOLEAN_FILTERS = [FilterOperator.EQUALS];
 const RECORD_COLUMNS: LiveCatalogColumn[] = [
     column({
         vendorKey: 'record_id',
+        label: 'Record ID',
+        description: "Attio's ID for the record.",
         type: DimensionType.STRING,
         filterOperators: ATTIO_CHOICE_FILTERS,
     }),
     column({
         vendorKey: 'web_url',
+        label: 'URL',
+        description: 'Link to open the record in Attio.',
         type: DimensionType.STRING,
         filterOperators: [],
     }),
     column({
         vendorKey: 'created_at',
+        label: 'Created',
+        description: 'Day the record was created, in UTC.',
         type: DimensionType.DATE,
         filterOperators: ATTIO_DATE_FILTERS,
     }),
@@ -210,18 +216,37 @@ export const ATTIO_ATTRIBUTE_RULES: Record<string, AttioAttributeRule> = {
 };
 
 /**
- * Columns an attribute type adds next to its own, read from the same
- * values.
+ * A column an attribute type adds next to its own, read from the same
+ * values: what it is of the attribute, and how it is labelled and
+ * described after the attribute's title.
  */
 type AttioDerivedColumn = {
     type: DimensionType;
     property: AttioValueProperty;
+    as: string;
+    label: (title: string) => string;
+    description: (title: string) => string;
 };
 
 export const ATTIO_DERIVED_COLUMNS: Record<string, AttioDerivedColumn[]> = {
-    status: [{ type: DimensionType.TIMESTAMP, property: 'active_from' }],
+    status: [
+        {
+            type: DimensionType.TIMESTAMP,
+            property: 'active_from',
+            as: 'entered_at',
+            label: (title) => `${title} entered at`,
+            description: (title) =>
+                `When the record moved into its current ${title} value, in UTC.`,
+        },
+    ],
     'actor-reference': [
-        { type: DimensionType.STRING, property: 'member_name' },
+        {
+            type: DimensionType.STRING,
+            property: 'member_name',
+            as: 'name',
+            label: (title) => `${title} name`,
+            description: (title) => `Name of the workspace member in ${title}.`,
+        },
     ],
 };
 
@@ -311,11 +336,11 @@ const attributesSchema = z.object({
 
 /**
  * A column per attribute of the object, plus the derived ones its type
- * adds, each with the attribute's title as its label, the attribute's type
- * as its vendor type and the `multiselect` fact when it holds several
- * values. An attribute's own column also has its description. Column keys
- * come from the API names, after the `taken` ones. Unknown types and
- * unreadable lists add nothing.
+ * adds. An attribute's column has its title as its label, its description
+ * and its type as its vendor type; a derived column is labelled and
+ * described after the attribute and names its column. Both say when the
+ * attribute holds several values. Column keys come from the API names,
+ * after the `taken` ones. Unknown types and unreadable lists add nothing.
  */
 export const toAttioAttributeColumns = (
     attributes: unknown,
@@ -343,25 +368,33 @@ export const toAttioAttributeColumns = (
             is_multiselect: isMultiselect,
         }) => {
             const attributeRule = ATTIO_ATTRIBUTE_RULES[type];
-            const facts = {
-                label: title,
+            const label = title.trim() || slug;
+            const shared = {
                 vendorType: type,
-                facts: isMultiselect ? { multiselect: true } : undefined,
+                multiple: isMultiselect || undefined,
             };
+            const vendorKey = toAttioApiName(slug, attributeRule.property);
             return [
                 {
-                    ...facts,
-                    vendorKey: toAttioApiName(slug, attributeRule.property),
-                    description: description?.trim() || undefined,
+                    ...shared,
+                    vendorKey,
+                    label,
+                    description:
+                        description?.trim() ||
+                        `The ${label} attribute in Attio.`,
                     system: attributeRule.system || undefined,
                     type: attributeRule.type,
                     filterOperators: attributeRule.filterOperators,
+                    derivedFrom: undefined,
                 },
                 ...(ATTIO_DERIVED_COLUMNS[type] ?? []).map((derived) => ({
-                    ...facts,
+                    ...shared,
                     vendorKey: toAttioApiName(slug, derived.property),
+                    label: derived.label(label),
+                    description: derived.description(label),
                     type: derived.type,
                     filterOperators: [],
+                    derivedFrom: { vendorKey, as: derived.as },
                 })),
             ];
         },
@@ -370,8 +403,18 @@ export const toAttioAttributeColumns = (
         columns.map(({ vendorKey }) => vendorKey),
         taken,
     );
-    return columns.map((scannedColumn, index) =>
-        column({ ...scannedColumn, key: keys[index] }),
+    const keyOf = new Map(
+        columns.map(({ vendorKey }, index) => [vendorKey, keys[index]]),
+    );
+    return columns.map(({ derivedFrom, ...scannedColumn }, index) =>
+        column({
+            ...scannedColumn,
+            key: keys[index],
+            derived: derivedFrom && {
+                from: keyOf.get(derivedFrom.vendorKey) ?? keys[index],
+                as: derivedFrom.as,
+            },
+        }),
     );
 };
 
@@ -379,7 +422,6 @@ const objectsSchema = z.object({
     data: z.array(
         z.object({
             api_slug: z.string().nullable(),
-            singular_noun: z.string().nullable().optional(),
             plural_noun: z.string().nullable().optional(),
         }),
     ),
@@ -389,7 +431,6 @@ const objectsSchema = z.object({
 const customObjectSchema = z.object({
     slug: z.string(),
     label: z.string(),
-    singular: z.string(),
 });
 
 type AttioCustomObject = z.infer<typeof customObjectSchema>;
@@ -417,19 +458,12 @@ const scanAttioCustomObjects = async (
             .flatMap(
                 ({
                     api_slug: slug,
-                    singular_noun: singular,
                     plural_noun: plural,
                 }): AttioCustomObject[] =>
                     slug &&
                     ATTIO_OBJECT_SLUG.test(slug) &&
                     !isStandardObject(slug)
-                        ? [
-                              {
-                                  slug,
-                                  label: plural?.trim() || slug,
-                                  singular: singular?.trim() || slug,
-                              },
-                          ]
+                        ? [{ slug, label: plural?.trim() || slug }]
                         : [],
             )
             .slice(0, MAX_CUSTOM_OBJECTS);
@@ -496,7 +530,7 @@ export const scanAttioAttributes = async ({
 /**
  * One custom object's table, keyed by its slug and named by the core: the
  * columns every record has, then its attributes'. Its label is the
- * object's plural noun, and the `singular` fact its singular one.
+ * object's plural noun.
  */
 export const toAttioCustomObjectTable = (
     object: AttioCustomObject,
@@ -506,7 +540,7 @@ export const toAttioCustomObjectTable = (
     return {
         ...table,
         label: object.label,
-        facts: { singular: object.singular },
+        description: `${object.label} records in Attio (a custom object of the workspace), one row per record, with their attributes.`,
         columns: [
             ...table.columns,
             ...toAttioAttributeColumns(

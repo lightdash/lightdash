@@ -174,23 +174,17 @@ type Ga4Definition = z.infer<typeof definitionSchema>;
 
 const KEY_EVENT_METRIC = /^keyEvents:/;
 
-/**
- * A definition's API name in snake case: `customEvent:plan` →
- * `custom_event_plan`. Definitions whose API names read alike in it are
- * one to a report.
- */
-export const toGa4ApiNameSlug = (apiName: string) =>
-    apiName
-        .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
-        .replace(/[^A-Za-z0-9]+/g, '_')
-        .toLowerCase();
+/** The label and description Google Analytics shows, trimmed; blank ones are absent. */
+const toGa4Text = ({ uiName, description }: Ga4Definition) => ({
+    label: uiName?.trim() || undefined,
+    description: description?.trim() || undefined,
+});
 
 /**
  * The property's own columns from the GA4 Metadata API: custom dimensions
  * and metrics, and one key-event count per key event. Their rules are safe
- * defaults, since only the declared columns know more. Of definitions
- * whose API names read alike, the first is kept; column keys come after
- * the declared ones. Unreadable metadata adds none.
+ * defaults, since only the declared columns know more. Column keys come
+ * after the declared ones. Unreadable metadata adds none.
  */
 export const toGa4MetadataColumns = (
     metadata: unknown,
@@ -199,23 +193,13 @@ export const toGa4MetadataColumns = (
     if (!parsed.success) {
         return [];
     }
-    const seen = new Set<string>();
-    const isNew = ({ apiName }: Ga4Definition) => {
-        const slug = toGa4ApiNameSlug(apiName);
-        if (seen.has(slug)) {
-            return false;
-        }
-        seen.add(slug);
-        return true;
-    };
     const dimensions = (parsed.data.dimensions ?? []).filter(
-        (definition) => definition.customDefinition && isNew(definition),
+        (definition) => definition.customDefinition,
     );
     const metrics = (parsed.data.metrics ?? []).filter(
         (definition) =>
-            (definition.customDefinition ||
-                KEY_EVENT_METRIC.test(definition.apiName)) &&
-            isNew(definition),
+            definition.customDefinition ||
+            KEY_EVENT_METRIC.test(definition.apiName),
     );
     const [report] = GA4_TABLES;
     const keys = toUniqueLiveColumnKeys(
@@ -227,22 +211,20 @@ export const toGa4MetadataColumns = (
             column({
                 key: keys[index],
                 vendorKey: definition.apiName,
-                label: definition.uiName,
-                description: definition.description,
+                ...toGa4Text(definition),
                 type: DimensionType.STRING,
                 filterOperators: GA4_STRING_FILTERS,
             }),
         ),
-        // Not known to sum, so never regrouped
+        // Not known to sum
         ...metrics.map((definition, index) =>
             column({
                 key: keys[dimensions.length + index],
                 vendorKey: definition.apiName,
-                label: definition.uiName,
-                description: definition.description,
-                facts: { metric: true },
+                ...toGa4Text(definition),
                 type: DimensionType.NUMBER,
                 filterOperators: GA4_METRIC_FILTERS,
+                regroup: NON_ADDITIVE,
             }),
         ),
     ];

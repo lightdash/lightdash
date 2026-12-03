@@ -173,6 +173,7 @@ export const toHydraObjectTable = (
         name: toLiveModelName(object.id),
         apiName: object.id,
         label: object.label,
+        description: `Records of the ${object.label} object in Hydra's test workspace.`,
         maxDimensions: null,
         maxMetrics: null,
         dateRange: null,
@@ -193,6 +194,8 @@ export const toHydraObjectTable = (
             column({
                 key: countKey,
                 vendorKey: HYDRA_RECORD_COUNT,
+                label: 'Records',
+                description: 'Number of records.',
                 type: DimensionType.NUMBER,
                 filterOperators: [],
                 regroup: ADDITIVE,

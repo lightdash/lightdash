@@ -190,6 +190,16 @@ const toFieldRules = ({
 };
 
 /**
+ * A column's comment as its author wrote it: PostgREST adds a "Note:"
+ * heading and key notes such as "<pk/>", which are left out.
+ */
+const toComment = (description: string | null): string | undefined =>
+    (description ?? '')
+        .replace(/<(pk|fk)[^>]*\/>/g, '')
+        .replace(/^Note:\s*/m, '')
+        .trim() || undefined;
+
+/**
  * A table or view as a catalog table, named after it: a column per column
  * of it, in the Data API's order, each with its Postgres type and comment.
  */
@@ -210,7 +220,7 @@ export const toSupabaseTable = (
             catalogColumn({
                 key: keys[index],
                 vendorKey: column.name,
-                description: column.description ?? undefined,
+                description: toComment(column.description),
                 vendorType: column.format ?? undefined,
                 ...toFieldRules(column),
             }),

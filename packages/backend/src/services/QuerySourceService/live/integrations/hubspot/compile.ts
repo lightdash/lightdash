@@ -418,7 +418,12 @@ export const compileHubspotQuery = ({
         metricQuery.filters.dimensions,
     ).flatMap((rule) =>
         toFilters({
-            rule: toPropertyRule(rule, valueLabelsOf(rule.target.fieldId)),
+            rule: toPropertyRule(
+                rule,
+                isLabelField(rule.target.fieldId)
+                    ? valueLabelsOf(rule.target.fieldId)
+                    : undefined,
+            ),
             propertyName: toHubspotPropertyName(apiName(rule.target.fieldId)),
             type: typeOf(rule.target.fieldId),
             today,

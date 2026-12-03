@@ -326,7 +326,7 @@ describe('toLiveDefaultModel', () => {
             metrics: [
                 {
                     column: 'amount_usd',
-                    label: 'amount_usd',
+                    label: 'Amount usd',
                     type: MetricType.NUMBER,
                 },
             ],
@@ -348,30 +348,44 @@ describe('toLiveDefaultModel', () => {
 });
 
 describe('toLiveDefaultFields', () => {
+    const table: LiveCatalogTable = {
+        name: 'deals',
+        maxDimensions: null,
+        maxMetrics: null,
+        dateRange: null,
+        incompatible: [],
+        columns: [
+            column({
+                vendorKey: 'hs_object_source',
+                system: true,
+                type: DimensionType.STRING,
+                filterOperators: [],
+            }),
+            column({
+                vendorKey: 'dealstage',
+                label: 'Deal stage',
+                options: [
+                    { value: '2', label: 'Won' },
+                    { value: '1', label: 'Open' },
+                ],
+                type: DimensionType.STRING,
+                filterOperators: [],
+            }),
+            column({
+                vendorKey: 'record_count',
+                label: 'Records',
+                type: DimensionType.NUMBER,
+                filterOperators: [],
+                regroup: ADDITIVE,
+            }),
+        ],
+    };
+
     test('starts a system column off and labels a column of options by value', () => {
-        expect(
-            toLiveDefaultFields([
-                column({
-                    vendorKey: 'hs_object_source',
-                    system: true,
-                    type: DimensionType.STRING,
-                    filterOperators: [],
-                }),
-                column({
-                    vendorKey: 'dealstage',
-                    label: 'Deal stage',
-                    options: [
-                        { value: '2', label: 'Won' },
-                        { value: '1', label: 'Open' },
-                    ],
-                    type: DimensionType.STRING,
-                    filterOperators: [],
-                }),
-            ]).dimensions,
-        ).toStrictEqual([
+        expect(toLiveDefaultFields(table).dimensions).toStrictEqual([
             {
                 column: 'hs_object_source',
-                label: 'hs_object_source',
+                label: 'Hs object source',
                 onByDefault: false,
             },
             {
@@ -380,5 +394,37 @@ describe('toLiveDefaultFields', () => {
                 valueLabels: { '1': 'Open', '2': 'Won' },
             },
         ]);
+    });
+
+    test("adds what the integration says of a column over the column's default", () => {
+        expect(
+            toLiveDefaultFields(table, table.columns, (col) =>
+                col.regroup
+                    ? { type: MetricType.COUNT, aiHint: 'Never sum.' }
+                    : { onByDefault: true },
+            ),
+        ).toStrictEqual({
+            dimensions: [
+                {
+                    column: 'hs_object_source',
+                    label: 'Hs object source',
+                    onByDefault: true,
+                },
+                {
+                    column: 'dealstage',
+                    label: 'Deal stage',
+                    valueLabels: { '1': 'Open', '2': 'Won' },
+                    onByDefault: true,
+                },
+            ],
+            metrics: [
+                {
+                    column: 'record_count',
+                    label: 'Records',
+                    aiHint: 'Never sum.',
+                    type: MetricType.COUNT,
+                },
+            ],
+        });
     });
 });

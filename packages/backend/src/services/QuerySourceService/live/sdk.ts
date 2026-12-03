@@ -29,7 +29,6 @@ export type {
     LiveCatalogExtension,
     LiveCatalogSource,
     LiveModel,
-    LiveModelFields,
     LiveModels,
     LiveQuery,
     LiveHttpRequest,

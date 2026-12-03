@@ -1,14 +1,10 @@
 import { MetricType } from '@lightdash/common';
 import {
-    buildLiveExploreDefinition,
     buildLiveExploreDefinitions,
-    type LiveCatalogColumn,
     type LiveDefaultModel,
-    type LiveExploreDefinition,
-    type LiveModelFields,
     type LiveModels,
 } from '../../sdk';
-import { GA4_TABLES, toGa4ApiNameSlug, toGa4MetadataColumns } from './catalog';
+import { GA4_TABLES } from './catalog';
 
 const GA4_REPORT_MODEL: LiveDefaultModel = {
     name: 'report',
@@ -256,87 +252,15 @@ export const [GA4_REPORT_EXPLORE] = buildLiveExploreDefinitions(
 export const GA4_EXPLORES = [GA4_REPORT_EXPLORE] as const;
 
 /**
- * The fields the report gains over the property's own columns: a dimension
- * per custom dimension and a metric per custom metric and key-event count,
- * named by the API name in snake case and labelled and described as Google
- * Analytics has them. A field named like a declared one is left out.
+ * The report, with a field per custom definition the property has: a
+ * dimension per custom dimension and a metric per custom metric and
+ * key-event count, each with the hint its safe default rules call for.
  */
-const toGa4Fields = ({
-    model,
-    columns,
-}: {
-    model: LiveDefaultModel;
-    columns: LiveCatalogColumn[];
-}): Required<LiveModelFields> => {
-    const declared = new Set(
-        [...model.dimensions, ...model.metrics].map(
-            (field) => field.name ?? field.column,
-        ),
-    );
-    const added = columns.filter(
-        (col) => !declared.has(toGa4ApiNameSlug(col.vendorKey)),
-    );
-    const toField = (col: LiveCatalogColumn) => ({
-        name: toGa4ApiNameSlug(col.vendorKey),
-        column: col.key,
-        label: col.label ?? col.vendorKey,
-        description: col.description,
-    });
-    return {
-        dimensions: added
-            .filter((col) => !col.facts?.metric)
-            .map((col) => ({
-                ...toField(col),
-                aiHint: 'Custom definitions get safe default rules; their scope (event, user or item) is not known to Lightdash.',
-            })),
-        metrics: added
-            .filter((col) => col.facts?.metric)
-            .map((col) => ({
-                ...toField(col),
-                aiHint: 'Treated as non-additive: do not sum across rows.',
-                type: MetricType.NUMBER,
-            })),
-    };
-};
-
-/**
- * The explore with the property's own fields after its declared ones, as
- * a source's report has them after a Refresh stored `metadata`.
- */
-export const withGa4MetadataFields = <D extends LiveExploreDefinition>(
-    definition: D,
-    metadata: unknown,
-): D => {
-    const [table] = GA4_TABLES;
-    const [model] = GA4_MODELS;
-    const columns = toGa4MetadataColumns(metadata);
-    if (columns.length === 0) {
-        return definition;
-    }
-    const { dimensions, metrics } = toGa4Fields({ model, columns });
-    const built = buildLiveExploreDefinition(
-        { ...table, columns: [...table.columns, ...columns] },
-        {
-            ...model,
-            dimensions: [...model.dimensions, ...dimensions],
-            metrics: [...model.metrics, ...metrics],
-        },
-    );
-    return {
-        ...definition,
-        dimensions: [
-            ...definition.dimensions,
-            ...built.dimensions.slice(model.dimensions.length),
-        ],
-        metrics: [
-            ...definition.metrics,
-            ...built.metrics.slice(model.metrics.length),
-        ],
-    };
-};
-
-/** The report, with a field per custom definition the property has. */
 export const ga4Models: LiveModels = {
     declared: GA4_MODELS,
-    toFields: toGa4Fields,
+    describeColumn: (col) => ({
+        aiHint: col.regroup
+            ? 'Treated as non-additive: do not sum across rows.'
+            : 'Custom definitions get safe default rules; their scope (event, user or item) is not known to Lightdash.',
+    }),
 };
