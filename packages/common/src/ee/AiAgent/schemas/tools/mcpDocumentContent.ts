@@ -4,6 +4,7 @@ import { type ToolDescriptionContext } from '../defineTool';
 import { toolNameFor } from './discoveryToolNames';
 import {
     COMPOSER_CHART_CREATE_GUIDANCE,
+    contentUnion,
     SQL_CHART_CREATE_GUIDANCE,
     toolChartAsCodeMetricQuerySchema,
     toolCreateContentArgsSchema,
@@ -223,9 +224,9 @@ export const mcpCreateContentArgsSchema = toolCreateContentArgsSchema.extend({
         'composer_chart',
         'document',
     ]),
-    content: z.union([
+    content: contentUnion([
         documentAsCodeSchema,
-        toolCreateContentArgsSchema.shape.content,
+        ...toolCreateContentArgsSchema.shape.content.options,
     ]),
 });
 

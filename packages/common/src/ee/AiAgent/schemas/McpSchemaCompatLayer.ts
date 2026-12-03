@@ -86,7 +86,13 @@ export class McpSchemaCompatLayer extends SchemaCompatLayer {
             return this.defaultZodArrayHandler(v, []);
         }
         if (this.isUnion(v)) {
-            return this.defaultZodUnionHandler(v);
+            const union = this.defaultZodUnionHandler(v) as z.ZodUnion;
+            const { error } = v.def;
+            if (!error) return union;
+            const withError = union.clone({ ...union.def, error });
+            return v.description
+                ? withError.describe(v.description)
+                : withError;
         }
         if (this.isString(v)) {
             return v;
