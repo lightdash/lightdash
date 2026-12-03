@@ -7,9 +7,10 @@ import type { S3ResultsFileStorageClient } from '../../clients/ResultsFileStorag
 import Logger from '../../logging/logger';
 
 const maxTotalBytes = 64 * 1024 * 1024;
-const maxEntryBytes = 8 * 1024 * 1024;
+const maxEntryBytes = 2 * 1024 * 1024;
 const maxEntries = 4096;
 const ttlMs = 5 * 60 * 1000;
+const stagingTimeoutMs = 2 * 60 * 1000;
 const cache = new Map<string, { bytes: Buffer; expiresAt: number }>();
 const storageIds = new WeakMap<ResultsStorage, number>();
 let nextStorageId = 0;
@@ -95,6 +96,12 @@ export async function stageComposerResults(
     );
     const abort = new AbortController();
     const { signal } = abort;
+    const timeout = AbortSignal.timeout(stagingTimeoutMs);
+    const timedOut = new Promise<never>((_resolve, reject) => {
+        timeout.addEventListener('abort', () => reject(timeout.reason), {
+            once: true,
+        });
+    });
     const bucket = storage.configuration?.bucket;
     let storageId = storageIds.get(storage);
     if (storageId === undefined) {
@@ -105,7 +112,7 @@ export async function stageComposerResults(
     const stats = { cacheHits: 0, cacheMisses: 0, downloadedBytes: 0 };
 
     try {
-        await Promise.all(
+        const downloads = Promise.all(
             Object.entries(localPathByFileName).map(
                 async ([fileName, path]) => {
                     const cacheKey = bucket
@@ -174,6 +181,7 @@ export async function stageComposerResults(
                 },
             ),
         );
+        await Promise.race([downloads, timedOut]);
     } catch (error) {
         abort.abort();
         await cleanup().catch((cleanupError: unknown) => {

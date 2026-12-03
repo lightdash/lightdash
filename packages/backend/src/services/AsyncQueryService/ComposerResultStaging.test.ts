@@ -139,7 +139,7 @@ describe('stageComposerResults', () => {
     });
 
     it('evicts the least recently used entry when the byte budget is full', async () => {
-        const entry = Buffer.alloc(8 * 1024 * 1024);
+        const entry = Buffer.alloc(2 * 1024 * 1024);
         getDownloadStream.mockImplementation(async () =>
             Readable.from([entry]),
         );
@@ -148,14 +148,14 @@ describe('stageComposerResults', () => {
         await (
             await stageComposerResults(
                 storage,
-                Array.from({ length: 6 }, (_, i) => String(i + 2)),
+                Array.from({ length: 30 }, (_, i) => String(i + 2)),
             )
         ).cleanup();
         await (await stageComposerResults(storage, ['0'])).cleanup();
-        await (await stageComposerResults(storage, ['8'])).cleanup();
+        await (await stageComposerResults(storage, ['32'])).cleanup();
 
         expect(getComposerResultStagingCacheStats()).toMatchObject({
-            entries: 8,
+            entries: 32,
             totalBytes: 64 * 1024 * 1024,
         });
         const result = await stageComposerResults(storage, ['0', '1']);
@@ -168,7 +168,7 @@ describe('stageComposerResults', () => {
         const stream = new PassThrough();
         getDownloadStream.mockResolvedValueOnce(stream);
         const staging = stageComposerResults(storage, ['large']);
-        const prefix = Buffer.alloc(8 * 1024 * 1024, 65);
+        const prefix = Buffer.alloc(2 * 1024 * 1024, 65);
         stream.write(prefix);
         stream.write(contents);
 
@@ -188,6 +188,26 @@ describe('stageComposerResults', () => {
         );
         expect(getComposerResultStagingCacheStats().entries).toBe(0);
         await result.cleanup();
+    });
+
+    it('fails and cleans up when a download stalls past the deadline', async () => {
+        const deadline = new AbortController();
+        vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+        const stalled = new PassThrough();
+        getDownloadStream
+            .mockResolvedValueOnce(stalled)
+            .mockReturnValueOnce(new Promise(() => {}));
+        const staging = stageComposerResults(storage, ['body', 'headers']);
+        const error = new Error('timed out');
+        const failed = await expect(staging).rejects.toBe(error);
+
+        await vi.waitFor(() =>
+            expect(getDownloadStream).toHaveBeenCalledTimes(2),
+        );
+        deadline.abort(error);
+        await failed;
+        await vi.waitFor(() => expect(stalled.destroyed).toBe(true));
+        expect(await readdir(scratch)).toEqual([]);
     });
 
     it('cleans up on failure, preserving the original error and destroying late downloads', async () => {
