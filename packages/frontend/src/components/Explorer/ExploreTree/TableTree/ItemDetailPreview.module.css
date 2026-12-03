@@ -57,3 +57,29 @@ div.markdown {
         );
     }
 }
+
+/* The card reads at the sidebar's size, not larger than the row it describes */
+.description div.markdown {
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+.meta {
+    overflow-wrap: anywhere;
+}
+
+.metaName {
+    font-family: var(--mantine-font-family-monospace);
+}
+
+.sqlToggle {
+    background-color: transparent;
+}
+
+.sql {
+    max-height: 160px;
+    overflow: auto;
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
