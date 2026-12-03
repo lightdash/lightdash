@@ -569,10 +569,12 @@ export class CartesianChartDataModel {
     }
 
     static getDefaultSeriesLabel(column: PivotValuesColumn): string {
-        return CartesianChartDataModel.getColumnLabel(column) ===
-            column.pivotColumnName
-            ? friendlyName(column.pivotColumnName)
-            : CartesianChartDataModel.getSeriesName(column);
+        // friendlyName would drop the dashes from a date
+        return column.pivotValues.some(({ formatted }) =>
+            /^\d{4}-\d{2}-\d{2}$/.test(formatted ?? ''),
+        )
+            ? CartesianChartDataModel.getSeriesName(column)
+            : friendlyName(column.pivotColumnName);
     }
 
     static getDefaultColor(index: number, orgColors?: string[]) {

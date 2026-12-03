@@ -528,6 +528,12 @@ describe('CartesianChartDataModel getSpec', () => {
         });
         expect(spec.yAxis[0].name).toBe('Ordertotal sum 2024-06-01');
         expect(spec.yAxis[1].name).toBe('Order total sum eu west');
+        // Some warehouses return dates as plain strings
+        expect(
+            CartesianChartDataModel.getDefaultSeriesLabel(
+                group('2024-06-01', '2024-06-01'),
+            ),
+        ).toBe('Ordertotal sum 2024-06-01');
         expect(
             model.getPivotedTableData()?.columnsConfig[day.pivotColumnName]
                 .label,
