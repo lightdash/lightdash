@@ -87,13 +87,17 @@ const metricQuery = (dimensions: string[]): MetricQuery => ({
     tableCalculations: [],
 });
 
-const zoom = (dimensions: string[], xAxisFieldId?: string) =>
+const zoom = (
+    dimensions: string[],
+    xAxisFieldId?: string,
+    granularity: string = DateGranularity.MONTH,
+) =>
     updateExploreWithDateZoom(
         explore,
         metricQuery(dimensions),
         warehouseClientMock,
         [],
-        { granularity: DateGranularity.MONTH, xAxisFieldId },
+        { granularity, xAxisFieldId },
     );
 
 describe('updateExploreWithDateZoom with date parts', () => {
@@ -123,9 +127,7 @@ describe('updateExploreWithDateZoom with date parts', () => {
             ['table1_ts_hour_of_day_num', 'table1_ts_day'],
             'table1_ts_hour_of_day_num',
         );
-        expect(result.dateZoomTargetFieldId).not.toBe(
-            'table1_ts_hour_of_day_num',
-        );
+        expect(result.dateZoomTargetFieldId).toBe('table1_ts_day');
         expect(
             result.explore.tables.table1.dimensions.ts_hour_of_day_num,
         ).toEqual(explore.tables.table1.dimensions.ts_hour_of_day_num);
@@ -135,5 +137,20 @@ describe('updateExploreWithDateZoom with date parts', () => {
         const result = zoom(['table1_ts_fiscal_quarter']);
         expect(result.dateZoomApplied).toBe(true);
         expect(result.dateZoomTargetFieldId).toBe('table1_ts_fiscal_quarter');
+    });
+
+    test('zooms the real date, not a date part, to a custom granularity', () => {
+        const result = zoom(
+            ['table1_ts_hour_of_day_num', 'table1_ts_day'],
+            undefined,
+            'fiscal_quarter',
+        );
+        expect(result.dateZoomTargetFieldId).toBe('table1_ts_day');
+        expect(
+            result.explore.tables.table1.dimensions.ts_day.customTimeInterval,
+        ).toBe('fiscal_quarter');
+        expect(
+            result.explore.tables.table1.dimensions.ts_hour_of_day_num,
+        ).toEqual(explore.tables.table1.dimensions.ts_hour_of_day_num);
     });
 });

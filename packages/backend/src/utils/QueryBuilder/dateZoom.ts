@@ -1,9 +1,9 @@
 import {
     createDimensionWithGranularity,
     DimensionType,
-    extractableTimeFrames,
     getAllDimensionsMap,
     getTimeDimensionsMap,
+    isDatePartDimension,
     isStandardDateGranularity,
     isSubDayGranularity,
     replaceDimensionInExplore,
@@ -14,11 +14,6 @@ import {
     type MetricQuery,
     type WarehouseSqlBuilder,
 } from '@lightdash/common';
-
-// Date parts (hour of day, month name, ...) are not truncations of a date, so zoom skips them
-const isDatePart = (dimension?: CompiledDimension): boolean =>
-    !!dimension?.timeInterval &&
-    extractableTimeFrames.has(dimension.timeInterval);
 
 export function updateExploreWithDateZoom(
     explore: Explore,
@@ -37,14 +32,14 @@ export function updateExploreWithDateZoom(
 
         let timeOrDateDimension = dateZoom?.xAxisFieldId;
 
-        if (isDatePart(allDimensionsMap[timeOrDateDimension ?? ''])) {
+        if (isDatePartDimension(allDimensionsMap[timeOrDateDimension ?? ''])) {
             timeOrDateDimension = undefined;
         }
 
         if (!timeOrDateDimension) {
             timeOrDateDimension = metricQuery.dimensions.find(
                 (dimension) =>
-                    !isDatePart(allDimensionsMap[dimension]) &&
+                    !isDatePartDimension(allDimensionsMap[dimension]) &&
                     !!resolveToBaseTimeDimension(
                         dimension,
                         allDimensionsMap,
