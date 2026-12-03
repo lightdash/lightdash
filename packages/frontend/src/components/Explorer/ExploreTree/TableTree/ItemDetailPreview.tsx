@@ -7,6 +7,7 @@ import {
     type Metric,
 } from '@lightdash/common';
 import {
+    Anchor,
     Badge,
     Box,
     Button,
@@ -14,7 +15,6 @@ import {
     Divider,
     Group,
     Popover,
-    SegmentedControl,
     Stack,
     Text,
     Title,
@@ -151,11 +151,6 @@ const MetricGrainSection: FC<{ grain: MetricGrainDetail }> = ({ grain }) => (
     </>
 );
 
-const SQL_VIEWS = [
-    { label: 'Original', value: 'original' },
-    { label: 'Compiled', value: 'compiled' },
-];
-
 /**
  * Renders a truncated version of an item's description, with an option
  * to read the full description if necessary.
@@ -187,10 +182,9 @@ export const ItemDetailPreview: FC<{
         (description && description.length > 180) ||
         (description && description.split('\n').length > 2);
 
-    const [sqlView, setSqlView] = useState('original');
+    const [showCompiled, setShowCompiled] = useState(false);
     const sql =
-        (sqlView === 'compiled' ? metricInfo?.compiledSql : metricInfo?.sql) ??
-        '';
+        (showCompiled ? metricInfo?.compiledSql : metricInfo?.sql) ?? '';
     const canViewSql = useCanViewEmbedCompiledSql();
     const hasFilters = !!metricInfo?.filters && metricInfo.filters.length > 0;
 
@@ -287,13 +281,18 @@ export const ItemDetailPreview: FC<{
                                         SQL
                                     </Text>
                                     <Group gap={4} wrap="nowrap">
-                                        <SegmentedControl
-                                            size="xs"
-                                            data={SQL_VIEWS}
-                                            value={sqlView}
-                                            onChange={setSqlView}
-                                            className={classes.sqlToggle}
-                                        />
+                                        <Anchor
+                                            component="button"
+                                            fz="xs"
+                                            c="dimmed"
+                                            onClick={() =>
+                                                setShowCompiled(!showCompiled)
+                                            }
+                                        >
+                                            {showCompiled
+                                                ? 'Show original'
+                                                : 'Show compiled'}
+                                        </Anchor>
                                         <CopyActionIcon
                                             value={sql}
                                             copyLabel="Copy SQL"
