@@ -234,6 +234,7 @@ describe('SourceTypeChooser', () => {
         expect(places.map((button) => button.textContent)).toEqual([
             ...PLACES,
             'Local dbt project',
+            'Lightdash CLI',
         ]);
         expect(place('Local dbt project')).toHaveAccessibleDescription(
             'Choose a kind of project first.',
@@ -266,6 +267,73 @@ describe('SourceTypeChooser', () => {
                 );
             },
         );
+    });
+
+    it('offers no Lightdash CLI card unless every place is open', () => {
+        renderWithProviders(<SourceTypeChooser onChoose={vi.fn()} />);
+        expect(
+            screen.queryByRole('button', { name: /^Lightdash CLI/ }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('offers no Lightdash CLI card when it asks for the kind of project without every place', () => {
+        renderWithProviders(
+            <SourceTypeChooser onChoose={vi.fn()} formatFirst />,
+        );
+        expect(
+            screen.queryByRole('button', { name: /^Lightdash CLI/ }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('offers a Lightdash CLI card last for both kinds of project when every place is open', async () => {
+        const user = userEvent.setup();
+        const onChoose = vi.fn();
+        renderWithProviders(
+            <SourceTypeChooser onChoose={onChoose} formatFirst allPlaces />,
+        );
+
+        const places = within(
+            screen.getByRole('group', { name: 'Where is this project?' }),
+        ).getAllByRole('button');
+        expect(places.at(-1)).toHaveTextContent(/^Lightdash CLI$/);
+        expect(place('Lightdash CLI')).toBeDisabled();
+        expect(place('Lightdash CLI')).toHaveAccessibleDescription(
+            'Choose a kind of project first.',
+        );
+
+        await user.click(kind('dbt'));
+        expect(place('Lightdash CLI')).toBeEnabled();
+        expect(place('Lightdash CLI')).not.toHaveAccessibleDescription();
+        await user.click(place('Lightdash CLI'));
+        expect(onChoose).toHaveBeenLastCalledWith(DbtProjectType.NONE, 'dbt');
+
+        await user.click(kind('Lightdash YAML'));
+        expect(place('Lightdash CLI')).toBeEnabled();
+        await user.click(place('Lightdash CLI'));
+        expect(onChoose).toHaveBeenLastCalledWith(
+            DbtProjectType.NONE,
+            'lightdash',
+        );
+    });
+
+    it('shows a terminal icon on the Lightdash CLI card', () => {
+        renderWithProviders(
+            <SourceTypeChooser onChoose={vi.fn()} formatFirst allPlaces />,
+        );
+        expect(
+            place('Lightdash CLI').querySelector('.tabler-icon-terminal-2'),
+        ).not.toBeNull();
+    });
+
+    it('names a chosen Lightdash CLI source', () => {
+        renderWithProviders(
+            <ChosenSourceType
+                type={DbtProjectType.NONE}
+                format="dbt"
+                onChange={vi.fn()}
+            />,
+        );
+        expect(screen.getByText('Lightdash CLI')).toBeInTheDocument();
     });
 
     it('names a chosen local dbt project', () => {

@@ -961,6 +961,14 @@ source with the same message as for the other places.
 - **Removal.** The removal of a CLI source deletes its explores and the record
   of its explore names, as for any source.
 
+- **Settings page.** "Add source" offers "Lightdash CLI" for a dbt project
+  and for a Lightdash YAML project. The form asks for a name and shows the
+  command `lightdash deploy --source <name>`. The page starts no compile when
+  a CLI source is added, renamed or removed, unless a source that Lightdash
+  reads is left after a removal. A CLI source has no "Didn't compile" state.
+  The refresh button of a project whose only sources are CLI sources is
+  disabled and says that Lightdash reads no model sources for the project.
+
 CLI sources have these limits:
 
 - After a rename of a CLI source, its explores carry the old source name
