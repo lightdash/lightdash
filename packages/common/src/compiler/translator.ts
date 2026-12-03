@@ -8,6 +8,7 @@ import {
     assertValidDbtModelIdentifiers,
     getDbtModelTextError,
 } from '../dbt/validateDbtText';
+import { dataDefaultLookupWarning } from '../parameters/parameterDefaults';
 import {
     buildModelGraph,
     convertColumnMetric,
@@ -102,6 +103,7 @@ import {
     resolveAdditionalTimeIntervals,
     resolveGranularityLabels,
 } from './lightdashProjectConfig';
+import { getReferencedExploreParameterDefinitions } from './parameters';
 
 const convertTimezone = (
     timestampSql: string,
@@ -2129,6 +2131,38 @@ export async function* iterateExplores(
     const exploreCompiler = new ExploreCompiler(warehouseSqlBuilder, {
         allowPartialCompilation,
     });
+    // A default_from_dimension model outside every model and explore can't be looked up
+    const knownDataDefaultModels = new Set([
+        ...modelInventory.map((model) => model.name),
+        ...resolvedNamesByUniqueId.values(),
+        ...models.flatMap((model) => [
+            model.name,
+            ...Object.keys(
+                merge({}, model.meta, model.config?.meta).explores ?? {},
+            ),
+        ]),
+    ]);
+    // Project parameters may serve only SQL charts, so no explore would carry this warning
+    const unknownProjectDataDefaultModels = Object.entries(
+        lightdashProjectConfig.parameters ?? {},
+    )
+        .filter(
+            ([, definition]) =>
+                definition.default_from_dimension !== undefined &&
+                !knownDataDefaultModels.has(
+                    definition.default_from_dimension.model,
+                ),
+        )
+        .map(([parameterName]) => parameterName);
+    if (unknownProjectDataDefaultModels.length > 0) {
+        // eslint-disable-next-line no-console
+        console.warn(
+            `lightdash.config.yml: ${dataDefaultLookupWarning(
+                unknownProjectDataDefaultModels,
+                "a model that doesn't exist",
+            )}`,
+        );
+    }
     // eslint-disable-next-line no-restricted-syntax
     for (const [modelIndex, model] of validModels.entries()) {
         // Config block takes priority, then meta block
@@ -2368,13 +2402,41 @@ export async function* iterateExplores(
                     projectParameters: lightdashProjectConfig.parameters,
                     projectDefaults: lightdashProjectConfig.defaults,
                 });
+                const unknownDataDefaultModels = Object.entries(
+                    getReferencedExploreParameterDefinitions(
+                        compiled,
+                        lightdashProjectConfig.parameters,
+                    ),
+                )
+                    .filter(
+                        ([, definition]) =>
+                            definition.default_from_dimension !== undefined &&
+                            !knownDataDefaultModels.has(
+                                definition.default_from_dimension.model,
+                            ),
+                    )
+                    .map(([parameterName]) => parameterName);
+                const warnings = [
+                    ...resolutionWarnings,
+                    ...(unknownDataDefaultModels.length > 0
+                        ? [
+                              {
+                                  type: InlineErrorType.INVALID_PARAMETER,
+                                  message: dataDefaultLookupWarning(
+                                      unknownDataDefaultModels,
+                                      "a model that doesn't exist",
+                                  ),
+                              },
+                          ]
+                        : []),
+                ];
                 return {
                     ...compiled,
-                    ...(resolutionWarnings.length > 0
+                    ...(warnings.length > 0
                         ? {
                               warnings: [
                                   ...(compiled.warnings ?? []),
-                                  ...resolutionWarnings,
+                                  ...warnings,
                               ],
                           }
                         : {}),

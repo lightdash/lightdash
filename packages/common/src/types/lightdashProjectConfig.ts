@@ -39,6 +39,12 @@ export type LightdashProjectParameter = {
         model: string;
         dimension: string;
     };
+    // default from the data: the max/min of a dimension
+    default_from_dimension?: {
+        model: string;
+        dimension: string;
+        aggregate: 'max' | 'min';
+    };
 };
 
 /**

@@ -9,7 +9,7 @@ import {
 } from '../types/explore';
 import { MetricType } from '../types/field';
 import { type NestedTableProvenance } from '../types/table';
-import { parseAllReferences } from './exploreCompiler';
+import { parseAllReferences } from './references';
 
 export type FindTablesWithMetricInflationArgs = {
     tables: {
@@ -32,7 +32,7 @@ export type FindTablesWithMetricInflationArgs = {
  * Returns list of intermediary/extra joined tables based on the current joined tables
  */
 export const getJoinedTables = (
-    explore: Explore,
+    explore: Pick<Explore, 'joinedTables'>,
     tableNames: string[],
 ): string[] => {
     if (tableNames.length === 0) {

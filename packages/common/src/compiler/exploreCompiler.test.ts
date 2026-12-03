@@ -1236,6 +1236,96 @@ describe('Explore compilation with model-level parameters', () => {
             ).not.toThrow();
         });
 
+        // The explore is named after its base table, as the lookup's explore is
+        const compileWithDataDefault = (
+            table: 'a' | 'b',
+            dimension: string,
+            dim1Sql = '${TABLE}.dim1',
+        ) => {
+            const parameters = {
+                [table === 'a' ? 'region' : 'active_status']: {
+                    label: 'Data default',
+                    default_from_dimension: {
+                        model: 'a',
+                        dimension,
+                        aggregate: 'max' as const,
+                    },
+                },
+            };
+            const { a, b } = exploreWithParameters.tables;
+            return (
+                compiler.compileExplore({
+                    ...exploreWithParameters,
+                    name: 'a',
+                    tables: {
+                        ...exploreWithParameters.tables,
+                        a: {
+                            ...a,
+                            dimensions: {
+                                ...a.dimensions,
+                                dim1: { ...a.dimensions.dim1, sql: dim1Sql },
+                            },
+                            ...(table === 'a' ? { parameters } : {}),
+                        },
+                        b: table === 'b' ? { ...b, parameters } : b,
+                    },
+                }).warnings ?? []
+            );
+        };
+
+        test('warns when the source dimension SQL references the parameter itself', () => {
+            const warnings = compileWithDataDefault(
+                'a',
+                'dim1',
+                "CASE WHEN ${ld.parameters.a.region} = 'US' THEN ${TABLE}.dim1 END",
+            );
+            expect(warnings.map((w) => w.message)).toEqual([
+                expect.stringContaining(
+                    'a.region takes default_from_dimension from "a", whose SQL references',
+                ),
+            ]);
+        });
+
+        test("doesn't warn when only a join the lookup doesn't need references the parameter", () => {
+            expect(compileWithDataDefault('b', 'dim1')).toEqual([]);
+        });
+
+        test("warns when the source dimension isn't on the base table", () => {
+            const warnings = compileWithDataDefault('a', 'missing');
+            expect(warnings.map((w) => w.message)).toEqual([
+                expect.stringContaining(
+                    'a.region takes default_from_dimension from a dimension "a" doesn\'t have',
+                ),
+            ]);
+        });
+
+        test('flags a parameter that sets both default and default_from_dimension', () => {
+            const warnings =
+                compiler.compileExplore({
+                    ...exploreWithParameters,
+                    meta: {
+                        parameters: {
+                            as_of: {
+                                label: 'As of',
+                                type: 'date',
+                                default: 'today',
+                                default_from_dimension: {
+                                    model: 'orders',
+                                    dimension: 'order_date',
+                                    aggregate: 'max',
+                                },
+                                allow_custom_values: true,
+                            },
+                        },
+                    },
+                }).warnings ?? [];
+            expect(warnings.map((w) => w.message)).toEqual([
+                expect.stringContaining(
+                    'Cannot set both default and default_from_dimension',
+                ),
+            ]);
+        });
+
         test.each(['last week', '31/07/2026', '0 days ago', '9999 years ago'])(
             'warns for unreadable default %s',
             (value) => {

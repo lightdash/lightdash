@@ -109,3 +109,11 @@ export const unreadableDateDefaultsMessage = (names: string[]): string =>
     `Date parameter${names.length > 1 ? 's' : ''} ${names.join(
         ', ',
     )} must default to YYYY-MM-DD, "today" or "N days|weeks|months|years ago".`;
+
+export const dataDefaultLookupWarning = (
+    names: string[],
+    from: string,
+): string =>
+    `Parameter${names.length > 1 ? 's' : ''} ${names.join(', ')} ${
+        names.length > 1 ? 'take' : 'takes'
+    } default_from_dimension from ${from}, so the default can't be looked up.`;
