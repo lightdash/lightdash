@@ -748,6 +748,15 @@ source that is alone on its warehouse connection. A model name that another
 source uses then gets the explore name `<source name>__<model name>`. An explore
 name that is already saved does not change.
 
+When a refresh cannot give a model its `<source name>__<model name>` name,
+because another source already holds it, the model becomes the error explore
+`<source name>__<model name>__conflict`. A model that joins it also becomes an
+error explore. These error explores belong to the source that has the model. A
+CLI deploy to another source keeps them and does not refuse because of them.
+The removal of the source deletes them. The error tells you to rename the
+source, package or model, then refresh the project. With the flag off, these
+error explores belong to no source and the error tells you to deploy again.
+
 The "Refresh dbt" and "Test & deploy" compiles read the flag for the requesting
 user and the project's organisation, on the single-connection path and the
 multi-connection path. User and organisation Console overrides apply. A change

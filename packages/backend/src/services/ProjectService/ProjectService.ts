@@ -9702,6 +9702,7 @@ export class ProjectService
             ],
             exploreNaming: {
                 mode: 'refresh',
+                compileSourcesIndividually,
                 warnings: [],
                 refreshedSourceUuids: successful.map(
                     ({ task }) => task.context.uuid,
