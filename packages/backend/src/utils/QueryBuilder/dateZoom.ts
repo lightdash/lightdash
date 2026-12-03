@@ -1,14 +1,13 @@
 import {
     createDimensionWithGranularity,
     DimensionType,
+    extractableTimeFrames,
     getAllDimensionsMap,
     getTimeDimensionsMap,
     isStandardDateGranularity,
     isSubDayGranularity,
     replaceDimensionInExplore,
     resolveToBaseTimeDimension,
-    TimeFrames,
-    timeFrameToDateGranularityMap,
     type CompiledDimension,
     type DateZoom,
     type Explore,
@@ -19,9 +18,7 @@ import {
 // Date parts (hour of day, month name, ...) are not truncations of a date, so zoom skips them
 const isDatePart = (dimension?: CompiledDimension): boolean =>
     !!dimension?.timeInterval &&
-    !(dimension.timeInterval in timeFrameToDateGranularityMap) &&
-    dimension.timeInterval !== TimeFrames.RAW &&
-    dimension.timeInterval !== TimeFrames.MILLISECOND;
+    extractableTimeFrames.has(dimension.timeInterval);
 
 export function updateExploreWithDateZoom(
     explore: Explore,
