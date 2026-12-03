@@ -251,3 +251,56 @@ describe('cachedExploreNamesForSources', () => {
         ).toEqual(['campaigns']);
     });
 });
+
+describe('a name-conflict error explore of an additional source', () => {
+    const conflict = (sourceUuid: string | null) => ({
+        name: 'marketing__customers__conflict',
+        sourceUuid,
+        packageName: null,
+    });
+
+    test('goes with its own source when that source is removed', () => {
+        expect(
+            cachedExploreSourcesForSources(
+                [conflict('marketing')],
+                packages,
+                current,
+                ['marketing'],
+                'primary',
+            ),
+        ).toEqual(new Map([['marketing__customers__conflict', 'marketing']]));
+    });
+
+    test("stays when the project's own source is removed", () => {
+        expect(
+            cachedExploreSourcesForSources(
+                [conflict('marketing')],
+                packages,
+                current,
+                ['primary'],
+                'primary',
+            ),
+        ).toEqual(new Map());
+    });
+
+    test("goes with the project's own source while it carries no source", () => {
+        expect(
+            cachedExploreSourcesForSources(
+                [conflict(null)],
+                packages,
+                current,
+                ['marketing'],
+                'primary',
+            ),
+        ).toEqual(new Map());
+        expect(
+            cachedExploreSourcesForSources(
+                [conflict(null)],
+                packages,
+                current,
+                ['primary'],
+                'primary',
+            ),
+        ).toEqual(new Map([['marketing__customers__conflict', 'primary']]));
+    });
+});
