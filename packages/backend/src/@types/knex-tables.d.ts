@@ -274,6 +274,10 @@ import {
     MobileSignInCodesTableName,
 } from '../database/entities/mobileSignInCodes';
 import {
+    NotificationPreferencesTable,
+    NotificationPreferencesTableName,
+} from '../database/entities/notificationPreferences';
+import {
     NotificationsTable,
     NotificationsTableName,
 } from '../database/entities/notifications';
@@ -1059,6 +1063,7 @@ declare module 'knex/types/tables' {
         [AiPageToolResultTableName]: AiPageToolResultTable;
         [DashboardTabsTableName]: DashboardTabsTable;
         [NotificationsTableName]: NotificationsTable;
+        [NotificationPreferencesTableName]: NotificationPreferencesTable;
         [AiReviewNotificationLogTableName]: AiReviewNotificationLogTable;
         [AiReviewNotificationSettingsTableName]: AiReviewNotificationSettingsTable;
         [AiReviewJiraDestinationTableName]: AiReviewJiraDestinationTable;

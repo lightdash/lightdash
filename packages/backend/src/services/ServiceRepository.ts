@@ -778,6 +778,8 @@ export class ServiceRepository
             () =>
                 new NotificationsService({
                     notificationsModel: this.models.getNotificationsModel(),
+                    notificationPreferencesModel:
+                        this.models.getNotificationPreferencesModel(),
                 }),
         );
     }

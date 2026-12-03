@@ -202,6 +202,7 @@ export * from './types/metricQuery';
 export * from './types/metricsExplorer';
 export * from './types/mobileAppLink';
 export * from './types/mobileSignIn';
+export * from './types/notificationPreferences';
 export * from './types/notifications';
 export * from './types/oauth';
 export * from './types/openIdIdentity';
