@@ -17970,7 +17970,9 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 expect(get('bare').warnings).toEqual([
                     expect.objectContaining({
                         message: expect.stringContaining(
-                            'source inventory is unavailable: source-c',
+                            individual
+                                ? 'the bare model name can also match a model in these sources, whose models Lightdash cannot read: source-c. Use one of: source-b__customers'
+                                : 'source inventory is unavailable: source-c',
                         ),
                     }),
                 ]);
@@ -18103,7 +18105,8 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
         it.each([
             {
                 owners: [],
-                bareReason: 'source inventory is unavailable: dbt_project',
+                bareReason:
+                    'the bare model name can also match a model in these sources, whose models Lightdash cannot read: dbt_project. Use one of: source-c__customers',
             },
             {
                 owners: [['customers', 'primary-source-uuid', 'dbt_project']],

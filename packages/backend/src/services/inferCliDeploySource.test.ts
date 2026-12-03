@@ -738,6 +738,84 @@ describe('a source that the Lightdash CLI deploys', () => {
             ),
         });
     });
+
+    const cliSourcesAdvice =
+        'To deploy to a source that the Lightdash CLI deploys, run "lightdash deploy --source <source name>". Sources that the Lightdash CLI deploys: marketing_cli.';
+
+    test('names the CLI sources when it refuses a deploy while the project has its own dbt connection', async () => {
+        const { models, args } = withCliRow();
+        const loadCompileState = vi.fn(
+            async () => 'project_connection' as const,
+        );
+        const isIndividualDbtSourceCompileEnabled = vi.fn(async () => true);
+
+        await expect(
+            inferCliDeploySource(
+                {
+                    ...models,
+                    loadCompileState,
+                    isIndividualDbtSourceCompileEnabled,
+                },
+                args,
+            ),
+        ).rejects.toMatchObject({
+            statusCode: 409,
+            message: `This deploy was not saved and nothing in the project changed.
+The project has several dbt sources and Lightdash could not tell which one these explores belong to: no source in this project provides the dbt project marketing.
+
+To fix it, make sure each dbt project has a distinct name in its dbt_project.yml, and that the repository you are deploying from is added as a dbt source in the project settings. If the sources show no dbt project name yet, refresh the project in Lightdash, then deploy again.
+
+${cliSourcesAdvice}
+
+Sources in this project: Core models, Replica models, marketing_cli.`,
+        });
+    });
+
+    test('names the CLI sources when it refuses a deploy to a project whose models are only in its sources', async () => {
+        const { models, args } = withCliRow();
+        const loadCompileState = vi.fn(async () => 'model_sources' as const);
+        const isIndividualDbtSourceCompileEnabled = vi.fn(async () => true);
+
+        await expect(
+            inferCliDeploySource(
+                {
+                    ...models,
+                    loadCompileState,
+                    isIndividualDbtSourceCompileEnabled,
+                },
+                args,
+            ),
+        ).rejects.toMatchObject({
+            statusCode: 409,
+            message: expect.stringContaining(
+                `then deploy again.\n\n${cliSourcesAdvice}\n\nSources in this project: Replica models, marketing_cli.`,
+            ),
+        });
+    });
+
+    test('keeps the old text for a CLI source row when the flag is off', async () => {
+        const { models, args } = withCliRow();
+        const loadCompileState = vi.fn(
+            async () => 'project_connection' as const,
+        );
+        const isIndividualDbtSourceCompileEnabled = vi.fn(async () => false);
+
+        await expect(
+            inferCliDeploySource(
+                {
+                    ...models,
+                    loadCompileState,
+                    isIndividualDbtSourceCompileEnabled,
+                },
+                args,
+            ),
+        ).rejects.toMatchObject({
+            statusCode: 409,
+            message: expectedMessage(
+                'no source in this project provides the dbt project marketing',
+            ).replace('Replica models.', 'Replica models, marketing_cli.'),
+        });
+    });
 });
 
 describe('a project whose first source was removed', () => {
