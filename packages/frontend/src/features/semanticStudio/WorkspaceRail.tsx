@@ -34,6 +34,8 @@ import {
 import { CHANGE_KIND_LABELS } from './modelCode';
 import { useModelFiles } from './modelFiles';
 import { NodeIcon } from './shared';
+import { placeActions } from './store';
+import { useStudioDispatch } from './store/hooks';
 import { tableReference, useCatalogTables } from './useCatalogTables';
 import { useKeepsSemanticLayerDraft } from './useSemanticLayerModel';
 import { type ViewModel } from './useSemanticStudio';
@@ -41,7 +43,7 @@ import { fileNameOf, useStudioSources } from './useStudioSources';
 import railClasses from './WorkbenchRail.module.css';
 import classes from './Workspace.module.css';
 import { type FilesTarget, selectedExploreId } from './workspaceShared';
-import { WorkspaceFileSearchContext, workspacePlace } from './workspaceState';
+import { WorkspaceFileSearchContext } from './workspaceState';
 
 const ROWS_AT_ONCE = 200;
 // Past a handful of agents, finding one by name beats scrolling
@@ -266,6 +268,7 @@ const Rail: FC<
         hasSeveralDatabases,
     } = useCatalogTables(view.project.id);
     const [search, setSearch] = useState('');
+    const dispatch = useStudioDispatch();
     const { agent: lensAgent, setAgentUuid: setLensAgentUuid } = useAgentLens(
         view.project.agents,
     );
@@ -393,7 +396,11 @@ const Rail: FC<
             onOpenFiles({ model: explore.name, path: null, field: null });
         else {
             // A repository model's files are known once its page loads, which then hands over to them
-            workspacePlace.wantsCode = staysInCode && repoFiles !== null;
+            dispatch(
+                placeActions.moved({
+                    wantsCode: staysInCode && repoFiles !== null,
+                }),
+            );
             view.select({ type: 'explore', exploreId: explore.id });
         }
     };
