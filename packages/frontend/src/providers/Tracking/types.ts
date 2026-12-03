@@ -202,6 +202,13 @@ export type SemanticStudioTryItOpenedEvent = {
     };
 };
 
+export type SemanticStudioTryItQueryRunEvent = {
+    name: EventName.SEMANTIC_STUDIO_TRY_IT_QUERY_RUN;
+    properties: {
+        projectId: string;
+    };
+};
+
 /** What was opened or edited: a model, a file in the code view, or a field on a model's page. Never its name. */
 type SemanticStudioItemKind = 'model' | 'file' | 'field';
 
@@ -1457,6 +1464,7 @@ export type EventData =
     | GenericEvent
     | SemanticStudioPaneViewedEvent
     | SemanticStudioTryItOpenedEvent
+    | SemanticStudioTryItQueryRunEvent
     | SemanticStudioItemOpenedEvent
     | SemanticStudioEditStartedEvent
     | DashboardWorkbookEvent
