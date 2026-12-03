@@ -202,7 +202,8 @@ describe('Studio exposure', () => {
     it('narrows the rail to what the picked agent can use, until cleared', async () => {
         renderFiltered();
         expect(screen.getByText('payments')).toBeInTheDocument();
-        await userEvent.click(screen.getByText('Sales'));
+        await userEvent.click(screen.getByLabelText('View as an AI agent'));
+        await userEvent.click(await screen.findByText('Sales'));
         expect(screen.getByText('Filters')).toBeInTheDocument();
         expect(screen.getByText('orders')).toBeInTheDocument();
         expect(screen.queryByText('payments')).not.toBeInTheDocument();
@@ -220,7 +221,11 @@ describe('Studio exposure', () => {
             imageUrl: null,
         }));
         renderFiltered(many);
-        await userEvent.type(screen.getByLabelText('Find an agent'), '7');
+        await userEvent.click(screen.getByLabelText('View as an AI agent'));
+        await userEvent.type(
+            await screen.findByLabelText('Find an agent'),
+            '7',
+        );
         expect(screen.getByText('Agent 7')).toBeInTheDocument();
         expect(screen.queryByText('Agent 3')).not.toBeInTheDocument();
     });

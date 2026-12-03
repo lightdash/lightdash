@@ -1,8 +1,18 @@
-import { Box, Text, TextInput, Tooltip } from '@mantine/core';
 import {
+    ActionIcon,
+    Box,
+    Indicator,
+    Menu,
+    Text,
+    TextInput,
+    Tooltip,
+} from '@mantine/core';
+import {
+    IconCheck,
     IconChevronRight,
     IconEyeOff,
     IconFileCode,
+    IconFilter,
     IconSearch,
     IconX,
 } from '@tabler/icons-react';
@@ -14,7 +24,13 @@ import { AddSourceButton } from './AddSourceButton';
 import { DraftMarksContext } from './draftMarks';
 import { AgentLensContext, isUsableBy } from './exposure';
 import { LineCounts } from './LineCounts';
-import { getExplore, getSource, type Explore, type TreeNode } from './model';
+import {
+    getExplore,
+    getSource,
+    type Explore,
+    type StudioAgent,
+    type TreeNode,
+} from './model';
 import { CHANGE_KIND_LABELS } from './modelCode';
 import { useModelFiles } from './modelFiles';
 import { NodeIcon } from './shared';
@@ -28,6 +44,103 @@ import { type FilesTarget, selectedExploreId } from './workspaceShared';
 import { WorkspaceFileSearchContext, workspacePlace } from './workspaceState';
 
 const ROWS_AT_ONCE = 200;
+// Past a handful of agents, finding one by name beats scrolling
+const AGENTS_BEFORE_SEARCH = 8;
+
+// Viewing as an agent is a filter, so it sits beside the search like other filters
+const AgentFilterMenu: FC<{
+    agents: StudioAgent[];
+    selectedUuid: string | null;
+    onSelect: (agentUuid: string | null) => void;
+}> = ({ agents, selectedUuid, onSelect }) => {
+    const [query, setQuery] = useState('');
+    const needle = query.trim().toLowerCase();
+    const listed = agents.filter(({ name }) =>
+        name.toLowerCase().includes(needle),
+    );
+    return (
+        <Menu position="bottom-end" width={240} onClose={() => setQuery('')}>
+            <Menu.Target>
+                <Indicator
+                    disabled={selectedUuid === null}
+                    size={6}
+                    offset={4}
+                    color="blue"
+                >
+                    <Tooltip label="View as an AI agent">
+                        <ActionIcon
+                            variant="subtle"
+                            color="gray"
+                            size={28}
+                            ml={4}
+                            aria-label="View as an AI agent"
+                        >
+                            <MantineIcon icon={IconFilter} size={14} />
+                        </ActionIcon>
+                    </Tooltip>
+                </Indicator>
+            </Menu.Target>
+            <Menu.Dropdown className={classes.agentMenu}>
+                <Menu.Label>View as an AI agent</Menu.Label>
+                {agents.length > AGENTS_BEFORE_SEARCH ? (
+                    <TextInput
+                        size="xs"
+                        variant="unstyled"
+                        className={classes.agentSearch}
+                        placeholder="Find an agent"
+                        aria-label="Find an agent"
+                        leftSection={
+                            <MantineIcon icon={IconSearch} size={12} />
+                        }
+                        value={query}
+                        onChange={(event) =>
+                            setQuery(event.currentTarget.value)
+                        }
+                        data-autofocus
+                    />
+                ) : null}
+                {listed.map((agent) => (
+                    <Menu.Item
+                        key={agent.uuid}
+                        onClick={() => onSelect(agent.uuid)}
+                        leftSection={
+                            <LightdashUserAvatar
+                                size={18}
+                                name={agent.name}
+                                src={agent.imageUrl}
+                            />
+                        }
+                        rightSection={
+                            agent.uuid === selectedUuid ? (
+                                <MantineIcon icon={IconCheck} size={14} />
+                            ) : null
+                        }
+                    >
+                        <Text truncate inherit>
+                            {agent.name}
+                        </Text>
+                        <Text truncate fz={11} c="dimmed">
+                            {agent.tags && agent.tags.length > 0
+                                ? `Tagged ${agent.tags.join(', ')}`
+                                : 'No tags, sees everything'}
+                        </Text>
+                    </Menu.Item>
+                ))}
+                {selectedUuid !== null ? (
+                    <>
+                        <Menu.Divider />
+                        <Menu.Item
+                            leftSection={<MantineIcon icon={IconX} size={14} />}
+                            onClick={() => onSelect(null)}
+                        >
+                            Stop viewing as an agent
+                        </Menu.Item>
+                    </>
+                ) : null}
+            </Menu.Dropdown>
+        </Menu>
+    );
+};
 
 // The rest of a long list, one page nearer each time; search is the faster way to one row
 const MoreRows: FC<{
@@ -104,8 +217,6 @@ const SectionHeader: FC<{
     </>
 );
 
-const AGENTS_BEFORE_SEARCH = 8;
-
 /** The warehouse is the tree; its models come first, then the tables nothing models yet. */
 type RailProps = {
     view: ViewModel;
@@ -158,15 +269,6 @@ const Rail: FC<
     const lens = useContext(AgentLensContext);
     const lensAgent =
         view.project.agents.find(({ uuid }) => uuid === lens.agentUuid) ?? null;
-    const [agentQuery, setAgentQuery] = useState('');
-    const otherAgents = view.project.agents.filter(
-        ({ uuid }) => uuid !== lens.agentUuid,
-    );
-    // Past a handful of agents, finding one by name beats scrolling
-    const hasAgentSearch = otherAgents.length > AGENTS_BEFORE_SEARCH;
-    const listedAgents = otherAgents.filter(({ name }) =>
-        name.toLowerCase().includes(agentQuery.trim().toLowerCase()),
-    );
     // Viewed as an agent, every list keeps only what it can use
     const inLens = (explore: Explore) =>
         isUsableBy(explore, lensAgent?.uuid ?? null);
@@ -275,7 +377,6 @@ const Rail: FC<
         )
         .sort((a, b) => a.label.localeCompare(b.label));
     const areViewsOpen = toggled.views ?? true;
-    const areAgentsOpen = toggled.agents ?? true;
     const hasModelsSection = view.project.explores.some(
         ({ sourceId }) => getSource(view.project, sourceId).kind === 'modelled',
     );
@@ -345,6 +446,13 @@ const Rail: FC<
                     value={search}
                     onChange={(event) => setSearch(event.currentTarget.value)}
                 />
+                {view.project.agents.length > 0 && !inCode ? (
+                    <AgentFilterMenu
+                        agents={view.project.agents}
+                        selectedUuid={lens.agentUuid}
+                        onSelect={lens.setAgentUuid}
+                    />
+                ) : null}
             </Box>
             {lensAgent ? (
                 <Box className={classes.lensSection}>
@@ -788,72 +896,6 @@ const Rail: FC<
                         : null}
                 </>
             </Box>
-            {otherAgents.length > 0 && !inCode ? (
-                <Box className={classes.railAgents}>
-                    <button
-                        type="button"
-                        className={classes.railAgentsHead}
-                        aria-expanded={areAgentsOpen}
-                        onClick={() =>
-                            setToggled({ ...toggled, agents: !areAgentsOpen })
-                        }
-                    >
-                        <MantineIcon
-                            icon={IconChevronRight}
-                            size={12}
-                            className={classes.chevron}
-                        />
-                        AI agents
-                        <Text span fz={11} c="dimmed" ml="auto">
-                            {otherAgents.length}
-                        </Text>
-                    </button>
-                    {areAgentsOpen && hasAgentSearch ? (
-                        <TextInput
-                            size="xs"
-                            variant="unstyled"
-                            className={classes.agentSearch}
-                            placeholder="Find an agent"
-                            aria-label="Find an agent"
-                            leftSection={
-                                <MantineIcon icon={IconSearch} size={12} />
-                            }
-                            value={agentQuery}
-                            onChange={(event) =>
-                                setAgentQuery(event.currentTarget.value)
-                            }
-                        />
-                    ) : null}
-                    {(areAgentsOpen ? listedAgents : []).map((agent) => (
-                        <Tooltip
-                            key={agent.uuid}
-                            label={
-                                agent.tags && agent.tags.length > 0
-                                    ? `Tagged ${agent.tags.join(', ')}`
-                                    : 'No tags, sees everything'
-                            }
-                            position="right"
-                            withinPortal
-                            openDelay={400}
-                        >
-                            <button
-                                type="button"
-                                className={classes.row}
-                                onClick={() => lens.setAgentUuid(agent.uuid)}
-                            >
-                                <LightdashUserAvatar
-                                    size={18}
-                                    name={agent.name}
-                                    src={agent.imageUrl}
-                                />
-                                <Text truncate inherit flex={1}>
-                                    {agent.name}
-                                </Text>
-                            </button>
-                        </Tooltip>
-                    ))}
-                </Box>
-            ) : null}
             {inCode && repoFiles !== null ? (
                 <>
                     <Box className={classes.filesHead}>All files</Box>
