@@ -137,6 +137,32 @@ Review each result. If it's a SELECT, JOIN, or subquery returning data, it needs
 - **Slug generation**: Slugs must be unique across all records including deleted ones. Deleted content can be restored, so slug uniqueness checks must include soft-deleted rows.
 - **Soft delete feature itself**: Queries that list deleted content (`whereNotNull('deleted_at')`), restore deleted content, or permanently delete content should obviously not exclude deleted records.
 
+## Search Index
+
+Every model method that changes what search shows calls `BoltSearchService`.
+
+- Applies to: spaces, dashboards, charts, SQL charts, composer charts, data apps, documents.
+- Changes that count: create, new version, rename, description, move to another space, verification, permanent delete.
+- Changes that don't: soft delete, restore, view counts.
+
+```typescript
+await this.boltSearchService.index({
+    projectUuid,
+    items: [{ kind: 'dashboard', uuid: dashboardUuid }],
+    source: 'DashboardModel.addVersion',
+    trx,
+});
+```
+
+- `source` is the model and method making the call.
+- Pass `projectUuid` when the method already holds it. Never run a query only to find it.
+- Pass the method's `trx` or `tx` when it has one, even when it defaults to the plain connection.
+- Many rows or an unknown number: `indexAsync` with the list, or with no items for a whole project.
+- The service runs no queries. Report only counts the method already holds; a delete that cascades reports what it knows it removed, or the whole project when it does not know.
+- Every write to cached explores calls `indexAsync` with `kinds: ['explore', 'field']`: compiles, virtual views, live source and external source explores.
+- A new content type adds a kind to `BoltSearchContentKind` and calls the service from its model.
+- `BoltSearchService` is built in `ModelRepository` and passed to the models, so it never depends on a model.
+
 <links>
 - Database entities: @/packages/backend/src/database/entities
 - Common types: @/packages/common/src/types
