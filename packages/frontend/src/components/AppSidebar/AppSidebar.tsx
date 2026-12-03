@@ -3,7 +3,7 @@ import { useHotkeys } from '@mantine/hooks';
 import { IconSearch } from '@tabler/icons-react';
 import { Fragment, useMemo, useState, type FC } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
-import { useAskAiShortcut } from '../../ee/features/aiCopilot/hooks/useAskAiShortcut';
+import { useAskAiSidebarItem } from '../../ee/features/aiCopilot/hooks/useAskAiSidebarItem';
 import { SidebarSetupGuide } from '../../ee/features/homepageBuilder/blocks/setupGuide/SidebarSetupGuide';
 import { MobileSignInDisclosureContext } from '../../features/mobile/mobileSignInDisclosure';
 import { MobileSignInMenu } from '../../features/mobile/MobileSignInMenu';
@@ -82,7 +82,7 @@ export const AppSidebar: FC<Props> = ({
     );
     const { isFullscreen } = useFullscreen();
     const navigate = useNavigate();
-    const askAi = useAskAiShortcut({
+    const askAi = useAskAiSidebarItem({
         projectUuid,
         askAiUrl:
             projectUuid && projectUrlIdentifier
@@ -100,7 +100,7 @@ export const AppSidebar: FC<Props> = ({
                 toSidebarHotkeyItem(
                     SIDEBAR_ITEM_SHORTCUTS[item.key],
                     item.key === 'askAi'
-                        ? askAi
+                        ? askAi.onShortcut
                         : () => {
                               item.onClick?.();
                               void navigate(item.to);
@@ -257,8 +257,10 @@ export const AppSidebar: FC<Props> = ({
                                                     leftSection={item.icon}
                                                     rightSection={item.status}
                                                     onClick={
-                                                        item.onClick ??
-                                                        undefined
+                                                        item.key === 'askAi'
+                                                            ? askAi.onClick
+                                                            : (item.onClick ??
+                                                              undefined)
                                                     }
                                                     data-tour-nav={item.tourNav}
                                                 />
