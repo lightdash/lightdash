@@ -59,7 +59,7 @@ const hasSamePivotFields = (
 
 type SeriesRenderProperties = Pick<
     Series,
-    'type' | 'areaStyle' | 'smooth' | 'showSymbol' | 'yAxisIndex'
+    'type' | 'areaStyle' | 'smooth' | 'showSymbol' | 'yAxisIndex' | 'connectNulls'
 >;
 
 const getRenderPropertiesByField = (
@@ -75,6 +75,10 @@ const getRenderPropertiesByField = (
             smooth: series.smooth,
             showSymbol: series.showSymbol,
             yAxisIndex: series.yAxisIndex ?? 0,
+            // Spread only when set so series without an override keep their shape
+            ...(series.connectNulls !== undefined && {
+                connectNulls: series.connectNulls,
+            }),
         });
     });
     return renderProperties;

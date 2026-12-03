@@ -1,4 +1,8 @@
-import { CartesianSeriesType, type ItemsMap } from '@lightdash/common';
+import {
+    CartesianSeriesType,
+    getSeriesConnectNulls,
+    type ItemsMap,
+} from '@lightdash/common';
 import { Button, Checkbox, Group, Stack } from '@mantine/core';
 import { type FC } from 'react';
 import {
@@ -32,12 +36,30 @@ const selectHasSeriesOnRightAxis = (state: VisualizationStoreState) =>
     (selectCartesianSeries(state) || []).some(
         (series) => series.yAxisIndex === 1,
     );
+// Each line can override the chart-wide value in the Series tab, so this is "mixed" when they differ
+const selectLinesConnectNulls = (
+    state: VisualizationStoreState,
+): 'all' | 'none' | 'mixed' => {
+    const layoutConnectNulls = selectCartesianLayout(state)?.connectNulls;
+    const lines = (selectCartesianSeries(state) || []).filter(
+        ({ type }) =>
+            type === CartesianSeriesType.LINE ||
+            type === CartesianSeriesType.AREA,
+    );
+    const connected = lines.filter((series) =>
+        getSeriesConnectNulls(series, layoutConnectNulls),
+    ).length;
+    if (lines.length === 0) return layoutConnectNulls === false ? 'none' : 'all';
+    if (connected === lines.length) return 'all';
+    return connected === 0 ? 'none' : 'mixed';
+};
 
 export const Axes: FC<Props> = ({ itemsMap }) => {
     const dirtyLayout = useVisualizationSelector(selectCartesianLayout);
     const dirtyChartType = useVisualizationSelector(
         selectCartesianDirtyChartType,
     );
+    const linesConnectNulls = useVisualizationSelector(selectLinesConnectNulls);
     const showAxisTicks = useVisualizationSelector(selectShowAxisTicks);
     const axisLabelFontSize = useVisualizationSelector(selectAxisLabelFontSize);
     const axisTitleFontSize = useVisualizationSelector(selectAxisTitleFontSize);
@@ -190,11 +212,8 @@ export const Axes: FC<Props> = ({ itemsMap }) => {
                         <Checkbox
                             size="xs"
                             label="Connect null values in line series"
-                            checked={
-                                dirtyLayout?.connectNulls !== undefined
-                                    ? dirtyLayout.connectNulls
-                                    : true
-                            }
+                            checked={linesConnectNulls === 'all'}
+                            indeterminate={linesConnectNulls === 'mixed'}
                             onChange={(e) => {
                                 setConnectNulls(e.currentTarget.checked);
                             }}

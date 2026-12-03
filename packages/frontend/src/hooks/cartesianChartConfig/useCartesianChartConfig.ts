@@ -222,7 +222,8 @@ export const useCartesianEditorActions = (): CartesianEditorActions => {
             setShowLeftYAxis: (show) => layout({ showLeftYAxis: show }),
             setShowRightYAxis: (show) => layout({ showRightYAxis: show }),
             setShowAxisTicks: (show) => echarts({ showAxisTicks: show }),
-            setConnectNulls: (connect) => layout({ connectNulls: connect }),
+            setConnectNulls: (connect) =>
+                dispatch(cartesianEditorActions.connectNullsApply(connect)),
             setShowIncompletePeriod: (show) =>
                 layout({ showIncompletePeriod: show }),
             setColorByCategory: (enabled) =>

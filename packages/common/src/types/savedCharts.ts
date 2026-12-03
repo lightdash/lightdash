@@ -594,6 +594,8 @@ export type Series = {
     showSymbol?: boolean;
     /** Use smooth curves for line/area charts */
     smooth?: boolean;
+    /** Connect null data points with a line for this line/area series. Overrides layout.connectNulls when set */
+    connectNulls?: boolean;
     /** Reference line configuration */
     markLine?: MarkLine;
     /** Whether this series is currently filtered out */
@@ -1272,6 +1274,12 @@ export const isSeriesWithMixedChartTypes = (
                 `${type}${type === CartesianSeriesType.LINE ? areaStyle : undefined}`,
         ),
     ).size >= 2;
+
+/** Whether a line/area series draws across null values. A value set on the series wins over the chart-wide layout setting. */
+export const getSeriesConnectNulls = (
+    series: Pick<Series, 'connectNulls'>,
+    layoutConnectNulls: boolean | undefined,
+): boolean => series.connectNulls ?? layoutConnectNulls ?? true;
 
 export const getChartType = (chartKind: ChartKind | undefined): ChartType => {
     if (chartKind === undefined) return ChartType.CARTESIAN;

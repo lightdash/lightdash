@@ -3,6 +3,7 @@ import {
     formatItemValue,
     getItemId,
     getItemLabelWithoutTableName,
+    getSeriesConnectNulls,
     getSeriesId,
     isSeriesWithMixedChartTypes,
     type CartesianChartLayout,
@@ -291,6 +292,19 @@ const GroupedSeriesConfiguration: FC<GroupedSeriesConfigurationProps> = ({
                                         smooth: !(
                                             seriesGroup[0].smooth ?? true
                                         ),
+                                    });
+                                }}
+                            />
+                            <Checkbox
+                                size="xs"
+                                checked={getSeriesConnectNulls(
+                                    seriesGroup[0],
+                                    layout?.connectNulls,
+                                )}
+                                label="Connect nulls"
+                                onChange={(e) => {
+                                    updateAllGroupedSeries(fieldKey, {
+                                        connectNulls: e.currentTarget.checked,
                                     });
                                 }}
                             />

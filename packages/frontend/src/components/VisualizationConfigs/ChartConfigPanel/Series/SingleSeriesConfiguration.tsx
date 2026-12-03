@@ -1,6 +1,7 @@
 import {
     CartesianSeriesType,
     getReadableTextColor,
+    getSeriesConnectNulls,
     type CartesianChartLayout,
     type Series,
 } from '@lightdash/common';
@@ -385,6 +386,20 @@ const SingleSeriesConfiguration: FC<Props> = ({
                                     updateSingleSeries({
                                         ...series,
                                         smooth: !series.smooth,
+                                    });
+                                }}
+                            />
+                            <Checkbox
+                                size="xs"
+                                checked={getSeriesConnectNulls(
+                                    series,
+                                    layout?.connectNulls,
+                                )}
+                                label="Connect nulls"
+                                onChange={(e) => {
+                                    updateSingleSeries({
+                                        ...series,
+                                        connectNulls: e.currentTarget.checked,
                                     });
                                 }}
                             />

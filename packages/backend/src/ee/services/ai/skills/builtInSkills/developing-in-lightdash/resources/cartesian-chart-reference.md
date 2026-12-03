@@ -120,6 +120,7 @@ Optional properties:
 - **`yAxisIndex`**: Which Y axis (0 or 1)
 - **`stack`**: ECharts stack group name. For stacked area/bar charts, set this on every stacked series.
 - **`smooth`**: Smooth curves for line/area
+- **`connectNulls`**: Join this line/area series across missing values (`true`) or break it at gaps (`false`). Overrides `layout.connectNulls` for this series only; leave it unset to follow the chart-wide value.
 - **`areaStyle`**: Presence indicates area chart
 - **`markLine`**: Reference line configuration
 - **`label`**: Data labels, when the user asks to show values on the bars or points: `{ "show": true, "position": "top" }`.

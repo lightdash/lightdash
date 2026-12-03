@@ -114,6 +114,16 @@ const cartesianEditorSlice = createSlice({
         layoutMerge: (state, action: PayloadAction<Layout>) => {
             state.dirtyLayout = { ...state.dirtyLayout, ...action.payload };
         },
+        // Sets the chart-wide value and drops any per-series override, so every line follows it
+        connectNullsApply: (state, action: PayloadAction<boolean>) => {
+            state.dirtyLayout = {
+                ...state.dirtyLayout,
+                connectNulls: action.payload,
+            };
+            state.dirtyEchartsConfig?.series?.forEach((series) => {
+                delete series.connectNulls;
+            });
+        },
         echartsMerge: (state, action: PayloadAction<EchartsConfig>) => {
             state.dirtyEchartsConfig = {
                 ...state.dirtyEchartsConfig,

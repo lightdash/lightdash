@@ -3294,3 +3294,57 @@ describe('"Other" pivot group', () => {
         expect(series.encode?.y).toBe(columnName);
     });
 });
+
+describe('connecting null values', () => {
+    test.each([
+        { layout: undefined, series: undefined, expected: true },
+        { layout: false, series: undefined, expected: false },
+        { layout: undefined, series: false, expected: false },
+        { layout: false, series: true, expected: true },
+        { layout: true, series: false, expected: false },
+    ])(
+        'a line set to $series on a chart set to $layout connects nulls: $expected',
+        ({ layout, series: seriesConnectNulls, expected }) => {
+            for (const grouped of [false, true]) {
+                const yRef = {
+                    field: 'revenue',
+                    ...(grouped && {
+                        pivotValues: [{ field: 'status', value: 'complete' }],
+                    }),
+                };
+                const chart: CartesianChart = {
+                    layout: {
+                        xField: 'date',
+                        yField: ['orders', 'revenue'],
+                        connectNulls: layout,
+                    },
+                    eChartsConfig: {
+                        series: [
+                            {
+                                type: CartesianSeriesType.BAR,
+                                connectNulls: seriesConnectNulls,
+                                encode: {
+                                    xRef: { field: 'date' },
+                                    yRef: { field: 'orders' },
+                                },
+                            },
+                            {
+                                type: CartesianSeriesType.LINE,
+                                connectNulls: seriesConnectNulls,
+                                encode: { xRef: { field: 'date' }, yRef },
+                            },
+                        ],
+                    },
+                };
+                const [bar, line] = getEchartsSeriesFromPivotedData({}, chart, {
+                    orders: 'orders',
+                    revenue: grouped ? yRef : 'revenue',
+                });
+
+                expect(line.connectNulls).toBe(expected);
+                // Bars have no line to connect, so the chart-wide value never reaches them
+                expect(bar.connectNulls).toBe(seriesConnectNulls);
+            }
+        },
+    );
+});

@@ -4,6 +4,7 @@ import {
     ChartType,
     getChartKind,
     getChartType,
+    getSeriesConnectNulls,
     isDataAppVizChart,
     isTableChartConfig,
     removePivotedSeriesValuesFromChartConfig,
@@ -189,4 +190,21 @@ describe('ChartType.DATA_APP_VIZ variant', () => {
     it('is not misclassified as a table config', () => {
         expect(isTableChartConfig(dataAppVizConfig.config)).toBe(false);
     });
+});
+
+describe('getSeriesConnectNulls', () => {
+    test.each([
+        { series: undefined, layout: undefined, expected: true },
+        { series: undefined, layout: false, expected: false },
+        { series: true, layout: false, expected: true },
+        { series: false, layout: true, expected: false },
+        { series: false, layout: undefined, expected: false },
+    ])(
+        'series $series on a chart set to $layout gives $expected',
+        ({ series, layout, expected }) => {
+            expect(getSeriesConnectNulls({ connectNulls: series }, layout)).toBe(
+                expected,
+            );
+        },
+    );
 });

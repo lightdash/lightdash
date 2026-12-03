@@ -39,6 +39,7 @@ import {
     getReadableColor,
     getReferenceLineStyle,
     getResultValueArray,
+    getSeriesConnectNulls,
     getTooltipStyle,
     getValueLabelStyle,
     hasFormatting,
@@ -1158,10 +1159,10 @@ const getPivotSeries = ({
         ...(series.type === CartesianSeriesType.LINE ||
         series.type === CartesianSeriesType.AREA
             ? {
-                  connectNulls:
-                      cartesianChart.layout.connectNulls !== undefined
-                          ? cartesianChart.layout.connectNulls
-                          : true,
+                  connectNulls: getSeriesConnectNulls(
+                      series,
+                      cartesianChart.layout.connectNulls,
+                  ),
               }
             : {}),
         encode: {
@@ -1316,7 +1317,7 @@ type GetSimpleSeriesArg = {
 
 const getSimpleSeries = ({
     series,
-    connectNulls = true,
+    connectNulls,
     flipAxes,
     yFieldHash,
     xFieldHash,
@@ -1334,7 +1335,7 @@ const getSimpleSeries = ({
     ...(series.type === CartesianSeriesType.LINE ||
     series.type === CartesianSeriesType.AREA
         ? {
-              connectNulls,
+              connectNulls: getSeriesConnectNulls(series, connectNulls),
           }
         : {}),
     encode: {
