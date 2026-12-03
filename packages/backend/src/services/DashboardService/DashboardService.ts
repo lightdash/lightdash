@@ -2916,7 +2916,7 @@ export class DashboardService
         return withoutComposerChartTiles(
             await this.update(
                 user,
-                dashboardUuidOrSlug,
+                existingDashboardDao.uuid,
                 dashboardToSave,
                 options,
             ),
