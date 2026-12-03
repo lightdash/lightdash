@@ -36,6 +36,9 @@ const setup = () => {
                 type: WarehouseTypes.POSTGRES,
                 dbname: 'warehouse',
             }),
+            getPrimaryDbtSourceBinding: vi
+                .fn()
+                .mockResolvedValue(null as string | null),
         },
         projectDbtSourcesModel: {
             getSourcesWithBindings: vi.fn().mockResolvedValue([
@@ -59,7 +62,10 @@ const setup = () => {
         projectUuid: 'project',
         explores: [explore('orders')],
         dbtModelNames: undefined as string[] | undefined,
-        cliDeploy: { sourceUuid: null, target: null },
+        cliDeploy: {
+            sourceUuid: null as string | null,
+            target: null,
+        },
     };
     return { models, args };
 };
@@ -725,5 +731,107 @@ describe('a source that the Lightdash CLI deploys', () => {
                 'add a source that the Lightdash CLI deploys in the project settings, then deploy with --source <source name>',
             ),
         });
+    });
+});
+
+describe('a project whose first source was removed', () => {
+    const withoutFirstSource = () => {
+        const { models, args } = setup();
+        models.projectModel.getAllExploresFromCache.mockResolvedValue({
+            refunds: explore('refunds', 'extra', 'finance'),
+        });
+        args.explores = [explore('orders', undefined, 'unlisted')];
+        args.cliDeploy = { sourceUuid: 'primary', target: null };
+        return { models, args };
+    };
+
+    test('refuses a deploy that names the first source when no source provides its dbt project', async () => {
+        const { models, args } = withoutFirstSource();
+        const loadCompileState = vi.fn(async () => 'model_sources' as const);
+
+        await expect(
+            inferCliDeploySource({ ...models, loadCompileState }, args),
+        ).rejects.toMatchObject({
+            statusCode: 409,
+            message: expect.stringContaining(
+                'no source in this project provides the dbt project unlisted',
+            ),
+        });
+    });
+
+    test('keeps the deploy that names the first source while the project has its own dbt connection', async () => {
+        const { models, args } = withoutFirstSource();
+        const loadCompileState = vi.fn(
+            async () => 'project_connection' as const,
+        );
+
+        await expect(
+            inferCliDeploySource({ ...models, loadCompileState }, args),
+        ).resolves.toMatchObject({ sourceUuid: 'primary', method: 'explicit' });
+    });
+
+    test('keeps the deploy that names the first source when the flag is off', async () => {
+        const { models, args } = withoutFirstSource();
+        const loadCompileState = vi.fn(async () => 'cli_only' as const);
+
+        await expect(
+            inferCliDeploySource({ ...models, loadCompileState }, args),
+        ).resolves.toMatchObject({ sourceUuid: 'primary', method: 'explicit' });
+    });
+});
+
+describe('a first source bound to another connection', () => {
+    const tiedOnPackage = (individualDbtSourceCompile: boolean) => {
+        const { models, args } = setup();
+        models.projectModel.getAllExploresFromCache.mockResolvedValue({
+            old: explore('old', 'primary'),
+            extra: explore('extra', 'extra'),
+        });
+        models.projectModel.getPrimaryDbtSourceBinding.mockResolvedValue(
+            'finance-connection',
+        );
+        models.warehouseConnectionModel.getProject.mockResolvedValue({
+            projectUuid: 'project',
+        });
+        models.warehouseConnectionModel.getCredentials.mockResolvedValue({
+            type: WarehouseTypes.POSTGRES,
+            dbname: 'finance_db',
+        });
+        args.explores = [explore('new_model')];
+        args.explores[0].tables.new_model.database = 'finance_db';
+        return {
+            models: {
+                ...models,
+                isIndividualDbtSourceCompileEnabled: vi
+                    .fn()
+                    .mockResolvedValue(individualDbtSourceCompile),
+            },
+            args,
+        };
+    };
+
+    test('breaks a package tie with the database of the bound connection', async () => {
+        const { models, args } = tiedOnPackage(true);
+
+        await expect(inferCliDeploySource(models, args)).resolves.toMatchObject(
+            { sourceUuid: 'primary', method: 'database_tiebreak' },
+        );
+        expect(
+            models.warehouseConnectionModel.getCredentials,
+        ).toHaveBeenCalledWith(
+            { projectUuid: 'project' },
+            'finance-connection',
+        );
+    });
+
+    test('keeps the original connection database when the flag is off', async () => {
+        const { models, args } = tiedOnPackage(false);
+
+        await expect(inferCliDeploySource(models, args)).rejects.toMatchObject({
+            statusCode: 409,
+        });
+        expect(
+            models.warehouseConnectionModel.getCredentials,
+        ).not.toHaveBeenCalled();
     });
 });

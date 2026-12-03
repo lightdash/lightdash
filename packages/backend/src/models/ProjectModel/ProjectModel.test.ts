@@ -396,6 +396,73 @@ describe('ProjectModel', () => {
             ).resolves.toBe(false);
         });
     });
+    describe('getDeploySourcePresence', () => {
+        test.each([
+            ['github', 'first_source_with_dbt_connection'],
+            ['none', 'first_source_without_dbt_connection'],
+        ])(
+            'reads the first source from the project row (%s)',
+            async (dbtConnectionType, presence) => {
+                tracker.on.select(ProjectTableName).response([
+                    {
+                        dbt_source_uuid: 'first',
+                        dbt_connection_type: dbtConnectionType,
+                    },
+                ]);
+
+                await expect(
+                    model.getDeploySourcePresence(projectUuid, 'first'),
+                ).resolves.toBe(presence);
+                expect(tracker.history.select).toHaveLength(1);
+            },
+        );
+
+        test('takes the project uuid as the first source when the project row has no source uuid', async () => {
+            tracker.on
+                .select(ProjectTableName)
+                .response([
+                    { dbt_source_uuid: null, dbt_connection_type: 'github' },
+                ]);
+
+            await expect(
+                model.getDeploySourcePresence(projectUuid, projectUuid),
+            ).resolves.toBe('first_source_with_dbt_connection');
+        });
+
+        test.each([
+            [[{ project_dbt_source_uuid: 'finance' }], 'other_source'],
+            [[], 'missing'],
+        ])('reads another source from its own row', async (rows, presence) => {
+            tracker.on
+                .select(ProjectTableName)
+                .response([
+                    { dbt_source_uuid: 'first', dbt_connection_type: 'github' },
+                ]);
+            tracker.on
+                .select(
+                    queryMatcher('project_dbt_sources', [
+                        projectUuid,
+                        'finance',
+                        false,
+                        1,
+                    ]),
+                )
+                .response(rows);
+
+            await expect(
+                model.getDeploySourcePresence(projectUuid, 'finance'),
+            ).resolves.toBe(presence);
+        });
+
+        test('returns missing when the project is gone', async () => {
+            tracker.on.select(ProjectTableName).response([]);
+
+            await expect(
+                model.getDeploySourcePresence(projectUuid, 'first'),
+            ).resolves.toBe('missing');
+        });
+    });
+
     describe('primary dbt source binding', () => {
         test('reads the binding from the primary row when it is a non-original connection', async () => {
             tracker.on
