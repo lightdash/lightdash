@@ -1,3 +1,4 @@
+/* eslint-disable max-classes-per-file */
 import {
     AI_ACCESS_REFUSED_CODE,
     getAiAccessRefusalAction,
@@ -6,7 +7,6 @@ import {
     type AiAccessRefusal,
     type AiAccessRefusalReason,
 } from './aiPrincipal';
-/* eslint-disable max-classes-per-file */
 import { type AnyType } from './any';
 import { type DbtLog } from './job';
 import { MOBILE_ORG_DISABLED_CODE } from './mobileSignIn';

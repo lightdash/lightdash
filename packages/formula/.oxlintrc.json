@@ -1,6 +1,5 @@
 {
   "$schema": "../../node_modules/oxlint/configuration_schema.json",
-  "extends": ["oxlint:recommended"],
   "options": {
     "typeAware": false
   },
@@ -17,7 +16,6 @@
         "ignoreRestSiblings": true
       }
     ],
-    "no-void": ["error", { "allowAsStatement": true }],
     "no-extra-boolean-cast": "off",
     "no-useless-escape": "off",
     "prefer-const": "off",
