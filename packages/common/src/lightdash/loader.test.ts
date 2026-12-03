@@ -87,9 +87,13 @@ describe('native model loading and compilation', () => {
             await writeModel('lightdash/models/orders.yml');
             expect(
                 (
-                    await loadLightdashModels(projectDir, {
-                        skipDirectoriesWithoutModels: true,
-                    })
+                    await loadLightdashModels(
+                        projectDir,
+                        {},
+                        {
+                            skipDirectoriesWithoutModels: true,
+                        },
+                    )
                 ).map((model) => model.sourcePath),
             ).toEqual(['lightdash/models/orders.yml']);
         });
@@ -102,9 +106,13 @@ describe('native model loading and compilation', () => {
             );
             expect(
                 (
-                    await loadLightdashModels(projectDir, {
-                        skipDirectoriesWithoutModels: true,
-                    })
+                    await loadLightdashModels(
+                        projectDir,
+                        {},
+                        {
+                            skipDirectoriesWithoutModels: true,
+                        },
+                    )
                 ).map((model) => model.sourcePath),
             ).toEqual(['models/orders.yml']);
         });
@@ -113,9 +121,13 @@ describe('native model loading and compilation', () => {
             await writeDbtProject();
             await writeModel('lightdash/models/space.yml', 'type: space\n');
             await expect(
-                loadLightdashModels(projectDir, {
-                    skipDirectoriesWithoutModels: true,
-                }),
+                loadLightdashModels(
+                    projectDir,
+                    {},
+                    {
+                        skipDirectoriesWithoutModels: true,
+                    },
+                ),
             ).resolves.toEqual([]);
         });
     });
