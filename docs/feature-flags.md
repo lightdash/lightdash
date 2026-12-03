@@ -824,6 +824,9 @@ Mixed projects have these limits:
 - A broken metric or dimension in a Lightdash YAML model becomes a warning on
   its explore, as for a dbt model. A project with only a Lightdash YAML source
   still fails the whole compile.
+- A Lightdash YAML source cannot have a dimension named `__proto__`. The
+  compile skips that source, and the reason names the file and tells you to
+  rename the dimension.
 - A model name that another source already uses gets the explore name
   `<source name>__<model name>`. The existing explore keeps its name.
 - The removal of the first source keeps the record of its explore names. When

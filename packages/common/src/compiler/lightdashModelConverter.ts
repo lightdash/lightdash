@@ -186,6 +186,15 @@ export const convertLightdashModelsToDbtManifest = ({
     },
     nodes: Object.fromEntries(
         models.map((model) => {
+            if (
+                model.dimensions.some(
+                    (dimension) => dimension.name === '__proto__',
+                )
+            ) {
+                throw new ParseError(
+                    `Invalid Lightdash model in ${model.sourcePath}: the dimension name "__proto__" is reserved. Rename the dimension.`,
+                );
+            }
             const node = convertLightdashModelToDbtModel(
                 model,
                 model.sourcePath,
