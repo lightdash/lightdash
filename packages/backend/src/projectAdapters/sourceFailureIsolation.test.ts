@@ -2,21 +2,31 @@ import {
     AuthorizationError,
     DbtError,
     DbtManifestTextError,
+    DbtProjectType,
     NotFoundError,
     ParseError,
     UnexpectedGitError,
+    WarehouseTypes,
+    type CreateWarehouseCredentials,
     type DbtLog,
+    type DbtProjectConfig,
 } from '@lightdash/common';
+import { inspect } from 'util';
 import { DbtSourceError } from '../dbt/DbtSourceError';
 import Logger from '../logging/logger';
 import { type ProjectModel } from '../models/ProjectModel/ProjectModel';
 import { CompileInterruptedError } from '../scheduler/compileShutdown';
 import {
+    CompileSecretValues,
+    isFatalSourceFailure,
     SourceFailureIsolation,
     validateDbtSourceManifest,
 } from './sourceFailureIsolation';
 
-const setup = (count: number) => {
+const setup = (
+    count: number,
+    secretValues: CompileSecretValues = new CompileSecretValues(),
+) => {
     const countCachedExploresForDbtSource = vi.fn(async () => count);
     const onWarning = vi.fn(async (_warning: string) => undefined);
     const isolation = new SourceFailureIsolation(
@@ -24,8 +34,82 @@ const setup = (count: number) => {
         'project',
         'primary',
         onWarning,
+        secretValues,
     );
     return { isolation, onWarning, countCachedExploresForDbtSource };
+};
+
+const errorLog = (msg: string): DbtLog =>
+    ({
+        info: {
+            level: 'error',
+            msg,
+            invocation_id: '1',
+            name: 'MainEncounteredError',
+            ts: '',
+        },
+        data: {},
+    }) as unknown as DbtLog;
+
+const azureSource = {
+    type: DbtProjectType.AZURE_DEVOPS,
+    personal_access_token: 'syntheticazurepat0123456789',
+    organization: 'acme',
+    project: 'analytics',
+    repository: 'finance',
+    branch: 'main',
+    project_sub_path: '/',
+    environment: [
+        { key: 'PACKAGES_TOKEN', value: 'syntheticEnvValue42' },
+        { key: 'PACKAGES_SECRET', value: 'syn+thetic/Secret=9' },
+    ],
+} as unknown as DbtProjectConfig;
+
+const postgresCredentials = {
+    type: WarehouseTypes.POSTGRES,
+    host: 'db.internal.example.com',
+    user: 'reporting_reader',
+    password: 'SyntheticWarehousePw9',
+    port: 5432,
+    dbname: 'analytics',
+    schema: 'finance_marts',
+} as unknown as CreateWarehouseCredentials;
+
+const knownSecrets = () => {
+    const secretValues = new CompileSecretValues();
+    secretValues.addDbtConnection(azureSource);
+    secretValues.addWarehouseCredentials(postgresCredentials);
+    secretValues.addDbtTarget({
+        kind: 'target',
+        target: { type: 'postgres', host: 'db.internal.example.com' },
+        environment: {
+            LIGHTDASH_DBT_PROFILE_VAR_TOKEN: 'syntheticResolvedAccessToken',
+        },
+        files: [
+            {
+                name: 'keyfile.json',
+                content: 'syntheticKeyfileContents0123',
+                environmentVariable: 'GOOGLE_APPLICATION_CREDENTIALS',
+            },
+        ],
+    });
+    return secretValues;
+};
+
+const skipWith = async (
+    cause: unknown,
+    secretValues: CompileSecretValues = knownSecrets(),
+) => {
+    const { isolation } = setup(0, secretValues);
+    const log = vi.spyOn(Logger, 'warn');
+    await isolation.skip(
+        'broken',
+        'Broken',
+        new DbtSourceError('Failed to load dbt source "Broken": x', cause),
+        'manifest',
+    );
+    const [, reason] = isolation.warnings[0].split('\n');
+    return { isolation, reason, log };
 };
 
 afterEach(() => vi.restoreAllMocks());
@@ -338,4 +422,212 @@ it('isolates typed text validation failures even when the source name contains g
     expect(isolation.warnings).toEqual([
         'Source "ambiguous source" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.\nSource "ambiguous source": U+0000 at manifest.metadata.',
     ]);
+});
+
+describe('masks every secret value the server holds for the compile', () => {
+    it('masks a token without a prefix printed outside a URL user part', async () => {
+        const { isolation, reason, log } = await skipWith(
+            new UnexpectedGitError(
+                'Error while running "fetch": remote: TF401019: the credential syntheticazurepat0123456789 is not valid',
+            ),
+        );
+        expect(reason).toBe(
+            'Error while running "fetch": remote: TF401019: the credential ***** is not valid',
+        );
+        expect(
+            JSON.stringify([isolation.warnings, log.mock.calls]),
+        ).not.toContain('syntheticazurepat0123456789');
+    });
+
+    it('masks a warehouse password in a dbt error line', async () => {
+        const { reason } = await skipWith(
+            new DbtError('Failed to run "dbt ls"', [
+                errorLog(
+                    'Database Error: could not sign in to db.internal.example.com as reporting_reader with SyntheticWarehousePw9',
+                ),
+            ]),
+        );
+        expect(reason).toBe(
+            'Failed to run "dbt ls": Database Error: could not sign in to db.internal.example.com as reporting_reader with *****',
+        );
+    });
+
+    it('keeps a warehouse user name and the public fields of a key file', async () => {
+        const secretValues = new CompileSecretValues();
+        secretValues.addWarehouseCredentials({
+            type: WarehouseTypes.BIGQUERY,
+            project: 'analytics-project',
+            keyfileContents: {
+                type: 'service_account',
+                project_id: 'analytics-project',
+                client_email: 'reader@analytics-project.iam.example.com',
+                private_key_id: 'syntheticPrivateKeyId0123',
+                private_key: 'syntheticPrivateKeyBody0123456789',
+            },
+        } as unknown as CreateWarehouseCredentials);
+        secretValues.addDbtTarget({
+            kind: 'target',
+            target: { type: 'postgres' },
+            environment: {
+                LIGHTDASH_DBT_PROFILE_VAR_USER: 'reporting_reader',
+                LIGHTDASH_DBT_PROFILE_VAR_PASSWORD: 'SyntheticProfilePw55',
+            },
+        });
+        const { reason } = await skipWith(
+            new DbtError(
+                'Database Error: reader@analytics-project.iam.example.com (service_account) cannot read analytics-project.finance.orders as reporting_reader; key syntheticPrivateKeyId0123 syntheticPrivateKeyBody0123456789 SyntheticProfilePw55',
+            ),
+            secretValues,
+        );
+        expect(reason).toBe(
+            'Database Error: reader@analytics-project.iam.example.com (service_account) cannot read analytics-project.finance.orders as reporting_reader; key ***** ***** *****',
+        );
+    });
+
+    it('masks an environment variable value in a URL path', async () => {
+        const { reason } = await skipWith(
+            new DbtError(
+                'Got an error cloning https://git.example.com/syntheticEnvValue42/packages.git',
+            ),
+        );
+        expect(reason).toBe(
+            'Got an error cloning https://git.example.com/*****/packages.git',
+        );
+    });
+
+    it('masks the URL-encoded form of a value', async () => {
+        const { reason } = await skipWith(
+            new DbtError(
+                'Got an error cloning https://git.example.com/syn%2Bthetic%2FSecret%3D9/packages.git',
+            ),
+        );
+        expect(reason).toBe(
+            'Got an error cloning https://git.example.com/*****/packages.git',
+        );
+    });
+
+    it('masks generated profile variables and files', async () => {
+        const { reason } = await skipWith(
+            new DbtError(
+                'Runtime Error: token syntheticResolvedAccessToken was rejected; keyfile syntheticKeyfileContents0123 is invalid',
+            ),
+        );
+        expect(reason).toBe(
+            'Runtime Error: token ***** was rejected; keyfile ***** is invalid',
+        );
+    });
+
+    it('leaves a short value to the patterns', async () => {
+        const secretValues = new CompileSecretValues();
+        secretValues.addWarehouseCredentials({
+            ...postgresCredentials,
+            user: 'db',
+            password: 'pw123',
+        } as CreateWarehouseCredentials);
+        const { reason } = await skipWith(
+            new DbtError(
+                'Database Error: relation db.pw123_orders does not exist; password=pw123',
+            ),
+            secretValues,
+        );
+        expect(reason).toBe(
+            'Database Error: relation db.pw123_orders does not exist; password=*****',
+        );
+    });
+
+    it('keeps values that are not secret', async () => {
+        const { reason } = await skipWith(
+            new DbtError(
+                'Database Error: schema finance_marts on db.internal.example.com in analytics/finance (main) is missing',
+            ),
+        );
+        expect(reason).toBe(
+            'Database Error: schema finance_marts on db.internal.example.com in analytics/finance (main) is missing',
+        );
+    });
+
+    it('still masks token shapes it was not told about', async () => {
+        const { reason } = await skipWith(
+            new UnexpectedGitError(
+                "fatal: unable to access 'https://x:otherSyntheticToken01@github.com/org/repo.git/' with ghp_syntheticGithubToken0123456789",
+            ),
+        );
+        expect(reason).toBe(
+            "fatal: unable to access 'https://*****@github.com/org/repo.git/' with *****",
+        );
+    });
+
+    it('keeps an existing reason unchanged when it holds no secret', async () => {
+        const { isolation } = await skipWith(
+            new NotFoundError(
+                'Could not find git repository "org/missing". Check that your personal access token has access to the repository and that the repository name is correct.',
+            ),
+        );
+        expect(isolation.warnings).toEqual([
+            'Source "Broken" failed: could not parse, list models, or validate the manifest; no explores from a previous successful refresh are available; nothing was carried.\nCould not find git repository "org/missing". Check that your personal access token has access to the repository and that the repository name is correct.',
+        ]);
+    });
+
+    it('masks the reason and logs of the every-source-failed error', async () => {
+        const { isolation } = setup(0, knownSecrets());
+        await isolation.skip(
+            'broken',
+            'Broken',
+            new DbtSourceError(
+                'Failed to load dbt source "Broken": x',
+                new DbtError('Failed to run "dbt ls"', [
+                    errorLog(
+                        'Database Error: password SyntheticWarehousePw9 was refused',
+                    ),
+                ]),
+            ),
+            'manifest',
+        );
+        const error = isolation.everySourceFailedError();
+        expect(error.message).toContain(
+            'Database Error: password ***** was refused',
+        );
+        expect(error.logs.map((log) => log.info.msg)).toEqual([
+            'Database Error: password ***** was refused',
+        ]);
+        expect(
+            JSON.stringify([error.message, error.logs, error]),
+        ).not.toContain('SyntheticWarehousePw9');
+    });
+
+    it('masks the error that stops the compile for a source', () => {
+        const { isolation } = setup(0, knownSecrets());
+        const cause = new DbtError('Found a cycle: model.a -> model.b', [
+            errorLog('cycle found while using syntheticEnvValue42'),
+        ]);
+        const error = isolation.sourceError(
+            'Failed to load dbt source "Broken": Found a cycle with syntheticEnvValue42',
+            cause,
+        );
+        expect(error.message).toBe(
+            'Failed to load dbt source "Broken": Found a cycle with *****',
+        );
+        expect(error.logs.map((log) => log.info.msg)).toEqual([
+            'cycle found while using *****',
+        ]);
+        expect(error.cause).toBe(cause);
+        expect(isFatalSourceFailure(error)).toBe(true);
+    });
+
+    it('never shows the secret values when the holder is logged or serialised', () => {
+        const secretValues = knownSecrets();
+        const { isolation } = setup(0, secretValues);
+        const shown = [
+            JSON.stringify(secretValues),
+            JSON.stringify(isolation),
+            inspect(secretValues, { depth: 10, showHidden: true }),
+            inspect(isolation, { depth: 10, showHidden: true }),
+        ].join('\n');
+        [
+            'syntheticazurepat0123456789',
+            'SyntheticWarehousePw9',
+            'syntheticEnvValue42',
+            'syntheticResolvedAccessToken',
+        ].forEach((secret) => expect(shown).not.toContain(secret));
+    });
 });
