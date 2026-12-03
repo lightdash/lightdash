@@ -15520,7 +15520,11 @@ export class AsyncQueryService extends ProjectService {
             if (inputDirectory) {
                 await fs
                     .rm(inputDirectory, { recursive: true, force: true })
-                    .catch(() => {}); // best-effort cleanup
+                    .catch((e) =>
+                        this.logger.warn(
+                            `Could not remove input files of query ${queryUuid}: ${getErrorMessage(e)}`,
+                        ),
+                    );
             }
         }
     }
