@@ -11,7 +11,9 @@ import {
     type WarehouseLocation,
     type DbtSourceBindings,
     type ApiError,
+    type DbtProjectConfigWithOptionalSecrets,
     isApiError,
+    sensitiveDbtCredentialsFieldNames,
 } from '@lightdash/common';
 import {
     Anchor,
@@ -25,6 +27,7 @@ import {
 } from '@mantine/core';
 import { IconTrash } from '@tabler/icons-react';
 import { useQueryClient } from '@tanstack/react-query';
+import { isEqual, omit } from 'es-toolkit/compat';
 import {
     useContext,
     useEffect,
@@ -51,6 +54,7 @@ import {
 import { useRefreshServer } from '../../hooks/useRefreshServer';
 import { useWarehouseConnections } from '../../hooks/useWarehouseConnections';
 import useActiveJob from '../../providers/ActiveJob/useActiveJob';
+import useApp from '../../providers/App/useApp';
 import LightdashLogo from '../../svgs/logo-icon.svg';
 import MantineIcon from '../common/MantineIcon';
 import MantineModal from '../common/MantineModal';
@@ -198,8 +202,32 @@ const hasRepository = (form: Form) => {
     return typeof repository === 'string' && repository.trim() !== '';
 };
 
+const readsRepository = (type: DbtProjectType) =>
+    'repository' in dbtDefaults.formValues[type];
+
 const isNameTaken = (error: ApiError) =>
     error.error.name === 'AlreadyExistsError';
+
+const REQUIRED_SECRET_FIELDS: Partial<Record<DbtProjectType, string>> = {
+    [DbtProjectType.BITBUCKET]: 'personal_access_token',
+    [DbtProjectType.GITLAB]: 'personal_access_token',
+    [DbtProjectType.AZURE_DEVOPS]: 'personal_access_token',
+    [DbtProjectType.DBT_CLOUD_IDE]: 'api_key',
+};
+
+const withoutSecrets = (connection: Partial<DbtProjectConfig>) =>
+    omit(connection, sensitiveDbtCredentialsFieldNames);
+
+const emptySecretOfChangedConnection = (
+    submitted: DbtProjectConfigWithOptionalSecrets,
+    saved: Partial<DbtProjectConfig>,
+): string | null => {
+    const field = REQUIRED_SECRET_FIELDS[submitted.type];
+    if (!field || Reflect.get(submitted, field)) return null;
+    return isEqual(withoutSecrets(submitted), withoutSecrets(saved))
+        ? null
+        : field;
+};
 
 type BindFailure = {
     sourceUuid: string;
@@ -333,6 +361,7 @@ const AddDbtSourceInline: FC<{
     }, [nameTakenMessage]);
 
     const formatFirst = useIndividualDbtSourceCompileEnabled();
+    const { health } = useApp();
     const [chosenType, setChosenType] = useState<DbtProjectType | null>(null);
     const [chosenFormat, setChosenFormat] = useState<SourceFormat | null>(null);
     const fieldsRef = useRef<HTMLDivElement>(null);
@@ -354,7 +383,11 @@ const AddDbtSourceInline: FC<{
         setChosenFormat(format);
         setChosenType(type);
     };
-    const repositoryChosen = hasRepository(form);
+    const namedAfterRepository =
+        chosenType !== null && readsRepository(chosenType);
+    const readyToAdd = namedAfterRepository
+        ? hasRepository(form)
+        : chosenType !== null;
     const handleSubmit = () => {
         const { hasErrors } = form.validate();
         if (hasErrors) return;
@@ -373,6 +406,8 @@ const AddDbtSourceInline: FC<{
                     formatFirst={formatFirst}
                     initialFormat={chosenFormat}
                     focusOnMount
+                    allPlaces={formatFirst}
+                    localDbtAllowed={!!health.data?.localDbtEnabled}
                 />
             ) : (
                 <>
@@ -399,14 +434,14 @@ const AddDbtSourceInline: FC<{
                         <DbtSourceFields
                             form={form}
                             projectUuid={projectUuid}
-                            nameAfterRepository
+                            nameAfterRepository={namedAfterRepository}
                             hideTypePicker
                             hideFormatPicker={formatFirst}
                         />
                     </Box>
                 </>
             )}
-            {bindings && repositoryChosen ? (
+            {bindings && readyToAdd ? (
                 <Stack gap={6}>
                     <Text size="sm" fw={500}>
                         Compiles against
@@ -438,7 +473,7 @@ const AddDbtSourceInline: FC<{
                     message={createError.error.message}
                 />
             ) : null}
-            {repositoryChosen ? (
+            {readyToAdd ? (
                 <PanelFooter justify="flex-end">
                     <Button
                         variant="default"
@@ -491,6 +526,7 @@ const EditDbtSourceInlineForm: FC<{
             onClose();
         },
     });
+    const sourcesInEveryPlace = useIndividualDbtSourceCompileEnabled();
     const mixedWarehouseConnectionsEnabled =
         useMixedWarehouseConnectionsEnabled();
     const { data: bindings } = useDbtSourceBindings(
@@ -534,6 +570,24 @@ const EditDbtSourceInlineForm: FC<{
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [nameTakenMessage]);
 
+    const submittedConnection = updateMutation.variables?.data.dbtConnection;
+    const refusedSecretField =
+        sourcesInEveryPlace &&
+        updateMutation.error?.error.name === 'ParameterError' &&
+        submittedConnection
+            ? emptySecretOfChangedConnection(
+                  submittedConnection,
+                  form.getInitialValues().dbt,
+              )
+            : null;
+    const refusalMessage = updateMutation.error?.error.message;
+    useEffect(() => {
+        if (refusedSecretField && refusalMessage) {
+            form.setFieldError(`dbt.${refusedSecretField}`, refusalMessage);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [refusedSecretField, refusalMessage]);
+
     const handleSubmit = () => {
         const { hasErrors } = form.validate();
         if (hasErrors) return;
@@ -558,7 +612,9 @@ const EditDbtSourceInlineForm: FC<{
                 }
                 disabled={compiling}
             />
-            {updateMutation.error && !nameTakenMessage ? (
+            {updateMutation.error &&
+            !nameTakenMessage &&
+            !refusedSecretField ? (
                 <ErrorAlert
                     title="Couldn't save the source"
                     message={updateMutation.error.error.message}

@@ -20,8 +20,10 @@ import {
     IconBrandBitbucket,
     IconBrandGithub,
     IconBrandGitlab,
+    IconFolder,
 } from '@tabler/icons-react';
 import { useMemo, useState, type FC, type ReactNode } from 'react';
+import { useIndividualDbtSourceCompileEnabled } from '../../hooks/useIndividualDbtSourceCompileEnabled';
 import useApp from '../../providers/App/useApp';
 import MantineIcon from '../common/MantineIcon';
 import AzureDevOpsForm from './DbtForms/AzureDevOpsForm';
@@ -74,6 +76,26 @@ const SOURCE_TILES: { type: DbtProjectType; label: string; icon: ReactNode }[] =
         },
     ];
 
+const SOURCE_ONLY_TILES: {
+    type: DbtProjectType;
+    label: string;
+    icon: ReactNode;
+}[] = [
+    {
+        type: DbtProjectType.DBT,
+        label: 'Local dbt project',
+        icon: <MantineIcon icon={IconFolder} size={18} />,
+    },
+];
+
+const SOURCE_TYPES_IN_EVERY_PLACE = [
+    DbtProjectType.GITHUB,
+    DbtProjectType.BITBUCKET,
+    DbtProjectType.GITLAB,
+    DbtProjectType.AZURE_DEVOPS,
+    DbtProjectType.DBT_CLOUD_IDE,
+];
+
 interface DbtSettingsFormProps {
     disabled: boolean;
     defaultType?: DbtProjectType;
@@ -111,7 +133,17 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
     const toggleAdvancedSettingsOpen = () =>
         setIsAdvancedSettingsOpen((open) => !open);
     const { health } = useApp();
+    const sourcesInEveryPlace = useIndividualDbtSourceCompileEnabled();
     const options = useMemo(() => {
+        if (isDbtSource && sourcesInEveryPlace) {
+            return [
+                ...SOURCE_TYPES_IN_EVERY_PLACE,
+                ...(health.data?.localDbtEnabled ? [DbtProjectType.DBT] : []),
+            ].map((value) => ({
+                value,
+                label: DbtProjectTypeLabels[value],
+            }));
+        }
         // Additional dbt sources are restricted to GitHub and Bitbucket for now
         // (the merge is git-only, and the other providers aren't validated
         // end-to-end yet).
@@ -141,7 +173,7 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
             value,
             label: DbtProjectTypeLabels[value],
         }));
-    }, [health, isDbtSource]);
+    }, [health, isDbtSource, sourcesInEveryPlace]);
 
     const DbtForm = useMemo(() => {
         switch (type) {
@@ -193,11 +225,13 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
     const showTiles =
         typePicker === 'tiles' || (progressive && typePicker !== 'none');
     const tiles = progressive
-        ? SOURCE_TILES.filter((tile) =>
+        ? [...SOURCE_TILES, ...SOURCE_ONLY_TILES].filter((tile) =>
               options.some((option) => option.value === tile.type),
           )
         : SOURCE_TILES;
     const targetInAdvanced = settingsPage || progressive;
+    const isDbtCloudSource =
+        isDbtSource && type === DbtProjectType.DBT_CLOUD_IDE;
 
     const changeType = (dbtType: DbtProjectType) => {
         form.getInputProps('dbt.type').onChange(dbtType);
@@ -294,7 +328,9 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
                             {progressive ? null : (
                                 <FormSection name="target">
                                     <Stack mt="xs">
-                                        {settingsPage ? null : targetNameInput}
+                                        {settingsPage || isDbtCloudSource
+                                            ? null
+                                            : targetNameInput}
                                         {/* A source shares the project's warehouse but
                                 not necessarily the same location inside it, so
                                 it sets its own here. Hidden on the project form
@@ -323,7 +359,9 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
                                 isOpen={isAdvancedSettingsOpen}
                             >
                                 <Stack mt="xs">
-                                    {targetInAdvanced ? targetNameInput : null}
+                                    {targetInAdvanced && !isDbtCloudSource
+                                        ? targetNameInput
+                                        : null}
                                     {progressive && projectUuid ? (
                                         <WarehouseLocationInputs
                                             projectUuid={projectUuid}
@@ -358,12 +396,14 @@ const DbtSettingsForm: FC<DbtSettingsFormProps> = ({
                                         />
                                     )}
 
-                                    <MultiKeyValuePairsInput
-                                        name="dbt.environment"
-                                        label="Environment variables"
-                                        documentationUrl={`${baseDocUrl}${typeDocUrls[type].env}`}
-                                        disabled={disabled}
-                                    />
+                                    {isDbtCloudSource ? null : (
+                                        <MultiKeyValuePairsInput
+                                            name="dbt.environment"
+                                            label="Environment variables"
+                                            documentationUrl={`${baseDocUrl}${typeDocUrls[type].env}`}
+                                            disabled={disabled}
+                                        />
+                                    )}
                                 </Stack>
                             </FormSection>
                             <FormCollapseButton

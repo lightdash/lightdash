@@ -172,6 +172,113 @@ describe('SourceTypeChooser', () => {
         expect(place('GitHub')).toBeEnabled();
     });
 
+    it('offers no local dbt project card unless every place is open', () => {
+        renderWithProviders(
+            <SourceTypeChooser
+                onChoose={vi.fn()}
+                formatFirst
+                localDbtAllowed
+            />,
+        );
+
+        expect(
+            screen.queryByRole('button', { name: /^Local dbt project/ }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('enables GitLab, Azure DevOps and dbt Cloud for a dbt project when every place is open', async () => {
+        const user = userEvent.setup();
+        const onChoose = vi.fn();
+        renderWithProviders(
+            <SourceTypeChooser onChoose={onChoose} formatFirst allPlaces />,
+        );
+
+        await user.click(kind('dbt'));
+        PLACES.forEach((name) => expect(place(name)).toBeEnabled());
+        PLACES.forEach((name) =>
+            expect(place(name)).not.toHaveAccessibleDescription(),
+        );
+        expect(
+            screen.queryByRole('button', { name: /^Local dbt project/ }),
+        ).not.toBeInTheDocument();
+
+        await user.click(place('GitLab'));
+        expect(onChoose).toHaveBeenLastCalledWith(DbtProjectType.GITLAB, 'dbt');
+        await user.click(place('Azure DevOps'));
+        expect(onChoose).toHaveBeenLastCalledWith(
+            DbtProjectType.AZURE_DEVOPS,
+            'dbt',
+        );
+        await user.click(place('dbt Cloud'));
+        expect(onChoose).toHaveBeenLastCalledWith(
+            DbtProjectType.DBT_CLOUD_IDE,
+            'dbt',
+        );
+    });
+
+    it('adds a local dbt project card last when the server allows it', async () => {
+        const user = userEvent.setup();
+        const onChoose = vi.fn();
+        renderWithProviders(
+            <SourceTypeChooser
+                onChoose={onChoose}
+                formatFirst
+                allPlaces
+                localDbtAllowed
+            />,
+        );
+
+        const places = within(
+            screen.getByRole('group', { name: 'Where is this project?' }),
+        ).getAllByRole('button');
+        expect(places.map((button) => button.textContent)).toEqual([
+            ...PLACES,
+            'Local dbt project',
+        ]);
+        expect(place('Local dbt project')).toHaveAccessibleDescription(
+            'Choose a kind of project first.',
+        );
+
+        await user.click(kind('dbt'));
+        await user.click(place('Local dbt project'));
+        expect(onChoose).toHaveBeenCalledWith(DbtProjectType.DBT, 'dbt');
+    });
+
+    it('keeps the new places greyed out for a Lightdash YAML project', async () => {
+        const user = userEvent.setup();
+        renderWithProviders(
+            <SourceTypeChooser
+                onChoose={vi.fn()}
+                formatFirst
+                allPlaces
+                localDbtAllowed
+            />,
+        );
+
+        await user.click(kind('Lightdash YAML'));
+        expect(place('GitHub')).toBeEnabled();
+        expect(place('Bitbucket')).toBeEnabled();
+        ['GitLab', 'Azure DevOps', 'dbt Cloud', 'Local dbt project'].forEach(
+            (name) => {
+                expect(place(name)).toBeDisabled();
+                expect(place(name)).toHaveAccessibleDescription(
+                    'Not available for Lightdash YAML projects yet.',
+                );
+            },
+        );
+    });
+
+    it('names a chosen local dbt project', () => {
+        renderWithProviders(
+            <ChosenSourceType
+                type={DbtProjectType.DBT}
+                format="dbt"
+                onChange={vi.fn()}
+            />,
+        );
+        expect(screen.getByText('Local dbt project')).toBeInTheDocument();
+    });
+
     it('shows the chosen kind of project beside the chosen place', () => {
         renderWithProviders(
             <ChosenSourceType

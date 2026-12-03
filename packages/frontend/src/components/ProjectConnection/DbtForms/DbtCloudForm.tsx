@@ -18,12 +18,12 @@ import DocumentationHelpButton from '../../DocumentationHelpButton';
 import { useFormContext } from '../formContext';
 import DbtVersionSelect from '../Inputs/DbtVersion';
 import { useProjectFormContext } from '../useProjectFormContext';
+import { useRequireSecrets } from './useRequireSecrets';
 
 const DbtCloudForm: FC<{ disabled: boolean }> = ({ disabled }) => {
     const { health } = useApp();
-    const { savedProject } = useProjectFormContext();
-    const requireSecrets: boolean =
-        savedProject?.dbtConnection.type !== DbtProjectType.DBT_CLOUD_IDE;
+    const { savedProject, isDbtSource } = useProjectFormContext();
+    const requireSecrets = useRequireSecrets(DbtProjectType.DBT_CLOUD_IDE);
 
     const form = useFormContext();
 
@@ -107,24 +107,29 @@ const DbtCloudForm: FC<{ disabled: boolean }> = ({ disabled }) => {
                     }
                 />
             )}
-            <PasswordInput
-                name="dbt.webhook_hmac_secret"
-                {...form.getInputProps('dbt.webhook_hmac_secret')}
-                label="Webhook secret"
-                description={
-                    <p>
-                        Recommended if you use the dbt webhook above. Paste the
-                        secret that dbt Cloud generated for the webhook so
-                        Lightdash can verify that incoming requests are genuine.
-                        Without it, webhook requests cannot be authenticated.
-                        <DocumentationHelpButton href="https://docs.getdbt.com/docs/deploy/webhooks#validate-a-webhook" />
-                    </p>
-                }
-                placeholder={
-                    disabled || !requireSecrets ? '**************' : undefined
-                }
-                disabled={disabled}
-            />
+            {isDbtSource ? null : (
+                <PasswordInput
+                    name="dbt.webhook_hmac_secret"
+                    {...form.getInputProps('dbt.webhook_hmac_secret')}
+                    label="Webhook secret"
+                    description={
+                        <p>
+                            Recommended if you use the dbt webhook above. Paste
+                            the secret that dbt Cloud generated for the webhook
+                            so Lightdash can verify that incoming requests are
+                            genuine. Without it, webhook requests cannot be
+                            authenticated.
+                            <DocumentationHelpButton href="https://docs.getdbt.com/docs/deploy/webhooks#validate-a-webhook" />
+                        </p>
+                    }
+                    placeholder={
+                        disabled || !requireSecrets
+                            ? '**************'
+                            : undefined
+                    }
+                    disabled={disabled}
+                />
+            )}
             <TextInput
                 name="dbt.discovery_api_endpoint"
                 {...form.getInputProps('dbt.discovery_api_endpoint')}

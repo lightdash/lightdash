@@ -483,6 +483,14 @@ describe('DbtSourcesPanel', () => {
             within(dialog).getByRole('button', { name: /^Azure DevOps/ }),
         ).toBeDisabled();
         expect(
+            within(dialog).getByRole('button', { name: /^dbt Cloud/ }),
+        ).toBeDisabled();
+        expect(
+            within(dialog).queryByRole('button', {
+                name: /^Local dbt project/,
+            }),
+        ).not.toBeInTheDocument();
+        expect(
             within(dialog).getByRole('button', { name: /^Bitbucket/ }),
         ).toBeEnabled();
 
