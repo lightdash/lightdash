@@ -496,21 +496,10 @@ type MatchableField = Field | CustomSqlDimension;
 const getMatchType = (field: MatchableField) =>
     isCustomSqlDimension(field) ? field.dimensionType : field.type;
 
-/** A chart custom dimension's id has no table prefix, so a filter targets it by id and table. */
-export const isCustomDimensionFilterTarget =
-    (target: { fieldId: string; tableName?: string }) =>
-    (customDimension: Pick<CustomSqlDimension, 'id' | 'table'>) =>
-        customDimension.id === target.fieldId &&
-        customDimension.table === target.tableName;
-
-// Chart custom SQL dimensions have no label or table label: they match on their id and table
+// Chart custom SQL dimensions have no label or table label: they match on their id
 export const matchFieldExact = (a: MatchableField) => (b: MatchableField) =>
     isCustomSqlDimension(a) || isCustomSqlDimension(b)
-        ? isCustomSqlDimension(a) &&
-          isCustomSqlDimension(b) &&
-          isCustomDimensionFilterTarget({ fieldId: a.id, tableName: a.table })(
-              b,
-          )
+        ? isCustomSqlDimension(a) && isCustomSqlDimension(b) && a.id === b.id
         : a.type === b.type && a.name === b.name && a.table === b.table;
 
 type DashboardFieldWithWeekStart = Field &
@@ -532,7 +521,7 @@ export const getDashboardFilterableFieldKey = (
     field: DashboardFieldWithWeekStart | CustomSqlDimension,
 ): string =>
     isCustomSqlDimension(field)
-        ? `${field.id}::${field.table}::${field.dimensionType}`
+        ? `${field.id}::${field.dimensionType}`
         : `${getItemId(field)}::${field.tableLabel}::${field.label}${
               field.filterStartOfWeek === undefined
                   ? ''
@@ -544,7 +533,7 @@ export const getDashboardFilterableFieldTableLabel = (
     field: DashboardFilterableField,
 ): string => (isCustomSqlDimension(field) ? field.table : field.tableLabel);
 
-/** Each tile's chart custom SQL dimensions as indexes into one list; one entry per id, table and type. */
+/** Each tile's chart custom SQL dimensions as indexes into one list; one entry per id and type. */
 export const getAvailableCustomDimensionFilters = (
     tiles: { tileUuid: string; customDimensions: CustomSqlDimension[] }[],
 ): Required<
@@ -1932,30 +1921,17 @@ export const addDashboardFiltersToMetricQuery = (
 
 // Dashboard pickers (getAvailableFiltersForSavedQueries) omit hidden fields, but a saved rule on a hidden field still applies, as in default_filters.
 // Matching on field-id (not tableName) is the source of truth — see getDashboardFilterRulesForTables below for why.
-export const getExecutableFilterFieldIds = (explore: Explore): string[] => [
+// Custom dimension ids are for dimension rules only and must come from the tile's own chart, never from a filter rule.
+export const getExecutableFilterFieldIds = (
+    explore: Explore,
+    chartCustomDimensions: CustomDimension[] = [],
+): string[] => [
     ...Object.entries(getDimensionMapFromTables(explore.tables))
         .filter(([, field]) => isFilterableDimension(field))
         .map(([fieldId]) => fieldId),
     ...Object.keys(getMetricsMapFromTables(explore.tables)),
+    ...chartCustomDimensions.filter(isCustomSqlDimension).map(({ id }) => id),
 ];
-
-/** Dimension rules a query can run: explore fields by id, the tile's own chart custom SQL dimensions by id and table. */
-export const getDashboardDimensionRulesForExplore = (
-    explore: Explore,
-    rules: DashboardFilterRule[],
-    chartCustomDimensions: CustomDimension[] = [],
-): DashboardFilterRule[] => {
-    const exploreFieldIds = getExecutableFilterFieldIds(explore);
-    const customDimensions = chartCustomDimensions.filter(isCustomSqlDimension);
-    return rules.filter(
-        (rule) =>
-            !isEmptyDashboardFilterRule(rule) &&
-            (exploreFieldIds.includes(rule.target.fieldId) ||
-                customDimensions.some(
-                    isCustomDimensionFilterTarget(rule.target),
-                )),
-    );
-};
 
 /** Dashboard rules a query on this explore can run; only dimension rules may target the chart's custom dimensions. */
 export const getDashboardFiltersForExplore = (
@@ -1965,10 +1941,9 @@ export const getDashboardFiltersForExplore = (
 ): DashboardFilters => {
     const exploreFieldIds = getExecutableFilterFieldIds(explore);
     return {
-        dimensions: getDashboardDimensionRulesForExplore(
-            explore,
+        dimensions: getDashboardFilterRulesForTables(
+            getExecutableFilterFieldIds(explore, chartCustomDimensions),
             dashboardFilters.dimensions,
-            chartCustomDimensions,
         ),
         metrics: getDashboardFilterRulesForTables(
             exploreFieldIds,

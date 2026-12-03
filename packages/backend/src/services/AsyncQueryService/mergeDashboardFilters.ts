@@ -4,7 +4,7 @@ import {
     assertUnreachable,
     DimensionType,
     FilterOperator,
-    getDashboardDimensionRulesForExplore,
+    getDashboardFilterRulesForTables,
     getDashboardFiltersForExplore,
     getDashboardFiltersForTile,
     getDashboardTileSources,
@@ -182,6 +182,10 @@ const getSourceDimensionRules = async ({
     applied: DashboardFilterRule[];
     refused: RefusedSourceMapping[];
 }> => {
+    const availableFieldIds = getExecutableFilterFieldIds(
+        explore,
+        chartCustomDimensions,
+    );
     const dimensions = getDimensionMapFromTables(explore.tables);
     const results = await Promise.all(
         rules.map(
@@ -208,10 +212,9 @@ const getSourceDimensionRules = async ({
                 }
                 if (choice === null) {
                     return {
-                        applied: getDashboardDimensionRulesForExplore(
-                            explore,
+                        applied: getDashboardFilterRulesForTables(
+                            availableFieldIds,
                             [rule],
-                            chartCustomDimensions,
                         ),
                     };
                 }

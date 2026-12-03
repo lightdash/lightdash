@@ -8,8 +8,6 @@ import {
     getFilterTypeFromItem,
     getFilterTypeFromItemType,
     getItemId,
-    isCustomDimensionFilterTarget,
-    isCustomSqlDimension,
     isDashboardDataAppTileType,
     isDashboardFieldTarget,
     isRelativeDateFilterOperator,
@@ -145,10 +143,8 @@ const tileHasFilterField = (
     if (!filterableFieldsByTileUuid) return false;
     const tileFields = filterableFieldsByTileUuid[tile.uuid];
     return (
-        tileFields?.some((field) =>
-            isCustomSqlDimension(field)
-                ? isCustomDimensionFilterTarget(filterRule.target)(field)
-                : getItemId(field) === filterRule.target.fieldId,
+        tileFields?.some(
+            (field) => getItemId(field) === filterRule.target.fieldId,
         ) ?? false
     );
 };

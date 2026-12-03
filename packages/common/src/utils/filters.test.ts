@@ -6,7 +6,6 @@ import {
     DimensionType,
     FieldType,
     MetricType,
-    type CustomSqlDimension,
 } from '../types/field';
 import {
     FilterGroupOperator,
@@ -32,11 +31,11 @@ import {
     createFilterRuleFromModelRequiredFilterRule,
     excludeTilesFromTabScopedFilters,
     getAvailableCustomDimensionFilters,
-    getDashboardDimensionRulesForExplore,
     getDashboardFilterableFieldKey,
     getDashboardFilterField,
     getDashboardFilterRulesForTile,
     getDashboardFilterRulesForTileAndReferences,
+    getExecutableFilterFieldIds,
     getFilterExpression,
     getFilterRuleFromFieldWithDefaultValue,
     getFilterRulesFromGroup,
@@ -2032,110 +2031,19 @@ describe('applyDashboardFiltersForTile with chart custom SQL dimensions', () => 
     });
 
     test('never widens the allow-list from bin custom dimensions', () => {
-        const binRule = {
-            ...rule,
-            target: { fieldId: 'bin_dim', tableName: 'orders' },
-        };
         expect(
-            getDashboardDimensionRulesForExplore(
-                mockExplore,
-                [binRule],
-                [
-                    {
-                        id: 'bin_dim',
-                        name: 'Bin dim',
-                        table: 'orders',
-                        type: CustomDimensionType.BIN,
-                        dimensionId: 'orders_status',
-                        binType: BinType.FIXED_NUMBER,
-                        binNumber: 3,
-                    },
-                ],
-            ),
-        ).toEqual([]);
-    });
-});
-
-describe('dashboard filters on a chart custom dimension sharing a model field id', () => {
-    // A custom dim labelled "Orders status" on events gets the id of model field Orders > Status
-    const eventsDimension: CustomSqlDimension = {
-        ...customSqlDimension,
-        id: 'orders_status',
-        table: 'events',
-    };
-    const metricQuery: MetricQuery = {
-        exploreName: 'test',
-        dimensions: [eventsDimension.id],
-        metrics: [],
-        filters: {},
-        sorts: [],
-        limit: 500,
-        tableCalculations: [],
-        customDimensions: [eventsDimension],
-    };
-    const ruleOn = (
-        tableName: string,
-        tileTargets?: DashboardFilterRule['tileTargets'],
-    ): DashboardFilterRule => ({
-        id: `f-${tableName}`,
-        target: { fieldId: 'orders_status', tableName },
-        operator: FilterOperator.EQUALS,
-        values: ['a'],
-        label: undefined,
-        ...(tileTargets && { tileTargets }),
-    });
-    const applied = (rule: DashboardFilterRule, query = metricQuery) =>
-        applyDashboardFiltersForTile({
-            tileUuid: 't-1',
-            metricQuery: query,
-            dashboardFilters: {
-                dimensions: [rule],
-                metrics: [],
-                tableCalculations: [],
-            },
-            // The tile's chart explores events, which does not join orders
-            explore: { ...mockExplore, tables: {} },
-        }).appliedDashboardFilters.dimensions;
-
-    test('a model field filter does not reach a chart custom dimension on another table', () => {
-        expect(applied(ruleOn('orders'))).toEqual([]);
-    });
-
-    test('a filter on the custom dimension and its table reaches the tile', () => {
-        expect(applied(ruleOn('events'))).toHaveLength(1);
-    });
-
-    test("an explicit tile mapping to the custom dimension's table reaches the tile", () => {
-        expect(
-            applied(
-                ruleOn('orders', {
-                    't-1': { fieldId: 'orders_status', tableName: 'events' },
-                }),
-            ),
-        ).toHaveLength(1);
-    });
-
-    test('two charts with the custom dimension on the same table are both filtered by default', () => {
-        const otherChart = {
-            ...metricQuery,
-            customDimensions: [{ ...eventsDimension, sql: 'other' }],
-        };
-        expect(applied(ruleOn('events'))).toHaveLength(1);
-        expect(applied(ruleOn('events'), otherChart)).toHaveLength(1);
-    });
-
-    test('same-id custom dimensions on different tables are separate available filters', () => {
-        const ordersDimension = { ...eventsDimension, table: 'orders' };
-        expect(
-            getAvailableCustomDimensionFilters([
-                { tileUuid: 'a', customDimensions: [eventsDimension] },
-                { tileUuid: 'b', customDimensions: [ordersDimension] },
+            getExecutableFilterFieldIds(mockExplore, [
+                {
+                    id: 'bin_dim',
+                    name: 'Bin dim',
+                    table: 'orders',
+                    type: CustomDimensionType.BIN,
+                    dimensionId: 'orders_status',
+                    binType: BinType.FIXED_NUMBER,
+                    binNumber: 3,
+                },
             ]),
-        ).toEqual({
-            allFilterableCustomDimensions: [eventsDimension, ordersDimension],
-            savedQueryCustomDimensionFilters: { a: [0], b: [1] },
-        });
-        expect(matchFieldExact(eventsDimension)(ordersDimension)).toBe(false);
+        ).not.toContain('bin_dim');
     });
 });
 
@@ -3281,7 +3189,7 @@ describe('dashboard field matchers with a custom SQL dimension', () => {
             true,
         );
         expect(getDashboardFilterableFieldKey(customSqlDimension)).toBe(
-            'custom-sql-dimension::custom_sql::string',
+            'custom-sql-dimension::string',
         );
     });
 });
