@@ -2,6 +2,7 @@ import { Ability } from '@casl/ability';
 import {
     DashboardTileTypes,
     ForbiddenError,
+    InvalidUser,
     NotFoundError,
     NotificationCategory,
     NotificationChannelId,
@@ -23,6 +24,7 @@ import { fromSession } from '../../auth/account/account';
 import { defaultSessionUser } from '../../auth/account/account.mock';
 import { NotificationPreferencesTableName } from '../../database/entities/notificationPreferences';
 import { NotificationMessagesTableName } from '../../database/entities/notifications';
+import { UserTableName } from '../../database/entities/users';
 import { NotificationPreferencesModel } from '../../models/NotificationPreferencesModel';
 import { NotificationsModel } from '../../models/NotificationsModel/NotificationsModel';
 import { createCommentNotificationLoader } from '../CommentService/createCommentNotificationLoader';
@@ -197,21 +199,27 @@ beforeEach(async () => {
                             firstName: 'Ada',
                             lastName: 'Lovelace',
                         }) as LightdashUser,
-                    findSessionUserAndOrgByUuid: async (userUuid) => ({
-                        ...defaultSessionUser,
-                        userUuid,
-                        ability: new Ability<PossibleAbilities>(
-                            withoutAccess.has(userUuid)
-                                ? [{ subject: 'Space', action: 'view' }]
-                                : [
-                                      { subject: 'Space', action: 'view' },
-                                      {
-                                          subject: 'DashboardComments',
-                                          action: 'view',
-                                      },
-                                  ],
-                        ),
-                    }),
+                    findSessionUserAndOrgByUuid: async (userUuid) => {
+                        const user = await transaction(UserTableName)
+                            .where('user_uuid', userUuid)
+                            .first();
+                        if (!user) throw new InvalidUser('Deleted');
+                        return {
+                            ...defaultSessionUser,
+                            userUuid,
+                            ability: new Ability<PossibleAbilities>(
+                                withoutAccess.has(userUuid)
+                                    ? [{ subject: 'Space', action: 'view' }]
+                                    : [
+                                          { subject: 'Space', action: 'view' },
+                                          {
+                                              subject: 'DashboardComments',
+                                              action: 'view',
+                                          },
+                                      ],
+                            ),
+                        };
+                    },
                 },
                 spacePermissionService: {
                     resolveAccess: async () => ({
@@ -451,6 +459,19 @@ describe('comment notifications', () => {
         expect(sentTo()).toEqual([VIEWER]);
         expect(await storedStatuses()).toEqual({
             [EDITOR]: 'failed',
+            [VIEWER]: 'sent',
+        });
+    });
+
+    it('skips a recipient whose account was deleted before the job runs', async () => {
+        await turnOnCommentEmails();
+        await service.raise(commentMentioning(EDITOR, VIEWER));
+        await transaction(UserTableName).where('user_uuid', EDITOR).delete();
+        await runQueuedJobs();
+
+        expect(sentTo()).toEqual([VIEWER]);
+        expect(await storedStatuses()).toEqual({
+            [EDITOR]: 'skipped',
             [VIEWER]: 'sent',
         });
     });
