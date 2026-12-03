@@ -105,10 +105,10 @@ describe('QueryHistoryModel (PostgreSQL)', () => {
     beforeEach(async () => {
         tx = await database.transaction();
         await tx.raw(
-            `CREATE TEMP TABLE query_history (query_uuid uuid, project_uuid uuid, status text, created_by_user_uuid text, created_by_account text, context text, created_at timestamptz DEFAULT clock_timestamp(), duckdb_execution jsonb, request_parameters jsonb, metric_query jsonb, cache_key text, agent_identity jsonb, results_file_name text, results_created_at timestamptz, results_updated_at timestamptz, results_expires_at timestamptz, total_row_count bigint, columns jsonb, cache_generation integer NOT NULL DEFAULT 0, cache_invalidated_at timestamptz, request_chart_uuid text, request_saved_sql_uuid text, request_dashboard_uuid text, metric_query_explore_name text, error text, errored_at timestamptz) ON COMMIT DROP`,
+            `CREATE TEMP TABLE query_history (query_uuid uuid, project_uuid uuid, status text, created_by_user_uuid text, created_by_account text, context text, created_at timestamptz DEFAULT clock_timestamp(), processing_started_at timestamptz, duckdb_execution jsonb, request_parameters jsonb, metric_query jsonb, cache_key text, agent_identity jsonb, results_file_name text, results_created_at timestamptz, results_updated_at timestamptz, results_expires_at timestamptz, total_row_count bigint, columns jsonb, cache_generation integer NOT NULL DEFAULT 0, cache_invalidated_at timestamptz, request_chart_uuid text, request_saved_sql_uuid text, request_dashboard_uuid text, metric_query_explore_name text, error text, errored_at timestamptz) ON COMMIT DROP`,
         );
         await tx.raw(
-            `CREATE TEMP TABLE projects (project_uuid uuid, results_cache_generation integer NOT NULL DEFAULT 0) ON COMMIT DROP`,
+            `CREATE TEMP TABLE projects (project_uuid uuid, project_type text DEFAULT 'DEFAULT', provisioning_source text, results_cache_generation integer NOT NULL DEFAULT 0) ON COMMIT DROP`,
         );
         await tx<{ project_uuid: string }>('projects').insert({
             project_uuid: projectUuid,
@@ -120,6 +120,37 @@ describe('QueryHistoryModel (PostgreSQL)', () => {
     });
     afterAll(async () => {
         await database?.destroy();
+    });
+
+    it('claims a queued DuckDB query once, with the status it left', async () => {
+        const queryUuid = await insert({ status: QueryHistoryStatus.QUEUED });
+
+        await expect(
+            model.claimQueuedDuckdbQuery(queryUuid, 60_000),
+        ).resolves.toMatchObject({
+            kind: 'claimed',
+            previousStatus: QueryHistoryStatus.QUEUED,
+            isPreviewProject: false,
+            queryHistory: { status: QueryHistoryStatus.EXECUTING },
+        });
+        await expect(
+            model.claimQueuedDuckdbQuery(queryUuid, 60_000),
+        ).resolves.toMatchObject({ kind: 'not_queued' });
+    });
+
+    it('does not claim a DuckDB query cancelled or past its queue timeout', async () => {
+        const cancelled = await insert({
+            status: QueryHistoryStatus.CANCELLED,
+        });
+        const stale = await insert({ status: QueryHistoryStatus.QUEUED });
+
+        await expect(
+            model.claimQueuedDuckdbQuery(cancelled, 60_000),
+        ).resolves.toMatchObject({ kind: 'not_queued' });
+        await expect(
+            model.claimQueuedDuckdbQuery(stale, -60_000),
+        ).resolves.toMatchObject({ kind: 'expired' });
+        expect(await statusOf(stale)).toBe(QueryHistoryStatus.QUEUED);
     });
 
     it('cancels running legs and leaves finished ones', async () => {

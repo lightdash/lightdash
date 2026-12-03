@@ -1,3 +1,4 @@
+import type { UUID } from '@lightdash/common';
 import { EventEmitter } from 'node:events';
 import type { NatsClient } from '../../clients/NatsClient';
 
@@ -11,13 +12,13 @@ export class QueryCompletionNotifier {
         >,
     ) {}
 
-    notify(queryUuid: string): void {
+    notify(queryUuid: UUID): void {
         const subject = `query.completed.${queryUuid}`;
         completions.emit(subject);
         this.nats?.publishCore(subject);
     }
 
-    subscribe(queryUuid: string, onNotify: () => void): () => void {
+    subscribe(queryUuid: UUID, onNotify: () => void): () => void {
         const subject = `query.completed.${queryUuid}`;
         let subscribed = true;
         const wake = () => {

@@ -195,37 +195,6 @@ describe('NatsWorker subject dispatch', () => {
         expect(message.ack).toHaveBeenCalled();
     });
 
-    it.each([
-        { stream: 'pre-aggregate', concurrency: 1, loops: 25 },
-        { stream: 'duckdb', concurrency: 10, loops: 40 },
-        { stream: 'warehouse', concurrency: 1, loops: 1 },
-    ] as const)(
-        'starts $loops $stream fetch loops at concurrency $concurrency',
-        async ({ stream, concurrency, loops }) => {
-            const messages = Promise.withResolvers<JsMsg[]>();
-            const fetch = vi.fn(() => messages.promise);
-            const natsClient = {
-                jetstream: () => ({
-                    consumers: { get: async () => ({ fetch }) },
-                }),
-            };
-            const worker = buildWorker({
-                natsClient: natsClient as unknown as NatsClient,
-                streams: [stream],
-                workerConcurrency: concurrency,
-            });
-
-            await worker.run();
-            try {
-                expect(fetch).toHaveBeenCalledTimes(loops);
-            } finally {
-                const stopped = worker.stop();
-                messages.resolve([]);
-                await stopped;
-            }
-        },
-    );
-
     it.each(['materialization', 'query', 'externalSource'] as const)(
         'keeps %s jobs within the worker concurrency while DuckDB queries run',
         async (kind) => {

@@ -358,7 +358,6 @@ export class NatsWorker {
                                         this.applyQuerySentryContext(
                                             parsed.payload.queryUuid,
                                         );
-                                    // A DuckDB query does not wait for its tags
                                     if (!isDuckdbQuery) await sentryContext;
                                     return runQuery(
                                         parsed.payload.queryUuid,

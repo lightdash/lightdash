@@ -108,12 +108,9 @@ export class NatsClient implements INatsClient {
         return this.getConnection().jetstream();
     }
 
-    publishCore(subject: string, payload?: string): void {
+    publishCore(subject: string): void {
         try {
-            this.connection?.publish(
-                subject,
-                payload === undefined ? undefined : this.codec.encode(payload),
-            );
+            this.connection?.publish(subject);
         } catch {
             // Completion signals are best effort.
         }

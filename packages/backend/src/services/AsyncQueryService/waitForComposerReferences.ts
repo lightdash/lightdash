@@ -1,4 +1,8 @@
-import { QueryHistoryStatus, type QueryHistory } from '@lightdash/common';
+import {
+    QueryHistoryStatus,
+    type QueryHistory,
+    type UUID,
+} from '@lightdash/common';
 import {
     QueryPollingTimeoutError,
     type QueryHistoryModel,
@@ -12,11 +16,11 @@ export async function waitForComposerReferences({
     timeoutMs,
     referenceError,
 }: {
-    uuids: string[];
+    uuids: UUID[];
     model: Pick<QueryHistoryModel, 'findManyByQueryUuids'>;
     notifier: QueryCompletionNotifier;
     timeoutMs: number;
-    referenceError: (uuid: string, error: Error) => Error;
+    referenceError: (uuid: UUID, error: Error) => Error;
 }) {
     const pending = new Set(uuids);
     const ready = new Map<string, QueryHistory>();

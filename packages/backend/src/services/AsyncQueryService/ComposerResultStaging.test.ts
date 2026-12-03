@@ -199,13 +199,13 @@ describe('stageComposerResults', () => {
             .mockReturnValueOnce(new Promise(() => {}));
         const staging = stageComposerResults(storage, ['body', 'headers']);
         const error = new Error('timed out');
-        const failed = await expect(staging).rejects.toBe(error);
+        const failed = staging.catch((reason: unknown) => reason);
 
         await vi.waitFor(() =>
             expect(getDownloadStream).toHaveBeenCalledTimes(2),
         );
         deadline.abort(error);
-        await failed;
+        expect(await failed).toBe(error);
         await vi.waitFor(() => expect(stalled.destroyed).toBe(true));
         expect(await readdir(scratch)).toEqual([]);
     });
