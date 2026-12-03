@@ -187,15 +187,6 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
-catalogs:
-  default:
-    oxlint:
-      specifier: 1.96.0
-      version: 1.96.0
-    tsrs:
-      specifier: 7.1.0-beta.tsrs6
-      version: 7.1.0-beta.tsrs6
-
 overrides:
   connect-session-knex@5.0.0>knex: 2.5.1
   react-is: 19.3.0
@@ -295,7 +286,7 @@ importers:
         specifier: 1.9.0
         version: 1.9.0
       tsrs:
-        specifier: 'catalog:'
+        specifier: 7.1.0-beta.tsrs6
         version: 7.1.0-beta.tsrs6
       tsx:
         specifier: 4.23.12
@@ -323,13 +314,13 @@ importers:
         specifier: 8.11.10
         version: 8.11.10
       oxlint:
-        specifier: 'catalog:'
+        specifier: 1.96.0
         version: 1.96.0
       pg:
         specifier: 8.13.1
         version: 8.13.1
       tsrs:
-        specifier: 'catalog:'
+        specifier: 7.1.0-beta.tsrs6
         version: 7.1.0-beta.tsrs6
       typescript:
         specifier: 7.0.2
@@ -912,10 +903,10 @@ importers:
         specifier: 3.1.9
         version: 3.1.9
       oxlint:
-        specifier: 'catalog:'
+        specifier: 1.96.0
         version: 1.96.0
       tsrs:
-        specifier: 'catalog:'
+        specifier: 7.1.0-beta.tsrs6
         version: 7.1.0-beta.tsrs6
       typescript:
         specifier: 7.0.2
@@ -1073,10 +1064,10 @@ importers:
         specifier: 3.6.0
         version: 3.6.0
       oxlint:
-        specifier: 'catalog:'
+        specifier: 1.96.0
         version: 1.96.0
       tsrs:
-        specifier: 'catalog:'
+        specifier: 7.1.0-beta.tsrs6
         version: 7.1.0-beta.tsrs6
       tsx:
         specifier: 4.19.4
@@ -1197,10 +1188,10 @@ importers:
         specifier: 1.0.16
         version: 1.0.16
       oxlint:
-        specifier: 'catalog:'
+        specifier: 1.96.0
         version: 1.96.0
       tsrs:
-        specifier: 'catalog:'
+        specifier: 7.1.0-beta.tsrs6
         version: 7.1.0-beta.tsrs6
       typescript:
         specifier: 7.0.2
@@ -1231,10 +1222,10 @@ importers:
         specifier: 24.10.1
         version: 24.10.1
       oxlint:
-        specifier: 'catalog:'
+        specifier: 1.96.0
         version: 1.96.0
       tsrs:
-        specifier: 'catalog:'
+        specifier: 7.1.0-beta.tsrs6
         version: 7.1.0-beta.tsrs6
       typescript:
         specifier: npm:@typescript/typescript6@6.0.2
@@ -1243,7 +1234,7 @@ importers:
   packages/formula:
     devDependencies:
       oxlint:
-        specifier: 'catalog:'
+        specifier: 1.96.0
         version: 1.96.0
       peggy:
         specifier: 4.2.0
@@ -1779,7 +1770,7 @@ importers:
         specifier: 2.7.0
         version: 2.7.0(encoding@0.1.13)
       oxlint:
-        specifier: 'catalog:'
+        specifier: 1.96.0
         version: 1.96.0
       postcss:
         specifier: 8.5.23
@@ -1809,7 +1800,7 @@ importers:
         specifier: 9.0.4
         version: 9.0.4
       tsrs:
-        specifier: 'catalog:'
+        specifier: 7.1.0-beta.tsrs6
         version: 7.1.0-beta.tsrs6
       typescript:
         specifier: 7.0.2
@@ -2039,10 +2030,10 @@ importers:
         specifier: 5.6.0
         version: 5.6.0
       oxlint:
-        specifier: 'catalog:'
+        specifier: 1.96.0
         version: 1.96.0
       tsrs:
-        specifier: 'catalog:'
+        specifier: 7.1.0-beta.tsrs6
         version: 7.1.0-beta.tsrs6
       typescript:
         specifier: 7.0.2
@@ -2121,10 +2112,10 @@ importers:
         specifier: 2.4.1
         version: 2.4.1
       oxlint:
-        specifier: 'catalog:'
+        specifier: 1.96.0
         version: 1.96.0
       tsrs:
-        specifier: 'catalog:'
+        specifier: 7.1.0-beta.tsrs6
         version: 7.1.0-beta.tsrs6
       typescript:
         specifier: 7.0.2

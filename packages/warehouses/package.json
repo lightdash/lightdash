@@ -50,8 +50,8 @@
     "@types/pg-cursor": "2.7.0",
     "@types/ssh2": "1.11.15",
     "copyfiles": "2.4.1",
-    "oxlint": "catalog:",
-    "tsrs": "catalog:",
+    "oxlint": "1.96.0",
+    "tsrs": "7.1.0-beta.tsrs6",
     "typescript": "7.0.2",
     "vitest": "5.1.0"
   }
