@@ -36,7 +36,6 @@
       "scroll", "scrollbars", "scrollBy", "scrollTo", "scrollX",
       "scrollY", "self", "status", "statusbar", "stop", "toolbar", "top"
     ],
-    "no-void": "off",
     /* rules from oxlint:recommended not in original ESLint config — enable incrementally */
     "no-extra-boolean-cast": "off",
     "no-useless-escape": "off",

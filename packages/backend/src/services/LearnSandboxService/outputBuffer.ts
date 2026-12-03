@@ -116,9 +116,10 @@ export class OutputBuffer {
         if (this.pendingBytes >= (this.opts.flushBytes ?? 4096)) {
             void this.flush();
         } else if (!this.timer) {
-            this.timer = setTimeout(() => {
-                void this.flush();
-            }, this.opts.flushEveryMs ?? 250);
+            this.timer = setTimeout(
+                () => void this.flush(),
+                this.opts.flushEveryMs ?? 250,
+            );
         }
     }
 
