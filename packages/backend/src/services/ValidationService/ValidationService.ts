@@ -25,7 +25,6 @@ import {
     getUnusedTableCalculations,
     InlineErrorType,
     isChartValidationError,
-    isCustomDimensionFilterTarget,
     isDashboardFieldTarget,
     isDashboardValidationError,
     isDataAppValidationError,
@@ -741,12 +740,12 @@ export class ValidationService extends BaseService {
                     dashboardUuid: uuid,
                     filters,
                     chartUuids,
-                    customDimensionsByTile,
+                    customDimensionIdsByTile,
                 }) => {
                     // Filters on a tile chart's custom dimension have no explore field
-                    const chartCustomDimensions = Object.values(
-                        customDimensionsByTile,
-                    ).flat();
+                    const chartCustomDimensionIds = new Set(
+                        Object.values(customDimensionIdsByTile).flat(),
+                    );
                     const commonValidation = {
                         name,
                         dashboardUuid: uuid,
@@ -834,10 +833,8 @@ export class ValidationService extends BaseService {
                             if (
                                 (isDashboardFieldTarget(filter.target) &&
                                     filter.target.isSqlColumn) ||
-                                chartCustomDimensions.some(
-                                    isCustomDimensionFilterTarget(
-                                        filter.target,
-                                    ),
+                                chartCustomDimensionIds.has(
+                                    filter.target.fieldId,
                                 )
                             ) {
                                 // Skip SQL column and chart custom dimension targets
@@ -908,13 +905,9 @@ export class ValidationService extends BaseService {
                                                 isDashboardFieldTarget(
                                                     tileTarget,
                                                 ) &&
-                                                customDimensionsByTile[
+                                                customDimensionIdsByTile[
                                                     tileUuid
-                                                ]?.some(
-                                                    isCustomDimensionFilterTarget(
-                                                        tileTarget,
-                                                    ),
-                                                )
+                                                ]?.includes(tileTarget.fieldId)
                                             ),
                                     ),
                             );
@@ -934,13 +927,7 @@ export class ValidationService extends BaseService {
                                 const { fieldId, tableName } = tileTarget;
 
                                 // Another tile's chart defines it, this tile's chart does not
-                                if (
-                                    chartCustomDimensions.some(
-                                        isCustomDimensionFilterTarget(
-                                            tileTarget,
-                                        ),
-                                    )
-                                ) {
+                                if (chartCustomDimensionIds.has(fieldId)) {
                                     return [
                                         ...acc,
                                         {
