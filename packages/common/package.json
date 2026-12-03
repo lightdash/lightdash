@@ -98,7 +98,7 @@
     "js-yaml": "4.3.2",
     "liquidjs": "10.27.2",
     "moment": "2.31.0",
-    "moment-timezone": "0.5.48",
+    "moment-timezone": "0.6.6",
     "numfmt": "3.2.1",
     "pegjs": "0.10.0",
     "sanitize-html": "2.18.1",
