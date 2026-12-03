@@ -22,6 +22,7 @@ import {
     unauthorisedInDemo,
 } from './authentication';
 import { BaseController } from './baseController';
+import { rejectNullBoolean } from './rejectNullBoolean';
 
 @Route('/api/v1/org/notification-preferences')
 @Response<ApiErrorPayload>('default', 'Error')
@@ -29,7 +30,7 @@ import { BaseController } from './baseController';
 export class OrganizationNotificationPreferencesController extends BaseController {
     /**
      * Returns whether members receive notifications for each category on each
-     * channel. Every channel is off until an admin turns it on.
+     * channel. Email is off until an admin turns it on.
      * @summary Get notification preferences
      */
     @Middlewares([allowApiKeyAuthentication, isAuthenticated])
@@ -55,6 +56,7 @@ export class OrganizationNotificationPreferencesController extends BaseControlle
         allowApiKeyAuthentication,
         isAuthenticated,
         unauthorisedInDemo,
+        rejectNullBoolean('enabled'),
     ])
     @Patch()
     @OperationId('UpdateOrganizationNotificationPreference')
