@@ -235,6 +235,7 @@ import {
 import { DbtSourceSetProjectAdapter } from '../../projectAdapters/dbtSourceSetProjectAdapter';
 import { GITHUB_APP_NOT_INSTALLED_MESSAGE } from '../../projectAdapters/githubAuthorization';
 import * as projectAdapterModule from '../../projectAdapters/projectAdapter';
+import { CompileSecretValues } from '../../projectAdapters/sourceFailureIsolation';
 import {
     CompileInterruptedError,
     compileShutdown,
@@ -19388,6 +19389,7 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
             }),
             null,
             primary.dbtTargetPolicy,
+            expect.any(CompileSecretValues),
         );
         expect(buildSourceAdapter.mock.calls[1][2]).toBe('org-uuid');
         expect(buildSourceAdapter.mock.calls[1][5]).toBe(
@@ -19640,6 +19642,119 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 ).not.toMatch(/synthetic/);
             },
         );
+
+        it('skips a failed source without showing any secret value the compile holds', async () => {
+            jobModel.appendJobStepWarning.mockClear();
+            const projectService = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+            ) as unknown as ProjectServiceInternals;
+            vi.spyOn(projectService.featureFlagModel, 'get').mockImplementation(
+                async (args) => ({
+                    id: (args as { featureFlagId: string }).featureFlagId,
+                    enabled: false,
+                }),
+            );
+            vi.spyOn(
+                (
+                    projectService as unknown as {
+                        warehouseClientFactory: {
+                            toDbtTarget: (...args: unknown[]) => unknown;
+                        };
+                    }
+                ).warehouseClientFactory,
+                'toDbtTarget',
+            ).mockReturnValue({
+                kind: 'target',
+                target: { type: 'postgres' },
+                environment: {
+                    LIGHTDASH_DBT_PROFILE_VAR_TOKEN: 'syntheticResolvedToken01',
+                },
+            });
+            vi.spyOn(
+                projectAdapterModule,
+                'projectAdapterFromConfig',
+            ).mockImplementationOnce(
+                async (
+                    _config,
+                    _client,
+                    _cached,
+                    _version,
+                    _allow,
+                    _baseline,
+                    dbtTarget,
+                ) => {
+                    dbtTarget?.resolve();
+                    return {
+                        getDbtManifest: async () => {
+                            throw new DbtError(
+                                'Runtime Error: dbt deps could not reach https://packages.example.com/syntheticEnvValue77/pkg.git as reporting_reader with syntheticBitbucketPat01, SyntheticPrimaryPw77 and syntheticResolvedToken01',
+                            );
+                        },
+                        releaseDisk: async () => undefined,
+                        destroy: async () => undefined,
+                    } as unknown as ProjectAdapter;
+                },
+            );
+            const credentials = {
+                ...primary.connection.connectionCredentials,
+                user: 'reporting_reader',
+                password: 'SyntheticPrimaryPw77',
+            } as CreateWarehouseCredentials;
+
+            const { failedDbtSourceUuids } =
+                await projectService.buildMergedManifestAdapter({
+                    jobUuid: 'job-uuid',
+                    userUuid: 'user-uuid',
+                    projectUuid: 'project-uuid',
+                    organizationUuid: 'org-uuid',
+                    primary: {
+                        ...primary,
+                        connection: {
+                            ...primary.connection,
+                            connectionCredentials: credentials,
+                            warehouseCredentials: credentials,
+                        },
+                        warehouseCredentials: credentials,
+                        adapter: buildAdapterWithManifest(
+                            buildManifest([
+                                {
+                                    uniqueId: 'model.pkg_a.orders',
+                                    name: 'orders',
+                                    packageName: 'pkg_a',
+                                },
+                            ]),
+                        ),
+                    },
+                    sources: [
+                        {
+                            ...buildSource('marketing_dbt'),
+                            dbtConnection: {
+                                type: DbtProjectType.BITBUCKET,
+                                username: 'analytics-bot',
+                                personal_access_token:
+                                    'syntheticBitbucketPat01',
+                                repository: 'acme/marketing-dbt',
+                                branch: 'main',
+                                project_sub_path: '/',
+                                environment: [
+                                    {
+                                        key: 'PACKAGES_PATH',
+                                        value: 'syntheticEnvValue77',
+                                    },
+                                ],
+                            },
+                        },
+                    ],
+                    manifestFetchAdapters: [],
+                });
+
+            expect(failedDbtSourceUuids).toEqual(['marketing_dbt-uuid']);
+            expect(jobModel.appendJobStepWarning).toHaveBeenCalledWith(
+                'job-uuid',
+                JobStepType.COMPILING,
+                'Source "marketing_dbt" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.\nRuntime Error: dbt deps could not reach https://packages.example.com/*****/pkg.git as reporting_reader with *****, ***** and *****',
+            );
+        });
 
         it.each(placedConnections)(
             'merges the explores of a source in %s with individual compile on',
