@@ -157,3 +157,25 @@ describe('WarehouseConnectionBindingService.bindDbtSource with the flag off', ()
         ).not.toHaveBeenCalled();
     });
 });
+
+describe('WarehouseConnectionBindingService.bindDbtSource with the flag on', () => {
+    test('moves the first source only when no compile of the project runs', async () => {
+        const { service, warehouseConnectionCompileModel } = buildService({
+            flagEnabled: true,
+            primaryOnReplica: false,
+        });
+
+        await service.bindDbtSource(
+            account,
+            projectUuid,
+            primarySourceUuid,
+            replicaUuid,
+        );
+
+        expect(
+            warehouseConnectionCompileModel.bindPrimaryDbtSource,
+        ).toHaveBeenCalledWith(projectUuid, replicaUuid, {
+            refuseDuringCompile: true,
+        });
+    });
+});
