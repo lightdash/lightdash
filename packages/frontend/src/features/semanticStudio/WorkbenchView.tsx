@@ -26,6 +26,7 @@ import {
     Tooltip,
     UnstyledButton,
 } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import { WorkerPoolContextProvider } from '@pierre/diffs/react';
 import {
     IconArrowLeft,
@@ -55,6 +56,7 @@ import {
 import { useFoldAppSidebar } from '../../components/AppSidebar/appSidebarFold';
 import { EmptyState } from '../../components/common/EmptyState';
 import MantineIcon from '../../components/common/MantineIcon';
+import ResizableSplitter from '../../components/common/ResizableSplitter';
 import { SemanticStudioAgent } from '../../ee/features/aiCopilot/components/SemanticStudioAgent/SemanticStudioAgent';
 import { StudioChanges } from '../../ee/features/aiCopilot/components/SemanticStudioAgent/StudioChanges';
 import {
@@ -205,6 +207,8 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
         });
     };
     const studioView = readStudioView(searchParams);
+    // A narrow window starts with a narrower sidebar, as it did when the width was fixed
+    const isNarrow = useMediaQuery('(max-width: 1200px)') ?? false;
     const [workspaceCode, setWorkspaceCode] = useState<string | null>(null);
     const [workspaceCodeModel, setWorkspaceCodeModel] = useState<string | null>(
         null,
@@ -1334,78 +1338,116 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                                     value={agentAvailable ? attachToChat : null}
                                 >
                                     <Box className={classes.workspaceBody}>
-                                        {showsCodeRail
-                                            ? workspaceFilesRail(
-                                                  <CodeRail
-                                                      files={files}
-                                                      overview={
-                                                          hasDraft
-                                                              ? {
-                                                                    isOpen:
-                                                                        pane ===
-                                                                        'review',
-                                                                    onOpen: () =>
-                                                                        switchView(
-                                                                            'changes',
-                                                                        ),
-                                                                }
-                                                              : null
-                                                      }
-                                                      selected={
-                                                          pane === 'review'
-                                                              ? null
-                                                              : file
-                                                      }
-                                                      selectedPart={searchParams.get(
-                                                          FIELD_PARAM,
-                                                      )}
-                                                      lineCounts={lineCounts}
-                                                      preAggregates={
-                                                          preAggregatesByModel
-                                                      }
-                                                      onOpen={(next, part) =>
-                                                          setSearchParams({
-                                                              [VIEW_PARAM]:
-                                                                  'code',
-                                                              [FILE_PARAM]:
+                                        <ResizableSplitter
+                                            storageKey="semantic-studio"
+                                            handleLabel="Resize model list"
+                                            lineSize={0}
+                                            step="8px"
+                                            shiftStep="40px"
+                                            classNames={{
+                                                pane: classes.workspacePane,
+                                                handle: classes.railHandle,
+                                            }}
+                                        >
+                                            <ResizableSplitter.Pane
+                                                id="rail"
+                                                defaultSize={
+                                                    isNarrow ? '190px' : '240px'
+                                                }
+                                                min="180px"
+                                                max="480px"
+                                            >
+                                                {showsCodeRail
+                                                    ? workspaceFilesRail(
+                                                          <CodeRail
+                                                              files={files}
+                                                              overview={
+                                                                  hasDraft
+                                                                      ? {
+                                                                            isOpen:
+                                                                                pane ===
+                                                                                'review',
+                                                                            onOpen: () =>
+                                                                                switchView(
+                                                                                    'changes',
+                                                                                ),
+                                                                        }
+                                                                      : null
+                                                              }
+                                                              selected={
+                                                                  pane ===
+                                                                  'review'
+                                                                      ? null
+                                                                      : file
+                                                              }
+                                                              selectedPart={searchParams.get(
+                                                                  FIELD_PARAM,
+                                                              )}
+                                                              lineCounts={
+                                                                  lineCounts
+                                                              }
+                                                              preAggregates={
+                                                                  preAggregatesByModel
+                                                              }
+                                                              onOpen={(
                                                                   next,
-                                                              ...(part
-                                                                  ? {
-                                                                        [FIELD_PARAM]:
-                                                                            part,
+                                                                  part,
+                                                              ) =>
+                                                                  setSearchParams(
+                                                                      {
+                                                                          [VIEW_PARAM]:
+                                                                              'code',
+                                                                          [FILE_PARAM]:
+                                                                              next,
+                                                                          ...(part
+                                                                              ? {
+                                                                                    [FIELD_PARAM]:
+                                                                                        part,
+                                                                                }
+                                                                              : {}),
+                                                                      },
+                                                                  )
+                                                              }
+                                                          />,
+                                                      )
+                                                    : pane === 'sources'
+                                                      ? workspaceFilesRail(
+                                                            <Suspense
+                                                                fallback={null}
+                                                            >
+                                                                <SourcesRail
+                                                                    target={
+                                                                        dbt.sourcesTarget
                                                                     }
-                                                                  : {}),
-                                                          })
-                                                      }
-                                                  />,
-                                              )
-                                            : pane === 'sources'
-                                              ? workspaceFilesRail(
-                                                    <Suspense fallback={null}>
-                                                        <SourcesRail
-                                                            target={
-                                                                dbt.sourcesTarget
-                                                            }
-                                                            proposal={
-                                                                shownProposal
-                                                            }
-                                                            isSaving={
-                                                                isSavingProposal
-                                                            }
-                                                            hasOverview={
-                                                                !!dbt.sourcesPrUrl
-                                                            }
-                                                        />
-                                                    </Suspense>,
-                                                )
-                                              : workspaceRail}
-                                        {pane === 'browse' ? (
-                                            renderPane()
-                                        ) : (
-                                            <Box className={classes.main}>
-                                                {renderPane()}
-                                            </Box>
-                                        )}
+                                                                    proposal={
+                                                                        shownProposal
+                                                                    }
+                                                                    isSaving={
+                                                                        isSavingProposal
+                                                                    }
+                                                                    hasOverview={
+                                                                        !!dbt.sourcesPrUrl
+                                                                    }
+                                                                />
+                                                            </Suspense>,
+                                                        )
+                                                      : workspaceRail}
+                                            </ResizableSplitter.Pane>
+                                            <ResizableSplitter.Pane
+                                                id="main"
+                                                defaultSize={100}
+                                            >
+                                                {pane === 'browse' ? (
+                                                    renderPane()
+                                                ) : (
+                                                    <Box
+                                                        className={classes.main}
+                                                    >
+                                                        {renderPane()}
+                                                    </Box>
+                                                )}
+                                            </ResizableSplitter.Pane>
+                                        </ResizableSplitter>
                                     </Box>
                                 </AddToStudioChatContext.Provider>
                             </Box>

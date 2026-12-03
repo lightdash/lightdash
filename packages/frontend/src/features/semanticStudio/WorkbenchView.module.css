@@ -100,15 +100,28 @@
 .workspaceBody {
     flex: 1;
     min-height: 0;
-    display: grid;
-    grid-template-columns: 240px minmax(0, 1fr);
-    grid-template-areas: 'rail main';
 }
 
-@media (max-width: 1200px) {
-    .workspaceBody {
-        grid-template-columns: 190px minmax(0, 1fr);
-    }
+/* The sidebar and the page each fill their side of the divider */
+.workspacePane {
+    display: flex;
+    flex-direction: column;
+}
+
+.workspacePane > * {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+}
+
+/* No line of its own: the sidebar's border is the divider, and it thickens where it can be dragged */
+.railHandle::after {
+    transition: background-color 120ms ease;
+}
+
+.railHandle:hover::after,
+.railHandle:active::after {
+    background-color: var(--mantine-color-default-border);
 }
 
 .main {
