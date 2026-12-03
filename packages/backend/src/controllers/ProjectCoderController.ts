@@ -953,7 +953,7 @@ export class ProjectCoderController extends BaseController {
      * @summary Upsert virtual view as code
      */
     @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares(CODE_WRITE_MIDDLEWARES)
     @SuccessResponse('200', 'Success')
     @Post('/code/virtualViews/{slug}')
     @OperationId('upsertCodeVirtualView')
@@ -984,7 +984,7 @@ export class ProjectCoderController extends BaseController {
      * @summary Upsert scheduled delivery as code
      */
     @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares(CODE_WRITE_MIDDLEWARES)
     @SuccessResponse('200', 'Success')
     @Post('/code/scheduledDeliveries/{slug}')
     @OperationId('upsertCodeScheduledDelivery')
@@ -1015,7 +1015,7 @@ export class ProjectCoderController extends BaseController {
      * @summary Upsert alert as code
      */
     @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares(CODE_WRITE_MIDDLEWARES)
     @SuccessResponse('200', 'Success')
     @Post('/code/alerts/{slug}')
     @OperationId('upsertCodeAlert')
@@ -1046,7 +1046,7 @@ export class ProjectCoderController extends BaseController {
      * @summary Upsert Google Sheets sync as code
      */
     @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares(CODE_WRITE_MIDDLEWARES)
     @SuccessResponse('200', 'Success')
     @Post('/code/googleSheets/{slug}')
     @OperationId('upsertCodeGoogleSheetsSync')
@@ -1077,7 +1077,7 @@ export class ProjectCoderController extends BaseController {
      * @summary Upsert chart as code
      */
     @Tags('Projects')
-    @Middlewares([...CODE_READ_MIDDLEWARES, refuseComposerChartFile])
+    @Middlewares([...CODE_WRITE_MIDDLEWARES, refuseComposerChartFile])
     @SuccessResponse('200', 'Success')
     @Post('/code/charts/{slug}')
     @OperationId('upsertCodeChart')
@@ -1121,7 +1121,7 @@ export class ProjectCoderController extends BaseController {
      * @summary Upsert SQL chart as code
      */
     @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares(CODE_WRITE_MIDDLEWARES)
     @SuccessResponse('200', 'Success')
     @Post('/code/sqlCharts/{slug}')
     @OperationId('upsertCodeSqlChart')
@@ -1162,7 +1162,7 @@ export class ProjectCoderController extends BaseController {
      * @summary Upsert composer chart as code
      */
     @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares(CODE_WRITE_MIDDLEWARES)
     @SuccessResponse('200', 'Success')
     @Post('/code/composerCharts/{slug}')
     @OperationId('upsertCodeComposerChart')
@@ -1200,7 +1200,7 @@ export class ProjectCoderController extends BaseController {
      * @summary Upsert dashboard as code
      */
     @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares(CODE_WRITE_MIDDLEWARES)
     @SuccessResponse('200', 'Success')
     @Post('/code/dashboards/{slug}')
     @OperationId('upsertCodeDashboard')
@@ -1506,7 +1506,7 @@ export class ProjectCoderController extends BaseController {
      * @deprecated Use POST /code/virtualViews/{slug}. Remove after 2026-08-17.
      */
     @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares(CODE_WRITE_MIDDLEWARES)
     @SuccessResponse('200', 'Success')
     @Post('/virtualViews/{slug}/code')
     @OperationId('upsertVirtualViewAsCode')
@@ -1531,7 +1531,7 @@ export class ProjectCoderController extends BaseController {
      * @deprecated Use POST /code/scheduledDeliveries/{slug}. Remove after 2026-08-17.
      */
     @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares(CODE_WRITE_MIDDLEWARES)
     @SuccessResponse('200', 'Success')
     @Post('/scheduledDeliveries/{slug}/code')
     @OperationId('upsertScheduledDeliveryAsCode')
@@ -1556,7 +1556,7 @@ export class ProjectCoderController extends BaseController {
      * @deprecated Use POST /code/alerts/{slug}. Remove after 2026-08-17.
      */
     @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares(CODE_WRITE_MIDDLEWARES)
     @SuccessResponse('200', 'Success')
     @Post('/alerts/{slug}/code')
     @OperationId('upsertAlertAsCode')
@@ -1575,7 +1575,7 @@ export class ProjectCoderController extends BaseController {
      * @deprecated Use POST /code/googleSheets/{slug}. Remove after 2026-08-17.
      */
     @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares(CODE_WRITE_MIDDLEWARES)
     @SuccessResponse('200', 'Success')
     @Post('/googleSheets/{slug}/code')
     @OperationId('upsertGoogleSheetsSyncAsCode')
@@ -1600,7 +1600,7 @@ export class ProjectCoderController extends BaseController {
      * @deprecated Use POST /code/charts/{slug}. Remove after 2026-08-17.
      */
     @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares(CODE_WRITE_MIDDLEWARES)
     @SuccessResponse('200', 'Success')
     @Post('/charts/{slug}/code')
     @OperationId('upsertChartAsCode')
@@ -1626,7 +1626,7 @@ export class ProjectCoderController extends BaseController {
      * @deprecated Use POST /code/sqlCharts/{slug}. Remove after 2026-08-17.
      */
     @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares(CODE_WRITE_MIDDLEWARES)
     @SuccessResponse('200', 'Success')
     @Post('/sqlCharts/{slug}/code')
     @OperationId('upsertSqlChartAsCode')
@@ -1652,7 +1652,7 @@ export class ProjectCoderController extends BaseController {
      * @deprecated Use POST /code/dashboards/{slug}. Remove after 2026-08-17.
      */
     @Tags('Projects')
-    @Middlewares(CODE_READ_MIDDLEWARES)
+    @Middlewares(CODE_WRITE_MIDDLEWARES)
     @SuccessResponse('200', 'Success')
     @Post('/dashboards/{slug}/code')
     @OperationId('upsertDashboardAsCode')
