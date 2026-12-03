@@ -440,6 +440,7 @@ const EmbedDashboard: FC<{
     chartSaveDestinations?: ChartSaveDestination[];
     sharesViewWithAiAgent?: boolean;
     refreshKey?: number;
+    definitionRefreshKey?: number;
 }> = ({
     containerStyles,
     initialDashboard,
@@ -448,6 +449,7 @@ const EmbedDashboard: FC<{
     chartSaveDestinations,
     sharesViewWithAiAgent = true,
     refreshKey,
+    definitionRefreshKey,
 }) => {
     const projectUuid = useDashboardContext((c) => c.projectUuid);
     const activeTab = useDashboardSelector(selectActiveTab);
@@ -554,7 +556,10 @@ const EmbedDashboard: FC<{
         !initialDashboard,
         embedDashboardUuid,
     );
-    useEmbedDashboardRefreshKey(refreshKey, isEditMode);
+    useEmbedDashboardRefreshKey(
+        { refreshKey, definitionRefreshKey },
+        isEditMode,
+    );
     useEffect(() => {
         if (initialDashboard) {
             setLocalDashboard(initialDashboard);
