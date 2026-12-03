@@ -44,6 +44,7 @@ const TOOL_NAME_TO_DB_TOOL_NAME = {
     askUser: 'ask_user',
     readPage: 'read_page',
     navigateTo: 'navigate_to',
+    setDashboardFilters: 'set_dashboard_filters',
     loadSkill: 'load_skill',
     generateHashes: 'generate_hashes',
     loadProjectContext: 'load_project_context',

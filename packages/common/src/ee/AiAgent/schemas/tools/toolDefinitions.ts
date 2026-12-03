@@ -310,11 +310,14 @@ import {
 import {
     NAVIGATE_TO_TOOL_NAME,
     READ_PAGE_TOOL_NAME,
+    SET_DASHBOARD_FILTERS_TOOL_NAME,
     TOOL_NAVIGATE_TO_DESCRIPTION,
     TOOL_READ_PAGE_DESCRIPTION,
+    TOOL_SET_DASHBOARD_FILTERS_DESCRIPTION,
     toolNavigateToArgsSchema,
     toolPageOutputSchema,
     toolReadPageArgsSchema,
+    toolSetDashboardFiltersArgsSchema,
 } from './toolPageArgs';
 import {
     mcpGetQueryResultStructuredOutputSchema,
@@ -1150,6 +1153,20 @@ export const navigateToToolDefinition: ToolDefinitionWithoutMcpOutput<
     description: TOOL_NAVIGATE_TO_DESCRIPTION,
     availability: ['agent'],
     inputSchema: toolNavigateToArgsSchema,
+    agent: { outputSchema: toolPageOutputSchema },
+});
+
+export const setDashboardFiltersToolDefinition: ToolDefinitionWithoutMcpOutput<
+    'setDashboardFilters',
+    typeof toolSetDashboardFiltersArgsSchema,
+    typeof toolSetDashboardFiltersArgsSchema,
+    typeof toolPageOutputSchema
+> = defineTool({
+    name: SET_DASHBOARD_FILTERS_TOOL_NAME,
+    title: 'Set dashboard filters',
+    description: TOOL_SET_DASHBOARD_FILTERS_DESCRIPTION,
+    availability: ['agent'],
+    inputSchema: toolSetDashboardFiltersArgsSchema,
     agent: { outputSchema: toolPageOutputSchema },
 });
 
@@ -2167,6 +2184,7 @@ type AgentToolDefinitionsByName = {
     askUser: typeof askUserToolDefinition;
     readPage: typeof readPageToolDefinition;
     navigateTo: typeof navigateToToolDefinition;
+    setDashboardFilters: typeof setDashboardFiltersToolDefinition;
     runContentQuery: typeof runContentQueryToolDefinition;
     listContent: typeof listContentToolDefinition;
     loadSkill: typeof loadSkillToolDefinition;
@@ -2239,6 +2257,7 @@ export const agentToolDefinitionsByName: AgentToolDefinitionsByName = {
     askUser: askUserToolDefinition,
     readPage: readPageToolDefinition,
     navigateTo: navigateToToolDefinition,
+    setDashboardFilters: setDashboardFiltersToolDefinition,
     runContentQuery: runContentQueryToolDefinition,
     listContent: listContentToolDefinition,
     loadSkill: loadSkillToolDefinition,
@@ -2318,6 +2337,7 @@ export const builtInToolDefinitions: readonly ToolDefinitionInstance[] = [
     askUserToolDefinition,
     readPageToolDefinition,
     navigateToToolDefinition,
+    setDashboardFiltersToolDefinition,
     runContentQueryToolDefinition,
     listContentToolDefinition,
     loadSkillToolDefinition,

@@ -2,6 +2,7 @@ import {
     isSlackPrompt,
     navigateToToolDefinition,
     readPageToolDefinition,
+    setDashboardFiltersToolDefinition,
     type AiWebAppPrompt,
     type PageState,
     type PageToolBrowserResult,
@@ -89,6 +90,14 @@ export const getReadPage = (dependencies: Dependencies) =>
 export const getNavigateTo = (dependencies: Dependencies) =>
     tool({
         ...navigateToToolDefinition.for('agent'),
+        execute: async (_input, { toolCallId }) =>
+            waitForPage(dependencies)(toolCallId),
+        toModelOutput: ({ output }) => toModelOutput(output),
+    });
+
+export const getSetDashboardFilters = (dependencies: Dependencies) =>
+    tool({
+        ...setDashboardFiltersToolDefinition.for('agent'),
         execute: async (_input, { toolCallId }) =>
             waitForPage(dependencies)(toolCallId),
         toModelOutput: ({ output }) => toModelOutput(output),

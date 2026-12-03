@@ -27554,6 +27554,7 @@ exports[`AI agent tool contracts > matches the shared agent tool definition name
   "askUser",
   "readPage",
   "navigateTo",
+  "setDashboardFilters",
   "runContentQuery",
   "listContent",
   "loadSkill",

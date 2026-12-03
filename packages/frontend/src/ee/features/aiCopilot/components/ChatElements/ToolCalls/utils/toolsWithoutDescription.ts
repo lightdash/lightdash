@@ -30,6 +30,7 @@ const TOOLS_WITHOUT_DESCRIPTION = [
     'askUser',
     'readPage',
     'navigateTo',
+    'setDashboardFilters',
     'syncDbtProject',
     'runMetricQuery',
     'grepWarehouseColumns',

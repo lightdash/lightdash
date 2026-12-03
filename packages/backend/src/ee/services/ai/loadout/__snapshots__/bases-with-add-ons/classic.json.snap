@@ -76,6 +76,7 @@
         "runSql",
         "searchFieldValues",
         "searchSemanticLayer",
+        "setDashboardFilters",
         "syncDbtProject",
         "updateUserName"
     ],

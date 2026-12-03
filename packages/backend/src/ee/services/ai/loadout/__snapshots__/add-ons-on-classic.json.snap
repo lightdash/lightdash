@@ -227,11 +227,12 @@
         "addsSkills": []
     },
     "pageTools": {
-        "description": "Read the page the user has open and take them to other pages",
+        "description": "Read the page the user has open, take them to other pages and filter the dashboard they are viewing",
         "addsTools": [
             "loadSkill",
             "navigateTo",
-            "readPage"
+            "readPage",
+            "setDashboardFilters"
         ],
         "addsSections": [
             "skills"
