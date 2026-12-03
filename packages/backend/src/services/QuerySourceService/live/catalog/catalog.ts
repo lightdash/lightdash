@@ -55,6 +55,18 @@ export type LiveCatalogTable = {
  */
 export type LiveColumnRegroup = ApiSourceMetricAggregation;
 
+/** A value whose rows sum: counts, totals, spend. */
+export const ADDITIVE: LiveColumnRegroup = { aggregation: 'additive' };
+
+/** A value the vendor computes over the whole grain, such as unique users. */
+export const NON_ADDITIVE: LiveColumnRegroup = { aggregation: 'non_additive' };
+
+/** A value recomputed from two columns, by key: `ratio('clicks', 'impressions')`. */
+export const ratio = (
+    numerator: string,
+    denominator: string,
+): LiveColumnRegroup => ({ aggregation: 'ratio', numerator, denominator });
+
 export type LiveCatalogColumn = {
     /**
      * The column key: the vendor's key with only mechanical normalization

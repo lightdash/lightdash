@@ -145,30 +145,6 @@ export const jsonRequest =
         return parsed.data;
     };
 
-/**
- * `merged` with each field `declared` lacks starting off when `isOff` says
- * so by its `apiName`: the vendor's own bookkeeping, which most people never
- * chart.
- */
-export const withFieldsOffByDefault = <D extends LiveExploreDefinition>(
-    declared: LiveExploreDefinition,
-    merged: D,
-    isOff: (apiName: string) => boolean,
-): D => {
-    const declaredNames = new Set(
-        [...declared.dimensions, ...declared.metrics].map(({ name }) => name),
-    );
-    const mark = <F extends { name: string; apiName: string }>(field: F) =>
-        !declaredNames.has(field.name) && isOff(field.apiName)
-            ? { ...field, onByDefault: false }
-            : field;
-    return {
-        ...merged,
-        dimensions: merged.dimensions.map(mark),
-        metrics: merged.metrics.map(mark),
-    };
-};
-
 /** Refuses a limit past what one query can read, for APIs that can't cap it. */
 export const assertMaxRows = (limit: number, maxRows: number) => {
     if (limit > maxRows) {
