@@ -1,3 +1,10 @@
+# [3.500.0](https://github.com/lightdash/lightdash/compare/3.499.0...3.500.0) (2026-12-03)
+
+
+### Features
+
+* **backend:** refuse non-allow-listed writes in demo mode ([#33955](https://github.com/lightdash/lightdash/issues/33955)) ([0a218af](https://github.com/lightdash/lightdash/commit/0a218af18ca550dce178ed6fa2ac8a08a873dcb2))
+
 # [3.499.0](https://github.com/lightdash/lightdash/compare/3.498.0...3.499.0) (2026-12-03)
 
 
