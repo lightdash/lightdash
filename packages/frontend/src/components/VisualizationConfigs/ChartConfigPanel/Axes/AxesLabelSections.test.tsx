@@ -98,7 +98,12 @@ describe('AxesLabelSections invert y-axis', () => {
     });
 
     it('only offers the toggle on an axis that has a numeric series', () => {
-        renderAxes(chart([['orders_amount', 0]]));
+        renderAxes(
+            chart([
+                ['orders_amount', 0],
+                ['orders_status', 1],
+            ]),
+        );
 
         expect(
             screen.getAllByRole('switch', { name: 'Invert y-axis' }),
