@@ -448,6 +448,45 @@ describe('ProjectModel', () => {
             ]);
         });
     });
+    describe('runInDbtSourceWriteLock', () => {
+        const sourceWriteLock = (query: RawQuery) =>
+            query.sql.includes('pg_advisory_xact_lock');
+
+        test('waits for the source write lock of the project in one transaction before the writes run', async () => {
+            tracker.on.select(sourceWriteLock).response({ rows: [{}] });
+            const order: string[] = [];
+
+            const result = await model.runInDbtSourceWriteLock(
+                projectUuid,
+                async () => {
+                    order.push(
+                        `writes after ${tracker.history.select.length} lock query`,
+                    );
+                    return 'written';
+                },
+            );
+
+            expect(result).toBe('written');
+            expect(order).toEqual(['writes after 1 lock query']);
+            expect(tracker.history.transactions).toHaveLength(1);
+            expect(tracker.history.select).toHaveLength(1);
+            expect(tracker.history.select[0].sql).toBe(
+                'SELECT pg_advisory_xact_lock(6, project_id) FROM "projects" WHERE project_uuid = $1',
+            );
+            expect(tracker.history.select[0].bindings).toEqual([projectUuid]);
+            expect(tracker.history.select[0].sql).not.toContain('try');
+        });
+
+        test('returns the error of the writes', async () => {
+            tracker.on.select(sourceWriteLock).response({ rows: [{}] });
+
+            await expect(
+                model.runInDbtSourceWriteLock(projectUuid, async () => {
+                    throw new NotFoundError('Cannot find dbt source');
+                }),
+            ).rejects.toThrow(new NotFoundError('Cannot find dbt source'));
+        });
+    });
     describe('removeDbtSourceAndItsExplores', () => {
         const firstSourceUuid = 'first-source';
         const marketingSourceUuid = 'marketing-source';
