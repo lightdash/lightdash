@@ -9,6 +9,8 @@ import { useGdriveAccessToken } from '../../../hooks/gdrive/useGdrive';
 import useHealth from '../../../hooks/health/useHealth';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
 import useApp from '../../../providers/App/useApp';
+import { openDemoBookCallPrompt } from '../../demoMode/openDemoBookCallPrompt';
+import { useIsDemoMode } from '../../demoMode/useIsDemoMode';
 import { useExportToGoogleSheet } from '../hooks/useExportToGoogleSheet';
 
 export type ExportToGoogleSheetProps = {
@@ -31,12 +33,41 @@ export const ExportToGoogleSheet: FC<ExportToGoogleSheetProps> = memo(
         });
 
         const { mutate, token } = useGdriveAccessToken();
+        const isDemoMode = useIsDemoMode();
 
         useEffect(() => {
             if (token) {
                 startExporting();
             }
         }, [token, startExporting]);
+
+        // The public demo shows the export to everyone, without Google keys,
+        // and opens the book-a-call prompt in place of the export
+        if (isDemoMode) {
+            const openPrompt = () =>
+                openDemoBookCallPrompt('exportGoogleSheets');
+            return asMenuItem ? (
+                <Menu.Item
+                    leftSection={<MantineIcon icon={IconShare2} />}
+                    disabled={disabled}
+                    onClick={openPrompt}
+                >
+                    Export Google Sheets
+                </Menu.Item>
+            ) : (
+                <Button
+                    size="xs"
+                    variant="subtle"
+                    fullWidth
+                    justify="flex-start"
+                    leftSection={<MantineIcon icon={GSheetsIcon} />}
+                    onClick={openPrompt}
+                    disabled={disabled}
+                >
+                    Google Sheets
+                </Button>
+            );
+        }
 
         if (!hasGoogleDrive) {
             // We should not load this component on `ExporSelector` if google keys are not available
