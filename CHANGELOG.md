@@ -1,3 +1,10 @@
+## [3.505.1](https://github.com/lightdash/lightdash/compare/3.505.0...3.505.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **semantic-studio:** the dbt draft overview runs the full width of its pane ([#33973](https://github.com/lightdash/lightdash/issues/33973)) ([f15af91](https://github.com/lightdash/lightdash/commit/f15af917f938cdcb8c7d08976308d59ced39e0e6))
+
 # [3.505.0](https://github.com/lightdash/lightdash/compare/3.504.0...3.505.0) (2026-12-03)
 
 
