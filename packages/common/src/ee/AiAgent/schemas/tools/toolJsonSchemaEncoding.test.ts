@@ -4,6 +4,7 @@ import { toJsonSchema, type JsonSchema } from '../../../../utils/zodJsonSchema';
 import { createAgentInputSchema } from '../agentInputSchema';
 import {
     agentToolDefinitions,
+    generateDashboardFilterExpressionToolDefinition,
     generateVisualizationFilterExpressionToolDefinition,
     runQueryFilterExpressionToolDefinition,
     searchFieldValuesFilterExpressionToolDefinition,
@@ -11,6 +12,7 @@ import {
 
 const testedAgentToolDefinitions = [
     ...agentToolDefinitions,
+    generateDashboardFilterExpressionToolDefinition,
     generateVisualizationFilterExpressionToolDefinition,
     runQueryFilterExpressionToolDefinition,
     searchFieldValuesFilterExpressionToolDefinition,

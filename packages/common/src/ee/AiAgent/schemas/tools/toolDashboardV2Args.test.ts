@@ -3,6 +3,7 @@ import {
     toolDashboardV2ArgsSchema,
     toolDashboardV2ArgsSchemaPersisted,
     toolDashboardV2ArgsSchemaTransformed,
+    toolDashboardV2ExpressionArgsSchema,
 } from './toolDashboardV2Args';
 
 const visualization = (tableCalculations: unknown) => ({
@@ -122,6 +123,87 @@ describe('dashboard visualization merges', () => {
         expect(
             toolDashboardV2ArgsSchemaPersisted.safeParse(dashboard).success,
         ).toBe(true);
+    });
+});
+
+describe('toolDashboardV2Args with filter expressions', () => {
+    const withFilters = (filters: unknown) => ({
+        ...visualization(null),
+        queryConfig: { ...visualization(null).queryConfig, filters },
+    });
+    const dashboard = (filters: unknown) => ({
+        title: 'Revenue dashboard',
+        description: 'Revenue dashboard',
+        visualizations: [withFilters(filters), visualization(null)],
+    });
+    const expressions = {
+        dimensions: 'orders_status equals="complete"',
+        metrics: null,
+        tableCalculations: null,
+    };
+    const status = {
+        fieldId: 'orders_status',
+        fieldType: 'string',
+        fieldFilterType: 'string',
+        operator: 'equals',
+        values: ['complete'],
+    };
+    const revenue = {
+        fieldId: 'orders_revenue',
+        fieldType: 'sum',
+        fieldFilterType: 'number',
+        operator: 'greaterThan',
+        values: [100],
+    };
+
+    it('the expression schema takes expression strings, not filter objects', () => {
+        expect(
+            toolDashboardV2ExpressionArgsSchema.safeParse(
+                dashboard(expressions),
+            ).success,
+        ).toBe(true);
+        expect(
+            toolDashboardV2ExpressionArgsSchema.safeParse(
+                dashboard({
+                    type: 'and',
+                    dimensions: [status],
+                    metrics: null,
+                    tableCalculations: null,
+                }),
+            ).success,
+        ).toBe(false);
+    });
+
+    it('the expression schema refuses a merge the agent authors', () => {
+        const result = toolDashboardV2ExpressionArgsSchema.safeParse({
+            ...dashboard(expressions),
+            visualizations: [
+                { ...withFilters(expressions), mergeConfig: {} },
+                visualization(null),
+            ],
+        });
+        expect(result.error?.issues[0]).toMatchObject({
+            path: ['visualizations', 0, 'mergeConfig'],
+            message: 'Merge queries are not supported by the agent.',
+        });
+    });
+
+    it('persisted dashboards keep filters resolved with one connector per category', () => {
+        const resolved = dashboard({
+            dimensions: { connector: 'or', rules: [status] },
+            metrics: { connector: 'and', rules: [revenue] },
+            tableCalculations: null,
+        });
+        expect(
+            toolDashboardV2ArgsSchemaPersisted.safeParse(resolved).success,
+        ).toBe(true);
+        expect(
+            toolDashboardV2ArgsSchemaTransformed.parse(resolved)
+                .visualizations[0].queryConfig.filters,
+        ).toMatchObject({
+            dimensions: { or: [{ target: { fieldId: 'orders_status' } }] },
+            metrics: { and: [{ target: { fieldId: 'orders_revenue' } }] },
+        });
     });
 });
 
