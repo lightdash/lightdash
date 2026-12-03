@@ -14,8 +14,19 @@ export type MergedLightdashProjectConfig = {
     warnings: string[];
 };
 
+const withoutEmptySections = (
+    config: LightdashProjectConfig,
+): LightdashProjectConfig => ({
+    ...(Object.fromEntries(
+        Object.entries(config).filter(([, value]) => value != null),
+    ) as Partial<LightdashProjectConfig>),
+    spotlight: config.spotlight ?? DEFAULT_SPOTLIGHT_CONFIG,
+});
+
 const hasNoProjectConfig = (config: LightdashProjectConfig): boolean =>
-    isEqual(config, { spotlight: DEFAULT_SPOTLIGHT_CONFIG });
+    isEqual(withoutEmptySections(config), {
+        spotlight: DEFAULT_SPOTLIGHT_CONFIG,
+    });
 
 const mergeKeyedSection = <T>(
     section: string,
@@ -23,42 +34,49 @@ const mergeKeyedSection = <T>(
     pick: (config: LightdashProjectConfig) => Record<string, T> | undefined,
     warnings: string[],
 ): Record<string, T> | undefined => {
-    const merged: Record<string, T> = {};
-    const owners: Record<string, string> = {};
+    const merged = new Map<string, { value: T; owner: string }>();
     let defined = false;
     sources.forEach(({ sourceName, config }) => {
         const entries = pick(config);
-        if (entries === undefined) return;
+        if (entries == null) return;
         defined = true;
         Object.entries(entries).forEach(([key, value]) => {
-            if (!(key in merged)) {
-                merged[key] = value;
-                owners[key] = sourceName;
-            } else if (!isEqual(merged[key], value)) {
+            const existing = merged.get(key);
+            if (existing === undefined) {
+                merged.set(key, { value, owner: sourceName });
+            } else if (!isEqual(existing.value, value)) {
                 warnings.push(
-                    `Project config "${section}.${key}" is defined in sources "${owners[key]}" and "${sourceName}" with different values. The value from "${owners[key]}" is used.`,
+                    `Project config "${section}.${key}" is defined in sources "${existing.owner}" and "${sourceName}" with different values. The value from "${existing.owner}" is used.`,
                 );
             }
         });
     });
-    return defined ? merged : undefined;
+    return defined
+        ? Object.fromEntries(
+              [...merged.entries()].map(([key, { value }]) => [key, value]),
+          )
+        : undefined;
 };
 
 export const mergeLightdashProjectConfigs = (
     sources: SourceLightdashProjectConfig[],
 ): MergedLightdashProjectConfig => {
-    const configured = sources.filter(
+    const configuredSources = sources.filter(
         ({ config }) => !hasNoProjectConfig(config),
     );
-    if (configured.length === 0) {
+    if (configuredSources.length === 0) {
         return {
             config: { spotlight: DEFAULT_SPOTLIGHT_CONFIG },
             warnings: [],
         };
     }
-    if (configured.length === 1) {
-        return { config: configured[0].config, warnings: [] };
+    if (configuredSources.length === 1) {
+        return { config: configuredSources[0].config, warnings: [] };
     }
+    const configured = configuredSources.map(({ sourceName, config }) => ({
+        sourceName,
+        config: withoutEmptySections(config),
+    }));
     const warnings: string[] = [];
     const [first] = configured;
     const categories = mergeKeyedSection(
