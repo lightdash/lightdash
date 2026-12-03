@@ -66,13 +66,29 @@ describe('BoltSearchService', () => {
             projectUuid: PROJECT_UUID,
             items: [{ kind: 'space', uuid: 'a' }],
             source: 'Test.trx',
-            trx: {} as never,
+            trx: { isTransaction: true } as never,
         });
 
         expect(
             await counterValue('lightdash_bolt_search_index_calls_total', {
                 source: 'Test.trx',
                 in_trx: 'true',
+            }),
+        ).toBe(1);
+    });
+
+    it('does not count the plain connection as a transaction', async () => {
+        await service.index({
+            projectUuid: PROJECT_UUID,
+            items: [{ kind: 'space', uuid: 'a' }],
+            source: 'Test.connection',
+            trx: {} as never,
+        });
+
+        expect(
+            await counterValue('lightdash_bolt_search_index_calls_total', {
+                source: 'Test.connection',
+                in_trx: 'false',
             }),
         ).toBe(1);
     });

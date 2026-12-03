@@ -2197,7 +2197,7 @@ export class AppModel {
             projectUuid,
             items: [{ kind: 'data_app', uuid: appId }],
             source: 'AppModel.moveToSpace',
-            trx: tx === this.database ? undefined : tx,
+            trx: tx,
         });
     }
 

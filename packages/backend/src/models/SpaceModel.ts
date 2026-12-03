@@ -2854,7 +2854,7 @@ export class SpaceModel {
             projectUuid,
             items: [{ kind: 'space', uuid: spaceUuid }],
             source: 'SpaceModel.moveToSpace',
-            trx: tx === this.database ? undefined : tx,
+            trx: tx,
         });
     }
 

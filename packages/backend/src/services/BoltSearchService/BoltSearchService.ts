@@ -25,7 +25,7 @@ export type BoltSearchIndexArgs = {
     items: BoltSearchItem[];
     /** Call site, for example 'DashboardModel.addVersion'. */
     source: string;
-    /** Pass it when the caller is inside a transaction. */
+    /** The caller's connection. Counted as in a transaction only when it is one. */
     trx?: Knex;
 };
 
@@ -140,7 +140,7 @@ export class BoltSearchService {
             projectUuid: args.projectUuid,
             source: args.source,
             scope: 'items',
-            inTrx: args.trx !== undefined,
+            inTrx: args.trx?.isTransaction === true,
             items: args.items,
             kinds: [],
             rows: undefined,

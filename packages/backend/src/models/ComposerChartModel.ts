@@ -214,7 +214,7 @@ export class ComposerChartModel {
             projectUuid,
             items: [{ kind: 'composer_chart', uuid: composerChartUuid }],
             source: 'ComposerChartModel.moveToSpace',
-            trx: tx === this.database ? undefined : tx,
+            trx: tx,
         });
     }
 

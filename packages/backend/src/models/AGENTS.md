@@ -155,7 +155,7 @@ await this.boltSearchService.index({
 ```
 
 - `source` is the model and method making the call.
-- Pass `trx` when the method has one.
+- Pass the method's `trx` or `tx` when it has one, even when it defaults to the plain connection.
 - Many rows or an unknown number: `indexAsync` with the list, or with no items for a whole project.
 - Explores and fields change only at compile, through `indexAsync` with `kinds`.
 - A new content type adds a kind to `BoltSearchContentKind` and calls the service from its model.

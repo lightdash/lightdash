@@ -1531,7 +1531,7 @@ export class SavedChartModel {
             projectUuid: savedChart.project_uuid,
             items: [{ kind: 'chart', uuid: savedChartUuid }],
             source,
-            trx: database === this.database ? undefined : database,
+            trx: database,
         });
     }
 

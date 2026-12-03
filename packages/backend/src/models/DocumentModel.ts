@@ -601,7 +601,7 @@ export class DocumentModel {
             projectUuid,
             items: [{ kind: 'document', uuid: documentUuid }],
             source: 'DocumentModel.moveToSpace',
-            trx: tx === this.database ? undefined : tx,
+            trx: tx,
         });
         return moved;
     }
