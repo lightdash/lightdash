@@ -471,6 +471,7 @@ import {
 import { WarehouseConnectionTablesModel } from '../../models/WarehouseConnectionTablesModel/WarehouseConnectionTablesModel';
 import {
     compileGroupAvailability,
+    withSingleSourceName,
     type CompilableDbtSource,
 } from '../../projectAdapters/CompileGroup';
 import { DbtBaseProjectAdapter } from '../../projectAdapters/dbtBaseProjectAdapter';
@@ -9715,7 +9716,14 @@ export class ProjectService
                     ({ task }) => task.context.uuid,
                 ),
                 models: getExploreIdentities(
-                    getModelsFromManifest(mergedManifest),
+                    getModelsFromManifest(
+                        compileSourcesIndividually
+                            ? withSingleSourceName(
+                                  mergedManifest,
+                                  manifestSources,
+                              )
+                            : mergedManifest,
+                    ),
                 ),
             },
         };
