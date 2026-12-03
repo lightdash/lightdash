@@ -1,0 +1,88 @@
+import {
+    BinType,
+    CustomDimensionType,
+    GroupValueMatchType,
+    type CustomBinDimension,
+} from '@lightdash/common';
+import { toLiveBin } from './bins';
+
+const base = {
+    id: 'bin',
+    name: 'Bin',
+    table: 'events',
+    type: CustomDimensionType.BIN as const,
+    dimensionId: 'events_revenue',
+};
+
+describe('toLiveBin', () => {
+    it('labels a bin by width as the warehouse does', () => {
+        const bin: CustomBinDimension = {
+            ...base,
+            binType: BinType.FIXED_WIDTH,
+            binWidth: 10,
+        };
+        expect(toLiveBin(bin, 0)).toEqual({ label: '0 - 9', order: 0 });
+        expect(toLiveBin(bin, 25)).toEqual({ label: '20 - 29', order: 20 });
+        expect(toLiveBin(bin, '-3')).toEqual({ label: '-10 - -1', order: -10 });
+        expect(toLiveBin(bin, null)).toEqual({ label: null, order: null });
+    });
+
+    it('labels custom ranges, with the open last range taking what is left', () => {
+        const bin: CustomBinDimension = {
+            ...base,
+            binType: BinType.CUSTOM_RANGE,
+            customRange: [
+                { from: undefined, to: 10 },
+                { from: 10, to: 100 },
+                { from: 100, to: undefined },
+            ],
+        };
+        expect(toLiveBin(bin, 3)).toEqual({ label: '<10', order: 0 });
+        expect(toLiveBin(bin, 10)).toEqual({ label: '10-100', order: 1 });
+        expect(toLiveBin(bin, 250)).toEqual({ label: '≥100', order: 2 });
+    });
+
+    it('groups values by the first matching group, the rest as Other', () => {
+        const bin: CustomBinDimension = {
+            ...base,
+            binType: BinType.CUSTOM_GROUP,
+            customGroups: [
+                { name: 'Empty', values: [] },
+                {
+                    name: 'Paid',
+                    values: [
+                        {
+                            matchType: GroupValueMatchType.STARTS_WITH,
+                            value: 'Paid',
+                        },
+                        { matchType: GroupValueMatchType.EXACT, value: 'Ads' },
+                    ],
+                },
+                {
+                    name: 'Social',
+                    values: [
+                        {
+                            matchType: GroupValueMatchType.INCLUDES,
+                            value: 'social',
+                        },
+                    ],
+                },
+            ],
+        };
+        expect(toLiveBin(bin, 'Paid Search')).toEqual({
+            label: 'Paid',
+            order: 0,
+        });
+        expect(toLiveBin(bin, 'Ads')).toEqual({ label: 'Paid', order: 0 });
+        expect(toLiveBin(bin, 'Organic social')).toEqual({
+            label: 'Social',
+            order: 1,
+        });
+        // Matching is case-sensitive, like the warehouse's LIKE
+        expect(toLiveBin(bin, 'Organic Social')).toEqual({
+            label: 'Other',
+            order: 2,
+        });
+        expect(toLiveBin(bin, null)).toEqual({ label: null, order: null });
+    });
+});

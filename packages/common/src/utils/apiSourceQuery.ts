@@ -5,9 +5,13 @@ import {
     type ApiSourcePushdown,
 } from '../types/apiSourceExplore';
 import {
+    BinType,
+    CustomDimensionType,
     isDimension,
     isFilterableItem,
     isMetric as isMetricItem,
+    type CustomBinDimension,
+    type CustomDimension,
     type FieldId,
     type ItemsMap,
 } from '../types/field';
@@ -162,10 +166,33 @@ export const getApiSourceFilterOperators = (
     return fieldRule.filterOperators;
 };
 
-/** Whether a live source runs `feature`; only `native` runs today. */
+/**
+ * Whether a live source query can use `feature`: the API runs it
+ * (`native`), or Lightdash does over the API's rows (`local`).
+ */
 export const isApiSourcePushdownSupported = (
     pushdown: ApiSourcePushdown,
-): boolean => pushdown === 'native';
+): boolean => pushdown !== 'refused';
+
+/**
+ * Bins Lightdash computes over the API's rows: by width, custom ranges or
+ * groups of values. Bins by a number of buckets need the whole table's
+ * range, which a filtered report doesn't have.
+ */
+export const isApiSourceLocalBin = (
+    customDimension: CustomDimension,
+): customDimension is CustomBinDimension =>
+    customDimension.type === CustomDimensionType.BIN &&
+    customDimension.binType !== BinType.FIXED_NUMBER;
+
+/** The custom dimensions Lightdash bins over the API's rows for `metricQuery`. */
+export const getApiSourceLocalBins = (
+    apiSource: ApiSourceExplore,
+    metricQuery: MetricQuery,
+): CustomBinDimension[] =>
+    getApiSourceCapabilities(apiSource).pushdown.customDimensions === 'local'
+        ? (metricQuery.customDimensions ?? []).filter(isApiSourceLocalBin)
+        : [];
 
 /**
  * Whether a dashboard date zoom can't re-grain the explore: a live data
@@ -286,6 +313,11 @@ const getQueryDefinedFieldIds = (
             : []),
         ...(isNative(pushdown.customDimensions)
             ? (metricQuery.customDimensions ?? []).map(({ id }) => id)
+            : []),
+        ...(pushdown.customDimensions === 'local'
+            ? (metricQuery.customDimensions ?? [])
+                  .filter(isApiSourceLocalBin)
+                  .map(({ id }) => id)
             : []),
         ...additionalMetrics
             .filter((metric) =>
@@ -801,6 +833,80 @@ const getSizeIssues = (
         }));
 };
 
+/**
+ * Refuses custom dimensions Lightdash can't bin over the API's rows: custom
+ * SQL, bins by a number of buckets, bins of a field the API can't group by,
+ * and filters on a bin, which the API would have to apply.
+ */
+const getLocalCustomDimensionIssues = (
+    apiSource: ApiSourceExplore,
+    { pushdown }: ApiSourceCapabilities,
+    names: IssueNames,
+    metricQuery: MetricQuery,
+    itemsMap: ItemsMap = {},
+): ApiSourceQueryIssue[] => {
+    if (pushdown.customDimensions !== 'local') return [];
+    const customDimensions = metricQuery.customDimensions ?? [];
+    const binIds = new Set(
+        customDimensions.filter(isApiSourceLocalBin).map(({ id }) => id),
+    );
+    const code = 'live_source.refused.custom_dimension' as const;
+    const filtered = new Set(
+        getFilterFieldIds(metricQuery).filter((fieldId) => binIds.has(fieldId)),
+    );
+    return [
+        ...customDimensions.flatMap(
+            (customDimension): ApiSourceQueryIssue[] => {
+                if (customDimension.type === CustomDimensionType.SQL) {
+                    return [
+                        {
+                            code,
+                            fieldId: customDimension.id,
+                            message: `Custom SQL dimensions can't run on live sources yet. Remove ${customDimension.name} from the query.`,
+                        },
+                    ];
+                }
+                if (customDimension.binType === BinType.FIXED_NUMBER) {
+                    return [
+                        {
+                            code,
+                            fieldId: customDimension.id,
+                            message: `${customDimension.name} bins by a number of buckets, which live sources can't run. Bin by width or custom ranges instead.`,
+                        },
+                    ];
+                }
+                const { dimensionId } = customDimension;
+                const isGroupable =
+                    !!getFieldRule(apiSource, dimensionId) &&
+                    !(
+                        Object.hasOwn(itemsMap, dimensionId) &&
+                        isMetricItem(itemsMap[dimensionId])
+                    );
+                return isGroupable
+                    ? []
+                    : [
+                          {
+                              code,
+                              fieldId: customDimension.id,
+                              message: `${customDimension.name} bins ${names.field(customDimension.dimensionId)}, which this live source can't group by.`,
+                          },
+                      ];
+            },
+        ),
+        ...[...filtered].map((fieldId) => ({
+            code,
+            fieldId,
+            message: `Filters on custom dimensions can't run on live sources yet. Filter on ${names.field(
+                customDimensions.find(
+                    (customDimension): customDimension is CustomBinDimension =>
+                        customDimension.id === fieldId &&
+                        isApiSourceLocalBin(customDimension),
+                )?.dimensionId ?? fieldId,
+            )} instead.`,
+        })),
+    ];
+};
+
 /** Every reason the API behind `apiSource` can't answer `metricQuery`; empty when it can. */
 export const getApiSourceQueryIssues = (
     apiSource: ApiSourceExplore,
@@ -818,6 +924,13 @@ export const getApiSourceQueryIssues = (
     ) => getFilterIssues(apiSource, capabilities, names, group, kind);
     return [
         ...getUnsupportedFeatureIssues(capabilities, metricQuery, context),
+        ...getLocalCustomDimensionIssues(
+            apiSource,
+            capabilities,
+            names,
+            metricQuery,
+            context.itemsMap,
+        ),
         ...getUnknownFieldIssues(apiSource, capabilities, metricQuery),
         ...getFieldKindIssues(names, metricQuery, context.itemsMap),
         ...filterIssues(dimensions, 'dimensions'),

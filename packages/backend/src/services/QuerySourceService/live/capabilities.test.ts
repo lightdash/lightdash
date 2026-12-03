@@ -20,6 +20,7 @@ import {
 } from '@lightdash/common';
 import { buildLiveExplores, getLiveBaseLayer } from './explores/build';
 import { assertLiveQuery } from './explores/definition';
+import { getLiveIntegration } from './registry';
 import { type LiveCapabilities } from './types';
 
 const CONNECTION_UUID = '03386598-7a51-45b2-b1f9-5ef55bd09016';
@@ -323,7 +324,23 @@ const CASES: Case[] = [
                 },
             ],
         }),
-        ...reportApisOnly(
+        // Reports sources bin over the vendor's rows, so only custom SQL refuses
+        expected: Object.fromEntries(
+            Object.entries(
+                reportApisOnly(
+                    "Custom dimensions can't run on live sources yet. Remove them from the query.",
+                ).expected,
+            ).map(([connector, messages]) => [
+                connector,
+                getLiveIntegration(connector as ApiConnectorType).kind ===
+                'reports'
+                    ? [
+                          "Custom SQL dimensions can't run on live sources yet. Remove custom from the query.",
+                      ]
+                    : messages,
+            ]),
+        ),
+        stale: everywhere(
             "Custom dimensions can't run on live sources yet. Remove them from the query.",
         ),
     },

@@ -197,6 +197,15 @@ export const ALL_PUSHDOWN_REFUSED: LiveCapabilities['pushdown'] = {
     dateZoom: 'refused',
 };
 
+/**
+ * What a Reports source runs: the shared check's features refused, except
+ * bins, which the composer step computes over the vendor's rows.
+ */
+export const REPORTS_PUSHDOWN: LiveCapabilities['pushdown'] = {
+    ...ALL_PUSHDOWN_REFUSED,
+    customDimensions: 'local',
+};
+
 /** A count in a setup test summary, as in "1,204". */
 export const formatTestCount = (count: number) =>
     new Intl.NumberFormat('en-US').format(count);

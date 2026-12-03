@@ -1,7 +1,7 @@
 import { ApiConnectorType, TimeFrames } from '@lightdash/common';
 import {
-    ALL_PUSHDOWN_REFUSED,
     getIsoDateInTimeZone,
+    REPORTS_PUSHDOWN,
     type LiveQuery,
 } from '../../sdk';
 import { toMixpanelError } from './api';
@@ -53,7 +53,7 @@ export const mixpanelQuery: LiveQuery<
             grains: [TimeFrames.DAY, TimeFrames.WEEK, TimeFrames.MONTH],
             timezone: 'fixed',
         },
-        pushdown: ALL_PUSHDOWN_REFUSED,
+        pushdown: REPORTS_PUSHDOWN,
     },
     limits: {
         callsPerQuery: MIXPANEL_CALLS_PER_QUERY,

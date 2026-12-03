@@ -1,7 +1,7 @@
 import { ApiConnectorType, TimeFrames } from '@lightdash/common';
 import {
-    ALL_PUSHDOWN_REFUSED,
     getIsoDateInTimeZone,
+    REPORTS_PUSHDOWN,
     type LiveQuery,
 } from '../../sdk';
 import { toGoogleAdsApiError } from './api';
@@ -56,7 +56,7 @@ export const googleAdsQuery: LiveQuery<
             ],
             timezone: 'fixed',
         },
-        pushdown: ALL_PUSHDOWN_REFUSED,
+        pushdown: REPORTS_PUSHDOWN,
     },
     limits: {
         timeoutMs: 60_000,

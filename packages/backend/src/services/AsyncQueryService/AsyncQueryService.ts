@@ -13323,6 +13323,11 @@ export class AsyncQueryService extends ProjectService {
             cacheKeySql: JSON.stringify({
                 connectionUuid: fetch.query.connectionUuid,
                 compiled,
+                // The composer step shapes the cached rows unless it passes
+                // them through, which keeps today's keys
+                ...(pipeline.compose.kind === 'pass_through'
+                    ? {}
+                    : { compose: pipeline.compose }),
                 ...(liveFieldValuesMatch ? { liveFieldValuesMatch } : {}),
             }),
             context,
