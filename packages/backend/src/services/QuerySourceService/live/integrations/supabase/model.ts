@@ -8,11 +8,18 @@ import {
 } from '@lightdash/common';
 import { z } from 'zod';
 import {
-    defineLiveModel,
+    buildLiveExploreDefinition,
+    column as catalogColumn,
+    defineLiveCatalogModel,
     toLiveModelName,
+    toUniqueLiveColumnKeys,
+    type LiveCatalogColumn,
+    type LiveCatalogTable,
+    type LiveDefaultModel,
     type LiveDimensionDefinition,
     type LiveExploreDefinition,
     type LiveModel,
+    type LiveModelDimension,
     type LiveRuntime,
 } from '../../sdk';
 
@@ -80,21 +87,9 @@ export const SUPABASE_TIMESTAMP_FILTERS = [
 /** JSON, arrays, geometry and XML read as text; they can only be checked for being empty. */
 export const SUPABASE_STRUCTURED_FILTERS = SUPABASE_SET_FILTERS;
 
-/**
- * What every table's explore shares. Each table or view is its own explore,
- * named after it; its columns come from the scan.
- */
-const SUPABASE_TABLE_EXPLORE: Omit<
-    LiveExploreDefinition,
-    'name' | 'apiName' | 'label' | 'description' | 'dimensions'
-> = {
-    aiHint: 'Read live from the Supabase Data API (PostgREST), one row per record of the table. There are no metrics: count, sum or average by aggregating rows. Filters, sorts and the row limit run in Supabase; one query reads at most 4,999 rows, so filter large tables.',
-    maxDimensions: null,
-    maxMetrics: null,
-    dateRange: null,
-    incompatible: [],
-    metrics: [],
-};
+/** What the agent should know about any table explore. */
+const TABLE_AI_HINT =
+    'Read live from the Supabase Data API (PostgREST), one row per record of the table. There are no metrics: count, sum or average by aggregating rows. Filters, sorts and the row limit run in Supabase; one query reads at most 4,999 rows, so filter large tables.';
 
 /** Most columns one table brings in; wider tables keep their first ones. */
 export const SUPABASE_MAX_COLUMNS = 200;
@@ -157,10 +152,7 @@ const UNORDERED_FORMATS = new Set([
 const toFieldRules = ({
     type,
     format,
-}: SupabaseColumn): Pick<
-    LiveDimensionDefinition,
-    'type' | 'filterOperators'
-> => {
+}: SupabaseColumn): Pick<LiveCatalogColumn, 'type' | 'filterOperators'> => {
     if (
         type === 'integer' ||
         type === 'number' ||
@@ -229,45 +221,96 @@ const toDescription = ({ name, description, format }: SupabaseColumn) => {
     return comment || `${name}${format ? ` (${format})` : ''}`;
 };
 
-/** One dimension per column of a table. */
+/** A column and a dimension per column of a table, in the Data API's order. */
+const toSupabaseColumns = (
+    columns: SupabaseColumn[],
+): { columns: LiveCatalogColumn[]; dimensions: LiveModelDimension[] } => {
+    const kept = columns.slice(0, SUPABASE_MAX_COLUMNS);
+    const keys = toUniqueLiveColumnKeys(kept.map(({ name }) => name));
+    const taken = new Set<string>();
+    const scanned = kept.map((column, index) => {
+        const base = toBaseFieldName(column.name);
+        let name = base;
+        for (let suffix = 2; taken.has(name); suffix += 1) {
+            name = `${base}_${suffix}`;
+        }
+        taken.add(name);
+        const key = keys[index];
+        return {
+            column: catalogColumn({
+                key,
+                vendorKey: column.name,
+                ...toFieldRules(column),
+            }),
+            dimension: {
+                ...(name !== key ? { name } : {}),
+                column: key,
+                label: toLabel(column.name),
+                description: toDescription(column),
+            },
+        };
+    });
+    return {
+        columns: scanned.map(({ column }) => column),
+        dimensions: scanned.map(({ dimension }) => dimension),
+    };
+};
+
+/** A table or view's catalog table and default model over its columns. */
+const toTableAndModel = (
+    table: string,
+    tableColumns: SupabaseColumn[],
+): { table: LiveCatalogTable; model: LiveDefaultModel } => {
+    const name = toLiveModelName(table);
+    const { columns, dimensions } = toSupabaseColumns(tableColumns);
+    return {
+        table: {
+            name,
+            apiName: table,
+            maxDimensions: null,
+            maxMetrics: null,
+            dateRange: null,
+            incompatible: [],
+            columns,
+        },
+        model: {
+            name,
+            table: name,
+            label: toLabel(table),
+            description: `Rows of the ${table} table or view in a Supabase project, read live through its Data API, one row per record.`,
+            aiHint: TABLE_AI_HINT,
+            dimensions,
+            metrics: [],
+        },
+    };
+};
+
+/**
+ * One table or view's catalog table and default model, named after it and
+ * with its columns. Every table starts on.
+ */
+export const toSupabaseTable = (table: string, definition: unknown) =>
+    toTableAndModel(table, readSupabaseColumns(definition));
+
+/** One table or view as an explore: its default model over its table. */
+export const toSupabaseTableExplore = (
+    table: string,
+    definition: unknown,
+): LiveExploreDefinition => {
+    const { table: catalogTable, model } = toSupabaseTable(table, definition);
+    return buildLiveExploreDefinition(catalogTable, model);
+};
+
+/** One dimension per column of a table, as its explore has them. */
 export const toSupabaseDimensions = (
     columns: SupabaseColumn[],
 ): LiveDimensionDefinition[] => {
-    const taken = new Set<string>();
-    return columns
-        .slice(0, SUPABASE_MAX_COLUMNS)
-        .map((column): LiveDimensionDefinition => {
-            const base = toBaseFieldName(column.name);
-            let name = base;
-            for (let suffix = 2; taken.has(name); suffix += 1) {
-                name = `${base}_${suffix}`;
-            }
-            taken.add(name);
-            return {
-                name,
-                apiName: column.name,
-                label: toLabel(column.name),
-                description: toDescription(column),
-                ...toFieldRules(column),
-            };
-        });
+    const { table, model } = toTableAndModel('table', columns);
+    return buildLiveExploreDefinition(table, model).dimensions;
 };
 
 const openApiSchema = z.object({
     definitions: z.record(z.string(), z.unknown()).optional(),
-});
-
-/** One table or view as an explore, named after it and with its columns. */
-export const toSupabaseTableExplore = (
-    table: string,
-    definition: unknown,
-): LiveExploreDefinition => ({
-    ...SUPABASE_TABLE_EXPLORE,
-    name: toLiveModelName(table),
-    apiName: table,
-    label: toLabel(table),
-    description: `Rows of the ${table} table or view in a Supabase project, read live through its Data API, one row per record.`,
-    dimensions: toSupabaseDimensions(readSupabaseColumns(definition)),
 });
 
 /**
@@ -297,21 +340,26 @@ export const scanSupabaseTables = async ({
 };
 
 export const supabaseModel: LiveModel<ApiConnectorType.SUPABASE> =
-    defineLiveModel({
-        // Every table is its own explore, named after it; all start on
-        explores: [],
+    defineLiveCatalogModel({
+        // Every table is its own table and explore, named after it
+        catalog: { kind: 'records', tables: [] },
+        models: [],
         scan: scanSupabaseTables,
         metadata: z.object({
             tables: z
                 .record(z.string(), tableSchema.optional().catch(undefined))
                 .optional(),
         }),
-        extend: ({ tables }) => ({
-            explores: Object.entries(tables ?? {}).flatMap(
+        extend: ({ tables }) => {
+            const scanned = Object.entries(tables ?? {}).flatMap(
                 ([table, definition]) =>
-                    definition
-                        ? [toSupabaseTableExplore(table, definition)]
-                        : [],
-            ),
-        }),
+                    definition ? [toSupabaseTable(table, definition)] : [],
+            );
+            return {
+                catalog: { tables: scanned.map(({ table }) => table) },
+                explores: scanned.map(({ table, model }) =>
+                    buildLiveExploreDefinition(table, model),
+                ),
+            };
+        },
     });

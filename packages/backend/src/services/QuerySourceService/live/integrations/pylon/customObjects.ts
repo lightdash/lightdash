@@ -10,10 +10,13 @@ import {
 } from '@lightdash/common';
 import { z } from 'zod';
 import {
-    dimension,
+    column,
     toLiveModelName,
-    type LiveDimensionDefinition,
-    type LiveExploreDefinition,
+    toUniqueLiveColumnKeys,
+    type LiveCatalogColumn,
+    type LiveCatalogTable,
+    type LiveDefaultModel,
+    type LiveModelDimension,
     type LiveRuntime,
 } from '../../sdk';
 import {
@@ -186,7 +189,7 @@ const toLabel = (slug: string) => {
 const toFieldName = (slug: string) => {
     const name = slug.toLowerCase().replace(/[^a-z0-9_]+/g, '_');
     return /^[a-z]/.test(name) &&
-        !PYLON_CUSTOM_OBJECT_COLUMNS.some((column) => column === name)
+        !PYLON_CUSTOM_OBJECT_COLUMNS.some((record) => record === name)
         ? name
         : `field_${name}`;
 };
@@ -194,68 +197,95 @@ const toFieldName = (slug: string) => {
 const CUSTOM_FIELD_HINT =
     'Values are the text Pylon stores: select fields show option slugs, and several values are joined with commas.';
 
-const toCustomFieldDimensions = (
+/** A column and a dimension per custom field, after the `taken` column keys. */
+const toCustomFieldColumns = (
     fields: string[],
     filterOperators: FilterOperator[],
-): LiveDimensionDefinition[] => {
-    const taken = new Set<string>();
-    return fields.flatMap((slug) => {
+    taken: Iterable<string>,
+): { columns: LiveCatalogColumn[]; dimensions: LiveModelDimension[] } => {
+    const names = new Set<string>();
+    const kept = fields.flatMap((slug) => {
         const name = toFieldName(slug);
-        if (taken.has(name)) return [];
-        taken.add(name);
-        return [
-            dimension({
-                name,
-                apiName: toPylonCustomFieldApiName(slug),
-                label: toLabel(slug),
+        if (names.has(name)) return [];
+        names.add(name);
+        return [{ slug, name }];
+    });
+    const keys = toUniqueLiveColumnKeys(
+        kept.map(({ slug }) => toPylonCustomFieldApiName(slug)),
+        taken,
+    );
+    return {
+        columns: kept.map(({ slug }, index) =>
+            column({
+                key: keys[index],
+                vendorKey: toPylonCustomFieldApiName(slug),
                 type: DimensionType.STRING,
                 filterOperators,
-                description: `The ${slug} custom field in Pylon.`,
-                aiHint: CUSTOM_FIELD_HINT,
             }),
-        ];
-    });
+        ),
+        dimensions: kept.map(({ slug, name }, index) => ({
+            name,
+            column: keys[index],
+            label: toLabel(slug),
+            description: `The ${slug} custom field in Pylon.`,
+            aiHint: CUSTOM_FIELD_HINT,
+        })),
+    };
 };
 
 /**
- * One custom object type's explore: the fields every record has, then one
- * per custom field a Refresh saw. Named for the type, unless that is a
- * fixed explore's name.
+ * One custom object type's table and default model: the fields every
+ * record has, then one per custom field a Refresh saw. Named for the type,
+ * unless that is a fixed explore's name.
  */
-export const toPylonCustomObjectExplore = (
+export const toPylonCustomObjectTable = (
     { type, fields }: PylonCustomObjectType,
     {
         reservedNames,
         maxRows,
-        recordDimensions,
+        record,
         customFieldFilters,
     }: {
         reservedNames: readonly string[];
         maxRows: number;
-        recordDimensions: LiveDimensionDefinition[];
+        /** The columns every record has, and the model's dimensions over them. */
+        record: {
+            columns: LiveCatalogColumn[];
+            dimensions: LiveModelDimension[];
+        };
         customFieldFilters: FilterOperator[];
     },
-): LiveExploreDefinition => {
+): { table: LiveCatalogTable; model: LiveDefaultModel } => {
     const modelName = toLiveModelName(type);
+    const name = reservedNames.includes(modelName)
+        ? toLiveModelName(`custom_${modelName}`)
+        : modelName;
     const label = toLabel(type);
+    const scanned = toCustomFieldColumns(
+        fields,
+        customFieldFilters,
+        record.columns.map(({ key }) => key),
+    );
     return {
-        name: reservedNames.includes(modelName)
-            ? toLiveModelName(`custom_${modelName}`)
-            : modelName,
-        apiName: type,
-        label,
-        description: `${label} records in Pylon (a custom object type of the workspace), one row per record.`,
-        aiHint: `Read live from Pylon custom object search, one row per record; a query reads at most ${maxRows.toLocaleString(
-            'en-US',
-        )} records. There are no metrics: count by aggregating rows. ${CUSTOM_FIELD_HINT} A custom field shows once a record carried it at a Refresh.`,
-        maxDimensions: null,
-        maxMetrics: null,
-        dateRange: null,
-        incompatible: [],
-        dimensions: [
-            ...recordDimensions,
-            ...toCustomFieldDimensions(fields, customFieldFilters),
-        ],
-        metrics: [],
+        table: {
+            name,
+            apiName: type,
+            maxDimensions: null,
+            maxMetrics: null,
+            dateRange: null,
+            incompatible: [],
+            columns: [...record.columns, ...scanned.columns],
+        },
+        model: {
+            name,
+            table: name,
+            label,
+            description: `${label} records in Pylon (a custom object type of the workspace), one row per record.`,
+            aiHint: `Read live from Pylon custom object search, one row per record; a query reads at most ${maxRows.toLocaleString(
+                'en-US',
+            )} records. There are no metrics: count by aggregating rows. ${CUSTOM_FIELD_HINT} A custom field shows once a record carried it at a Refresh.`,
+            dimensions: [...record.dimensions, ...scanned.dimensions],
+            metrics: [],
+        },
     };
 };
