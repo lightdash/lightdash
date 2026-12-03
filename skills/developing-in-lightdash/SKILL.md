@@ -50,6 +50,7 @@ Build and deploy Lightdash analytics projects. This skill covers the **semantic 
 | **Not updating dashboard tiles after renaming a chart** | Dashboard tile still shows old title — `title` and `chartName` are independent overrides that do NOT auto-update | Download the dashboard, find tiles with matching `chartSlug`, update `title` and `chartName` to match (see [checklist](#chart-and-dashboard-checklist)) |
 | **Including unused dimensions in metricQuery** | "Results may be incorrect" warning — extra dimensions change SQL grouping and produce wrong numbers | Every dimension in `metricQuery.dimensions` must appear in the chart config. For cartesian: `layout.xField`, `layout.yField`, or `pivotConfig.columns` |
 | **Unsorted YAML keys** | `lightdash upload` warns "unsorted YAML keys" and diffs become noisy | Always sort keys alphabetically at every nesting level — the CLI writes with `sortKeys: true` |
+| **Summing a snapshot value across time, or pre-computing a per-customer or group total in a dbt model** | Balances, inventory, and headcount are counted once per day, and a pre-computed total can't follow the query's dimensions and filters | Add `semi_additive` (snapshot values) or `level_of_detail` (per-entity averages, share-of-total denominators) to the metric — see "Choosing a Metric for a Non-Standard Grain" in the [Metrics Reference](./resources/metrics-reference.md) |
 | **Deploying to wrong project** | Overwrites production content | Always run `lightdash config get-project` before deploying |
 | **Downloading content into the dbt project and committing it** | The repository gains dashboard, chart, or data app files nobody maintains, and they go stale as soon as someone edits the content in the UI | Download to a scratch directory, upload, then delete it. Commit content only when the user asks or the repository already tracks it (see [Content Workflow](#content-workflow)) |
 | **Missing `contentType` field** | Content type can't be determined without relying on directory structure | Always include `contentType: chart`, `contentType: dashboard`, or `contentType: sql_chart` at the top level |
@@ -191,6 +192,8 @@ For a weekly chart of "the last 12 weeks up to today" where every week starts on
 4. **Deploy**: `lightdash deploy`
 
 See [Metrics Reference](./resources/metrics-reference.md) and [Dimensions Reference](./resources/dimensions-reference.md) for configuration options.
+
+Before you add a metric for a balance or other snapshot value, a per-entity average, or a share of total, read "Choosing a Metric for a Non-Standard Grain" in the Metrics Reference. The `semi_additive` and `level_of_detail` metric properties cover these cases in model YAML. Custom metrics in chart YAML (`additionalMetrics`) can't use them.
 
 ### Creating a Pure Lightdash Project from a Warehouse Catalog
 
@@ -355,7 +358,7 @@ See [CLI Reference](./resources/cli-reference.md) for full command documentation
 The semantic layer defines your data model. See individual references for full configuration:
 
 - [Tables Reference](./resources/tables-reference.md) — queryable entities, labels, joins
-- [Metrics Reference](./resources/metrics-reference.md) — aggregated calculations (`count`, `sum`, `average`, `min`, `max`, `number`, etc.)
+- [Metrics Reference](./resources/metrics-reference.md) — aggregated calculations (`count`, `sum`, `average`, `min`, `max`, `number`, etc.), semi-additive metrics (`semi_additive`), and level of detail metrics (`level_of_detail`)
 - [Dimensions Reference](./resources/dimensions-reference.md) — attributes for grouping/filtering (`string`, `number`, `boolean`, `date`, `timestamp`)
 - [Joins Reference](./resources/joins-reference.md) — cross-table relationships
 - [User Attributes Reference](./resources/user-attributes-reference.md) — SQL variables, row-level security, access control

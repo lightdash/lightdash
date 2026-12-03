@@ -1,5 +1,4 @@
 import {
-    FeatureFlags,
     SEED_ORG_1,
     type ComposerChart,
     type Dashboard,
@@ -16,7 +15,6 @@ import {
 import { postgresWarehouseConfig } from '../helpers/projects';
 import { testContentName, uniqueName } from '../helpers/test-isolation';
 
-const flagUrl = `/api/v2/feature-flag/${FeatureFlags.ComposerCharts}`;
 const rolesUrl = `/api/v2/orgs/${SEED_ORG_1.organization_uuid}/roles`;
 const assignmentUrl = (projectUuid: string, userUuid: string) =>
     `/api/v2/projects/${projectUuid}/roles/assignments/user/${userUuid}`;
@@ -44,7 +42,6 @@ describe('Promoting a composer dashboard into an upstream space that does not ex
     let admin: ApiClient;
     let memberEmail: string;
     let memberUuid: string;
-    let clearFlag = false;
     const roleUuids: Record<'restricted' | 'allowed', string | null> = {
         restricted: null,
         allowed: null,
@@ -184,13 +181,6 @@ describe('Promoting a composer dashboard into an upstream space that does not ex
 
     beforeAll(async () => {
         admin = await login();
-        const flag = await admin.get<Body<{ enabled: boolean }>>(flagUrl);
-        if (!flag.body.results.enabled) {
-            expect((await admin.post(flagUrl, { enabled: true })).status).toBe(
-                200,
-            );
-            clearFlag = true;
-        }
         [sourceProjectUuid, upstreamProjectUuid] = await Promise.all(
             projectNames.map(createProject),
         );
@@ -255,12 +245,6 @@ describe('Promoting a composer dashboard into an upstream space that does not ex
                 );
                 if (deleted.status !== 200) failures.push(`project ${name}`);
             }
-        }
-        if (clearFlag) {
-            const cleared = await admin.delete(flagUrl, {
-                failOnStatusCode: false,
-            });
-            if (cleared.status !== 200) failures.push('composer flag');
         }
         expect(failures).toEqual([]);
     });

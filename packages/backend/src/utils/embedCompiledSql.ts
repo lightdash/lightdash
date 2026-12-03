@@ -14,6 +14,8 @@ export const redactFieldSql = <T extends Field>(field: T): T => ({
     ...('compiledSql' in field ? { compiledSql: '' } : {}),
     compiledValueSql: undefined,
     compiledDistinctKeys: undefined,
+    compiledSemiAdditive: undefined,
+    compiledLevelOfDetail: undefined,
     compiledRelativeDateFilters: undefined,
     compiledTimestampFilters: undefined,
 });

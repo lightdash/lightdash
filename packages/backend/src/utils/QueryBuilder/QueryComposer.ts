@@ -75,6 +75,8 @@ export type QueryComposerContext = {
      *  UTC wrap dbt dimensions get at compile time. */
     convertTimestampsToUtc?: boolean;
     applyDateZoomToFilters?: boolean;
+    // The metric whose underlying data this query shows.
+    underlyingDataMetricId?: string;
     queryExecutionContext?: QueryExecutionContext;
     /**
      * Flag-gated timezone echoed to clients and persisted with the query.
@@ -138,6 +140,7 @@ export class QueryComposer {
             dataTimezone,
             convertTimestampsToUtc,
             applyDateZoomToFilters,
+            underlyingDataMetricId,
             queryExecutionContext,
         } = this.context;
 
@@ -209,6 +212,7 @@ export class QueryComposer {
             columnTimezone,
             dataTimezone,
             totalConfiguration,
+            underlyingDataMetricId,
             queryExecutionContext,
         });
         return this.queryBuilder;

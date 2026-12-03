@@ -79,3 +79,29 @@ it.each(['x__model_202410', 'scores__model_202410', 'customer__model_facade'])(
         expect(validateExplorePublication(explore)).toBe(explore);
     },
 );
+
+it('names the model of the unresolved SQL reference, not of a literal', () => {
+    const unresolved = getDeferredExploreName({ unique_id: 'model.a.c' });
+    const result = validateExplorePublication({
+        ...valid,
+        tables: {
+            orders: {
+                name: 'orders',
+                dimensions: {
+                    id: {
+                        sql: `'${temporary}' || __model_facade.id || ${unresolved}.id`,
+                    },
+                },
+            },
+        },
+    } as unknown as Explore);
+    expect(result).toMatchObject({
+        errors: [
+            {
+                message: expect.stringContaining(
+                    'reference to "primary:model.a.c" at "explore.tables.orders.dimensions.id.sql"',
+                ),
+            },
+        ],
+    });
+});

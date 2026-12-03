@@ -18,7 +18,7 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../auth/account';
-import { isAuthenticated } from './authentication';
+import { isAuthenticated, unauthorisedInDemo } from './authentication';
 import { BaseController } from './baseController';
 
 @Route('/api/v1/user/mobile/app-links')
@@ -30,7 +30,7 @@ export class MobileAppController extends BaseController {
      * after 30 minutes
      * @summary Create mobile app link
      */
-    @Middlewares([isAuthenticated])
+    @Middlewares([isAuthenticated, unauthorisedInDemo])
     @SuccessResponse('200', 'Success')
     @Post('/')
     @OperationId('CreateMobileAppLink')

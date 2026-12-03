@@ -2067,7 +2067,11 @@ Migrate to the v2 async query flow: [Execute SQL query](https://docs.lightdash.c
      * Replace all YAML-defined tags in a project
      * @summary Replace YAML tags
      */
-    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @Middlewares([
+        allowApiKeyAuthentication,
+        isAuthenticated,
+        unauthorisedInDemo,
+    ])
     @SuccessResponse('200', 'Success')
     @Put('{projectUuid}/tags/yaml')
     @OperationId('replaceYamlTags')

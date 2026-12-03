@@ -115,6 +115,7 @@ import {
     toComposerNodeColumns,
     toolRenderChartArgsSchemaTransformed,
     ToolRenderChartArgsTransformed,
+    toolRunQueryArgsSchemaPersisted,
     toolRunQueryArgsSchemaTransformed,
     ToolRunQueryCustomChartTypeConfig,
     toolRunQueryExpressionArgsSchemaV2Mcp,
@@ -247,6 +248,7 @@ import { getSearchFieldValues } from '../ai/tools/searchFieldValues';
 import { formatToolJsonOutput } from '../ai/tools/toolOutputFormat';
 import type { DocumentContentResult } from '../ai/types/aiAgentDependencies';
 import { toAbsoluteHref } from '../ai/utils/absoluteHref';
+import { anchorStructuredFilterDates } from '../ai/utils/anchorStructuredFilterDates';
 import {
     getQueryTimezoneIfNeeded,
     renderAppliedParameters,
@@ -1633,6 +1635,10 @@ export class McpService extends BaseService {
             canRunSql: await this.isRunSqlEnabled(user, projectUuid),
             sqlDisabledMessage:
                 'This pipeline contains "sql" nodes, which need SQL Runner access this user lacks in this project. Rebuild the pipeline without sql nodes (semanticLayer and duckdb nodes are still available).',
+            filterTimezone: await this.projectService.getAiFilterTimezone(
+                user,
+                projectUuid,
+            ),
         });
         if ('error' in built) return mcpQueryTool.result.error(built.error);
         const {
@@ -4332,6 +4338,12 @@ export class McpService extends BaseService {
                 const activeAgent = activeProject?.availableAgents.find(
                     (agent) => agent.agentUuid === activeAgentUuid,
                 );
+                const activeProjectTimezone = activeProject
+                    ? await this.projectService.getAiFilterTimezone(
+                          McpService.getAccount(ctx).user,
+                          activeProject.projectUuid,
+                      )
+                    : null;
                 const structuredContent = {
                     activeProject: activeProject
                         ? {
@@ -4345,6 +4357,7 @@ export class McpService extends BaseService {
                                   metadata.projectUuid === activeProjectUuid
                                       ? metadata.tags
                                       : null,
+                              timezone: activeProjectTimezone,
                           }
                         : null,
                     activeAgent:
@@ -4635,7 +4648,12 @@ export class McpService extends BaseService {
                     try {
                         const deadlineMs =
                             Date.now() + McpService.getMcpQueryWaitMs(extra);
-                        const { account } = McpService.getAccount(ctx);
+                        const { account, user } = McpService.getAccount(ctx);
+                        const filterTimezone =
+                            await this.projectService.getAiFilterTimezone(
+                                user,
+                                projectUuid,
+                            );
                         let queryTool: ToolRunQueryArgsTransformed;
                         if (queryTools.filterExpressionsEnabled) {
                             const expressionToolArgs =
@@ -4662,6 +4680,7 @@ export class McpService extends BaseService {
                                                 table: exploreName,
                                             }),
                                         ),
+                                    timezone: filterTimezone,
                                 });
                             if (!resolution.success) {
                                 return runMetricQueryTool.result.error(
@@ -4672,10 +4691,31 @@ export class McpService extends BaseService {
                             }
                             queryTool = resolution.data.transformed;
                         } else {
-                            queryTool =
-                                toolRunQueryArgsSchemaTransformed.parse(
+                            const structuredArgs =
+                                toolRunQueryArgsSchemaPersisted.parse(
                                     argsWithProject,
                                 );
+                            const toolsRuntime = await this.getToolsRuntime(
+                                ctx,
+                                projectUuid,
+                                args.agentUuid,
+                            );
+                            const explore = unwrapMcpRuntimeResult(
+                                await toolsRuntime.getExplore({
+                                    table: structuredArgs.queryConfig
+                                        .exploreName,
+                                }),
+                            );
+                            queryTool = toolRunQueryArgsSchemaTransformed.parse(
+                                {
+                                    ...structuredArgs,
+                                    queryConfig: anchorStructuredFilterDates(
+                                        structuredArgs.queryConfig,
+                                        explore,
+                                        filterTimezone,
+                                    ),
+                                },
+                            );
                         }
                         const {
                             query,
@@ -5018,6 +5058,12 @@ export class McpService extends BaseService {
                             ),
                         enableFilterExpressions:
                             queryTools.filterExpressionsEnabled,
+                        filterTimezone: queryTools.filterExpressionsEnabled
+                            ? await this.projectService.getAiFilterTimezone(
+                                  McpService.getAccount(ctx).user,
+                                  projectUuid,
+                              )
+                            : null,
                     });
                     const result = await searchFieldValuesTool.execute!(
                         searchFieldValuesArgs,

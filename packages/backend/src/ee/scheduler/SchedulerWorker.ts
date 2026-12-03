@@ -423,6 +423,14 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                 },
             },
             {
+                task: EE_SCHEDULER_TASKS.SUMMARIZE_QUERY_USAGE,
+                pattern: '5 1 * * *', // 01:05 UTC daily, after the midnight Autopilot runs
+                options: {
+                    backfillPeriod: 24 * 3600 * 1000,
+                    maxAttempts: 3,
+                },
+            },
+            {
                 task: EE_SCHEDULER_TASKS.CLEAN_RATE_COUNTERS,
                 pattern: '50 0 * * *', // 00:50 UTC daily
                 options: {
@@ -552,6 +560,13 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                     );
                 Logger.info(
                     `MCP tool call cleanup completed. Records deleted: ${deleted}; session client info deleted: ${deletedSessionClientInfo}`,
+                );
+            },
+            [EE_SCHEDULER_TASKS.SUMMARIZE_QUERY_USAGE]: async () => {
+                const { writtenDays, deletedDays } =
+                    await this.managedAgentService.summarizeDailyQueryUsage();
+                Logger.info(
+                    `Query usage summary completed. Days written: ${writtenDays.join(', ') || 'none'}; days past retention deleted: ${deletedDays}`,
                 );
             },
             [EE_SCHEDULER_TASKS.CLEAN_RATE_COUNTERS]: async () => {

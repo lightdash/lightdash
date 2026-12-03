@@ -1,3 +1,78 @@
+## [3.501.2](https://github.com/lightdash/lightdash/compare/3.501.1...3.501.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **autopilot:** read pre-aggregate candidates from a daily usage summary ([#33892](https://github.com/lightdash/lightdash/issues/33892)) ([66ab56a](https://github.com/lightdash/lightdash/commit/66ab56ab72074b87bce7aa4de7a24cda4e071e68))
+
+## [3.501.1](https://github.com/lightdash/lightdash/compare/3.501.0...3.501.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ai:** read date-only timestamp filter values in the project time zone ([#33877](https://github.com/lightdash/lightdash/issues/33877)) ([e102d6a](https://github.com/lightdash/lightdash/commit/e102d6ada1cf6088ab03c0a6a4497513aa584976))
+* **ai:** read structured date-only timestamp filters in the project time zone ([#33878](https://github.com/lightdash/lightdash/issues/33878)) ([b280d9a](https://github.com/lightdash/lightdash/commit/b280d9a908659c3fe32b127684a919925c72bbf1))
+* **backend:** publish explores whose lineage holds a model without an explore after refresh ([#33919](https://github.com/lightdash/lightdash/issues/33919)) ([8603562](https://github.com/lightdash/lightdash/commit/8603562b4a85f2e63948061c61586ab98ec0a098))
+
+# [3.501.0](https://github.com/lightdash/lightdash/compare/3.500.0...3.501.0) (2026-12-03)
+
+
+### Features
+
+* show create and export actions as a book-a-call prompt in demo mode ([#33954](https://github.com/lightdash/lightdash/issues/33954)) ([95d5c10](https://github.com/lightdash/lightdash/commit/95d5c10c6ef6c7ba49bdd55ebca147b688200aac))
+
+# [3.500.0](https://github.com/lightdash/lightdash/compare/3.499.0...3.500.0) (2026-12-03)
+
+
+### Features
+
+* **backend:** refuse non-allow-listed writes in demo mode ([#33955](https://github.com/lightdash/lightdash/issues/33955)) ([0a218af](https://github.com/lightdash/lightdash/commit/0a218af18ca550dce178ed6fa2ac8a08a873dcb2))
+
+# [3.499.0](https://github.com/lightdash/lightdash/compare/3.498.0...3.499.0) (2026-12-03)
+
+
+### Features
+
+* **explorer:** explain semi-additive and level of detail metrics on hover ([#33953](https://github.com/lightdash/lightdash/issues/33953)) ([c339372](https://github.com/lightdash/lightdash/commit/c339372ca761a1797c8ed57410177272d70e43bb))
+
+# [3.498.0](https://github.com/lightdash/lightdash/compare/3.497.1...3.498.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **backend:** block Autopilot writes in demo mode ([#33934](https://github.com/lightdash/lightdash/issues/33934)) ([f0ec4bf](https://github.com/lightdash/lightdash/commit/f0ec4bfc685745e9734d9f4d96efe25d92818552))
+* **backend:** block content-as-code upserts and related writes in demo mode ([#33935](https://github.com/lightdash/lightdash/issues/33935)) ([9bbdd18](https://github.com/lightdash/lightdash/commit/9bbdd183e5b01d6f7dc6c8e578af0a682d65b6a3))
+* **backend:** block MCP and credential-minting routes in demo mode ([#33938](https://github.com/lightdash/lightdash/issues/33938)) ([28755fd](https://github.com/lightdash/lightdash/commit/28755fd293cfa0bacb2bb3ca91cc3876827d9be9))
+* **frontend:** hide Headway and mobile app prompts in demo mode ([#33932](https://github.com/lightdash/lightdash/issues/33932)) ([7af4e29](https://github.com/lightdash/lightdash/commit/7af4e299da57506a94724d6ab5dc5e7191e17675))
+
+
+### Features
+
+* track semi-additive and level of detail metric usage in analytics ([#33952](https://github.com/lightdash/lightdash/issues/33952)) ([6aa63ac](https://github.com/lightdash/lightdash/commit/6aa63ac5587a3a37b545aa08966b139363afc4fd))
+
+## [3.497.1](https://github.com/lightdash/lightdash/compare/3.497.0...3.497.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **backend:** block AI readiness, live activity and app state writes in demo mode ([#33937](https://github.com/lightdash/lightdash/issues/33937)) ([d98507b](https://github.com/lightdash/lightdash/commit/d98507b15b950e85cefa40bc4cb81f9015441ae3))
+* **backend:** block embed config, direct access and warehouse credential writes in demo mode ([#33936](https://github.com/lightdash/lightdash/issues/33936)) ([b0f6cfd](https://github.com/lightdash/lightdash/commit/b0f6cfd1f857b57fb8b8408af5c4fc5938eeaf0e))
+* **backend:** block the v2 content move and delete routes in demo mode ([#33933](https://github.com/lightdash/lightdash/issues/33933)) ([f4a8548](https://github.com/lightdash/lightdash/commit/f4a8548d0a7ed40ce97fa3ce4c93690684d716a3))
+
+# [3.497.0](https://github.com/lightdash/lightdash/compare/3.496.0...3.497.0) (2026-12-02)
+
+
+### Features
+
+* **homepage:** flip positive color on homepage metric cards ([#33916](https://github.com/lightdash/lightdash/issues/33916)) ([619cb92](https://github.com/lightdash/lightdash/commit/619cb92a04314f3ee5722196c79975aad7a136d1))
+
+# [3.496.0](https://github.com/lightdash/lightdash/compare/3.495.3...3.496.0) (2026-12-02)
+
+
+### Features
+
+* **semantic-layer:** add semi-additive and level of detail metrics ([#33864](https://github.com/lightdash/lightdash/issues/33864)) ([6c5c82a](https://github.com/lightdash/lightdash/commit/6c5c82ad313479ab9421135de6ff73ec4793622e))
+
 ## [3.495.3](https://github.com/lightdash/lightdash/compare/3.495.2...3.495.3) (2026-12-02)
 
 

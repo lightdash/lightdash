@@ -68,6 +68,7 @@ import {
     allowApiKeyAuthentication,
     getDeprecatedRouteMiddleware,
     isAuthenticated,
+    unauthorisedInDemo,
 } from '../../controllers/authentication';
 import { BaseController } from '../../controllers/baseController';
 import { AppGenerateService } from '../services/AppGenerateService/AppGenerateService';
@@ -144,7 +145,11 @@ export class EmbedController extends BaseController {
         };
     }
 
-    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @Middlewares([
+        allowApiKeyAuthentication,
+        isAuthenticated,
+        unauthorisedInDemo,
+    ])
     @SuccessResponse('201', 'Success')
     @Post('/config')
     @OperationId('saveEmbedConfig')
@@ -174,6 +179,7 @@ export class EmbedController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         getDeprecatedRouteMiddleware(new Date('2026-06-10'), {
             suffixMessage:
                 'Use PATCH /api/v1/embed/{projectUuid}/config instead.',
@@ -209,7 +215,11 @@ export class EmbedController extends BaseController {
      * @param body Contains dashboardUuids, allowAllDashboards, chartUuids, allowAllCharts, appUuids, allowAllApps
      * @returns Empty response with status 'ok'
      */
-    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @Middlewares([
+        allowApiKeyAuthentication,
+        isAuthenticated,
+        unauthorisedInDemo,
+    ])
     @SuccessResponse('200', 'Success')
     @Patch('/config')
     @OperationId('updateEmbedConfig')
@@ -233,7 +243,11 @@ export class EmbedController extends BaseController {
 
     @SuccessResponse('200', 'Success')
     @Post('/get-embed-url')
-    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @Middlewares([
+        allowApiKeyAuthentication,
+        isAuthenticated,
+        unauthorisedInDemo,
+    ])
     @OperationId('getEmbedUrl')
     async getEmbedUrl(
         @Request() req: express.Request,

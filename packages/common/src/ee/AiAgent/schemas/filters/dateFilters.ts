@@ -14,6 +14,9 @@ import {
 } from './filterDescriptionUtils';
 import { filterJsonExamplesForOperators } from './filterExamples';
 
+export const TIMESTAMP_DATE_ONLY_FILTER_GUIDANCE =
+    'On timestamp fields a date-only value means midnight in the project time zone (UTC when unset); as an inclusive upper bound (lessThanOrEqual, or the second inBetween value) it means 23:59:59 that day. When you report such a result, name the project time zone.';
+
 const dateOrDateTimeSchema = z
     .union([z.string().date(), isoDateTimeStringSchema])
     .describe(

@@ -531,7 +531,7 @@ const autopilotToolDefinitionList = [
     },
     {
         description:
-            'Get explores where users burn warehouse time on repeated queries that a pre-aggregate could serve. Ranks explores by total warehouse execution time over the window, with the most common query shapes, existing pre-aggregate hit/miss stats by miss reason, and a suggested pre_aggregates YAML definition that has been validated against the project semantic layer. Queries already served by a pre-aggregate are excluded from the ranking. Reporting only: propose the YAML to admins via log_insight, never write dbt files.',
+            'Get explores where users burn warehouse time on repeated queries that a pre-aggregate could serve. Ranks explores by total warehouse execution time over the window, from query usage summarised once a day (the most recent day or two may not be included yet; summarized_days_in_window says how many days of the window are summarised, so 0 means no data yet rather than no candidates), with query count, average warehouse time and query contexts, the most common query shapes, existing pre-aggregate hit/miss stats by miss reason, and a suggested pre_aggregates YAML definition that has been validated against the project semantic layer. Queries already served by a pre-aggregate count toward warehouse time but not toward min_queries or top shapes. Reporting only: propose the YAML to admins via log_insight, never write dbt files.',
         inputSchema: z.object({
             limit: optionalNumber(
                 'Max candidate explores to return (default 10)',
@@ -540,7 +540,7 @@ const autopilotToolDefinitionList = [
                 'Minimum warehouse queries in the window for an explore to qualify (default 10)',
             ),
             window_days: optionalNumber(
-                'Days of query history to analyze (default 30)',
+                'Days of summarised query usage to analyze (default 30)',
             ),
         }),
         name: 'get_preagg_candidates',

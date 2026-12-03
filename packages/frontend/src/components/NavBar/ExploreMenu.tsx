@@ -9,12 +9,15 @@ import {
 import { memo, useState, type FC } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router';
 import { useCanCreateDataApp } from '../../features/apps/hooks/useCanCreateDataApp';
+import { openDemoBookCallPrompt } from '../../features/demoMode/openDemoBookCallPrompt';
+import { useIsDemoMode } from '../../features/demoMode/useIsDemoMode';
 import DocumentCreateModal from '../../features/documents/DocumentCreateModal';
 import { useContentAuthoringEnabled } from '../../hooks/useContentAuthoringEnabled';
 import { useOptionalProjectRoute } from '../../hooks/useProjectRoute';
 import useCreateInAnySpaceAccess from '../../hooks/user/useCreateInAnySpaceAccess';
 import { useServerFeatureFlag } from '../../hooks/useServerOrClientFeatureFlag';
 import { Can } from '../../providers/Ability';
+import { useAbilityContext } from '../../providers/Ability/useAbilityContext';
 import useApp from '../../providers/App/useApp';
 import {
     DashboardIcon,
@@ -54,6 +57,17 @@ const ExploreMenu: FC<Props> = memo((props) => {
     const { user } = useApp();
     const dataAppsFlag = useServerFeatureFlag(FeatureFlags.EnableDataApps);
     const canCreateDataApp = useCanCreateDataApp(projectUuid);
+    // The public demo shows New > Dashboard and New > Data App to everyone
+    // and opens the book-a-call prompt in place of the action
+    const isDemoMode = useIsDemoMode();
+    const ability = useAbilityContext();
+    const canManageExplore = ability.can(
+        'manage',
+        subject('Explore', {
+            organizationUuid: user.data?.organizationUuid,
+            projectUuid,
+        }),
+    );
 
     const [isOpen, setIsOpen] = useState(false);
     const [isCreateSpaceOpen, setIsCreateSpaceOpen] = useState(false);
@@ -72,13 +86,7 @@ const ExploreMenu: FC<Props> = memo((props) => {
 
     return (
         <>
-            <Can
-                I="manage"
-                this={subject('Explore', {
-                    organizationUuid: user.data?.organizationUuid,
-                    projectUuid,
-                })}
-            >
+            {(canManageExplore || isDemoMode) && (
                 <Menu
                     position="bottom-start"
                     arrowOffset={16}
@@ -110,7 +118,7 @@ const ExploreMenu: FC<Props> = memo((props) => {
                     </Menu.Target>
 
                     <Menu.Dropdown>
-                        {contentAuthoringEnabled && (
+                        {contentAuthoringEnabled && canManageExplore && (
                             <LargeMenuItem
                                 component={Link}
                                 title="Chart"
@@ -148,17 +156,24 @@ const ExploreMenu: FC<Props> = memo((props) => {
                                 icon={IconTerminal2}
                             />
                         )}
-                        {contentAuthoringEnabled && userCanCreateDashboards && (
-                            <LargeMenuItem
-                                title="Dashboard"
-                                description="Arrange multiple charts into a single view."
-                                onClick={() => setIsCreateDashboardOpen(true)}
-                                icon={DashboardIcon}
-                                data-testid="ExploreMenu/NewDashboardButton"
-                                data-tour-nav="new-dashboard"
-                                data-tour-hint="Choose Dashboard"
-                            />
-                        )}
+                        {contentAuthoringEnabled &&
+                            (userCanCreateDashboards || isDemoMode) && (
+                                <LargeMenuItem
+                                    title="Dashboard"
+                                    description="Arrange multiple charts into a single view."
+                                    onClick={() =>
+                                        isDemoMode
+                                            ? openDemoBookCallPrompt(
+                                                  'createDashboard',
+                                              )
+                                            : setIsCreateDashboardOpen(true)
+                                    }
+                                    icon={DashboardIcon}
+                                    data-testid="ExploreMenu/NewDashboardButton"
+                                    data-tour-nav="new-dashboard"
+                                    data-tour-hint="Choose Dashboard"
+                                />
+                            )}
 
                         {contentAuthoringEnabled && userCanCreateDocuments && (
                             <LargeMenuItem
@@ -173,18 +188,31 @@ const ExploreMenu: FC<Props> = memo((props) => {
                             />
                         )}
 
-                        {dataAppsFlag.data?.enabled && canCreateDataApp && (
+                        {dataAppsFlag.data?.enabled && isDemoMode && (
                             <LargeMenuItem
-                                component={Link}
-                                // Navigation anchor for scope walkthroughs (data-tour-via)
-                                data-tour-nav="new-app"
-                                data-tour-hint="Choose Data App"
                                 title="Data App"
                                 description="Build an interactive app powered by your data."
-                                to={`/projects/${projectUuid}/apps/generate`}
+                                onClick={() =>
+                                    openDemoBookCallPrompt('createDataApp')
+                                }
                                 icon={DataAppIcon}
+                                data-testid="ExploreMenu/NewDataAppButton"
                             />
                         )}
+                        {dataAppsFlag.data?.enabled &&
+                            !isDemoMode &&
+                            canCreateDataApp && (
+                                <LargeMenuItem
+                                    component={Link}
+                                    // Navigation anchor for scope walkthroughs (data-tour-via)
+                                    data-tour-nav="new-app"
+                                    data-tour-hint="Choose Data App"
+                                    title="Data App"
+                                    description="Build an interactive app powered by your data."
+                                    to={`/projects/${projectUuid}/apps/generate`}
+                                    icon={DataAppIcon}
+                                />
+                            )}
 
                         <Can
                             I="create"
@@ -202,7 +230,7 @@ const ExploreMenu: FC<Props> = memo((props) => {
                         </Can>
                     </Menu.Dropdown>
                 </Menu>
-            </Can>
+            )}
 
             {isCreateSpaceOpen && (
                 <AppColorSchemeScope>

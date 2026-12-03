@@ -30,6 +30,7 @@ import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
+    unauthorisedInDemo,
 } from '../../controllers/authentication';
 import { BaseController } from '../../controllers/baseController';
 import { AppStateService } from '../services/AppStateService/AppStateService';
@@ -111,6 +112,7 @@ export class AppStateController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation('AppStateController.setUserState'),
     ])
     @SuccessResponse('200', 'Success')
@@ -144,6 +146,7 @@ export class AppStateController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation('AppStateController.deleteUserState'),
     ])
     @SuccessResponse('200', 'Success')
@@ -177,6 +180,7 @@ export class AppStateController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation('AppStateController.setSharedState'),
     ])
     @SuccessResponse('200', 'Success')

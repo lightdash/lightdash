@@ -1,5 +1,9 @@
 import { subject } from '@casl/ability';
-import { AGENT_IDENTITY_SETTINGS_PATH, ProjectType } from '@lightdash/common';
+import {
+    AGENT_IDENTITY_SETTINGS_PATH,
+    LightdashMode,
+    ProjectType,
+} from '@lightdash/common';
 import {
     Anchor,
     ActionIcon,
@@ -545,10 +549,12 @@ const Settings: FC = () => {
             });
         }
 
-        allowedRoutes.push({
-            path: '/mobile',
-            element: <MobileSettingsPage />,
-        });
+        if (health?.mode !== LightdashMode.DEMO) {
+            allowedRoutes.push({
+                path: '/mobile',
+                element: <MobileSettingsPage />,
+            });
+        }
 
         if (
             (dataAppsFlag?.enabled || isChartStudioAvailable) &&
@@ -959,6 +965,7 @@ const Settings: FC = () => {
         hasSocialLogin,
         showImpersonationPanel,
         health?.license?.valid,
+        health?.mode,
         health?.hasSlack,
         health?.hasGithub,
         health?.hasGitlab,

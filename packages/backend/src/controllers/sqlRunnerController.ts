@@ -634,7 +634,11 @@ export class SqlRunnerController extends BaseController {
      * Update a virtual view
      * @summary Update virtual view
      */
-    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @Middlewares([
+        allowApiKeyAuthentication,
+        isAuthenticated,
+        unauthorisedInDemo,
+    ])
     @SuccessResponse('200', 'Success')
     @Put('virtual-view/{name}')
     @OperationId('updateVirtualView')

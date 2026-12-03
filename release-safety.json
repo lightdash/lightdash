@@ -1,14 +1,29 @@
 {
   "schemaVersion": "2",
-  "version": "3.495.3",
-  "previousVersion": "3.495.2",
-  "releaseDate": "2026-12-02T18:22:44.987Z",
+  "version": "3.501.2",
+  "previousVersion": "3.501.1",
+  "releaseDate": "2026-12-03T07:21:41.230Z",
   "migrations": {
-    "present": false,
-    "count": 0,
+    "present": true,
+    "count": 1,
     "coreCount": 0,
-    "eeCount": 0,
-    "files": []
+    "eeCount": 1,
+    "files": [
+      {
+        "name": "20261202120000_create_managed_agent_query_usage.ts",
+        "edition": "ee",
+        "tables": [
+          "managed_agent_query_usage_daily",
+          "managed_agent_query_usage_summarized_days",
+          "projects"
+        ],
+        "heaviness": {
+          "locksTable": true,
+          "rewritesTable": false,
+          "scansTable": true
+        }
+      }
+    ]
   },
   "compatibility": {
     "rollingUpdateSafe": true,
@@ -20,8 +35,11 @@
       "breaking": false,
       "changes": [],
       "breakingCount": 0,
-      "advisories": [],
-      "advisoryCount": 0
+      "advisories": [
+        "GET /api/v1/schedulers/runs/{runId}/logs — added the new `summarizeQueryUsage` enum value to the `results/logs/items/allOf[#/components/schemas/BaseSchedulerLog]/task` response property for the response status `200`",
+        "GET /api/v1/schedulers/{projectUuid}/logs — added the new `summarizeQueryUsage` enum value to the `results/data/logs/items/allOf[#/components/schemas/BaseSchedulerLog]/task` response property for the response status `200`"
+      ],
+      "advisoryCount": 2
     },
     "mcp": {
       "checked": true,

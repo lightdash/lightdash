@@ -184,6 +184,7 @@ const buildService = ({
         getPreAggCandidateExplores: vi
             .fn()
             .mockResolvedValue([{ exploreName: 'orders' }]),
+        getSummarizedQueryUsageDayCount: vi.fn().mockResolvedValue(29),
         getPreAggQueryShapes: vi.fn().mockResolvedValue([]),
         getPreAggMissStats: vi.fn().mockResolvedValue([]),
     };
@@ -232,6 +233,7 @@ const buildService = ({
         executeMetricQueryAndGetResults: vi.fn().mockResolvedValue({
             rows: [],
         }),
+        getAiFilterTimezone: vi.fn().mockResolvedValue(null),
     };
     const spacePermissionService = { resolveAccess: vi.fn() };
     const userModel = {
@@ -619,6 +621,7 @@ describe('ManagedAgentService read time-box', () => {
             'get_preagg_candidates',
             [
                 'getPreAggCandidateExplores',
+                'getSummarizedQueryUsageDayCount',
                 'getPreAggQueryShapes',
                 'getPreAggMissStats',
             ],
@@ -692,6 +695,107 @@ describe('ManagedAgentService read time-box', () => {
 
         expect(managedAgentModel.withReadDeadline).not.toHaveBeenCalled();
         expect(managedAgentModel.getRecentActions).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('ManagedAgentService daily query usage summary', () => {
+    const setup = ({
+        preAggregatesEnabled = true,
+        cleanupEnabled = true,
+        retentionDays = 32,
+    } = {}) => {
+        const { service, managedAgentModel } = buildService();
+        Object.assign((service as AnyType).lightdashConfig, {
+            preAggregates: { enabled: preAggregatesEnabled },
+            scheduler: {
+                queryHistory: {
+                    cleanup: { enabled: cleanupEnabled, retentionDays },
+                },
+            },
+        });
+        Object.assign(managedAgentModel, {
+            getQueryUsageDaysToSummarize: vi
+                .fn()
+                .mockResolvedValue(['2026-11-30', '2026-12-01']),
+            writeQueryUsageDailySummary: vi.fn().mockResolvedValue(1),
+            deleteQueryUsageDaysOlderThan: vi.fn().mockResolvedValue(4),
+        });
+        return { service, managedAgentModel: managedAgentModel as AnyType };
+    };
+
+    it('writes unwritten days oldest first and applies query history retention', async () => {
+        const { service, managedAgentModel } = setup();
+
+        await expect(service.summarizeDailyQueryUsage()).resolves.toEqual({
+            writtenDays: ['2026-11-30', '2026-12-01'],
+            deletedDays: 4,
+        });
+        expect(
+            managedAgentModel.getQueryUsageDaysToSummarize,
+        ).toHaveBeenCalledWith(31);
+        expect(
+            managedAgentModel.writeQueryUsageDailySummary.mock.calls,
+        ).toEqual([['2026-11-30'], ['2026-12-01']]);
+        expect(
+            managedAgentModel.deleteQueryUsageDaysOlderThan,
+        ).toHaveBeenCalledWith(32);
+    });
+
+    it('still writes newer days when one day fails, then fails the task', async () => {
+        const { service, managedAgentModel } = setup();
+        managedAgentModel.writeQueryUsageDailySummary.mockRejectedValueOnce(
+            new Error('bad row'),
+        );
+
+        await expect(service.summarizeDailyQueryUsage()).rejects.toThrow(
+            'Query usage summary failed for 2026-11-30',
+        );
+        expect(
+            managedAgentModel.writeQueryUsageDailySummary.mock.calls,
+        ).toEqual([['2026-11-30'], ['2026-12-01']]);
+    });
+
+    it.each([
+        [7, 6],
+        [1, 1],
+    ])(
+        'with %i retention days looks back %i days',
+        async (retentionDays, lookbackDays) => {
+            const { service, managedAgentModel } = setup({ retentionDays });
+
+            await service.summarizeDailyQueryUsage();
+
+            expect(
+                managedAgentModel.getQueryUsageDaysToSummarize,
+            ).toHaveBeenCalledWith(lookbackDays);
+        },
+    );
+
+    it('keeps summary rows when query history cleanup is off', async () => {
+        const { service, managedAgentModel } = setup({ cleanupEnabled: false });
+
+        await service.summarizeDailyQueryUsage();
+
+        expect(
+            managedAgentModel.getQueryUsageDaysToSummarize,
+        ).toHaveBeenCalledWith(31);
+        expect(
+            managedAgentModel.deleteQueryUsageDaysOlderThan,
+        ).not.toHaveBeenCalled();
+    });
+
+    it('only applies retention when pre-aggregates are off', async () => {
+        const { service, managedAgentModel } = setup({
+            preAggregatesEnabled: false,
+        });
+
+        await expect(service.summarizeDailyQueryUsage()).resolves.toEqual({
+            writtenDays: [],
+            deletedDays: 4,
+        });
+        expect(
+            managedAgentModel.getQueryUsageDaysToSummarize,
+        ).not.toHaveBeenCalled();
     });
 });
 

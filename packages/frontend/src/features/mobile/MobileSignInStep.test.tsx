@@ -6,8 +6,10 @@ import {
 } from '@lightdash/common';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../testing/testUtils';
+import MobileAppLandingPage from './MobileAppLandingPage';
 import MobileSignInLandingPage from './MobileSignInLandingPage';
 import { MobileSignInStep } from './MobileSignInStep';
 import { MOBILE_SIGN_IN_LANDING_STRINGS } from './mobileStrings';
@@ -366,19 +368,48 @@ describe('MobileSignInLandingPage', () => {
         ).toBeVisible();
     });
 
-    it.each(Object.values(LightdashMode))(
-        'uses the correct copy in %s mode',
-        (mode) => {
-            health.mode = mode;
-            renderWithProviders(<MobileSignInLandingPage />);
+    it.each(
+        Object.values(LightdashMode).filter(
+            (mode) => mode !== LightdashMode.DEMO,
+        ),
+    )('uses the correct copy in %s mode', (mode) => {
+        health.mode = mode;
+        renderWithProviders(<MobileSignInLandingPage />);
 
-            const expected =
-                mode === LightdashMode.CLOUD_BETA
-                    ? MOBILE_SIGN_IN_LANDING_STRINGS.cloudBody
-                    : MOBILE_SIGN_IN_LANDING_STRINGS.body;
-            expect(screen.getByText(expected)).toBeVisible();
-        },
-    );
+        const expected =
+            mode === LightdashMode.CLOUD_BETA
+                ? MOBILE_SIGN_IN_LANDING_STRINGS.cloudBody
+                : MOBILE_SIGN_IN_LANDING_STRINGS.body;
+        expect(screen.getByText(expected)).toBeVisible();
+    });
+});
+
+describe('mobile landing pages in demo mode', () => {
+    beforeEach(() => {
+        health.mode = LightdashMode.DEMO;
+    });
+
+    it.each([
+        ['/m/sign-in', <MobileSignInLandingPage key="sign-in" />],
+        ['/m/app', <MobileAppLandingPage key="app" />],
+    ])('sends %s home without the app pitch', (path, page) => {
+        renderWithProviders(
+            <MemoryRouter initialEntries={[path]}>
+                <Routes>
+                    <Route path={path} element={page} />
+                    <Route path="/" element={<p>Home</p>} />
+                </Routes>
+            </MemoryRouter>,
+        );
+
+        expect(screen.getByText('Home')).toBeVisible();
+        expect(
+            screen.queryByRole('heading', { name: 'Get the Lightdash app' }),
+        ).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('link', { name: 'Download on the App Store' }),
+        ).not.toBeInTheDocument();
+    });
 });
 
 describe('stripMobileSignInFragment', () => {
