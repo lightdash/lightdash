@@ -1,3 +1,15 @@
+# [3.513.0](https://github.com/lightdash/lightdash/compare/3.512.4...3.513.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* allow metric reads and hide recent-thread chips in demo mode ([#34029](https://github.com/lightdash/lightdash/issues/34029)) ([6201d16](https://github.com/lightdash/lightdash/commit/6201d163e7bf2bb08225f560d58f928aa27e92f9))
+
+
+### Features
+
+* track refused actions and book-a-call clicks in demo mode ([#33989](https://github.com/lightdash/lightdash/issues/33989)) ([2b7cb40](https://github.com/lightdash/lightdash/commit/2b7cb40720c38037fb37b92a6ab0418c6ac54080))
+
 ## [3.512.4](https://github.com/lightdash/lightdash/compare/3.512.3...3.512.4) (2026-12-03)
 
 
