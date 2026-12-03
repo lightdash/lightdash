@@ -19,6 +19,7 @@ import type { ProjectService } from '../../ProjectService/ProjectService';
 import type {
     QuerySourceClient,
     ScanSchemaArgs,
+    SourceQuerySubmissionResult,
     SubmitSourceQueryArgs,
 } from '../types';
 
@@ -141,13 +142,11 @@ export class SemanticLayerQuerySource implements QuerySourceClient {
         parameters,
         userAttributeOverrides,
         invalidateCache,
+        skipDataDefaults,
         pivotConfiguration,
         dateZoom,
         authority,
-    }: SubmitSourceQueryArgs): Promise<{
-        queryUuid: string;
-        cacheHit: boolean;
-    }> {
+    }: SubmitSourceQueryArgs): Promise<SourceQuerySubmissionResult> {
         const sourceQuery = SemanticLayerQuerySource.assertSourceQuery(query);
 
         const metricQuery = metricQueryOfSemanticNode(sourceQuery);
@@ -162,6 +161,7 @@ export class SemanticLayerQuerySource implements QuerySourceClient {
             parameters: { ...parameters, ...sourceQuery.parameters },
             userAttributeOverrides,
             invalidateCache,
+            skipDataDefaults,
             pivotConfiguration: pivotConfiguration ?? undefined,
             dateZoom: dateZoom ?? undefined,
         });
@@ -169,6 +169,7 @@ export class SemanticLayerQuerySource implements QuerySourceClient {
         return {
             queryUuid: results.queryUuid,
             cacheHit: results.cacheMetadata.cacheHit,
+            usedParametersValues: results.usedParametersValues,
         };
     }
 }

@@ -29,7 +29,6 @@ import type {
     ListThreadComposerQueryNodesFn,
     RecordSqlApprovalFn,
     RegisterThreadComposerQueryNodesFn,
-    ResolveParameterDataDefaultsFn,
     RunComposerQueriesFn,
     SearchFieldValuesFn,
     StoreToolResultsFn,
@@ -98,8 +97,6 @@ type Dependencies = {
     // Model-level definitions come from the explore.
     projectParameterDefinitions: ParameterDefinitions;
     queryTimezone: string;
-    // Looks up queried explores' data defaults for the applied-parameters report
-    resolveParameterDataDefaults: ResolveParameterDataDefaultsFn;
 };
 
 const toolDefinition = queryToolDefinition.for('agent');
@@ -197,7 +194,6 @@ export const getRunComposerQueries = ({
     useSlackStreamCard = false,
     projectParameterDefinitions,
     queryTimezone,
-    resolveParameterDataDefaults,
 }: Dependencies) => {
     const approvalGate = createSqlApprovalGate(
         {
@@ -281,14 +277,6 @@ export const getRunComposerQueries = ({
                     terminalNodeId: resolvedTerminalNodeId,
                     otherUnreadNodeIds,
                 } = built.pipeline;
-                const appliedParameters = await getComposerAppliedParameters({
-                    queries,
-                    explores,
-                    projectParameterDefinitions,
-                    queryTimezone,
-                    resolveParameterDataDefaults,
-                    revealDataDefaults: enableDataAccess,
-                });
                 const submittedNodeIds = new Set(
                     queryNodes.map(({ nodeId }) => nodeId),
                 );
@@ -395,6 +383,14 @@ export const getRunComposerQueries = ({
                         : composerError;
                 }
                 const { terminal } = run;
+                const appliedParameters = getComposerAppliedParameters({
+                    queries,
+                    submissions: run.submissions,
+                    explores,
+                    projectParameterDefinitions,
+                    queryTimezone,
+                    revealDataDefaults: enableDataAccess,
+                });
                 const { nodeStatuses, terminalRowLimit } = shareComposerPreview(
                     run.nodeStatuses,
                     otherUnreadNodeIds,

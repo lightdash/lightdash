@@ -36,6 +36,8 @@ export type SourceQueryExecutionContext = {
      */
     userAttributeOverrides: UserAttributeValueMap;
     invalidateCache: boolean;
+    // Parameters whose data default isn't looked up, e.g. one outside an agent's explores
+    skipDataDefaults?: string[];
 };
 
 /** The AI agent run a batch belongs to, for analytics. */
@@ -100,6 +102,8 @@ export type SourceQuerySubmissionResult = {
     queryUuid: string;
     /** Whether the submission was served from an earlier result rather than run. */
     cacheHit: boolean;
+    /** The parameter values a semantic layer query ran with, data defaults included. */
+    usedParametersValues?: ParametersValuesMap;
 };
 
 export interface QuerySourceClient {

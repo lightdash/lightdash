@@ -423,52 +423,8 @@ describe('AiAgentToolsService', () => {
         expect(resolveParameterDataDefaults).not.toHaveBeenCalled();
     });
 
-    it("looks data defaults up on the query path with the context's attributes", async () => {
-        const resolveParameterDataDefaults = vi
-            .fn()
-            .mockResolvedValue({ as_of: '2026-09-01' });
-        const service = makeService({
-            asyncQueryService: { resolveParameterDataDefaults },
-        });
-        const asOf = {
-            label: 'As of',
-            default_from_dimension: {
-                model: 'orders',
-                dimension: 'order_date',
-                aggregate: 'max' as const,
-            },
-        };
-        vi.spyOn(service, 'getExplore').mockResolvedValue(
-            ordersExploreWithOrderDate,
-        );
-
-        await expect(
-            service
-                .createRuntime(
-                    makeRuntimeContext({
-                        userAttributeOverrides: { tenant: ['acme'] },
-                    }),
-                )
-                .resolveParameterDataDefaults(
-                    { as_of: asOf },
-                    { region: 'EU' },
-                ),
-        ).resolves.toEqual({ as_of: '2026-09-01' });
-        expect(resolveParameterDataDefaults).toHaveBeenCalledWith({
-            account,
-            projectUuid,
-            definitions: { as_of: asOf },
-            parameterValues: { region: 'EU' },
-            userAttributeOverrides: { tenant: ['acme'] },
-            invalidateCache: false,
-        });
-    });
-
-    it("treats a data default from a dimension outside the agent's explores as no default", async () => {
-        const resolveParameterDataDefaults = vi.fn().mockResolvedValue({});
-        const service = makeService({
-            asyncQueryService: { resolveParameterDataDefaults },
-        });
+    it("blocks data defaults whose source is outside the agent's explores", async () => {
+        const service = makeService();
         const fromData = (model: string, dimension: string) => ({
             label: 'As of',
             default_from_dimension: {
@@ -485,21 +441,14 @@ describe('AiAgentToolsService', () => {
             },
         );
 
-        await service
-            .createRuntime(makeRuntimeContext())
-            .resolveParameterDataDefaults(
-                {
-                    allowed: fromData('orders', 'order_date'),
-                    hidden_field: fromData('orders', 'secret'),
-                    hidden_model: fromData('payroll', 'paid_at'),
-                },
-                {},
-            );
-        expect(resolveParameterDataDefaults).toHaveBeenCalledWith(
-            expect.objectContaining({
-                definitions: { allowed: fromData('orders', 'order_date') },
+        await expect(
+            service.createRuntime(makeRuntimeContext()).getBlockedDataDefaults({
+                allowed: fromData('orders', 'order_date'),
+                hidden_field: fromData('orders', 'secret'),
+                hidden_model: fromData('payroll', 'paid_at'),
+                static: { label: 'Static', default: 'x' },
             }),
-        );
+        ).resolves.toEqual(['hidden_field', 'hidden_model']);
     });
 
     it('preserves the AI and MCP contexts when listing warehouse tables', async () => {
@@ -6752,6 +6701,7 @@ describe('AiAgentToolsService runComposerQueries', () => {
             parameters: {},
             userAttributeOverrides: {},
             invalidateCache: false,
+            skipDataDefaults: [],
             aiAttribution: {
                 aiAgentUuid: 'agent-uuid',
                 threadUuid: 'thread-uuid',
@@ -6769,6 +6719,61 @@ describe('AiAgentToolsService runComposerQueries', () => {
             rows: [{ orders_total: 42 }],
             rowCount: 1,
         });
+    });
+
+    it("runs composer queries without looking up a data default outside the agent's explores", async () => {
+        const executeSourceQueries = vi
+            .fn()
+            .mockResolvedValue({ queries: submissions });
+        const service = makeService({
+            explores: {
+                orders: makeExplore({
+                    name: 'orders',
+                    dimensions: {
+                        order_date: {
+                            fieldType: FieldType.DIMENSION,
+                            name: 'order_date',
+                            table: 'orders',
+                        },
+                    },
+                }),
+            },
+            querySourceService: {
+                executeSourceQueries,
+                getSourceQueryStatuses: vi
+                    .fn()
+                    .mockResolvedValue(readyStatuses),
+            },
+            asyncQueryService: {
+                getAsyncQueryResults: vi.fn().mockResolvedValue(readyResults),
+            },
+        });
+        const fromData = (model: string, dimension: string) => ({
+            label: 'As of',
+            default_from_dimension: {
+                model,
+                dimension,
+                aggregate: 'max',
+            },
+        });
+        (
+            service as unknown as { projectParametersModel: unknown }
+        ).projectParametersModel = {
+            find: vi.fn().mockResolvedValue([
+                { name: 'as_of', config: fromData('orders', 'order_date') },
+                { name: 'paid_at', config: fromData('payroll', 'paid_at') },
+            ]),
+        };
+
+        await service.createRuntime(makeRuntimeContext()).runComposerQueries({
+            queries: composerQueries,
+            terminalNodeId: 'joined',
+            otherUnreadNodeIds: [],
+            sampleNodeIds: [],
+        });
+        expect(executeSourceQueries).toHaveBeenCalledWith(
+            expect.objectContaining({ skipDataDefaults: ['paid_at'] }),
+        );
     });
 
     it.each([

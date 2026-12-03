@@ -10,7 +10,6 @@ import {
     type QueryParameterScope,
     type ToolRunQueryAppliedParameters,
 } from '@lightdash/common';
-import type { ResolveParameterDataDefaultsFn } from '../types/aiAgentDependencies';
 
 // Defaults other than `today` or relative ones ignore the timezone, so skip the lookup for them.
 export const getQueryTimezoneIfNeeded = async (
@@ -33,7 +32,7 @@ export const getAppliedParameters = (
     query: QueryParameterScope,
     provided: ParametersValuesMap | null,
     queryTimezone: string,
-    // Data default values the query used (`default_from_dimension`); these win over a static default
+    // Values the executed query used; a data default (`default_from_dimension`) reports from these
     dataDefaults: ParametersValuesMap,
     // Without data access a data default is described ("max of orders.order_date"), not its warehouse value
     revealDataDefaults: boolean,
@@ -128,34 +127,3 @@ export const summarizeAppliedParameters = (
             revealDataDefaults,
         ),
     );
-
-/**
- * Looks up the data defaults a query references and leaves unset, for the applied-parameters
- * report when the executed query's values aren't available. Only the query path calls it.
- */
-export const resolveQueryDataDefaults = (
-    explore: Explore,
-    projectParameterDefinitions: ParameterDefinitions,
-    query: QueryParameterScope,
-    provided: ParametersValuesMap | null,
-    resolve: ResolveParameterDataDefaultsFn,
-): Promise<ParametersValuesMap> => {
-    const lookups = Object.fromEntries(
-        Object.entries(
-            getReferencedParameterDefinitions(
-                {
-                    ...projectParameterDefinitions,
-                    ...getExploreParameterDefinitions(explore),
-                },
-                getQueryParameterReferences(explore, query),
-            ),
-        ).filter(
-            ([name, definition]) =>
-                definition.default_from_dimension !== undefined &&
-                provided?.[name] === undefined,
-        ),
-    );
-    return Object.keys(lookups).length > 0
-        ? resolve(lookups, provided ?? {})
-        : Promise.resolve({});
-};

@@ -280,6 +280,7 @@ describe('QuerySourceService', () => {
                     nodeId: 'merge',
                     sourceType: QuerySourceType.DUCKDB,
                     queryUuid: 'merge-query-uuid',
+                    cacheHit: false,
                 },
             ]);
         });
@@ -1145,6 +1146,41 @@ describe('composer pipelines return the standard results interface', () => {
         },
     );
 
+    it('skips blocked data defaults on semantic nodes and returns the values each ran with', async () => {
+        const { registry, asyncQueryService } = createRealSources();
+        asyncQueryService.executeAsyncMetricQuery.mockResolvedValue({
+            queryUuid: 'metric-query-uuid',
+            cacheMetadata: { cacheHit: false },
+            usedParametersValues: { as_of: '2026-09-01' },
+        });
+        const { service } = createService(registry);
+        const { queries } = await service.executeSourceQueries({
+            ...executionContext,
+            skipDataDefaults: ['paid_at'],
+            account,
+            projectUuid,
+            context: QueryExecutionContext.AI,
+            queries: [
+                {
+                    nodeId: 'metric',
+                    sourceType: QuerySourceType.SEMANTIC_LAYER,
+                    exploreName: 'orders',
+                    dimensions: [],
+                    metrics: [],
+                },
+            ],
+        });
+        expect(asyncQueryService.executeAsyncMetricQuery).toHaveBeenCalledWith(
+            expect.objectContaining({ skipDataDefaults: ['paid_at'] }),
+        );
+        expect(queries).toEqual([
+            expect.objectContaining({
+                nodeId: 'metric',
+                usedParametersValues: { as_of: '2026-09-01' },
+            }),
+        ]);
+    });
+
     it('keeps one trusted scope through semantic and planned DuckDB nodes and ignores a forged actor', async () => {
         const agentActor = {
             surface: AgentActorSurface.IN_APP_AGENT,
@@ -1476,6 +1512,7 @@ describe('composer pipelines return the standard results interface', () => {
                 nodeId: 'joined',
                 sourceType: QuerySourceType.DUCKDB,
                 queryUuid: 'compose-query-uuid',
+                cacheHit: false,
             },
         ]);
         expect(

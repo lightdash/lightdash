@@ -47,6 +47,7 @@ import {
     getDataAppBuildStatusResponse,
     getDataAppBuildStatusToolDefinition,
     getErrorMessage,
+    getExploreParameterDefinitions,
     getItemLabelWithoutTableName,
     getItemMap,
     getLightdashVersionToolDefinition,
@@ -251,7 +252,6 @@ import { toAbsoluteHref } from '../ai/utils/absoluteHref';
 import {
     getQueryTimezoneIfNeeded,
     renderAppliedParameters,
-    resolveQueryDataDefaults,
     summarizeAppliedParameters,
 } from '../ai/utils/appliedParameters';
 import {
@@ -1209,7 +1209,10 @@ export class McpService extends BaseService {
     }): Promise<{
         query: MetricQuery;
         userAttributeOverrides: UserAttributeValueMap | undefined;
-        appliedParametersNote: string;
+        skipDataDefaults: string[];
+        getAppliedParametersNote: (
+            usedParametersValues: ParametersValuesMap,
+        ) => string;
     }> {
         const toolsRuntime = await this.getToolsRuntime(
             ctx,
@@ -1257,29 +1260,29 @@ export class McpService extends BaseService {
                 queryTool.queryConfig.tableCalculations,
             ),
         };
+        const queryTimezone = await getQueryTimezoneIfNeeded(
+            projectParameterDefinitions,
+            [explore],
+            toolsRuntime.getQueryTimezone,
+        );
         return {
             query,
             userAttributeOverrides:
                 await this.getUserAttributeOverridesFromContext(ctx),
-            appliedParametersNote: summarizeAppliedParameters(
-                explore,
-                projectParameterDefinitions,
-                query,
-                queryTool.queryConfig.parameters,
-                await getQueryTimezoneIfNeeded(
-                    projectParameterDefinitions,
-                    [explore],
-                    toolsRuntime.getQueryTimezone,
-                ),
-                await resolveQueryDataDefaults(
+            skipDataDefaults: await toolsRuntime.getBlockedDataDefaults({
+                ...projectParameterDefinitions,
+                ...getExploreParameterDefinitions(explore),
+            }),
+            getAppliedParametersNote: (usedParametersValues) =>
+                summarizeAppliedParameters(
                     explore,
                     projectParameterDefinitions,
                     query,
                     queryTool.queryConfig.parameters,
-                    toolsRuntime.resolveParameterDataDefaults,
+                    queryTimezone,
+                    usedParametersValues,
+                    true,
                 ),
-                true,
-            ),
         };
     }
 
@@ -1650,19 +1653,6 @@ export class McpService extends BaseService {
                 ),
             )),
         );
-        const appliedParameters = await getComposerAppliedParameters({
-            queries,
-            explores,
-            projectParameterDefinitions,
-            queryTimezone: await getQueryTimezoneIfNeeded(
-                projectParameterDefinitions,
-                explores,
-                toolsRuntime.getQueryTimezone,
-            ),
-            resolveParameterDataDefaults:
-                toolsRuntime.resolveParameterDataDefaults,
-            revealDataDefaults: true,
-        });
         queries.forEach((node) => {
             if (node.sourceType !== QuerySourceType.SEMANTIC_LAYER) return;
             const explore = explores.find(
@@ -1814,6 +1804,20 @@ export class McpService extends BaseService {
             run.terminal,
             run.terminal.rowCount,
         );
+        const appliedParameters = getComposerAppliedParameters({
+            queries: queries.filter(({ nodeId }) =>
+                submittedNodeIds.has(nodeId ?? ''),
+            ),
+            submissions: run.submissions,
+            explores,
+            projectParameterDefinitions,
+            queryTimezone: await getQueryTimezoneIfNeeded(
+                projectParameterDefinitions,
+                explores,
+                toolsRuntime.getQueryTimezone,
+            ),
+            revealDataDefaults: true,
+        });
         const structuredContent: McpQueryStructuredContent = {
             sessionId,
             status: 'done',
@@ -1870,8 +1874,11 @@ export class McpService extends BaseService {
         noSeriesMessage: string;
     }): Promise<McpChartPivotResult> {
         const { account } = McpService.getAccount(ctx);
-        const parameters =
-            sourceQueryHistory.requestParameters?.parameters ?? null;
+        // The values the source query ran with, so no data default is looked up again
+        const parameters = {
+            ...sourceQueryHistory.requestParameters?.parameters,
+            ...sourceQueryHistory.usedParameters,
+        };
         const { queryUuid } =
             await this.asyncQueryService.executeAsyncMetricQuery({
                 account,
@@ -1880,7 +1887,7 @@ export class McpService extends BaseService {
                 context: QueryExecutionContext.MCP_RUN_METRIC_QUERY,
                 userAttributeOverrides:
                     await this.getUserAttributeOverridesFromContext(ctx),
-                parameters: parameters ?? undefined,
+                parameters,
                 pivotConfiguration,
             });
         const queryHistory =
@@ -4693,7 +4700,8 @@ export class McpService extends BaseService {
                         const {
                             query,
                             userAttributeOverrides,
-                            appliedParametersNote,
+                            skipDataDefaults,
+                            getAppliedParametersNote,
                         } = await this.buildMcpMetricQuery({
                             ctx,
                             projectUuid,
@@ -4701,7 +4709,7 @@ export class McpService extends BaseService {
                             queryTool,
                         });
 
-                        const { queryUuid } =
+                        const { queryUuid, usedParametersValues } =
                             await this.asyncQueryService.executeAsyncMetricQuery(
                                 {
                                     account,
@@ -4710,6 +4718,7 @@ export class McpService extends BaseService {
                                     context:
                                         QueryExecutionContext.MCP_RUN_METRIC_QUERY,
                                     userAttributeOverrides,
+                                    skipDataDefaults,
                                     parameters:
                                         queryTool.queryConfig.parameters ??
                                         undefined,
@@ -4774,7 +4783,8 @@ export class McpService extends BaseService {
                             rows: results.rows,
                             fields: results.fields,
                             exploreUrl,
-                            appliedParametersNote,
+                            appliedParametersNote:
+                                getAppliedParametersNote(usedParametersValues),
                             liveResultNotices: queryHistory.liveResultNotices,
                         });
                     } catch (e) {

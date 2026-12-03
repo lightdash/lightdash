@@ -15763,8 +15763,6 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
             }),
             getProjectParameterDefinitions:
                 toolsRuntime.getProjectParameterDefinitions,
-            resolveParameterDataDefaults:
-                toolsRuntime.resolveParameterDataDefaults,
             getQueryTimezone: toolsRuntime.getQueryTimezone,
             getProjectContextDocument,
             getAiAgentMemoryContextEntries,
@@ -18174,7 +18172,6 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     listExplores,
                     getExplore,
                     getProjectParameterDefinitions,
-                    resolveParameterDataDefaults,
                     getQueryTimezone,
                     getProjectContextDocument,
                     getAiAgentMemoryContextEntries,
@@ -18689,7 +18686,6 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     listExplores,
                     getExplore,
                     getProjectParameterDefinitions,
-                    resolveParameterDataDefaults,
                     getQueryTimezone,
                     getProjectContextDocument,
                     getAiAgentMemoryContextEntries,

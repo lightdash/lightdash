@@ -25,14 +25,9 @@ import {
     type ToolRunQueryAppliedParameters,
 } from '@lightdash/common';
 import { stringify } from 'csv-stringify/sync';
-import type {
-    ComposerNodeStatus,
-    ResolveParameterDataDefaultsFn,
-} from '../types/aiAgentDependencies';
-import {
-    getAppliedParameters,
-    resolveQueryDataDefaults,
-} from '../utils/appliedParameters';
+import type { InternalSourceQuerySubmission } from '../../../../services/QuerySourceService/QuerySourceService';
+import type { ComposerNodeStatus } from '../types/aiAgentDependencies';
+import { getAppliedParameters } from '../utils/appliedParameters';
 import { validateQueryParameters } from '../utils/validators';
 import { resolveComposerQueryNode } from './composerSemanticLayerNode';
 import { validateSelectOnly } from './runSql';
@@ -92,52 +87,39 @@ export type ComposerQueryPipeline = {
     otherUnreadNodeIds: string[];
 };
 
-// Each node's parameter report looks up only the data defaults it references, with its own values.
-// Reused nodes run with the values they were defined with.
-export const getComposerAppliedParameters = async ({
+// Each node reports the values its execution ran with; reused nodes run with the values they were defined with.
+export const getComposerAppliedParameters = ({
     queries,
+    submissions,
     explores,
     projectParameterDefinitions,
     queryTimezone,
-    resolveParameterDataDefaults,
     revealDataDefaults,
 }: {
     queries: ComposerPipelineNode[];
+    submissions: InternalSourceQuerySubmission[];
     explores: Explore[];
     projectParameterDefinitions: ParameterDefinitions;
     queryTimezone: string;
-    resolveParameterDataDefaults: ResolveParameterDataDefaultsFn;
     revealDataDefaults: boolean;
-}): Promise<ComposerAppliedParameters[]> =>
-    (
-        await Promise.all(
-            queries.map(async (node) => {
-                if (node.sourceType !== QuerySourceType.SEMANTIC_LAYER)
-                    return [];
-                const explore = explores.find(
-                    ({ name }) => name === node.exploreName,
-                );
-                if (!explore) return [];
-                const provided = node.parameters ?? null;
-                const applied = getAppliedParameters(
-                    explore,
-                    projectParameterDefinitions,
-                    node,
-                    provided,
-                    queryTimezone,
-                    await resolveQueryDataDefaults(
-                        explore,
-                        projectParameterDefinitions,
-                        node,
-                        provided,
-                        resolveParameterDataDefaults,
-                    ),
-                    revealDataDefaults,
-                );
-                return applied ? [{ nodeId: node.nodeId, ...applied }] : [];
-            }),
-        )
-    ).flat();
+}): ComposerAppliedParameters[] =>
+    queries.flatMap((node) => {
+        if (node.sourceType !== QuerySourceType.SEMANTIC_LAYER) return [];
+        const explore = explores.find(({ name }) => name === node.exploreName);
+        const applied = explore
+            ? getAppliedParameters(
+                  explore,
+                  projectParameterDefinitions,
+                  node,
+                  node.parameters ?? null,
+                  queryTimezone,
+                  submissions.find(({ nodeId }) => nodeId === node.nodeId)
+                      ?.usedParametersValues ?? {},
+                  revealDataDefaults,
+              )
+            : null;
+        return applied ? [{ nodeId: node.nodeId, ...applied }] : [];
+    });
 
 /**
  * Turns submitted tool nodes into the pipeline to run: resolves filters,

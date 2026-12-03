@@ -50,7 +50,6 @@ import {
     SemanticLayerDraftModelInput,
     SlackPrompt,
     SourceQuery,
-    SourceQuerySubmission,
     SqlChartAsCode,
     TablePartitioning,
     ThreadComposerQueryNode,
@@ -81,6 +80,7 @@ import {
     AiAgentToolCallFailedEvent,
 } from '../../../../analytics/LightdashAnalytics';
 import { PostSlackFile } from '../../../../clients/Slack/SlackClient';
+import type { InternalSourceQuerySubmission } from '../../../../services/QuerySourceService/QuerySourceService';
 import type { DbAiPromptTurnDecision } from '../../../database/entities/ai';
 import type { DataAppRead } from '../../AiAgentToolsService/dataAppRead';
 import type { ScriptRead } from '../../AiWritebackService/AiWritebackService';
@@ -117,12 +117,6 @@ export type ListExploresFn = () => Promise<Explore[]>;
 // model-level definitions live on the explores themselves.
 export type GetProjectParameterDefinitionsFn =
     () => Promise<ParameterDefinitions>;
-
-// Looks up data defaults (`default_from_dimension`) as the viewer, with the query's other parameter values; query path only
-export type ResolveParameterDataDefaultsFn = (
-    definitions: ParameterDefinitions,
-    parameterValues: ParametersValuesMap,
-) => Promise<ParametersValuesMap>;
 
 export type FindExploresFn = (args: {
     fieldSearchSize: number;
@@ -579,8 +573,8 @@ export type RunAsyncQueryFn = (
     executionStats: WarehouseExecutionStats | null;
     /** What a live source result leaves out; absent for other queries. */
     liveResultNotices?: LiveResultNotice[];
-    /** The values the query ran with, data defaults included; absent when the runner doesn't report them. */
-    usedParametersValues?: ParametersValuesMap;
+    /** The values the query ran with, data defaults included. */
+    usedParametersValues: ParametersValuesMap;
 }>;
 
 export type RunSavedChartQueryFn = (args: {
@@ -853,7 +847,7 @@ export type ComposerNodeStatus = {
 export type ComposerRunOutcome =
     | {
           status: 'success';
-          submissions: SourceQuerySubmission[];
+          submissions: InternalSourceQuerySubmission[];
           terminal: {
               queryUuid: string;
               columns: ResultColumns;
@@ -894,7 +888,7 @@ export type RunComposerQueriesFn = (args: {
 /** Terminal or another unread node still running at the deadline; statuses are read once then. */
 export type ComposerRunningOutcome = {
     status: 'running';
-    submissions: SourceQuerySubmission[];
+    submissions: InternalSourceQuerySubmission[];
     nodeStatuses: ComposerNodeStatus[];
 };
 

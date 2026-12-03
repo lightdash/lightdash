@@ -175,7 +175,6 @@ const executeTool = async (
         enableFilterExpressions,
         projectParameterDefinitions: {},
         queryTimezone: 'UTC',
-        resolveParameterDataDefaults: vi.fn().mockResolvedValue({}),
         getPrompt: vi.fn().mockResolvedValue(prompt),
         sendFile: vi.fn().mockResolvedValue(undefined),
         createOrUpdateArtifact: vi.fn().mockResolvedValue(artifact),
@@ -410,7 +409,6 @@ describe('getRunQuery', () => {
                 enableFilterExpressions,
                 projectParameterDefinitions: {},
                 queryTimezone: 'UTC',
-                resolveParameterDataDefaults: vi.fn().mockResolvedValue({}),
                 getPrompt: vi.fn().mockResolvedValue(makePrompt()),
                 sendFile: vi.fn().mockResolvedValue(undefined),
                 createOrUpdateArtifact,
@@ -488,7 +486,6 @@ describe('getRunQuery', () => {
             enableFilterExpressions: false,
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
-            resolveParameterDataDefaults: vi.fn().mockResolvedValue({}),
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
             createOrUpdateArtifact,
@@ -540,7 +537,6 @@ describe('getRunQuery', () => {
             enableFilterExpressions: false,
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
-            resolveParameterDataDefaults: vi.fn().mockResolvedValue({}),
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
             createOrUpdateArtifact,
@@ -586,7 +582,6 @@ describe('getRunQuery', () => {
                 enableFilterExpressions: false,
                 projectParameterDefinitions: {},
                 queryTimezone: 'UTC',
-                resolveParameterDataDefaults: vi.fn().mockResolvedValue({}),
                 getPrompt: vi.fn().mockResolvedValue(makePrompt()),
                 sendFile: vi.fn().mockResolvedValue(undefined),
                 createOrUpdateArtifact: vi.fn().mockResolvedValue(undefined),
@@ -625,7 +620,6 @@ describe('getRunQuery', () => {
             enableFilterExpressions: false,
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
-            resolveParameterDataDefaults: vi.fn().mockResolvedValue({}),
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
             createOrUpdateArtifact,
@@ -675,7 +669,6 @@ describe('getRunQuery', () => {
             enableFilterExpressions: false,
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
-            resolveParameterDataDefaults: vi.fn().mockResolvedValue({}),
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
             createOrUpdateArtifact,
@@ -726,7 +719,6 @@ describe('getRunQuery', () => {
             enableFilterExpressions: true,
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
-            resolveParameterDataDefaults: vi.fn().mockResolvedValue({}),
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
             createOrUpdateArtifact,
@@ -835,7 +827,6 @@ describe('getRunQuery', () => {
             enableFilterExpressions: true,
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
-            resolveParameterDataDefaults: vi.fn().mockResolvedValue({}),
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
             createOrUpdateArtifact,
@@ -911,7 +902,6 @@ describe('getRunQuery', () => {
             enableFilterExpressions: true,
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
-            resolveParameterDataDefaults: vi.fn().mockResolvedValue({}),
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
             createOrUpdateArtifact,
@@ -972,7 +962,6 @@ describe('getRunQuery', () => {
             enableFilterExpressions: true,
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
-            resolveParameterDataDefaults: vi.fn().mockResolvedValue({}),
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
             createOrUpdateArtifact,
@@ -1217,7 +1206,6 @@ describe('getRunQuery custom chart types', () => {
             enableChartExport,
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
-            resolveParameterDataDefaults: vi.fn().mockResolvedValue({}),
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
             createOrUpdateArtifact,
@@ -1510,7 +1498,6 @@ describe('getRunQuery custom chart types', () => {
                 enableFilterExpressions: false,
                 projectParameterDefinitions: {},
                 queryTimezone: 'UTC',
-                resolveParameterDataDefaults: vi.fn().mockResolvedValue({}),
                 getPrompt: vi.fn().mockResolvedValue(makeSlackPrompt()),
                 sendFile,
                 deferSlackVisualization,
@@ -1811,9 +1798,6 @@ describe('getRunQuery data defaults', () => {
     };
 
     const run = async (enableDataAccess: boolean) => {
-        const resolveParameterDataDefaults = vi
-            .fn()
-            .mockResolvedValue({ 'a.as_of': 'independent-lookup' });
         const queryTool = getRunQuery({
             agentContext: new AgentContext([dataDefaultExplore]),
             updateProgress: vi.fn().mockResolvedValue(undefined),
@@ -1827,7 +1811,6 @@ describe('getRunQuery data defaults', () => {
             enableFilterExpressions: false,
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
-            resolveParameterDataDefaults,
             // Without data access only a Slack prompt runs the query
             getPrompt: vi
                 .fn()
@@ -1852,15 +1835,14 @@ describe('getRunQuery data defaults', () => {
         if (Symbol.asyncIterator in output) {
             throw new Error('Expected a non-streaming tool result');
         }
-        return { output, resolveParameterDataDefaults };
+        return { output };
     };
 
-    it('reports the data default the query ran with, without a second lookup', async () => {
-        const { output, resolveParameterDataDefaults } = await run(true);
+    it('reports the data default the query ran with', async () => {
+        const { output } = await run(true);
         expect(output.result).toContain(
             'resolved to defaults: {"a.as_of":"2026-09-01"}',
         );
-        expect(resolveParameterDataDefaults).not.toHaveBeenCalled();
     });
 
     it('describes the data default instead of its value without data access', async () => {
@@ -1913,7 +1895,6 @@ describe('getRunQuery parameters', () => {
             enableFilterExpressions: false,
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
-            resolveParameterDataDefaults: vi.fn().mockResolvedValue({}),
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
             createOrUpdateArtifact: vi.fn().mockResolvedValue(undefined),
@@ -2055,7 +2036,6 @@ describe('getRunQuery parameters', () => {
             enableFilterExpressions: false,
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
-            resolveParameterDataDefaults: vi.fn().mockResolvedValue({}),
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
             createOrUpdateArtifact: vi.fn().mockResolvedValue(undefined),
@@ -2149,7 +2129,6 @@ describe('getRunQuery Slack links only', () => {
             enableFilterExpressions: false,
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
-            resolveParameterDataDefaults: vi.fn().mockResolvedValue({}),
             getPrompt: vi.fn().mockResolvedValue(prompt),
             sendFile,
             deferSlackVisualization,
@@ -2820,7 +2799,6 @@ describe('validated default chart publication', () => {
                 enableFilterExpressions,
                 projectParameterDefinitions: {},
                 queryTimezone: 'UTC',
-                resolveParameterDataDefaults: vi.fn().mockResolvedValue({}),
                 getPrompt: vi.fn().mockResolvedValue(makePrompt()),
                 sendFile: vi.fn().mockResolvedValue(undefined),
                 createOrUpdateArtifact,
@@ -2942,7 +2920,6 @@ describe('getRunQuery structured content', () => {
             enableFilterExpressions: false,
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
-            resolveParameterDataDefaults: vi.fn().mockResolvedValue({}),
             getPrompt: vi.fn().mockResolvedValue(prompt),
             sendFile: vi.fn().mockResolvedValue(undefined),
             createOrUpdateArtifact: vi.fn().mockResolvedValue(undefined),

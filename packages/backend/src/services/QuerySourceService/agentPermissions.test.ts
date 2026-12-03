@@ -142,6 +142,7 @@ const setup = (
         agentPermissionService: permissions,
         asyncQueryService,
         lightdashConfig: { ai: { copilot: { maxQueryLimit: 100 } } },
+        projectParametersModel: { find: vi.fn().mockResolvedValue([]) },
         featureFlagModel: {
             getDisabledLiveIntegrations: vi.fn().mockResolvedValue(new Set()),
         },

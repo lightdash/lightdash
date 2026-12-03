@@ -263,6 +263,7 @@ describe('getProposeSemanticLayerChange', () => {
                 cacheMetadata: { cacheHit: false },
                 fields: {},
                 executionStats: null,
+                usedParametersValues: {},
             }));
 
             const output = await propose(imported, null, true, table, false, {

@@ -298,6 +298,8 @@ const makeMcpService = ({
     runtimeErrors = {},
     filterExpressionsEnabled = false,
     agentIdentityEnabled = false,
+    projectParameterDefinitions = {},
+    blockedDataDefaults = [],
 }: {
     context?: {
         projectUuid: string;
@@ -325,6 +327,8 @@ const makeMcpService = ({
     };
     filterExpressionsEnabled?: boolean;
     agentIdentityEnabled?: boolean;
+    projectParameterDefinitions?: Record<string, unknown>;
+    blockedDataDefaults?: string[];
 } = {}) => {
     const aiAccessService = { getMyAccess: vi.fn() };
     const analytics = { track: vi.fn() };
@@ -467,7 +471,10 @@ const makeMcpService = ({
         const runtime = {
             resolveCustomChartType,
             listExplores: vi.fn(listScopedExplores),
-            getProjectParameterDefinitions: vi.fn(async () => ({})),
+            getProjectParameterDefinitions: vi.fn(
+                async () => projectParameterDefinitions,
+            ),
+            getBlockedDataDefaults: vi.fn(async () => blockedDataDefaults),
             getQueryTimezone: vi.fn(async () => 'UTC'),
             getVerifiedFieldUsage: vi.fn(async () => new Map<string, number>()),
             getExplore: vi.fn(async ({ table }: { table: string }) => {
@@ -1719,6 +1726,78 @@ describe('MCP async query polling', () => {
                 },
             },
         });
+    });
+
+    it('runs run_metric_query without blocked data defaults and reports the values it ran with', async () => {
+        const orders = makeExplore();
+        const countReferencingAsOf = {
+            ...orders.tables.orders.metrics.orders_count,
+            parameterReferences: ['as_of'],
+        };
+        const { asyncQueryService } = makeMcpService({
+            explores: {
+                orders: {
+                    ...orders,
+                    tables: {
+                        orders: {
+                            ...orders.tables.orders,
+                            metrics: { orders_count: countReferencingAsOf },
+                        },
+                    },
+                },
+            },
+            projectParameterDefinitions: {
+                as_of: {
+                    label: 'As of',
+                    default_from_dimension: {
+                        model: 'orders',
+                        dimension: 'status',
+                        aggregate: 'max',
+                    },
+                },
+            },
+            blockedDataDefaults: ['paid_at'],
+        });
+        asyncQueryService.executeAsyncMetricQuery.mockResolvedValue({
+            queryUuid,
+            usedParametersValues: { as_of: 'executed' },
+        });
+        asyncQueryService.pollQueryHistoryUntilDeadline.mockResolvedValue(
+            makeQueryHistory(
+                QueryHistoryStatus.READY,
+                QueryExecutionContext.MCP_RUN_METRIC_QUERY,
+            ),
+        );
+        asyncQueryService.getRawAsyncQueryResults.mockResolvedValue({
+            rows: [{ orders_count: 1 }],
+            fields: {},
+        });
+
+        const result = await getToolCallback(McpToolName.RUN_METRIC_QUERY)(
+            {
+                title: 'Orders',
+                description: 'Orders count',
+                queryConfig: {
+                    exploreName: 'orders',
+                    dimensions: [],
+                    metrics: ['orders_orders_count'],
+                    sorts: [],
+                    limit: 10,
+                    customMetrics: null,
+                    tableCalculations: null,
+                    filters: null,
+                },
+                chartConfig: null,
+            },
+            extra,
+        );
+
+        expect(asyncQueryService.executeAsyncMetricQuery).toHaveBeenCalledWith(
+            expect.objectContaining({ skipDataDefaults: ['paid_at'] }),
+        );
+        expect(JSON.stringify(result)).toContain(
+            'resolved to defaults: {\\"as_of\\":\\"executed\\"}',
+        );
     });
 
     it('renders a chart for completed query results', async () => {

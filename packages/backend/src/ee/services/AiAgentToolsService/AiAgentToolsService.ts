@@ -106,7 +106,6 @@ import {
     type McpCustomChartType,
     type McpListCustomChartTypesOutput,
     type ParameterDefinitions,
-    type ParametersValuesMap,
     type PersistedDataAppDataReferences,
     type RegisteredAccount,
     type ResultColumn,
@@ -120,7 +119,7 @@ import {
     type ToolComposerChartFromNode,
 } from '@lightdash/common';
 import { randomUUID } from 'crypto';
-import { isEqual, omit } from 'es-toolkit/compat';
+import { isEqual } from 'es-toolkit/compat';
 import * as JsonPatch from 'fast-json-patch';
 import NodeCache from 'node-cache';
 import { fromSession } from '../../../auth/account';
@@ -243,7 +242,6 @@ import {
     PrepareComposerChartEditFn,
     ReadContentFn,
     ResolveCustomChartTypeFn,
-    ResolveParameterDataDefaultsFn,
     ResolveUrlFn,
     RunAsyncQueryFn,
     RunComposerChartQueryFn,
@@ -412,7 +410,10 @@ export type AiAgentToolsRuntime = {
     ) => Promise<void>;
     listExplores: ListExploresFn;
     getProjectParameterDefinitions: () => Promise<ParameterDefinitions>;
-    resolveParameterDataDefaults: ResolveParameterDataDefaultsFn;
+    // Data defaults whose source dimension is outside the runtime's explores; never looked up
+    getBlockedDataDefaults: (
+        definitions: ParameterDefinitions,
+    ) => Promise<string[]>;
     getQueryTimezone: () => Promise<string>;
     getExplore: GetExploreFn;
     findExplores: FindExploresFn;
@@ -468,7 +469,7 @@ const AGENT_RUNTIME_TOOL_NAMES = {
     recordSqlChartRefusal: null,
     listExplores: 'findExplores',
     getProjectParameterDefinitions: 'getProjectInfo',
-    resolveParameterDataDefaults: 'runQuery',
+    getBlockedDataDefaults: 'runQuery',
     getQueryTimezone: 'getProjectInfo',
     getExplore: 'findExplores',
     findExplores: 'findExplores',
@@ -1132,12 +1133,8 @@ export class AiAgentToolsService extends BaseService {
             listExplores: () => this.listExplores(context),
             getProjectParameterDefinitions: () =>
                 this.getProjectParameterDefinitions(context),
-            resolveParameterDataDefaults: (definitions, parameterValues) =>
-                this.resolveParameterDataDefaults(
-                    context,
-                    definitions,
-                    parameterValues,
-                ),
+            getBlockedDataDefaults: (definitions) =>
+                this.getBlockedDataDefaults(context, definitions),
             getQueryTimezone: () =>
                 this.projectService.getQueryTimezoneForProject(
                     context.projectUuid,
@@ -1431,23 +1428,6 @@ export class AiAgentToolsService extends BaseService {
             }),
         );
         return checks.flat();
-    }
-
-    // Query path only: discovery shows `default_from_dimension` as a description, never a looked-up value
-    private async resolveParameterDataDefaults(
-        context: AiAgentToolsRuntimeContext,
-        definitions: ParameterDefinitions,
-        parameterValues: ParametersValuesMap,
-    ): Promise<ParametersValuesMap> {
-        const blocked = await this.getBlockedDataDefaults(context, definitions);
-        return this.asyncQueryService.resolveParameterDataDefaults({
-            account: context.account,
-            projectUuid: context.projectUuid,
-            definitions: omit(definitions, blocked),
-            parameterValues,
-            userAttributeOverrides: context.userAttributeOverrides,
-            invalidateCache: context.invalidateQueryCache ?? false,
-        });
     }
 
     private getExploreForRuntime(
@@ -6300,6 +6280,33 @@ export class AiAgentToolsService extends BaseService {
                     }
                 };
 
+                const skipDataDefaults = await this.getBlockedDataDefaults(
+                    context,
+                    {
+                        ...(await this.getProjectParameterDefinitions(context)),
+                        ...Object.assign(
+                            {},
+                            ...(await Promise.all(
+                                queries.flatMap((query) =>
+                                    query.sourceType ===
+                                    QuerySourceType.SEMANTIC_LAYER
+                                        ? [
+                                              this.getExploreForRuntime(
+                                                  context,
+                                                  { table: query.exploreName },
+                                              ).then(
+                                                  getExploreParameterDefinitions,
+                                                  // Callers already refuse nodes outside the runtime explores
+                                                  () => ({}),
+                                              ),
+                                          ]
+                                        : [],
+                                ),
+                            )),
+                        ),
+                    },
+                );
+
                 // Feature flag + CASL checks (and per-source checks, incl. the
                 // agent SQL scope for `sql` nodes via the AI execution context)
                 // are enforced inside the service. A submission failure fails
@@ -6320,6 +6327,7 @@ export class AiAgentToolsService extends BaseService {
                                 context.userAttributeOverrides ?? {},
                             invalidateCache:
                                 context.invalidateQueryCache ?? false,
+                            skipDataDefaults,
                             aiAttribution: {
                                 aiAgentUuid: context.agentUuid ?? null,
                                 threadUuid: context.threadUuid ?? null,
@@ -6609,7 +6617,9 @@ export class AiAgentToolsService extends BaseService {
         sampleNodeIds,
         ...args
     }: Parameters<AiAgentToolsService['pollComposerTerminal']>[0] & {
-        otherUnreadSubmissions: SourceQuerySubmission[];
+        otherUnreadSubmissions: Parameters<
+            AiAgentToolsService['pollComposerTerminal']
+        >[0]['submissions'];
         sampleNodeIds: string[];
     }): Promise<ComposerRunOutcome | ComposerRunningOutcome> {
         const samplesByNodeId = new Map<string, Record<string, AnyType>[]>();

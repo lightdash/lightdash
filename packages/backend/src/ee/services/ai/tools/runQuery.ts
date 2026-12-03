@@ -60,7 +60,6 @@ import type {
     ExportCustomChartTypeImageFn,
     GetPromptFn,
     ResolveCustomChartTypeFn,
-    ResolveParameterDataDefaultsFn,
     RunAsyncQueryFn,
     SearchFieldValuesFn,
     SendFileFn,
@@ -70,7 +69,6 @@ import { AgentContext } from '../utils/AgentContext';
 import { AiAgentUnknownFieldsError } from '../utils/AiAgentUnknownFieldsError';
 import {
     getAppliedParameters,
-    resolveQueryDataDefaults,
     summarizeAppliedParameters,
 } from '../utils/appliedParameters';
 import {
@@ -214,8 +212,6 @@ type Dependencies = {
     // Project-level parameter definitions; model-level ones come from the explore.
     projectParameterDefinitions: ParameterDefinitions;
     queryTimezone: string;
-    // Looks up the queried explore's data defaults for the applied-parameters report
-    resolveParameterDataDefaults: ResolveParameterDataDefaultsFn;
     enableFilterExpressions: boolean;
     resolveCustomChartType: ResolveCustomChartTypeFn;
     exportCustomChartTypeImage: ExportCustomChartTypeImageFn;
@@ -509,7 +505,6 @@ export const getRunQuery = ({
     allowPresentationCorrection,
     enableChartExport = false,
     searchFieldValues,
-    resolveParameterDataDefaults,
 }: Dependencies) => {
     const fastAnswer = enableFastResponse && purpose === 'answer';
     const toolView = enableFilterExpressions
@@ -864,16 +859,7 @@ export const getRunQuery = ({
                         : [],
                 ]);
                 const intentNote = queryReviewNote(intentIssues);
-                // The report shows the data defaults the query ran with, else looks them up
-                const dataDefaults =
-                    queryResults.usedParametersValues ??
-                    (await resolveQueryDataDefaults(
-                        explore,
-                        projectParameterDefinitions,
-                        metricQuery,
-                        queryTool.queryConfig.parameters,
-                        resolveParameterDataDefaults,
-                    ));
+                const dataDefaults = queryResults.usedParametersValues;
                 const appliedParameters = getAppliedParameters(
                     explore,
                     projectParameterDefinitions,

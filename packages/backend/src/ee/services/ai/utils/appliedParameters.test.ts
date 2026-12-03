@@ -7,7 +7,6 @@ import {
 import {
     getAppliedParameters,
     getQueryTimezoneIfNeeded,
-    resolveQueryDataDefaults,
 } from './appliedParameters';
 
 const explore = {
@@ -259,70 +258,6 @@ describe('getAppliedParameters', () => {
             defaulted: { 'orders.date_range': 'max of orders.created' },
             unset: [],
         });
-    });
-
-    it('looks up only the unset data defaults the query itself references', async () => {
-        const asOf = {
-            label: 'As of',
-            type: 'string' as const,
-            default_from_dimension: {
-                model: 'orders',
-                dimension: 'created',
-                aggregate: 'max' as const,
-            },
-        };
-        const withDataDefault = {
-            ...explore,
-            tables: {
-                orders: {
-                    ...explore.tables.orders,
-                    parameters: { date_range: asOf, unused: asOf },
-                    dimensions: {
-                        ...explore.tables.orders.dimensions,
-                        // In the explore, not the query
-                        other: {
-                            name: 'other',
-                            table: 'orders',
-                            parameterReferences: ['orders.unused'],
-                        },
-                    },
-                },
-            },
-        } as unknown as Explore;
-        const query = {
-            dimensions: ['orders_in_range'],
-            metrics: [],
-            filters: {},
-        };
-        const resolve = vi
-            .fn()
-            .mockResolvedValue({ 'orders.date_range': '2026-09-01' });
-
-        await expect(
-            resolveQueryDataDefaults(
-                withDataDefault,
-                {},
-                query,
-                { region: 'EU' },
-                resolve,
-            ),
-        ).resolves.toEqual({ 'orders.date_range': '2026-09-01' });
-        expect(resolve).toHaveBeenCalledWith(
-            { 'orders.date_range': asOf },
-            { region: 'EU' },
-        );
-
-        resolve.mockClear();
-        await expect(
-            resolveQueryDataDefaults(
-                withDataDefault,
-                {},
-                query,
-                { 'orders.date_range': '2020-01-01' },
-                resolve,
-            ),
-        ).resolves.toEqual({});
-        expect(resolve).not.toHaveBeenCalled();
     });
 });
 
