@@ -1,4 +1,8 @@
-import { qualifyManifestNames } from './qualifiedName';
+import {
+    findDeferredModelId,
+    getDeferredExploreName,
+    qualifyManifestNames,
+} from './qualifiedName';
 
 describe('versioned model qualification', () => {
     const versions = [1, 2].map((version) => ({
@@ -74,3 +78,17 @@ describe('versioned model qualification', () => {
         ).toThrow('ambiguous after qualification');
     });
 });
+
+it.each([
+    { unique_id: 'model.shop.orders' },
+    { unique_id: 'model.shop.orders.v2', lightdash_source_uuid: 'source-uuid' },
+    { unique_id: 'model.shop.注文' },
+])('reads the model id back from a deferred explore name: %o', (model) => {
+    const name = getDeferredExploreName(model);
+    expect(findDeferredModelId(`"${name}"."id"`)).toBe(model.unique_id);
+});
+
+it.each(['orders', 'x__model_202410', '__model_facade'])(
+    'does not read a model id from the ordinary name %s',
+    (name) => expect(findDeferredModelId(name)).toBeNull(),
+);
