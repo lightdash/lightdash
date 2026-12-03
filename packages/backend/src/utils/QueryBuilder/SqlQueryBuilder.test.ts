@@ -152,6 +152,8 @@ describe('SqlQueryBuilder class', () => {
 
         it.each([
             [{ p: 7 }, "IN ('7')", []],
+            [{ p: [7] }, "IN ('7')", []],
+            [{ p: '' }, "IN ('${ld.parameters.p}')", ['p']],
             [{ p: 'a' }, "IN ('${ld.parameters.p}')", []],
             [{}, "IN ('${ld.parameters.p}')", ['p']],
         ])(

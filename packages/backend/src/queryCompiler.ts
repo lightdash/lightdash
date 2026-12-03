@@ -236,7 +236,7 @@ const compileTableCalculation = (
 
 // Caller-created identifiers are later rendered inside quoted SQL identifiers.
 // Reject every dialect's field quote chars, backslash and template syntax before rendering.
-const forbiddenIdentifierChars = /["`\\]|[{$]\{|\{%/;
+const forbiddenIdentifierChars = /["`\\\0]|[{$]\{|\{%/;
 
 const assertSafeGeneratedIdentifier = (
     value: string,
@@ -444,14 +444,14 @@ type CompileAdditionalMetricArgs = {
     explore: Pick<Explore, 'tables' | 'targetDatabase'>;
     warehouseSqlBuilder: WarehouseSqlBuilder;
     availableParameters: string[];
-    numberParameters: string[];
+    isLiveParameter: (name: string) => boolean;
 };
 const compileAdditionalMetric = ({
     additionalMetric,
     explore,
     warehouseSqlBuilder,
     availableParameters,
-    numberParameters,
+    isLiveParameter,
 }: CompileAdditionalMetricArgs): CompiledMetric => {
     const table = explore.tables[additionalMetric.table];
     if (table === undefined) {
@@ -461,7 +461,7 @@ const compileAdditionalMetric = ({
         );
     }
     const exploreCompiler = new ExploreCompiler(
-        withValuesMarkedAsData(warehouseSqlBuilder, numberParameters),
+        withValuesMarkedAsData(warehouseSqlBuilder, isLiveParameter),
     );
 
     const metric = convertAdditionalMetric({ additionalMetric, table });
@@ -592,7 +592,7 @@ type CompileMetricQueryArgs = {
     metricQuery: MetricQuery;
     warehouseSqlBuilder: WarehouseSqlBuilder;
     availableParameters: string[];
-    numberParameters?: string[];
+    isLiveParameter?: (name: string) => boolean;
 };
 
 const assertSafeSortFieldId = (fieldId: string): void => {
@@ -604,7 +604,7 @@ export const compileMetricQuery = ({
     metricQuery,
     warehouseSqlBuilder,
     availableParameters,
-    numberParameters = [],
+    isLiveParameter = () => false,
 }: CompileMetricQueryArgs): CompiledMetricQuery => {
     metricQuery.sorts.forEach((sort) => assertSafeSortFieldId(sort.fieldId));
     (metricQuery.customDimensions || []).forEach((customDimension) =>
@@ -672,7 +672,7 @@ export const compileMetricQuery = ({
             explore: { ...explore, tables: metricTables },
             warehouseSqlBuilder,
             availableParameters: availableParametersWithReserved,
-            numberParameters,
+            isLiveParameter,
         }),
     );
 

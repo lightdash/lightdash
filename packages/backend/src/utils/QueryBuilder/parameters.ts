@@ -140,12 +140,20 @@ export const safeReplaceParametersWithSqlBuilder = (
         quoteChar: sqlBuilder.getStringQuoteChar(),
     });
 
-export const getNumberParameters = (
-    definitions: ParameterDefinitions,
-): string[] =>
-    Object.keys(definitions).filter(
-        (name) => definitions[name].type === 'number',
-    );
+/**
+ * Whether a reference to the parameter can stay in a quoted filter value: text
+ * would close the quotes, while a missing value still has to be reported.
+ */
+export const isSafeInsideQuotes = (
+    name: string,
+    values: ParametersValuesMap,
+    definitions: ParameterDefinitions = {},
+): boolean => {
+    const value = values[name];
+    if (definitions[name]?.type === 'number') return true;
+    if (value === '') return !isReservedParameterName(name);
+    return [value].flat().every((item) => typeof item !== 'string');
+};
 
 /**
  * **Warning:** this function does not wrap the parameter values in quotes.

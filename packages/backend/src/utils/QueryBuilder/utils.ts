@@ -217,27 +217,24 @@ const getWrapChars = (wrapChar: string): [string, string] => {
     }
 };
 
-// `isLive` must only accept parameters that can't be replaced with text
 export const markValueAsData = (
     escapedValue: string,
-    isLive: (parameterName: string) => boolean,
+    isLiveParameter: (name: string) => boolean,
 ): string =>
     markBracesAsData(escapedValue).replace(
         /\$\{\0((?:lightdash|ld)\.parameters\.(\w+(?:\.\w+)?))\}/g,
         (marked, reference: string, name: string) =>
-            isLive(name) ? `\${${reference}}` : marked,
+            isLiveParameter(name) ? `\${${reference}}` : marked,
     );
 
 /** A builder whose escaped strings are inert to later template passes. */
 export const withValuesMarkedAsData = (
     sqlBuilder: WarehouseSqlBuilder,
-    numberParameters: string[] = [],
+    isLiveParameter: (name: string) => boolean = () => false,
 ): WarehouseSqlBuilder => {
     const markedSqlBuilder: WarehouseSqlBuilder = Object.create(sqlBuilder);
     markedSqlBuilder.escapeString = (value) =>
-        markValueAsData(sqlBuilder.escapeString(value), (name) =>
-            numberParameters.includes(name),
-        );
+        markValueAsData(sqlBuilder.escapeString(value), isLiveParameter);
     return markedSqlBuilder;
 };
 

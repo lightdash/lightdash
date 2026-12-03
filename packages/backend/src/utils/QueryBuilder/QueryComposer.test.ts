@@ -86,9 +86,7 @@ test.each([
             ).compile();
 
         expect(compile(parameters).query).toContain(expected);
-        expect([...compile({}).missingParameterReferences]).toEqual(
-            type === 'number' ? ['p'] : [],
-        );
+        expect([...compile({}).missingParameterReferences]).toEqual(['p']);
     },
 );
 

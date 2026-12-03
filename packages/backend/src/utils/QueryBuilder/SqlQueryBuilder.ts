@@ -11,7 +11,7 @@ import {
     WeekDay,
     type ParametersValuesMap,
 } from '@lightdash/common';
-import { safeReplaceParameters } from './parameters';
+import { isSafeInsideQuotes, safeReplaceParameters } from './parameters';
 import { prepareSqlForWrapping } from './sqlScript';
 import {
     applyLimitToSqlQuery,
@@ -115,9 +115,6 @@ export class SqlQueryBuilder {
     }
 
     private filtersToSql() {
-        // An unset parameter must still be reported as missing
-        const isLive = (name: string) =>
-            ['undefined', 'number'].includes(typeof this.parameters?.[name]);
         // Recursive function to convert filters to SQL
         const getNestedFilterSQLFromGroup = (
             filterGroup: FilterGroup | undefined,
@@ -150,7 +147,11 @@ export class SqlQueryBuilder {
                             (value) =>
                                 markValueAsData(
                                     this.config.escapeString(value),
-                                    isLive,
+                                    (name) =>
+                                        isSafeInsideQuotes(
+                                            name,
+                                            this.parameters ?? {},
+                                        ),
                                 ),
                             this.config.startOfWeek,
                             this.config.adapterType,

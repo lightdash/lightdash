@@ -98,7 +98,7 @@ import {
 } from '../../queryCompiler';
 import { reportMalformedFilterValues } from './malformedFilterValueReporter';
 import {
-    getNumberParameters,
+    isSafeInsideQuotes,
     safeReplaceParametersWithTypes,
     unsafeReplaceParametersAsRaw,
 } from './parameters';
@@ -579,9 +579,12 @@ export class MetricQueryBuilder {
                     metricQuery: collapsed.metricQuery,
                     warehouseSqlBuilder: args.warehouseSqlBuilder,
                     availableParameters: Object.keys(args.parameterDefinitions),
-                    numberParameters: getNumberParameters(
-                        args.parameterDefinitions,
-                    ),
+                    isLiveParameter: (name) =>
+                        isSafeInsideQuotes(
+                            name,
+                            args.parameters ?? {},
+                            args.parameterDefinitions,
+                        ),
                 }),
                 pivotConfiguration: collapsed.pivotConfiguration,
             };
