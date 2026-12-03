@@ -3,13 +3,9 @@ import {
     ApiSuccess,
     assertRegisteredAccount,
     KnexPaginateArgs,
-    ParameterError,
-    type ApiGetParameterDataDefaultsResults,
     type ApiGetProjectParametersListResults,
     type ApiGetProjectParametersResults,
     type LightdashProjectConfig,
-    type ParametersValuesMap,
-    type ParameterValue,
 } from '@lightdash/common';
 import {
     Body,
@@ -27,41 +23,12 @@ import {
 } from '@tsoa/runtime';
 import express from 'express';
 import { toSessionUser } from '../../auth/account';
-import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
     unauthorisedInDemo,
 } from '../authentication';
 import { BaseController } from '../baseController';
-
-const isParameterValue = (value: unknown): value is ParameterValue =>
-    typeof value === 'string' ||
-    typeof value === 'number' ||
-    (Array.isArray(value) &&
-        (value.every((item) => typeof item === 'string') ||
-            value.every((item) => typeof item === 'number')));
-
-const parseParameterValues = (raw: string | undefined): ParametersValuesMap => {
-    if (raw === undefined) return {};
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(raw);
-    } catch {
-        throw new ParameterError('parameters must be a JSON object');
-    }
-    if (
-        typeof parsed !== 'object' ||
-        parsed === null ||
-        Array.isArray(parsed) ||
-        !Object.values(parsed).every(isParameterValue)
-    ) {
-        throw new ParameterError(
-            'parameters must be a JSON object of parameter values',
-        );
-    }
-    return parsed as ParametersValuesMap;
-};
 
 @Route('/api/v2/projects/{projectUuid}/parameters')
 @Response<ApiErrorPayload>('default', 'Error')
@@ -140,45 +107,6 @@ export class ParametersController extends BaseController {
                 {},
             );
 
-        return {
-            status: 'ok',
-            results,
-        };
-    }
-
-    /**
-     * Resolve the defaults that parameters take from the data (`default_from_dimension`), as the viewer.
-     * Pass explore names to include their model-level parameters, and `parameters` (a JSON object of current values) to look up as a query with those values would.
-     * A value is null when the lookup was empty, failed or not allowed; no names returns {}.
-     * @summary Get parameter data defaults
-     */
-    @Middlewares([
-        allowApiKeyAuthentication,
-        isAuthenticated,
-        requireOAuthScopeOperation(
-            'ParametersController.getParameterDataDefaults',
-        ),
-    ])
-    @SuccessResponse('200', 'Success')
-    @Get('/data-defaults')
-    @OperationId('getParameterDataDefaults')
-    async getParameterDataDefaults(
-        @Path() projectUuid: string,
-        @Request() req: express.Request,
-        @Query() names?: string[],
-        @Query() exploreNames?: string[],
-        @Query() parameters?: string,
-    ): Promise<ApiSuccess<ApiGetParameterDataDefaultsResults>> {
-        // Not assertRegisteredAccount: embed (JWT) controls use it too; the service checks scope
-        const results = await this.services
-            .getAsyncQueryService()
-            .getParameterDataDefaults({
-                account: req.account!,
-                projectUuid,
-                names: names ?? [],
-                exploreNames: exploreNames ?? [],
-                parameterValues: parseParameterValues(parameters),
-            });
         return {
             status: 'ok',
             results,

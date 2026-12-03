@@ -69,9 +69,6 @@ const ActiveJobProvider: FC<React.PropsWithChildren<{}>> = ({ children }) => {
                         await queryClient.invalidateQueries(['organization']);
                     }
                     await queryClient.invalidateQueries(['parameters']);
-                    await queryClient.invalidateQueries([
-                        'parameterDataDefaults',
-                    ]);
                     if (isQuietJob) break;
                     const completionToast = getJobCompletionToast(job);
                     if (completionToast.variant === 'warning') {

@@ -121,7 +121,6 @@ export const OAUTH_UNCHECKED_OPERATIONS = {
     'QueryController.cancelAsyncQuery': 'read',
     'QueryController.executeAsyncMetricQuery': 'read',
     'QueryController.executeAsyncFieldValueSearch': 'read',
-    'ParametersController.getParameterDataDefaults': 'read',
     'QueryController.executeAsyncSavedChartQuery': 'read',
     'QueryController.executeAsyncUnderlyingDataQuery': 'read',
     'QueryController.executeAsyncDashboardSqlChartQuery': 'read',

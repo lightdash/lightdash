@@ -28,6 +28,7 @@ import ChartView from '../components/DataViz/visualizations/ChartView';
 import { Table } from '../components/DataViz/visualizations/Table';
 import type { EChartsInstance } from '../components/EChartsReactWrapper';
 import { Parameters, useParameters } from '../features/parameters';
+import { withExecutedDataDefaults } from '../features/parameters/utils/executedDataDefaults';
 import styles from '../features/sqlRunner/components/ContentPanel.module.css';
 import { ChartDownload } from '../features/sqlRunner/components/Download/ChartDownload';
 import ResultsDownloadButton from '../features/sqlRunner/components/Download/ResultsDownloadButton';
@@ -118,6 +119,23 @@ const ViewSqlChart = () => {
         isLoading: isProjectParametersLoading,
         isError: isProjectParametersError,
     } = useParameters(projectUuid, Array.from(parameterReferences ?? []));
+    // Data defaults show the value the chart's query ran with
+    const parameterDefinitions = useMemo(
+        () =>
+            projectParameters &&
+            withExecutedDataDefaults(
+                projectParameters,
+                chartResultsData
+                    ? [
+                          {
+                              references: [...parameterReferences],
+                              usedValues: chartResultsData.usedParametersValues,
+                          },
+                      ]
+                    : [],
+            ),
+        [projectParameters, chartResultsData, parameterReferences],
+    );
 
     if (chartError) {
         return (
@@ -176,7 +194,7 @@ const ViewSqlChart = () => {
                         <Group justify="space-between">
                             <Parameters
                                 isEditMode={false}
-                                parameters={projectParameters}
+                                parameters={parameterDefinitions}
                                 parameterValues={parameterValues}
                                 onParameterChange={handleParameterChange}
                                 onClearAll={clearAllParameters}

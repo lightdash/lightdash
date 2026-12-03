@@ -529,12 +529,14 @@ describe('dashboardParametersReducer', () => {
                 },
                 tileChartSavedParameters: { 'tile-2': { region: 'EU' } },
                 tileVirtualViewSavedParameters: { 'tile-2': { region: 'EU' } },
+                tileUsedParameterValues: { 'tile-2': { region: 'EU' } },
             });
             const next = reducer(
                 state,
                 actions.keepTileParameterState(['tile-1']),
             );
             expect(next.tileVirtualViewSavedParameters).toEqual({});
+            expect(next.tileUsedParameterValues).toEqual({});
             expect(next.tileParameterReferences).toEqual({
                 'tile-1': ['status'],
             });

@@ -120,6 +120,17 @@ describe('default_from_dimension', () => {
                 excludedKeys: [],
             }),
         ).toEqual({ as_of: '2026-09-01' });
+        // An empty lookup still blocks the chart saved value, as the server runs it
+        expect(
+            resolveDashboardTileParameters({
+                fallbackSources: fallbackSources({
+                    exploreDefinitions: latestDate,
+                }),
+                dashboardValues: {},
+                chartSavedValues: { as_of: '2020-01-01' },
+                excludedKeys: [],
+            }),
+        ).toEqual({});
     });
 });
 
@@ -432,34 +443,28 @@ describe('dashboard parameter status', () => {
         expect(getMissingRequiredDashboardParameters(inputs)).toEqual([]);
     });
 
-    it('flags a key whose data default was looked up and came back empty', () => {
-        const tile = {
-            parameterReferences: ['as_of'],
-            chartSavedValues: {},
-            dashboardValues: {},
-            excludedKeys: [],
-            virtualViewSavedValues: {},
-        };
-        const fromData = {
-            label: 'As of',
-            default_from_dimension: {
-                model: 'orders',
-                dimension: 'order_date',
-                aggregate: 'max' as const,
-            },
-        };
+    it('does not flag a key with a data default, which the query resolves', () => {
         expect(
             getMissingRequiredDashboardParameters({
-                tiles: [tile],
+                tiles: [
+                    {
+                        parameterReferences: ['as_of'],
+                        chartSavedValues: {},
+                        dashboardValues: {},
+                        excludedKeys: [],
+                        virtualViewSavedValues: {},
+                    },
+                ],
                 definitions: {
-                    as_of: { ...fromData, dataDefaultUnavailable: true },
+                    as_of: {
+                        label: 'As of',
+                        default_from_dimension: {
+                            model: 'orders',
+                            dimension: 'order_date',
+                            aggregate: 'max',
+                        },
+                    },
                 },
-            }),
-        ).toEqual(['as_of']);
-        expect(
-            getMissingRequiredDashboardParameters({
-                tiles: [tile],
-                definitions: { as_of: fromData },
             }),
         ).toEqual([]);
     });

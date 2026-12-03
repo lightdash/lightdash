@@ -24,9 +24,12 @@ import {
     selectParameterControlPicks,
     selectParameterTilePicks,
     selectTileParameterReferences,
+    getTileParameterRuns,
+    selectTileUsedParameterValues,
     useDashboardSelector,
 } from '../dashboard/store';
 import { getShownParameterControls } from '../dashboard/store/parameterControls';
+import { withExecutedDataDefaults } from '../parameters/utils/executedDataDefaults';
 import {
     getControlSectionId,
     getParameterControlBaseName,
@@ -98,6 +101,7 @@ export const useBuildParameterBar = (): ParameterBar => {
         selectDashboardParameterDefinitions,
     );
     const references = useDashboardSelector(selectTileParameterReferences);
+    const usedValues = useDashboardSelector(selectTileUsedParameterValues);
     const missingByTile = useDashboardSelector(selectMissingParametersByTile);
     const tiles = useDashboardSelector(selectDashboardTiles);
     const tabs = useDashboardSelector(selectDashboardTabs);
@@ -114,11 +118,17 @@ export const useBuildParameterBar = (): ParameterBar => {
         // Loaded definitions are the user's: only these shadow a reserved name
         const userParameterNames = Object.keys(definitions);
         const tabTileUuids = getTabTileUuids(tiles ?? [], tabs, activeTabUuid);
-        const parametersOf = (keys: string[]) =>
-            keys.flatMap((key) => {
-                const definition = definitions[key];
+        // Data defaults as the first of its tiles that ran them
+        const parametersOf = (keys: string[], tileUuids: string[]) => {
+            const executed = withExecutedDataDefaults(
+                definitions,
+                getTileParameterRuns(tileUuids, references, usedValues),
+            );
+            return keys.flatMap((key) => {
+                const definition = executed[key];
                 return definition === undefined ? [] : [{ key, definition }];
             });
+        };
         const toEntry = (
             control: DashboardParameterControl,
             {
@@ -131,7 +141,7 @@ export const useBuildParameterBar = (): ParameterBar => {
                 'parameterKeys' | 'tileUuids' | 'isNeedsValue' | 'isMissing'
             >,
         ): ParameterBarEntry[] => {
-            const parameters = parametersOf(parameterKeys);
+            const parameters = parametersOf(parameterKeys, tileUuids);
             // As the shipped bar: only once its definition has loaded
             if (
                 (parameterKeys.length > 0 &&
@@ -326,6 +336,7 @@ export const useBuildParameterBar = (): ParameterBar => {
         tilePicks,
         definitions,
         references,
+        usedValues,
         missingByTile,
         tiles,
         tabs,

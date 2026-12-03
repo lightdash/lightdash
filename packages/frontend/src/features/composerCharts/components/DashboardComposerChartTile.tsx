@@ -193,6 +193,15 @@ const DrawnComposerChartTile: FC<Props> = (props) => {
                 references: run.parameterReferences,
             }),
         );
+        dispatch(
+            dashboardParametersActions.setTileUsedParameterValues({
+                tileUuid: tile.uuid,
+                values: Object.assign(
+                    {},
+                    ...Object.values(run.usedParameterValuesByNodeId),
+                ),
+            }),
+        );
         // Offered to the filter editor as on a SQL chart tile, once a run discovered them
         if (run.sqlColumns.length > 0 || hasReportedSqlColumns) {
             dispatch(

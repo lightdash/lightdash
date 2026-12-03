@@ -63,7 +63,6 @@ import {
     getDimensions,
     getDimensionsWithValidParameters,
     getDocumentRuntimeChartConfig,
-    getEffectiveParameterDefinitions,
     getEmbedExcludedParameterKeys,
     getEmbedParameterValues,
     getEmbedWriteSpaceUuids,
@@ -121,7 +120,6 @@ import {
     NotFoundError,
     NotImplementedError,
     NotSupportedError,
-    omitDisallowedParameterValues,
     OrganizationAccessStatus,
     OTHER_PIVOT_KEY,
     OTHER_PIVOT_LABEL,
@@ -169,7 +167,6 @@ import {
     type ApiExecuteAsyncMetricQueryResults,
     type ApiExecuteAsyncSavedChartQueryResults,
     type ApiGetAsyncQueryResults,
-    type ApiGetParameterDataDefaultsResults,
     type ApiQueryHistoryListResponse,
     type ApiSourceExplore,
     type ApiSourcePayload,
@@ -9655,87 +9652,6 @@ export class AsyncQueryService extends ProjectService {
             }),
         );
         return Object.fromEntries(entries.flat());
-    }
-
-    // Controls read the data defaults of parameters by name; the server reads each definition, never a client model/dimension
-    async getParameterDataDefaults({
-        account,
-        projectUuid,
-        names,
-        exploreNames,
-        parameterValues,
-    }: {
-        account: Account;
-        projectUuid: string;
-        names: string[];
-        exploreNames: string[];
-        // The controls' current values; trusted only as a query would trust them
-        parameterValues: ParametersValuesMap;
-    }): Promise<ApiGetParameterDataDefaultsResults> {
-        assertIsAccountWithOrg(account);
-        const { organizationUuid } =
-            await this.projectModel.getSummary(projectUuid);
-        if (
-            this.createAuditedAbility(account).cannot(
-                'view',
-                subject('Project', {
-                    organizationUuid,
-                    projectUuid,
-                    // A chart embed views the project through its chart's explore, as getProject does
-                    exploreNames:
-                        isJwtUser(account) &&
-                        account.access.content.type === 'chart'
-                            ? account.access.content.explores
-                            : undefined,
-                }),
-            )
-        ) {
-            throw new ForbiddenError();
-        }
-        const explores = (
-            await Promise.all(
-                exploreNames.map((exploreName) =>
-                    this.projectModel.getExploreFromCache(
-                        projectUuid,
-                        exploreName,
-                    ),
-                ),
-            )
-        ).filter((explore): explore is Explore => !isExploreError(explore));
-        const definitions = getEffectiveParameterDefinitions(
-            await this.getParameterDefinitionSources(projectUuid, explores),
-        );
-        const requested = Object.fromEntries(
-            names.flatMap((name) =>
-                definitions[name]?.default_from_dimension
-                    ? [[name, definitions[name]] as const]
-                    : [],
-            ),
-        );
-        // As the query path: an embed's token values win over what the viewer may not change
-        const trustedValues = omitDisallowedParameterValues(
-            isJwtUser(account)
-                ? getEmbedParameterValues(
-                      account.access.parameters,
-                      parameterValues,
-                  )
-                : parameterValues,
-            definitions,
-        );
-        const resolved = await this.resolveParameterDataDefaults({
-            account,
-            projectUuid,
-            definitions: requested,
-            parameterValues: trustedValues,
-            userAttributeOverrides: undefined,
-            invalidateCache: false,
-        });
-        return Object.fromEntries(
-            Object.keys(requested).map((name) => [
-                name,
-                resolved[name] ?? null,
-            ]),
-        );
     }
 
     // `timestampTimezone`: the project query timezone when the dimension is a TIMESTAMP, else null

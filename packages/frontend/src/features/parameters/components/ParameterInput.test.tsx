@@ -2,6 +2,7 @@ import { type LightdashProjectParameter } from '@lightdash/common';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../testing/testUtils';
+import { withExecutedDataDefaults } from '../utils/executedDataDefaults';
 import { ParameterInput } from './ParameterInput';
 
 const renderParameter = (parameter: LightdashProjectParameter) =>
@@ -31,18 +32,29 @@ describe('ParameterInput', () => {
             },
         };
 
-        it('shows the resolved value as the default', () => {
-            const { getByPlaceholderText, queryByText } = renderParameter({
-                ...fromData,
-                default: 'web',
-            });
+        const executed = (usedValues: Record<string, string>) =>
+            withExecutedDataDefaults({ channel: fromData }, [
+                { references: ['channel'], usedValues },
+            ]).channel;
+
+        it('shows the value the query ran with as the default', () => {
+            const { getByPlaceholderText, queryByText } = renderParameter(
+                executed({ channel: 'web' }),
+            );
             expect(getByPlaceholderText('web (default)')).toBeInTheDocument();
             expect(
                 queryByText("Couldn't load the default value"),
             ).not.toBeInTheDocument();
         });
 
-        it('shows no error for a definition nothing looked up (e.g. composer charts)', () => {
+        it('shows the error once a referencing query ran without a value', () => {
+            const { getByText } = renderParameter(executed({}));
+            expect(
+                getByText("Couldn't load the default value"),
+            ).toBeInTheDocument();
+        });
+
+        it('shows no error before any query ran', () => {
             const { queryByText } = renderParameter(fromData);
             expect(
                 queryByText("Couldn't load the default value"),

@@ -17,10 +17,15 @@ import { isEqual } from 'es-toolkit/compat';
 import { type DashboardStoreState } from '.';
 import { applyParameterLabelOverrides } from '../../../providers/Dashboard/parameterLabelOverrides';
 import { getEffectiveControlOrder } from '../../dashboardControls/controlOrder';
+import {
+    withExecutedDataDefaults,
+    type ParameterRun,
+} from '../../parameters/utils/executedDataDefaults';
 import { getSavedDateZoomSettings } from './dashboardEditReducer';
 import {
     selectControlOrder,
     selectControlSections,
+    selectDashboardTiles,
     selectDateZoomConfig,
 } from './dashboardEditSelectors';
 import {
@@ -153,6 +158,45 @@ export const selectDashboardParameterDefinitions = createSelector(
         applyParameterLabelOverrides(
             parameterDefinitions,
             parameterLabelOverrides,
+        ),
+);
+
+export const selectTileUsedParameterValues = (state: DashboardStoreState) =>
+    state.parameters.tileUsedParameterValues;
+
+/** The finished queries of these tiles, in their order */
+export const getTileParameterRuns = (
+    tileUuids: string[],
+    tileParameterReferences: Record<string, string[]>,
+    tileUsedParameterValues: Record<string, ParametersValuesMap>,
+): ParameterRun[] =>
+    tileUuids.flatMap((tileUuid) =>
+        Object.hasOwn(tileUsedParameterValues, tileUuid)
+            ? [
+                  {
+                      references: tileParameterReferences[tileUuid] ?? [],
+                      usedValues: tileUsedParameterValues[tileUuid],
+                  },
+              ]
+            : [],
+    );
+
+/** For showing: each data default as the first tile that ran it, in dashboard order */
+export const selectExecutedParameterDefinitions = createSelector(
+    [
+        selectDashboardParameterDefinitions,
+        selectDashboardTiles,
+        selectTileParameterReferences,
+        selectTileUsedParameterValues,
+    ],
+    (definitions, tiles, references, usedValues) =>
+        withExecutedDataDefaults(
+            definitions,
+            getTileParameterRuns(
+                (tiles ?? []).map((tile) => tile.uuid),
+                references,
+                usedValues,
+            ),
         ),
 );
 

@@ -25,9 +25,11 @@ import { AskAiAgentButton } from '../../ee/features/aiCopilot/components/AskAiAg
 import { AskAiAgentMenuItem } from '../../ee/features/aiCopilot/components/AskAiAgentMenuItem/AskAiAgentMenuItem';
 import useIsEmbedded from '../../ee/providers/Embed/useIsEmbedded';
 import {
+    dashboardParametersActions,
     selectInvalidateCache,
     selectParameterValues,
     selectRefreshCounter,
+    useDashboardDispatch,
     useDashboardSelector,
     useTileDashboardParameterInputs,
 } from '../../features/dashboard/store';
@@ -256,6 +258,18 @@ const SqlChartTile: FC<Props> = ({
         if (parameterReport === null) return;
         addParameterReferences(tile.uuid, parameterReport.references);
     }, [addParameterReferences, tile.uuid, parameterReport]);
+
+    const dispatch = useDashboardDispatch();
+    const usedParametersValues = chartResultsData?.usedParametersValues;
+    useEffect(() => {
+        if (usedParametersValues)
+            dispatch(
+                dashboardParametersActions.setTileUsedParameterValues({
+                    tileUuid: tile.uuid,
+                    values: usedParametersValues,
+                }),
+            );
+    }, [dispatch, tile.uuid, usedParametersValues]);
 
     // Update SQL chart columns in the dashboard context
     useEffect(() => {

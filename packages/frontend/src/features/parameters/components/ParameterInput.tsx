@@ -32,12 +32,12 @@ import { formatDisplayValue } from '../../../components/common/Filters/FilterInp
 import MantineIcon from '../../../components/common/MantineIcon';
 import { Z_INDEX_FLOATING } from '../../../components/common/Page/constants';
 import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
-import { isDataDefaultUnavailable } from '../../../hooks/parameters/useParameters';
 import {
     MAX_AUTOCOMPLETE_RESULTS,
     useFieldValuesSafely,
 } from '../../../hooks/useFieldValues';
 import { useProjectQueryTimezone } from '../hooks/useProjectQueryTimezone';
+import { isDataDefaultUnavailable } from '../utils/executedDataDefaults';
 import { getParameterDisplayValue } from '../utils/parameterDisplayValue';
 import ParameterDateInput from './ParameterDateInput';
 import styles from './ParameterInput.module.css';

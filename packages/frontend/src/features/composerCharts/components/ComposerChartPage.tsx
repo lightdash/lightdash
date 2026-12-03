@@ -66,6 +66,7 @@ import { useContentAction } from '../../../hooks/useContent';
 import { useServerFeatureFlag } from '../../../hooks/useServerOrClientFeatureFlag';
 import useApp from '../../../providers/App/useApp';
 import { ParameterSelection } from '../../parameters';
+import { withExecutedDataDefaults } from '../../parameters/utils/executedDataDefaults';
 import { useCanWriteComposerChart } from '../hooks/useCanWriteComposerChart';
 import {
     COMPOSER_CHART_SENTRY_TAGS,
@@ -156,6 +157,28 @@ export const ComposerChartPage: FC<Props> = ({ projectUuid, chart }) => {
                 isRunCurrent,
             }),
         [chart.pipeline.nodes, run, picks, isRunCurrent],
+    );
+    // A data default the run left without a value shows the error
+    const parameterDefinitions = useMemo(
+        () =>
+            parametersQuery.data &&
+            withExecutedDataDefaults(
+                parametersQuery.data.parameterDefinitions,
+                run
+                    ? [
+                          {
+                              references: run.parameterReferences,
+                              usedValues: Object.assign(
+                                  {},
+                                  ...Object.values(
+                                      run.usedParameterValuesByNodeId,
+                                  ),
+                              ),
+                          },
+                      ]
+                    : [],
+            ),
+        [parametersQuery.data, run],
     );
     const handleParameterChange = useCallback(
         (key: string, value: ParameterValue | null) => {
@@ -389,10 +412,7 @@ export const ComposerChartPage: FC<Props> = ({ projectUuid, chart }) => {
                                 />
                             ) : (
                                 <ParameterSelection
-                                    parameters={
-                                        parametersQuery.data
-                                            ?.parameterDefinitions
-                                    }
+                                    parameters={parameterDefinitions}
                                     parameterValues={parameterValues}
                                     onParameterChange={handleParameterChange}
                                     // Clear all removes picks; with none, it would change nothing

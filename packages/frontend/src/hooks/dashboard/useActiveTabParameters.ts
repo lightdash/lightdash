@@ -5,7 +5,7 @@ import {
 import { useMemo } from 'react';
 import {
     selectDashboardParameterReferences,
-    selectDashboardParameterDefinitions,
+    selectExecutedParameterDefinitions,
     selectTileParameterReferences,
     useDashboardSelector,
 } from '../../features/dashboard/store';
@@ -45,7 +45,7 @@ export const useActiveTabParameters = (
     activeTiles: DashboardTile[] | undefined,
 ): ParameterDefinitions => {
     const parameterDefinitions = useDashboardSelector(
-        selectDashboardParameterDefinitions,
+        selectExecutedParameterDefinitions,
     );
     const dashboardParameterReferences = useDashboardSelector(
         selectDashboardParameterReferences,

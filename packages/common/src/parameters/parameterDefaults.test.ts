@@ -3,7 +3,6 @@ import {
     hasParameterDefault,
     isRelativeParameterDefault,
     resolveParameterDefault,
-    withResolvedDataDefaults,
 } from './parameterDefaults';
 
 describe('resolveParameterDefault', () => {
@@ -187,49 +186,22 @@ describe('getUnreadableDateDefaults', () => {
     });
 });
 
-describe('withResolvedDataDefaults', () => {
-    const fromData = {
-        label: 'As of',
-        type: 'date' as const,
-        default_from_dimension: {
-            model: 'orders',
-            dimension: 'order_date',
-            aggregate: 'max' as const,
-        },
-    };
-
-    it('takes the resolved value, over a static default too', () => {
-        expect(
-            withResolvedDataDefaults(
-                {
-                    as_of: fromData,
-                    both: { ...fromData, default: 'today' },
-                    region: { label: 'Region', default: 'EU' },
-                },
-                { as_of: '2026-09-01', both: '2026-08-01' },
-            ),
-        ).toEqual({
-            as_of: { ...fromData, default: '2026-09-01' },
-            both: { ...fromData, default: '2026-08-01' },
-            region: { label: 'Region', default: 'EU' },
-        });
-    });
-
-    it('leaves no default, not the static one, when the lookup had none', () => {
-        expect(
-            withResolvedDataDefaults(
-                { both: { ...fromData, default: 'today' } },
-                { both: null },
-            ),
-        ).toEqual({ both: { ...fromData, dataDefaultUnavailable: true } });
-    });
-
-    it('counts a looked-up empty data default as no default, even on a copy', () => {
-        const { as_of: resolved } = withResolvedDataDefaults(
-            { as_of: fromData },
-            { as_of: null },
+describe('hasParameterDefault', () => {
+    it('counts a static default and a data default', () => {
+        expect(hasParameterDefault({ label: 'Region', default: 'EU' })).toBe(
+            true,
         );
-        expect(hasParameterDefault({ ...resolved, label: 'Copy' })).toBe(false);
-        expect(hasParameterDefault(fromData)).toBe(true);
+        expect(
+            hasParameterDefault({
+                label: 'As of',
+                default_from_dimension: {
+                    model: 'orders',
+                    dimension: 'order_date',
+                    aggregate: 'max',
+                },
+            }),
+        ).toBe(true);
+        expect(hasParameterDefault({ label: 'Region' })).toBe(false);
+        expect(hasParameterDefault(undefined)).toBe(false);
     });
 });

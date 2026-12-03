@@ -3,7 +3,6 @@ import {
     getChartZoomableFields,
     getDateZoomCapabilities,
     getDateZoomXAxisFieldId,
-    getQueryParameterReferences,
     hasReservedParameterReference,
     isDateZoomRefusedOnExplore,
     QueryExecutionContext,
@@ -19,6 +18,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 import { type LightdashApi } from '../../api';
 import {
+    dashboardParametersActions,
     selectControlGranularities,
     selectDateZoomGranularity,
     selectInvalidateCache,
@@ -30,6 +30,7 @@ import {
     useDashboardDateZoomConfig,
     useDashboardSelector,
     useTileDashboardParameterInputs,
+    useDashboardDispatch,
 } from '../../features/dashboard/store';
 import { useTileQueryQueue } from '../../features/dashboard/tileQueryQueue/useTileQueryQueue';
 import { waitForQueryToFinish } from '../../features/dashboard/tileQueryQueue/waitForQueryToFinish';
@@ -38,7 +39,6 @@ import useDashboardTileStatusContext from '../../providers/Dashboard/useDashboar
 import { useLightdashApi } from '../../providers/LightdashApi/useLightdashApi';
 import { convertDateDashboardFilters } from '../../utils/dateFilter';
 import { pickSavedChartVersion } from '../../utils/savedChartVersion';
-import { useExploreParameterDataDefaults } from '../parameters/useParameters';
 import { useExplore } from '../useExplore';
 import { useQueryRetryConfig } from '../useQueryRetry';
 import { useSavedQuery } from '../useSavedQuery';
@@ -189,45 +189,13 @@ export const useDashboardChartReadyQuery = (
         (c) => c.addAvailableCustomGranularities,
     );
 
-    const rawExploreParameterDefinitions = useMemo(
-        () =>
-            explore
-                ? getAvailableParametersFromTables(
-                      Object.values(explore.tables),
-                  )
-                : {},
-        [explore],
-    );
-    const exploreParameterDefinitions = useExploreParameterDataDefaults(
-        projectUuid,
-        explore?.name,
-        rawExploreParameterDefinitions,
-        // Every tile resolves all its explore's data defaults (shared dashboard controls)
-        null,
-        appliedParameterValues,
-    );
-    // A tile waits only for the data defaults its own query references
-    const waitsForDataDefaults = useMemo(() => {
-        const dataDefaultNames = Object.keys(
-            rawExploreParameterDefinitions,
-        ).filter(
-            (name) =>
-                rawExploreParameterDefinitions[name].default_from_dimension !==
-                undefined,
-        );
-        if (!explore || !chartQuery.data || dataDefaultNames.length === 0)
-            return false;
-        const references = getQueryParameterReferences(
-            explore,
-            chartQuery.data.metricQuery,
-        );
-        return dataDefaultNames.some((name) => references.includes(name));
-    }, [chartQuery.data, explore, rawExploreParameterDefinitions]);
     useEffect(() => {
-        if (explore && exploreParameterDefinitions) {
-            addParameterDefinitions(exploreParameterDefinitions);
+        if (explore) {
+            addParameterDefinitions(
+                getAvailableParametersFromTables(Object.values(explore.tables)),
+            );
         }
-    }, [explore, exploreParameterDefinitions, addParameterDefinitions]);
+    }, [explore, addParameterDefinitions]);
 
     useTileVirtualViewSavedParameters(
         tileUuid,
@@ -487,13 +455,8 @@ export const useDashboardChartReadyQuery = (
                 dateZoom: tileDateZoom,
             };
         },
-        // Waits for referenced data defaults, so a tile doesn't run before and again after they arrive
         enabled: Boolean(
-            chartUuid &&
-            dashboardUuid &&
-            chartQuery.data &&
-            explore &&
-            (exploreParameterDefinitions || !waitsForDataDefaults),
+            chartUuid && dashboardUuid && chartQuery.data && explore,
         ),
         ...retryConfig,
         refetchOnMount: false,
@@ -526,6 +489,19 @@ export const useDashboardChartReadyQuery = (
         tileUuid,
         setTilesWithDateZoomApplied,
     ]);
+
+    const dispatch = useDashboardDispatch();
+    const usedParametersValues =
+        queryResult.data?.executeQueryResponse?.usedParametersValues;
+    useEffect(() => {
+        if (usedParametersValues)
+            dispatch(
+                dashboardParametersActions.setTileUsedParameterValues({
+                    tileUuid,
+                    values: usedParametersValues,
+                }),
+            );
+    }, [dispatch, tileUuid, usedParametersValues]);
 
     useEffect(() => {
         if (queryResult.data?.executeQueryResponse?.parameterReferences) {

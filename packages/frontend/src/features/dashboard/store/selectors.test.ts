@@ -9,6 +9,7 @@ import {
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import { selectParameterControlInputs, type DashboardStoreState } from '.';
+import { isDataDefaultUnavailable } from '../../parameters/utils/executedDataDefaults';
 import { buildInitialDashboardState } from './buildInitialState';
 import { initialDashboardChartSortState } from './dashboardChartSortReducer';
 import { initialDashboardDateZoomState } from './dashboardDateZoomReducer';
@@ -28,6 +29,7 @@ import {
     selectDashboardParameterDefinitions,
     selectDashboardParameterReferences,
     selectDashboardWideParameterValues,
+    selectExecutedParameterDefinitions,
     selectIsDateZoomRefusedOnAllChartTiles,
     selectMissingParametersByTile,
     selectMissingRequiredParameters,
@@ -505,6 +507,62 @@ describe('parameter selectors', () => {
                 ),
             ).toEqual({ region: 'EU' });
         });
+    });
+});
+
+describe('selectExecutedParameterDefinitions', () => {
+    const asOf = {
+        label: 'As of',
+        default_from_dimension: {
+            model: 'orders',
+            dimension: 'order_date',
+            aggregate: 'max' as const,
+        },
+    };
+    const executed = (parameters: Partial<DashboardParametersState>) => {
+        const state = stateWith({
+            parameterDefinitions: { as_of: asOf },
+            tileParameterReferences: {
+                'tile-1': ['as_of'],
+                'tile-2': ['as_of'],
+            },
+            ...parameters,
+        });
+        return selectExecutedParameterDefinitions({
+            ...state,
+            edit: {
+                ...state.edit,
+                tiles: [
+                    { uuid: 'tile-1' },
+                    { uuid: 'tile-2' },
+                ] as DashboardTile[],
+            },
+        }).as_of;
+    };
+
+    it('shows the value the first tile, in dashboard order, ran with', () => {
+        expect(
+            executed({
+                tileUsedParameterValues: {
+                    'tile-2': { as_of: '2026-08-01' },
+                    'tile-1': { as_of: '2026-09-01' },
+                },
+            }).default,
+        ).toBe('2026-09-01');
+    });
+
+    it('shows no value and no error before a referencing tile finished', () => {
+        const definition = executed({});
+        expect(definition.default).toBeUndefined();
+        expect(isDataDefaultUnavailable(definition)).toBe(false);
+    });
+
+    it('shows the error once a referencing tile finished without the value', () => {
+        expect(
+            isDataDefaultUnavailable(
+                executed({ tileUsedParameterValues: { 'tile-1': {} } }),
+            ),
+        ).toBe(true);
     });
 });
 

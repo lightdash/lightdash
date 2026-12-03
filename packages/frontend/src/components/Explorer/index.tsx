@@ -38,11 +38,9 @@ import { MergeAutoRun } from '../../features/mergeQuery/components/MergeAutoRun'
 import { MergeReadOnlyBar } from '../../features/mergeQuery/components/MergeReadOnlyBar';
 import { MergeRelationshipCard } from '../../features/mergeQuery/components/MergeRelationshipCard';
 import { useMergeSafe } from '../../features/mergeQuery/context/useMerge';
+import { withExecutedDataDefaults } from '../../features/parameters/utils/executedDataDefaults';
 import { useOrganization } from '../../hooks/organization/useOrganization';
-import {
-    useExploreParameterDataDefaults,
-    useParameters,
-} from '../../hooks/parameters/useParameters';
+import { useParameters } from '../../hooks/parameters/useParameters';
 import { useCompiledSql } from '../../hooks/useCompiledSql';
 import useDefaultSortField from '../../hooks/useDefaultSortField';
 import { useExplore } from '../../hooks/useExplore';
@@ -228,23 +226,31 @@ const Explorer: FC<{ hideHeader?: boolean; chartView?: boolean }> = memo(
             {
                 enabled: effectiveParameterReferences.length > 0,
             },
-            parameters,
         );
 
-        const exploreParameterDefinitions = useExploreParameterDataDefaults(
-            projectUuid,
-            explore?.name,
-            useMemo(() => getExploreParameterDefinitions(explore), [explore]),
-            effectiveParameterReferences,
-            parameters,
-        );
+        const exploreParameterDefinitions = useMemo(() => {
+            return getExploreParameterDefinitions(explore);
+        }, [explore]);
 
-        const parameterDefinitions = useMemo(() => {
-            return {
-                ...(projectParameters ?? {}),
-                ...(exploreParameterDefinitions ?? {}),
-            };
-        }, [projectParameters, exploreParameterDefinitions]);
+        // Data defaults show the value the current query ran with
+        const parameterDefinitions = useMemo(
+            () =>
+                withExecutedDataDefaults(
+                    {
+                        ...(projectParameters ?? {}),
+                        ...(exploreParameterDefinitions ?? {}),
+                    },
+                    query.data
+                        ? [
+                              {
+                                  references: query.data.parameterReferences,
+                                  usedValues: query.data.usedParametersValues,
+                              },
+                          ]
+                        : [],
+                ),
+            [projectParameters, exploreParameterDefinitions, query.data],
+        );
 
         useEffect(() => {
             dispatch(

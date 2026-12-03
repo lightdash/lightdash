@@ -95,6 +95,7 @@ type UseSavedSqlChartResults = {
         | { columns: string[]; rows: RawResultRow[] }
         | undefined;
     originalColumns: ResultColumns;
+    usedParametersValues: ParametersValuesMap;
 };
 
 export const useSavedSqlChartResults = (
@@ -238,6 +239,7 @@ export const useSavedSqlChartResults = (
                     resultsRunner,
                     chartUnderlyingData,
                     originalColumns,
+                    usedParametersValues: pivotChartData.usedParametersValues,
                 };
             } catch (e) {
                 if (isApiError(e)) {

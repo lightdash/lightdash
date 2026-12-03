@@ -23917,18 +23917,23 @@ describe('embedded field value search dashboard scoping', () => {
             });
             return built;
         };
-        const getDefaults = (
+        const getDefaults = async (
             service: AsyncQueryService,
             account: Account,
             parameterValues: ParametersValuesMap = {},
-        ) =>
-            service.getParameterDataDefaults({
+        ) => {
+            const [{ name, config }] = await (
+                service as AnyType
+            ).projectParametersModel.find();
+            return service.resolveParameterDataDefaults({
                 account,
                 projectUuid,
-                names: ['as_of'],
-                exploreNames: [],
+                definitions: { [name]: config },
                 parameterValues,
+                userAttributeOverrides: undefined,
+                invalidateCache: false,
             });
+        };
 
         test('returns the max of the dimension as a date, from a one-row metric query', async () => {
             const { service, execute } = buildLookupService();
@@ -24087,67 +24092,6 @@ describe('embedded field value search dashboard scoping', () => {
             expect(execute).toHaveBeenCalledTimes(3);
         });
 
-        test("looks up with the values a query would trust: the viewer's, and an embed token's fixed ones", async () => {
-            const session = buildLookupService();
-            (
-                session.service as AnyType
-            ).projectParametersModel.find.mockResolvedValue([
-                asOf('a'),
-                { name: 'region', config: { label: 'Region' } },
-            ]);
-            await getDefaults(session.service, sessionAccount, {
-                region: 'EMEA',
-            });
-            expect(session.service.combineParameters).toHaveBeenCalledWith(
-                null,
-                projectUuid,
-                validExplore,
-                { region: 'EMEA' },
-            );
-
-            const embed = buildLookupService();
-            (
-                embed.service as AnyType
-            ).projectParametersModel.find.mockResolvedValue([
-                asOf('a'),
-                { name: 'region', config: { label: 'Region' } },
-            ]);
-            const embedAccount = buildDashboardEmbedAccount();
-            const tokenFixed = {
-                ...embedAccount,
-                access: {
-                    ...embedAccount.access,
-                    parameters: {
-                        enabled: true,
-                        allowedParameters: [],
-                        values: { region: 'APAC' },
-                    },
-                },
-            } as unknown as Account;
-            await getDefaults(embed.service, tokenFixed, { region: 'EMEA' });
-            expect(embed.service.combineParameters).toHaveBeenCalledWith(
-                null,
-                projectUuid,
-                validExplore,
-                { region: 'APAC' },
-            );
-        });
-
-        test('returns nothing and runs no lookup when no names are asked for', async () => {
-            const { service, execute } = buildLookupService();
-
-            await expect(
-                service.getParameterDataDefaults({
-                    account: sessionAccount,
-                    projectUuid,
-                    names: [],
-                    exploreNames: [],
-                    parameterValues: {},
-                }),
-            ).resolves.toEqual({});
-            expect(execute).not.toHaveBeenCalled();
-        });
-
         test('shares one warehouse query between concurrent identical lookups', async () => {
             const { service, execute } = buildLookupService();
 
@@ -24201,7 +24145,7 @@ describe('embedded field value search dashboard scoping', () => {
 
                 const result = getDefaults(service, sessionAccount);
                 await vi.advanceTimersByTimeAsync(30_000);
-                await expect(result).resolves.toEqual({ as_of: null });
+                await expect(result).resolves.toEqual({});
                 expect(
                     (service as AnyType).pollForQueryCompletion,
                 ).not.toHaveBeenCalled();
@@ -24226,7 +24170,7 @@ describe('embedded field value search dashboard scoping', () => {
 
             await expect(
                 getDefaults(service, buildDashboardEmbedAccount()),
-            ).resolves.toEqual({ as_of: null });
+            ).resolves.toEqual({});
             expect(execute).not.toHaveBeenCalled();
         });
 
@@ -24282,7 +24226,7 @@ describe('embedded field value search dashboard scoping', () => {
 
             await expect(
                 getDefaults(service, buildChartEmbedAccount()),
-            ).resolves.toEqual({ as_of: null });
+            ).resolves.toEqual({});
             expect(execute).not.toHaveBeenCalled();
         });
 
@@ -24298,7 +24242,7 @@ describe('embedded field value search dashboard scoping', () => {
             });
 
             await expect(getDefaults(service, sessionAccount)).resolves.toEqual(
-                { as_of: null },
+                {},
             );
             expect(execute).not.toHaveBeenCalled();
         });
@@ -24335,7 +24279,7 @@ describe('embedded field value search dashboard scoping', () => {
                 );
                 const result = getDefaults(service, sessionAccount);
                 await vi.advanceTimersByTimeAsync(30_000);
-                await expect(result).resolves.toEqual({ as_of: null });
+                await expect(result).resolves.toEqual({});
                 expect(execute).not.toHaveBeenCalled();
 
                 const timestampExplore = {
@@ -24362,7 +24306,7 @@ describe('embedded field value search dashboard scoping', () => {
                     .mockReturnValue(new Promise(() => {}));
                 const zoned = getDefaults(slowZone.service, sessionAccount);
                 await vi.advanceTimersByTimeAsync(30_000);
-                await expect(zoned).resolves.toEqual({ as_of: null });
+                await expect(zoned).resolves.toEqual({});
             } finally {
                 vi.useRealTimers();
             }
