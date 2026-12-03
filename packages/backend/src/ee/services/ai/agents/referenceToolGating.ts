@@ -96,12 +96,7 @@ const REPOSITORY_CHANGE_TOOLS = new Set([
     'generateUuids',
 ]);
 
-const APP_PAGE_TOOLS = new Set([
-    ...REFERENCE_TOOLS,
-    'loadSkill',
-    'actOnPage',
-    'navigateTo',
-]);
+const APP_PAGE_TOOLS = new Set([...REFERENCE_TOOLS, 'loadSkill', 'navigateTo']);
 
 export const toolsForIntent = (
     intent: TurnIntent | null,
