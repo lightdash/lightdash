@@ -13,6 +13,7 @@ import {
     IconBrandBitbucket,
     IconBrandGithub,
     IconBrandGitlab,
+    IconFolder,
 } from '@tabler/icons-react';
 import {
     useEffect,
@@ -54,11 +55,13 @@ const SOURCE_FORMAT_LABELS: Record<SourceFormat, string> = {
     lightdash: 'Lightdash YAML',
 };
 
+type PlaceOpening = 'always' | 'allPlaces' | 'localDbt';
+
 const SOURCE_TYPES: {
     type: DbtProjectType;
     label: string;
     hint: string;
-    available: boolean;
+    opening: PlaceOpening;
     lightdashYaml: boolean;
     icon: ReactNode;
 }[] = [
@@ -66,7 +69,7 @@ const SOURCE_TYPES: {
         type: DbtProjectType.GITHUB,
         label: 'GitHub',
         hint: 'Sign in or use a token',
-        available: true,
+        opening: 'always',
         lightdashYaml: true,
         icon: <MantineIcon icon={IconBrandGithub} size={18} />,
     },
@@ -74,35 +77,52 @@ const SOURCE_TYPES: {
         type: DbtProjectType.BITBUCKET,
         label: 'Bitbucket',
         hint: 'Username and app password',
-        available: true,
+        opening: 'always',
         lightdashYaml: true,
         icon: <MantineIcon icon={IconBrandBitbucket} size={18} />,
     },
     {
         type: DbtProjectType.GITLAB,
         label: 'GitLab',
-        hint: NOT_AVAILABLE,
-        available: false,
+        hint: 'Personal access token',
+        opening: 'allPlaces',
         lightdashYaml: false,
         icon: <MantineIcon icon={IconBrandGitlab} size={18} />,
     },
     {
         type: DbtProjectType.AZURE_DEVOPS,
         label: 'Azure DevOps',
-        hint: NOT_AVAILABLE,
-        available: false,
+        hint: 'Personal access token',
+        opening: 'allPlaces',
         lightdashYaml: false,
         icon: <MantineIcon icon={IconBrandAzure} size={18} />,
     },
     {
         type: DbtProjectType.DBT_CLOUD_IDE,
         label: 'dbt Cloud',
-        hint: NOT_AVAILABLE,
-        available: false,
+        hint: 'Service token and environment',
+        opening: 'allPlaces',
         lightdashYaml: false,
         icon: <Image src={DbtLogo} alt="" w={18} h={18} />,
     },
+    {
+        type: DbtProjectType.DBT,
+        label: 'Local dbt project',
+        hint: 'A folder on the server',
+        opening: 'localDbt',
+        lightdashYaml: false,
+        icon: <MantineIcon icon={IconFolder} size={18} />,
+    },
 ];
+
+const isPlaceShown = (
+    opening: PlaceOpening,
+    allPlaces: boolean,
+    localDbtAllowed: boolean,
+) => opening !== 'localDbt' || (allPlaces && localDbtAllowed);
+
+const isPlaceOpen = (opening: PlaceOpening, allPlaces: boolean) =>
+    opening === 'always' || allPlaces;
 
 const ChooserTile: FC<{
     label: string;
@@ -171,11 +191,15 @@ export const SourceTypeChooser: FC<{
     formatFirst?: boolean;
     initialFormat?: SourceFormat | null;
     focusOnMount?: boolean;
+    allPlaces?: boolean;
+    localDbtAllowed?: boolean;
 }> = ({
     onChoose,
     formatFirst = false,
     initialFormat = null,
     focusOnMount = false,
+    allPlaces = false,
+    localDbtAllowed = false,
 }) => {
     const [chosenFormat, setChosenFormat] = useState<SourceFormat | null>(
         formatFirst ? initialFormat : 'dbt',
@@ -223,19 +247,30 @@ export const SourceTypeChooser: FC<{
                     role="group"
                     aria-label={question}
                 >
-                    {SOURCE_TYPES.map((source) => {
+                    {SOURCE_TYPES.filter((source) =>
+                        isPlaceShown(
+                            source.opening,
+                            allPlaces,
+                            localDbtAllowed,
+                        ),
+                    ).map((source) => {
+                        const open = isPlaceOpen(source.opening, allPlaces);
                         const fitsFormat =
                             chosenFormat !== 'lightdash' ||
                             source.lightdashYaml;
                         const disabled =
-                            chosenFormat === null ||
-                            !source.available ||
-                            !fitsFormat;
+                            chosenFormat === null || !open || !fitsFormat;
                         return (
                             <ChooserTile
                                 key={source.type}
                                 label={source.label}
-                                hint={formatFirst ? undefined : source.hint}
+                                hint={
+                                    formatFirst
+                                        ? undefined
+                                        : open
+                                          ? source.hint
+                                          : NOT_AVAILABLE
+                                }
                                 description={
                                     formatFirst && disabled
                                         ? unavailableReason(chosenFormat)
