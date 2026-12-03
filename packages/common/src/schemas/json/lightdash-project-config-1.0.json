@@ -131,6 +131,26 @@
                                 }
                             ]
                         },
+                        "default_from_dimension": {
+                            "description": "Take the default value from the data: the max or min of a dimension., resolved when a query runs. Cannot be combined with `default`.",
+                            "type": "object",
+                            "properties": {
+                                "model": {
+                                    "description": "The model containing the dimension",
+                                    "type": "string"
+                                },
+                                "dimension": {
+                                    "description": "The dimension to aggregate",
+                                    "type": "string"
+                                },
+                                "aggregate": {
+                                    "description": "Use the dimension's largest (max) or smallest (min) value",
+                                    "type": "string",
+                                    "enum": ["max", "min"]
+                                }
+                            },
+                            "required": ["model", "dimension", "aggregate"]
+                        },
                         "options_from_dimension": {
                             "description": "Get parameter options from a dimension in a model",
                             "type": "object",
@@ -148,6 +168,12 @@
                         }
                     },
                     "required": ["label"],
+                    "not": {
+                        "required": ["default", "default_from_dimension"]
+                    },
+                    "errorMessage": {
+                        "not": "Cannot set both default and default_from_dimension"
+                    },
                     "anyOf": [
                         {
                             "required": ["options_from_dimension"],

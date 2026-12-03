@@ -68,6 +68,67 @@ content_as_code:
         }
     });
 
+    it('loads default_from_dimension', async () => {
+        const config = await loadLightdashProjectConfig(`parameters:
+  as_of:
+    label: As of
+    type: date
+    allow_custom_values: true
+    default_from_dimension:
+      model: orders
+      dimension: order_date
+      aggregate: max
+`);
+        expect(config.parameters?.as_of?.default_from_dimension).toEqual({
+            model: 'orders',
+            dimension: 'order_date',
+            aggregate: 'max',
+        });
+    });
+
+    it('rejects a parameter with both default and default_from_dimension', async () => {
+        await expect(
+            loadLightdashProjectConfig(`parameters:
+  both:
+    label: Both
+    type: date
+    allow_custom_values: true
+    default: today
+    default_from_dimension:
+      model: orders
+      dimension: order_date
+      aggregate: min
+`),
+        ).rejects.toThrow('Cannot set both default and default_from_dimension');
+    });
+
+    it('rejects a parameter with only default_from_dimension', async () => {
+        await expect(
+            loadLightdashProjectConfig(`parameters:
+  as_of:
+    label: As of
+    default_from_dimension:
+      model: orders
+      dimension: order_date
+      aggregate: max
+`),
+        ).rejects.toThrow('Must have one of the following');
+    });
+
+    it('rejects an unknown default_from_dimension aggregate', async () => {
+        await expect(
+            loadLightdashProjectConfig(`parameters:
+  as_of:
+    label: As of
+    allow_custom_values: true
+    default_from_dimension:
+      model: orders
+      dimension: order_date
+      aggregate: avg
+`),
+        ).rejects.toThrow();
+    });
+
     it('should load a valid config with parameters', async () => {
         const config = await loadLightdashProjectConfig(
             validConfigWithParameters,
