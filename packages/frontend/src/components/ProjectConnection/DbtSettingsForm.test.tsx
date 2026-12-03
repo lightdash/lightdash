@@ -222,7 +222,10 @@ describe('native GitHub connection form', () => {
 });
 
 describe('additional dbt source type', () => {
-    beforeEach(() => vi.clearAllMocks());
+    beforeEach(() => {
+        vi.clearAllMocks();
+        individualDbtSourceCompileEnabled.mockReturnValue(false);
+    });
 
     const apiTokenInput = () =>
         screen.getByLabelText(/^API Token/, { selector: 'input' });
@@ -235,6 +238,35 @@ describe('additional dbt source type', () => {
             screen.getAllByRole('option').map((option) => option.textContent),
         ).toEqual(['Github', 'BitBucket']);
     });
+
+    it.each([
+        { localDbtEnabled: true, local: ['dbt local server'] },
+        { localDbtEnabled: false, local: [] },
+    ])(
+        'offers every place when sources compile individually (local dbt allowed: $localDbtEnabled)',
+        async ({ localDbtEnabled, local }) => {
+            individualDbtSourceCompileEnabled.mockReturnValue(true);
+            const user = userEvent.setup();
+            renderWithProviders(<FormHarness isDbtSource />, {
+                health: { localDbtEnabled },
+            });
+            await user.click(
+                screen.getByLabelText(/^Type/, { selector: 'input' }),
+            );
+            expect(
+                screen
+                    .getAllByRole('option')
+                    .map((option) => option.textContent),
+            ).toEqual([
+                'Github',
+                'BitBucket',
+                'GitLab',
+                'Azure DevOps',
+                'dbt cloud',
+                ...local,
+            ]);
+        },
+    );
 
     it('asks for an API token when a new source switches to Bitbucket', async () => {
         const user = userEvent.setup();

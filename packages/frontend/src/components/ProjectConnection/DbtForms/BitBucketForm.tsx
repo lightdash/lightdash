@@ -7,16 +7,14 @@ import { useFormContext } from '../formContext';
 import DbtVersionSelect from '../Inputs/DbtVersion';
 import { useProjectFormContext } from '../useProjectFormContext';
 import { bitbucketDefaultValues } from './defaultValues';
+import { useRequireSecrets } from './useRequireSecrets';
 
 const BitBucketForm: FC<{ disabled: boolean }> = ({ disabled }) => {
-    const { savedProject, isDbtSource, progressive, hideSemanticLayerFormat } =
+    const { isDbtSource, progressive, hideSemanticLayerFormat } =
         useProjectFormContext();
     const form = useFormContext();
     const sourcesCanBeLightdashYaml = useIndividualDbtSourceCompileEnabled();
-    const savedType = isDbtSource
-        ? form.getInitialValues().dbt.type
-        : savedProject?.dbtConnection.type;
-    const requireSecrets: boolean = savedType !== DbtProjectType.BITBUCKET;
+    const requireSecrets = useRequireSecrets(DbtProjectType.BITBUCKET);
     const isNative =
         form.values.dbt.type === DbtProjectType.BITBUCKET &&
         form.values.dbt.semanticLayer === 'lightdash';

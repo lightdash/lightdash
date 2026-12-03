@@ -900,6 +900,20 @@ source is removed. A project with no sources shows an empty source list with
 "Add source", not the project's dbt connection form. A project whose own dbt
 connection is "none" shows only its source list.
 
+With the flag on, "Add source" also offers GitLab, Azure DevOps and dbt Cloud
+for a dbt project. It offers "Local dbt project" only when the server allows
+local dbt. A local dbt source has a "Project folder" field, and an empty
+field uses the default folder of the server. A Lightdash YAML project still
+offers GitHub and Bitbucket only.
+Each place uses the form that the project's own connection uses for it. A
+source has no dbt version field, because it uses the project's dbt version. A
+dbt Cloud source has no target name, environment variables or webhook secret,
+because the dbt Cloud webhook checks the secret on the project's own
+connection. When an edit leaves a saved token or key empty, Lightdash keeps
+the saved value. When the API refuses an edit that changes the connection and
+leaves the token or key empty, the page shows the reason under that field.
+With the flag off, "Add source" offers GitHub and Bitbucket only.
+
 With the flag on, a project with no dbt connection of its own and at least one
 source is not a CLI project. The explore page refreshes it like any other
 project. A preview of such a project compiles its own copies of the sources,
