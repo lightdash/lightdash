@@ -1,3 +1,10 @@
+## [3.501.3](https://github.com/lightdash/lightdash/compare/3.501.2...3.501.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **frontend:** curve flow edges from their handle side ([#33959](https://github.com/lightdash/lightdash/issues/33959)) ([58cf27f](https://github.com/lightdash/lightdash/commit/58cf27ffd9f5c6548b3d1be8086c8fbd9e04665b))
+
 ## [3.501.2](https://github.com/lightdash/lightdash/compare/3.501.1...3.501.2) (2026-12-03)
 
 
