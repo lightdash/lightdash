@@ -68658,6 +68658,7 @@ const models: TsoaRoute.Models = {
                     enums: ['consolidateAiAgentMemoryPartition'],
                 },
                 { dataType: 'enum', enums: ['cleanMcpToolCalls'] },
+                { dataType: 'enum', enums: ['summarizeQueryUsage'] },
                 { dataType: 'enum', enums: ['cleanRateCounters'] },
                 { dataType: 'enum', enums: ['cleanApiSourceRateLimits'] },
                 {

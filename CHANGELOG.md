@@ -1,3 +1,10 @@
+## [3.501.2](https://github.com/lightdash/lightdash/compare/3.501.1...3.501.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **autopilot:** read pre-aggregate candidates from a daily usage summary ([#33892](https://github.com/lightdash/lightdash/issues/33892)) ([66ab56a](https://github.com/lightdash/lightdash/commit/66ab56ab72074b87bce7aa4de7a24cda4e071e68))
+
 ## [3.501.1](https://github.com/lightdash/lightdash/compare/3.501.0...3.501.1) (2026-12-03)
 
 
