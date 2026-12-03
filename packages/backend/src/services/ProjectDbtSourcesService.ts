@@ -10,6 +10,7 @@ import {
     FeatureFlags,
     ForbiddenError,
     getDbtEnvironmentVariableKeyError,
+    getErrorMessage,
     getWarehouseLocation,
     normalizeWarehouseLocation,
     ParameterError,
@@ -22,6 +23,7 @@ import {
     validateProjectDbtSourceName,
     validateWarehouseLocation,
     type Account,
+    type DbtManifest,
     type WarehouseLocation,
 } from '@lightdash/common';
 import { isEqual } from 'es-toolkit/compat';
@@ -32,6 +34,7 @@ import { GithubAppInstallationsModel } from '../models/GithubAppInstallations/Gi
 import { ProjectDbtSourcesModel } from '../models/ProjectDbtSourcesModel';
 import { ProjectModel } from '../models/ProjectModel/ProjectModel';
 import { assertGithubInstallationResolved } from '../projectAdapters/githubAuthorization';
+import { validateDbtSourceManifest } from '../projectAdapters/sourceFailureIsolation';
 import { hasSameDbtCredentialDestination } from '../utils/credentialDestination';
 import { omitDbtEnvironment } from '../utils/dbtProjectConfig';
 import { BaseService } from './BaseService';
@@ -93,7 +96,8 @@ export class ProjectDbtSourcesService extends BaseService {
             return;
         if (
             (isPerSourceCompileSourceType(type) ||
-                type === DbtProjectType.NONE) &&
+                type === DbtProjectType.NONE ||
+                type === DbtProjectType.MANIFEST) &&
             (await this.isIndividualDbtSourceCompileEnabled(
                 account,
                 organizationUuid,
@@ -189,9 +193,59 @@ export class ProjectDbtSourcesService extends BaseService {
             }
             case DbtProjectType.NONE:
                 return { type: DbtProjectType.NONE };
+            case DbtProjectType.MANIFEST: {
+                const { manifest } = dbtConnection;
+                if (manifest === undefined)
+                    throw new ParameterError(
+                        'A manifest source needs the manifest JSON',
+                    );
+                return { ...dbtConnection, manifest };
+            }
             default:
                 return dbtConnection;
         }
+    }
+
+    private static assertValidManifest(
+        dbtConnection: DbtProjectConfigWithOptionalSecrets,
+    ): void {
+        if (dbtConnection.type !== DbtProjectType.MANIFEST) return;
+        if (!dbtConnection.manifest?.trim())
+            throw new ParameterError(
+                'A manifest source needs the manifest JSON',
+            );
+        let manifest: unknown;
+        try {
+            manifest = JSON.parse(dbtConnection.manifest);
+        } catch {
+            throw new ParameterError('The manifest is not valid JSON');
+        }
+        try {
+            validateDbtSourceManifest(manifest as DbtManifest);
+        } catch (error) {
+            throw new ParameterError(getErrorMessage(error));
+        }
+    }
+
+    private static keepStoredManifest(
+        incoming: DbtProjectConfigWithOptionalSecrets,
+        stored: DbtProjectConfig,
+    ): DbtProjectConfigWithOptionalSecrets {
+        if (
+            incoming.type !== DbtProjectType.MANIFEST ||
+            incoming.manifest !== undefined ||
+            stored.type !== DbtProjectType.MANIFEST
+        )
+            return incoming;
+        return { ...incoming, manifest: stored.manifest };
+    }
+
+    private static withoutManifest(
+        config: DbtProjectConfig | null,
+    ): DbtProjectConfig | null {
+        if (config?.type !== DbtProjectType.MANIFEST) return config;
+        const { manifest, ...withoutManifestText } = config;
+        return withoutManifestText as DbtProjectConfig;
     }
 
     private static sourceCredentialScope(
@@ -427,6 +481,17 @@ export class ProjectDbtSourcesService extends BaseService {
         return enabled;
     }
 
+    private async isManifestSourceUnderIndividualCompile(
+        account: Account,
+        organizationUuid: string,
+        dbtConnection: DbtProjectConfigWithOptionalSecrets | undefined,
+    ): Promise<boolean> {
+        return (
+            dbtConnection?.type === DbtProjectType.MANIFEST &&
+            this.isIndividualDbtSourceCompileEnabled(account, organizationUuid)
+        );
+    }
+
     private async hasNoProjectDbtSource(
         account: Account,
         organizationUuid: string,
@@ -531,6 +596,14 @@ export class ProjectDbtSourcesService extends BaseService {
             organizationUuid,
             data.dbtConnection.type,
         );
+        if (
+            await this.isManifestSourceUnderIndividualCompile(
+                account,
+                organizationUuid,
+                data.dbtConnection,
+            )
+        )
+            ProjectDbtSourcesService.assertValidManifest(data.dbtConnection);
         ProjectDbtSourcesService.assertLightdashYamlSupported(
             data.dbtConnection,
         );
@@ -625,9 +698,17 @@ export class ProjectDbtSourcesService extends BaseService {
                 `Could not load credentials for dbt source "${source.name}" — remove it and add it again with a fresh connection.`,
             );
         }
-        const dbtConnection = ProjectDbtSourcesService.stripDbtSecrets(
+        const strippedConnection = ProjectDbtSourcesService.stripDbtSecrets(
             source.dbtConnection,
         );
+        const dbtConnection =
+            strippedConnection?.type === DbtProjectType.MANIFEST &&
+            (await this.isIndividualDbtSourceCompileEnabled(
+                account,
+                organizationUuid,
+            ))
+                ? ProjectDbtSourcesService.withoutManifest(strippedConnection)
+                : strippedConnection;
         return {
             ...ProjectDbtSourcesService.toSummary(source),
             dbtConnection:
@@ -717,6 +798,19 @@ export class ProjectDbtSourcesService extends BaseService {
                 data.dbtConnection.type,
             );
         }
+        const isManifestSourceUnderIndividualCompile =
+            await this.isManifestSourceUnderIndividualCompile(
+                account,
+                organizationUuid,
+                data.dbtConnection,
+            );
+        if (
+            data.dbtConnection &&
+            isManifestSourceUnderIndividualCompile &&
+            'manifest' in data.dbtConnection &&
+            data.dbtConnection.manifest !== undefined
+        )
+            ProjectDbtSourcesService.assertValidManifest(data.dbtConnection);
         if (data.dbtConnection) {
             ProjectDbtSourcesService.assertLightdashYamlSupported(
                 data.dbtConnection,
@@ -745,13 +839,22 @@ export class ProjectDbtSourcesService extends BaseService {
         );
         // The edit form receives the connection with secrets stripped; restore
         // any the user did not re-enter from the stored connection.
-        const mergedDbtConnection =
+        const mergedSecretsConnection =
             data.dbtConnection && existing.dbtConnection
                 ? ProjectDbtSourcesService.mergeStoredSourceSecrets(
                       data.dbtConnection,
                       existing.dbtConnection,
                   )
                 : data.dbtConnection;
+        const mergedDbtConnection =
+            mergedSecretsConnection &&
+            existing.dbtConnection &&
+            isManifestSourceUnderIndividualCompile
+                ? ProjectDbtSourcesService.keepStoredManifest(
+                      mergedSecretsConnection,
+                      existing.dbtConnection,
+                  )
+                : mergedSecretsConnection;
         const dbtConnection = mergedDbtConnection
             ? await this.resolveGithubInstallationForSave(
                   ProjectDbtSourcesService.requireSourceCredentials(

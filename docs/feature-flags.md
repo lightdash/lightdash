@@ -867,11 +867,16 @@ message that names the flag. Nothing is deleted. The sources list of a project
 with no dbt connection of its own and with sources shows only the stored
 sources, so the name of the removed first source is free.
 
+An uploaded manifest source is not one of these states. A refresh with the flag
+off compiles a manifest source as before, also when the source was added with
+this flag on.
+
 With the flag on, an additional source can be in GitHub, Bitbucket, GitLab,
 Azure DevOps, dbt Cloud or a local dbt folder. With the flag off, an additional
 source can be in GitHub or Bitbucket only, and the sources API refuses the
-other places with the same message as before. An uploaded manifest keeps its
-own rule.
+other places with the same message as before. With the flag off, an uploaded
+manifest keeps its own rule: the API accepts it only when the flag
+`mixed-warehouse-connections` is on.
 
 A source in one of the new places has the same checks as a project's own
 connection of that type, and these limits:
@@ -968,6 +973,32 @@ source with the same message as for the other places.
   reads is left after a removal. A CLI source has no "Didn't compile" state.
   The refresh button of a project whose only sources are CLI sources is
   disabled and says that Lightdash reads no model sources for the project.
+
+With the flag on, an additional source can be an uploaded dbt manifest,
+without the flag `mixed-warehouse-connections`. The sources API creates one
+with `POST /api/v1/projects/{projectUuid}/dbt-sources` and the body
+`{ "name": "<source name>", "dbtConnection": { "type": "manifest", "manifest": "<manifest.json text>", "hideRefreshButton": false } }`.
+
+- **Save.** The API reads the manifest at save with the check that the compile
+  uses. It refuses an empty manifest, text that is not JSON, and JSON that is
+  not a dbt manifest of a supported adapter and version. The request body limit
+  is `LIGHTDASH_MAX_PAYLOAD`, 5 MB by default.
+- **Read.** The source read and the sources list return `type: 'manifest'` and
+  never the manifest text. An edit that leaves the manifest out keeps the
+  stored manifest. An edit that sends a manifest replaces it.
+- **Refresh.** Each refresh compiles the stored manifest like any other source.
+  A manifest that fails is skipped and keeps its last explores.
+
+Manifest sources have these limits:
+
+- The settings page has no upload form. Only the API adds or replaces a
+  manifest.
+- The manifest is stored in the encrypted dbt connection of the source.
+- A stale manifest stays until someone sends a new one.
+- A manifest brings no `lightdash.config.yml` or project context.
+- Lightdash YAML models have no manifest, so they cannot come from this source
+  type.
+- With the flag off, the source read returns the manifest as before.
 
 CLI sources have these limits:
 

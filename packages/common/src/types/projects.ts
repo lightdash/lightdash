@@ -1256,6 +1256,12 @@ export type DbtCloudIDEProjectConfigWithOptionalSecrets = Omit<
 > &
     Partial<Pick<DbtCloudIDEProjectConfig, 'api_key'>>;
 
+export type DbtManifestProjectConfigWithOptionalManifest = Omit<
+    DbtManifestProjectConfig,
+    'manifest'
+> &
+    Partial<Pick<DbtManifestProjectConfig, 'manifest'>>;
+
 export type DbtProjectConfigWithOptionalSecrets =
     | DbtLocalProjectConfig
     | DbtCloudIDEProjectConfig
@@ -1268,7 +1274,8 @@ export type DbtProjectConfigWithOptionalSecrets =
     | DbtAzureDevOpsProjectConfig
     | DbtAzureDevOpsProjectConfigWithOptionalSecrets
     | DbtNoneProjectConfig
-    | DbtManifestProjectConfig;
+    | DbtManifestProjectConfig
+    | DbtManifestProjectConfigWithOptionalManifest;
 
 /**
  * Where in the warehouse a set of models lives — the two levels of a table

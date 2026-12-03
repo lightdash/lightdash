@@ -227,6 +227,7 @@ import { DbtBitBucketProjectAdapter } from '../../projectAdapters/dbtBitBucketPr
 import { DbtCloudIdeProjectAdapter } from '../../projectAdapters/dbtCloudIdeProjectAdapter';
 import { DbtGitlabProjectAdapter } from '../../projectAdapters/dbtGitlabProjectAdapter';
 import { DbtLocalCredentialsProjectAdapter } from '../../projectAdapters/dbtLocalCredentialsProjectAdapter';
+import { DbtManifestProjectAdapter } from '../../projectAdapters/dbtManifestProjectAdapter';
 import {
     DbtNoneCredentialsProjectAdapter,
     NO_DBT_CONNECTION_COMPILE_MESSAGE,
@@ -19800,6 +19801,198 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
         );
     });
 
+    describe('a source from an uploaded manifest', () => {
+        const uploadedManifestConnection = (manifest: string) =>
+            ({
+                type: DbtProjectType.MANIFEST,
+                manifest,
+                hideRefreshButton: false,
+            }) as const;
+        const withIndividualCompile = (
+            projectService: ProjectServiceInternals,
+        ) =>
+            vi
+                .spyOn(projectService.featureFlagModel, 'get')
+                .mockImplementation(async (args) => {
+                    const { featureFlagId } = args as { featureFlagId: string };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            featureFlagId ===
+                            FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                });
+        const primaryWithOrders = {
+            ...primary,
+            cachedWarehouse: {
+                warehouseCatalog: {},
+                warehouseTables: {},
+                onWarehouseCatalogChange: vi.fn(),
+            },
+            connection: {
+                ...primary.connection,
+                deriveClient: () => ({
+                    ...warehouseClientMock,
+                    getCatalog: vi.fn(async () => ({
+                        analytics: {
+                            public: {
+                                orders: { id: DimensionType.NUMBER },
+                                invoices: { id: DimensionType.NUMBER },
+                            },
+                        },
+                    })),
+                }),
+            },
+            adapter: buildAdapterWithManifest(
+                buildManifest([
+                    {
+                        uniqueId: 'model.pkg_a.orders',
+                        name: 'orders',
+                        packageName: 'pkg_a',
+                    },
+                ]),
+            ),
+        };
+
+        it("builds the manifest adapter for the source's stored manifest", async () => {
+            const projectService = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+            ) as unknown as ProjectServiceInternals;
+
+            const adapter = await projectService.buildSourceAdapter(
+                uploadedManifestConnection(
+                    JSON.stringify(
+                        buildManifest([
+                            {
+                                uniqueId: 'model.finance.invoices',
+                                name: 'invoices',
+                                packageName: 'finance',
+                            },
+                        ]),
+                    ),
+                ),
+                EMPTY_WAREHOUSE_LOCATION,
+                'org-uuid',
+                primary,
+                null,
+                primary.dbtTargetPolicy,
+            );
+
+            expect(adapter).toBeInstanceOf(DbtManifestProjectAdapter);
+        });
+
+        it('merges the explores of a manifest source with individual compile on', async () => {
+            const projectService = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+            ) as unknown as ProjectServiceInternals;
+            withIndividualCompile(projectService);
+            const fromConfig = vi.spyOn(
+                projectAdapterModule,
+                'projectAdapterFromConfig',
+            );
+
+            const { adapter, failedDbtSourceUuids } =
+                await projectService.buildMergedManifestAdapter({
+                    userUuid: 'user-uuid',
+                    projectUuid: 'project-uuid',
+                    organizationUuid: 'org-uuid',
+                    primary: primaryWithOrders,
+                    sources: [
+                        {
+                            ...buildSource('uploaded_models'),
+                            dbtConnection: uploadedManifestConnection(
+                                JSON.stringify(
+                                    buildManifest([
+                                        {
+                                            uniqueId: 'model.finance.invoices',
+                                            name: 'invoices',
+                                            packageName: 'finance',
+                                        },
+                                    ]),
+                                ),
+                            ),
+                        },
+                    ],
+                    manifestFetchAdapters: [],
+                });
+
+            expect(await fromConfig.mock.results[0].value).toBeInstanceOf(
+                DbtManifestProjectAdapter,
+            );
+            expect(adapter).toBeInstanceOf(DbtSourceSetProjectAdapter);
+            expect(failedDbtSourceUuids ?? []).toEqual([]);
+            const explores = await (
+                adapter as DbtBaseProjectAdapter
+            ).compileAllExplores(undefined, false, true, true);
+            expect(
+                explores
+                    .map((explore) => {
+                        const { dbtModelUniqueId, dbtSourceUuid } = (
+                            explore as Explore
+                        ).tables[(explore as Explore).baseTable];
+                        return { dbtModelUniqueId, dbtSourceUuid };
+                    })
+                    .sort((a, b) =>
+                        `${a.dbtModelUniqueId}`.localeCompare(
+                            `${b.dbtModelUniqueId}`,
+                        ),
+                    ),
+            ).toEqual([
+                {
+                    dbtModelUniqueId: 'model.finance.invoices',
+                    dbtSourceUuid: 'uploaded_models-uuid',
+                },
+                {
+                    dbtModelUniqueId: 'model.pkg_a.orders',
+                    dbtSourceUuid: 'primary-source-uuid',
+                },
+            ]);
+        });
+
+        it('skips a manifest source that does not compile and carries it as failed', async () => {
+            jobModel.appendJobStepWarning.mockClear();
+            const projectService = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+            ) as unknown as ProjectServiceInternals;
+            withIndividualCompile(projectService);
+
+            const { adapter, failedDbtSourceUuids } =
+                await projectService.buildMergedManifestAdapter({
+                    jobUuid: 'job-uuid',
+                    userUuid: 'user-uuid',
+                    projectUuid: 'project-uuid',
+                    organizationUuid: 'org-uuid',
+                    primary: primaryWithOrders,
+                    sources: [
+                        {
+                            ...buildSource('uploaded_models'),
+                            dbtConnection:
+                                uploadedManifestConnection('not json'),
+                        },
+                    ],
+                    manifestFetchAdapters: [],
+                });
+
+            expect(failedDbtSourceUuids).toEqual(['uploaded_models-uuid']);
+            expect(jobModel.appendJobStepWarning).toHaveBeenCalledWith(
+                'job-uuid',
+                JobStepType.COMPILING,
+                expect.stringContaining('Source "uploaded_models" failed'),
+            );
+            const explores = await (
+                adapter as DbtBaseProjectAdapter
+            ).compileAllExplores(undefined, false, true, true);
+            expect(
+                explores.map(
+                    (explore) =>
+                        (explore as Explore).tables[
+                            (explore as Explore).baseTable
+                        ].dbtModelUniqueId,
+                ),
+            ).toEqual(['model.pkg_a.orders']);
+        });
+    });
+
     it("merges a Bitbucket source's manifest with the primary's", async () => {
         const projectService = getMockedProjectService(
             lightdashConfigWithGoogleOAuthMock,
@@ -28335,6 +28528,110 @@ describe('per-source compile state', () => {
 
             await expect(result).rejects.toBe(compileStarted);
             expect(getAllSourcesWithBindings).not.toHaveBeenCalled();
+        });
+
+        describe('with a source from an uploaded manifest', () => {
+            const manifestSource = {
+                ...boundSource(),
+                dbtConnection: {
+                    type: DbtProjectType.MANIFEST,
+                    manifest: '{}',
+                    hideRefreshButton: false,
+                },
+            } as unknown as ReturnType<typeof boundSource>;
+            const refreshWithFlags = async ({
+                mixedWarehouseConnections,
+                sources,
+            }: {
+                mixedWarehouseConnections: boolean;
+                sources: ReturnType<typeof boundSource>[];
+            }) => {
+                const get = vi.fn(
+                    async ({ featureFlagId }: { featureFlagId: string }) => ({
+                        id: featureFlagId,
+                        enabled:
+                            featureFlagId ===
+                                FeatureFlags.MixedWarehouseConnections &&
+                            mixedWarehouseConnections,
+                    }),
+                );
+                const service = getMockedProjectService(
+                    lightdashConfigWithGoogleOAuthMock,
+                    {
+                        featureFlagModel: {
+                            get,
+                        } as unknown as FeatureFlagModel,
+                        projectModel: {
+                            ...projectModel,
+                            get: vi.fn(async () => ({
+                                ...projectWithSensitiveFields,
+                                dbtConnection: { type: DbtProjectType.GITHUB },
+                            })),
+                        } as unknown as ProjectModel,
+                        projectDbtSourcesModel: {
+                            getAllSourcesWithBindings: vi.fn(
+                                async () => sources,
+                            ),
+                        } as unknown as ProjectDbtSourcesModel,
+                    },
+                );
+                const withCompileAdapter = vi
+                    .spyOn(
+                        service as unknown as {
+                            withCompileAdapter: () => Promise<never>;
+                        },
+                        'withCompileAdapter',
+                    )
+                    .mockRejectedValue(compileStarted);
+                const result = (
+                    service as unknown as {
+                        refreshTablesAndProjectConfig: (
+                            ...args: unknown[]
+                        ) => Promise<unknown>;
+                    }
+                ).refreshTablesAndProjectConfig(
+                    { userUuid: sessionAccount.user.id },
+                    projectWithSensitiveFields.projectUuid,
+                    RequestMethod.WEB_APP,
+                    'job-uuid',
+                    vi.fn(),
+                );
+                return { result, withCompileAdapter, get };
+            };
+
+            test('compiles as before when mixed warehouse connections are off', async () => {
+                const { result, withCompileAdapter } = await refreshWithFlags({
+                    mixedWarehouseConnections: false,
+                    sources: [boundSource(), manifestSource],
+                });
+
+                await expect(result).rejects.toBe(compileStarted);
+                expect(withCompileAdapter).toHaveBeenCalled();
+            });
+
+            test('compiles as before when mixed warehouse connections are on', async () => {
+                const { result, withCompileAdapter } = await refreshWithFlags({
+                    mixedWarehouseConnections: true,
+                    sources: [boundSource(), manifestSource],
+                });
+
+                await expect(result).rejects.toBe(compileStarted);
+                expect(withCompileAdapter).toHaveBeenCalled();
+            });
+
+            test('does not read the mixed warehouse connections flag', async () => {
+                const { result, get } = await refreshWithFlags({
+                    mixedWarehouseConnections: false,
+                    sources: [boundSource(), manifestSource],
+                });
+
+                await expect(result).rejects.toBe(compileStarted);
+                expect(get).not.toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        featureFlagId: FeatureFlags.MixedWarehouseConnections,
+                    }),
+                );
+            });
         });
     });
 
