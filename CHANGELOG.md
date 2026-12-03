@@ -1,3 +1,15 @@
+## [3.502.1](https://github.com/lightdash/lightdash/compare/3.502.0...3.502.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ai-agents:** queue eval jobs at low priority ([#33961](https://github.com/lightdash/lightdash/issues/33961)) ([48824f9](https://github.com/lightdash/lightdash/commit/48824f983b5800b4ccb6a7946a6b21f78d52a468))
+* **dashboards:** queue dashboard exports at high priority ([#33966](https://github.com/lightdash/lightdash/issues/33966)) ([6ceb70d](https://github.com/lightdash/lightdash/commit/6ceb70d8d806bce12a96fbd4b9c679bbc6843b58))
+* **scheduler:** run API source rebuild at low priority ([#33965](https://github.com/lightdash/lightdash/issues/33965)) ([3008709](https://github.com/lightdash/lightdash/commit/3008709f8c6e75204b49fab1cbcea6bdcd5d5772))
+* **scheduler:** run expired preview cleanup at low priority ([#33963](https://github.com/lightdash/lightdash/issues/33963)) ([15ecfef](https://github.com/lightdash/lightdash/commit/15ecfef35a3405785db5105213c7095b2e7018dd))
+* **scheduler:** run query history cleanup at low priority ([#33964](https://github.com/lightdash/lightdash/issues/33964)) ([1e00390](https://github.com/lightdash/lightdash/commit/1e00390cbe5f70d228f3230c5bc2991b876510e7))
+* **scheduler:** run usage events compaction at low priority ([#33962](https://github.com/lightdash/lightdash/issues/33962)) ([34ec516](https://github.com/lightdash/lightdash/commit/34ec51602227c7ad4d21a271cfc99824e1f082db))
+
 # [3.502.0](https://github.com/lightdash/lightdash/compare/3.501.3...3.502.0) (2026-12-03)
 
 
