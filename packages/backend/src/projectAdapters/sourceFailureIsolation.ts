@@ -260,6 +260,7 @@ export class SourceFailureIsolation {
         private readonly primarySourceUuid: string | null,
         private readonly onWarning: (warning: string) => Promise<void>,
         private readonly secretValues: CompileSecretValues = new CompileSecretValues(),
+        private readonly keepsProjectConfig: boolean = false,
     ) {}
 
     sourceError(message: string, cause: unknown): DbtSourceError {
@@ -310,7 +311,11 @@ export class SourceFailureIsolation {
             dependency: 'a referenced dbt source failed',
         };
         const reason = getFailureReason(error, this.secretValues);
-        const warning = `Source "${sourceName}" failed: ${reasons[phase]}; ${carriedExploreCount > 0 ? `kept its ${carriedExploreCount} explores from the last successful refresh` : 'no explores from a previous successful refresh are available; nothing was carried'}.${reason === '' ? '' : `\n${reason}`}`;
+        const carried =
+            carriedExploreCount > 0
+                ? `kept its ${carriedExploreCount} explores from the last successful refresh${this.keepsProjectConfig ? ', and its project config from that refresh is still in use' : ''}`
+                : 'no explores from a previous successful refresh are available; nothing was carried';
+        const warning = `Source "${sourceName}" failed: ${reasons[phase]}; ${carried}.${reason === '' ? '' : `\n${reason}`}`;
         await this.onWarning(warning);
         if (this.failedSourceUuids.length === 0) this.firstError = error;
         this.failedSourceUuids.push(sourceUuid);
