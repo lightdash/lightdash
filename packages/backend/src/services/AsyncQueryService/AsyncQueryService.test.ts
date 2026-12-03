@@ -15412,6 +15412,61 @@ describe('AsyncQueryService', () => {
                 // to the warehouse — that's the buggy behaviour we're fixing.
                 expect(streamQuery).not.toHaveBeenCalled();
             });
+
+            it('fills a parameter without a value from its data default', async () => {
+                const { service, streamQuery } = buildService([
+                    {
+                        name: 'no_default_param',
+                        config: {
+                            label: 'Status',
+                            allow_custom_values: true,
+                            default_from_dimension: {
+                                model: 'orders',
+                                dimension: 'status',
+                                aggregate: 'max',
+                            },
+                        },
+                    },
+                ]);
+                const resolve = vi
+                    .spyOn(service as AnyType, 'resolveParameterDataDefaults')
+                    .mockResolvedValue({ no_default_param: 'shipped' });
+
+                await service.executeAsyncSqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    sql: sqlWithUnboundParam,
+                    context: QueryExecutionContext.SQL_RUNNER,
+                    invalidateCache: false,
+                });
+
+                expect(resolve).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        names: ['no_default_param'],
+                        account: sessionAccount,
+                    }),
+                );
+                expect(streamQuery.mock.calls[0][0]).toContain("'shipped'");
+            });
+
+            it('looks up no data default when every parameter has a value', async () => {
+                const { service } = buildService([]);
+                const resolve = vi.spyOn(
+                    service as AnyType,
+                    'resolveParameterDataDefaults',
+                );
+
+                await service.executeAsyncSqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    sql: sqlWithUnboundParam,
+                    parameters: { no_default_param: 'shipped' },
+                    context: QueryExecutionContext.SQL_RUNNER,
+                    invalidateCache: false,
+                });
+
+                expect(resolve).not.toHaveBeenCalled();
+            });
         });
 
         describe('legacy total and subtotal flows', () => {
@@ -35399,6 +35454,392 @@ describe('bound composer chart runs', () => {
         expect(storedRequest(service).queryUsage).toMatchObject({
             chartKind: 'composer_chart',
             dashboardTileId: null,
+        });
+    });
+});
+
+describe('parameter data defaults', () => {
+    const source = {
+        model: 'a',
+        dimension: 'dim1',
+        aggregate: 'max' as const,
+    };
+    const regionFromData = {
+        name: 'region',
+        config: {
+            label: 'Region',
+            allow_custom_values: true,
+            default_from_dimension: source,
+        },
+    };
+    const readyLookup = (
+        raw: unknown,
+        type: DimensionType = DimensionType.STRING,
+    ) => ({
+        status: QueryHistoryStatus.READY,
+        queryUuid: 'lookup-uuid',
+        columns: { a_dim1_max: { reference: 'a_dim1_max', type } },
+        rows: raw === undefined ? [] : [{ a_dim1_max: { value: { raw } } }],
+    });
+
+    const harness = (
+        projectParameters: { name: string; config: AnyType }[],
+    ) => {
+        const service = getMockedAsyncQueryService(lightdashConfigMock, {
+            projectParametersModel: {
+                find: vi.fn(async () => projectParameters),
+            } as unknown as ProjectParametersModel,
+        });
+        vi.spyOn(
+            service as AnyType,
+            'assertCustomSqlAuthorizedForQuery',
+        ).mockResolvedValue(undefined);
+        service.getExploreWithUserAccessControls = vi.fn().mockResolvedValue({
+            explore: attributeScopedExplore,
+            userAccessControls: {
+                userAttributes: { region: ['base'] },
+                intrinsicUserAttributes: {},
+            },
+        });
+        (service as AnyType).getWarehouseCredentials = vi
+            .fn()
+            .mockResolvedValue(warehouseClientMock.credentials);
+        const executeAsyncQuery = vi.fn().mockResolvedValue({
+            queryUuid: 'lookup-uuid',
+            cacheMetadata: { cacheHit: false },
+        });
+        service['executeAsyncQuery'] = executeAsyncQuery;
+        const poll = vi
+            .spyOn(service, 'pollForQueryCompletion')
+            .mockResolvedValue(undefined);
+        const results = vi
+            .spyOn(service, 'getAsyncQueryResults')
+            .mockResolvedValue(readyLookup('EU') as AnyType);
+        const run = (parameters: ParametersValuesMap = {}) =>
+            service.executeAsyncMetricQuery({
+                account: sessionAccount,
+                projectUuid,
+                context: QueryExecutionContext.EXPLORE,
+                parameters,
+                metricQuery: {
+                    ...metricQueryMock,
+                    exploreName: attributeScopedExplore.name,
+                    dimensions: ['a_region_param'],
+                    metrics: [],
+                    sorts: [],
+                },
+            });
+        const composerOf = (call: number): QueryComposer =>
+            executeAsyncQuery.mock.calls[call][0].queryComposer;
+        return { service, run, composerOf, executeAsyncQuery, poll, results };
+    };
+
+    test('a web metric query runs with the value looked up as the caller', async () => {
+        const { run, composerOf, executeAsyncQuery, poll } = harness([
+            regionFromData,
+        ]);
+
+        await run();
+
+        // One lookup, then the query itself
+        expect(executeAsyncQuery).toHaveBeenCalledTimes(2);
+        expect(executeAsyncQuery.mock.calls[0][0].account).toBe(sessionAccount);
+        const lookup = composerOf(0).getMetricQuery();
+        expect(lookup.exploreName).toBe('a');
+        expect(lookup.limit).toBe(1);
+        expect(lookup.additionalMetrics).toEqual([
+            {
+                name: 'dim1_max',
+                table: 'a',
+                sql: '${a.dim1}',
+                type: MetricType.MAX,
+                baseDimensionName: 'dim1',
+            },
+        ]);
+        expect(poll).toHaveBeenCalledWith(
+            expect.objectContaining({ queryUuid: 'lookup-uuid' }),
+        );
+        expect(composerOf(1).getSql({ columnLimit: 100 })).toContain("'EU'");
+        expect(composerOf(1).getUsedParameters()).toEqual({ region: 'EU' });
+    });
+
+    test('a parameter without default_from_dimension looks nothing up', async () => {
+        const { service, run, executeAsyncQuery, poll } = harness([
+            { name: 'region', config: { label: 'Region', default: 'US' } },
+        ]);
+        const resolve = vi.spyOn(
+            service as AnyType,
+            'resolveParameterDataDefaults',
+        );
+
+        await run();
+
+        expect(resolve).not.toHaveBeenCalled();
+        expect(poll).not.toHaveBeenCalled();
+        expect(executeAsyncQuery).toHaveBeenCalledTimes(1);
+    });
+
+    test('a value the caller sends wins over the data default', async () => {
+        const { run, composerOf, executeAsyncQuery } = harness([
+            regionFromData,
+        ]);
+
+        await run({ region: 'APAC' });
+
+        expect(executeAsyncQuery).toHaveBeenCalledTimes(1);
+        expect(composerOf(0).getUsedParameters()).toEqual({ region: 'APAC' });
+    });
+
+    test('a failed lookup fails the query with a ParameterError', async () => {
+        const { run, poll } = harness([regionFromData]);
+        poll.mockRejectedValue(new Error('Missing parameters: other'));
+
+        const error = await run().catch((e: unknown) => e);
+
+        expect(error).toBeInstanceOf(ParameterError);
+        expect(error).toMatchObject({
+            message:
+                'Couldn\'t load the default value for parameter "region" (max of a.dim1): Missing parameters: other',
+            data: { parameter: 'region', source },
+        });
+    });
+
+    test('a lookup without a value fails the query', async () => {
+        const { run, results } = harness([regionFromData]);
+        results.mockResolvedValue(readyLookup(null) as AnyType);
+
+        await expect(run()).rejects.toThrow(
+            'Couldn\'t load the default value for parameter "region" (max of a.dim1): its source has no value',
+        );
+    });
+
+    describe('resolveParameterDataDefaults', () => {
+        const definitions = { region: regionFromData.config };
+        const embedAccount = fromJwt({
+            decodedToken: defaultJwtToken,
+            embed: {
+                projectUuid,
+                organization: {
+                    organizationUuid: projectSummary.organizationUuid,
+                    name: 'Test Organization',
+                    createdAt: new Date('2024-01-01'),
+                },
+                encodedSecret: 'test-encoded-secret',
+                dashboardUuids: [],
+                allowAllDashboards: true,
+                chartUuids: [],
+                allowAllCharts: true,
+                allowAllApps: false,
+                appUuids: [],
+                createdAt: '2024-01-01',
+                user: null,
+            },
+            source: 'test-jwt-token',
+            content: {
+                type: 'dashboard',
+                dashboardUuid: 'test-dashboard-uuid',
+                chartUuids: [],
+                explores: [],
+            },
+            userAttributes: {
+                userAttributes: {},
+                intrinsicUserAttributes: {},
+            },
+        });
+        const setup = () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock);
+            const scope = vi
+                .spyOn(service as AnyType, 'getEmbedFieldValueSearchScope')
+                .mockResolvedValue({ dashboardParameterValues: undefined });
+            const runUnchecked = vi
+                .spyOn(
+                    service as AnyType,
+                    'runAsyncMetricQueryWithoutPermissionCheck',
+                )
+                .mockResolvedValue({ queryUuid: 'lookup-uuid' });
+            const execute = vi
+                .spyOn(service, 'executeAsyncMetricQuery')
+                .mockResolvedValue({ queryUuid: 'lookup-uuid' } as AnyType);
+            vi.spyOn(service, 'pollForQueryCompletion').mockResolvedValue(
+                undefined,
+            );
+            const results = vi
+                .spyOn(service, 'getAsyncQueryResults')
+                .mockResolvedValue(readyLookup('EU') as AnyType);
+            const resolve = (
+                account: Account,
+                extra: Record<string, unknown> = {},
+                defs: ParameterDefinitions = definitions,
+            ) =>
+                service['resolveParameterDataDefaults']({
+                    names: ['region'],
+                    definitions: defs,
+                    account,
+                    projectUuid,
+                    ...extra,
+                });
+            return { service, scope, runUnchecked, execute, results, resolve };
+        };
+
+        test('an embed reads a source its dashboard can reach', async () => {
+            const { scope, runUnchecked, execute, resolve } = setup();
+
+            await expect(resolve(embedAccount)).resolves.toEqual({
+                region: 'EU',
+            });
+            expect(scope).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    table: 'a',
+                    fieldId: 'a_dim1',
+                    savedChartUuid: undefined,
+                }),
+            );
+            expect(runUnchecked).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    account: embedAccount,
+                    skipParameterDataDefaults: true,
+                }),
+                projectSummary.organizationUuid,
+            );
+            expect(execute).not.toHaveBeenCalled();
+        });
+
+        test('an embed is denied a source outside its dashboard', async () => {
+            const { scope, runUnchecked, resolve } = setup();
+            scope.mockRejectedValue(
+                new ForbiddenError('Field a_dim1 is not available'),
+            );
+
+            await expect(resolve(embedAccount)).rejects.toThrow(
+                'Couldn\'t load the default value for parameter "region" (max of a.dim1): you don\'t have access to its source',
+            );
+            expect(runUnchecked).not.toHaveBeenCalled();
+        });
+
+        test.each([
+            ['inside', ['finance'], 'resolves'],
+            ['outside', ['marketing'], 'rejects'],
+        ])(
+            'an agent reads a source %s its tags',
+            async (_, agentAvailableTags, outcome) => {
+                const { service, runUnchecked, resolve } = setup();
+                const fromCache = vi
+                    .spyOn(service.projectModel, 'getExploreFromCache')
+                    .mockResolvedValue({
+                        ...validExplore,
+                        tags: ['finance'],
+                    });
+                try {
+                    const result = resolve(sessionAccount, {
+                        agentAvailableTags,
+                    });
+                    if (outcome === 'resolves') {
+                        await expect(result).resolves.toEqual({
+                            region: 'EU',
+                        });
+                        expect(runUnchecked).toHaveBeenCalledOnce();
+                    } else {
+                        await expect(result).rejects.toThrow(
+                            "you don't have access to its source",
+                        );
+                        expect(runUnchecked).not.toHaveBeenCalled();
+                    }
+                } finally {
+                    fromCache.mockRestore();
+                }
+            },
+        );
+
+        const accountWith = (
+            rules: { subject: string; action: string[] }[],
+        ) => {
+            const account = buildAccount();
+            account.user.ability = new Ability<PossibleAbilities>(
+                rules as AnyType,
+            );
+            return account;
+        };
+
+        test.each([
+            ['a plain viewer', [{ subject: 'Project', action: ['view'] }]],
+            [
+                'an interactive viewer or API token',
+                [
+                    { subject: 'Project', action: ['view'] },
+                    { subject: 'Explore', action: ['manage'] },
+                ],
+            ],
+        ])(
+            '%s reads the source with project view, as filter value search does',
+            async (_, rules) => {
+                const { runUnchecked, execute, resolve } = setup();
+                const account = accountWith(rules);
+
+                await expect(resolve(account)).resolves.toEqual({
+                    region: 'EU',
+                });
+                expect(runUnchecked).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        account,
+                        skipParameterDataDefaults: true,
+                    }),
+                    projectSummary.organizationUuid,
+                );
+                // No Explore check, so composer, document and merged-chart viewers get the same rule
+                expect(execute).not.toHaveBeenCalled();
+            },
+        );
+
+        test('an account without project view is denied, without the reason', async () => {
+            const { runUnchecked, resolve } = setup();
+
+            await expect(
+                resolve(
+                    accountWith([{ subject: 'Explore', action: ['manage'] }]),
+                ),
+            ).rejects.toThrow(
+                'Couldn\'t load the default value for parameter "region" (max of a.dim1): you don\'t have access to its source',
+            );
+            expect(runUnchecked).not.toHaveBeenCalled();
+        });
+
+        test('a date parameter takes a TIMESTAMP as a date in the project timezone', async () => {
+            const { service, results, resolve } = setup();
+            vi.spyOn(service, 'getQueryTimezoneForProject').mockResolvedValue(
+                'Pacific/Auckland',
+            );
+            results.mockResolvedValue(
+                readyLookup(
+                    '2024-03-31T13:30:00.000Z',
+                    DimensionType.TIMESTAMP,
+                ) as AnyType,
+            );
+
+            await expect(
+                resolve(
+                    sessionAccount,
+                    {},
+                    { region: { ...regionFromData.config, type: 'date' } },
+                ),
+            ).resolves.toEqual({ region: '2024-04-01' });
+        });
+
+        test('a date parameter takes a DATE as is', async () => {
+            const { results, resolve } = setup();
+            results.mockResolvedValue(
+                readyLookup(
+                    '2024-03-31T00:00:00.000Z',
+                    DimensionType.DATE,
+                ) as AnyType,
+            );
+
+            await expect(
+                resolve(
+                    sessionAccount,
+                    {},
+                    { region: { ...regionFromData.config, type: 'date' } },
+                ),
+            ).resolves.toEqual({ region: '2024-03-31' });
         });
     });
 });

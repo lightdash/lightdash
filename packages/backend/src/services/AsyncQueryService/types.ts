@@ -112,6 +112,8 @@ export type CommonAsyncQueryArgs = {
     userAttributeOverrides?: UserAttributeValueMap;
     /** Replaces the account's intrinsic attributes, e.g. an embed viewer's email. */
     intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null;
+    /** An AI agent's tags: a parameter default looked up from a model they hide is refused. */
+    agentAvailableTags?: string[] | null;
 };
 
 export type GetAsyncQueryResultsArgs = Omit<
@@ -187,6 +189,8 @@ export type ExecuteAsyncMetricQueryArgs = CommonAsyncQueryArgs & {
      * Mutually exclusive with `dashboardFilters`.
      */
     totalConfiguration?: TotalConfiguration;
+    /** Set on the lookup of a parameter's data default, so it never looks one up itself. */
+    skipParameterDataDefaults?: boolean;
 };
 
 export type ExecuteAsyncSavedChartQueryArgs = CommonAsyncQueryArgs & {
