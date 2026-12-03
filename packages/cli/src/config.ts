@@ -43,13 +43,11 @@ export const ensureConfigFilePermissions = async (
     try {
         await fs.chmod(filePath, 0o600);
     } catch (error: unknown) {
-        if (
-            !(
-                error instanceof Error &&
-                'code' in error &&
-                error.code === 'ENOENT'
-            )
-        ) {
+        if (!(
+            error instanceof Error &&
+            'code' in error &&
+            error.code === 'ENOENT'
+        )) {
             throw error;
         }
     }

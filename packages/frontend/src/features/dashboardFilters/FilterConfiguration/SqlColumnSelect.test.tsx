@@ -59,9 +59,7 @@ const renderWithProviders = (
     };
 };
 
-const select = () => (
-    <SqlColumnSelect columns={columns} value={undefined} onChange={vi.fn()} />
-);
+const select = () => <SqlColumnSelect columns={columns} onChange={vi.fn()} />;
 const input = () => screen.getByPlaceholderText('Search column...');
 
 // A mounted SQL chart tile's query that has not returned
@@ -91,13 +89,7 @@ describe('SqlColumnSelect', () => {
         expect(input()).not.toHaveAttribute('readonly');
 
         await userEvent.type(input(), 'tot');
-        rerender(
-            <SqlColumnSelect
-                columns={[...columns]}
-                value={undefined}
-                onChange={vi.fn()}
-            />,
-        );
+        rerender(<SqlColumnSelect columns={[...columns]} onChange={vi.fn()} />);
         expect(input()).toHaveValue('tot');
         expect(
             screen

@@ -1,5 +1,6 @@
 import {
     ApiConnectorType,
+    CustomDimensionType,
     DimensionType,
     ExploreType,
     FieldType,
@@ -12,6 +13,7 @@ import {
     type Explore,
 } from '@lightdash/common';
 import {
+    getCustomDimensionFieldValuesMetricQuery,
     getFieldValuesMetricQuery,
     matchLiveFieldValues,
 } from './fieldValuesQueryBuilder';
@@ -1315,5 +1317,114 @@ describe('matchLiveFieldValues', () => {
                 limit: 10,
             }).map(({ n }) => n),
         ).toEqual([9, 10, '20', '100']);
+    });
+});
+
+describe('getCustomDimensionFieldValuesMetricQuery', () => {
+    const build = (
+        table: string,
+        {
+            sql = `\${${table}.dim1}`,
+            dimensionType = DimensionType.STRING,
+            explore = validExplore,
+            userAttributes = {},
+        }: {
+            sql?: string;
+            dimensionType?: DimensionType;
+            explore?: Explore;
+            userAttributes?: Record<string, string[]>;
+        } = {},
+    ) =>
+        getCustomDimensionFieldValuesMetricQuery({
+            account: mockAccount,
+            projectUuid: 'project-uuid',
+            exploreName: validExplore.name,
+            customDimension: {
+                id: `${table}_tier`,
+                name: 'tier',
+                table,
+                type: CustomDimensionType.SQL,
+                sql,
+                dimensionType,
+            },
+            search: 'x',
+            limit: 10,
+            maxLimit: 100,
+            filters: {
+                id: 'f',
+                and: [
+                    {
+                        id: 'visible',
+                        target: { fieldId: 'a_dim1' },
+                        operator: FilterOperator.EQUALS,
+                        values: ['1'],
+                    },
+                    {
+                        id: 'unknown',
+                        target: { fieldId: 'z_hidden' },
+                        operator: FilterOperator.EQUALS,
+                        values: ['1'],
+                    },
+                ],
+            },
+            exploreResolver: {
+                findExploreByTableName: vi.fn(async () => explore),
+            },
+            userAttributes,
+        });
+
+    const exploreWithGatedB: Explore = {
+        ...validExplore,
+        tables: {
+            ...validExplore.tables,
+            b: {
+                ...validExplore.tables.b,
+                dimensions: {
+                    dim1: {
+                        ...validExplore.tables.b.dimensions.dim1,
+                        requiredAttributes: { is_admin: 'true' },
+                    },
+                },
+            },
+        },
+    };
+
+    test('queries the custom dimension with visible sibling filters', async () => {
+        const { metricQuery } = await build('a');
+        expect(metricQuery.dimensions).toEqual(['a_tier']);
+        expect(metricQuery.customDimensions).toHaveLength(1);
+        expect(metricQuery.filters.dimensions).toMatchObject({
+            and: [{}, {}, { id: 'visible' }],
+        });
+    });
+
+    test('refuses a custom dimension on a table missing from the explore', async () => {
+        await expect(build('not_in_explore')).rejects.toThrow(ForbiddenError);
+    });
+
+    test('refuses SQL that reads a dimension the user attributes hide', async () => {
+        await expect(
+            build('a', { sql: '${b.dim1}', explore: exploreWithGatedB }),
+        ).rejects.toThrow(ForbiddenError);
+    });
+
+    test('allows SQL that reads a gated dimension when attributes match', async () => {
+        const { explore } = await build('a', {
+            sql: '${b.dim1}',
+            explore: exploreWithGatedB,
+            userAttributes: { is_admin: ['true'] },
+        });
+        expect(explore.tables.b.dimensions.dim1).toBeDefined();
+    });
+
+    test('returns the attribute-filtered explore for compilation', async () => {
+        const { explore } = await build('a', { explore: exploreWithGatedB });
+        expect(explore.tables.b?.dimensions.dim1).toBeUndefined();
+    });
+
+    test('refuses a non-string custom dimension', async () => {
+        await expect(
+            build('a', { dimensionType: DimensionType.NUMBER }),
+        ).rejects.toThrow(ParameterError);
     });
 });

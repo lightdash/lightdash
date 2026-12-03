@@ -1,6 +1,7 @@
 import { SEED_PROJECT } from '@lightdash/common';
 import dayjs from 'dayjs';
 import {
+    addDashboardFilter,
     env,
     expect,
     getMonacoEditorText,
@@ -170,12 +171,11 @@ test.describe('Date tests', () => {
         await expect(revenueTile).toContainText('1,961.5');
 
         // Add filter
-        await page.getByText('Add filter').click();
-        const fieldSelect = page.getByTestId('FilterConfiguration/FieldSelect');
-        await fieldSelect.click();
-        await fieldSelect.pressSequentially('order date month');
-        await fieldSelect.press('ArrowDown');
-        await fieldSelect.press('Enter');
+        await addDashboardFilter(
+            page,
+            'order date month',
+            'orders_order_date_month',
+        );
 
         await page.getByRole('button', { name: 'Select a date' }).click();
         const dialog = page.getByRole('dialog').nth(1);

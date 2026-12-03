@@ -19,9 +19,9 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "oxlint": "1.57.0",
-    "oxlint-tsgolint": "0.18.1",
+    "oxlint": "1.96.0",
     "peggy": "4.2.0",
+    "tsrs": "7.1.0-beta.tsrs6",
     "typescript": "7.0.2",
     "vitest": "5.1.0"
   }

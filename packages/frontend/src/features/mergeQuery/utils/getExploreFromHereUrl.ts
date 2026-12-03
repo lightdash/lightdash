@@ -1,5 +1,9 @@
 import {
+    addDashboardFiltersToMetricQuery,
+    getMergeDefinitionChartName,
     type CreateSavedChartVersion,
+    type DashboardFilters,
+    type Explore,
     type SavedChart,
 } from '@lightdash/common';
 import { getExplorerUrlFromCreateSavedChartVersion } from '../../../hooks/useExplorerRoute';
@@ -25,4 +29,57 @@ export const getExploreFromHereUrl = (
     const search = new URLSearchParams(url.search);
     search.set(MERGE_URL_PARAM, serializeMergeState(restored));
     return { pathname: url.pathname, search: search.toString() };
+};
+
+/**
+ * A merged chart as its dashboard tile ran it: each source's query carries
+ * the dashboard filters the server pushed into that source.
+ */
+export const applyDashboardFiltersToMergedChart = <
+    T extends Pick<SavedChart, 'metricQuery' | 'merge'>,
+>(
+    chart: T,
+    appliedBySourceId: Record<string, DashboardFilters>,
+    explores: Array<Explore | undefined>,
+): T => {
+    const { merge, metricQuery } = chart;
+    if (!merge) return chart;
+    const exploreOf = (name: string) => explores.find((e) => e?.name === name);
+    const chartFilters =
+        appliedBySourceId[
+            getMergeDefinitionChartName(merge, metricQuery.exploreName)
+        ];
+    return {
+        ...chart,
+        metricQuery: chartFilters
+            ? addDashboardFiltersToMetricQuery(
+                  metricQuery,
+                  chartFilters,
+                  exploreOf(metricQuery.exploreName),
+              )
+            : metricQuery,
+        merge: {
+            ...merge,
+            queries: Object.fromEntries(
+                Object.entries(merge.queries).map(([name, query]) => {
+                    const applied = appliedBySourceId[name];
+                    if (!applied) return [name, query];
+                    const { filters } = addDashboardFiltersToMetricQuery(
+                        {
+                            exploreName: query.explore,
+                            dimensions: query.dimensions,
+                            metrics: query.metrics,
+                            filters: query.filters ?? {},
+                            sorts: [],
+                            limit: merge.limit,
+                            tableCalculations: query.tableCalculations ?? [],
+                        },
+                        applied,
+                        exploreOf(query.explore),
+                    );
+                    return [name, { ...query, filters }];
+                }),
+            ),
+        },
+    };
 };

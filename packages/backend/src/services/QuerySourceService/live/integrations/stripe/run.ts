@@ -167,12 +167,10 @@ const toResult = (
     columns: z.infer<typeof columnsSchema>,
     hasMoreRows: boolean,
 ): LiveRunResult => ({
-    columns: columns.map(
-        ({ name, type }): LiveColumn => ({
-            name,
-            type: DIMENSION_TYPES[type],
-        }),
-    ),
+    columns: columns.map(({ name, type }): LiveColumn => ({
+        name,
+        type: DIMENSION_TYPES[type],
+    })),
     rows: objects.map((object) =>
         Object.fromEntries(
             columns.map((column) => [column.name, toValue(object, column)]),

@@ -109,3 +109,35 @@ export const typeInAceEditor = async (page: Page, text: string) => {
     await page.locator('#ace-editor').click();
     await page.keyboard.type(text);
 };
+
+// The dashboard controls bar reads "Add filter" until a tile offers a date zoom or a parameter, then "Add" with a menu.
+export const addDashboardFilter = async (
+    page: Page,
+    search: string,
+    fieldId: string,
+) => {
+    await page.getByRole('button', { name: /^Add( filter)?$/ }).click();
+    const filterItem = page.getByRole('menuitem', { name: /^Filter/ });
+    const fieldSearch = page
+        .getByRole('dialog', { name: 'New filter' })
+        .getByRole('textbox', { name: 'Search fields' });
+    await expect(filterItem.or(fieldSearch)).toBeVisible();
+    if (await filterItem.isVisible()) await filterItem.click();
+    await fieldSearch.fill(search);
+    await page
+        .locator(`[data-combobox-option="true"][value="${fieldId}"]`)
+        .click();
+};
+
+// Picks a value in the open filter editor; picks keep the list open, so Escape closes it and leaves the editor open.
+export const pickDashboardFilterValue = async (page: Page, value: string) => {
+    // An editor's empty value input prompts for typing; a viewer's reads "any value"
+    await page
+        .getByPlaceholder(/^(Start typing to filter results|any value)$/)
+        .fill(value);
+    await page.getByRole('option', { name: value, exact: true }).click();
+    const list = page.getByRole('listbox');
+    await expect(list).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(list).toBeHidden();
+};

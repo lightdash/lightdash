@@ -26,7 +26,7 @@ import {
     IconPencil,
 } from '@tabler/icons-react';
 import { uniqBy } from 'es-toolkit/compat';
-import { useContext, useEffect, useRef, useState, type FC } from 'react';
+import { useEffect, useRef, useState, type FC } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import Callout from '../../components/common/Callout';
 import MantineIcon from '../../components/common/MantineIcon';
@@ -51,7 +51,6 @@ import {
     PublishChecklist,
     PublishSummary,
 } from './DraftInsights';
-import { MarkPublishedContext } from './draftMarks';
 import { cannotApply, describePublisher } from './draftState';
 import { FieldChangeIcon } from './KindTypeIcon';
 import { LineCounts } from './LineCounts';
@@ -69,6 +68,8 @@ import {
     refusalText,
 } from './modelCode';
 import classes from './SemanticLayerDraft.module.css';
+import { publishedActions } from './store';
+import { useOptionalStudioStore } from './store/hooks';
 import { getSemanticStudioUrl } from './urls';
 import {
     useApplySemanticLayerDraft,
@@ -183,33 +184,35 @@ export const ApplyModal: FC<{
     const asPullRequest = mode === 'pull_request';
     const { showToastSuccess, showToastWarning } = useToaster();
     const navigate = useNavigate();
-    const markPublished = useContext(MarkPublishedContext);
+    const studioStore = useOptionalStudioStore();
     const scoped = draft.models.filter(
         (entry) => model === null || entry.model === model,
     );
     /** Marks what went live, and opens the model when the publish touched only one. */
     const followThrough = (isLive: boolean) => {
         if (isLive) {
-            markPublished(
-                new Map(
-                    scoped.map((entry) => [
-                        entry.model,
-                        {
-                            kind: getChangeKind(entry),
-                            fields: listFieldChanges(
-                                entry.model,
-                                draft.changes.flatMap((change) =>
-                                    change.models
-                                        .filter(
-                                            (part) =>
-                                                part.model === entry.model,
-                                        )
-                                        .flatMap((part) => part.changes),
+            studioStore?.dispatch(
+                publishedActions.marked(
+                    Object.fromEntries(
+                        scoped.map((entry) => [
+                            entry.model,
+                            {
+                                kind: getChangeKind(entry),
+                                fields: listFieldChanges(
+                                    entry.model,
+                                    draft.changes.flatMap((change) =>
+                                        change.models
+                                            .filter(
+                                                (part) =>
+                                                    part.model === entry.model,
+                                            )
+                                            .flatMap((part) => part.changes),
+                                    ),
+                                    entry,
                                 ),
-                                entry,
-                            ),
-                        },
-                    ]),
+                            },
+                        ]),
+                    ),
                 ),
             );
         }

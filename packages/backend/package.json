@@ -1,6 +1,6 @@
 {
     "name": "backend",
-    "version": "3.506.1",
+    "version": "3.512.3",
     "private": true,
     "license": "MIT",
     "main": "dist/index",
@@ -31,7 +31,7 @@
         "test:integration:dev": "vitest run --config vitest.config.integration.ts --watch",
         "test:scheduler-integration": "vitest run --config vitest.config.scheduler.integration.ts",
         "test:ai-filter-permutations": "TZ=UTC LANG=en_US.UTF-8 vitest run --config vitest.config.ai-filter-permutations.ts",
-        "linter": "OXLINT_TSGOLINT_PATH=node_modules/.bin/tsrs-lint oxlint -c .oxlintrc.json --ignore-path ./../../.gitignore",
+        "linter": "oxlint -c .oxlintrc.json --ignore-path ./../../.gitignore",
         "formatter": "oxfmt",
         "lint": "pnpm run linter ./src",
         "fix-lint": "pnpm run linter ./src --fix",
@@ -248,8 +248,8 @@
         "eslint-plugin-perfectionist": "5.6.0",
         "knex-mock-client": "1.11.0",
         "nodemon": "3.1.9",
-        "oxlint": "1.75.0",
-        "tsrs": "0.21.0-ts7.1.0-beta",
+        "oxlint": "1.96.0",
+        "tsrs": "7.1.0-beta.tsrs6",
         "typescript": "7.0.2",
         "typescript-compiler-api": "npm:typescript@5.9.3"
     }

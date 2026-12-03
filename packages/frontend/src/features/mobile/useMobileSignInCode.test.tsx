@@ -280,7 +280,7 @@ describe('useMobileSignInCode with autoShow', () => {
         const { result } = renderAutoShown();
         await waitFor(() => expect(result.current.phase).toBe('showing'));
 
-        for (let elapsed = 0; elapsed <= MOBILE_SIGN_IN_IDLE_LIMIT_MS; ) {
+        for (let elapsed = 0; elapsed <= MOBILE_SIGN_IN_IDLE_LIMIT_MS;) {
             // eslint-disable-next-line no-await-in-loop
             await advance(60_000);
             elapsed += 60_000;
@@ -411,7 +411,7 @@ describe('useMobileSignInCode', () => {
         act(() => result.current.show());
         await waitFor(() => expect(result.current.phase).toBe('showing'));
 
-        for (let elapsed = 0; elapsed <= MOBILE_SIGN_IN_IDLE_LIMIT_MS; ) {
+        for (let elapsed = 0; elapsed <= MOBILE_SIGN_IN_IDLE_LIMIT_MS;) {
             // eslint-disable-next-line no-await-in-loop
             await advance(60_000);
             elapsed += 60_000;

@@ -34,13 +34,10 @@ import {
     selectDashboardParameterDefinitions,
     selectDashboardParameterReferences,
     selectDashboardParameters,
-    selectHasParameterOrderChanged,
     selectHaveFiltersChanged,
-    selectHavePinnedParametersChanged,
-    selectMissingRequiredParameters,
+    selectMissingParametersByTile,
     emptyDashboardFilters,
     selectParameterControlPicks,
-    selectParameterOrder,
     selectParametersHaveChanged,
     selectParameterValues,
     selectPinnedParameters,
@@ -183,17 +180,10 @@ const useStoreValues = () => ({
     tileParameterReferences: useDashboardSelector(
         selectTileParameterReferences,
     ),
-    missingRequiredParameters: useDashboardSelector(
-        selectMissingRequiredParameters,
+    missingParametersByTile: useDashboardSelector(
+        selectMissingParametersByTile,
     ),
     pinnedParameters: useDashboardSelector(selectPinnedParameters),
-    havePinnedParametersChanged: useDashboardSelector(
-        selectHavePinnedParametersChanged,
-    ),
-    parameterOrder: useDashboardSelector(selectParameterOrder),
-    hasParameterOrderChanged: useDashboardSelector(
-        selectHasParameterOrderChanged,
-    ),
 });
 
 const useDateZoomValues = () => ({
@@ -928,32 +918,15 @@ describe('filters: add, update, remove', () => {
         },
     );
 
-    it.each([false, true])(
-        'adds a metric filter (temporary=%s)',
-        (isTemporary) => {
-            mocks.dashboard = makeDashboard({ filters: savedFilters });
-            const { result } = renderDashboard();
-            act(() =>
-                result.current.addMetricDashboardFilter(count, isTemporary),
-            );
-            const target = isTemporary
-                ? result.current.dashboardTemporaryFilters
-                : result.current.dashboardFilters;
-            expect(target.metrics.at(-1)).toEqual(count);
-            expect(result.current.allFilters.metrics).toEqual([
-                revenueMetricFilter,
-                count,
-            ]);
-            expect(result.current.haveFiltersChanged).toBe(true);
-        },
-    );
-
     it('updates and removes temporary dimension and metric filters', () => {
         mocks.dashboard = makeDashboard({ filters: savedFilters });
         const { result } = renderDashboard();
         act(() => {
             result.current.addDimensionDashboardFilter(city, true);
-            result.current.addMetricDashboardFilter(count, true);
+            result.current.setDashboardTemporaryFilters((filters) => ({
+                ...filters,
+                metrics: [...filters.metrics, count],
+            }));
         });
         const porto = { ...city, values: ['Porto'] };
         const six = { ...count, values: [6] };
@@ -1613,7 +1586,10 @@ describe('filters: SDK mode', () => {
         const count = rule('count', 'orders_count', [5]);
         act(() => {
             result.current.addDimensionDashboardFilter(city, false);
-            result.current.addMetricDashboardFilter(count, false);
+            result.current.setDashboardFilters((filters) => ({
+                ...filters,
+                metrics: [...filters.metrics, count],
+            }));
         });
         setSdk([{ ...sdkStatus, value: 'pending' }]);
         rerender();
@@ -1803,7 +1779,9 @@ describe('parameters: URL', () => {
             result.current.addParameterReferences('tile', ['status']);
         });
         expect(result.current.parameterValues).toEqual({});
-        expect(result.current.missingRequiredParameters).toEqual(['status']);
+        expect(result.current.missingParametersByTile).toEqual({
+            tile: ['status'],
+        });
     });
 
     it('resolves an empty URL override using the saved dashboard value', () => {
@@ -1820,7 +1798,7 @@ describe('parameters: URL', () => {
         expect(result.current.appliedParameterValues).toEqual({
             status: 'Shipped',
         });
-        expect(result.current.missingRequiredParameters).toEqual([]);
+        expect(result.current.missingParametersByTile).toEqual({ tile: [] });
     });
 });
 
@@ -2016,8 +1994,8 @@ describe('parameters: change tracking', () => {
     });
 });
 
-describe('parameters: pinning and order', () => {
-    it('seeds pinned parameters and order from config', () => {
+describe('parameters: pinning', () => {
+    it('seeds pinned parameters from config', () => {
         mocks.dashboard = makeDashboard({
             config: {
                 isDateZoomDisabled: false,
@@ -2027,46 +2005,14 @@ describe('parameters: pinning and order', () => {
         });
         const { result } = renderDashboard();
         expect(result.current.pinnedParameters).toEqual(['status']);
-        expect(result.current.parameterOrder).toEqual(['status', 'region']);
-        expect(result.current.havePinnedParametersChanged).toBe(false);
-        expect(result.current.hasParameterOrderChanged).toBe(false);
     });
 
-    it('defaults to empty arrays when config has neither', () => {
+    it('defaults to an empty array when config has none', () => {
         mocks.dashboard = makeDashboard({
             config: { isDateZoomDisabled: false },
         });
         const { result } = renderDashboard();
         expect(result.current.pinnedParameters).toEqual([]);
-        expect(result.current.parameterOrder).toEqual([]);
-    });
-
-    it('toggles pins and flags the change', () => {
-        mocks.dashboard = makeDashboard({
-            config: { isDateZoomDisabled: false, pinnedParameters: ['a'] },
-        });
-        const { result } = renderDashboard();
-        act(() => result.current.toggleParameterPin('b'));
-        expect(result.current.pinnedParameters).toEqual(['a', 'b']);
-        expect(result.current.havePinnedParametersChanged).toBe(true);
-        act(() => result.current.toggleParameterPin('a'));
-        expect(result.current.pinnedParameters).toEqual(['b']);
-        act(() => result.current.setHavePinnedParametersChanged(false));
-        expect(result.current.havePinnedParametersChanged).toBe(false);
-        act(() => result.current.setPinnedParameters(['z']));
-        expect(result.current.pinnedParameters).toEqual(['z']);
-        expect(result.current.havePinnedParametersChanged).toBe(true);
-    });
-
-    it('sets the order and flags the change', () => {
-        mocks.dashboard = makeDashboard();
-        const { result } = renderDashboard();
-        act(() => result.current.setParameterOrder(['b', 'a']));
-        expect(result.current.parameterOrder).toEqual(['b', 'a']);
-        expect(result.current.hasParameterOrderChanged).toBe(true);
-        act(() => result.current.setHasParameterOrderChanged(false));
-        expect(result.current.hasParameterOrderChanged).toBe(false);
-        expect(result.current.parameterOrder).toEqual(['b', 'a']);
     });
 });
 
@@ -2131,15 +2077,19 @@ describe('parameters: definitions and references', () => {
             });
             result.current.addParameterReferences('tile-1', ['status']);
         });
-        expect(result.current.missingRequiredParameters).toEqual(['status']);
+        expect(result.current.missingParametersByTile).toEqual({
+            'tile-1': ['status'],
+        });
         act(() =>
             result.current.setTileChartSavedParameters('tile-1', {
                 status: 'Shipped',
             }),
         );
-        expect(result.current.missingRequiredParameters).toEqual([]);
+        expect(result.current.missingParametersByTile).toEqual({
+            'tile-1': [],
+        });
         act(() => result.current.setDashboardTiles([chartTile('tile-2')]));
-        expect(result.current.missingRequiredParameters).toEqual([]);
+        expect(result.current.missingParametersByTile).toEqual({});
     });
 
     it('treats a definition default as satisfying a required parameter', () => {
@@ -2150,7 +2100,9 @@ describe('parameters: definitions and references', () => {
             });
             result.current.addParameterReferences('tile-1', ['status']);
         });
-        expect(result.current.missingRequiredParameters).toEqual([]);
+        expect(result.current.missingParametersByTile).toEqual({
+            'tile-1': [],
+        });
     });
 });
 

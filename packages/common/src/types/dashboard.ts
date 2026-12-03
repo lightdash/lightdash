@@ -2,7 +2,11 @@ import { type AgentIdentityClaim } from './agentIdentity';
 import { type ContentAsCodeRepositorySource } from './contentAsCode/base';
 import { type ContentDraftStaleness } from './contentAsCode/draftRebase';
 import { type ContentVerificationInfo } from './contentVerification';
-import { type FilterableDimension, type Metric } from './field';
+import {
+    type CustomSqlDimension,
+    type FilterableDimension,
+    type Metric,
+} from './field';
 import { type DashboardFieldTarget, type DashboardFilters } from './filter';
 import { type KnexPaginatedData } from './knex-paginate';
 import { type LightdashProjectParameter } from './lightdashProjectConfig';
@@ -530,6 +534,10 @@ export type DashboardAvailableFilters = {
     defaultTimeDimensions?: Record<string, DashboardFieldTarget>;
     /** Tiles that run several sources (merged charts): each source's filter fields. Absent from older servers. */
     sourcesByTile?: { [tileUuid: string]: DashboardTileSource[] };
+    /** Custom SQL dimensions the tiles' own charts define. Absent from older servers. */
+    allFilterableCustomDimensions?: CustomSqlDimension[];
+    /** Tile uuid to indexes into `allFilterableCustomDimensions`. Absent from older servers. */
+    savedQueryCustomDimensionFilters?: Record<string, number[]>;
 };
 
 export type SavedChartsInfoForDashboardAvailableFilters = {

@@ -66,7 +66,7 @@ const RequiredFilterCard: FC<Props> = ({
     const [isAddingAlternative, setIsAddingAlternative] = useState(false);
 
     const isActive = !!filterRule.required || !!filterRule.requiredGroupId;
-    // withCard=false is the flag-on settings view, which marks required with an asterisk
+    // withCard=false is the controls editor's settings view, which marks required with an asterisk
     const requiredIcon = withCard ? IconCircleDashed : IconAsterisk;
 
     const getField = useDashboardFilterField();

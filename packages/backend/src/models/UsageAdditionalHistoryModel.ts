@@ -41,32 +41,30 @@ const activitySources: HistorySource[] = [
         { fact: 'agent_prompt_recorded', timestamp: 'created_at' },
         { fact: 'agent_prompt_responded', timestamp: 'responded_at' },
         { fact: 'agent_prompt_latest_retry', timestamp: 'retried_at' },
-    ].map(
-        ({ fact, timestamp }): HistorySource => ({
-            table: 'ai_prompt',
-            id: 'ai_prompt_uuid',
-            fact,
-            timestamp,
-            scope: 'prompt',
-            fields: {
-                user_id: 's.created_by_user_uuid',
-                context: 's.execution_mode',
-                content_id: 's.saved_query_uuid',
-                content_type:
-                    "CASE WHEN s.saved_query_uuid IS NOT NULL THEN 'chart' END",
-                // These describe the current retained row, not its state at created_at.
-                current_status:
-                    "CASE WHEN s.error_message IS NOT NULL THEN 'error' WHEN s.needs_user_input THEN 'awaiting_input' WHEN s.responded_at IS NOT NULL THEN 'responded' ELSE 'pending' END",
-                ...(fact === 'agent_prompt_recorded'
-                    ? {
-                          human_score: 's.human_score',
-                          total_tokens:
-                              "CASE WHEN jsonb_typeof(s.token_usage->'totalTokens') = 'number' THEN s.token_usage->'totalTokens' END",
-                      }
-                    : {}),
-            },
-        }),
-    ),
+    ].map(({ fact, timestamp }): HistorySource => ({
+        table: 'ai_prompt',
+        id: 'ai_prompt_uuid',
+        fact,
+        timestamp,
+        scope: 'prompt',
+        fields: {
+            user_id: 's.created_by_user_uuid',
+            context: 's.execution_mode',
+            content_id: 's.saved_query_uuid',
+            content_type:
+                "CASE WHEN s.saved_query_uuid IS NOT NULL THEN 'chart' END",
+            // These describe the current retained row, not its state at created_at.
+            current_status:
+                "CASE WHEN s.error_message IS NOT NULL THEN 'error' WHEN s.needs_user_input THEN 'awaiting_input' WHEN s.responded_at IS NOT NULL THEN 'responded' ELSE 'pending' END",
+            ...(fact === 'agent_prompt_recorded'
+                ? {
+                      human_score: 's.human_score',
+                      total_tokens:
+                          "CASE WHEN jsonb_typeof(s.token_usage->'totalTokens') = 'number' THEN s.token_usage->'totalTokens' END",
+                  }
+                : {}),
+        },
+    })),
     {
         table: 'ai_prompt_interrupt',
         id: 'ai_prompt_interrupt_uuid',
@@ -77,29 +75,25 @@ const activitySources: HistorySource[] = [
     ...[
         { fact: 'agent_prompt_steer_recorded', timestamp: 'created_at' },
         { fact: 'agent_prompt_steer_consumed', timestamp: 'consumed_at' },
-    ].map(
-        ({ fact, timestamp }): HistorySource => ({
-            table: 'ai_prompt_steer',
-            id: 'ai_prompt_steer_uuid',
-            fact,
-            timestamp,
-            scope: 'prompt',
-            fields: { user_id: 's.created_by_user_uuid' },
-        }),
-    ),
+    ].map(({ fact, timestamp }): HistorySource => ({
+        table: 'ai_prompt_steer',
+        id: 'ai_prompt_steer_uuid',
+        fact,
+        timestamp,
+        scope: 'prompt',
+        fields: { user_id: 's.created_by_user_uuid' },
+    })),
     ...[
         ['ai_agent_tool_call', 'agent_tool_call_recorded'],
         ['ai_agent_tool_result', 'agent_tool_result_recorded'],
         ['ai_agent_tool_call_error', 'agent_tool_call_rejected'],
-    ].map(
-        ([table, fact]): HistorySource => ({
-            table,
-            id: `${table}_uuid`,
-            fact,
-            scope: 'prompt',
-            fields: { tool_name: 's.tool_name' },
-        }),
-    ),
+    ].map(([table, fact]): HistorySource => ({
+        table,
+        id: `${table}_uuid`,
+        fact,
+        scope: 'prompt',
+        fields: { tool_name: 's.tool_name' },
+    })),
     {
         table: 'ai_agent_reasoning',
         id: 'ai_agent_reasoning_uuid',
@@ -145,21 +139,19 @@ const activitySources: HistorySource[] = [
     ...[
         { fact: 'agent_thread_share_recorded', timestamp: 'created_at' },
         { fact: 'agent_thread_share_revoked', timestamp: 'revoked_at' },
-    ].map(
-        ({ fact, timestamp }): HistorySource => ({
-            table: 'ai_thread_share',
-            id: 'ai_thread_share_uuid',
-            fact,
-            timestamp,
-            scope: 'organization',
-            fields: {
-                user_id: 's.created_by_user_uuid',
-                agent_id: 's.agent_uuid',
-                thread_id: 's.ai_thread_uuid',
-                prompt_id: 's.snapshot_prompt_uuid',
-            },
-        }),
-    ),
+    ].map(({ fact, timestamp }): HistorySource => ({
+        table: 'ai_thread_share',
+        id: 'ai_thread_share_uuid',
+        fact,
+        timestamp,
+        scope: 'organization',
+        fields: {
+            user_id: 's.created_by_user_uuid',
+            agent_id: 's.agent_uuid',
+            thread_id: 's.ai_thread_uuid',
+            prompt_id: 's.snapshot_prompt_uuid',
+        },
+    })),
     {
         table: 'ai_writeback_run',
         id: 'ai_writeback_run_uuid',
@@ -177,32 +169,30 @@ const activitySources: HistorySource[] = [
         { fact: 'deep_research_run_recorded', timestamp: 'created_at' },
         { fact: 'deep_research_run_started', timestamp: 'started_at' },
         { fact: 'deep_research_run_completed', timestamp: 'completed_at' },
-    ].map(
-        ({ fact, timestamp }): HistorySource => ({
-            table: 'ai_deep_research_runs',
-            id: 'ai_deep_research_run_uuid',
-            fact,
-            timestamp,
-            scope: 'organization',
-            fields: {
-                user_id: 's.created_by_user_uuid',
-                agent_id: 's.agent_uuid',
-                thread_id: 's.ai_thread_uuid',
-                prompt_id: 's.prompt_uuid',
-                current_status: 's.status',
-                context: 's.entry_point',
-                stage: 's.failure_stage',
-                ...(fact === 'deep_research_run_recorded'
-                    ? {
-                          duration_ms: 's.duration_ms',
-                          input_tokens: 's.input_tokens',
-                          output_tokens: 's.output_tokens',
-                          total_tokens: 's.total_tokens',
-                      }
-                    : {}),
-            },
-        }),
-    ),
+    ].map(({ fact, timestamp }): HistorySource => ({
+        table: 'ai_deep_research_runs',
+        id: 'ai_deep_research_run_uuid',
+        fact,
+        timestamp,
+        scope: 'organization',
+        fields: {
+            user_id: 's.created_by_user_uuid',
+            agent_id: 's.agent_uuid',
+            thread_id: 's.ai_thread_uuid',
+            prompt_id: 's.prompt_uuid',
+            current_status: 's.status',
+            context: 's.entry_point',
+            stage: 's.failure_stage',
+            ...(fact === 'deep_research_run_recorded'
+                ? {
+                      duration_ms: 's.duration_ms',
+                      input_tokens: 's.input_tokens',
+                      output_tokens: 's.output_tokens',
+                      total_tokens: 's.total_tokens',
+                  }
+                : {}),
+        },
+    })),
     {
         table: 'ai_deep_research_events',
         id: 'ai_deep_research_event_uuid',
@@ -213,16 +203,14 @@ const activitySources: HistorySource[] = [
     ...[
         { fact: 'agent_slack_delivery_recorded', timestamp: 'created_at' },
         { fact: 'agent_slack_delivery_finished', timestamp: 'finished_at' },
-    ].map(
-        ({ fact, timestamp }): HistorySource => ({
-            table: 'ai_slack_artifact_deliveries',
-            id: 'ai_prompt_uuid',
-            fact,
-            timestamp,
-            scope: 'prompt',
-            fields: { current_status: 's.outcome' },
-        }),
-    ),
+    ].map(({ fact, timestamp }): HistorySource => ({
+        table: 'ai_slack_artifact_deliveries',
+        id: 'ai_prompt_uuid',
+        fact,
+        timestamp,
+        scope: 'prompt',
+        fields: { current_status: 's.outcome' },
+    })),
     {
         table: 'mcp_tool_call',
         id: 'mcp_tool_call_uuid',
@@ -284,53 +272,47 @@ const activitySources: HistorySource[] = [
     ...[
         { fact: 'agent_router_decision_recorded', timestamp: 'created_at' },
         { fact: 'agent_router_decision_committed', timestamp: 'committed_at' },
-    ].map(
-        ({ fact, timestamp }): HistorySource => ({
-            table: 'ai_router_decision',
-            id: 'ai_router_decision_uuid',
-            fact,
-            timestamp,
-            scope: 'router',
-            fields: {
-                user_id: 's.user_uuid',
-                agent_id: 's.chosen_agent_uuid',
-                thread_id: 's.thread_uuid',
-                context: 's.selection_mode',
-            },
-        }),
-    ),
+    ].map(({ fact, timestamp }): HistorySource => ({
+        table: 'ai_router_decision',
+        id: 'ai_router_decision_uuid',
+        fact,
+        timestamp,
+        scope: 'router',
+        fields: {
+            user_id: 's.user_uuid',
+            agent_id: 's.chosen_agent_uuid',
+            thread_id: 's.thread_uuid',
+            context: 's.selection_mode',
+        },
+    })),
     ...[
         { fact: 'agent_evaluation_run_recorded', timestamp: 'created_at' },
         { fact: 'agent_evaluation_run_completed', timestamp: 'completed_at' },
-    ].map(
-        ({ fact, timestamp }): HistorySource => ({
-            table: 'ai_eval_run',
-            id: 'ai_eval_run_uuid',
-            fact,
-            timestamp,
-            scope: 'evaluation',
-            fields: { current_status: 's.status' },
-        }),
-    ),
+    ].map(({ fact, timestamp }): HistorySource => ({
+        table: 'ai_eval_run',
+        id: 'ai_eval_run_uuid',
+        fact,
+        timestamp,
+        scope: 'evaluation',
+        fields: { current_status: 's.status' },
+    })),
     ...[
         { fact: 'agent_evaluation_result_recorded', timestamp: 'created_at' },
         {
             fact: 'agent_evaluation_result_completed',
             timestamp: 'completed_at',
         },
-    ].map(
-        ({ fact, timestamp }): HistorySource => ({
-            table: 'ai_eval_run_result',
-            id: 'ai_eval_run_result_uuid',
-            fact,
-            timestamp,
-            scope: 'evaluationResult',
-            fields: {
-                current_status: 's.status',
-                thread_id: 's.ai_thread_uuid',
-            },
-        }),
-    ),
+    ].map(({ fact, timestamp }): HistorySource => ({
+        table: 'ai_eval_run_result',
+        id: 'ai_eval_run_result_uuid',
+        fact,
+        timestamp,
+        scope: 'evaluationResult',
+        fields: {
+            current_status: 's.status',
+            thread_id: 's.ai_thread_uuid',
+        },
+    })),
     {
         table: 'ai_eval_run_result_assessment',
         id: 'ai_eval_run_result_assessment_uuid',
@@ -368,20 +350,18 @@ const activitySources: HistorySource[] = [
     ...[
         { fact: 'agent_file_uploaded', timestamp: 'created_at' },
         { fact: 'agent_file_claimed', timestamp: 'claimed_at' },
-    ].map(
-        ({ fact, timestamp }): HistorySource => ({
-            table: 'ai_thread_file',
-            id: 'ai_thread_file_uuid',
-            fact,
-            timestamp,
-            scope: 'threadFile',
-            fields: {
-                user_id: 's.created_by_user_uuid',
-                thread_id: 's.ai_thread_uuid',
-                prompt_id: 's.ai_prompt_uuid',
-            },
-        }),
-    ),
+    ].map(({ fact, timestamp }): HistorySource => ({
+        table: 'ai_thread_file',
+        id: 'ai_thread_file_uuid',
+        fact,
+        timestamp,
+        scope: 'threadFile',
+        fields: {
+            user_id: 's.created_by_user_uuid',
+            thread_id: 's.ai_thread_uuid',
+            prompt_id: 's.ai_prompt_uuid',
+        },
+    })),
 ];
 
 /** Only retained rows are recoverable. Cleanup windows are not eligibility

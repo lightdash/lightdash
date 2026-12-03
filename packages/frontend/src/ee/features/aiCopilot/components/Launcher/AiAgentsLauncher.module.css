@@ -350,8 +350,13 @@
     display: none;
 }
 
-/* Lines the header actions up with the new-thread button in the tabs row. */
+/* As tall as the dashboard header beside it, so their bottom borders meet.
+   The right padding lines the actions up with the new-thread button below. */
 .root[data-docked='true'] .panelHeader {
+    box-sizing: border-box;
+    height: var(--dashboard-header-height);
+    min-height: 0;
+    padding-block: 0;
     padding-right: var(--mantine-spacing-xs);
 }
 

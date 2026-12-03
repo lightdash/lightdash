@@ -34,12 +34,19 @@ const COLUMNS: Column[] = [
 const ROW: Row = { customer_id: 54, first_name: "Quo'te" };
 
 const format = (row: Row, fieldId: string) =>
-    fieldId === 'first_name' ? `Formatted ${row[fieldId]}` : String(row[fieldId]);
+    fieldId === 'first_name'
+        ? `Formatted ${row[fieldId]}`
+        : String(row[fieldId]);
 
 describe('resolveColumnUrls', () => {
     it('resolves value and row references, skipping invalid patterns', () => {
         expect(
-            resolveColumnUrls({ column: COLUMNS[1], row: ROW, columns: COLUMNS, format }),
+            resolveColumnUrls({
+                column: COLUMNS[1],
+                row: ROW,
+                columns: COLUMNS,
+                format,
+            }),
         ).toEqual([
             {
                 label: 'URL from value',
@@ -167,14 +174,20 @@ describe('resolveColumnUrls', () => {
             resolveColumnUrls({
                 column: {
                     ...COLUMNS[1],
-                    urls: [{ label: 'x', url: 'https://x/${value.raw | upcase}' }],
+                    urls: [
+                        { label: 'x', url: 'https://x/${value.raw | upcase}' },
+                    ],
                 },
                 row: ROW,
                 columns: COLUMNS,
             }),
         ).toEqual([]);
         expect(
-            resolveColumnUrls({ column: COLUMNS[0], row: ROW, columns: COLUMNS }),
+            resolveColumnUrls({
+                column: COLUMNS[0],
+                row: ROW,
+                columns: COLUMNS,
+            }),
         ).toEqual([]);
     });
 });

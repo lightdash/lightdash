@@ -37,6 +37,7 @@ type SingleSeriesConfigurationProps = {
     dragHandleProps?: SortableHandleProps | null;
     drawOrder?: SeriesDrawOrderControl;
     reference: string;
+    heading: string;
     color: string | undefined;
     colors: string[];
     label?: string;
@@ -64,6 +65,7 @@ type SingleSeriesConfigurationProps = {
 
 export const SingleSeriesConfiguration = ({
     reference,
+    heading,
     dragHandleProps,
     drawOrder,
     color,
@@ -101,7 +103,7 @@ export const SingleSeriesConfiguration = ({
                     {dragHandleProps && (
                         <GrabIcon dragHandleProps={dragHandleProps} />
                     )}
-                    <Config.Subheading>{reference}</Config.Subheading>
+                    <Config.Subheading>{heading}</Config.Subheading>
                     {drawOrder && <SeriesDepthControl control={drawOrder} />}
                 </Group>
                 <Flex justify="flex-start" align="center" wrap="nowrap">

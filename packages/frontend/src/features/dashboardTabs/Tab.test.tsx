@@ -13,9 +13,7 @@ const tabs: DashboardTab[] = [0, 1, 2, 3].map((order) => ({
     order,
 }));
 
-type RenderOptions = { isEditMode: boolean; hasQuietActions?: boolean };
-
-const renderTab = ({ isEditMode, hasQuietActions }: RenderOptions) =>
+const renderTab = ({ isEditMode }: { isEditMode: boolean }) =>
     renderWithProviders(
         <SortableList
             axis="horizontal"
@@ -35,7 +33,6 @@ const renderTab = ({ isEditMode, hasQuietActions }: RenderOptions) =>
                         handleDeleteTab={vi.fn()}
                         handleDuplicateTab={vi.fn()}
                         handleToggleTabHidden={vi.fn()}
-                        hasQuietActions={hasQuietActions}
                     />
                 </Tabs.List>
             </Tabs>
@@ -52,6 +49,8 @@ const isDragging = () =>
     screen.getByRole('tab').closest('[data-dragging]') !== null;
 
 describe('DraggableTab', () => {
+    afterEach(() => vi.useRealTimers());
+
     // The controls bar's tab counts lift the cap through the variable
     it("caps a tab's width at its share of the viewport unless a stylesheet sets the variable", () => {
         renderTab({ isEditMode: false });
@@ -61,16 +60,8 @@ describe('DraggableTab', () => {
         );
     });
 
-    it('keeps the grip and menu always shown by default', () => {
-        renderTab({ isEditMode: true });
-
-        expect(
-            screen.getByRole('tab').closest('[data-quiet-actions]'),
-        ).toBeNull();
-    });
-
     it('marks the grip and menu as shown on hover only when quiet', () => {
-        renderTab({ isEditMode: true, hasQuietActions: true });
+        renderTab({ isEditMode: true });
 
         // On the drag wrapper, the tab's first focus stop, so focus there reveals them
         const wrapper = screen.getByRole('tab').closest('[data-quiet-actions]');
@@ -80,7 +71,7 @@ describe('DraggableTab', () => {
     });
 
     it('renders no grip when quiet: the whole tab is the handle', () => {
-        renderTab({ isEditMode: true, hasQuietActions: true });
+        renderTab({ isEditMode: true });
 
         const tab = screen.getByRole('tab');
         expect(tab.querySelector("[data-position='left']")).toBeNull();
@@ -91,17 +82,21 @@ describe('DraggableTab', () => {
 
     // The tab is a button, yet pressing on it drags
     it('starts a drag from anywhere on a quiet tab', () => {
-        renderTab({ isEditMode: true, hasQuietActions: true });
+        vi.useFakeTimers();
+        renderTab({ isEditMode: true });
 
         mouseDrag(screen.getByRole('tab'));
         expect(isDragging()).toBe(true);
 
         fireEvent.mouseUp(document);
         expect(isDragging()).toBe(false);
+
+        // dnd-kit swallows document clicks for 50ms after a drop; end that here
+        vi.runOnlyPendingTimers();
     });
 
     it('lifts a quiet tab from the keyboard on its wrapper', async () => {
-        renderTab({ isEditMode: true, hasQuietActions: true });
+        renderTab({ isEditMode: true });
 
         const wrapper = screen.getByRole('tab').closest('[data-quiet-actions]');
         fireEvent.keyDown(wrapper!, { code: 'Space' });
@@ -111,22 +106,8 @@ describe('DraggableTab', () => {
         expect(isDragging()).toBe(false);
     });
 
-    it('lifts a grip tab from the keyboard on its wrapper, outside the Mantine tab', async () => {
-        renderTab({ isEditMode: true });
-
-        const wrapper = screen
-            .getByRole('tab')
-            .closest('[aria-roledescription="sortable"]');
-        expect(wrapper).not.toBeNull();
-        fireEvent.keyDown(wrapper!, { code: 'Space' });
-        expect(isDragging()).toBe(true);
-
-        await userEvent.keyboard('{Escape}');
-        expect(isDragging()).toBe(false);
-    });
-
     it('never lifts a quiet tab on space or enter inside it', async () => {
-        renderTab({ isEditMode: true, hasQuietActions: true });
+        renderTab({ isEditMode: true });
 
         const tab = screen.getByRole('tab');
         await userEvent.click(tab.querySelector("[aria-haspopup='menu']")!);
@@ -141,29 +122,14 @@ describe('DraggableTab', () => {
     });
 
     it('never lets a quiet tab start a drag outside edit mode', () => {
-        renderTab({ isEditMode: false, hasQuietActions: true });
+        renderTab({ isEditMode: false });
 
         mouseDrag(screen.getByRole('tab'));
-        expect(isDragging()).toBe(false);
-    });
-
-    it('flag-off guard: drags only from the shipped grip', () => {
-        renderTab({ isEditMode: true });
-
-        mouseDrag(screen.getByRole('tab'));
-        expect(isDragging()).toBe(false);
-
-        mouseDrag(
-            screen.getByRole('tab').querySelector("[data-position='left'] *")!,
-        );
-        expect(isDragging()).toBe(true);
-
-        fireEvent.mouseUp(document);
         expect(isDragging()).toBe(false);
     });
 
     it('marks nothing outside edit mode, where there is no grip or menu', () => {
-        renderTab({ isEditMode: false, hasQuietActions: true });
+        renderTab({ isEditMode: false });
 
         expect(
             screen.getByRole('tab').closest('[data-quiet-actions]'),
@@ -195,7 +161,7 @@ describe('DraggableTab', () => {
 
         it('names the cut tab in a tooltip when quiet, past the grip', async () => {
             truncateLabel();
-            renderTab({ isEditMode: true, hasQuietActions: true });
+            renderTab({ isEditMode: true });
 
             await userEvent.hover(screen.getByRole('tab'));
             expect(await screen.findByRole('tooltip')).toHaveTextContent(

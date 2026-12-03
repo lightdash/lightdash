@@ -1310,26 +1310,24 @@ export class WarehouseClientFactory {
         },
         inheritedFromProjectUuid: string | null = null,
     ): Promise<never> {
-        if (
-            !(
-                (credentials.type === WarehouseTypes.BIGQUERY &&
-                    isBigqueryServiceAccountAuthError(error)) ||
-                (credentials.type === WarehouseTypes.TRINO &&
-                    isTrinoServiceAccountAuthError(error)) ||
-                (credentials.type === WarehouseTypes.REDSHIFT &&
-                    isRedshiftServiceAccountAuthError(error)) ||
-                (credentials.type === WarehouseTypes.CLICKHOUSE &&
-                    isClickhouseServiceAccountAuthError(error)) ||
-                (credentials.type === WarehouseTypes.POSTGRES &&
-                    isPostgresServiceAccountAuthError(error)) ||
-                (credentials.type === WarehouseTypes.ATHENA &&
-                    isAthenaServiceAccountAuthError(error)) ||
-                (credentials.type === WarehouseTypes.DATABRICKS &&
-                    isDatabricksServiceAccountAuthError(error)) ||
-                (credentials.type === WarehouseTypes.SNOWFLAKE &&
-                    isSnowflakeServiceAccountAuthError(error))
-            )
-        )
+        if (!(
+            (credentials.type === WarehouseTypes.BIGQUERY &&
+                isBigqueryServiceAccountAuthError(error)) ||
+            (credentials.type === WarehouseTypes.TRINO &&
+                isTrinoServiceAccountAuthError(error)) ||
+            (credentials.type === WarehouseTypes.REDSHIFT &&
+                isRedshiftServiceAccountAuthError(error)) ||
+            (credentials.type === WarehouseTypes.CLICKHOUSE &&
+                isClickhouseServiceAccountAuthError(error)) ||
+            (credentials.type === WarehouseTypes.POSTGRES &&
+                isPostgresServiceAccountAuthError(error)) ||
+            (credentials.type === WarehouseTypes.ATHENA &&
+                isAthenaServiceAccountAuthError(error)) ||
+            (credentials.type === WarehouseTypes.DATABRICKS &&
+                isDatabricksServiceAccountAuthError(error)) ||
+            (credentials.type === WarehouseTypes.SNOWFLAKE &&
+                isSnowflakeServiceAccountAuthError(error))
+        ))
             throw error;
         const reason = AiAccessRefusalReason.AI_SERVICE_ACCOUNT_INVALID;
         const scope = refusalScope;

@@ -13,6 +13,7 @@ import {
     type StudioPullRequest,
 } from './studioChange';
 import { DraftPickerMenu, StudioCheckoutPicker } from './StudioCheckoutPicker';
+import { StudioRefreshItems } from './StudioRefresh';
 import { type StudioStage } from './studioStage';
 import { StudioStageLine } from './StudioStageLine';
 import { type DbtToolbarSelection } from './useDbtChangeSelection';
@@ -236,6 +237,7 @@ export const DbtToolbar: FC<ToolbarProps> = ({
                             </>
                         ) : null
                     }
+                    footer={<StudioRefreshItems projectUuid={projectUuid} />}
                     onPublished={pickLive}
                     onPick={(id) => {
                         const target = myOpenChanges.find(

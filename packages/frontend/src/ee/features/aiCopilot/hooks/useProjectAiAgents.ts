@@ -1055,6 +1055,7 @@ const toOptimisticContextItem = (
                 title: null,
             };
         case 'semantic_model':
+        case 'page':
             return item;
         case 'preview_environment':
             return {

@@ -1,7 +1,10 @@
 import {
+    getDashboardFilterableFieldKey,
     getDashboardFilterField,
     type ApiSourceExplore,
     getDefaultStartOfWeek,
+    isCustomSqlDimension,
+    isDashboardChartTileType,
     type DashboardFilterableField,
     type DashboardFilters,
     type DashboardTile,
@@ -80,6 +83,24 @@ const FiltersProvider = <T extends DefaultFieldsMap = DefaultFieldsMap>({
         ],
     );
 
+    const getFieldValuesChartUuid = useCallback(
+        (item: FilterableItem) => {
+            if (!isCustomSqlDimension(item)) return undefined;
+            const key = getDashboardFilterableFieldKey(item);
+            const tile = dashboardTiles?.find((t) =>
+                filterableFieldsByTileUuid?.[t.uuid]?.some(
+                    (f) =>
+                        isCustomSqlDimension(f) &&
+                        getDashboardFilterableFieldKey(f) === key,
+                ),
+            );
+            return tile && isDashboardChartTileType(tile)
+                ? (tile.properties.savedChartUuid ?? undefined)
+                : undefined;
+        },
+        [dashboardTiles, filterableFieldsByTileUuid],
+    );
+
     return (
         <Context.Provider
             value={{
@@ -93,6 +114,7 @@ const FiltersProvider = <T extends DefaultFieldsMap = DefaultFieldsMap>({
                 baseTable,
                 getField,
                 getAutocompleteFilterGroup: getAutocompleteFilterGroupCallback,
+                getFieldValuesChartUuid,
                 popoverProps,
                 parameterValues,
                 metricQueryTimezone,

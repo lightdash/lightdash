@@ -240,8 +240,12 @@ const FilterStringAutoComplete: FC<Props> = ({
     const showNull = !!showNullOption && !singleValue;
     const multiSelectRef = useRef<HTMLInputElement>(null);
     const skipBlurCommitRef = useRef(false);
-    const { projectUuid, getAutocompleteFilterGroup, parameterValues } =
-        useFiltersContext();
+    const {
+        projectUuid,
+        getAutocompleteFilterGroup,
+        getFieldValuesChartUuid,
+        parameterValues,
+    } = useFiltersContext();
     if (!projectUuid) {
         throw new Error('projectUuid is required in FiltersProvider');
     }
@@ -301,6 +305,7 @@ const FilterStringAutoComplete: FC<Props> = ({
             refetchOnMount: 'always',
         },
         parameterValues,
+        getFieldValuesChartUuid?.(field),
     );
 
     const refreshedAtRef = useRef(refreshedAt);

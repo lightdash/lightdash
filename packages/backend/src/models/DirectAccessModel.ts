@@ -1234,34 +1234,30 @@ export class DirectAccessModel {
         ]);
 
         return [
-            ...userRows.map(
-                (row): DirectAccessAssignment => ({
-                    principal: {
-                        type: DirectAccessPrincipalType.USER,
-                        userUuid: row.userUuid,
-                        firstName: row.firstName,
-                        lastName: row.lastName,
-                        email: row.email,
-                    },
-                    role: row.role,
-                    grantedByUserUuid: row.grantedByUserUuid,
-                    createdAt: row.createdAt,
-                    updatedAt: row.updatedAt,
-                }),
-            ),
-            ...groupRows.map(
-                (row): DirectAccessAssignment => ({
-                    principal: {
-                        type: DirectAccessPrincipalType.GROUP,
-                        groupUuid: row.groupUuid,
-                        name: row.name,
-                    },
-                    role: row.role,
-                    grantedByUserUuid: row.grantedByUserUuid,
-                    createdAt: row.createdAt,
-                    updatedAt: row.updatedAt,
-                }),
-            ),
+            ...userRows.map((row): DirectAccessAssignment => ({
+                principal: {
+                    type: DirectAccessPrincipalType.USER,
+                    userUuid: row.userUuid,
+                    firstName: row.firstName,
+                    lastName: row.lastName,
+                    email: row.email,
+                },
+                role: row.role,
+                grantedByUserUuid: row.grantedByUserUuid,
+                createdAt: row.createdAt,
+                updatedAt: row.updatedAt,
+            })),
+            ...groupRows.map((row): DirectAccessAssignment => ({
+                principal: {
+                    type: DirectAccessPrincipalType.GROUP,
+                    groupUuid: row.groupUuid,
+                    name: row.name,
+                },
+                role: row.role,
+                grantedByUserUuid: row.grantedByUserUuid,
+                createdAt: row.createdAt,
+                updatedAt: row.updatedAt,
+            })),
         ];
     }
 

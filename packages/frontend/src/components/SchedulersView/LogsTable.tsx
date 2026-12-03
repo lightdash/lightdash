@@ -275,11 +275,9 @@ const LogsTable: FC<LogsTableProps> = ({
         // Runs are already filtered and sorted by the backend
         const runs = schedulerRunsData ?? [];
 
-        return runs.map(
-            (run): TableRow => ({
-                run,
-            }),
-        );
+        return runs.map((run): TableRow => ({
+            run,
+        }));
     }, [schedulerRunsData]);
 
     const allColumns: ContentTableColumnDef<TableRow>[] = useMemo(

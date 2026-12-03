@@ -10,7 +10,7 @@ import {
     clearInMemoryStorage,
     setToInMemoryStorage,
 } from '../../utils/inMemoryStorage';
-import { AuthenticatedTileLayer } from './MapTileLayer';
+import { AuthenticatedTileLayer } from './AuthenticatedTileLayer';
 
 const tilePath = '/map-tiles/light/1/0/0.png';
 const coords = Object.assign(L.point(0, 0), { z: 1 });

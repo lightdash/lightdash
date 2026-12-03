@@ -173,14 +173,12 @@ export const FilterPill: FC<Props> = memo(
                             field={field}
                             filterRule={filter}
                             isOrphaned={isOrphaned}
-                            isPlain
                             // Not saved for everyone: dashed
                             isTemporary={kind === 'viewerOwn' || isDraft}
                             // The pill itself drags (`PillDraggable`): no grip.
                             // While a filter is edited the lock stays in place,
                             // hidden and inert, so no pill changes width. The
                             // lock shows only on a locked filter
-                            isDraggable={false}
                             isLocked={isLocked}
                             lockLabel={
                                 kind === 'editor' && lockKey && isLocked

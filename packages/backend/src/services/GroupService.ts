@@ -441,10 +441,10 @@ export class GroupsService extends BaseService {
         ) {
             throw new ForbiddenError();
         }
-        const updatedGroup = await this.groupsModel.updateGroup({
+        const { after: updatedGroup } = await this.groupsModel.updateGroup({
             updatedByUserUuid: user.userUuid,
             groupUuid,
-            update,
+            buildUpdate: () => update,
         });
         if (update.members !== undefined) {
             recordGroupMembershipChange(

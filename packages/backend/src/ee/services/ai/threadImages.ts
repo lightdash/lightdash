@@ -12,7 +12,7 @@ const LOSSY_QUALITIES = [92, 85, 75];
 
 const isLosslessWebp = (bytes: Buffer): boolean => {
     // RIFF chunks start after the 12-byte header: 4-byte type, 4-byte size.
-    for (let offset = 12; offset + 8 <= bytes.length; ) {
+    for (let offset = 12; offset + 8 <= bytes.length;) {
         if (bytes.toString('latin1', offset, offset + 4) === 'VP8L')
             return true;
         const size = bytes.readUInt32LE(offset + 4);

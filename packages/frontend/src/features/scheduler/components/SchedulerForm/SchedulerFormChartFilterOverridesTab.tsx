@@ -67,16 +67,16 @@ export const SchedulerFormChartFilterOverridesTab: FC<Props> = ({
         savedChart.tableName,
         savedChart.projectUuid,
     );
+    const { metricQuery } = savedChart;
     const fieldsMap = useMemo<ItemsMap | undefined>(() => {
         if (!explore) return itemsMap;
-        const { metricQuery } = savedChart;
         return getItemMap(
             explore,
             metricQuery.additionalMetrics,
             metricQuery.tableCalculations,
             metricQuery.customDimensions,
         );
-    }, [itemsMap, explore, savedChart.metricQuery]);
+    }, [itemsMap, explore, metricQuery]);
     const chartFilters = savedChart.metricQuery.filters;
 
     // Seed the form with the chart's saved rules exactly once (undefined =

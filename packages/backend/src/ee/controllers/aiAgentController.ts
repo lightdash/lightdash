@@ -22,6 +22,7 @@ import {
     ApiAiAgentMemoryResponse,
     ApiAiAgentModelOptionsResponse,
     ApiAiAgentNodeCitationPipelineResponse,
+    ApiAiAgentPageToolResultRequest,
     ApiAiAgentProjectThreadSummaryListResponse,
     ApiAiAgentResponse,
     ApiAiAgentSqlApprovalRequest,
@@ -1483,6 +1484,33 @@ export class AiAgentController extends BaseController {
         };
     }
 
+    /**
+     * Report what the browser did for a page tool call of a running turn.
+     * @summary Report page tool result
+     */
+    @Middlewares([isAuthenticated, unauthorisedInDemo])
+    @SuccessResponse('200', 'Success')
+    @Post(
+        '/{agentUuid}/threads/{threadUuid}/tool-calls/{toolCallId}/page-result',
+    )
+    @OperationId('submitAgentPageToolResult')
+    async submitAgentPageToolResult(
+        @Request() req: express.Request,
+        @Path() projectUuid: string,
+        @Path() agentUuid: string,
+        @Path() threadUuid: string,
+        @Path() toolCallId: string,
+        @Body() body: ApiAiAgentPageToolResultRequest,
+    ): Promise<ApiSuccessEmpty> {
+        assertRegisteredAccount(req.account);
+        await this.getAiAgentService().submitPageToolResult(
+            toSessionUser(req.account),
+            { agentUuid, threadUuid, toolCallId, result: body },
+        );
+        this.setStatus(200);
+        return { status: 'ok', results: undefined };
+    }
+
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
@@ -1522,6 +1550,7 @@ export class AiAgentController extends BaseController {
                               agentUuid,
                               threadUuid,
                               enableSqlMode: body?.enableSqlMode,
+                              enablePageTools: body?.enablePageTools ?? false,
                               enableFastDecisions:
                                   body?.enableFastDecisions ?? true,
                               autoApproveSql: body?.autoApproveSql ?? false,

@@ -1,22 +1,3 @@
-.requirementsButton {
-    border-style: dashed;
-}
-
-/* Yellow signals the requirement system; dark theme matches the design's
-   yellow-6 text, light theme uses yellow-9 for readable contrast */
-.requirementsButtonActive {
-    border-color: alpha(var(--mantine-color-yellow-6), 0.35);
-
-    color: light-dark(
-        var(--mantine-color-yellow-9),
-        var(--mantine-color-yellow-6)
-    );
-    background-color: light-dark(
-        var(--mantine-color-yellow-0),
-        alpha(var(--mantine-color-yellow-9), 0.25)
-    );
-}
-
 .ruleRow {
     padding: var(--mantine-spacing-xs);
     border: 1px solid var(--mantine-color-default-border);

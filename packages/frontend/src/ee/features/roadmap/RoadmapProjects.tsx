@@ -884,28 +884,26 @@ export function RoadmapProjects({
                   };
               })
             : []),
-        ...(showTickets ? tickets : []).map(
-            (ticket): RoadmapEntry => ({
-                id: `ticket-${ticket.ticketId}`,
-                title: ticket.title,
-                description: null,
-                type: 'ticket',
-                stage: customerStage(ticketStage(ticket.status)),
-                priority: ticket.priority,
-                progress: null,
-                following: null,
-                slackThreadUrls: ticket.slackThreadUrls,
-                ticketId: ticket.ticketId,
-                onOpen: () => setSelectedTicket(ticket),
-                onOpenBoard: null,
-                card: (
-                    <TicketCard
-                        ticket={ticket}
-                        onClick={() => setSelectedTicket(ticket)}
-                    />
-                ),
-            }),
-        ),
+        ...(showTickets ? tickets : []).map((ticket): RoadmapEntry => ({
+            id: `ticket-${ticket.ticketId}`,
+            title: ticket.title,
+            description: null,
+            type: 'ticket',
+            stage: customerStage(ticketStage(ticket.status)),
+            priority: ticket.priority,
+            progress: null,
+            following: null,
+            slackThreadUrls: ticket.slackThreadUrls,
+            ticketId: ticket.ticketId,
+            onOpen: () => setSelectedTicket(ticket),
+            onOpenBoard: null,
+            card: (
+                <TicketCard
+                    ticket={ticket}
+                    onClick={() => setSelectedTicket(ticket)}
+                />
+            ),
+        })),
     ];
     const pagination = ((showProjects && projectsQuery.hasNextPage) ||
         (showTickets && ticketsQuery.hasNextPage)) && (
@@ -1170,15 +1168,13 @@ export function RoadmapProjects({
             <RoadmapProjectDetails
                 followAction={followAction(projectDetails)}
                 item={failed ? null : projectDetails}
-                status={
-                    columns.find(
-                        (column) =>
-                            column.id ===
-                            customerStage(
-                                projectDetails?.project.stage ?? 'planned',
-                            ),
-                    )!
-                }
+                status={columns.find(
+                    (column) =>
+                        column.id ===
+                        customerStage(
+                            projectDetails?.project.stage ?? 'planned',
+                        ),
+                )!}
                 onClose={() => setProjectDetails(null)}
                 onOpenBoard={
                     projectDetails && projectDetails.ownRequestCount > 0

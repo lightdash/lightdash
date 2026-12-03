@@ -27552,6 +27552,8 @@ exports[`AI agent tool contracts > matches the shared agent tool definition name
   "createScheduledDelivery",
   "updateUserName",
   "askUser",
+  "readPage",
+  "navigateTo",
   "runContentQuery",
   "listContent",
   "loadSkill",

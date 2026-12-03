@@ -272,12 +272,12 @@ describe('FeatureFlagService', () => {
 
             await service.getForAccount({
                 account: buildEmbedAccount(),
-                featureFlagId: 'dashboard-controls',
+                featureFlagId: 'show-execution-time',
             });
 
             expect(get).toHaveBeenCalledWith({
                 user: { organizationUuid },
-                featureFlagId: 'dashboard-controls',
+                featureFlagId: 'show-execution-time',
             });
         });
 
@@ -286,7 +286,7 @@ describe('FeatureFlagService', () => {
 
             await service.getForAccount({
                 account: buildAccount(adminAbility()),
-                featureFlagId: 'dashboard-controls',
+                featureFlagId: 'show-execution-time',
             });
 
             expect(get).toHaveBeenCalledWith({
@@ -294,7 +294,7 @@ describe('FeatureFlagService', () => {
                     userUuid: '00000000-0000-0000-0000-000000000002',
                     organizationUuid,
                 },
-                featureFlagId: 'dashboard-controls',
+                featureFlagId: 'show-execution-time',
             });
         });
 
@@ -303,12 +303,12 @@ describe('FeatureFlagService', () => {
 
             await service.getForAccount({
                 account: undefined,
-                featureFlagId: 'dashboard-controls',
+                featureFlagId: 'show-execution-time',
             });
 
             expect(get).toHaveBeenCalledWith({
                 user: undefined,
-                featureFlagId: 'dashboard-controls',
+                featureFlagId: 'show-execution-time',
             });
         });
     });

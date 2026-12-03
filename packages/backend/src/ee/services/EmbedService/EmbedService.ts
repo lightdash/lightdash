@@ -13,6 +13,7 @@ import {
     CommercialFeatureFlags,
     CreateEmbedJwt,
     CreateEmbedRequestBody,
+    CustomDimension,
     DashboardAvailableFilters,
     DashboardDAO,
     DashboardFilters,
@@ -36,16 +37,17 @@ import {
     ForbiddenError,
     formatRawRows,
     formatRows,
+    getAvailableCustomDimensionFilters,
     getColumnTimezone,
     getDashboardFilterableFieldKey,
-    getDashboardFiltersForTileAndTables,
+    getDashboardFiltersForExplore,
+    getDashboardFiltersForTile,
     getDashboardTileSources,
     getDimensionMapFromTables,
     getEmbedExcludedParameterKeys,
     getEmbedParameterValues,
     getEmbedThreadOwnerIdentifier,
     getEmbedWriteSpaceUuids,
-    getExecutableFilterFieldIds,
     getFilterInteractivityValue,
     getHiddenFilterableFieldIds,
     getItemId,
@@ -119,7 +121,6 @@ import {
     limitTileSourcesToVisible,
 } from '../../../services/ProjectService/joinKeySuggestions';
 import {
-    areDashboardControlsEnabled,
     getAvailableParameterDefinitions,
     getDashboardParametersValuesMap,
     getDashboardTileParameterLayer,
@@ -1107,6 +1108,18 @@ export class EmbedService extends BaseService {
             savedQueryMetricFilters: {},
             defaultTimeDimensions: {},
             sourcesByTile,
+            ...getAvailableCustomDimensionFilters(
+                savedChartUuidsAndTileUuids.map(
+                    ({ savedChartUuid, tileUuid }) => ({
+                        tileUuid,
+                        customDimensions:
+                            savedCharts.find(
+                                ({ uuid }) => uuid === savedChartUuid,
+                            )?.customSqlDimensions ?? [],
+                    }),
+                ),
+                shouldRedactSql,
+            ),
             hiddenFilterableFieldIds,
         };
     }
@@ -1412,20 +1425,10 @@ export class EmbedService extends BaseService {
         /** Set only when the viewer's parameter interactivity is on: the viewer's per-tile resolution stands as sent */
         excludedParameterKeys: string[] | undefined;
     }) {
-        const parameterControls = await getEnabledParameterControls({
-            featureFlagModel: this.featureFlagModel,
-            user: { organizationUuid: dashboard.organizationUuid },
+        const parameterControls = getEnabledParameterControls({
             config: dashboard.config,
         });
-        const controlsEnabled =
-            parameterControls !== null ||
-            (dashboard.config?.parameterControls === undefined &&
-                excludedParameterKeys !== undefined &&
-                (await areDashboardControlsEnabled({
-                    featureFlagModel: this.featureFlagModel,
-                    user: { organizationUuid: dashboard.organizationUuid },
-                })));
-        if (controlsEnabled && excludedParameterKeys !== undefined) {
+        if (excludedParameterKeys !== undefined) {
             return {
                 dashboardValues: acceptedUserParameters,
                 excludedKeys: excludedParameterKeys,
@@ -1541,19 +1544,23 @@ export class EmbedService extends BaseService {
     private async _getAppliedDashboardFilters(
         account: AnonymousAccount,
         explore: Explore,
+        chartCustomDimensions: CustomDimension[] | undefined,
         dashboard: DashboardDAO,
         tileUuid: string,
         dashboardFilters?: DashboardFilters,
     ) {
-        return getDashboardFiltersForTileAndTables(
-            tileUuid,
-            getExecutableFilterFieldIds(explore),
-            this._getEffectiveDashboardFilters(
-                account,
-                dashboard,
+        return getDashboardFiltersForExplore(
+            explore,
+            getDashboardFiltersForTile(
                 tileUuid,
-                dashboardFilters,
+                this._getEffectiveDashboardFilters(
+                    account,
+                    dashboard,
+                    tileUuid,
+                    dashboardFilters,
+                ),
             ),
+            chartCustomDimensions,
         );
     }
 
@@ -1647,6 +1654,7 @@ export class EmbedService extends BaseService {
             : await this._getAppliedDashboardFilters(
                   account,
                   explore,
+                  chart.metricQuery.customDimensions,
                   dashboard,
                   tileUuid,
                   dashboardFilters,
@@ -1950,6 +1958,7 @@ export class EmbedService extends BaseService {
         const appliedDashboardFilters = await this._getAppliedDashboardFilters(
             account,
             explore,
+            chart.metricQuery.customDimensions,
             dashboard,
             tileUuid,
             dashboardFilters,
@@ -2483,6 +2492,7 @@ export class EmbedService extends BaseService {
         const appliedDashboardFilters = await this._getAppliedDashboardFilters(
             account,
             explore,
+            chart.metricQuery.customDimensions,
             dashboard,
             tileUuid,
             dashboardFilters,

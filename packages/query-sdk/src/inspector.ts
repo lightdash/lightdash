@@ -132,7 +132,9 @@ function barName(el: Element): string {
     );
     const named = AXIS_TICKS.map((axis) =>
         Array.from(
-            svg.querySelectorAll(`.${axis} .recharts-cartesian-axis-tick-value`),
+            svg.querySelectorAll(
+                `.${axis} .recharts-cartesian-axis-tick-value`,
+            ),
         ).map((tick) => squash(tick.textContent)),
     ).filter((ticks) => ticks.length === bars.length);
     return named.length === 1 ? (named[0][bars.indexOf(bar)] ?? '') : '';

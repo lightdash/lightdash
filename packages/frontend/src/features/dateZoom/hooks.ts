@@ -2,64 +2,15 @@ import {
     getTileControl,
     hasReservedParameterReference,
     isDashboardChartTileType,
-    isStandardDateGranularity,
     type DateZoomConfig,
 } from '@lightdash/common';
 import { useMemo } from 'react';
 import {
-    selectAvailableCustomGranularities,
     selectChartZoomableFieldsByTileUuid,
     selectDashboardTiles,
     selectTileParameterReferences,
-    useDashboardDateZoomGranularities,
     useDashboardSelector,
 } from '../dashboard/store';
-import { getGranularityLabel } from './utils';
-
-/** The dashboard's enabled granularities as select data, grouped standard vs custom. */
-export const useGranularityData = () => {
-    // Custom granularities discovered across the dashboard's tiles (same source
-    // as the global picker). A control can zoom to these when available.
-    const availableCustomGranularities = useDashboardSelector(
-        selectAvailableCustomGranularities,
-    );
-    // The dashboard's enabled granularities (set in the default picker); every
-    // control offers only these.
-    const dateZoomGranularities = useDashboardDateZoomGranularities();
-
-    // Only the dashboard's enabled granularities, grouped standard vs custom.
-    return useMemo(() => {
-        const standardItems = dateZoomGranularities
-            .filter(isStandardDateGranularity)
-            .map((granularity) => ({
-                value: String(granularity),
-                label: getGranularityLabel(
-                    granularity,
-                    availableCustomGranularities,
-                ),
-            }));
-        const customItems = dateZoomGranularities
-            .filter((g) => !isStandardDateGranularity(g))
-            .sort((a, b) =>
-                getGranularityLabel(
-                    a,
-                    availableCustomGranularities,
-                ).localeCompare(
-                    getGranularityLabel(b, availableCustomGranularities),
-                ),
-            )
-            .map((key) => ({
-                value: key,
-                label: getGranularityLabel(key, availableCustomGranularities),
-            }));
-        if (customItems.length === 0) return standardItems;
-        if (standardItems.length === 0) return customItems;
-        return [
-            { group: 'Standard', items: standardItems },
-            { group: 'Custom', items: customItems },
-        ];
-    }, [dateZoomGranularities, availableCustomGranularities]);
-};
 
 /**
  * Chart tiles a control can touch: those that expose a zoomable date field

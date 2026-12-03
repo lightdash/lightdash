@@ -200,8 +200,8 @@ describe.each([
         ]);
         const deps = {
             projectModel: {
-                getWarehouseCredentialsForBinding: vi.fn(
-                    async (uuid: string) => credentials.get(`${uuid}:null`)!,
+                getWarehouseCredentialsForBinding: vi.fn(async (uuid: string) =>
+                    credentials.get(`${uuid}:null`)!,
                 ),
                 getSummary: vi.fn(async (uuid: string) => {
                     const project = projects.get(uuid);

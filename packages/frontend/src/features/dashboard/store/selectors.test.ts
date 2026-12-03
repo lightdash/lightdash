@@ -30,7 +30,6 @@ import {
     selectDashboardWideParameterValues,
     selectIsDateZoomRefusedOnAllChartTiles,
     selectMissingParametersByTile,
-    selectMissingRequiredParameters,
     selectOrderedControls,
     selectParameterControlPicks,
     selectParameterValues,
@@ -133,7 +132,7 @@ describe('parameter selectors', () => {
         );
     });
 
-    describe('selectMissingRequiredParameters', () => {
+    describe('selectMissingParametersByTile', () => {
         const base = {
             parameterDefinitions: { status: { label: 'Status' } },
             tileParameterReferences: { 'tile-1': ['status'] },
@@ -142,15 +141,17 @@ describe('parameter selectors', () => {
 
         it('reports a referenced parameter without any value', () => {
             const state = stateWith(base);
-            expect(selectMissingRequiredParameters(state)).toEqual(['status']);
-            expect(selectMissingRequiredParameters(state)).toBe(
-                selectMissingRequiredParameters(state),
+            expect(selectMissingParametersByTile(state)).toEqual({
+                'tile-1': ['status'],
+            });
+            expect(selectMissingParametersByTile(state)).toBe(
+                selectMissingParametersByTile(state),
             );
         });
 
         it("is satisfied by the tile's virtual-view saved value", () => {
             expect(
-                selectMissingRequiredParameters(
+                selectMissingParametersByTile(
                     stateWith({
                         ...base,
                         tileVirtualViewSavedParameters: {
@@ -158,12 +159,12 @@ describe('parameter selectors', () => {
                         },
                     }),
                 ),
-            ).toEqual([]);
+            ).toEqual({ 'tile-1': [] });
         });
 
         it('skips a tile whose saved values are not known until it runs', () => {
             expect(
-                selectMissingRequiredParameters(
+                selectMissingParametersByTile(
                     stateWith({
                         ...base,
                         tileQueryParameterReferences: {},
@@ -172,7 +173,7 @@ describe('parameter selectors', () => {
                         },
                     }),
                 ),
-            ).toEqual([]);
+            ).toEqual({});
         });
 
         describe('a tile listed but not run', () => {
@@ -188,9 +189,6 @@ describe('parameter selectors', () => {
                     ...listed,
                     tileChartSavedParameters: { 'tile-1': {} },
                 });
-                expect(selectMissingRequiredParameters(state)).toEqual([
-                    'status',
-                ]);
                 expect(selectMissingParametersByTile(state)).toEqual({
                     'tile-1': ['status'],
                 });
@@ -202,15 +200,14 @@ describe('parameter selectors', () => {
                     tileChartSavedParameters: { 'tile-1': {} },
                     tileFailedParameterSources: { 'tile-1': 'chart-2' },
                 });
-                expect(selectMissingRequiredParameters(failed)).toEqual([]);
                 expect(selectMissingParametersByTile(failed)).toEqual({});
                 const ran = stateWith({
                     ...failed.parameters,
                     tileQueryParameterReferences: { 'tile-1': ['status'] },
                 });
-                expect(selectMissingRequiredParameters(ran)).toEqual([
-                    'status',
-                ]);
+                expect(selectMissingParametersByTile(ran)).toEqual({
+                    'tile-1': ['status'],
+                });
             });
 
             it('is satisfied by its listed chart value', () => {
@@ -220,7 +217,6 @@ describe('parameter selectors', () => {
                         'tile-1': { status: 'Shipped' },
                     },
                 });
-                expect(selectMissingRequiredParameters(state)).toEqual([]);
                 expect(selectMissingParametersByTile(state)).toEqual({
                     'tile-1': [],
                 });
@@ -229,7 +225,7 @@ describe('parameter selectors', () => {
 
         it('is satisfied by a chart-saved value', () => {
             expect(
-                selectMissingRequiredParameters(
+                selectMissingParametersByTile(
                     stateWith({
                         ...base,
                         tileChartSavedParameters: {
@@ -237,12 +233,12 @@ describe('parameter selectors', () => {
                         },
                     }),
                 ),
-            ).toEqual([]);
+            ).toEqual({ 'tile-1': [] });
         });
 
         it('is satisfied by a dashboard value', () => {
             expect(
-                selectMissingRequiredParameters(
+                selectMissingParametersByTile(
                     stateWith({
                         ...base,
                         parameters: {
@@ -250,7 +246,7 @@ describe('parameter selectors', () => {
                         },
                     }),
                 ),
-            ).toEqual([]);
+            ).toEqual({ 'tile-1': [] });
         });
 
         it('checks each tile against the control that sets it', () => {
@@ -287,20 +283,23 @@ describe('parameter selectors', () => {
                     },
                 ],
             });
-            expect(selectMissingRequiredParameters(state)).toEqual([]);
+            expect(selectMissingParametersByTile(state)).toEqual({
+                'tile-1': [],
+                'tile-2': [],
+            });
             expect(
-                selectMissingRequiredParameters(
+                selectMissingParametersByTile(
                     stateWith({
                         ...state.parameters,
                         tileChartSavedParameters: {},
                     }),
                 ),
-            ).toEqual(['status']);
+            ).toEqual({ 'tile-1': [], 'tile-2': ['status'] });
         });
     });
 
     describe('selectParameterControlInputs', () => {
-        it('is null with the flag off', () => {
+        it('is null before the controls are seeded', () => {
             expect(selectParameterControlInputs(stateWith({}))).toBeNull();
         });
 

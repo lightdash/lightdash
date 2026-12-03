@@ -9,7 +9,7 @@ import {
     type Explore,
     type Metric,
 } from '@lightdash/common';
-import { ActionIcon, Loader, TextInput } from '@mantine/core';
+import { ActionIcon, HoverCard, Loader, TextInput } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { IconSearch, IconX } from '@tabler/icons-react';
 import {
@@ -394,21 +394,24 @@ const ExploreTreeComponent: FC<ExploreTreeProps> = ({
                     data-tour-suggest="Total revenue"
                 />
 
-                {!hideSelectedFields && (
-                    <SelectedFieldsSection
-                        fields={selectedFieldsOverride ?? selectedFields}
-                        combinedSourceLabels={combinedTree?.sourceLabels}
-                        onDeselect={onSelectedFieldChange}
-                    />
-                )}
+                {/* Once one field's details show, the next field's show at once */}
+                <HoverCard.Group openDelay={300}>
+                    {!hideSelectedFields && (
+                        <SelectedFieldsSection
+                            fields={selectedFieldsOverride ?? selectedFields}
+                            combinedSourceLabels={combinedTree?.sourceLabels}
+                            onDeselect={onSelectedFieldChange}
+                        />
+                    )}
 
-                <VirtualizedTreeList
-                    data={virtualizedTreeData}
-                    baseTableName={explore.baseTable}
-                    onToggleTable={toggleTable}
-                    onToggleGroup={toggleGroup}
-                    onSelectedFieldChange={onSelectedFieldChange}
-                />
+                    <VirtualizedTreeList
+                        data={virtualizedTreeData}
+                        baseTableName={explore.baseTable}
+                        onToggleTable={toggleTable}
+                        onToggleGroup={toggleGroup}
+                        onSelectedFieldChange={onSelectedFieldChange}
+                    />
+                </HoverCard.Group>
             </FieldFilterTargetContext.Provider>
         </CustomMetricSourceContext.Provider>
     );

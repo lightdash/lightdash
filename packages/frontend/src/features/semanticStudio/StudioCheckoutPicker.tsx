@@ -20,6 +20,7 @@ import { type FC, type ReactNode } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
 import { useStoredStudioThread } from './studioChange';
 import classes from './StudioCheckoutPicker.module.css';
+import { StudioRefreshItems } from './StudioRefresh';
 import { useCheckOut, useStudioCheckout } from './useStudioCheckout';
 import { useStudioWorkspaces } from './useStudioWorkspaces';
 
@@ -62,6 +63,8 @@ export const DraftPickerMenu: FC<{
     status: ReactNode;
     /** How the checked-out draft is doing, above the list. */
     header: ReactNode;
+    /** What can be done to the published project, under the list. */
+    footer: ReactNode;
     /** A merged or closed draft is no longer a draft, so the trigger drops its draft dot. */
     isEnded?: boolean;
     onPublished: () => void;
@@ -74,6 +77,7 @@ export const DraftPickerMenu: FC<{
     isBusy,
     status,
     header,
+    footer,
     isEnded = false,
     onPublished,
     onPick,
@@ -189,6 +193,7 @@ export const DraftPickerMenu: FC<{
                         All drafts
                     </Menu.Item>
                 ) : null}
+                {footer}
             </Menu.Dropdown>
         </Menu>
     );
@@ -233,6 +238,7 @@ export const StudioCheckoutPicker: FC<{
                     ) : null
                 }
                 header={null}
+                footer={<StudioRefreshItems projectUuid={projectUuid} />}
                 onPublished={() => checkOut(null)}
                 onPick={(id) => {
                     const target = mine.find(

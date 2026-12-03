@@ -121,32 +121,7 @@ const unchangedDrafts: EmbedControlDrafts = {
 const ALL_KINDS = { dateZoom: true, parameters: true, filters: true };
 
 describe('buildEmbedDashboardUpdate', () => {
-    it('sends the save as it was before the controls, with them off', () => {
-        expect(
-            buildEmbedDashboardUpdate({ ...base, controlDrafts: null }),
-        ).toEqual({
-            tiles: [],
-            filters: {
-                // Raw rules, the translated label put back
-                dimensions: [
-                    rule('status', { label: 'Status', required: true }),
-                    rule('city'),
-                ],
-                metrics: [],
-                tableCalculations: [],
-            },
-            name: 'Sales',
-            tabs: [],
-            config: {
-                ...dashboard.config,
-                isDateZoomDisabled: true,
-                isAddFilterDisabled: true,
-            },
-            parameters: dashboard.parameters,
-        });
-    });
-
-    it('carries the loaded config through an unrelated save with the controls on', () => {
+    it('carries the loaded config through an unrelated save', () => {
         const update = buildEmbedDashboardUpdate({
             ...base,
             controlDrafts: unchangedDrafts,
@@ -319,10 +294,7 @@ describe('filters the embed token hides', () => {
     });
     const emptyStore = { dimensions: [], metrics: [], tableCalculations: [] };
 
-    describe.each([
-        ['with the controls off', null],
-        ['with the controls on', unchangedDrafts],
-    ])('%s', (_name, drafts) => {
+    describe('with the controls', () => {
         const save = (
             args: Pick<
                 Parameters<typeof buildEmbedDashboardUpdate>[0],
@@ -334,8 +306,8 @@ describe('filters the embed token hides', () => {
                 dashboard: loaded,
                 ...args,
                 // The bar shows no filter area unless the token allows some
-                controlDrafts: drafts && {
-                    ...drafts,
+                controlDrafts: {
+                    ...unchangedDrafts,
                     areFiltersShown: args.filters !== emptyStore,
                 },
             });

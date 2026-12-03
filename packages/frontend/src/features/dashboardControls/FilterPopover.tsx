@@ -1,4 +1,6 @@
 import {
+    isField,
+    getItemLabelWithoutTableName,
     FilterOperator,
     FilterType,
     getFilterOperatorOptions,
@@ -426,9 +428,11 @@ export const FilterPopover: FC<Props> = ({
     const edits = useRuleEdits(rule, isViewer, onChange);
 
     const fieldName =
-        field?.label ?? (rule.target.isSqlColumn ? rule.target.fieldId : null);
+        (field && getItemLabelWithoutTableName(field)) ??
+        (rule.target.isSqlColumn ? rule.target.fieldId : null);
     const name = rule.label ?? fieldName ?? getUiString('controls.filterName');
-    const description = field?.description?.trim();
+    const description =
+        field && isField(field) ? field.description?.trim() : undefined;
     const applyBlockedReason = getApplyBlockedReason({
         rule,
         filters,
@@ -530,7 +534,7 @@ export const FilterPopover: FC<Props> = ({
                             initial={rule.label ?? ''}
                             placeholder={
                                 field
-                                    ? `Label for ${field.label}`
+                                    ? `Label for ${getItemLabelWithoutTableName(field)}`
                                     : 'Filter label'
                             }
                             onCommit={(text) =>

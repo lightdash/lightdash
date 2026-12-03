@@ -1252,20 +1252,19 @@ export class DocumentService extends BaseService {
         const results =
             await this.dependencies.spacePermissionService.resolveAccessBatch(
                 account.user.userUuid,
-                charts.map(
-                    (chart): AccessTarget =>
-                        chart.kind === 'chart'
-                            ? {
-                                  type: 'chart',
-                                  chartUuid: chart.uuid,
-                                  dashboardUuid: null,
-                                  spaceUuid: chart.spaceUuid,
-                              }
-                            : {
-                                  type: 'sqlChart',
-                                  savedSqlUuid: chart.uuid,
-                                  spaceUuid: chart.spaceUuid,
-                              },
+                charts.map((chart): AccessTarget =>
+                    chart.kind === 'chart'
+                        ? {
+                              type: 'chart',
+                              chartUuid: chart.uuid,
+                              dashboardUuid: null,
+                              spaceUuid: chart.spaceUuid,
+                          }
+                        : {
+                              type: 'sqlChart',
+                              savedSqlUuid: chart.uuid,
+                              spaceUuid: chart.spaceUuid,
+                          },
                 ),
             );
         const ability = this.createAuditedAbility(account);

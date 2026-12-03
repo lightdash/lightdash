@@ -11,6 +11,7 @@ export default defineConfig({
             'src/models/SavedChartModel.find.integration.test.ts',
             'src/models/SavedChartModel.availableFilters.integration.test.ts',
             'src/models/SavedChartModel.chartTypeImpact.integration.test.ts',
+            'src/models/DashboardModel/DashboardModel.validation.integration.test.ts',
         ],
         exclude: ['**/node_modules/**'],
         hookTimeout: 60000,

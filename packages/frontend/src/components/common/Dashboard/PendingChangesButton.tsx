@@ -1,5 +1,4 @@
 import {
-    FeatureFlags,
     assertUnreachable,
     getItemLabelWithoutTableName,
     type DashboardFilterRule,
@@ -42,8 +41,6 @@ import {
     useDashboardAllFilters,
     useDashboardSelector,
 } from '../../../features/dashboard/store';
-import { getDimensionFiltersToSave } from '../../../features/dashboardFilters/FilterConfiguration/utils';
-import { useServerFeatureFlag } from '../../../hooks/useServerOrClientFeatureFlag';
 import MantineIcon from '../MantineIcon';
 import TruncatedText from '../TruncatedText';
 import classes from './PendingChangesButton.module.css';
@@ -146,10 +143,6 @@ export const PendingChangesButton = memo<Props>(
         const parameterDefinitions = useDashboardSelector(
             selectDashboardParameterDefinitions,
         );
-        const { data: dashboardControlsFlag } = useServerFeatureFlag(
-            FeatureFlags.DashboardControls,
-        );
-        const keepsRequiredDefaults = dashboardControlsFlag?.enabled === true;
 
         const getFilterLabel = useCallback(
             (rule: DashboardFilterRule) => {
@@ -175,13 +168,7 @@ export const PendingChangesButton = memo<Props>(
                     {
                         tiles: tiles ?? dashboard.tiles,
                         tabs,
-                        filters: {
-                            ...filters,
-                            dimensions: getDimensionFiltersToSave(
-                                filters.dimensions,
-                                keepsRequiredDefaults,
-                            ),
-                        },
+                        filters,
                         parameters,
                     },
                     {
@@ -197,7 +184,6 @@ export const PendingChangesButton = memo<Props>(
             tiles,
             tabs,
             filters,
-            keepsRequiredDefaults,
             parameters,
             getFilterLabel,
             parameterDefinitions,
