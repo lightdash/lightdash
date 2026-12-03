@@ -1,8 +1,8 @@
 {
   "schemaVersion": "2",
-  "version": "3.502.1",
-  "previousVersion": "3.502.0",
-  "releaseDate": "2026-12-03T08:25:51.548Z",
+  "version": "3.503.0",
+  "previousVersion": "3.502.1",
+  "releaseDate": "2026-12-03T08:32:46.891Z",
   "migrations": {
     "present": false,
     "count": 0,

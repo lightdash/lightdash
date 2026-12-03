@@ -1,3 +1,10 @@
+# [3.503.0](https://github.com/lightdash/lightdash/compare/3.502.1...3.503.0) (2026-12-03)
+
+
+### Features
+
+* **sql-runner:** show date columns without a time component ([#33827](https://github.com/lightdash/lightdash/issues/33827)) ([bad3eeb](https://github.com/lightdash/lightdash/commit/bad3eeb71d6c1d7fa7d84d98e94f7316e91e3599))
+
 ## [3.502.1](https://github.com/lightdash/lightdash/compare/3.502.0...3.502.1) (2026-12-03)
 
 
