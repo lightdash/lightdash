@@ -4,8 +4,8 @@ import {
     TimeFrames,
 } from '@lightdash/common';
 import {
-    ALL_PUSHDOWN_REFUSED,
     getIsoDateInTimeZone,
+    REPORTS_PUSHDOWN,
     type LiveQuery,
 } from '../../sdk';
 import { toGoogleApiError } from '../google/errors';
@@ -61,7 +61,7 @@ export const youtubeAnalyticsQuery: LiveQuery<
             grains: [TimeFrames.DAY, TimeFrames.MONTH],
             timezone: 'fixed',
         },
-        pushdown: ALL_PUSHDOWN_REFUSED,
+        pushdown: REPORTS_PUSHDOWN,
     },
     limits: {
         timeoutMs: 30_000,

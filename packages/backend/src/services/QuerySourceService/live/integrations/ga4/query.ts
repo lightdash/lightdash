@@ -4,8 +4,8 @@ import {
     TimeFrames,
 } from '@lightdash/common';
 import {
-    ALL_PUSHDOWN_REFUSED,
     getIsoDateInTimeZone,
+    REPORTS_PUSHDOWN,
     type LiveQuery,
 } from '../../sdk';
 import { toGoogleApiError } from '../google/errors';
@@ -61,7 +61,7 @@ export const ga4Query: LiveQuery<ApiConnectorType.GA4, Ga4Request> = {
             ],
             timezone: 'fixed',
         },
-        pushdown: ALL_PUSHDOWN_REFUSED,
+        pushdown: REPORTS_PUSHDOWN,
     },
     limits: {
         timeoutMs: 30_000,

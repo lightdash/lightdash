@@ -8,6 +8,7 @@
 // The contract
 export {
     ALL_PUSHDOWN_REFUSED,
+    REPORTS_PUSHDOWN,
     assertMaxRows,
     defineLiveIntegration,
     defineLiveModel,

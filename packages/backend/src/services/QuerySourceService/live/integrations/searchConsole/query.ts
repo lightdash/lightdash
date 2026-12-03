@@ -1,7 +1,7 @@
 import { ApiConnectorType, LIVE_INTEGRATION_CATALOG } from '@lightdash/common';
 import {
-    ALL_PUSHDOWN_REFUSED,
     getIsoDateInTimeZone,
+    REPORTS_PUSHDOWN,
     type LiveQuery,
 } from '../../sdk';
 import { toGoogleApiError } from '../google/errors';
@@ -57,7 +57,7 @@ export const searchConsoleQuery: LiveQuery<
             grains: [],
             timezone: 'fixed',
         },
-        pushdown: ALL_PUSHDOWN_REFUSED,
+        pushdown: REPORTS_PUSHDOWN,
     },
     limits: {
         timeoutMs: 30_000,

@@ -155,6 +155,7 @@ describe('regroupLiveRows', () => {
         expect(
             regroupLiveRows(dailyRows, {
                 groupBy: [ads('campaign_name')],
+                bins: [],
                 metrics,
                 sorts: [],
                 limit: 500,
@@ -185,6 +186,7 @@ describe('regroupLiveRows', () => {
     it('sorts and limits the regrouped rows', () => {
         const { rows } = regroupLiveRows(dailyRows, {
             groupBy: [ads('campaign_name')],
+            bins: [],
             metrics,
             sorts: [{ fieldId: ads('clicks'), descending: false }],
             limit: 1,
@@ -201,6 +203,7 @@ describe('regroupLiveRows', () => {
     it('collapses every row into one when grouped by nothing', () => {
         const { rows } = regroupLiveRows(dailyRows, {
             groupBy: [],
+            bins: [],
             metrics,
             sorts: [],
             limit: 500,
@@ -240,6 +243,7 @@ describe('a regroup composer step', () => {
             nodeId: 'composer',
             reads: 'vendor',
             groupBy: [ads('campaign_name')],
+            bins: [],
             metrics: toLiveRegroupMetrics({
                 explore: ADS,
                 metricIds: [ads('ctr')],

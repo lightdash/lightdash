@@ -1,7 +1,7 @@
 import { ApiConnectorType, UnexpectedServerError } from '@lightdash/common';
 import {
-    ALL_PUSHDOWN_REFUSED,
     getIsoDateInTimeZone,
+    REPORTS_PUSHDOWN,
     type LiveLimits,
     type LiveQuery,
 } from '../../sdk';
@@ -50,7 +50,7 @@ export const hydraQuery: LiveQuery<ApiConnectorType.HYDRA, HydraRequest> = {
             grains: [],
             timezone: 'fixed',
         },
-        pushdown: ALL_PUSHDOWN_REFUSED,
+        pushdown: REPORTS_PUSHDOWN,
     },
     limits: LIMITS,
 };
