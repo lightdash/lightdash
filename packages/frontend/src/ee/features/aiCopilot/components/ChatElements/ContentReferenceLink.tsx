@@ -3,6 +3,7 @@ import { Anchor, Box, Text, type AnchorProps } from '@mantine/core';
 import {
     IconArrowRight,
     IconBrandGithub,
+    IconBrowser,
     IconBrush,
     IconClick,
     IconFile,
@@ -57,6 +58,7 @@ type ContentReferenceKind =
     | 'review_finding'
     | 'preview_environment'
     | 'semantic_model'
+    | 'page'
     | 'scheduled_delivery'
     | 'skill';
 
@@ -190,6 +192,12 @@ const getIconMeta = ({
                 color: 'indigo.7',
                 fill: 'indigo.4',
                 icon: TableIcon,
+            };
+        case 'page':
+            return {
+                color: 'ldGray.7',
+                fill: 'ldGray.4',
+                icon: IconBrowser,
             };
         case 'preview_environment':
             return {

@@ -80,6 +80,9 @@ const DUMP_TOOL_RESULT_POLICIES = {
     getKnowledgeDocumentContent: 'omit',
     readPinnedThread: 'omit',
     readAttachments: 'omit',
+    // a page outline quotes whatever the page displays, data values included
+    readPage: 'omit',
+    navigateTo: 'omit',
     exploreRepo: 'omit',
     getPullRequestDiff: 'omit',
 } as const satisfies Record<ToolName, DumpToolResultPolicy>;

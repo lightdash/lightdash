@@ -18,6 +18,34 @@ describe('contentReferenceUtils', () => {
         expect(result.matchedKeys.size).toBe(0);
     });
 
+    it('leaves a typed word alone when it is the title of the attached page', () => {
+        const result = buildContentReferenceSegments('open the Charts list', [
+            {
+                type: 'page',
+                path: '/projects/p1/saved',
+                title: 'Charts',
+                summary: null,
+            },
+        ]);
+        expect(result.segments).toEqual([
+            { type: 'text', text: 'open the Charts list' },
+        ]);
+        expect(result.matchedKeys.size).toBe(0);
+    });
+
+    it('tells two attached pages apart by their path', () => {
+        const keys = ['/projects/p1/saved', '/projects/p1/dashboards'].map(
+            (path) =>
+                getPromptContextItemKey({
+                    type: 'page',
+                    path,
+                    title: 'Page',
+                    summary: null,
+                }),
+        );
+        expect(new Set(keys).size).toBe(2);
+    });
+
     it('turns mentioned content labels into ordered reference segments', () => {
         const result = buildContentReferenceSegments(
             'Table Calculations Tests Dashboard & [Fanout] Inflated vs Safe [Fanout] One-to-One Addresses use these as inspo',

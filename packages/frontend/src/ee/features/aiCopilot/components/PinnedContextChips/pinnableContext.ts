@@ -22,6 +22,7 @@ const PINNABLE_TYPES = [
     'document',
     'sql_chart',
     'composer_chart',
+    'page',
 ] as const;
 
 /** Content a person can pin to a prompt, as opposed to files or references. */
@@ -74,6 +75,8 @@ export const getPinnableContextMeta = (
                 label: getComposerChartContextItemLabel(item),
                 chartKind: null,
             };
+        case 'page':
+            return { label: item.title || 'This page', chartKind: null };
         default:
             return assertUnreachable(item, 'Unknown pinnable context item');
     }

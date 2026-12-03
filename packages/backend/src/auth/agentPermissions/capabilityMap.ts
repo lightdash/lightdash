@@ -126,6 +126,8 @@ export const AGENT_TOOL_CAPABILITIES = {
     syncDbtProject: [AgentCapability.DeployUpload],
     updateUserName: [AgentCapability.Administration],
     askUser: [AgentCapability.ReadDiscover],
+    readPage: [AgentCapability.ReadDiscover],
+    navigateTo: [AgentCapability.ReadDiscover],
 } as const satisfies Record<
     AgentToolName | 'exportChartAsCode' | 'loadAgentTools',
     RequiredAgentCapabilities
