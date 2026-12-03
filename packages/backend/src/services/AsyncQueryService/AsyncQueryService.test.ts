@@ -18537,6 +18537,10 @@ describe('AsyncQueryService', () => {
     describe('runQueryAndTransformRows', () => {
         const buildWarehouseClientStreaming = (
             batches: Record<string, unknown>[][],
+            fields: Record<string, { type: DimensionType }> = {
+                dim_a: { type: DimensionType.STRING },
+                metric_x_any: { type: DimensionType.NUMBER },
+            },
         ) =>
             ({
                 executeAsyncQuery: vi.fn(
@@ -18549,10 +18553,7 @@ describe('AsyncQueryService', () => {
                     ) => {
                         for (const batch of batches) {
                             // eslint-disable-next-line no-await-in-loop
-                            await streamCallback?.(batch, {
-                                dim_a: { type: DimensionType.STRING },
-                                metric_x_any: { type: DimensionType.NUMBER },
-                            });
+                            await streamCallback?.(batch, fields);
                         }
                         return {
                             queryId: 'query-id',
@@ -18615,6 +18616,61 @@ describe('AsyncQueryService', () => {
             // the totals result stop after the first page.
             expect(pivotDetails).not.toBeNull();
             expect(pivotDetails?.totalRows).toBe(5);
+        });
+
+        test('formats a date group as a day without renaming its pivot column', async () => {
+            const cohort = new Date('2024-06-01');
+            const warehouseClient = buildWarehouseClientStreaming(
+                [
+                    [
+                        {
+                            region: 'EU',
+                            cohort,
+                            orders_sum: 25,
+                            row_index: 1,
+                            column_index: 1,
+                        },
+                    ],
+                ],
+                { cohort: { type: DimensionType.DATE } },
+            );
+
+            const { pivotDetails } =
+                await AsyncQueryService.runQueryAndTransformRows({
+                    warehouseClient,
+                    query: 'SELECT 1',
+                    queryTags: {
+                        query_context: QueryExecutionContext.SQL_RUNNER,
+                    },
+                    pivotConfiguration: {
+                        indexColumn: {
+                            reference: 'region',
+                            type: VizIndexType.CATEGORY,
+                        },
+                        valuesColumns: [
+                            {
+                                reference: 'orders',
+                                aggregation: VizAggregationOptions.SUM,
+                            },
+                        ],
+                        groupByColumns: [{ reference: 'cohort' }],
+                        sortBy: undefined,
+                    },
+                    itemsMap: {},
+                    displayTimezone: null,
+                    recoverStalledQuery: false,
+                });
+
+            expect(
+                pivotDetails?.valuesColumns.get(`orders_sum_${cohort}`)
+                    ?.pivotValues,
+            ).toEqual([
+                {
+                    referenceField: 'cohort',
+                    value: cohort,
+                    formatted: '2024-06-01',
+                },
+            ]);
         });
 
         test('spreads the folded overflow row into an "Other" pivot column', async () => {

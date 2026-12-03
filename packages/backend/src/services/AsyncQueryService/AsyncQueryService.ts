@@ -46,6 +46,7 @@ import {
     FieldType,
     ForbiddenError,
     formatItemValue,
+    formatRawDateValue,
     formatRawRows,
     formatRawValue,
     formatRow,
@@ -4610,7 +4611,12 @@ export class AsyncQueryService extends ProjectService {
                                         undefined,
                                         displayTimezone ?? undefined,
                                     )
-                                  : String(rawValue);
+                                  : String(
+                                        formatRawDateValue(
+                                            rawValue,
+                                            fields[c.reference]?.type,
+                                        ),
+                                    );
                               return {
                                   referenceField: c.reference,
                                   // value needs to be raw formatted so that dates match the subtotals and the formatted rows
