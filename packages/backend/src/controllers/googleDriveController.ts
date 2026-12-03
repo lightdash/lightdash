@@ -1,8 +1,10 @@
 import {
+    ApiCreateSyncSpreadsheet,
     ApiErrorPayload,
     ApiGdriveAccessTokenResponse,
     ApiJobScheduledResponse,
     assertRegisteredAccount,
+    CreateSyncSpreadsheet,
     UploadGsheetFromRows,
     UploadMetricGsheet,
 } from '@lightdash/common';
@@ -22,7 +24,11 @@ import express from 'express';
 import { toSessionUser } from '../auth/account';
 import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
 import { GdriveService } from '../services/GdriveService/GdriveService';
-import { allowApiKeyAuthentication, isAuthenticated } from './authentication';
+import {
+    allowApiKeyAuthentication,
+    isAuthenticated,
+    unauthorisedInDemo,
+} from './authentication';
 import { BaseController } from './baseController';
 
 @Route('/api/v1/gdrive')
@@ -52,6 +58,29 @@ export class GoogleDriveController extends BaseController {
             results: await this.services
                 .getUserService()
                 .getAccessToken(toSessionUser(req.account)),
+        };
+    }
+
+    /** @summary Create a blank Google spreadsheet for a sync */
+    @Middlewares([
+        allowApiKeyAuthentication,
+        isAuthenticated,
+        unauthorisedInDemo,
+    ])
+    @SuccessResponse('201', 'Created')
+    @Post('/spreadsheets')
+    @OperationId('createSyncSpreadsheet')
+    async createSyncSpreadsheet(
+        @Body() body: CreateSyncSpreadsheet,
+        @Request() req: express.Request,
+    ): Promise<ApiCreateSyncSpreadsheet> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(201);
+        return {
+            status: 'ok',
+            results: await this.services
+                .getGdriveService()
+                .createSyncSpreadsheet(req.account, body),
         };
     }
 

@@ -1,6 +1,7 @@
 import { subject } from '@casl/ability';
 import {
     Accordion,
+    Box,
     Button,
     Group,
     ScrollArea,
@@ -29,6 +30,7 @@ import { useSyncModalForm } from '../hooks/useSyncModalForm';
 import { SyncModalAction } from '../providers/types';
 import { useSyncModal } from '../providers/useSyncModal';
 import { type SyncResource } from '../types';
+import { SpreadsheetDestination } from './SpreadsheetDestination';
 import { SyncChartFilterOverrides } from './SyncChartFilterOverrides';
 import { SyncDestinationLink } from './SyncDestinationLink';
 import { SyncModalForm } from './SyncModalForm';
@@ -161,6 +163,20 @@ export const SyncModalCreateOrEdit: FC<Props> = ({
                                         resource.type !== 'sqlChart'
                                     }
                                 />
+                                <Box hidden={section !== 'setup'}>
+                                    <SpreadsheetDestination
+                                        projectUuid={
+                                            resource.type === 'chart'
+                                                ? resource.chart.projectUuid
+                                                : resource.projectUuid
+                                        }
+                                        canCreate={
+                                            !isEditing ||
+                                            savedScheduler?.createdBy ===
+                                                user.data?.userUuid
+                                        }
+                                    />
+                                </Box>
                                 {section === 'data' && chart && (
                                     <SyncChartFilterOverrides
                                         chart={chart}

@@ -17,7 +17,6 @@ import { CronInternalInputs } from '../../../components/CronInput';
 import { useActiveProjectUuid } from '../../../hooks/useActiveProject';
 import { useProject } from '../../../hooks/useProject';
 import { useIsResultsCacheEnabled } from '../../../hooks/useProjectResultsCacheSettings';
-import { SelectGoogleSheetButton } from './SelectGoogleSheetButton';
 import { useSyncModalFormContext } from './syncModalFormContext';
 
 type Props = {
@@ -83,8 +82,6 @@ export const SyncModalForm: FC<Props> = ({
                         </CronInternalInputs>
                     </Box>
                 </Input.Wrapper>
-
-                <SelectGoogleSheetButton />
             </Stack>
         );
     return (
