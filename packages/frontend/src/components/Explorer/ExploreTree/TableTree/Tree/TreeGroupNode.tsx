@@ -149,32 +149,32 @@ const TreeGroupNodeComponent: FC<Props> = ({ node }) => {
     if (!hasVisibleChildren) return null;
 
     return (
-        <NavLink
-            component="button"
-            opened={isNavLinkOpen}
-            onClick={handleToggleOpen}
-            onKeyDown={handleKeyDown}
-            // --start moves chevron to the left
-            // mostly hardcoded, to match mantine's internal sizes
-            disableRightSectionRotation
-            rightSection={<></>}
-            leftSection={icon}
-            // --end moves chevron to the left
-            onMouseEnter={handleMouseEnter}
-            pl={pl}
-            label={
-                <HoverCard
-                    interactive
-                    openDelay={300}
-                    keepMounted={false}
-                    withArrow
-                    disabled={!description && !node.source}
-                    position="right"
-                    // The whole row is the target, so the card sits just past it
-                    offset={36}
-                    transitionProps={ITEM_DETAIL_PREVIEW_TRANSITION_PROPS}
-                >
-                    <HoverCard.Target>
+        <HoverCard
+            interactive
+            openDelay={300}
+            keepMounted={false}
+            withArrow
+            disabled={!description && !node.source}
+            position="right"
+            // The whole row is the target, so the card sits just past the sidebar
+            offset={16}
+            transitionProps={ITEM_DETAIL_PREVIEW_TRANSITION_PROPS}
+        >
+            <HoverCard.Target>
+                <NavLink
+                    component="button"
+                    opened={isNavLinkOpen}
+                    onClick={handleToggleOpen}
+                    onKeyDown={handleKeyDown}
+                    // --start moves chevron to the left
+                    // mostly hardcoded, to match mantine's internal sizes
+                    disableRightSectionRotation
+                    rightSection={<></>}
+                    leftSection={icon}
+                    // --end moves chevron to the left
+                    onMouseEnter={handleMouseEnter}
+                    pl={pl}
+                    label={
                         <Group gap={6} wrap="nowrap">
                             <Text
                                 truncate
@@ -207,32 +207,32 @@ const TreeGroupNodeComponent: FC<Props> = ({ node }) => {
                                 </Badge>
                             )}
                         </Group>
-                    </HoverCard.Target>
-                    <HoverCard.Dropdown
-                        hidden={isPreviewDismissed}
-                        p="sm"
-                        /**
-                         * Takes up space to the right, so it's OK to go fairly wide in the interest
-                         * of readability.
-                         */
-                        maw={340}
-                        className={previewClasses.previewDropdown}
-                        onClick={handleDropdownClick}
-                    >
-                        <ItemDetailPreview
-                            sourceLabel={node.source?.label}
-                            onViewDescription={onOpenDescriptionView}
-                            description={description}
-                        />
-                    </HoverCard.Dropdown>
-                </HoverCard>
-            }
-        >
-            {/* In virtualized mode, children are rendered as separate items in the flat list */}
-            {isNavLinkOpen && !isVirtualized && (
-                <TreeNodes nodeMap={node.children} />
-            )}
-        </NavLink>
+                    }
+                >
+                    {/* In virtualized mode, children are rendered as separate items in the flat list */}
+                    {isNavLinkOpen && !isVirtualized && (
+                        <TreeNodes nodeMap={node.children} />
+                    )}
+                </NavLink>
+            </HoverCard.Target>
+            <HoverCard.Dropdown
+                hidden={isPreviewDismissed}
+                p="sm"
+                /**
+                 * Takes up space to the right, so it's OK to go fairly wide in the interest
+                 * of readability.
+                 */
+                maw={340}
+                className={previewClasses.previewDropdown}
+                onClick={handleDropdownClick}
+            >
+                <ItemDetailPreview
+                    sourceLabel={node.source?.label}
+                    onViewDescription={onOpenDescriptionView}
+                    description={description}
+                />
+            </HoverCard.Dropdown>
+        </HoverCard>
     );
 };
 
