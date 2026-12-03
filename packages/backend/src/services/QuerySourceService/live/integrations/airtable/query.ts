@@ -1,14 +1,14 @@
 import { ApiConnectorType } from '@lightdash/common';
 import { ALL_PUSHDOWN_REFUSED, type LiveQuery } from '../../sdk';
 import { toAirtableError } from './api';
-import { compileAirtableQuery } from './compile';
 import {
     AIRTABLE_BOOLEAN_FILTERS,
     AIRTABLE_DATE_FILTERS,
     AIRTABLE_NUMBER_FILTERS,
     AIRTABLE_TEXT_FILTERS,
     AIRTABLE_TIMESTAMP_FILTERS,
-} from './model';
+} from './catalog';
+import { compileAirtableQuery } from './compile';
 import {
     AIRTABLE_MAX_PAGES,
     AIRTABLE_MAX_QUERY_ROWS,

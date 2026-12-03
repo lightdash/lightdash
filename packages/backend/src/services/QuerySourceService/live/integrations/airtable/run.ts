@@ -20,7 +20,7 @@ import {
     AIRTABLE_TABLE_COLUMNS,
     readAirtableBase,
     type AirtableTable,
-} from './model';
+} from './catalog';
 
 const LABEL = 'Airtable';
 

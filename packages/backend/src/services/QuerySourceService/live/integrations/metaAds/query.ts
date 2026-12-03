@@ -1,12 +1,12 @@
 import { ApiConnectorType } from '@lightdash/common';
 import {
-    ALL_PUSHDOWN_REFUSED,
     getIsoDateInTimeZone,
+    REPORTS_PUSHDOWN,
     type LiveQuery,
 } from '../../sdk';
 import { toMetaAdsError } from './api';
+import { META_ADS_DATE_FILTERS, META_ADS_NAME_FILTERS } from './catalog';
 import { compileMetaAdsQuery } from './compile';
-import { META_ADS_DATE_FILTERS, META_ADS_NAME_FILTERS } from './model';
 import {
     META_ADS_CALLS_PER_QUERY,
     META_ADS_MAX_QUERY_ROWS,
@@ -50,7 +50,7 @@ export const metaAdsQuery: LiveQuery<
             grains: [],
             timezone: 'fixed',
         },
-        pushdown: ALL_PUSHDOWN_REFUSED,
+        pushdown: REPORTS_PUSHDOWN,
     },
     limits: {
         callsPerQuery: META_ADS_CALLS_PER_QUERY,

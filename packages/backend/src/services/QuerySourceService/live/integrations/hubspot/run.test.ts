@@ -23,7 +23,7 @@ import {
     hubspotDeal,
     hubspotSearchPage,
 } from './hubspot.fixtures';
-import { HUBSPOT_EXPLORES } from './model';
+import { HUBSPOT_EXPLORES } from './models';
 
 const response = (
     body: unknown,

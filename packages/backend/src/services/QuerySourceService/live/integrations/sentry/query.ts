@@ -1,17 +1,17 @@
 import { ApiConnectorType } from '@lightdash/common';
 import {
-    ALL_PUSHDOWN_REFUSED,
     getIsoDateInTimeZone,
+    REPORTS_PUSHDOWN,
     type LiveQuery,
 } from '../../sdk';
 import { SENTRY_RETENTION_DAYS, toSentryError } from './api';
-import { compileSentryQuery } from './compile';
 import {
     SENTRY_BOOLEAN_FILTERS,
     SENTRY_DATE_FILTERS,
     SENTRY_TEXT_FILTERS,
     SENTRY_VALUE_FILTERS,
-} from './model';
+} from './catalog';
+import { compileSentryQuery } from './compile';
 import {
     runSentryQuery,
     SENTRY_CALLS_PER_QUERY,
@@ -52,7 +52,7 @@ export const sentryQuery: LiveQuery<ApiConnectorType.SENTRY, SentryRequest> = {
             timezone: 'fixed',
             maxLookbackDays: SENTRY_RETENTION_DAYS,
         },
-        pushdown: ALL_PUSHDOWN_REFUSED,
+        pushdown: REPORTS_PUSHDOWN,
     },
     limits: {
         // Sessions by project are read one project a call, so a query can

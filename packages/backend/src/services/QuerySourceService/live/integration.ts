@@ -6,42 +6,157 @@ import {
     type ExternalConnectionAuthType,
 } from '@lightdash/common';
 import { type z } from 'zod';
+import {
+    buildLiveExploreDefinition,
+    buildLiveExploreDefinitions,
+    toLiveDefaultFields,
+    toLiveDefaultModel,
+    toUniqueLiveColumnKeys,
+    type LiveCatalog,
+    type LiveCatalogColumn,
+    type LiveDefaultModel,
+} from './catalog/catalog';
 import { type LiveExploreDefinition } from './explores/definition';
 import { refuseLiveQuery } from './query/refuse';
 import type {
     LiveAccessRule,
     LiveCapabilities,
+    LiveCatalogExtension,
+    LiveCatalogSource,
     LiveExtension,
     LiveExtraFields,
     LiveIntegration,
     LiveLimits,
     LiveModel,
+    LiveModels,
     LiveRuntime,
 } from './types';
 
 /**
- * Checks an integration against the contract. Its request type stays
- * inside it: everything outside sends the query text through `parseLiveRequest`.
+ * An integration's catalog and models, built for the core. The explores of
+ * the declared models are joined with their tables once; what a scan adds
+ * is joined on every build: each scanned table with its model, and each
+ * declared model with the fields it gains over the columns added to its
+ * table.
  */
-export const defineLiveIntegration = <C extends ApiConnectorType, Request>(
-    integration: LiveIntegration<C, Request>,
-): LiveIntegration<C> => integration as unknown as LiveIntegration<C>;
+export const buildLiveModel = <C extends ApiConnectorType>(
+    catalog: LiveCatalogSource<C>,
+    models: LiveModels,
+): LiveModel<C> => {
+    const declared: LiveCatalog = {
+        kind: catalog.kind,
+        tables: catalog.tables,
+    };
+    const explores = buildLiveExploreDefinitions(declared, models.declared);
+    if (!catalog.extend) {
+        return { catalog: declared, explores };
+    }
+    const { scan, metadata, extend } = catalog;
+    const { describeTable, describeColumn } = models;
+    /** A declared model's name with the fields it gains over columns added to its table. */
+    const toExtraFields = (
+        model: LiveDefaultModel,
+        added: Record<string, LiveCatalogColumn[]>,
+    ): [string, LiveExtraFields][] => {
+        const declaredTable = catalog.tables.find(
+            ({ name }) => name === model.table,
+        );
+        if (!declaredTable || !Object.hasOwn(added, declaredTable.name)) {
+            return [];
+        }
+        const keys = new Set(declaredTable.columns.map(({ key }) => key));
+        const columns = added[declaredTable.name].filter(
+            ({ key }) => !keys.has(key),
+        );
+        const table = {
+            ...declaredTable,
+            columns: [...declaredTable.columns, ...columns],
+        };
+        // A declared field can be named unlike its column, so an added
+        // column's key can be a declared field's name: it takes a suffix
+        const names = new Set(
+            [...model.dimensions, ...model.metrics].map(
+                (field) => field.name ?? field.column,
+            ),
+        );
+        const toFree = <F extends { column: string }>(field: F) => {
+            if (!names.has(field.column)) {
+                return field;
+            }
+            const [name] = toUniqueLiveColumnKeys([field.column], names);
+            return { ...field, name };
+        };
+        const extra = toLiveDefaultFields(table, columns, describeColumn);
+        const built = buildLiveExploreDefinition(table, {
+            ...model,
+            dimensions: [...model.dimensions, ...extra.dimensions.map(toFree)],
+            metrics: [...model.metrics, ...extra.metrics.map(toFree)],
+        });
+        return [
+            [
+                model.name,
+                {
+                    dimensions: built.dimensions.slice(model.dimensions.length),
+                    metrics: built.metrics.slice(model.metrics.length),
+                },
+            ],
+        ];
+    };
+    return {
+        catalog: declared,
+        explores,
+        scan,
+        metadata,
+        extend: (stored: unknown): LiveExtension => {
+            const extension = extend(stored);
+            const added = extension.columns;
+            return {
+                catalog: extension,
+                ...(added
+                    ? {
+                          fields: Object.fromEntries(
+                              models.declared.flatMap((model) =>
+                                  toExtraFields(model, added),
+                              ),
+                          ),
+                      }
+                    : {}),
+                explores: (extension.tables ?? []).map((table) =>
+                    buildLiveExploreDefinition(
+                        table,
+                        toLiveDefaultModel(table, {
+                            table: describeTable,
+                            column: describeColumn,
+                        }),
+                    ),
+                ),
+            };
+        },
+    };
+};
 
 /**
- * A model that reads the vendor's schema: `scan` returns what the vendor
- * answered, `metadata` states the parts kept of it, and `extend` receives
- * those.
+ * An integration's catalog. One that reads the vendor's schema adds `scan`,
+ * which returns what the vendor answered, `metadata`, which states the
+ * parts kept of it, and `extend`, which receives those and states the
+ * tables and columns they add.
  */
-export const defineLiveModel = <C extends ApiConnectorType, Metadata>(model: {
-    explores: LiveModel<C>['explores'];
-    scan: (args: {
-        settings: ApiSourceOf<C>;
-        runtime: LiveRuntime;
-        previous: Metadata | null;
-    }) => Promise<unknown>;
-    metadata: z.ZodType<Metadata>;
-    extend: (metadata: Metadata) => LiveExtension;
-}): LiveModel<C> => model as unknown as LiveModel<C>;
+export const defineLiveCatalog = <C extends ApiConnectorType, Metadata = never>(
+    catalog: LiveCatalogSource<C, Metadata>,
+): LiveCatalogSource<C> => catalog as unknown as LiveCatalogSource<C>;
+
+/**
+ * Checks an integration against the contract and builds its explores from
+ * its catalog and models. Its request type stays inside it: everything
+ * outside sends the query text through `parseLiveRequest`.
+ */
+export const defineLiveIntegration = <C extends ApiConnectorType, Request>(
+    integration: Omit<LiveIntegration<C, Request>, 'model'>,
+): LiveIntegration<C> =>
+    ({
+        ...integration,
+        model: buildLiveModel(integration.catalog, integration.models),
+    }) as unknown as LiveIntegration<C>;
 
 const MODEL_NAME_MAX_LENGTH = 40;
 
@@ -72,12 +187,6 @@ export const readLiveMetadata = <C extends ApiConnectorType>(
     const parsed = model.metadata?.safeParse(scanned);
     return parsed?.success ? { metadata: parsed.data } : null;
 };
-
-/** An explore's fields, as `extend` returns them for a declared explore. */
-export const pickLiveFields = ({
-    dimensions,
-    metrics,
-}: LiveExtraFields): LiveExtraFields => ({ dimensions, metrics });
 
 /**
  * What a model's `extend` adds for stored metadata. Null when the model
@@ -123,30 +232,6 @@ export const jsonRequest =
         }
         return parsed.data;
     };
-
-/**
- * `merged` with each field `declared` lacks starting off when `isOff` says
- * so by its `apiName`: the vendor's own bookkeeping, which most people never
- * chart.
- */
-export const withFieldsOffByDefault = <D extends LiveExploreDefinition>(
-    declared: LiveExploreDefinition,
-    merged: D,
-    isOff: (apiName: string) => boolean,
-): D => {
-    const declaredNames = new Set(
-        [...declared.dimensions, ...declared.metrics].map(({ name }) => name),
-    );
-    const mark = <F extends { name: string; apiName: string }>(field: F) =>
-        !declaredNames.has(field.name) && isOff(field.apiName)
-            ? { ...field, onByDefault: false }
-            : field;
-    return {
-        ...merged,
-        dimensions: merged.dimensions.map(mark),
-        metrics: merged.metrics.map(mark),
-    };
-};
 
 /** Refuses a limit past what one query can read, for APIs that can't cap it. */
 export const assertMaxRows = (limit: number, maxRows: number) => {
@@ -195,6 +280,15 @@ export const ALL_PUSHDOWN_REFUSED: LiveCapabilities['pushdown'] = {
     pivots: 'refused',
     periodOverPeriod: 'refused',
     dateZoom: 'refused',
+};
+
+/**
+ * What a Reports source runs: the shared check's features refused, except
+ * bins, which the composer step computes over the vendor's rows.
+ */
+export const REPORTS_PUSHDOWN: LiveCapabilities['pushdown'] = {
+    ...ALL_PUSHDOWN_REFUSED,
+    customDimensions: 'local',
 };
 
 /** A count in a setup test summary, as in "1,204". */

@@ -17,7 +17,7 @@ import {
     compileSearchConsoleQuery,
     getSearchConsoleEarliestDate,
 } from './compile';
-import { SEARCH_CONSOLE_PERFORMANCE_EXPLORE } from './model';
+import { SEARCH_CONSOLE_PERFORMANCE_EXPLORE } from './models';
 
 const EXPLORE = 'search_console_performance';
 const MAX_ROWS = 99_999;

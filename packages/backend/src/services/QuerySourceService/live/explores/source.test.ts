@@ -350,7 +350,7 @@ describe('explores built from the metadata a Refresh stored', () => {
         );
 
     it('turns the stored metadata into fields with the code of today', () => {
-        expect(fieldsOf(withPlan)).toContain('property_plan');
+        expect(fieldsOf(withPlan)).toContain('properties_plan');
     });
 
     it('reads metadata stored in a shape the code no longer knows as none', () => {
@@ -360,8 +360,9 @@ describe('explores built from the metadata a Refresh stored', () => {
         expect(getLiveExtension(POSTHOG, unknown)).toEqual({
             fields: {},
             explores: [],
+            catalog: { tables: [], columns: {} },
         });
-        expect(fieldsOf(unknown)).not.toContain('property_plan');
+        expect(fieldsOf(unknown)).not.toContain('properties_plan');
     });
 
     it('changes an explore’s hash when the metadata adds a field, so a deploy rebuilds it', () => {
