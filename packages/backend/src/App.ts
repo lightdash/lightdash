@@ -88,6 +88,7 @@ import {
     requestExecutionContextMiddleware,
 } from './logging/winston';
 import { sessionAccountMiddleware } from './middlewares/accountMiddleware';
+import { createDemoModeWriteGuard } from './middlewares/demoModeWriteGuard/demoModeWriteGuard';
 import { jwtAuthMiddleware } from './middlewares/jwtAuthMiddleware';
 import {
     createSpaIndexHandler,
@@ -531,6 +532,12 @@ export default class App {
                         this.models.getOrganizationSettingsModel(),
                 }),
             ),
+        );
+
+        // Demo mode: refuse every write that is not on the allow list, before
+        // any router or controller sees it. Does nothing outside demo mode.
+        expressApp.use(
+            createDemoModeWriteGuard({ mode: this.lightdashConfig.mode }),
         );
 
         const store = new KnexSessionStore(this.database);
