@@ -148,6 +148,8 @@ export const LIVE_SOURCE_CODE_RESOURCE: CodeResourceDefinition<LiveSourceAsCode>
             'contentType',
             'version',
             'name',
+            // `auth` lists its type first
+            'type',
             'integration',
             'explore_prefix',
             'origin',

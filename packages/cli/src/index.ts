@@ -1059,13 +1059,13 @@ const downloadCommand = program
     )
     .option(
         '--external-connections <slugs...>',
-        'specify external connection slugs to download (enterprise)',
+        'specify external connection slugs or live source explore prefixes to download (enterprise)',
         parseRefsArgument,
         [],
     )
     .option(
         '--include-external-connections',
-        "include all of the project's data-app external connections (enterprise)",
+        "include all of the project's data-app external connections and live sources (enterprise)",
         false,
     )
     .option(
@@ -1262,7 +1262,7 @@ const uploadCommand = program
     )
     .option(
         '--external-connections <slugs...>',
-        'specify external connection slugs to upload (enterprise)',
+        'specify external connection slugs or live source explore prefixes to upload (enterprise)',
         parseRefsArgument,
         [],
     )
