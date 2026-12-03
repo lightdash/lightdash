@@ -1,4 +1,5 @@
 import {
+    getDashboardFilterableFieldKey,
     getDashboardFilterField,
     type ApiSourceExplore,
     getDefaultStartOfWeek,
@@ -85,9 +86,12 @@ const FiltersProvider = <T extends DefaultFieldsMap = DefaultFieldsMap>({
     const getFieldValuesChartUuid = useCallback(
         (item: FilterableItem) => {
             if (!isCustomSqlDimension(item)) return undefined;
+            const key = getDashboardFilterableFieldKey(item);
             const tile = dashboardTiles?.find((t) =>
                 filterableFieldsByTileUuid?.[t.uuid]?.some(
-                    (f) => isCustomSqlDimension(f) && f.id === item.id,
+                    (f) =>
+                        isCustomSqlDimension(f) &&
+                        getDashboardFilterableFieldKey(f) === key,
                 ),
             );
             return tile && isDashboardChartTileType(tile)

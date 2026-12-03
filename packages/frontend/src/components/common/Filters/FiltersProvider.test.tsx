@@ -127,6 +127,23 @@ describe('custom dimension value search chart', () => {
         expect(screen.getByText('chart-b')).toBeVisible();
     });
 
+    it('skips a tile whose same-id custom dimension has another type', () => {
+        renderWithProviders(
+            <FiltersProvider
+                dashboardTiles={tiles}
+                filterableFieldsByTileUuid={{
+                    'tile-a': [
+                        { ...tier, dimensionType: DimensionType.NUMBER },
+                    ],
+                    'tile-b': [tier],
+                }}
+            >
+                <ChartUuid />
+            </FiltersProvider>,
+        );
+        expect(screen.getByText('chart-b')).toBeVisible();
+    });
+
     it('has no chart outside a dashboard', () => {
         renderWithProviders(
             <FiltersProvider>
