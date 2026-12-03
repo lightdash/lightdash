@@ -738,6 +738,7 @@ describe('loadout structure', () => {
                     enableContentReads: false,
                     enableContentTools: false,
                 },
+                { ...inputs.classic, enablePageTools: true },
                 inputs.composer,
                 inputs.deep_research_coordinator,
             ].flatMap((input) => [...resolveLoadout(input).toolNames]),
