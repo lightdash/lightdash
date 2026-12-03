@@ -10,10 +10,10 @@ import { useState, type FC } from 'react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../testing/testUtils';
-import { AgentLensContext } from './exposure';
 import { FieldAgentsHint } from './FieldAgents';
 import { type StudioAgent } from './model';
 import { buildRealProject } from './realProject';
+import { StudioStoreProvider } from './store/StudioStoreProvider';
 import { useModelExposure } from './useModelExposure';
 import { useSemanticStudio } from './useSemanticStudio';
 import { WorkspaceRail } from './WorkspaceRail';
@@ -148,21 +148,18 @@ const OrdersFields: FC = () => {
 };
 
 const Studio: FC<{ drafted: string[] }> = ({ drafted }) => (
-    <>
+    <StudioStoreProvider>
         <Rail drafted={drafted} />
         <OrdersFields />
-    </>
+    </StudioStoreProvider>
 );
 
-// The rail with the agent filter wired up, as the Studio page provides it
-const FilteredRail: FC<{ agents?: StudioAgent[] }> = ({ agents }) => {
-    const [agentUuid, setAgentUuid] = useState<string | null>(null);
-    return (
-        <AgentLensContext.Provider value={{ agentUuid, setAgentUuid }}>
-            <Rail drafted={[]} agents={agents} />
-        </AgentLensContext.Provider>
-    );
-};
+// The rail inside Studio's store, which holds the agent filter
+const FilteredRail: FC<{ agents?: StudioAgent[] }> = ({ agents }) => (
+    <StudioStoreProvider>
+        <Rail drafted={[]} agents={agents} />
+    </StudioStoreProvider>
+);
 
 const renderFiltered = (agents?: StudioAgent[]) =>
     renderWithProviders(

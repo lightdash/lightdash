@@ -3,8 +3,10 @@ import {
     type AgentExposure,
     type ExploreExposure,
 } from '@lightdash/common';
-import { createContext, useContext } from 'react';
+import { useCallback } from 'react';
 import { type Explore, type StudioAgent } from './model';
+import { lensActions } from './store';
+import { useStudioDispatch, useStudioSelector } from './store/hooks';
 
 const quoted = (tags: string[]) => tags.map((tag) => `"${tag}"`).join(', ');
 
@@ -71,12 +73,6 @@ export const agentScopeText = ({ tags }: StudioAgent): string =>
         ? `Sees models and fields tagged ${tags.join(', ')}.`
         : 'Has no tags, so it sees every model in the table selection.';
 
-/** The agent Studio is viewed as; null for everyone. */
-export const AgentLensContext = createContext<{
-    agentUuid: string | null;
-    setAgentUuid: (agentUuid: string | null) => void;
-}>({ agentUuid: null, setAgentUuid: () => {} });
-
 export const isUsableBy = (explore: Explore, agentUuid: string | null) =>
     agentUuid === null ||
     explore.exposure.agents.some(
@@ -85,7 +81,12 @@ export const isUsableBy = (explore: Explore, agentUuid: string | null) =>
 
 /** The agent Studio is viewed as, with how to change it; null for everyone. */
 export const useAgentLens = (agents: StudioAgent[]) => {
-    const { agentUuid, setAgentUuid } = useContext(AgentLensContext);
+    const agentUuid = useStudioSelector((state) => state.lens.agentUuid);
+    const dispatch = useStudioDispatch();
+    const setAgentUuid = useCallback(
+        (uuid: string | null) => dispatch(lensActions.agentPicked(uuid)),
+        [dispatch],
+    );
     return {
         agent: agents.find(({ uuid }) => uuid === agentUuid) ?? null,
         setAgentUuid,
