@@ -18,11 +18,10 @@ import { embedContractClass } from '../../styles/embedClassContract';
 There are two placement mechanics, because some dropdowns render in a portal at `document.body`, outside the embed DOM tree:
 
 - **Inline elements** — put the class on the embed-owned wrapper. Customers reach inner triggers via descendant selectors (`.ld-dashboard-filters button {}`).
-- **Portalled dropdowns** (filter pills, date zoom, parameters) — a wrapper class can't reach them. Pass the class into the shared component's `dropdownClassName` prop, which applies it via Mantine `classNames={{ dropdown }}` so it lands on the portalled node.
+- **Portalled dropdowns** (filter editor, date zoom, parameters) — a wrapper class can't reach them. The controls bar's dropdowns take theirs from `CONTROL_CONTRACT_CLASSES` in `EmbedDashboard.tsx`, passed to `ControlsEditorProvider` as `contractClasses`. The one shared component outside the controls bar, `DateZoom` (`features/dateZoom`), takes it as its `dropdownClassName` prop, which applies it via Mantine `classNames={{ dropdown }}` so it lands on the portalled node.
 
 ```tsx
 <DateZoom
-    isEditMode={false}
     dropdownClassName={embedContractClass('ld-dashboard-date-zoom-dropdown')}
 />
 ```
@@ -30,14 +29,14 @@ There are two placement mechanics, because some dropdowns render in a portal at 
 
 <importantToKnow>
 - **This is a public API.** Once a classname ships, renaming or removing it breaks customer stylesheets. Add freely; treat every existing name as frozen.
-- **Never apply a contract class unconditionally inside a shared component** (`features/dateZoom`, `features/dashboardFilters`, `features/parameters`). Those render in the main app too — the class would leak outside embeds. That's why the portalled dropdowns thread an optional `dropdownClassName` prop set only by the embed wrappers; a default/absent prop means no class in the main app.
+- **Never apply a contract class unconditionally inside a shared component** (`features/dateZoom`, `features/dashboardFilters`, `features/parameters`). Those render in the main app too — the class would leak outside embeds. That's why `DateZoom` threads an optional `dropdownClassName` prop and the controls bar takes `contractClasses`, both set only by the embed; absent means no class in the main app.
 - **`[surface]` is the embedded surface the customer sees** (`dashboard`, or `sdk` for the containers the React SDK itself owns), not the React component name. Name by where it appears in the embed, not by which component renders it — the same shared component may render in several places.
-- If you change a shared component's dropdown structure, keep the `dropdownClassName` → `classNames={{ dropdown }}` wiring intact, or the contract silently breaks.
+- If you change `DateZoom`'s dropdown structure, keep the `dropdownClassName` → `classNames={{ dropdown }}` wiring intact, or the contract silently breaks.
 </importantToKnow>
 
 <links>
 @/packages/frontend/src/ee/features/embed/styles/embedClassContract.ts - The class vocabulary + `embedContractClass` helper
 @/packages/frontend/src/ee/features/embed/EmbedDashboard/components/EmbedDashboardHeader.tsx - Inline contract class example
 @/packages/frontend/src/ee/features/embed/EmbedDashboard/components/EmbedDashboardFilterBar.tsx - Inline + portalled (date zoom) example
-@/packages/frontend/src/features/dashboardFilters/ActiveFilters/Filter.tsx - Portalled dropdown via `dropdownClassName`
+@/packages/frontend/src/features/dashboardControls/controlContractClasses.ts - The controls bar's portalled dropdown classes
 </links>

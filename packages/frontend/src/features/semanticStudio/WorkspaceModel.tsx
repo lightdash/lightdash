@@ -39,6 +39,8 @@ import { findModelField, useModelFiles } from './modelFiles';
 import { ModelPreAggregates } from './ModelPreAggregates';
 import { HistoryPane } from './ModelTabs';
 import { FieldTypeIcon } from './shared';
+import { placeActions } from './store';
+import { useStudioStore } from './store/hooks';
 import { useAddToStudioChat } from './studioChatRefs';
 import { useUnsavedFields } from './unsavedFields';
 import { useCatalogTables } from './useCatalogTables';
@@ -57,7 +59,6 @@ import {
     type FilesTarget,
     extensionOf,
 } from './workspaceShared';
-import { workspacePlace } from './workspaceState';
 import { TableTitle } from './WorkspaceTable';
 
 // A field's words and code are one text: typing in either changes the same YAML, saved once
@@ -288,14 +289,19 @@ export const RepositoryModelPage: FC<ModelProps> = (props) => {
     const files = useModelFiles(props.view.project.id, props.explore.name);
     const [first] = files;
     const { open: openCode } = props.code;
+    const store = useStudioStore();
     const modelName = props.explore.name;
     // Picked from the sidebar while in the code view: straight on to its file
     useEffect(() => {
-        if (!workspacePlace.wantsCode || first === undefined || !openCode)
+        if (
+            !store.getState().place.wantsCode ||
+            first === undefined ||
+            !openCode
+        )
             return;
-        workspacePlace.wantsCode = false;
+        store.dispatch(placeActions.moved({ wantsCode: false }));
         openCode({ model: modelName, path: first, field: null });
-    }, [first, openCode, modelName]);
+    }, [first, openCode, modelName, store]);
     const open =
         files.find((path) => extensionOf(path) === props.code.extension) ??
         null;
@@ -332,6 +338,7 @@ export const ModelPage: FC<
               ) ?? null);
     const projectUuid = view.project.id;
     const [open, setOpenId] = useState<string | null>(null);
+    const store = useStudioStore();
     const { tableOf, hasSeveralDatabases } = useCatalogTables(projectUuid);
     // The table the model names as its base; a model over a query or a join has none to read columns from
     const source = tableOf(explore.name);
@@ -354,8 +361,11 @@ export const ModelPage: FC<
     const all = fields ?? [];
     const reach = useModelExposure(view.project, explore);
     const setOpen = (id: string | null) => {
-        workspacePlace.openField =
-            all.find((field) => field.id === id)?.name ?? null;
+        store.dispatch(
+            placeActions.moved({
+                openField: all.find((field) => field.id === id)?.name ?? null,
+            }),
+        );
         setOpenId(id);
     };
     // Back from the code, the field the caret was in opens; a new model starts with none open
@@ -363,10 +373,10 @@ export const ModelPage: FC<
     const isLoaded = fields !== undefined;
     useEffect(() => {
         if (!isLoaded) return;
-        const { arrive, caret } = workspacePlace;
-        workspacePlace.arrive = null;
-        workspacePlace.caret = null;
-        workspacePlace.openField = null;
+        const { arrive, caret } = store.getState().place;
+        store.dispatch(
+            placeActions.moved({ arrive: null, caret: null, openField: null }),
+        );
         const mine = all.filter((field) => field.table === explore.name);
         const inCaret =
             caret &&
@@ -398,7 +408,7 @@ export const ModelPage: FC<
         const target =
             inCaret ?? mine.find((field) => field.name === arrive) ?? null;
         if (!target) return;
-        workspacePlace.openField = target.name;
+        store.dispatch(placeActions.moved({ openField: target.name }));
         setOpenId(target.id);
         requestAnimationFrame(() =>
             list.current
@@ -679,8 +689,13 @@ export const ModelPage: FC<
                                                     ? {
                                                           label: owner.label,
                                                           open: () => {
-                                                              workspacePlace.arrive =
-                                                                  field.name;
+                                                              store.dispatch(
+                                                                  placeActions.moved(
+                                                                      {
+                                                                          arrive: field.name,
+                                                                      },
+                                                                  ),
+                                                              );
                                                               view.select({
                                                                   type: 'explore',
                                                                   exploreId:

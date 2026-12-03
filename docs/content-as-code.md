@@ -744,7 +744,7 @@ must still prove that portable fields download, compare, and upload correctly.
 
 ### Dashboard control sections
 
-When `dashboard-controls` is enabled, `config.controlSections` downloads each
+`config.controlSections` downloads each
 section with a readable `slug`. Filters, parameter controls and date zoom
 controls refer to it with `sectionSlug`. A section written without a `slug`
 takes the slug of its name. Files never hold section or control ids.
@@ -760,16 +760,9 @@ sections that share them, and unknown `sectionSlug` references with the valid
 slugs listed (or a hint to add `config.controlSections` when the file has
 none).
 
-With the flag off, downloads keep saved sections without their IDs, write
-`sectionSlug` references and omit parameter controls. Uploads resolve section
-slugs with either flag state, without enabling parameter controls or replacing
-their saved values while the flag is off. With the flag off, uploads match a
-saved section by its saved slug, else the slug of its name, never giving two
-sections the same saved section, and save each section's slug.
-
 ### Dashboard parameter controls
 
-When dashboard controls are enabled, dashboard files can save controls under
+Dashboard files can save controls under
 `config.parameterControls`. Each control has a unique lowercase `slug`, a
 `label`, `value`, `valueType` (`type` and `multiple`), and a `parameters` map.
 Downloads derive the slug from the label, else the first parameter key, and
@@ -791,8 +784,8 @@ from control values.
 controls and sections on the bar, as `{ kind, slug }` refs (`kind` is
 `filter`, `parameter`, `dateZoom` or `section`) to controls in the same file.
 A `dateZoom` ref names a control's `slug` in `config.dateZoomConfig.controls`,
-derived from its name and written under the same condition as filter slugs. With
-`dashboard-controls` enabled, a dashboard with a saved order downloads its full
+derived from its name and written under the same condition as filter slugs. A
+dashboard with a saved order downloads its full
 reconciled order and a `slug` on every dimension and metric filter and date
 zoom control; a
 never-reordered dashboard downloads without either. Filter slugs come from the
@@ -808,7 +801,7 @@ section member passes to the next entry in the list outside a section; it is
 dropped if there is none. Without a saved
 order, every section starts its own line. Controls left out of
 `controlOrder` go to the end of their container, inline; to place a new
-control, add its entry. With dashboard controls enabled, AI agent reads match
+control, add its entry. AI agent reads match
 downloads but always include filter slugs, so an agent can write a list. An
 upload, from the CLI or an AI agent, stores a non-empty list as given.
 
@@ -818,11 +811,9 @@ table and field on the saved dashboard and in the file; filters sharing a field
 get new IDs, never each other's. Unknown and duplicate
 refs are rejected with the valid slugs listed, and refs with the wrong shape
 fail validation; parameter refs need
-`config.parameterControls` in the file. When dashboard controls are on, a file
+`config.parameterControls` in the file. A file
 without `controlOrder`, or with an empty one, resets the bar to the default
-order. With the flag off,
-downloads omit filter slugs and `controlOrder`, and uploads ignore them,
-keeping the saved order. Scheduled delivery filters carry no slugs.
+order. Scheduled delivery filters carry no slugs.
 
 Charts, dashboards, SQL Runner charts, spaces, and data apps reserve slugs
 within their project, including slugs owned by soft-deleted rows. The database

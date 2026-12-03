@@ -47,24 +47,22 @@ describe('dashboard filter field picker', () => {
                         'tile-0': [fields[0]],
                         'tile-1': [fields[1]],
                     }}
-                    tiles={fields.map(
-                        (_, index): DashboardTile => ({
-                            uuid: `tile-${index}`,
-                            tabUuid: `tab-${index}`,
-                            type: DashboardTileTypes.SAVED_CHART,
-                            x: 0,
-                            y: 0,
-                            w: 6,
-                            h: 4,
-                            properties: { savedChartUuid: `chart-${index}` },
-                        }),
-                    )}
+                    tiles={fields.map((_, index): DashboardTile => ({
+                        uuid: `tile-${index}`,
+                        tabUuid: `tab-${index}`,
+                        type: DashboardTileTypes.SAVED_CHART,
+                        x: 0,
+                        y: 0,
+                        w: 6,
+                        h: 4,
+                        properties: { savedChartUuid: `chart-${index}` },
+                    }))}
                     tabs={[
                         { uuid: 'tab-0', name: 'A', order: 0 },
                         { uuid: 'tab-1', name: 'B', order: 1 },
                     ]}
                     activeTabUuid={activeTabUuid}
-                    selectedField={undefined}
+                    placeholder="Search fields"
                     onChange={onChange}
                 />,
             );

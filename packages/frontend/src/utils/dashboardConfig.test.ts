@@ -52,8 +52,6 @@ const baseArgs = {
     isDateZoomDisabled: false,
     isAddFilterDisabled: false,
     pinnedParameters: [],
-    parameterOrder: [],
-    hasParameterOrderChanged: false,
     dateZoomGranularities: [],
     haveDateZoomGranularitiesChanged: false,
     defaultDateZoomGranularity: undefined,
@@ -175,20 +173,6 @@ describe('buildDashboardConfig', () => {
                 haveControlSectionsChanged: true,
             }).controlSections,
         ).toEqual([section]);
-    });
-
-    it('replaces changed values instead of carrying the old ones', () => {
-        const result = buildDashboardConfig({
-            ...baseArgs,
-            existingConfig: {
-                isDateZoomDisabled: false,
-                parameterOrder: ['old'],
-            },
-            parameterOrder: ['new'],
-            hasParameterOrderChanged: true,
-        });
-
-        expect(result.parameterOrder).toEqual(['new']);
     });
 
     it('produces a value for every DashboardConfig key', () => {

@@ -1,4 +1,5 @@
 import {
+    getItemLabelWithoutTableName,
     assertUnreachable,
     createDashboardFilterRuleFromField,
     createDashboardFilterRuleFromSqlColumn,
@@ -1689,10 +1690,11 @@ export const ControlsEditorProvider: FC<ProviderProps> = ({
             if (from === -1 || to === -1 || from === to) return;
             const nameOf = (index: number) => {
                 const rule = filters[group][index];
+                const field =
+                    latest.current.filterFieldsMap[rule.target.fieldId];
                 return (
                     rule.label ||
-                    latest.current.filterFieldsMap[rule.target.fieldId]
-                        ?.label ||
+                    (field && getItemLabelWithoutTableName(field)) ||
                     rule.target.fieldId
                 );
             };

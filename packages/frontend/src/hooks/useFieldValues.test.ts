@@ -1,4 +1,5 @@
 import {
+    CustomDimensionType,
     DimensionType,
     FieldType,
     FilterOperator,
@@ -697,6 +698,61 @@ describe('useFieldValues', () => {
         });
         await waitFor(() => {
             expect(result.current.results).toEqual([{ value: 'active' }]);
+        });
+    });
+
+    describe('a chart custom SQL dimension', () => {
+        const tier: FilterableItem = {
+            id: 'orders_tier',
+            name: 'tier',
+            table: 'orders',
+            type: CustomDimensionType.SQL,
+            sql: '${orders.amount}',
+            dimensionType: DimensionType.STRING,
+        };
+
+        it('searches its values on the saved chart', async () => {
+            mockFieldValueSearch(['high']);
+            renderHookWithProviders(() =>
+                useFieldValues(
+                    '',
+                    [],
+                    'project-uuid',
+                    tier,
+                    undefined,
+                    undefined,
+                    false,
+                    false,
+                    undefined,
+                    undefined,
+                    'chart-uuid',
+                ),
+            );
+            await waitFor(() => {
+                expect(mockedLightdashApi).toHaveBeenCalled();
+            });
+            expect(
+                JSON.parse(mockedLightdashApi.mock.calls[0][0].body as string),
+            ).toMatchObject({
+                table: 'orders',
+                fieldId: 'orders_tier',
+                savedChartUuid: 'chart-uuid',
+            });
+        });
+
+        it('does not search without a saved chart', () => {
+            renderHookWithProviders(() =>
+                useFieldValues(
+                    '',
+                    [],
+                    'project-uuid',
+                    tier,
+                    undefined,
+                    undefined,
+                    false,
+                ),
+            );
+            expect(mockedLightdashApi).not.toHaveBeenCalled();
         });
     });
 });

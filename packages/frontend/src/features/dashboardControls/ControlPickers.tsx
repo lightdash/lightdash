@@ -165,11 +165,8 @@ export const FieldPicker: FC<FieldPickerProps> = ({
                     tiles={tiles}
                     tabs={tabs}
                     activeTabUuid={activeTabUuid}
-                    selectedField={undefined}
-                    withLabel={false}
                     placeholder={getUiString('controls.searchFields')}
                     withinPortal={withinPortal}
-                    defaultOpened
                     isPickerSearch
                     getRowHint={isViewer ? undefined : getHint}
                     isFirstMatchSelected={!isViewer}

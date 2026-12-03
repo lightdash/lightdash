@@ -28,8 +28,6 @@ type Props = {
     field: DashboardFilterableField | undefined;
     truncatedValuesDisplay: TruncatedValuesDisplay;
     isTablesTooltipDisabled: boolean;
-    /** Default false: the value at weight 500. */
-    isValueBold?: boolean;
     /** A first line in the tables tooltip, shown even with no tables (default none). */
     tooltipNote?: string;
 };
@@ -39,7 +37,6 @@ export const FilterRuleLabel: FC<Props> = ({
     field,
     truncatedValuesDisplay,
     isTablesTooltipDisabled,
-    isValueBold = false,
     tooltipNote,
 }) => {
     const getUiString = useUiStrings();
@@ -121,7 +118,7 @@ export const FilterRuleLabel: FC<Props> = ({
                         <Text span c="dimmed" truncate>
                             {filterRuleLabels?.operator}{' '}
                         </Text>
-                        <Text fw={isValueBold ? 600 : 500} span truncate>
+                        <Text fw={600} span truncate>
                             {truncatedValuesDisplay.displayedValues.length > 0
                                 ? truncatedValuesDisplay.displayedValues.join(
                                       ', ',

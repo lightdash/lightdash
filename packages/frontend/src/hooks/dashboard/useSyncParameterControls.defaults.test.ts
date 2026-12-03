@@ -1,11 +1,6 @@
 import { DashboardTileTypes, type Dashboard } from '@lightdash/common';
 import { act, renderHook } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
-
-vi.mock('../useServerOrClientFeatureFlag', () => ({
-    useServerFeatureFlag: () => ({ data: { enabled: true } }),
-}));
-
+import { describe, expect, it } from 'vitest';
 import {
     dashboardEditActions,
     dashboardParametersActions,

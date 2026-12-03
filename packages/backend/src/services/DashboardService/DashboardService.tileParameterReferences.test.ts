@@ -3,7 +3,6 @@ import {
     DashboardTileTypes,
     DimensionType,
     ExploreType,
-    FeatureFlags,
     FieldType,
     ForbiddenError,
     MergeJoinType,
@@ -130,13 +129,7 @@ const embeddedDashboard = {
     ],
 };
 
-const setup = ({ dashboardControlsEnabled = true } = {}) => {
-    const featureFlagModel = {
-        get: vi.fn(async () => ({
-            id: FeatureFlags.DashboardControls,
-            enabled: dashboardControlsEnabled,
-        })),
-    };
+const setup = () => {
     const savedChartModel = {
         get: vi.fn(async (uuid: string) => {
             if (!charts[uuid]) throw new NotFoundError('Saved chart not found');
@@ -208,12 +201,10 @@ const setup = ({ dashboardControlsEnabled = true } = {}) => {
         spacePermissionService,
         projectService,
         dashboardModel,
-        featureFlagModel,
         getComposerChartService: () => composerChartService,
     } as unknown as ConstructorParameters<typeof DashboardService>[0]);
     return {
         service,
-        featureFlagModel,
         savedSqlModel,
         savedChartModel,
         projectService,
@@ -550,26 +541,6 @@ describe('DashboardService.getTileParameterReferences', () => {
                 'A request can list the parameters of at most 200 tiles',
             ),
         );
-        expect(savedChartModel.get).not.toHaveBeenCalled();
-    });
-
-    it('refuses the request with the dashboard-controls flag off', async () => {
-        const { service, savedChartModel, featureFlagModel } = setup({
-            dashboardControlsEnabled: false,
-        });
-
-        await expect(
-            service.getTileParameterReferences(account, projectUuid, [
-                chartTile('tile-1', 'plain'),
-            ]),
-        ).rejects.toThrow(ForbiddenError);
-        expect(featureFlagModel.get).toHaveBeenCalledWith({
-            user: {
-                organizationUuid: user.organizationUuid,
-                userUuid: user.userUuid,
-            },
-            featureFlagId: FeatureFlags.DashboardControls,
-        });
         expect(savedChartModel.get).not.toHaveBeenCalled();
     });
 

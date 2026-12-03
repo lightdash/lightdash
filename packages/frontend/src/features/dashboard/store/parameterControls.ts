@@ -77,7 +77,7 @@ export const getParameterControlInputs = (
     ),
 });
 
-/** Without controls (flag off), every tile takes the dashboard-wide values, as before */
+/** Before controls seed, every tile takes the dashboard-wide values */
 export const getTileDashboardParameterInputs = ({
     controlInputs,
     tileUuid,

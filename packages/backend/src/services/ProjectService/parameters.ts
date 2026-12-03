@@ -1,6 +1,5 @@
 import {
     applyParameterControlValues,
-    FeatureFlags,
     getAvailableParametersFromTables,
     getTileParameterInputs,
     type DashboardConfig,
@@ -14,10 +13,6 @@ import {
     type SchedulerParameterControlValues,
 } from '@lightdash/common';
 import type { DbProjectParameter } from '../../database/entities/projectParameters';
-import type {
-    FeatureFlagLogicArgs,
-    FeatureFlagModel,
-} from '../../models/FeatureFlagModel/FeatureFlagModel';
 
 /**
  * Convert raw DashboardParameters to ParametersValuesMap format
@@ -43,46 +38,21 @@ export const getDashboardParametersValuesMap = (
 ): ParametersValuesMap | undefined =>
     convertDashboardParametersToValuesMap(dashboard.parameters);
 
-export const areDashboardControlsEnabled = async ({
-    featureFlagModel,
-    user,
-}: {
-    featureFlagModel: Pick<FeatureFlagModel, 'get'>;
-    user: NonNullable<FeatureFlagLogicArgs['user']>;
-}): Promise<boolean> =>
-    (
-        await featureFlagModel.get({
-            user,
-            featureFlagId: FeatureFlags.DashboardControls,
-        })
-    ).enabled;
-
-/** Saved parameter controls, or null when unsaved or the dashboard-controls flag is off for the user (org only for embeds) */
-export const getEnabledParameterControls = async ({
-    featureFlagModel,
-    user,
+/** Saved parameter controls, or null when unsaved */
+export const getEnabledParameterControls = ({
     config,
 }: {
-    featureFlagModel: Pick<FeatureFlagModel, 'get'>;
-    user: NonNullable<FeatureFlagLogicArgs['user']>;
     config: Pick<DashboardConfig, 'parameterControls'> | undefined;
-}): Promise<DashboardParameterControl[] | null> => {
-    if (config?.parameterControls === undefined) return null;
-    const enabled = await areDashboardControlsEnabled({
-        featureFlagModel,
-        user,
-    });
-    return enabled ? config.parameterControls : null;
-};
+}): DashboardParameterControl[] | null => config?.parameterControls ?? null;
 
 /** The enabled controls with a dashboard delivery's values by control over each control's saved value */
-export const getDeliveryParameterControls = async ({
+export const getDeliveryParameterControls = ({
     parameterControlValues,
     ...args
 }: Parameters<typeof getEnabledParameterControls>[0] & {
     parameterControlValues: SchedulerParameterControlValues | undefined;
-}): Promise<DashboardParameterControl[] | null> => {
-    const controls = await getEnabledParameterControls(args);
+}): DashboardParameterControl[] | null => {
+    const controls = getEnabledParameterControls(args);
     return controls === null
         ? null
         : applyParameterControlValues(controls, parameterControlValues ?? {});

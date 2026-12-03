@@ -1,8 +1,10 @@
 import { SEED_PROJECT } from '@lightdash/common';
 import {
+    addDashboardFilter,
     expect,
     fillChartName,
     loginAs,
+    pickDashboardFilterValue,
     SEED_USERS,
     test,
     type Page,
@@ -22,17 +24,21 @@ const getTileTitleRects = (page: Page, name: string) =>
         };
     });
 
-const addPaymentMethodFilterField = async (page: Page) => {
-    await page.getByText('Add filter').click();
-    await page.getByTestId('FilterConfiguration/FieldSelect').click();
-    await page
-        .getByTestId('FilterConfiguration/FieldSelect')
-        .pressSequentially('payment');
-    await page
-        .locator(
-            '[data-combobox-option="true"][value="payments_payment_method"]',
-        )
-        .click();
+const addPaymentMethodFilterField = (page: Page) =>
+    addDashboardFilter(page, 'payment', 'payments_payment_method');
+
+const chooseFilterTiles = async (page: Page, pill: string) => {
+    // The pill opens the editor only once it is the edit-mode pill
+    await page.getByRole('button', { name: `${pill} Remove filter` }).click();
+    await page.getByRole('button', { name: /Choose tiles$/ }).click();
+};
+
+// The mapping row's Apply applies the filter and closes the editor
+const applyFilterTiles = async (page: Page) => {
+    await page.getByRole('button', { name: 'Apply', exact: true }).click();
+    await expect(
+        page.getByRole('dialog', { name: 'Payment method' }),
+    ).toHaveCount(0);
 };
 
 const createChartWithinDashboard = async (
@@ -173,14 +179,8 @@ test.describe('Dashboard', () => {
 
         // Add filter
         await addPaymentMethodFilterField(page);
-        await page
-            .getByPlaceholder('Start typing to filter results')
-            .fill('credit_card');
-        await page.getByRole('option', { name: 'credit_card' }).click();
-        await page.getByRole('tab').nth(0).click();
-        await page
-            .getByRole('button', { name: 'Apply' })
-            .click({ force: true });
+        await pickDashboardFilterValue(page, 'credit_card');
+        await page.getByRole('button', { name: 'Apply', exact: true }).click();
 
         await expect(page.getByText('bank_transfer')).toHaveCount(0);
 
@@ -297,7 +297,10 @@ test.describe('Dashboard', () => {
             .getByRole('dialog')
             .getByRole('textbox')
             .dispatchEvent('keydown', { key: 'Escape', bubbles: true });
-        await page.getByText('Add', { exact: true }).click();
+        await page
+            .getByRole('dialog')
+            .getByRole('button', { name: 'Add', exact: true })
+            .click();
         await expect(
             page.getByText('How much revenue do we have per payment method?', {
                 exact: true,
@@ -313,15 +316,8 @@ test.describe('Dashboard', () => {
 
         // Add filter Payment method is credit_card and apply
         await addPaymentMethodFilterField(page);
-        // using force click here because this is a     mantine switch and the actual checkbox is hidden
-        await page.getByLabel('Provide default value').click({ force: true });
-        await page
-            .getByPlaceholder('Start typing to filter results')
-            .fill('credit_card');
-        await page.getByRole('option', { name: 'credit_card' }).click();
-        await page
-            .getByRole('button', { name: 'Apply' })
-            .click({ force: true });
+        await pickDashboardFilterValue(page, 'credit_card');
+        await page.getByRole('button', { name: 'Apply', exact: true }).click();
 
         // Filter should be applied and no other payment methods should be visible in the charts
         await expect(page.getByText('bank_transfer')).toHaveCount(0);
@@ -347,22 +343,20 @@ test.describe('Dashboard', () => {
         await expect(page.getByText('bank_transfer')).toHaveCount(0);
 
         // Check tile targets are correct and all charts have that filter applied
-        await page.getByText('Payment method is credit_card').first().click();
-        await page.getByRole('tab').nth(1).click();
-        const tileCheckboxes = page
-            .getByTestId('DashboardFilterConfiguration/ChartTiles')
-            .getByRole('checkbox');
-        await expect(tileCheckboxes).toHaveCount(4); // 3 checkboxes for the 3 charts + `select all` checkbox
-        for (const checkbox of await tileCheckboxes.all()) {
-            await expect(checkbox).toBeChecked();
-        }
+        await chooseFilterTiles(page, 'Payment method is credit_card');
+        const tileCards = page.getByRole('button', {
+            name: /^Payment method on /,
+        });
+        const stopFiltering = page.getByRole('button', {
+            name: 'Stop filtering this tile',
+        });
+        await expect(tileCards).toHaveCount(3);
+        await expect(stopFiltering).toHaveCount(3);
 
         // Remove filter from first chart - saved chart
-        await tileCheckboxes.nth(1).click({ force: true });
-        await expect(tileCheckboxes.nth(1)).not.toBeChecked();
-        await page
-            .getByRole('button', { name: 'Apply' })
-            .click({ force: true });
+        await stopFiltering.first().click();
+        await expect(stopFiltering).toHaveCount(2);
+        await applyFilterTiles(page);
 
         // Saved chart should have no filter applied
         await expect(page.locator('.react-grid-item').first()).toContainText(
@@ -387,21 +381,19 @@ test.describe('Dashboard', () => {
         );
 
         // Open filter popover  and check that all charts have the filter applied except for the new one (which is referencing another explore)
-        await page.getByText('Payment method is credit_card').first().click(); // Note: disable React strict mode in local dev to avoid error in this line
-        await page.getByRole('tab').nth(1).click();
-        await expect(tileCheckboxes).toHaveCount(5); // 4 checkboxes for the 4 charts + `select all` checkbox
+        await chooseFilterTiles(page, 'Payment method is credit_card');
+        await expect(tileCards).toHaveCount(4);
+        await expect(stopFiltering).toHaveCount(2);
 
         // Enable filter for the new chart (Stg payments - different explore)
-        // Checking the box auto-selects a default field via matchFieldByTypeAndName
-        const stgTile = page
-            .getByTestId('DashboardFilterConfiguration/ChartTiles')
-            .getByTestId('tile-filter-item')
-            .filter({ hasText: 'Stg Payments (payment method x amount)?' });
-        await stgTile.getByRole('checkbox').check({ force: true });
-        await expect(stgTile.locator('input[type="checkbox"]')).toBeChecked();
-        await page
-            .getByRole('button', { name: 'Apply' })
-            .click({ force: true });
+        // "Filter this tile" maps it to the first fitting field
+        const stgCard = page.getByRole('button', {
+            name: 'Payment method on Stg Payments (payment method x amount)?',
+        });
+        await expect(stgCard).toHaveText('Filter this tile');
+        await stgCard.click();
+        await expect(stopFiltering).toHaveCount(3);
+        await applyFilterTiles(page);
 
         // Saved chart should have the filter applied and only see credit_card bar
         await expect(page.locator('.react-grid-item').last()).not.toContainText(
@@ -418,7 +410,10 @@ test.describe('Dashboard', () => {
             .getByTestId('add-tile-form')
             .locator('textarea')
             .fill('Content');
-        await page.getByText('Add', { exact: true }).click();
+        await page
+            .getByRole('dialog')
+            .getByRole('button', { name: 'Add', exact: true })
+            .click();
 
         await page.getByText('Save changes', { exact: true }).click();
 
@@ -542,14 +537,8 @@ test.describe('Dashboard', () => {
 
         // Add filter
         await addPaymentMethodFilterField(page);
-        await page
-            .getByPlaceholder('Start typing to filter results')
-            .fill('credit_card');
-        await page.getByRole('option', { name: 'credit_card' }).click();
-        await page.getByRole('tab').nth(0).click();
-        await page
-            .getByRole('button', { name: 'Apply' })
-            .click({ force: true });
+        await pickDashboardFilterValue(page, 'credit_card');
+        await page.getByRole('button', { name: 'Apply', exact: true }).click();
 
         await expect(page.getByText('bank_transfer')).toHaveCount(0);
 

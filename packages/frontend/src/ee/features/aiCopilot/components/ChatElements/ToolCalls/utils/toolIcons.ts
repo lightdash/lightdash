@@ -4,10 +4,12 @@ import {
     type ToolName,
 } from '@lightdash/common';
 import {
+    IconArrowRight,
     IconBooks,
     IconChartDots3,
     IconChartHistogram,
     IconDatabase,
+    IconEye,
     IconFileCode,
     IconFileDiff,
     IconFileText,
@@ -83,6 +85,8 @@ export const getToolIcon = (toolName: AiAgentToolName) => {
         editRepo: IconPencil,
         updateUserName: IconUserEdit,
         askUser: IconMessages,
+        readPage: IconEye,
+        navigateTo: IconArrowRight,
         syncDbtProject: IconRefresh,
         exploreRepo: IconTerminal2,
         discoverRepos: IconFolders,

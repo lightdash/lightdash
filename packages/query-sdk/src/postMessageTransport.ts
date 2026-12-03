@@ -443,7 +443,11 @@ export function createPostMessageAppState(config: {
     window.addEventListener('message', (event: MessageEvent) => {
         if (event.source !== targetWindow) return;
         const { data } = event;
-        if (!data || typeof data !== 'object' || typeof data.type !== 'string') {
+        if (
+            !data ||
+            typeof data !== 'object' ||
+            typeof data.type !== 'string'
+        ) {
             return;
         }
         if (data.type === 'lightdash:sdk:ready' && !ready) {
@@ -512,7 +516,9 @@ export function createPostMessageAppState(config: {
             send<AppStateHistoryEntry[]>({
                 op: 'history',
                 key,
-                ...(options.limit !== undefined ? { limit: options.limit } : {}),
+                ...(options.limit !== undefined
+                    ? { limit: options.limit }
+                    : {}),
                 ...(options.beforeVersion !== undefined
                     ? { beforeVersion: options.beforeVersion }
                     : {}),

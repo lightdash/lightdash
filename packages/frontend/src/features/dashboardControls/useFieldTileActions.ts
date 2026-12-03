@@ -1,4 +1,6 @@
 import {
+    getDashboardFilterableFieldTableLabel,
+    getItemLabelWithoutTableName,
     getDashboardFilterableFieldKey,
     getItemId,
     interpolateUiString,
@@ -289,10 +291,12 @@ export const useFieldTileActions = (
                     field === null
                         ? labelOf(fieldId)
                         : getFieldSelectLabel(field, false),
-                name: field?.label ?? fieldId,
+                name: field ? getItemLabelWithoutTableName(field) : fieldId,
                 tableLabel: isSqlColumn
                     ? sqlColumnLabel
-                    : (field?.tableLabel ?? target?.tableName ?? ''),
+                    : field
+                      ? getDashboardFilterableFieldTableLabel(field)
+                      : (target?.tableName ?? ''),
                 isWaiting,
                 thisTabScope,
                 otherTabsScope,
@@ -384,7 +388,11 @@ export const useFieldTileActions = (
                     if (!isWaiting && chips.length === 1) {
                         // An unknown field has no name: the title stays "Filter"
                         removeLastField(
-                            field?.label ?? (isSqlColumn ? fieldId : null),
+                            field
+                                ? getItemLabelWithoutTableName(field)
+                                : isSqlColumn
+                                  ? fieldId
+                                  : null,
                         );
                         return;
                     }

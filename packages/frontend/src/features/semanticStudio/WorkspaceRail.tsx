@@ -34,6 +34,8 @@ import {
 import { CHANGE_KIND_LABELS } from './modelCode';
 import { useModelFiles } from './modelFiles';
 import { NodeIcon } from './shared';
+import { placeActions, railActions } from './store';
+import { useStudioDispatch, useStudioSelector } from './store/hooks';
 import { tableReference, useCatalogTables } from './useCatalogTables';
 import { useKeepsSemanticLayerDraft } from './useSemanticLayerModel';
 import { type ViewModel } from './useSemanticStudio';
@@ -41,7 +43,7 @@ import { fileNameOf, useStudioSources } from './useStudioSources';
 import railClasses from './WorkbenchRail.module.css';
 import classes from './Workspace.module.css';
 import { type FilesTarget, selectedExploreId } from './workspaceShared';
-import { WorkspaceFileSearchContext, workspacePlace } from './workspaceState';
+import { WorkspaceFileSearchContext } from './workspaceState';
 
 const ROWS_AT_ONCE = 200;
 // Past a handful of agents, finding one by name beats scrolling
@@ -265,7 +267,14 @@ const Rail: FC<
         modelsOf,
         hasSeveralDatabases,
     } = useCatalogTables(view.project.id);
-    const [search, setSearch] = useState('');
+    const dispatch = useStudioDispatch();
+    const { search, toggled, limits } = useStudioSelector(
+        (state) => state.rail,
+    );
+    const setSearch = (next: string) =>
+        dispatch(railActions.changed({ search: next }));
+    const setToggled = (next: Record<string, boolean>) =>
+        dispatch(railActions.changed({ toggled: next }));
     const { agent: lensAgent, setAgentUuid: setLensAgentUuid } = useAgentLens(
         view.project.agents,
     );
@@ -273,7 +282,6 @@ const Rail: FC<
     const inLens = (explore: Explore) =>
         isUsableBy(explore, lensAgent?.uuid ?? null);
     const inCode = codeFiles !== null && onOpenFiles !== null;
-    const [toggled, setToggled] = useState<Record<string, boolean>>({});
     const query = search.trim().toLowerCase();
     // The model whose page or file is open; its files show under it
     const openExplore =
@@ -324,10 +332,13 @@ const Rail: FC<
         (query !== '' || hasOneSchema || view.project.explores.length === 0);
     const areModelsOpen = toggled.models ?? true;
     // A long list is drawn a page at a time: thousands of rows at once make every keystroke wait
-    const [limits, setLimits] = useState<Record<string, number>>({});
     const limitOf = (key: string) => limits[key] ?? ROWS_AT_ONCE;
     const showMore = (key: string) =>
-        setLimits({ ...limits, [key]: limitOf(key) + ROWS_AT_ONCE });
+        dispatch(
+            railActions.changed({
+                limits: { ...limits, [key]: limitOf(key) + ROWS_AT_ONCE },
+            }),
+        );
     const listedModels = areModelsOpen || query !== '' ? models : [];
     const firstModels = listedModels.slice(0, limitOf('models'));
     // The open model is always in the list, however far down it sorts
@@ -393,7 +404,11 @@ const Rail: FC<
             onOpenFiles({ model: explore.name, path: null, field: null });
         else {
             // A repository model's files are known once its page loads, which then hands over to them
-            workspacePlace.wantsCode = staysInCode && repoFiles !== null;
+            dispatch(
+                placeActions.moved({
+                    wantsCode: staysInCode && repoFiles !== null,
+                }),
+            );
             view.select({ type: 'explore', exploreId: explore.id });
         }
     };

@@ -1659,7 +1659,7 @@ export class ScimService extends BaseService {
                 });
             }
 
-            const group = await this.groupsModel.getGroupWithMembers(groupUuid);
+            const group = await this.groupsModel.getGroup(groupUuid);
             if (group.organizationUuid !== organizationUuid) {
                 this.logger.info(
                     'SCIM: Group not found in organization for replace',
@@ -1702,31 +1702,32 @@ export class ScimService extends BaseService {
                 });
             }
 
-            const updatedGroup = await this.groupsModel.updateGroup({
-                updatedByUserUuid: null,
-                groupUuid,
-                update: {
-                    name: groupToUpdate.displayName,
-                    ...(groupToUpdate.members !== undefined
-                        ? {
-                              members: groupToUpdate.members.map((member) => ({
-                                  userUuid: member.value,
-                              })),
-                          }
-                        : {}),
-                },
-            });
+            const { before: previousGroup, after: updatedGroup } =
+                await this.groupsModel.updateGroup({
+                    updatedByUserUuid: null,
+                    groupUuid,
+                    buildUpdate: () => ({
+                        name: groupToUpdate.displayName,
+                        ...(groupToUpdate.members !== undefined
+                            ? {
+                                  members: groupToUpdate.members.map(
+                                      (member) => ({
+                                          userUuid: member.value,
+                                      }),
+                                  ),
+                              }
+                            : {}),
+                    }),
+                });
 
             recordGroupMembershipChange(account, organizationUuid, groupUuid, {
                 operation: 'replace',
                 memberUuids: updatedGroup.memberUuids,
             });
 
+            const previousMemberUuids = new Set(previousGroup.memberUuids);
             const addedMemberUuids = updatedGroup.memberUuids.filter(
-                (userUuid) =>
-                    !group.members.some(
-                        (member) => member.userUuid === userUuid,
-                    ),
+                (userUuid) => !previousMemberUuids.has(userUuid),
             );
             if (addedMemberUuids.length > 0) {
                 await this.ensureDefaultUserSpacesForUsers({
@@ -1738,9 +1739,9 @@ export class ScimService extends BaseService {
             this.logger.info('SCIM: Successfully replaced group', {
                 organizationUuid,
                 groupUuid,
-                oldName: group.name,
+                oldName: previousGroup.name,
                 newName: updatedGroup.name,
-                oldMemberCount: group.members.length,
+                oldMemberCount: previousGroup.memberUuids.length,
                 newMemberCount: updatedGroup.memberUuids.length,
             });
 
@@ -1748,10 +1749,10 @@ export class ScimService extends BaseService {
                 event: 'group.updated',
                 anonymousId: LightdashAnalytics.anonymousId,
                 properties: {
-                    organizationId: group.organizationUuid,
-                    groupId: group.uuid,
-                    name: group.name,
-                    countUsersInGroup: group.memberUuids.length,
+                    organizationId: previousGroup.organizationUuid,
+                    groupId: previousGroup.uuid,
+                    name: previousGroup.name,
+                    countUsersInGroup: previousGroup.memberUuids.length,
                     viaSso: false,
                     context: 'scim',
                 },
@@ -1818,15 +1819,14 @@ export class ScimService extends BaseService {
             ) {
                 throw new ForbiddenError();
             }
-            const existingGroup =
-                await this.groupsModel.getGroupWithMembers(groupUuid);
-            if (existingGroup.organizationUuid !== organizationUuid) {
+            const group = await this.groupsModel.getGroup(groupUuid);
+            if (group.organizationUuid !== organizationUuid) {
                 this.logger.info(
                     'SCIM: Group not found in organization for patch',
                     {
                         groupUuid,
                         organizationUuid,
-                        groupOrgUuid: existingGroup.organizationUuid,
+                        groupOrgUuid: group.organizationUuid,
                     },
                 );
                 throw new ScimError({
@@ -1835,55 +1835,58 @@ export class ScimService extends BaseService {
                     scimType: 'noTarget',
                 });
             }
-            const existingScimGroup =
-                this.convertLightdashGroupToScimGroup(existingGroup);
-            // use lib to construct patched group object
-            const patchedScimGroup = scimPatch(
-                existingScimGroup,
-                patchOp.Operations,
-            ) as ScimGroup;
-            this.logger.info('SCIM: Applied patch operations to group', {
-                organizationUuid,
-                groupUuid,
-                oldName: existingGroup.name,
-                newName: patchedScimGroup.displayName,
-                oldMemberCount: existingGroup.members.length,
-                newMemberCount: (patchedScimGroup.members ?? []).length,
-            });
-            if (!patchedScimGroup.displayName) {
-                throw new ScimError({
-                    detail: 'displayName is required',
-                    status: 400,
-                    scimType: 'invalidValue',
+            // Patch the group as it is under the row lock, so parallel PATCHes don't overwrite each other
+            const { before: existingGroup, after: updatedGroup } =
+                await this.groupsModel.updateGroup({
+                    updatedByUserUuid: null,
+                    groupUuid,
+                    buildUpdate: (currentGroup) => {
+                        const patchedScimGroup = scimPatch(
+                            this.convertLightdashGroupToScimGroup(currentGroup),
+                            patchOp.Operations,
+                        ) as ScimGroup;
+                        this.logger.info(
+                            'SCIM: Applied patch operations to group',
+                            {
+                                organizationUuid,
+                                groupUuid,
+                                oldName: currentGroup.name,
+                                newName: patchedScimGroup.displayName,
+                                oldMemberCount: currentGroup.memberUuids.length,
+                                newMemberCount: (patchedScimGroup.members ?? [])
+                                    .length,
+                            },
+                        );
+                        if (!patchedScimGroup.displayName) {
+                            throw new ScimError({
+                                detail: 'displayName is required',
+                                status: 400,
+                                scimType: 'invalidValue',
+                            });
+                        }
+                        return {
+                            name: patchedScimGroup.displayName,
+                            ...(patchedScimGroup.members !== undefined
+                                ? {
+                                      members: patchedScimGroup.members.map(
+                                          (member) => ({
+                                              userUuid: member.value,
+                                          }),
+                                      ),
+                                  }
+                                : {}),
+                        };
+                    },
                 });
-            }
-            const updatedGroup = await this.groupsModel.updateGroup({
-                updatedByUserUuid: null,
-                groupUuid,
-                update: {
-                    name: patchedScimGroup.displayName,
-                    ...(patchedScimGroup.members !== undefined
-                        ? {
-                              members: patchedScimGroup.members.map(
-                                  (member) => ({
-                                      userUuid: member.value,
-                                  }),
-                              ),
-                          }
-                        : {}),
-                },
-            });
 
             recordGroupMembershipChange(account, organizationUuid, groupUuid, {
                 operation: 'replace',
                 memberUuids: updatedGroup.memberUuids,
             });
 
+            const previousMemberUuids = new Set(existingGroup.memberUuids);
             const addedMemberUuids = updatedGroup.memberUuids.filter(
-                (userUuid) =>
-                    !existingGroup.members.some(
-                        (member) => member.userUuid === userUuid,
-                    ),
+                (userUuid) => !previousMemberUuids.has(userUuid),
             );
             if (addedMemberUuids.length > 0) {
                 await this.ensureDefaultUserSpacesForUsers({
@@ -2572,14 +2575,16 @@ export class ScimService extends BaseService {
     private static buildUserSchemaAttributes(): ScimSchemaAttribute[] {
         // Type-safe field mapping - TypeScript will catch if ScimUser interface changes
         type ScimUserFieldMap = {
-            [K in keyof Omit<
-                ScimUser,
-                | 'schemas'
-                | 'id'
-                | 'externalId'
-                | 'meta'
-                | ScimSchemaType.LIGHTDASH_USER_EXTENSION
-            >]: ScimSchemaAttribute;
+            [
+                K in keyof Omit<
+                    ScimUser,
+                    | 'schemas'
+                    | 'id'
+                    | 'externalId'
+                    | 'meta'
+                    | ScimSchemaType.LIGHTDASH_USER_EXTENSION
+                >
+            ]: ScimSchemaAttribute;
         };
 
         // These attributes should match the ScimUser interface

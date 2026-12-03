@@ -229,21 +229,19 @@ export const limitTileSourcesToVisible = (
     return Object.fromEntries(
         Object.entries(sourcesByTile).map(([tileUuid, sources]) => [
             tileUuid,
-            sources.map(
-                (source): DashboardTileSource => ({
-                    ...source,
-                    hiddenKeyFields: source.hiddenKeyFields.filter((field) =>
-                        allowedHiddenFieldIds.has(getItemId(field)),
+            sources.map((source): DashboardTileSource => ({
+                ...source,
+                hiddenKeyFields: source.hiddenKeyFields.filter((field) =>
+                    allowedHiddenFieldIds.has(getItemId(field)),
+                ),
+                joinKeyTargetByFieldId: Object.fromEntries(
+                    Object.entries(source.joinKeyTargetByFieldId).filter(
+                        ([from, to]) => isShown(from) && isShown(to),
                     ),
-                    joinKeyTargetByFieldId: Object.fromEntries(
-                        Object.entries(source.joinKeyTargetByFieldId).filter(
-                            ([from, to]) => isShown(from) && isShown(to),
-                        ),
-                    ),
-                    hiddenExecutableFieldIds:
-                        source.hiddenExecutableFieldIds.filter(isShown),
-                }),
-            ),
+                ),
+                hiddenExecutableFieldIds:
+                    source.hiddenExecutableFieldIds.filter(isShown),
+            })),
         ]),
     );
 };

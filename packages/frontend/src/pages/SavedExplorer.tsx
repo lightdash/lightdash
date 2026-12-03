@@ -82,8 +82,9 @@ const SavedExplorerContent = memo(() => {
 const SavedExplorerSession = () => {
     const savedChart = useExplorerSelector(selectSavedChart);
     const isEditMode = useExplorerSelector(selectIsEditMode);
+    // Keyed on the chart too: the store fills in after the first render, and a merge restores only on mount
     const versionKey = isEditMode
-        ? 'editing'
+        ? `editing-${savedChart?.uuid ?? 'loading'}`
         : JSON.stringify(pickSavedChartVersion(savedChart));
     const savedChartRun = useMemo(
         () => getSavedMergeChartRun(savedChart ?? null, isEditMode),

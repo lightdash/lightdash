@@ -202,6 +202,13 @@ export type PivotChartData = {
     columnCount: number | undefined;
 };
 
+export type PivotTableData = {
+    columns: string[];
+    rows: RawResultRow[];
+    columnTypes: Record<string, DimensionType>;
+    columnsConfig: VizColumnsConfig;
+};
+
 // TODO: This type is used by both the cartesian and pie chart data models,
 // even though it is clearly a cartesian type. Pie should have something that doesn't
 // include the x and y options. A future improvement would be to have different

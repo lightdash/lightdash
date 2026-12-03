@@ -42,20 +42,18 @@ const setup = () => {
     };
     const rules = {
         get: vi.fn(async () => ({ source: 'marked_person' })),
-        list: vi.fn(
-            async (): Promise<OrganizationAgentIdentityRule[]> => [
-                {
-                    warehouseType: WarehouseTypes.SNOWFLAKE,
-                    source: 'marked_person',
-                    projectsMissingAiServiceAccount: null,
-                },
-                {
-                    warehouseType: WarehouseTypes.BIGQUERY,
-                    source: 'marked_person',
-                    projectsMissingAiServiceAccount: null,
-                },
-            ],
-        ),
+        list: vi.fn(async (): Promise<OrganizationAgentIdentityRule[]> => [
+            {
+                warehouseType: WarehouseTypes.SNOWFLAKE,
+                source: 'marked_person',
+                projectsMissingAiServiceAccount: null,
+            },
+            {
+                warehouseType: WarehouseTypes.BIGQUERY,
+                source: 'marked_person',
+                projectsMissingAiServiceAccount: null,
+            },
+        ]),
         set: vi.fn(async () => ({
             previousSource: 'marked_person',
             changed: true,

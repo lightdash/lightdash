@@ -158,37 +158,30 @@ const aggregationTransformed = aggregationCustomMetricSchema
     .extend({
         filters: metricFiltersSchema.default(null),
     })
-    .transform(
-        (cm): Omit<AdditionalMetric, 'sql'> => ({
-            table: cm.table,
-            name: cm.name,
-            label: cm.label,
-            description: cm.description,
-            baseDimensionName: extractFieldNameFromFieldId(
-                cm.table,
-                cm.baseDimensionName,
-            ),
-            type: cm.type,
-            filters: cm.filters?.length
-                ? cm.filters.map(
-                      (f): MetricFilterRule => ({
-                          id: uuid(),
-                          target: {
-                              fieldRef: fieldIdToFieldRef(
-                                  f.filter.fieldId,
-                                  f.table,
-                              ),
-                          },
-                          operator: f.filter.operator,
-                          values: 'values' in f.filter ? f.filter.values : [],
-                          ...('settings' in f.filter
-                              ? { settings: f.filter.settings }
-                              : {}),
-                      }),
-                  )
-                : undefined,
-        }),
-    );
+    .transform((cm): Omit<AdditionalMetric, 'sql'> => ({
+        table: cm.table,
+        name: cm.name,
+        label: cm.label,
+        description: cm.description,
+        baseDimensionName: extractFieldNameFromFieldId(
+            cm.table,
+            cm.baseDimensionName,
+        ),
+        type: cm.type,
+        filters: cm.filters?.length
+            ? cm.filters.map((f): MetricFilterRule => ({
+                  id: uuid(),
+                  target: {
+                      fieldRef: fieldIdToFieldRef(f.filter.fieldId, f.table),
+                  },
+                  operator: f.filter.operator,
+                  values: 'values' in f.filter ? f.filter.values : [],
+                  ...('settings' in f.filter
+                      ? { settings: f.filter.settings }
+                      : {}),
+              }))
+            : undefined,
+    }));
 
 // Kept for compatibility with existing imports — same shape as before.
 export const customMetricBaseSchemaTransformed = aggregationTransformed;

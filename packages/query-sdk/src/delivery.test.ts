@@ -20,7 +20,9 @@ describe('toDeliveryQuery', () => {
 
     it('prefers an explicit name over the query label', () => {
         const q = query('orders').label('From label');
-        expect(toDeliveryQuery(q, 'From argument')?.label).toBe('From argument');
+        expect(toDeliveryQuery(q, 'From argument')?.label).toBe(
+            'From argument',
+        );
     });
 
     it('falls back to a null label when the query has none', () => {
@@ -44,8 +46,10 @@ describe('toDeliveryQuery', () => {
 
     it('prefers an explicit name over a linked chart label', () => {
         expect(
-            toDeliveryQuery(savedChart('chart-1', 'From chart'), 'From argument')
-                ?.label,
+            toDeliveryQuery(
+                savedChart('chart-1', 'From chart'),
+                'From argument',
+            )?.label,
         ).toBe('From argument');
     });
 

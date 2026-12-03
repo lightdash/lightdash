@@ -1,7 +1,6 @@
 import { subject } from '@casl/ability';
 import {
     DirectAccessResourceType,
-    FeatureFlags,
     getDashboardDeleteAccess,
     ContentReviewContentType,
     ContentType,
@@ -100,7 +99,6 @@ import {
 import { useProject } from '../../../hooks/useProject';
 import { useProjectUrlIdentifier } from '../../../hooks/useProjectRoute';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
-import { useServerFeatureFlag } from '../../../hooks/useServerOrClientFeatureFlag';
 import useApp from '../../../providers/App/useApp';
 import { type TilePreAggregateStatus } from '../../../providers/Dashboard/types';
 import useTracking from '../../../providers/Tracking/useTracking';
@@ -255,9 +253,11 @@ const DashboardHeader = memo(
                 : [],
         );
         const [isDetailsOpen, setIsDetailsOpen] = useState(false);
-        // Shared by the full and the narrow menu, so an open menu survives
-        // the header collapsing under it
-        const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
+        // Only one of the two menus may be open: an open twin treats a press
+        // on the other's dropdown as an outside click and closes it mid-click
+        const [openActionsMenu, setOpenActionsMenu] = useState<
+            'full' | 'narrow' | null
+        >(null);
         const [showsExampleChanges, setShowsExampleChanges] = useState(false);
         const [isRefreshOptionsOpen, setIsRefreshOptionsOpen] = useState(false);
         const [isUpdating, setIsUpdating] = useState(false);
@@ -410,14 +410,10 @@ const DashboardHeader = memo(
         // Read-only, so verification does not restrict it
         const userCanViewPreAggregateAudit = hasDashboardManageAbility;
         const canAuthorDashboard = authoringEnabled && userCanManageDashboard;
-        const { data: dashboardControlsFlag } = useServerFeatureFlag(
-            FeatureFlags.DashboardControls,
-        );
         // The unsaved changes status next to Save replaces the badge
         const showEditingBadge =
             isEditMode &&
             userCanManageDashboard &&
-            dashboardControlsFlag?.enabled === true &&
             pendingSettingsChanges === null;
         const canEditDashboard =
             canAuthorDashboard && !isEditMode && !isFullscreen;
@@ -516,12 +512,18 @@ const DashboardHeader = memo(
         // outside the header's container, so the narrow menu is its own instance
         const renderActionsMenu = (narrow: boolean) => {
             const collapsed = compact || narrow;
+            const variant = narrow ? 'narrow' : 'full';
             return (
                 <Menu
                     data-testid={narrow ? undefined : 'dashboard-header-menu'}
                     returnFocus={!isDirectAccessModalOpen}
-                    opened={isActionsMenuOpen}
-                    onChange={setIsActionsMenuOpen}
+                    opened={openActionsMenu === variant}
+                    onChange={(opened) =>
+                        setOpenActionsMenu((current) => {
+                            if (opened) return variant;
+                            return current === variant ? null : current;
+                        })
+                    }
                     position="bottom"
                     withArrow
                     disabled={

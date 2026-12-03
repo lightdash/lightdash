@@ -2,7 +2,6 @@ import { type DefaultLabelFormatterCallbackParams } from 'echarts';
 import { getFirstIndexColumns } from '../pivot/utils';
 import { type AnyType } from '../types/any';
 import { DimensionType } from '../types/field';
-import { type RawResultRow } from '../types/results';
 import {
     PieChartTooltipLabelMaxLength,
     type ChartKind,
@@ -23,6 +22,7 @@ import {
     VizIndexType,
     type PivotChartData,
     type PivotChartLayout,
+    type PivotTableData,
     type VizConfigErrors,
     type VizPieChartConfig,
     type VizPieChartDisplay,
@@ -345,14 +345,8 @@ export class PieChartDataModel {
         return pivotedChartData;
     }
 
-    getPivotedTableData(): // TODO: pass display options and use them
-
-        | {
-              columns: string[];
-              rows: RawResultRow[];
-              columnTypes: Record<string, DimensionType>;
-          }
-        | undefined {
+    // TODO: pass display options and use them
+    getPivotedTableData(): PivotTableData | undefined {
         const transformedData = this.pivotedChartData;
         if (!transformedData) {
             return undefined;
@@ -362,6 +356,7 @@ export class PieChartDataModel {
             columns: Object.keys(transformedData.results[0]) ?? [],
             rows: transformedData.results,
             columnTypes: getColumnTypes(transformedData.columns),
+            columnsConfig: {},
         };
     }
 

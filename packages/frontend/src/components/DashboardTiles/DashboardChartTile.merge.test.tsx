@@ -5,6 +5,7 @@ import {
     DimensionType,
     FieldType,
     FilterOperator,
+    getTotalFilterRules,
     MERGE_TABLE_NAME,
     MergeJoinType,
     MetricType,
@@ -685,10 +686,20 @@ describe('DashboardChartTile embedded "Explore from here"', () => {
         expect(explored.metricQuery).toEqual(filteredMetricQuery);
     });
 
-    it('opens a merged chart from its own primary query', async () => {
+    it('opens a merged chart with the dashboard filters each source ran with', async () => {
         const explored = await exploreFromMinimalTile(dashboardChartReadyQuery);
+        const ruleTargets = (filters: MetricQuery['filters'] | undefined) =>
+            getTotalFilterRules(filters ?? {}).map((r) => r.target.fieldId);
 
-        expect(explored).toBe(chart);
+        expect(explored.uuid).toBe(chart.uuid);
+        expect(ruleTargets(explored.metricQuery.filters)).toEqual([
+            statusFilter('orders').target.fieldId,
+        ]);
+        expect(
+            Object.values(explored.merge!.queries).map((query) =>
+                ruleTargets(query.filters),
+            ),
+        ).toEqual([[statusFilter('payments').target.fieldId]]);
     });
 
     it('opens the Explore with the parameter values the tile ran with', async () => {

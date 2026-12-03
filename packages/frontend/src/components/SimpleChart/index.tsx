@@ -285,7 +285,8 @@ const SimpleChart: FC<SimpleChartProps> = memo(
         const hasCategoryAxis = isCategoryAxis(
             (layout?.flipAxes
                 ? baseEChartsOptions?.yAxis
-                : baseEChartsOptions?.xAxis)?.[0],
+                : baseEChartsOptions?.xAxis
+            )?.[0],
         );
         const axisFields = useMemo(
             () =>

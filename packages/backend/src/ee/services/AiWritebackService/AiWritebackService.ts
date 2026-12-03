@@ -3501,9 +3501,9 @@ export class AiWritebackService extends BaseService {
                 performance.now() - runStartedAt,
                 'error',
             );
-            if (
-                !(error instanceof WritebackAgentAccessError && error.isRefusal)
-            )
+            if (!(
+                error instanceof WritebackAgentAccessError && error.isRefusal
+            ))
                 Sentry.captureException(error, {
                     tags: {
                         errorType: 'AiWritebackRunFailed',

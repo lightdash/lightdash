@@ -4,7 +4,6 @@ import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
 import { useDashboardUnmetFilterRequirements } from '../../dashboard/store';
 
 export type FilterChipRequirementState = {
-    showRequirementIcon: boolean;
     isRequirementUnmet: boolean;
     requirementTooltip: string;
 };
@@ -29,8 +28,6 @@ export const useFilterChipRequirementState = (
             !!filterRule.requiredGroupId && !filterRule.required;
 
         return {
-            showRequirementIcon:
-                !!filterRule.required || !!filterRule.requiredGroupId,
             isRequirementUnmet,
             requirementTooltip: getUiString(
                 isGroupMember

@@ -21,7 +21,7 @@ import {
     useDefaultDateZoomGranularity,
 } from '../dashboard/store';
 import filterClasses from '../dashboardFilters/ActiveFilters/Filter.module.css';
-import { DateZoomControlMenuItems } from '../dateZoom/components/DateZoomControlPills';
+import { DateZoomControlMenuItems } from '../dateZoom/components/DateZoomControlMenuItems';
 import { useEligibleDateZoomTiles } from '../dateZoom/hooks';
 import { getGranularityLabel } from '../dateZoom/utils';
 import { useControlContractClasses } from './controlContractClasses';

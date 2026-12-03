@@ -37,6 +37,7 @@ export * from './queryPipelineExamples';
 export * from './toolComposerQueryArgs';
 export * from './toolGetPullRequestDiffArgs';
 export * from './toolReadContentArgs';
+export * from './toolPageArgs';
 export * from './toolResolveUrlArgs';
 export * from './mcpToolListExploresArgs';
 export * from './toolDashboardV2Args';

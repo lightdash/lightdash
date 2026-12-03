@@ -21,6 +21,7 @@ import {
     type AiWritebackWorkstream,
     type DataAppAnalysisLimits,
     type DataAppModelVisibility,
+    type PageToolBrowserResult,
 } from '@lightdash/common';
 import { Knex } from 'knex';
 
@@ -599,6 +600,7 @@ export type AiPromptContextEntityType =
     | 'review_finding'
     | 'preview_environment'
     | 'semantic_model'
+    | 'page'
     | 'data_app_element'
     | 'composer_node'
     | 'data_app_restore'
@@ -647,6 +649,11 @@ export type AiPromptDataAppSnapshot = {
     version: number | null;
 };
 
+// What the open page showed at a glance, stored in runtime_overrides.
+export type AiPromptPageSnapshot = {
+    summary: string | null;
+};
+
 export type DbAiPromptContext = {
     ai_prompt_context_uuid: string;
     ai_prompt_uuid: string;
@@ -669,6 +676,7 @@ export type DbAiPromptContext = {
         | AiPromptComposerNodeSnapshot
         | AiPromptDataAppRestoreSnapshot
         | AiPromptDataAppSnapshot
+        | AiPromptPageSnapshot
         | AiPromptSkillSnapshot
         | null;
     created_at: Date;
@@ -856,6 +864,20 @@ export type AiSqlApprovalTable = Knex.CompositeTableType<
     DbAiSqlApproval,
     Pick<DbAiSqlApproval, 'tool_call_id' | 'decision'> &
         Partial<Pick<DbAiSqlApproval, 'decided_by_user_uuid'>>,
+    never
+>;
+
+export const AiPageToolResultTableName = 'ai_page_tool_result';
+
+export type DbAiPageToolResult = {
+    tool_call_id: string;
+    result: PageToolBrowserResult;
+    created_at: Date;
+};
+
+export type AiPageToolResultTable = Knex.CompositeTableType<
+    DbAiPageToolResult,
+    Pick<DbAiPageToolResult, 'tool_call_id' | 'result'>,
     never
 >;
 

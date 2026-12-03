@@ -41,23 +41,13 @@ interface FilterFieldSelectProps {
     tiles: DashboardTile[];
     tabs: DashboardTab[];
     activeTabUuid: string | undefined;
-    selectedField: DashboardFilterableField | undefined;
     onChange: (field: DashboardFilterableField) => void;
-    // Mounts with the list open; the caller gives the input focus
-    defaultOpened?: boolean;
-    // Shows "Select a field to filter" above the input
-    withLabel?: boolean;
-    // Replaces the placeholders the input has open and closed
-    placeholder?: string;
+    placeholder: string;
     // Renders the list in a portal, for a host that clips its overflow
     withinPortal?: boolean;
     isPickerSearch?: boolean;
     getRowHint?: (field: DashboardFilterableField) => string;
     isFirstMatchSelected?: boolean;
-    popoverProps?: {
-        onOpen?: () => void;
-        onClose?: () => void;
-    };
 }
 
 // Flattened virtual list item types
@@ -71,24 +61,15 @@ const GROUP_HEADER_HEIGHT = 28;
 const SECTION_HEADER_HEIGHT = 30;
 const DROPDOWN_MAX_HEIGHT = 300;
 
-const getSelectedFieldLabel = (field: DashboardFilterableField) =>
-    isField(field)
-        ? `${field.tableLabel} ${field.label}`
-        : getItemLabelWithoutTableName(field);
-
 const FilterFieldSelect: FC<FilterFieldSelectProps> = ({
     fields,
     availableTileFilters,
     tiles,
     tabs,
     activeTabUuid,
-    selectedField,
     onChange,
-    defaultOpened = false,
-    withLabel = true,
     withinPortal = false,
-    placeholder: placeholderOverride,
-    popoverProps,
+    placeholder,
     getRowHint,
     isPickerSearch = false,
     isFirstMatchSelected = false,
@@ -98,16 +79,15 @@ const FilterFieldSelect: FC<FilterFieldSelectProps> = ({
     const [debouncedSearch] = useDebouncedValue(search, 150);
     const scrollRef = useRef<HTMLDivElement>(null);
 
+    // Mounts with the list open; the caller gives the input focus
     const combobox = useCombobox({
-        defaultOpened,
+        defaultOpened: true,
         onDropdownOpen: () => {
             combobox.updateSelectedOptionIndex('active');
-            popoverProps?.onOpen?.();
         },
         onDropdownClose: () => {
             combobox.resetSelectedOption();
             setSearch('');
-            popoverProps?.onClose?.();
         },
     });
 
@@ -222,10 +202,6 @@ const FilterFieldSelect: FC<FilterFieldSelectProps> = ({
         combobox.closeDropdown();
     };
 
-    const selectedFieldId = selectedField
-        ? getOptionValue(selectedField)
-        : null;
-
     const renderVirtualItem = useCallback(
         (item: VirtualItem) => {
             switch (item.type) {
@@ -259,7 +235,6 @@ const FilterFieldSelect: FC<FilterFieldSelectProps> = ({
                                     ? `${getItemLabelWithoutTableName(item.field)}, ${isField(item.field) ? item.field.tableLabel : ''}, ${getRowHint(item.field)}`
                                     : undefined
                             }
-                            active={fieldId === selectedFieldId}
                             className={`${styles.option} ${item.dimmed ? styles.dimmedOption : ''}`}
                         >
                             <Tooltip
@@ -303,32 +278,13 @@ const FilterFieldSelect: FC<FilterFieldSelectProps> = ({
                 }
             }
         },
-        [getOptionValue, selectedFieldId, getRowHint],
+        [getOptionValue, getRowHint],
     );
 
     const isOpen = combobox.dropdownOpened;
-    const selectedLabel = selectedField
-        ? getSelectedFieldLabel(selectedField)
-        : null;
-
-    const placeholder =
-        placeholderOverride ??
-        (isOpen
-            ? (selectedLabel ??
-              getUiString('filters.config.searchFieldPlaceholder'))
-            : getUiString('filters.config.selectFilterPlaceholder'));
 
     return (
         <div>
-            {withLabel && (
-                <Text size="sm" mb={4}>
-                    {getUiString('filters.config.selectField')}{' '}
-                    <Text component="span" c="red">
-                        *
-                    </Text>
-                </Text>
-            )}
-
             <Combobox
                 store={combobox}
                 onOptionSubmit={handleOptionSubmit}
@@ -339,10 +295,10 @@ const FilterFieldSelect: FC<FilterFieldSelectProps> = ({
                     <InputBase
                         radius="md"
                         size="xs"
-                        value={isOpen ? search : (selectedLabel ?? '')}
+                        value={isOpen ? search : ''}
                         aria-label={
                             isFirstMatchSelected || isPickerSearch
-                                ? placeholderOverride
+                                ? placeholder
                                 : undefined
                         }
                         placeholder={placeholder}
@@ -355,11 +311,7 @@ const FilterFieldSelect: FC<FilterFieldSelectProps> = ({
                         onClick={() => combobox.openDropdown()}
                         onBlur={() => combobox.closeDropdown()}
                         leftSection={
-                            selectedField && !isOpen ? (
-                                <FieldIcon item={selectedField} />
-                            ) : (
-                                <MantineIcon icon={IconSearch} color="dimmed" />
-                            )
+                            <MantineIcon icon={IconSearch} color="dimmed" />
                         }
                         rightSection={
                             isPickerSearch ? undefined : (

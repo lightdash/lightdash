@@ -77,21 +77,20 @@ const createMockSpacePermissionModel = () => ({
                 Record<string, OrganizationSpaceAccessWithCustomRole[]>
             >
         >(),
-    getSpaceInfo:
-        vi.fn<
-            (
-                spaceUuids: string[],
-                options?: { trx?: Knex },
-            ) => Promise<
-                Record<
-                    string,
-                    {
-                        projectUuid: string;
-                        organizationUuid: string;
-                    }
-                >
+    getSpaceInfo: vi.fn<
+        (
+            spaceUuids: string[],
+            options?: { trx?: Knex },
+        ) => Promise<
+            Record<
+                string,
+                {
+                    projectUuid: string;
+                    organizationUuid: string;
+                }
             >
-        >(),
+        >
+    >(),
     getGroupAccess: vi.fn(),
     getUserMetadataByUuids: vi.fn(),
     getPaginatedUserMetadata: vi.fn(),

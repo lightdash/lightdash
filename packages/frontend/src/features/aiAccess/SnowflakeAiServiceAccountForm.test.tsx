@@ -74,6 +74,8 @@ const upload = (name = 'agent.p8') =>
         target: { files: [new File(['key'], name)] },
     });
 const save = () => screen.getByRole('button', { name: 'Test and save' });
+const fileInput = () =>
+    screen.getByLabelText('Private key', { exact: false, selector: 'button' });
 beforeEach(() => {
     vi.clearAllMocks();
     readers = [];
@@ -108,27 +110,29 @@ describe('Snowflake AI service account form', () => {
             );
         },
     );
-    it('requires a user, role, warehouse and PEM private key', () => {
+    it('names each blank required field when Test and save is clicked', () => {
         setup();
-        expect(save()).toBeDisabled();
         fill();
         expect(save()).toBeEnabled();
-        for (const label of ['User', 'Role', 'Warehouse', 'Private key']) {
+        for (const [label, message] of [
+            ['User', 'Enter a user.'],
+            ['Role', 'Enter a role.'],
+            ['Warehouse', 'Enter a warehouse.'],
+            ['Private key', 'Upload or paste the private key.'],
+        ]) {
             const field = screen.getByLabelText(label, {
                 exact: false,
                 selector: 'input, textarea',
             }) as HTMLInputElement;
             const previous = field.value;
             change(label, ' ');
-            expect(save()).toBeDisabled();
+            fireEvent.click(save());
+            expect(screen.getByText(message)).toBeVisible();
             change(label, previous);
+            expect(screen.queryByText(message)).not.toBeInTheDocument();
         }
-        change(
-            'Private key',
-            '-----BEGIN PUBLIC KEY-----\nYWJj\n-----END PUBLIC KEY-----',
-        );
-        expect(save()).toBeDisabled();
         expect(sharedLightdashApi).not.toHaveBeenCalled();
+        expect(sharedLightdashApi.response).not.toHaveBeenCalled();
     });
     it('accepts an encrypted PKCS#1 PEM with traditional headers and sends the key unchanged', async () => {
         const { privateKey } = generateKeyPairSync('rsa', {
@@ -176,7 +180,11 @@ describe('Snowflake AI service account form', () => {
         setup();
         fill();
         change('Private key', invalid);
-        expect(save()).toBeDisabled();
+        fireEvent.click(save());
+        expect(
+            screen.getByText('Paste the whole private key', { exact: false }),
+        ).toBeVisible();
+        expect(sharedLightdashApi.response).not.toHaveBeenCalled();
     });
     it('saves without a prior Test and returns the server observation', async () => {
         const { onSaved, onClose } = setup();
@@ -340,10 +348,17 @@ describe('Snowflake AI service account form', () => {
                     selector: 'input, textarea',
                 }),
             ).toHaveValue('');
-            expect(save()).toBeDisabled();
+            fireEvent.click(save());
+            expect(
+                screen.getByText('Upload or paste the private key.'),
+            ).toBeVisible();
             change('Private key', pem);
             fireEvent.click(screen.getByLabelText('Upload file'));
-            expect(save()).toBeDisabled();
+            fireEvent.click(save());
+            expect(
+                screen.getByText('Upload or paste the private key.'),
+            ).toBeVisible();
+            expect(sharedLightdashApi.response).not.toHaveBeenCalled();
         },
     );
     it('ignores stale reads and reports file read errors', () => {
@@ -357,10 +372,12 @@ describe('Snowflake AI service account form', () => {
             first.onload?.();
             readers[1].onerror?.();
         });
-        expect(screen.getByRole('alert')).toHaveTextContent(
+        expect(fileInput()).toHaveAccessibleDescription(
             'Could not read the private key file.',
         );
-        expect(save()).toBeDisabled();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+        fireEvent.click(save());
+        expect(sharedLightdashApi.response).not.toHaveBeenCalled();
     });
     it('ignores a pending file read after switching to paste or unmounting', () => {
         const { unmount } = setup();
@@ -386,7 +403,7 @@ describe('Snowflake AI service account form', () => {
     it('rejects other file extensions', () => {
         setup();
         upload('key.txt');
-        expect(screen.getByRole('alert')).toHaveTextContent(
+        expect(fileInput()).toHaveAccessibleDescription(
             'Choose a .p8 or .pem file.',
         );
         expect(readers).toHaveLength(0);
@@ -412,6 +429,73 @@ describe('Snowflake AI service account form', () => {
         );
         setup();
         expect(screen.queryByRole('status')).not.toBeInTheDocument();
-        expect(save()).toBeDisabled();
+        fireEvent.click(save());
+        expect(screen.getByText('Enter a user.')).toBeVisible();
+        expect(sharedLightdashApi.response).not.toHaveBeenCalled();
+    });
+});
+
+describe('Snowflake AI service account form key feedback', () => {
+    const generated = generateKeyPairSync('rsa', { modulusLength: 2048 })
+        .privateKey.export({ format: 'pem', type: 'pkcs8' })
+        .toString()
+        .trim();
+    const keyBody = generated
+        .split('\n')
+        .filter((line) => !line.startsWith('-----'))
+        .join('\n');
+    const fillWithKey = (key: string) => {
+        change('User', 'submitted_user');
+        change('Role', 'submitted_role');
+        change('Warehouse', 'warehouse');
+        fireEvent.click(screen.getByLabelText('Paste key'));
+        change('Private key', key);
+    };
+    it.each([
+        ['without its BEGIN and END lines', keyBody],
+        ['with its line breaks removed', generated.replace(/\n/g, '')],
+        ['with literal \\n sequences', generated.replace(/\n/g, '\\n')],
+    ])('accepts a key pasted %s and sends it unchanged', async (_, key) => {
+        setup();
+        fillWithKey(key);
+        fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+        await screen.findByRole('status');
+        expect(
+            JSON.parse(mockedLightdashApi.mock.calls[0][0].body as string)
+                .credentials.privateKey,
+        ).toBe(key);
+    });
+    it.each([
+        [
+            'text that is not a key',
+            'not a key',
+            'including the -----BEGIN PRIVATE KEY----- and -----END PRIVATE KEY----- lines',
+        ],
+        [
+            'a public key',
+            '-----BEGIN PUBLIC KEY-----\nYWJj\n-----END PUBLIC KEY-----',
+            'This is a public key.',
+        ],
+    ])('tells the user why %s cannot be tested or saved', (_, key, message) => {
+        setup();
+        fillWithKey(key);
+        for (const name of ['Test', 'Test and save']) {
+            fireEvent.click(screen.getByRole('button', { name }));
+            expect(screen.getByText(message, { exact: false })).toBeVisible();
+        }
+        expect(sharedLightdashApi).not.toHaveBeenCalled();
+        expect(sharedLightdashApi.response).not.toHaveBeenCalled();
+    });
+    it('lists every missing field when the empty form is submitted', () => {
+        setup();
+        fireEvent.click(save());
+        for (const message of [
+            'Enter a user.',
+            'Upload or paste the private key.',
+            'Enter a role.',
+            'Enter a warehouse.',
+        ])
+            expect(screen.getByText(message)).toBeVisible();
+        expect(sharedLightdashApi.response).not.toHaveBeenCalled();
     });
 });

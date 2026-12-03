@@ -7,7 +7,8 @@ type Props = Omit<
     'dateZoomsCount' | 'isControlsBar'
 >;
 
-const WithNamedZooms: FC<Props> = (props) => {
+/** The collapsed summary: counts the named date zooms and reads as a controls bar. */
+export const DashboardControlsSummary: FC<Props> = (props) => {
     const dateZoomsCount = useNamedDateZoomCount();
     return (
         <DashboardFiltersBarSummary
@@ -17,13 +18,3 @@ const WithNamedZooms: FC<Props> = (props) => {
         />
     );
 };
-
-/** The collapsed summary; with the controls on, it counts the named date zooms and reads as a controls bar. */
-export const DashboardControlsSummary: FC<
-    Props & { isControlsEnabled: boolean }
-> = ({ isControlsEnabled, ...props }) =>
-    isControlsEnabled ? (
-        <WithNamedZooms {...props} />
-    ) : (
-        <DashboardFiltersBarSummary {...props} />
-    );

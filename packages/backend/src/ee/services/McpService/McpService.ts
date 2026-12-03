@@ -7066,6 +7066,7 @@ export class McpService extends BaseService {
                         );
                     }
                     toolArgs = { ...scopedArgs, agentUuid: pinnedAgentUuid };
+                    // eslint-disable-next-line no-param-reassign
                     cbArgs[0] = toolArgs;
                 }
                 const projectScope = mcpToolScopeArgsSchema.safeParse(toolArgs);

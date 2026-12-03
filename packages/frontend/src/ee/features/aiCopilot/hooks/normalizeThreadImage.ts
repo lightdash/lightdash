@@ -74,7 +74,7 @@ const inspectHeader = (
                 width: view.getUint32(16),
                 height: view.getUint32(20),
             });
-            for (let offset = 8; offset + 12 <= bytes.length; ) {
+            for (let offset = 8; offset + 12 <= bytes.length;) {
                 const size = view.getUint32(offset);
                 const end = offset + 12 + size;
                 if (end > bytes.length) throw malformed();
@@ -134,7 +134,7 @@ const inspectHeader = (
                 view.getUint8(offset) +
                 view.getUint8(offset + 1) * 256 +
                 view.getUint8(offset + 2) * 65536;
-            for (let offset = 12; offset + 8 <= bytes.length; ) {
+            for (let offset = 12; offset + 8 <= bytes.length;) {
                 const type = fourCC(bytes, offset);
                 const size = view.getUint32(offset + 4, true);
                 const start = offset + 8;
