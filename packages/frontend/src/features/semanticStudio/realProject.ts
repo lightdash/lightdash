@@ -174,7 +174,6 @@ export const buildRealProject = ({
     liveConnections,
     tablesConfiguration,
     agents,
-    draftedModels,
 }: {
     project: LightdashProject;
     explores: SummaryExplore[];
@@ -182,8 +181,6 @@ export const buildRealProject = ({
     liveConnections: ExternalConnectionListItem[];
     tablesConfiguration: TablesConfiguration;
     agents: StudioAgent[];
-    /** Models in the person's draft, kept even when the table selection leaves them out. */
-    draftedModels: string[];
 }): Project => {
     const warehouseType = project.warehouseConnection?.type;
     const warehouseLabel = warehouseType
@@ -248,10 +245,6 @@ export const buildRealProject = ({
             tablesConfiguration,
             agents,
         );
-        // Outside the table selection a model belongs to another project's scope, unless this draft is working on it
-        if (!exposure.explore.shown && !draftedModels.includes(summary.name)) {
-            return [];
-        }
         const source = sourceOf(summary);
         if (!source) return [];
         return [

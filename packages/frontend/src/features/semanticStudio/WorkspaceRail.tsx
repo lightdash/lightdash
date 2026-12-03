@@ -272,11 +272,6 @@ const Rail: FC<
     // Viewed as an agent, every list keeps only what it can use
     const inLens = (explore: Explore) =>
         isUsableBy(explore, lensAgent?.uuid ?? null);
-    // A table read by a model outside the selection is still modelled, for another scope
-    const describeReader = (model: string) =>
-        view.project.explores.some(({ name }) => name === model)
-            ? model
-            : `${model} (outside this project's table selection)`;
     const inCode = codeFiles !== null && onOpenFiles !== null;
     const [toggled, setToggled] = useState<Record<string, boolean>>({});
     const query = search.trim().toLowerCase();
@@ -853,7 +848,7 @@ const Rail: FC<
                                                             {readers.length >
                                                             0 ? (
                                                                 <Tooltip
-                                                                    label={`Base table of ${readers.map(describeReader).join(', ')}`}
+                                                                    label={`Base table of ${readers.join(', ')}`}
                                                                 >
                                                                     <Box
                                                                         className={

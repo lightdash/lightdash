@@ -87,7 +87,6 @@ const SemanticStudioPage: FC = () => {
     // A draft kept in the app is laid over the published list, which is then the same on and off the draft.
     const status = useSemanticLayerStatus(projectUuid ?? '');
     const readsPublished = !!status?.enabled && keepsSemanticLayerDraft(status);
-    // Every model, shown in Explore or not; Studio applies the table selection itself
     const viewExplores = useStudioExplores(
         projectUuid,
         !!projectUuid && !readsPublished,
@@ -178,9 +177,6 @@ const SemanticStudioPage: FC = () => {
                       liveConnections: liveConnections.data ?? [],
                       tablesConfiguration: exposure.tablesConfiguration,
                       agents: exposure.agents,
-                      draftedModels: (listedDraft?.models ?? []).map(
-                          ({ model }) => model,
-                      ),
                   })
                 : null,
         [

@@ -97,18 +97,18 @@ export const findCheckedOutModel = (
 ): SemanticLayerDraftModel | null =>
     checkout?.draft?.models.find((entry) => entry.model === model) ?? null;
 
-// Every model, in Explore or not, with its own field tags so agent reach is read from the list
+// The models in the table selection, with their own field tags so agent reach is read from the list
 const STUDIO_EXPLORES_QUERY =
-    'filtered=false&includePreAggregates=false&includeFieldTags=true';
+    'filtered=true&includePreAggregates=false&includeFieldTags=true';
 
-/** The explore list Studio reads: every model, with the tags that decide which agents can use it. */
+/** The explore list Studio reads: the table selection's models, with the tags that decide which agents can use it. */
 export const useStudioExplores = (
     projectUuid: string | undefined,
     enabled: boolean,
 ) => {
     const lightdashApi = useLightdashApi();
     return useQuery<ApiExploresResults, ApiError>({
-        queryKey: ['tables', projectUuid, 'all', 'with-field-tags'],
+        queryKey: ['tables', projectUuid, 'filtered', 'with-field-tags'],
         queryFn: () =>
             lightdashApi<ApiExploresResults>({
                 url: `/projects/${projectUuid}/explores?${STUDIO_EXPLORES_QUERY}`,
@@ -132,7 +132,7 @@ export const usePublishedExplores = (
     const lightdashApi = useLightdashApi();
     return useQuery<ApiExploresResults, ApiError>({
         // Under `tables`, so whatever refreshes the explore list refreshes this.
-        queryKey: ['tables', projectUuid, 'all', PUBLISHED_VIEW],
+        queryKey: ['tables', projectUuid, 'filtered', PUBLISHED_VIEW],
         queryFn: () =>
             lightdashApi<ApiExploresResults>({
                 url: `/projects/${projectUuid}/explores?${STUDIO_EXPLORES_QUERY}`,

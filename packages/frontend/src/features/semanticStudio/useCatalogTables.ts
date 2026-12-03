@@ -33,7 +33,6 @@ const parseTableReference = (reference: string): TableRef | null => {
 /** The warehouse's tables and the models that read each one as their base table. A model over a query or a join names no table, so it matches none. */
 export const useCatalogTables = (projectUuid: string) => {
     const { data: catalog, isLoading } = useTables({ projectUuid });
-    // Every model, shown in Explore or not: a hidden model still reads its table
     const { data: explores } = useStudioExplores(projectUuid, true);
     const split = useMemo(() => {
         const hasSeveralDatabases = Object.keys(catalog ?? {}).length > 1;

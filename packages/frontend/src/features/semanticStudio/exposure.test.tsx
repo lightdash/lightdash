@@ -68,7 +68,8 @@ const buildProject = (draftedModels: string[], agents = AGENTS) =>
         explores: [
             summary('orders', ['finance', 'sales']),
             summary('payments', ['finance']),
-            summary('staging_events', ['staging']),
+            // The server lists the table selection; a draft lays its own models over it
+            ...draftedModels.map((name) => summary(name, ['staging'])),
         ],
         externalSources: [],
         liveConnections: [],
@@ -79,7 +80,6 @@ const buildProject = (draftedModels: string[], agents = AGENTS) =>
             },
         },
         agents,
-        draftedModels,
     });
 
 const permissions = {
@@ -179,12 +179,6 @@ const render = (drafted: string[] = []) =>
     );
 
 describe('Studio exposure', () => {
-    it('leaves out models outside the table selection', () => {
-        render();
-        expect(screen.getByText('orders')).toBeInTheDocument();
-        expect(screen.queryByText('staging_events')).not.toBeInTheDocument();
-    });
-
     it('keeps a drafted model outside the selection, marked hidden', () => {
         render(['staging_events']);
         expect(screen.getByText('staging_events')).toBeInTheDocument();
