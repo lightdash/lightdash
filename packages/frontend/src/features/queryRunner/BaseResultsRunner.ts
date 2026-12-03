@@ -79,14 +79,14 @@ export class BaseResultsRunner implements IResultsRunner {
         columnNames,
         runPivotQuery,
         projectUuid,
-        columnTypes = {},
+        columnTypes,
     }: {
         rows: RawResultRow[];
         columnNames: string[];
         fields: SqlRunnerField[];
         runPivotQuery: RunPivotQuery;
         projectUuid?: string;
-        columnTypes?: Record<string, DimensionType>;
+        columnTypes: Record<string, DimensionType>;
     }) {
         this.runPivotQuery = runPivotQuery;
         this.projectUuid = projectUuid;
@@ -232,8 +232,7 @@ export class BaseResultsRunner implements IResultsRunner {
         return Object.keys(this.rows[0]);
     }
 
-    // SqlRunnerFieldType merges DATE and TIMESTAMP into TIME, so the table
-    // reads the warehouse type from here to tell them apart.
+    // SqlRunnerFieldType merges DATE and TIMESTAMP; these types keep them apart
     getColumnTypes() {
         return this.columnTypes;
     }

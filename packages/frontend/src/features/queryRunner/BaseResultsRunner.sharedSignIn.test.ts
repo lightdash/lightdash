@@ -8,6 +8,7 @@ test('reports a failed visualization run with its project', async () => {
     window.addEventListener(SHARED_SIGN_IN_QUERY_FAILED, listener);
     const runner = new BaseResultsRunner({
         fields: [],
+        columnTypes: {},
         rows: [],
         columnNames: [],
         projectUuid: 'project-a',

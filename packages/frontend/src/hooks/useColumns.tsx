@@ -481,10 +481,7 @@ export const getValueCell = (
     }
 
     // Default text rendering
-    const formatted = formatRowValueFromWarehouse(
-        value,
-        info.table.options.meta?.columnTypes?.[info.column.id],
-    );
+    const formatted = formatRowValueFromWarehouse(value);
     return <span>{formatted}</span>;
 };
 

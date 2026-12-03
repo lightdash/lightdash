@@ -1,5 +1,4 @@
 import {
-    type DimensionType,
     type ItemsMap,
     type PivotReference,
     type VizColumnsConfig,
@@ -37,8 +36,6 @@ declare module '@tanstack/react-table' {
     interface TableMeta<_TData extends RowData> {
         columnStats?: ColumnStatsMap;
         columnsConfig?: VizColumnsConfig;
-        // Warehouse type per column for raw (SQL runner) result tables
-        columnTypes?: Record<string, DimensionType>;
         // Widest formatted label per column, used to reserve a constant
         // label gutter so "bars in cells" scale against the same track width
         barLabelMaxMap?: Record<string, string>;

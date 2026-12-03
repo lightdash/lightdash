@@ -658,16 +658,6 @@ export const ContentPanel: FC<{ toolbarActions?: ReactNode }> = ({
         return parts.join(' · ');
     }, [queryResults, showLimitText, defaultQueryLimit]);
 
-    const resultsColumnTypes = useMemo(
-        () =>
-            Object.fromEntries(
-                (queryResults?.columns ?? []).flatMap((column) =>
-                    column.type ? [[column.reference, column.type]] : [],
-                ),
-            ),
-        [queryResults],
-    );
-
     useEffect(() => {
         if (!limit) {
             dispatch(setSqlLimit(defaultQueryLimit));
@@ -1259,7 +1249,6 @@ export const ContentPanel: FC<{ toolbarActions?: ReactNode }> = ({
                                                 }
                                                 enableJsonViewer
                                                 density="compact"
-                                                columnTypes={resultsColumnTypes}
                                                 flexProps={{
                                                     h: '100%',
                                                 }}
@@ -1327,6 +1316,7 @@ export const ContentPanel: FC<{ toolbarActions?: ReactNode }> = ({
                                                                     .tableData
                                                                     ?.rows ?? []
                                                             }
+                                                            columnTypes={resultsRunner.getColumnTypes()}
                                                             flexProps={{
                                                                 mah: '100%',
                                                             }}

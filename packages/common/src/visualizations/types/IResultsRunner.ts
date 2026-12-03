@@ -20,8 +20,7 @@ export interface IResultsRunner {
 
     getRows(): RawResultRow[];
 
-    // Warehouse type per column, used to format raw values in tables
-    getColumnTypes?(): Record<string, DimensionType>;
+    getColumnTypes(): Record<string, DimensionType>;
 
     getPivotQueryDimensions(): VizIndexLayoutOptions[];
 

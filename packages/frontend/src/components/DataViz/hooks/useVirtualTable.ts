@@ -1,5 +1,5 @@
 import {
-    TableDataModel,
+    formatRawDateValue,
     type DimensionType,
     type RawResultRow,
     type VizColumnsConfig,
@@ -57,11 +57,12 @@ export const useVirtualTable = ({
             columnNames.map((name) => ({
                 id: name,
                 // SQL aliases can contain literal dots, which accessorKey treats as nested paths.
-                accessorFn: TableDataModel.getColumnsAccessorFn(name),
+                accessorFn: (row) =>
+                    formatRawDateValue(row[name], columnTypes?.[name]),
                 header: columnsConfig?.[name]?.label || name,
                 cell: enableJsonViewer ? getJsonValueCell : getValueCell,
             })),
-        [columnNames, columnsConfig, enableJsonViewer],
+        [columnNames, columnsConfig, columnTypes, enableJsonViewer],
     );
     const table = useReactTable({
         data: rows,
@@ -88,12 +89,9 @@ export const useVirtualTable = ({
                 .filter(Boolean)
                 .join(' ');
             const values = sample.map((row) => {
-                const value = row[id];
+                const value = formatRawDateValue(row[id], columnTypes?.[id]);
                 if (isCompact && value == null) return 'null';
-                return formatRowValueFromWarehouse(
-                    value,
-                    meta?.columnTypes?.[id],
-                );
+                return formatRowValueFromWarehouse(value);
             });
             if (isCompact && columnTypes?.[id]) values.push(columnTypes[id]);
             return {
@@ -127,7 +125,6 @@ export const useVirtualTable = ({
         columnsConfig,
         columnTypes,
         sortConfig,
-        meta,
     ]);
     const columnWindow = useColumnWindow(viewport, layout, headers.length);
 

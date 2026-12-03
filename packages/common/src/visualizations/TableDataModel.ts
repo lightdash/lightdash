@@ -40,10 +40,6 @@ export class TableDataModel {
         return this.resultsRunner.getRows();
     }
 
-    public getColumnTypes() {
-        return this.resultsRunner.getColumnTypes?.() ?? {};
-    }
-
     public getRowsCount(): number {
         return this.getRows().length;
     }
@@ -89,10 +85,6 @@ export class TableDataModel {
 
     public getConfig() {
         return this.columnsConfig;
-    }
-
-    static getColumnsAccessorFn(column: string) {
-        return (row: RawResultRow) => row[column];
     }
 
     mergeConfig(chartKind: ChartKind.TABLE): VizTableConfig {

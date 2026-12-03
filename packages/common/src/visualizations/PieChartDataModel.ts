@@ -8,7 +8,7 @@ import {
     type ChartKind,
 } from '../types/savedCharts';
 import { type SqlRunnerQuery } from '../types/sqlRunner';
-import { applyCustomFormat } from '../utils/formatting';
+import { applyCustomFormat, formatRawDateValue } from '../utils/formatting';
 import { getLegendStyle } from './helpers/styles/legendStyles';
 import {
     formatColorIndicator,
@@ -431,7 +431,12 @@ export class PieChartDataModel {
                         );
                         return {
                             name: firstIndexColumn?.reference
-                                ? result[firstIndexColumn.reference]
+                                ? formatRawDateValue(
+                                      result[firstIndexColumn.reference],
+                                      this.resultsRunner.getColumnTypes()[
+                                          firstIndexColumn.reference
+                                      ],
+                                  )
                                 : '-',
                             groupId: firstIndexColumn?.reference,
                             // Pie chart uses only the first value column, though others
