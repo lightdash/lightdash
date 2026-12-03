@@ -371,6 +371,31 @@ describe('ProjectModel', () => {
             model.getDbtSourceIdentity(projectUuid),
         ).rejects.toBeInstanceOf(NotFoundError);
     });
+    describe('hasPrimaryExploreNameAllocations', () => {
+        test('reads the explore names that the first source owns', async () => {
+            tracker.on
+                .select('explore_name_allocations')
+                .response([{ name: 'customers' }]);
+
+            await expect(
+                model.hasPrimaryExploreNameAllocations(projectUuid),
+            ).resolves.toBe(true);
+            const [query] = tracker.history.select;
+            expect(query.sql).toContain('"source_key" = ');
+            expect(query.sql).toContain('"is_reserved" = ');
+            expect(query.bindings).toEqual(
+                expect.arrayContaining([projectUuid, 'primary', false]),
+            );
+        });
+
+        test('is false when the first source owns no explore names', async () => {
+            tracker.on.select('explore_name_allocations').response([]);
+
+            await expect(
+                model.hasPrimaryExploreNameAllocations(projectUuid),
+            ).resolves.toBe(false);
+        });
+    });
     describe('primary dbt source binding', () => {
         test('reads the binding from the primary row when it is a non-original connection', async () => {
             tracker.on
