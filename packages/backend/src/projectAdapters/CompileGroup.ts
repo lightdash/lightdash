@@ -226,6 +226,12 @@ const withSourceName = (
           }),
 });
 
+export const withSingleSourceName = (
+    manifest: DbtManifest,
+    sources: readonly { name: string }[],
+): DbtManifest =>
+    sources.length === 1 ? withSourceName(manifest, sources[0].name) : manifest;
+
 export const prepareIndividualSourceManifests = (
     sources: SourceManifest[],
     { nameSingleSource = false }: { nameSingleSource?: boolean } = {},
