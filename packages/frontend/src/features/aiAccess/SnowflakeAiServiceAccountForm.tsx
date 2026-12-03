@@ -12,14 +12,17 @@ import {
     Input,
     PasswordInput,
     SegmentedControl,
+    SimpleGrid,
     Stack,
     Text,
     Textarea,
     TextInput,
 } from '@mantine/core';
 import { useForm } from '@mantine/form';
+import { IconUpload } from '@tabler/icons-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import Callout from '../../components/common/Callout';
+import MantineIcon from '../../components/common/MantineIcon';
 import MantineModal from '../../components/common/MantineModal';
 import { useSaveAiServiceAccount, useTestAiServiceAccount } from './api';
 import { getSnowflakeAiPrincipal } from './snowflakeAiPrincipal';
@@ -234,6 +237,8 @@ export const SnowflakeAiServiceAccountForm = ({
             <Stack gap="sm">
                 <TextInput
                     label="User"
+                    placeholder="AI_AGENT"
+                    autoComplete="off"
                     required
                     disabled={busy}
                     {...form.getInputProps('user')}
@@ -242,6 +247,8 @@ export const SnowflakeAiServiceAccountForm = ({
                     <Stack gap="xs">
                         <SegmentedControl
                             aria-label="Private key input"
+                            size="xs"
+                            w="fit-content"
                             value={mode}
                             disabled={busy}
                             data={[
@@ -258,6 +265,13 @@ export const SnowflakeAiServiceAccountForm = ({
                                 id={privateKeyId}
                                 required
                                 accept=".p8,.pem"
+                                placeholder="Choose a .p8 or .pem file"
+                                leftSection={
+                                    <MantineIcon
+                                        icon={IconUpload}
+                                        color="dimmed"
+                                    />
+                                }
                                 value={file}
                                 onChange={readFile}
                                 disabled={busy}
@@ -268,36 +282,47 @@ export const SnowflakeAiServiceAccountForm = ({
                             <Textarea
                                 id={privateKeyId}
                                 required
-                                minRows={5}
+                                autosize
+                                minRows={4}
+                                maxRows={8}
+                                spellCheck={false}
+                                autoComplete="off"
+                                placeholder={
+                                    '-----BEGIN PRIVATE KEY-----\n…\n-----END PRIVATE KEY-----'
+                                }
+                                ff="monospace"
+                                fz="xs"
                                 disabled={busy}
                                 {...form.getInputProps('privateKey')}
                             />
                         )}
                     </Stack>
                 </Input.Wrapper>
-                {fileError && (
-                    <Callout variant="danger" role="alert">
-                        {fileError}
-                    </Callout>
-                )}
                 <PasswordInput
                     label="Passphrase (optional)"
+                    description="Only needed for an encrypted key."
                     autoComplete="new-password"
                     disabled={busy}
                     {...form.getInputProps('privateKeyPass')}
                 />
-                <TextInput
-                    label="Role"
-                    required
-                    disabled={busy}
-                    {...form.getInputProps('role')}
-                />
-                <TextInput
-                    label="Warehouse"
-                    required
-                    disabled={busy}
-                    {...form.getInputProps('warehouse')}
-                />
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+                    <TextInput
+                        label="Role"
+                        placeholder="AI_AGENT_ROLE"
+                        autoComplete="off"
+                        required
+                        disabled={busy}
+                        {...form.getInputProps('role')}
+                    />
+                    <TextInput
+                        label="Warehouse"
+                        placeholder="AI_AGENT_WH"
+                        autoComplete="off"
+                        required
+                        disabled={busy}
+                        {...form.getInputProps('warehouse')}
+                    />
+                </SimpleGrid>
                 <SnowflakeAiServiceAccountFeedback
                     result={test.data ?? null}
                     error={save.error ?? test.error}

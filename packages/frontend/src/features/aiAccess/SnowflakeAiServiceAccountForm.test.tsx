@@ -74,6 +74,8 @@ const upload = (name = 'agent.p8') =>
         target: { files: [new File(['key'], name)] },
     });
 const save = () => screen.getByRole('button', { name: 'Test and save' });
+const fileInput = () =>
+    screen.getByLabelText('Private key', { exact: false, selector: 'button' });
 beforeEach(() => {
     vi.clearAllMocks();
     readers = [];
@@ -370,9 +372,10 @@ describe('Snowflake AI service account form', () => {
             first.onload?.();
             readers[1].onerror?.();
         });
-        expect(screen.getByRole('alert')).toHaveTextContent(
+        expect(fileInput()).toHaveAccessibleDescription(
             'Could not read the private key file.',
         );
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
         fireEvent.click(save());
         expect(sharedLightdashApi.response).not.toHaveBeenCalled();
     });
@@ -400,7 +403,7 @@ describe('Snowflake AI service account form', () => {
     it('rejects other file extensions', () => {
         setup();
         upload('key.txt');
-        expect(screen.getByRole('alert')).toHaveTextContent(
+        expect(fileInput()).toHaveAccessibleDescription(
             'Choose a .p8 or .pem file.',
         );
         expect(readers).toHaveLength(0);
