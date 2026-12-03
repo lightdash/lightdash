@@ -2110,7 +2110,7 @@ A custom chart type is chosen the same way: by its own description first, then a
           "type": "string",
         },
         "message": {
-          "description": "Optional static message included with every delivery. Ignored when aiAugmentationPrompt is set (the AI writes the message instead).",
+          "description": "Static message included with every delivery, or null for none. Ignored when aiAugmentationPrompt is set (the AI writes the message instead).",
           "type": [
             "string",
             "null",
@@ -5011,7 +5011,7 @@ Example B — "Revenue by month with year-over-year comparison"
                     "type": "string",
                   },
                   "filters": {
-                    "description": "Optional filters for conditional metrics. Each filter needs a fieldId discovered via field search and the table name.",
+                    "description": "Filters for conditional metrics, or null for none. Each filter needs a fieldId discovered via field search and the table name.",
                     "items": {
                       "additionalProperties": false,
                       "properties": {
@@ -16619,7 +16619,7 @@ Example B — "Revenue by month with year-over-year comparison"
                     "type": "string",
                   },
                   "filters": {
-                    "description": "Optional filters for conditional metrics. Each filter needs a fieldId discovered via field search and the table name.",
+                    "description": "Filters for conditional metrics, or null for none. Each filter needs a fieldId discovered via field search and the table name.",
                     "items": {
                       "additionalProperties": false,
                       "properties": {
@@ -22557,7 +22557,7 @@ Reading the result: the values describe observed data, not the permitted filter 
               "type": "null",
             },
           ],
-          "description": "Optional filters to scope the value search. If supplied, always include type, dimensions, metrics, and tableCalculations; use null or [] for every unused category. Never construct a partial filter group. Filtered fields must exist in the selected explore or be referenced from custom metrics.",
+          "description": "Filters to scope the value search, or null for none. When set, always include type, dimensions, metrics, and tableCalculations; use null or [] for every unused category. Never construct a partial filter group. Filtered fields must exist in the selected explore or be referenced from custom metrics.",
         },
         "query": {
           "description": "Candidate text to match within field values, e.g. "complete" for a status. Without candidate text only curated field metadata values come back reliably, and an empty warehouse-backed search may be rejected, so never use it to enumerate a column.",

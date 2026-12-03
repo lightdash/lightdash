@@ -82,7 +82,7 @@ export const toolCreateScheduledDeliveryArgsSchema = z.object({
         .string()
         .nullable()
         .describe(
-            'Optional static message included with every delivery. Ignored when aiAugmentationPrompt is set (the AI writes the message instead).',
+            'Static message included with every delivery, or null for none. Ignored when aiAugmentationPrompt is set (the AI writes the message instead).',
         ),
     targets: z
         .array(

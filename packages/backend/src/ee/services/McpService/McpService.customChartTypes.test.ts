@@ -306,7 +306,7 @@ describe('McpService list_custom_chart_types', () => {
             .mockResolvedValue({ output: pageOne, skippedOnPage: 0 });
         await createServer(vi.fn(), true, list);
 
-        const parsed = parseListInput({});
+        const parsed = parseListInput({ page: null });
         expect(parsed.success).toBe(true);
         const result = await callList(parsed.success ? parsed.data : {});
 
@@ -334,7 +334,7 @@ describe('McpService list_custom_chart_types', () => {
         });
         await createServer(vi.fn(), true, list);
 
-        const parsed = parseListInput({ page: '3' });
+        const parsed = parseListInput({ page: 3 });
         expect(parsed.success).toBe(true);
         const result = await callList(parsed.success ? parsed.data : {});
 

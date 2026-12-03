@@ -1037,14 +1037,6 @@ describe('MCP tool contracts', () => {
             (tool) => classicContracts.get(tool.name) !== JSON.stringify(tool),
         );
 
-        expect(
-            [...tools, ...composerOnlyTools]
-                .filter(({ inputSchema }) =>
-                    JSON.stringify(inputSchema).includes('"$ref"'),
-                )
-                .map(({ name }) => name),
-        ).toEqual([]);
-
         expect({ prompts, tools }).toMatchSnapshot();
         expect(composerOnlyTools).toMatchSnapshot(
             'composer query path tools that differ from classic',
@@ -1110,17 +1102,6 @@ describe('MCP tool contracts', () => {
             throw new Error('search_field_values was not registered');
         }
 
-        const inputSchema = z.object(registered.config.inputSchema);
-        const baseArgs = {
-            table: 'orders',
-            fieldId: 'orders_status',
-            projectUuid: '00000000-0000-0000-0000-000000000000',
-        };
-        const omittedFilters = inputSchema.parse(baseArgs);
-        expect(omittedFilters).toMatchObject({ filters: null });
-        expect(omittedFilters).toEqual(
-            inputSchema.parse({ ...baseArgs, filters: null }),
-        );
         expect({
             name: registered.name,
             title: registered.config.title,

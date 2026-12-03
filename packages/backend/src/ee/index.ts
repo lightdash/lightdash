@@ -1824,7 +1824,7 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     storageClient: clients.getResultsFileStorageClient(),
                     featureFlagModel: models.getFeatureFlagModel(),
                 }),
-            mcpService: ({ context, repository, models, prometheusMetrics }) =>
+            mcpService: ({ context, repository, models }) =>
                 new McpService({
                     agentActionLogModel: models.getAgentActionLogModel(),
                     aiAgentModel: models.getAiAgentModel<AiAgentModel>(),
@@ -1855,7 +1855,6 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     aiRouterService:
                         repository.getAiRouterService<AiRouterService>(),
                     aiWritebackService: repository.getAiWritebackService(),
-                    prometheusMetrics,
                 }),
             slackService: ({ repository, clients }) =>
                 new CommercialSlackService({

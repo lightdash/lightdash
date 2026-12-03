@@ -2559,7 +2559,7 @@ describe('MCP async query polling', () => {
         expect(projectService.searchFieldUniqueValues).not.toHaveBeenCalled();
     });
 
-    it('normalizes omitted expression search arguments before execution', async () => {
+    it('normalizes null and omitted expression search arguments before execution', async () => {
         const { projectService } = makeMcpService({
             explores: {
                 orders: makeExplore({ dimensionTags: [] }),
@@ -2573,6 +2573,7 @@ describe('MCP async query polling', () => {
             {
                 table: 'orders',
                 fieldId: 'orders_status',
+                query: null,
             },
             extra,
         );

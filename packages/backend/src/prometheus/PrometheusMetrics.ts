@@ -10,7 +10,6 @@ import {
     type AgentSuggestionsSource,
     type AiAgentMemoryConsolidationOperationType,
     type AiAgentMemoryConsolidationRejectionReason,
-    type McpInputAdaptation,
     type WarehousePhaseTimings,
 } from '@lightdash/common';
 import type { MotherduckCacheEvent } from '@lightdash/warehouses';
@@ -260,10 +259,6 @@ export default class PrometheusMetrics {
 
     public composerQueryStageDurationHistogram: prometheus.Histogram<
         'source' | 'stage'
-    > | null = null;
-
-    public mcpToolInputAdaptationCounter: prometheus.Counter<
-        'tool_name' | 'adaptation'
     > | null = null;
 
     // Live API source requests (PostHog, ...), by integration and outcome
@@ -985,13 +980,6 @@ export default class PrometheusMetrics {
                         ],
                         ...rest,
                     });
-
-                this.mcpToolInputAdaptationCounter = new prometheus.Counter({
-                    name: 'mcp_tool_input_adaptation_total',
-                    help: 'MCP tool calls accepted only because the served input schema coerced a non-number such as a string to a number (numberCoerced) or let a required nullable key be omitted (nullableKeyOmitted)',
-                    labelNames: ['tool_name', 'adaptation'],
-                    ...rest,
-                });
 
                 // Python and DuckDB composer query nodes, stage by stage
                 this.composerQueryStageDurationHistogram =
@@ -2319,16 +2307,6 @@ export default class PrometheusMetrics {
             { source, stage },
             durationMs,
         );
-    }
-
-    public incrementMcpToolInputAdaptation(
-        toolName: string,
-        adaptation: McpInputAdaptation,
-    ) {
-        this.mcpToolInputAdaptationCounter?.inc({
-            tool_name: toolName,
-            adaptation,
-        });
     }
 
     public observeApiSourceRequest(

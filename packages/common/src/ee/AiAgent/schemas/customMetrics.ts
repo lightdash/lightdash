@@ -96,7 +96,7 @@ export const aggregationCustomMetricSchema = z.object({
             `Aggregation type. If the base dimension type is STRING, TIMESTAMP, DATE, BOOLEAN, use COUNT_DISTINCT, COUNT, MIN, MAX. If NUMBER, use MIN, MAX, SUM, PERCENTILE, MEDIAN, AVERAGE, COUNT_DISTINCT, COUNT. If BOOLEAN, use COUNT_DISTINCT, COUNT.`,
         ),
     filters: metricFiltersSchema.describe(
-        'Optional filters for conditional metrics. Each filter needs a fieldId discovered via field search and the table name.',
+        'Filters for conditional metrics, or null for none. Each filter needs a fieldId discovered via field search and the table name.',
     ),
 });
 

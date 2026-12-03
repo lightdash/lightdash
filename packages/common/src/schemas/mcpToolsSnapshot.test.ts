@@ -16,6 +16,7 @@ describe('published create_content schema', () => {
             from: 'json',
             spaceSlug: 'jaffle',
             name: 'Orders',
+            description: null,
             pipeline: {},
             chart: {},
         },

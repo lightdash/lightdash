@@ -6,7 +6,6 @@ import {
     FILTER_EXPRESSION_AND_ONLY_GRAMMAR_DESCRIPTION,
     FILTER_EXPRESSION_GRAMMAR_DESCRIPTION,
 } from './filterExpressions';
-import { toMcpInputSchema } from './toMcpInputSchema';
 import {
     agentToolNames,
     findContentToolDefinition,
@@ -103,9 +102,7 @@ describe('defineTool', () => {
         const serializeMcp = (view: typeof mcpLegacy | typeof mcpExpression) =>
             JSON.stringify({
                 description: view.description,
-                inputSchema: toJsonSchema(toMcpInputSchema(view.inputSchema), {
-                    io: 'input',
-                }),
+                inputSchema: toJsonSchema(view.inputSchema, { io: 'input' }),
             });
         const contracts = {
             agentLegacy: serializeAgent(agentLegacy),
@@ -164,7 +161,7 @@ describe('defineTool', () => {
             cl100kTokens: 4_500,
             o200kTokens: 4_600,
         });
-        // Preserve at least a 44% agent reduction and a 60% Model Context
+        // Preserve at least a 44% agent reduction and a 55% Model Context
         // Protocol (MCP) reduction across bytes and both tokenizers.
         expectAtMostRatio(
             measurements.agentExpression,
@@ -174,7 +171,7 @@ describe('defineTool', () => {
         expectAtMostRatio(
             measurements.mcpExpression,
             measurements.mcpLegacy,
-            0.4,
+            0.45,
         );
     });
 
@@ -219,7 +216,7 @@ describe('defineTool', () => {
         ).toEqual({ type: 'error-text', value: 'Nope' });
     });
 
-    it('builds agent validation and leaves MCP input schemas to the server', () => {
+    it('builds agent validation and serves MCP the same input schema', () => {
         const sharedSchema = z.object({ value: z.string() });
         const input = {
             first: { value: 'one' },

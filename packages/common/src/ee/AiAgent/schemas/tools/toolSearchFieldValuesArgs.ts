@@ -13,11 +13,6 @@ import {
 } from '../outputMetadata';
 import { createToolSchema } from '../toolSchemaBuilder';
 
-const emptyFiltersInstructionByRuntime = {
-    agent: 'Set filters to null when the search does not need additional filters',
-    mcp: 'Omit filters when the search does not need additional filters',
-} satisfies Record<ToolDescriptionContext['runtime'], string>;
-
 const PURPOSE = `Purpose:
 Validate or disambiguate a candidate value for a specific dimension (e.g. a name or status) before filtering on it. Returns up to 100 unique values matching the query.`;
 
@@ -28,7 +23,6 @@ const SEARCH_RESULT_GUIDANCE =
     'Reading the result: the values describe observed data, not the permitted filter literals.';
 
 export const TOOL_SEARCH_FIELD_VALUES_DESCRIPTION = ({
-    runtime,
     toolName,
 }: ToolDescriptionContext): string => `Tool: ${toolName}
 
@@ -36,7 +30,7 @@ ${PURPOSE}
 
 Usage Tips:
 - ${SEARCH_ONLY_WHEN_UNCERTAIN}
-- ${emptyFiltersInstructionByRuntime[runtime]}
+- Set filters to null when the search does not need additional filters
 
 ${SEARCH_RESULT_GUIDANCE}
 `;
@@ -76,7 +70,7 @@ export const toolSearchFieldValuesArgsSchema = createToolSchema()
         filters: filtersSchemaV2
             .nullable()
             .describe(
-                'Optional filters to scope the value search. If supplied, always include type, dimensions, metrics, and tableCalculations; use null or [] for every unused category. Never construct a partial filter group. Filtered fields must exist in the selected explore or be referenced from custom metrics.',
+                'Filters to scope the value search, or null for none. When set, always include type, dimensions, metrics, and tableCalculations; use null or [] for every unused category. Never construct a partial filter group. Filtered fields must exist in the selected explore or be referenced from custom metrics.',
             ),
     })
     .build();
