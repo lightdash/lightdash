@@ -409,6 +409,18 @@ port = 443
 host = "api.bitbucket.org"          # Bitbucket Cloud writeback: branches and pull requests
 port = 443
 
+[[egress.allow]]
+host = "gitlab.com"                 # GitLab dbt projects: git clone over HTTPS, and writeback
+port = 443
+
+[[egress.allow]]
+host = "dev.azure.com"              # Azure DevOps dbt projects: git clone over HTTPS
+port = 443
+
+[[egress.allow]]
+host = "metadata.cloud.getdbt.com"  # dbt Cloud projects: the default Discovery API endpoint
+port = 443
+
 # Athena test account: the two regions of the multi-connection fixture. Each
 # Athena connection is regional, so a two-region test needs both sets.
 [[egress.allow]]
