@@ -597,7 +597,6 @@ export type BoundDuckdbQueryReferences = {
         storageClient: S3ResultsFileStorageClient;
         columns: QueryHistory['columns'];
     }[];
-    didWait: boolean;
 };
 
 export type RunDuckdbQueryArgs = {

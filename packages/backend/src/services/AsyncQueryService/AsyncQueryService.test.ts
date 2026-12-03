@@ -6571,7 +6571,7 @@ describe('AsyncQueryService', () => {
 
         await expect(
             wait({ orders: 'orders-uuid', top: 'top-uuid' }),
-        ).resolves.toHaveProperty('histories.top');
+        ).resolves.toHaveProperty('top');
         await expect(
             wait({ orders: 'orders-uuid', deals: 'deals-uuid' }),
         ).rejects.toMatchObject({
@@ -20952,7 +20952,6 @@ describe('runDuckdbQuery', () => {
 
         it('never runs once its references complete', async () => {
             const {
-                service,
                 run,
                 runWarehouseQuery,
                 lookupCachedResultsFile,
@@ -20960,14 +20959,6 @@ describe('runDuckdbQuery', () => {
                 getByQueryUuid,
             } = buildService(cachedResults);
             getByQueryUuid.mockResolvedValue(cancelledRow);
-            vi.mocked(
-                service.queryHistoryModel.findManyByQueryUuids,
-            ).mockResolvedValueOnce({
-                'leg-uuid': {
-                    ...legHistory(1),
-                    status: QueryHistoryStatus.EXECUTING,
-                },
-            });
 
             await run(baseArgs({ references: queryReferences }));
 

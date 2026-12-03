@@ -49,7 +49,7 @@ export async function waitForComposerReferences({
     };
 
     await refresh();
-    if (pending.size === 0) return { ready, didWait: false };
+    if (pending.size === 0) return ready;
 
     let wake = Promise.withResolvers<void>();
     const onWake = () => wake.resolve();
@@ -61,7 +61,7 @@ export async function waitForComposerReferences({
             // Subscribe before the recheck to cover completion between reads.
             // eslint-disable-next-line no-await-in-loop
             await refresh();
-            if (pending.size === 0) return { ready, didWait: true };
+            if (pending.size === 0) return ready;
             const remaining = deadline - Date.now();
             if (remaining <= 0) {
                 throw referenceError(

@@ -12443,7 +12443,7 @@ export class AsyncQueryService extends ProjectService {
         projectUuid: string;
         references: Record<string, string>;
         labelByTable: Record<string, string>;
-    }): Promise<{ histories: Record<string, QueryHistory>; didWait: boolean }> {
+    }): Promise<Record<string, QueryHistory>> {
         // The model returns rows under the lowercase uuids Postgres stores
         const entries = Object.entries(references).map(
             ([table, uuid]) => [table, uuid.toLowerCase()] as const,
@@ -12464,7 +12464,7 @@ export class AsyncQueryService extends ProjectService {
             error.cause = cause;
             return markAlreadyReported(error);
         };
-        const { ready, didWait } = await waitForComposerReferences({
+        const ready = await waitForComposerReferences({
             uuids: [...tableByUuid.keys()],
             model: this.queryHistoryModel,
             notifier: this.queryCompletionNotifier,
@@ -12492,7 +12492,7 @@ export class AsyncQueryService extends ProjectService {
                 );
             }
         });
-        return { histories: Object.fromEntries(completed), didWait };
+        return Object.fromEntries(completed);
     }
 
     /**
@@ -12503,7 +12503,7 @@ export class AsyncQueryService extends ProjectService {
      */
     private buildQueryReferenceCtes(
         queryHistoryByTableName: Record<string, QueryHistory>,
-    ): Omit<BoundDuckdbQueryReferences, 'didWait'> {
+    ): BoundDuckdbQueryReferences {
         const bound = Object.entries(queryHistoryByTableName).map(
             ([tableName, queryHistory]) => {
                 if (
@@ -12963,7 +12963,7 @@ export class AsyncQueryService extends ProjectService {
             async (span) => {
                 const startedAt = Date.now();
                 try {
-                    const { histories } = await this.traceComposerQueryStage(
+                    const histories = await this.traceComposerQueryStage(
                         'python',
                         'wait_references',
                         { name: 'python.query.wait_references', attributes },
@@ -15505,7 +15505,6 @@ export class AsyncQueryService extends ProjectService {
             // A query cancelled while it waited on its references never runs
             if (
                 references.kind === 'queries' &&
-                bound.didWait &&
                 (await this.isQueryCancelled(queryUuid))
             )
                 return;
@@ -16206,29 +16205,27 @@ export class AsyncQueryService extends ProjectService {
                     referenceCtes: references.referenceCtes,
                     resultFileUris: [],
                     resultFiles: [],
-                    didWait: false,
                 };
             case 'queries': {
                 const referenceCount = Object.keys(
                     references.references,
                 ).length;
-                const { histories: completed, didWait } =
-                    await this.traceComposerQueryStage(
-                        'duckdb',
-                        'wait_references',
-                        {
-                            name: 'duckdb.query.wait_references',
-                            attributes: {
-                                'lightdash.referenceCount': referenceCount,
-                            },
+                const completed = await this.traceComposerQueryStage(
+                    'duckdb',
+                    'wait_references',
+                    {
+                        name: 'duckdb.query.wait_references',
+                        attributes: {
+                            'lightdash.referenceCount': referenceCount,
                         },
-                        () =>
-                            this.waitForQueryReferences({
-                                projectUuid,
-                                references: references.references,
-                                labelByTable: references.labelByTable,
-                            }),
-                    );
+                    },
+                    () =>
+                        this.waitForQueryReferences({
+                            projectUuid,
+                            references: references.references,
+                            labelByTable: references.labelByTable,
+                        }),
+                );
                 return this.traceComposerQueryStage(
                     'duckdb',
                     'bind_references',
@@ -16370,10 +16367,7 @@ export class AsyncQueryService extends ProjectService {
                                 kind: 'row_cap',
                             });
                         }
-                        return {
-                            ...this.buildQueryReferenceCtes(completed),
-                            didWait,
-                        };
+                        return this.buildQueryReferenceCtes(completed);
                     },
                 );
             }

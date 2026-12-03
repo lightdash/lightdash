@@ -502,8 +502,8 @@ describe('Composer DuckDB execution', () => {
         await recheck.promise;
         notifier.notify(upstream);
         await expect(completed).resolves.toEqual({
-            histories: { first: upstreamHistory, second: upstreamHistory },
-            didWait: true,
+            first: upstreamHistory,
+            second: upstreamHistory,
         });
         expect(Date.now()).toBe(started);
     });
