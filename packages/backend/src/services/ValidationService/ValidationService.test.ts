@@ -906,20 +906,22 @@ describe('validation', () => {
     });
 
     it.each([
-        [{ 'tile-uuid': ['region_group'] }, false],
+        [{ 'tile-uuid': [{ id: 'region_group', table: 'table' }] }, false],
         [{}, true],
         // Another tile's chart defines it: this tile's target still breaks
-        [{ 'other-tile-uuid': ['region_group'] }, true],
+        [{ 'other-tile-uuid': [{ id: 'region_group', table: 'table' }] }, true],
+        // Same id on another table is a different field
+        [{ 'tile-uuid': [{ id: 'region_group', table: 'events' }] }, true],
     ])(
-        'Should skip a dashboard filter on a tile chart custom dimension (tile ids %j, reported: %s)',
-        async (customDimensionIdsByTile, isReported) => {
+        'Should skip a dashboard filter on a tile chart custom dimension (tile dims %j, reported: %s)',
+        async (customDimensionsByTile, isReported) => {
             const target = { fieldId: 'region_group', tableName: 'table' };
             (
                 dashboardModel.findDashboardsForValidation as import('vitest').Mock
             ).mockImplementationOnce(async () => [
                 {
                     ...dashboardForValidation,
-                    customDimensionIdsByTile,
+                    customDimensionsByTile,
                     filters: {
                         dimensions: [
                             {
@@ -955,8 +957,8 @@ describe('validation', () => {
         ).mockImplementationOnce(async () => [
             {
                 ...dashboardForValidation,
-                customDimensionIdsByTile: {
-                    'other-tile-uuid': ['region_group'],
+                customDimensionsByTile: {
+                    'other-tile-uuid': [{ id: 'region_group', table: 'table' }],
                 },
                 filters: {
                     dimensions: [

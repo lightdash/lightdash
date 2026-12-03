@@ -46,7 +46,7 @@ describe('DashboardModel.findDashboardsForValidation (PostgreSQL)', () => {
                 saved_queries_version_id serial PRIMARY KEY, saved_query_id integer, created_at timestamptz
             );
             CREATE TABLE saved_queries_version_custom_sql_dimensions (
-                saved_queries_version_id integer, id text
+                saved_queries_version_id integer, id text, "table" text
             );
         `);
         await database<FixtureRow>('projects').insert({
@@ -89,6 +89,7 @@ describe('DashboardModel.findDashboardsForValidation (PostgreSQL)', () => {
                 saved_queries_version_id:
                     versionRows[index].saved_queries_version_id,
                 id,
+                table: 'orders',
             })),
         );
         if (dimensions.length > 0) {
@@ -152,8 +153,8 @@ describe('DashboardModel.findDashboardsForValidation (PostgreSQL)', () => {
             dashboardUuid,
         );
 
-        expect(dashboard.customDimensionIdsByTile).toEqual({
-            [tileA]: ['segment'],
+        expect(dashboard.customDimensionsByTile).toEqual({
+            [tileA]: [{ id: 'segment', table: 'orders' }],
             [tileB]: [],
         });
     });
@@ -173,8 +174,8 @@ describe('DashboardModel.findDashboardsForValidation (PostgreSQL)', () => {
             dashboardUuid,
         );
 
-        expect(dashboard.customDimensionIdsByTile).toEqual({
-            [tile]: ['newer_id'],
+        expect(dashboard.customDimensionsByTile).toEqual({
+            [tile]: [{ id: 'newer_id', table: 'orders' }],
         });
     });
 });

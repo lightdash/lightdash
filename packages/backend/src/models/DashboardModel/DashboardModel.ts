@@ -11,6 +11,7 @@ import {
     CreateDashboardLoomTile,
     CreateDashboardMarkdownTile,
     CreateDashboardSqlChartTile,
+    CustomSqlDimension,
     DashboardChartTile,
     DashboardDAO,
     DashboardDataAppTile,
@@ -791,8 +792,11 @@ export class DashboardModel {
             filters: DashboardFilters;
             parameters: DashboardParameters | null;
             chartUuids: string[];
-            /** Tile uuid to the custom SQL dimension ids its chart's latest version defines */
-            customDimensionIdsByTile: Record<string, string[]>;
+            /** Tile uuid to the custom SQL dimensions its chart's latest version defines */
+            customDimensionsByTile: Record<
+                string,
+                Pick<CustomSqlDimension, 'id' | 'table'>[]
+            >;
         }>
     > {
         const cteName = 'dashboard_last_version_cte';
@@ -848,8 +852,8 @@ export class DashboardModel {
                     chartUuids: this.database.raw(
                         `COALESCE(ARRAY_AGG(DISTINCT ${SavedChartsTableName}.saved_query_uuid) FILTER (WHERE ${SavedChartsTableName}.saved_query_uuid IS NOT NULL), '{}')`,
                     ),
-                    customDimensionIdsByTile: this.database.raw(
-                        `COALESCE(JSONB_OBJECT_AGG(${DashboardTileChartTableName}.dashboard_tile_uuid, (SELECT COALESCE(JSONB_AGG(cd.id), '[]') FROM ${SavedChartCustomSqlDimensionsTableName} cd WHERE cd.saved_queries_version_id = (SELECT MAX(v.saved_queries_version_id) FROM ${SavedChartVersionsTableName} v WHERE v.saved_query_id = ${SavedChartsTableName}.saved_query_id))) FILTER (WHERE ${SavedChartsTableName}.saved_query_uuid IS NOT NULL), '{}')`,
+                    customDimensionsByTile: this.database.raw(
+                        `COALESCE(JSONB_OBJECT_AGG(${DashboardTileChartTableName}.dashboard_tile_uuid, (SELECT COALESCE(JSONB_AGG(JSONB_BUILD_OBJECT('id', cd.id, 'table', cd.table)), '[]') FROM ${SavedChartCustomSqlDimensionsTableName} cd WHERE cd.saved_queries_version_id = (SELECT MAX(v.saved_queries_version_id) FROM ${SavedChartVersionsTableName} v WHERE v.saved_query_id = ${SavedChartsTableName}.saved_query_id))) FILTER (WHERE ${SavedChartsTableName}.saved_query_uuid IS NOT NULL), '{}')`,
                     ),
                 })
                 .from(cteName)
