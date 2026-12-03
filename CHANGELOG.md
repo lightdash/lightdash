@@ -1,3 +1,10 @@
+## [3.506.2](https://github.com/lightdash/lightdash/compare/3.506.1...3.506.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **sql-runner:** show dates in date-grouped chart series names ([#33968](https://github.com/lightdash/lightdash/issues/33968)) ([4483718](https://github.com/lightdash/lightdash/commit/4483718e67e453b4348bdb525a5b2dde2c240c19))
+
 ## [3.506.1](https://github.com/lightdash/lightdash/compare/3.506.0...3.506.1) (2026-12-03)
 
 
