@@ -7,7 +7,12 @@ import {
     getExternalModelNodesFromManifest,
     isDbtRpcManifestResults,
     isSupportedDbtAdapter,
+    sensitiveCredentialsFieldNames,
+    sensitiveDbtCredentialsFieldNames,
+    type CreateWarehouseCredentials,
+    type DbtLog,
     type DbtManifest,
+    type DbtProjectConfig,
 } from '@lightdash/common';
 import { DbtSourceError } from '../dbt/DbtSourceError';
 import Logger from '../logging/logger';
@@ -16,6 +21,7 @@ import {
     CompileInterruptedError,
     throwIfCompileAborted,
 } from '../scheduler/compileShutdown';
+import type { DbtTargetResult } from '../services/WarehouseClientFactory/CredentialResolver';
 import { stripTokensFromUrls } from './gitRepository';
 
 export type SourceFailurePhase = 'prepare' | 'manifest' | 'dependency';
@@ -43,14 +49,149 @@ export const isFatalSourceFailure = (error: unknown): boolean => {
 
 const MAX_FAILURE_REASON_LENGTH = 500;
 
+const MIN_MASKED_SECRET_LENGTH = 6;
+
+const SECRET_MASK = '*****';
+
+const collectStrings = (value: unknown): string[] => {
+    if (typeof value === 'string') return [value];
+    if (value === null || typeof value !== 'object') return [];
+    return Object.values(value).flatMap(collectStrings);
+};
+
+const mapStrings = (value: unknown, map: (text: string) => string): unknown => {
+    if (typeof value === 'string') return map(value);
+    if (Array.isArray(value))
+        return value.map((entry) => mapStrings(entry, map));
+    if (value === null || typeof value !== 'object') return value;
+    return Object.fromEntries(
+        Object.entries(value).map(([key, entry]) => [
+            key,
+            mapStrings(entry, map),
+        ]),
+    );
+};
+
+const READABLE_CREDENTIAL_FIELD_NAMES: readonly string[] = ['user'];
+
+const READABLE_KEYFILE_FIELD_NAMES: readonly string[] = [
+    'type',
+    'project_id',
+    'client_email',
+    'client_id',
+    'auth_uri',
+    'token_uri',
+    'auth_provider_x509_cert_url',
+    'client_x509_cert_url',
+    'universe_domain',
+];
+
+const READABLE_PROFILE_VARIABLE_SUFFIX = '_USER';
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const withoutFields = (
+    value: unknown,
+    fieldNames: readonly string[],
+): unknown =>
+    isRecord(value)
+        ? Object.entries(value)
+              .filter(([field]) => !fieldNames.includes(field))
+              .map(([, fieldValue]) => fieldValue)
+        : value;
+
+const valuesOfFields = (
+    value: object,
+    fieldNames: readonly string[],
+): unknown[] =>
+    Object.entries(value)
+        .filter(([field]) => fieldNames.includes(field))
+        .map(([, fieldValue]) => fieldValue);
+
+export class CompileSecretValues {
+    readonly #values = new Set<string>();
+
+    #add(values: unknown[]): void {
+        collectStrings(values)
+            .filter((value) => value.trim().length >= MIN_MASKED_SECRET_LENGTH)
+            .forEach((value) => {
+                [
+                    value,
+                    value.trim(),
+                    encodeURIComponent(value),
+                    JSON.stringify(value).slice(1, -1),
+                ].forEach((form) => this.#values.add(form));
+            });
+    }
+
+    addDbtConnection(config: DbtProjectConfig | null | undefined): void {
+        if (!config) return;
+        this.#add([
+            ...valuesOfFields(config, sensitiveDbtCredentialsFieldNames),
+            ...('environment' in config && Array.isArray(config.environment)
+                ? config.environment.map((variable) => variable.value)
+                : []),
+        ]);
+    }
+
+    addWarehouseCredentials(
+        credentials: CreateWarehouseCredentials | null | undefined,
+    ): void {
+        if (!credentials) return;
+        this.#add(
+            Object.entries(credentials)
+                .filter(
+                    ([field]) =>
+                        (
+                            sensitiveCredentialsFieldNames as readonly string[]
+                        ).includes(field) &&
+                        !READABLE_CREDENTIAL_FIELD_NAMES.includes(field),
+                )
+                .map(([field, value]) =>
+                    field === 'keyfileContents'
+                        ? withoutFields(value, READABLE_KEYFILE_FIELD_NAMES)
+                        : value,
+                ),
+        );
+    }
+
+    addDbtTarget(target: DbtTargetResult): void {
+        if (target.kind !== 'target') return;
+        this.#add([
+            Object.entries(target.environment)
+                .filter(
+                    ([name]) =>
+                        !name.endsWith(READABLE_PROFILE_VARIABLE_SUFFIX),
+                )
+                .map(([, value]) => value),
+            (target.files ?? []).map((file) => file.content),
+        ]);
+    }
+
+    mask(text: string): string {
+        return [...this.#values]
+            .sort((left, right) => right.length - left.length)
+            .reduce(
+                (masked, secret) => masked.split(secret).join(SECRET_MASK),
+                text,
+            );
+    }
+}
+
 const getUnderlyingError = (error: unknown): unknown =>
     error instanceof DbtSourceError && error.cause !== undefined
         ? getUnderlyingError(error.cause)
         : error;
 
-const sanitizeFailureReason = (reason: string): string =>
+const sanitizeFailureReason = (
+    reason: string,
+    secretValues: CompileSecretValues,
+): string =>
     stripTokensFromUrls(
-        reason.replace(/-----BEGIN[\s\S]*?(?:-----END[^-]*-----|$)/g, '*****'),
+        secretValues
+            .mask(reason)
+            .replace(/-----BEGIN[\s\S]*?(?:-----END[^-]*-----|$)/g, '*****'),
     )
         .replace(/\b(?:github_pat_|gh[pousr]_)[A-Za-z0-9_]+/g, '*****')
         .replace(/\b(?:glpat|gldt|glptt|gloas)-[A-Za-z0-9_.-]+/g, '*****')
@@ -62,7 +203,10 @@ const sanitizeFailureReason = (reason: string): string =>
         .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer *****')
         .replace(/(?:\/[^\s'"]*)?\/native_git_[A-Za-z0-9]+\//g, '');
 
-const getFailureReason = (error: unknown): string => {
+const getFailureReason = (
+    error: unknown,
+    secretValues: CompileSecretValues,
+): string => {
     const underlying = getUnderlyingError(error);
     const message = getErrorMessage(underlying);
     const errorLogMessages =
@@ -80,6 +224,7 @@ const getFailureReason = (error: unknown): string => {
             : [];
     const reason = sanitizeFailureReason(
         [message, errorLogMessages.join(' ')].filter(Boolean).join(': '),
+        secretValues,
     ).trim();
     return reason.length > MAX_FAILURE_REASON_LENGTH
         ? `${reason.slice(0, MAX_FAILURE_REASON_LENGTH - 1)}…`
@@ -114,7 +259,32 @@ export class SourceFailureIsolation {
         private readonly projectUuid: string,
         private readonly primarySourceUuid: string | null,
         private readonly onWarning: (warning: string) => Promise<void>,
+        private readonly secretValues: CompileSecretValues = new CompileSecretValues(),
     ) {}
+
+    sourceError(message: string, cause: unknown): DbtSourceError {
+        return SourceFailureIsolation.maskedSourceError(
+            message,
+            cause,
+            (text) => this.secretValues.mask(text),
+        );
+    }
+
+    private static maskedSourceError(
+        message: string,
+        cause: unknown,
+        mask: (text: string) => string,
+    ): DbtSourceError {
+        const logs =
+            cause instanceof DbtError || cause instanceof DbtSourceError
+                ? (cause.logs ?? [])
+                : [];
+        return new DbtSourceError(
+            mask(message),
+            cause,
+            logs.map((log) => mapStrings(log, mask) as DbtLog),
+        );
+    }
 
     async skip(
         sourceUuid: string,
@@ -139,7 +309,7 @@ export class SourceFailureIsolation {
             manifest: 'could not parse, list models, or validate the manifest',
             dependency: 'a referenced dbt source failed',
         };
-        const reason = getFailureReason(error);
+        const reason = getFailureReason(error, this.secretValues);
         const warning = `Source "${sourceName}" failed: ${reasons[phase]}; ${carriedExploreCount > 0 ? `kept its ${carriedExploreCount} explores from the last successful refresh` : 'no explores from a previous successful refresh are available; nothing was carried'}.${reason === '' ? '' : `\n${reason}`}`;
         await this.onWarning(warning);
         if (this.failedSourceUuids.length === 0) this.firstError = error;
@@ -160,9 +330,10 @@ export class SourceFailureIsolation {
     }
 
     everySourceFailedError(): DbtSourceError {
-        return new DbtSourceError(
+        return SourceFailureIsolation.maskedSourceError(
             ['Every source failed to compile.', ...this.warnings].join('\n'),
             this.firstError,
+            (text) => sanitizeFailureReason(text, this.secretValues),
         );
     }
 }

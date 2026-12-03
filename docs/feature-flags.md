@@ -761,7 +761,13 @@ dbt unique ID.
 A skipped source gets a warning that names the source on its first line and
 gives the reason on the next line: the git error, the dbt error, or the
 Lightdash YAML file and what is wrong in it. The reason leaves out credentials
-and is cut after 500 characters. The `dbt.compile.sourceSkipped` log line
+and is cut after 500 characters. Before the reason is saved or shown, every
+secret value that the compile holds (source credentials, source environment
+variable values, warehouse credentials and generated dbt profile variables,
+also in URL-encoded form) is replaced with `*****`. Values shorter than six
+characters are left to the credential patterns. Host names, schemas, branches,
+repositories, warehouse user names and the public fields of a service account
+key file stay. The `dbt.compile.sourceSkipped` log line
 carries the same reason. When no source compiles, the error lists each source
 with its reason. This applies with the flag on and off.
 
