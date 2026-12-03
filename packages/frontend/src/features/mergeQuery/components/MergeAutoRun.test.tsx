@@ -29,6 +29,7 @@ const state = vi.hoisted(() => ({
     },
     setup: {
         canRun: true,
+        isWaitingForParameters: false,
         handleRun: vi.fn(),
         mergeQuery: { sources: [], sorts: [] } as MergeQueryStub | null,
         setupStep: null as string | null,
@@ -57,10 +58,21 @@ describe('MergeAutoRun', () => {
         state.merge.mergeResults = null;
         state.merge.lastRunMergeQuery = null;
         state.setup.canRun = true;
+        state.setup.isWaitingForParameters = false;
         state.setup.mergeQuery = { sources: [], sorts: [] };
         state.setup.setupStep = null;
         state.setup.joinKeyErrors = [];
         state.setup.fanOut = [];
+    });
+
+    it('runs a restored merge only once its parameter lookups are done', () => {
+        state.setup.isWaitingForParameters = true;
+        const { rerender } = render(<MergeAutoRun />);
+        expect(state.setup.handleRun).not.toHaveBeenCalled();
+
+        state.setup.isWaitingForParameters = false;
+        rerender(<MergeAutoRun />);
+        expect(state.setup.handleRun).toHaveBeenCalledTimes(1);
     });
 
     it('runs a restored merge that passes the rules', () => {

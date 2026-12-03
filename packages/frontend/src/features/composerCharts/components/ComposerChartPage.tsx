@@ -154,9 +154,12 @@ export const ComposerChartPage: FC<Props> = ({ projectUuid, chart }) => {
         projectUuid,
         chart,
         parameters: runParameters,
-        enabled: !Object.values(dataDefaults).some(
-            ({ status }) => status === 'loading',
-        ),
+        // Only the chart's definitions say whether a value is looked up first
+        enabled:
+            !parametersQuery.isLoading &&
+            !Object.values(dataDefaults).some(
+                ({ status }) => status === 'loading',
+            ),
     });
     const {
         draw,

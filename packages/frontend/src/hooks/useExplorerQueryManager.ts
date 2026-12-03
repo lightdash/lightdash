@@ -293,7 +293,13 @@ export const useExplorerQueryManager = ({
         ],
     );
 
+    const isDataDefaultLoading = Object.values(dataDefaults).some(
+        ({ status }) => status === 'loading',
+    );
+
     const runQuery = useCallback((): boolean => {
+        // The arguments are missing a value until the lookup lands; the run stays pending
+        if (isDataDefaultLoading) return false;
         const mainQueryArgs = currentQueryArgs;
         if (!mainQueryArgs) return false;
 
@@ -341,6 +347,7 @@ export const useExplorerQueryManager = ({
             });
         return true;
     }, [
+        isDataDefaultLoading,
         currentQueryArgs,
         confirmEstimatedBytesAbove,
         queryClient,

@@ -10,6 +10,16 @@ vi.mock('../../../ee/providers/Embed/useUiStrings', () => ({
     useUiStrings: () => (key: string) => key,
 }));
 
+// The first page of options, which a looked-up value may be past
+vi.mock('../../../hooks/useFieldValues', async (importOriginal) => ({
+    ...(await importOriginal<object>()),
+    useFieldValuesSafely: () => ({
+        results: [{ value: 'app' }],
+        refreshedAt: new Date(),
+        refetch: vi.fn(),
+    }),
+}));
+
 const renderParameter = (parameter: LightdashProjectParameter) =>
     renderWithProviders(
         <ParameterInput
@@ -64,6 +74,28 @@ describe('ParameterInput', () => {
             expect(
                 queryByText('parameters.dataDefaultUnavailable'),
             ).not.toBeInTheDocument();
+        });
+
+        it('shows a fetched value that is not among the listed options', async () => {
+            const { getByRole } = renderWithProviders(
+                <ParameterInput
+                    paramKey="channel"
+                    parameter={{
+                        ...fromData,
+                        options: undefined,
+                        options_from_dimension: {
+                            model: 'orders',
+                            dimension: 'channel',
+                        },
+                    }}
+                    projectUuid="project-uuid"
+                    value="web"
+                    onParameterChange={vi.fn()}
+                />,
+            );
+            await waitFor(() =>
+                expect(getByRole('combobox')).toHaveValue('web'),
+            );
         });
 
         it.each([

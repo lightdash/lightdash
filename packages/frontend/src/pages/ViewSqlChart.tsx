@@ -75,6 +75,8 @@ const ViewSqlChart = () => {
     const {
         data: projectParameters,
         isLoading: isProjectParametersLoading,
+        // Still the previous SQL's definitions while this SQL's are fetched
+        isPreviousData: isProjectParametersStale,
         isError: isProjectParametersError,
     } = useParameters(projectUuid, Array.from(parameterReferences));
     const dataDefaults = useParameterDataDefaults({
@@ -112,7 +114,8 @@ const ViewSqlChart = () => {
         ...(isUuid ? { savedSqlUuid: slugParam } : { slug: slugParam }),
         parameters: queryParameters,
         isWaitingForParameters:
-            (parameterReferences.size > 0 && isProjectParametersLoading) ||
+            (parameterReferences.size > 0 &&
+                (isProjectParametersLoading || isProjectParametersStale)) ||
             Object.values(dataDefaults).some(
                 ({ status }) => status === 'loading',
             ),

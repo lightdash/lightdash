@@ -2,6 +2,7 @@ import { useCallback, useMemo } from 'react';
 import { useExploreQueries } from '../../../hooks/useExplore';
 import {
     selectMetricQuery,
+    selectParameterDataDefaults,
     selectParameters,
     selectTableName,
     selectUnsavedChartVersion,
@@ -25,6 +26,10 @@ export const useMergeSetup = () => {
     const tableName = useExplorerSelector(selectTableName);
     const metricQuery = useExplorerSelector(selectMetricQuery);
     const parameters = useExplorerSelector(selectParameters);
+    // Until a looked-up value lands, `parameters` is missing it
+    const isWaitingForParameters = Object.values(
+        useExplorerSelector(selectParameterDataDefaults),
+    ).some(({ status }) => status === 'loading');
     const unsavedChartVersion = useExplorerSelector(selectUnsavedChartVersion);
     const mergeContext = useMergeSafe();
     const state = mergeContext ?? EMPTY_MERGE;
@@ -79,6 +84,7 @@ export const useMergeSetup = () => {
         mergeResults,
         sourceNames,
         canRun,
+        isWaitingForParameters,
         handleRun,
     };
 };

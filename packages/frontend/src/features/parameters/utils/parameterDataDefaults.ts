@@ -11,8 +11,9 @@ export type ParameterDataDefault =
 
 export type ParameterDataDefaults = Record<string, ParameterDataDefault>;
 
+/** As the server decides it: only null and undefined are no value, so `''`, `[]` and `0` are */
 export const hasParameterValue = (value: ParameterValue | null | undefined) =>
-    value !== null && value !== undefined && value !== '';
+    value !== null && value !== undefined;
 
 /** The values with each ready data default under them */
 export const withParameterDataDefaults = (

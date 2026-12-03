@@ -28,8 +28,15 @@ const sortsKey = (sorts: SortField[]) =>
  */
 export const MergeAutoRun: FC = () => {
     const merge = useMergeSafe();
-    const { canRun, handleRun, mergeQuery, setupStep, joinKeyErrors, fanOut } =
-        useMergeSetup();
+    const {
+        canRun,
+        isWaitingForParameters,
+        handleRun,
+        mergeQuery,
+        setupStep,
+        joinKeyErrors,
+        fanOut,
+    } = useMergeSetup();
     const wasRestored = merge?.wasRestored ?? false;
     const runsSavedChart = merge?.runsSavedChart ?? false;
     const isRunning = merge?.isRunning ?? false;
@@ -49,12 +56,13 @@ export const MergeAutoRun: FC = () => {
             refuseRestoredRun?.();
             return;
         }
-        if (!canRun) return;
+        if (!canRun || isWaitingForParameters) return;
         hasAutoRun.current = true;
         handleRun();
     }, [
         wasRestored,
         canRun,
+        isWaitingForParameters,
         isRunning,
         mergeResults,
         handleRun,

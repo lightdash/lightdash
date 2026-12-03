@@ -382,22 +382,27 @@ export const ParameterInput: FC<ParameterInputProps> = ({
                 label: `${formatDisplayValue(value)} (default)`,
             }));
 
+        const unlistedItems = [...new Set(currentValues.map(String))]
+            .filter(
+                (optionValue) =>
+                    !existingValues.has(optionValue) &&
+                    !defaultItems.some(
+                        ({ value: defaultValue }) =>
+                            defaultValue === optionValue,
+                    ),
+            )
+            .map((optionValue) => ({
+                value: optionValue,
+                label: formatDisplayValue(optionValue),
+            }));
         const unavailableItems =
-            unavailableOptions === undefined
-                ? []
-                : [...new Set(currentValues.map(String))]
-                      .filter(
-                          (optionValue) =>
-                              !existingValues.has(optionValue) &&
-                              !defaultItems.some(
-                                  ({ value: defaultValue }) =>
-                                      defaultValue === optionValue,
-                              ),
-                      )
-                      .map((optionValue) => ({
-                          value: optionValue,
-                          label: formatDisplayValue(optionValue),
-                      }));
+            unavailableOptions === undefined ? [] : unlistedItems;
+        // A looked-up value past the listed options is still what the select holds
+        const dataDefaultItems =
+            unavailableOptions === undefined &&
+            parameter.default_from_dimension !== undefined
+                ? unlistedItems
+                : [];
 
         const specialItems = [];
 
@@ -433,6 +438,7 @@ export const ParameterInput: FC<ParameterInputProps> = ({
             ...regularItems,
             ...(searchedMaxResults ? unavailableItems : []),
             ...defaultItems,
+            ...dataDefaultItems,
             ...fetchedItems,
             ...(!searchedMaxResults &&
             unavailableItems.length > 0 &&

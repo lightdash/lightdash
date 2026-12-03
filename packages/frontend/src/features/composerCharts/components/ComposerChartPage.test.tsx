@@ -2,25 +2,34 @@ import {
     QuerySourceType,
     type ComposerChartWithDetails,
 } from '@lightdash/common';
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { type FC, type ReactNode } from 'react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { sharedLightdashApi } from '../../../api';
 import { mockViewport } from '../../../testing/mockViewport';
 import { renderWithProviders } from '../../../testing/testUtils';
+import type * as ComposerChartPageHooks from '../hooks/useComposerChartPage';
 import { ComposerChartPage } from './ComposerChartPage';
 
 const mocks = vi.hoisted(() => ({
     flagOn: false,
     canWrite: false,
     dataDefaults: {} as Record<string, unknown>,
-    runArgs: null as { parameters: unknown; enabled: unknown } | null,
-    lookupArgs: null as { values: unknown; skipValued: unknown } | null,
+    runArgs: null as { parameters: unknown; enabled?: unknown } | null,
+    lookupArgs: null as {
+        values: unknown;
+        skipValued: unknown;
+        definitions?: Record<string, unknown>;
+    } | null,
+    // The page's own run and parameter requests, through the mocked api
+    realRequests: false,
+    asOf: { as_of: { status: 'ready', value: '2026-03-04' } },
 }));
 vi.mock('../../parameters/hooks/useParameterDataDefaults', () => ({
     useParameterDataDefaults: (args: typeof mocks.lookupArgs) => {
         mocks.lookupArgs = args;
-        return mocks.dataDefaults;
+        return args?.definitions?.as_of ? mocks.asOf : mocks.dataDefaults;
     },
 }));
 
@@ -42,17 +51,33 @@ vi.mock(
 vi.mock('../hooks/useCanWriteComposerChart', () => ({
     useCanWriteComposerChart: () => mocks.canWrite,
 }));
-vi.mock('../hooks/useComposerChartPage', () => ({
-    useComposerChartPageRun: (args: typeof mocks.runArgs) => {
-        mocks.runArgs = args;
-        return composerRun;
-    },
-    useComposerChartParameters: () => ({
-        data: { parameterReferences: [], parameterDefinitions: {} },
-        isError: false,
-        isInitialLoading: false,
-    }),
-}));
+vi.mock('../hooks/useComposerChartPage', async (importOriginal) => {
+    const actual = await importOriginal<typeof ComposerChartPageHooks>();
+    return {
+        useComposerChartPageRun: (
+            args: Parameters<typeof actual.useComposerChartPageRun>[0],
+        ) => {
+            mocks.runArgs = args;
+            return mocks.realRequests
+                ? actual.useComposerChartPageRun(args)
+                : composerRun;
+        },
+        useComposerChartParameters: (
+            ...args: Parameters<typeof actual.useComposerChartParameters>
+        ) =>
+            mocks.realRequests
+                ? actual.useComposerChartParameters(...args)
+                : {
+                      data: {
+                          parameterReferences: [],
+                          parameterDefinitions: {},
+                      },
+                      isError: false,
+                      isLoading: false,
+                      isInitialLoading: false,
+                  },
+    };
+});
 const composerRun = vi.hoisted(() => ({
     runQuery: {
         isFetching: false,
@@ -131,6 +156,7 @@ describe('ComposerChartPage', () => {
         mocks.flagOn = false;
         mocks.canWrite = false;
         mocks.dataDefaults = {};
+        mocks.realRequests = false;
     });
 
     it('runs with a data default, except where a node saved a value', () => {
@@ -165,6 +191,33 @@ describe('ComposerChartPage', () => {
         mocks.dataDefaults = { as_of: { status: 'loading' } };
         renderPage();
         expect(mocks.runArgs).toMatchObject({ parameters: {}, enabled: false });
+    });
+
+    it('runs once on a cold load, with the looked-up value', async () => {
+        mocks.realRequests = true;
+        const runs: unknown[] = [];
+        vi.mocked(sharedLightdashApi).mockImplementation(({ url, body }) => {
+            if (url.endsWith('/parameters'))
+                return new Promise((resolve) =>
+                    setTimeout(
+                        () =>
+                            resolve({
+                                parameterReferences: ['as_of'],
+                                parameterDefinitions: {
+                                    as_of: { label: 'As of', type: 'date' },
+                                },
+                            }),
+                        10,
+                    ),
+                );
+            if (url.endsWith('/query/composer-chart'))
+                runs.push(JSON.parse(String(body)).parameters);
+            return new Promise(() => {});
+        });
+        renderPage();
+        await waitFor(() => expect(runs).not.toHaveLength(0));
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(runs).toEqual([{ as_of: '2026-03-04' }]);
     });
 
     const openActions = async () => {

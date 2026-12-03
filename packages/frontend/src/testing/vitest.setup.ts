@@ -22,6 +22,7 @@ vi.mock('@uiw/react-markdown-preview/nohighlight', () => ({
 // Parameter inputs read the project timezone through a query; most tests render them without a QueryClient.
 vi.mock('../features/parameters/hooks/useProjectQueryTimezone', () => ({
     useProjectQueryTimezone: (): undefined => undefined,
+    useLoadedProjectQueryTimezone: () => 'UTC',
 }));
 
 beforeAll(() => {
