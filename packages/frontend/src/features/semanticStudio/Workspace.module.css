@@ -656,6 +656,17 @@
     }
 }
 
+/* Viewed as an agent, the fields it can't see fade */
+.line[data-agent-hidden] > * {
+    opacity: 0.4;
+}
+
+.fieldAgentsHint {
+    /* Starts where the search text does: the row padding plus the search icon's slot */
+    padding: 0 24px 8px 54px;
+    background: var(--mantine-color-body);
+}
+
 .changeTag {
     flex: none;
     font-size: 11px;
@@ -1059,6 +1070,71 @@
 .railPinned {
     flex: none;
     padding: 0 8px;
+}
+
+/* The open model stays listed when the agent filter would hide it */
+.row[data-off-filter] {
+    opacity: 0.5;
+}
+
+.agentSearch {
+    padding: 0 8px 2px;
+}
+
+.agentSearch :global(.mantine-Input-input) {
+    height: 26px;
+    min-height: 26px;
+    font-size: 12px;
+}
+
+.agentMenu {
+    max-height: 360px;
+    overflow: auto;
+}
+
+.lensSection {
+    flex: none;
+    margin: 0 8px 8px;
+    padding: 6px;
+    border-radius: var(--mantine-radius-md);
+    background: var(--mantine-color-blue-light);
+}
+
+.lensHeading {
+    padding: 0 4px 4px;
+    color: var(--mantine-color-blue-light-color);
+}
+
+.lensPill {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 6px 4px 8px;
+    border-radius: var(--mantine-radius-sm);
+    background: var(--mantine-color-body);
+}
+
+.lensName {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    cursor: default;
+}
+
+.lensClear {
+    display: flex;
+    padding: 2px;
+    border: 0;
+    border-radius: var(--mantine-radius-xs);
+    background: none;
+    color: var(--mantine-color-dimmed);
+    cursor: pointer;
+}
+
+.lensClear:hover {
+    color: var(--mantine-color-text);
 }
 
 .railOthers {

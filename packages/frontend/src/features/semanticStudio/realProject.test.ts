@@ -3,6 +3,7 @@ import {
     ExploreType,
     ExternalSourceStatus,
     ExternalSourceType,
+    TableSelectionType,
     WarehouseTypes,
     type ExternalConnectionListItem,
     type ExternalSource,
@@ -23,6 +24,13 @@ const lightdashProject = {
         branch: 'main',
     },
 } as unknown as LightdashProject;
+
+const exposureSettings = {
+    tablesConfiguration: {
+        tableSelection: { type: TableSelectionType.ALL, value: null },
+    },
+    agents: [],
+};
 
 const summary = (
     name: string,
@@ -94,6 +102,7 @@ const explores: SummaryExplore[] = [
 
 describe('buildRealProject', () => {
     const everything = buildRealProject({
+        ...exposureSettings,
         project: lightdashProject,
         explores,
         externalSources: [csvSource],
@@ -165,6 +174,7 @@ describe('buildRealProject', () => {
 
     it('gives a live source without explores its own page', () => {
         const project = buildRealProject({
+            ...exposureSettings,
             project: lightdashProject,
             explores,
             externalSources: [],
@@ -186,6 +196,7 @@ describe('buildRealProject', () => {
 
     it('gives an external source without explores its own page', () => {
         const project = buildRealProject({
+            ...exposureSettings,
             project: lightdashProject,
             explores: [],
             externalSources: [csvSource],
@@ -214,6 +225,7 @@ describe('buildRealProject', () => {
 
     it('still shows external and live explores to people who cannot list their sources', () => {
         const limited = buildRealProject({
+            ...exposureSettings,
             project: lightdashProject,
             explores,
             externalSources: [],

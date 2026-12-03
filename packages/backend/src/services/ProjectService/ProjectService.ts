@@ -14803,10 +14803,13 @@ export class ProjectService
         projectUuid: string,
         disabledIntegrations: ReadonlySet<ApiConnectorType>,
         includeErrors: boolean = true,
+        withBaseTableFieldTags: boolean = false,
     ) {
         // Use optimized query that only fetches summary fields instead of full explore JSON
         const [liveSummaries, inDevelopment] = await Promise.all([
-            this.projectModel.getAllExploreSummaries(projectUuid),
+            this.projectModel.getAllExploreSummaries(projectUuid, {
+                withBaseTableFieldTags,
+            }),
             developmentView.getStore()?.findExplores(account, projectUuid) ??
                 null,
         ]);
@@ -14832,9 +14835,13 @@ export class ProjectService
                 baseTableRequiredAttributes,
                 baseTableAnyAttributes,
                 apiSourceIntegration,
+                baseTableFieldTags,
                 ...rest
             } = summary;
-            const summaryExplore: SummaryExplore = rest; // Just type assertion to remove the baseTableRequiredAttributes and baseTableAnyAttributes
+            const summaryExplore: SummaryExplore =
+                withBaseTableFieldTags && baseTableFieldTags
+                    ? { ...rest, baseTableFieldTags }
+                    : rest; // Just type assertion to remove the baseTableRequiredAttributes and baseTableAnyAttributes
 
             if (!includeErrors && 'errors' in summaryExplore) {
                 return acc;
@@ -14889,6 +14896,7 @@ export class ProjectService
         filtered: boolean,
         includeErrors: boolean = true,
         includePreAggregates: boolean = false,
+        includeBaseTableFieldTags: boolean = false,
     ): Promise<SummaryExplore[]> {
         const project = await this.projectModel.getSummary(projectUuid);
         await this.assertAnalyticsProjectAccess(account, project);
@@ -14913,6 +14921,7 @@ export class ProjectService
                 organizationUuid,
             ),
             includeErrors,
+            includeBaseTableFieldTags,
         );
         const shouldIncludePreAggregateExplores =
             includePreAggregates &&
