@@ -1085,7 +1085,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                 }
                 return !sourceFile ? (
                     <StudioChanges
-                        header={null}
+                        header={changeHeader}
                         projectUuid={view.project.id}
                         pullRequest={changeOnPage}
                         proposal={shownProposal}
