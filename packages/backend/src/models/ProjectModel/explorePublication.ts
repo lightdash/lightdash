@@ -1,12 +1,11 @@
 import {
+    findDeferredModel,
     InlineErrorType,
     UnexpectedServerError,
     type Explore,
     type ExploreError,
 } from '@lightdash/common';
 import { rewriteAllocatedSql } from './allocatedExploreReferences';
-
-const deferredName = /__model_(?:0000[0-9a-f]{2}){8,}/;
 
 export const validateExplorePublication = (
     explore: Explore | ExploreError,
@@ -25,7 +24,7 @@ export const validateExplorePublication = (
     if (
         persistedName !== explore.name ||
         Array.from(persistedName).length > 255 ||
-        deferredName.test(persistedName)
+        findDeferredModel(persistedName) !== null
     ) {
         const error = new UnexpectedServerError(
             failure(
@@ -35,24 +34,27 @@ export const validateExplorePublication = (
         error.name = 'ExplorePublicationError';
         throw error;
     }
+    type DeferredReference = { path: string; model: string };
     const findDeferredReference = (
         value: unknown,
         path: string,
         property = '',
-    ): string | undefined => {
+    ): DeferredReference | undefined => {
         if (typeof value === 'string') {
-            if (!deferredName.test(value)) return undefined;
-            if (/sql$/i.test(property) || property === 'sqlTable') {
-                const references = new Map(
-                    [...value.matchAll(/__model_[a-zA-Z0-9_]+/g)].map(
-                        ([name]) => [name, 'unallocated_model'],
-                    ),
-                );
-                return rewriteAllocatedSql(value, references) !== value
-                    ? path
-                    : undefined;
-            }
-            return path;
+            const isSql = /sql$/i.test(property) || property === 'sqlTable';
+            const references = isSql
+                ? (value.match(/__model_\w+/g) ?? []).filter(
+                      (name) =>
+                          rewriteAllocatedSql(
+                              value,
+                              new Map([[name, 'unallocated_model']]),
+                          ) !== value,
+                  )
+                : [value];
+            const model = references
+                .map(findDeferredModel)
+                .find((found) => found !== null);
+            return model ? { path, model } : undefined;
         }
         if (value === null || typeof value !== 'object') return undefined;
         const references = Object.entries(value).filter(
@@ -60,9 +62,9 @@ export const validateExplorePublication = (
                 !['label', 'description', 'errors', 'warnings'].includes(key),
         );
         for (const [key, child] of references) {
-            const childPath = `${path}.${key}`;
-            if (deferredName.test(key)) return childPath;
-            const invalid = findDeferredReference(child, childPath, key);
+            const model = findDeferredModel(key);
+            if (model !== null) return { path, model };
+            const invalid = findDeferredReference(child, `${path}.${key}`, key);
             if (invalid) return invalid;
         }
         return undefined;
@@ -82,7 +84,7 @@ export const validateExplorePublication = (
             {
                 type: InlineErrorType.FIELD_ERROR,
                 message: failure(
-                    `unresolved temporary model reference at "${invalid}". Compile this source again.`,
+                    `the explore has an unresolved temporary model reference to "${invalid.model}" at "${invalid.path}". Recompile this source.`,
                 ),
             },
         ],
