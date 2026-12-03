@@ -772,6 +772,67 @@ export class ExternalConnectionService extends BaseService {
         return connection;
     }
 
+    /**
+     * Creates a live source with no credential, as an as-code upload does.
+     * It has no explores until someone connects it in the app: adding its
+     * key, or signing in, scans it and builds them.
+     */
+    async createDisconnectedLiveSource(
+        account: RegisteredAccount,
+        projectUuid: string,
+        data: Omit<CreateExternalConnection, 'secret'> & {
+            apiSource: ExternalConnectionApiSource;
+            explorePrefix: string;
+        },
+    ): Promise<ExternalConnection> {
+        const organizationUuid =
+            await this.externalConnectionModel.getProjectOrganizationUuid(
+                projectUuid,
+            );
+        if (!organizationUuid) {
+            throw new NotFoundError('Project not found');
+        }
+        this.assertCanManage(
+            account,
+            projectUuid,
+            organizationUuid,
+            'live_source',
+        );
+        await this.assertLiveIntegrationEnabled(
+            organizationUuid,
+            data.apiSource.connector,
+        );
+        const config = withApiSourceAccessRules(data);
+        // Checked as it will be once connected, so connecting needs only the credential
+        validateExternalConnectionConfig(config, true);
+        validateApiSourceConnection(config);
+        const explorePrefix = await this.resolveNewExplorePrefix(
+            projectUuid,
+            config,
+        );
+        const connection = await this.holdExplorePrefix(
+            await this.externalConnectionModel.create(
+                projectUuid,
+                organizationUuid,
+                account.user.id,
+                config,
+            ),
+            explorePrefix,
+        );
+        this.analytics.track({
+            event: 'external_connection.created',
+            userId: account.user.id,
+            properties: {
+                organizationId: organizationUuid,
+                projectId: projectUuid,
+                externalConnectionUuid: connection.externalConnectionUuid,
+                ...ExternalConnectionService.kindProperties(connection),
+                authType: connection.type,
+            },
+        });
+        return connection;
+    }
+
     async list(
         account: RegisteredAccount,
         projectUuid: string,
@@ -1061,7 +1122,18 @@ export class ExternalConnectionService extends BaseService {
             hasSecret: hasSecretAfter,
         });
 
-        validateExternalConnectionConfig(resolved, hasSecretAfter);
+        // A disconnected live source stays valid while its sign-in is left alone
+        const staysDisconnected =
+            existing.kind === 'live_source' &&
+            !existing.hasSecret &&
+            !typeChanged &&
+            !originChanged &&
+            !oauthTokenUrlChanged &&
+            !oauthClientIdChanged;
+        validateExternalConnectionConfig(
+            resolved,
+            hasSecretAfter || staysDisconnected,
+        );
         validateApiSourceConnection({ ...resolved, secret: data.secret });
         // A secret-less same-type update keeps the already-validated stored
         // keyfile; only a replacement keyfile needs parsing again.
@@ -3139,6 +3211,10 @@ export class ExternalConnectionService extends BaseService {
         connection: ExternalConnection,
         onScanError: 'throw' | 'useBaseLayer',
     ): Promise<void> {
+        // A disconnected live source gets its explores once it's connected
+        if (connection.kind === 'live_source' && !connection.hasSecret) {
+            return;
+        }
         try {
             await this.syncApiSourceExplores(account, connection, onScanError);
         } catch (error) {

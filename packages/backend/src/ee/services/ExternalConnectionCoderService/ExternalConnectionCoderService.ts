@@ -1,16 +1,22 @@
 import { subject } from '@casl/ability';
 import {
+    ApiConnectorType,
     CONTENT_AS_CODE_VERSIONS,
     ContentAsCodeType,
     EXTERNAL_CONNECTION_METHODS,
     ForbiddenError,
+    getLegacyLiveSourceName,
+    LIVE_INTEGRATION_CATALOG,
     NotFoundError,
     ParameterError,
     PromotionAction,
     type CreateExternalConnection,
     type ExternalConnection,
+    type ExternalConnectionApiSource,
     type ExternalConnectionAsCode,
     type ExternalConnectionMethod,
+    type LiveSourceAsCode,
+    type LiveSourceAsCodeAuth,
     type RegisteredAccount,
     type UpdateExternalConnection,
 } from '@lightdash/common';
@@ -24,6 +30,96 @@ import { type ExternalConnectionService } from '../ExternalConnectionService/Ext
 const EXTERNAL_CONNECTION_AS_CODE_VERSION =
     CONTENT_AS_CODE_VERSIONS.external_connection;
 const EXTERNAL_CONNECTION_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const LIVE_SOURCE_AS_CODE_VERSION = CONTENT_AS_CODE_VERSIONS.live_source;
+
+type LiveSourceConnection = ExternalConnection & {
+    apiSource: ExternalConnectionApiSource;
+};
+
+const isLiveSourceConnection = <T extends ExternalConnection>(
+    connection: T,
+): connection is T & LiveSourceConnection =>
+    connection.kind === 'live_source' && !!connection.apiSource;
+
+const getExplorePrefix = ({
+    liveSourceName,
+    apiSource,
+    externalConnectionUuid,
+}: LiveSourceConnection): string =>
+    liveSourceName ??
+    getLegacyLiveSourceName(apiSource.connector, externalConnectionUuid);
+
+const getLiveSourceSettings = ({
+    connector,
+    ...settings
+}: ExternalConnectionApiSource): Record<string, unknown> => settings;
+
+/** Only the auth fields set; never the credential, tokens or OAuth state. */
+const toLiveSourceAuth = (
+    connection: LiveSourceConnection,
+): LiveSourceAsCodeAuth => ({
+    type: connection.type,
+    ...(connection.apiKeyName ? { api_key_name: connection.apiKeyName } : {}),
+    ...(connection.apiKeyLocation
+        ? { api_key_location: connection.apiKeyLocation }
+        : {}),
+    ...(connection.oauthTokenUrl
+        ? { oauth_token_url: connection.oauthTokenUrl }
+        : {}),
+    ...(connection.oauthClientId
+        ? { oauth_client_id: connection.oauthClientId }
+        : {}),
+});
+
+const toLiveSourceAsCode = (
+    connection: LiveSourceConnection,
+): LiveSourceAsCode => ({
+    contentType: ContentAsCodeType.LIVE_SOURCE,
+    version: LIVE_SOURCE_AS_CODE_VERSION,
+    name: connection.name,
+    integration: connection.apiSource.connector,
+    explore_prefix: getExplorePrefix(connection),
+    origin: connection.origin,
+    auth: toLiveSourceAuth(connection),
+    settings: getLiveSourceSettings(connection.apiSource),
+});
+
+const isApiConnectorType = (value: unknown): value is ApiConnectorType =>
+    Object.values<unknown>(ApiConnectorType).includes(value);
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The integration's settings, as its own schema reads them. */
+const parseLiveSourceSettings = (
+    liveSource: LiveSourceAsCode,
+): ExternalConnectionApiSource => {
+    const { integration, settings, explore_prefix: explorePrefix } = liveSource;
+    if (!isApiConnectorType(integration)) {
+        throw new ParameterError(
+            `Live source '${explorePrefix}' has an unknown integration '${integration}'`,
+        );
+    }
+    if (!isPlainObject(settings)) {
+        throw new ParameterError(
+            `Live source '${explorePrefix}' needs its settings as an object`,
+        );
+    }
+    const parsed = LIVE_INTEGRATION_CATALOG[integration].settings.safeParse({
+        ...settings,
+        connector: integration,
+    });
+    if (!parsed.success) {
+        throw new ParameterError(
+            `Live source '${explorePrefix}' has invalid ${integration} settings: ${parsed.error.issues
+                .map(({ path, message }) =>
+                    path.length > 0 ? `${path.join('.')}: ${message}` : message,
+                )
+                .join('; ')}`,
+        );
+    }
+    return parsed.data;
+};
 
 const sortMethods = (
     methods: ExternalConnectionMethod[],
@@ -407,6 +503,189 @@ export class ExternalConnectionCoderService extends BaseService {
             projectUuid,
             existing.externalConnectionUuid,
             updateData,
+        );
+        return { action: PromotionAction.UPDATE };
+    }
+    /** Live sources need `manage:LiveSource`, not the data app connection permission. */
+    private async assertCanUseLiveSourcesAsCode(
+        account: RegisteredAccount,
+        projectUuid: string,
+        action: 'view' | 'manage',
+    ): Promise<string> {
+        const organizationUuid =
+            await this.getProjectOrganizationUuid(projectUuid);
+        const ability = this.createAuditedAbility(account);
+        if (
+            ability.cannot(
+                action,
+                subject('ContentAsCode', { organizationUuid, projectUuid }),
+            ) ||
+            ability.cannot(
+                'manage',
+                subject('LiveSource', { organizationUuid, projectUuid }),
+            )
+        ) {
+            throw new ForbiddenError(
+                `You are not allowed to ${action === 'view' ? 'download' : 'upload'} live sources as code`,
+            );
+        }
+        return organizationUuid;
+    }
+
+    private async listLiveSources(
+        projectUuid: string,
+        organizationUuid: string,
+    ): Promise<LiveSourceConnection[]> {
+        const connections = await this.externalConnectionModel.list(
+            projectUuid,
+            organizationUuid,
+            { kind: 'live_source' },
+        );
+        return connections.filter(isLiveSourceConnection);
+    }
+
+    async downloadLiveSources(
+        account: RegisteredAccount,
+        projectUuid: string,
+        explorePrefixes?: string[],
+        offset?: number,
+    ): Promise<{
+        liveSources: LiveSourceAsCode[];
+        missingExplorePrefixes: string[];
+        total: number;
+        offset: number;
+    }> {
+        const organizationUuid = await this.assertCanUseLiveSourcesAsCode(
+            account,
+            projectUuid,
+            'view',
+        );
+        const liveSources = (
+            await this.listLiveSources(projectUuid, organizationUuid)
+        ).map(toLiveSourceAsCode);
+        const filtered =
+            explorePrefixes === undefined
+                ? liveSources
+                : liveSources.filter(({ explore_prefix: prefix }) =>
+                      explorePrefixes.includes(prefix),
+                  );
+        const missingExplorePrefixes =
+            explorePrefixes?.filter(
+                (prefix) =>
+                    !liveSources.some(
+                        ({ explore_prefix: explorePrefix }) =>
+                            explorePrefix === prefix,
+                    ),
+            ) ?? [];
+        const page = paginateAsCode({
+            items: [...filtered].sort((left, right) =>
+                left.explore_prefix.localeCompare(right.explore_prefix),
+            ),
+            offset,
+            pageSize: this.lightdashConfig.contentAsCode.maxDownloads,
+        });
+        return {
+            liveSources: page.page,
+            missingExplorePrefixes,
+            total: page.total,
+            offset: page.offset,
+        };
+    }
+
+    /**
+     * Creates a missing live source disconnected, or updates the name and
+     * settings of the one with this explore prefix. How an existing source
+     * signs in belongs to the app, so its auth and origin are left alone.
+     */
+    async upsertLiveSource(
+        account: RegisteredAccount,
+        projectUuid: string,
+        explorePrefix: string,
+        liveSource: LiveSourceAsCode,
+        force = false,
+    ): Promise<{
+        action:
+            | PromotionAction.CREATE
+            | PromotionAction.UPDATE
+            | PromotionAction.NO_CHANGES;
+    }> {
+        const organizationUuid = await this.assertCanUseLiveSourcesAsCode(
+            account,
+            projectUuid,
+            'manage',
+        );
+        if (liveSource.contentType !== ContentAsCodeType.LIVE_SOURCE) {
+            throw new ParameterError(
+                `Invalid content type for live source '${explorePrefix}'`,
+            );
+        }
+        if (liveSource.version !== LIVE_SOURCE_AS_CODE_VERSION) {
+            throw new ParameterError(
+                `Unsupported live source as-code version ${liveSource.version}`,
+            );
+        }
+        if (liveSource.explore_prefix !== explorePrefix) {
+            throw new ParameterError(
+                `Live source explore prefix '${liveSource.explore_prefix}' does not match the request path '${explorePrefix}'`,
+            );
+        }
+        const name =
+            typeof liveSource.name === 'string' ? liveSource.name.trim() : '';
+        if (!name) {
+            throw new ParameterError(
+                `Live source '${explorePrefix}' needs a name`,
+            );
+        }
+        const apiSource = parseLiveSourceSettings(liveSource);
+
+        const existing = (
+            await this.listLiveSources(projectUuid, organizationUuid)
+        ).find((connection) => getExplorePrefix(connection) === explorePrefix);
+
+        if (!existing) {
+            const { auth } = liveSource;
+            if (!isPlainObject(auth) || typeof auth.type !== 'string') {
+                throw new ParameterError(
+                    `Live source '${explorePrefix}' needs its auth type`,
+                );
+            }
+            await this.externalConnectionService.createDisconnectedLiveSource(
+                account,
+                projectUuid,
+                {
+                    name,
+                    type: auth.type,
+                    origin: liveSource.origin,
+                    apiKeyName: auth.api_key_name ?? null,
+                    apiKeyLocation: auth.api_key_location ?? null,
+                    oauthTokenUrl: auth.oauth_token_url ?? null,
+                    oauthClientId: auth.oauth_client_id ?? null,
+                    // The integration's own rules replace these
+                    allowedPathPrefixes: [],
+                    allowedMethods: [],
+                    allowedContentTypes: [],
+                    apiSource,
+                    explorePrefix,
+                },
+            );
+            return { action: PromotionAction.CREATE };
+        }
+
+        if (existing.apiSource.connector !== apiSource.connector) {
+            throw new ParameterError(
+                `Live source '${explorePrefix}' is a ${existing.apiSource.connector} source, not ${apiSource.connector}`,
+            );
+        }
+        const isUnchanged =
+            existing.name === name && isEqual(existing.apiSource, apiSource);
+        if (isUnchanged && !force) {
+            return { action: PromotionAction.NO_CHANGES };
+        }
+        await this.externalConnectionService.update(
+            account,
+            projectUuid,
+            existing.externalConnectionUuid,
+            { name, apiSource },
         );
         return { action: PromotionAction.UPDATE };
     }

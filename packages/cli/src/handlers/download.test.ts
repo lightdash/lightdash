@@ -105,6 +105,7 @@ const {
     summarizeUploadChanges,
     upsertAiAgents,
     upsertExternalConnections,
+    downloadExternalConnections,
     upsertResources,
     upsertSpaces,
     upsertVirtualViews,
@@ -1261,6 +1262,7 @@ describe('upsertExternalConnections', () => {
             {},
             false,
             true,
+            true,
             tmpDir,
         );
 
@@ -1289,6 +1291,7 @@ describe('upsertExternalConnections', () => {
             [],
             {},
             false,
+            true,
             true,
             tmpDir,
         );
@@ -1320,6 +1323,7 @@ describe('upsertExternalConnections', () => {
             {},
             false,
             true,
+            true,
             tmpDir,
         );
 
@@ -1345,6 +1349,7 @@ describe('upsertExternalConnections', () => {
             {},
             false,
             false,
+            true,
             tmpDir,
         );
 
@@ -1373,6 +1378,7 @@ describe('upsertExternalConnections', () => {
             {},
             false,
             true,
+            true,
             tmpDir,
         );
 
@@ -1382,6 +1388,147 @@ describe('upsertExternalConnections', () => {
                 'Set LIGHTDASH_EXTERNAL_CONNECTION_SECRET_STRIPE_API',
             ),
         );
+    });
+});
+
+describe('live sources as code', () => {
+    let tmpDir: string;
+    const liveSource = {
+        contentType: 'live_source',
+        version: 1,
+        name: 'HubSpot EU',
+        integration: 'hubspot',
+        explore_prefix: 'hubspot_eu',
+        origin: 'https://api.hubapi.com',
+        auth: { type: 'bearer_token' },
+        settings: {},
+    };
+    const liveSourceYaml = [
+        'contentType: live_source',
+        'version: 1',
+        'name: HubSpot EU',
+        'integration: hubspot',
+        'explore_prefix: hubspot_eu',
+        'origin: https://api.hubapi.com',
+        'auth:',
+        '  type: bearer_token',
+        'settings: {}',
+        '',
+    ].join('\n');
+
+    beforeEach(async () => {
+        vi.mocked(lightdashApi).mockReset();
+        tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'live-sources-test-'));
+    });
+
+    afterEach(async () => {
+        vi.restoreAllMocks();
+        await fs.rm(tmpDir, { recursive: true, force: true });
+    });
+
+    it('downloads one file per live source, named by its explore prefix', async () => {
+        vi.mocked(lightdashApi)
+            .mockResolvedValueOnce({
+                externalConnections: [],
+                missingSlugs: [],
+                total: 0,
+                offset: 0,
+            } as never)
+            .mockResolvedValueOnce({
+                liveSources: [liveSource],
+                missingExplorePrefixes: [],
+                total: 1,
+                offset: 1,
+            } as never);
+
+        const total = await downloadExternalConnections(
+            'project-uuid',
+            [],
+            false,
+            tmpDir,
+        );
+
+        expect(total).toBe(1);
+        expect(vi.mocked(lightdashApi).mock.calls[1][0].url).toBe(
+            '/api/v1/projects/project-uuid/code/liveSources?offset=0',
+        );
+        await expect(
+            fs.readFile(
+                path.join(tmpDir, 'live-sources', 'hubspot_eu.yml'),
+                'utf8',
+            ),
+        ).resolves.toBe(liveSourceYaml);
+    });
+
+    it('still downloads data app connections from a server without live sources', async () => {
+        vi.mocked(lightdashApi)
+            .mockResolvedValueOnce({
+                externalConnections: [],
+                missingSlugs: [],
+                total: 0,
+                offset: 0,
+            } as never)
+            .mockRejectedValueOnce(
+                new LightdashError({
+                    message: 'Not found',
+                    name: 'NotFoundError',
+                    statusCode: 404,
+                    data: {},
+                }),
+            );
+
+        await expect(
+            downloadExternalConnections('project-uuid', [], false, tmpDir),
+        ).resolves.toBe(0);
+    });
+
+    it('uploads each live source file to its explore prefix', async () => {
+        await fs.mkdir(path.join(tmpDir, 'live-sources'));
+        await fs.writeFile(
+            path.join(tmpDir, 'live-sources', 'hubspot_eu.yml'),
+            liveSourceYaml,
+        );
+        vi.mocked(lightdashApi).mockResolvedValueOnce({
+            action: 'create',
+        } as never);
+
+        const changes = await upsertExternalConnections(
+            'project-uuid',
+            [],
+            {},
+            false,
+            true,
+            true,
+            tmpDir,
+        );
+
+        expect(changes).toEqual({ 'live sources created': 1 });
+        const request = vi.mocked(lightdashApi).mock.calls[0][0];
+        expect(request.url).toBe(
+            '/api/v1/projects/project-uuid/code/liveSources/hubspot_eu?force=false',
+        );
+        expect(JSON.parse(request.body as string)).toEqual({ liveSource });
+    });
+
+    it('refuses to upload live sources without manage:LiveSource', async () => {
+        await fs.mkdir(path.join(tmpDir, 'live-sources'));
+        await fs.writeFile(
+            path.join(tmpDir, 'live-sources', 'hubspot_eu.yml'),
+            liveSourceYaml,
+        );
+
+        const changes = await upsertExternalConnections(
+            'project-uuid',
+            [],
+            {},
+            false,
+            true,
+            false,
+            tmpDir,
+        );
+
+        expect(changes).toEqual({});
+        expect(lightdashApi).not.toHaveBeenCalled();
     });
 });
 

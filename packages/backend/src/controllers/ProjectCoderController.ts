@@ -36,6 +36,9 @@ import {
     type ApiGoogleSheetsSyncAsCodeUpsertResponse,
     type ApiHomepageAsCodeListResponse,
     type ApiHomepageAsCodeUpsertResponse,
+    type ApiLiveSourceAsCodeListResponse,
+    type ApiLiveSourceAsCodeUpsertRequest,
+    type ApiLiveSourceAsCodeUpsertResponse,
     type ApiScheduledDeliveryAsCodeListResponse,
     type ApiScheduledDeliveryAsCodeUpsertResponse,
     type ApiSpaceAsCodeListResponse,
@@ -57,6 +60,7 @@ import {
     type ExternalConnectionAsCode,
     type GoogleSheetsSyncAsCode,
     type HomepageAsCode,
+    type LiveSourceAsCode,
     type RegisteredAccount,
     type ScheduledDeliveryAsCode,
     type SpaceAsCode,
@@ -122,6 +126,19 @@ type ExternalConnectionCoder = {
         secret?: string,
         force?: boolean,
     ): Promise<ApiExternalConnectionAsCodeUpsertResponse['results']>;
+    downloadLiveSources(
+        account: RegisteredAccount,
+        projectUuid: string,
+        explorePrefixes?: string[],
+        offset?: number,
+    ): Promise<ApiLiveSourceAsCodeListResponse['results']>;
+    upsertLiveSource(
+        account: RegisteredAccount,
+        projectUuid: string,
+        explorePrefix: string,
+        liveSource: LiveSourceAsCode,
+        force?: boolean,
+    ): Promise<ApiLiveSourceAsCodeUpsertResponse['results']>;
 };
 
 type HomepageCoder = {
@@ -949,6 +966,37 @@ export class ProjectCoderController extends BaseController {
     }
 
     /**
+     * Get live sources in code representation, one per explore prefix.
+     * Enterprise only; requires the manage LiveSource permission.
+     * Credentials, tokens and OAuth state are never included.
+     * @summary List live sources as code
+     */
+    @Tags('Projects')
+    @Middlewares(CODE_READ_MIDDLEWARES)
+    @SuccessResponse('200', 'Success')
+    @Get('/code/liveSources')
+    @OperationId('getCodeLiveSources')
+    async getLiveSourcesAsCode(
+        @Request() req: express.Request,
+        @Path() projectUuid: string,
+        @Query() explorePrefixes?: string[],
+        @Query() offset?: number,
+    ): Promise<ApiLiveSourceAsCodeListResponse> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        return codeSuccess(
+            await this.services
+                .getExternalConnectionCoderService<ExternalConnectionCoder>()
+                .downloadLiveSources(
+                    req.account,
+                    projectUuid,
+                    explorePrefixes,
+                    offset,
+                ),
+        );
+    }
+
+    /**
      * Upsert a virtual view from code representation
      * @summary Upsert virtual view as code
      */
@@ -1349,6 +1397,39 @@ export class ProjectCoderController extends BaseController {
                     slug,
                     body.connection,
                     body.secret,
+                    force,
+                ),
+        );
+    }
+
+    /**
+     * Create a missing live source disconnected, or update the name and
+     * settings of the one with this explore prefix. Enterprise only; requires
+     * the manage LiveSource permission. It connects in the app.
+     * @summary Upsert live source as code
+     */
+    @Tags('Projects')
+    @Middlewares(CODE_WRITE_MIDDLEWARES)
+    @SuccessResponse('200', 'Success')
+    @Post('/code/liveSources/{explorePrefix}')
+    @OperationId('upsertCodeLiveSource')
+    async upsertLiveSourceAsCode(
+        @Request() req: express.Request,
+        @Path() projectUuid: string,
+        @Path() explorePrefix: string,
+        @Body() body: ApiLiveSourceAsCodeUpsertRequest,
+        @Query() force?: boolean,
+    ): Promise<ApiLiveSourceAsCodeUpsertResponse> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        return codeSuccess(
+            await this.services
+                .getExternalConnectionCoderService<ExternalConnectionCoder>()
+                .upsertLiveSource(
+                    req.account,
+                    projectUuid,
+                    explorePrefix,
+                    body.liveSource,
                     force,
                 ),
         );

@@ -2960,6 +2960,86 @@ describe('ExternalConnectionService live source explores', () => {
         );
         expect(source.integration.connector).toBe(ApiConnectorType.POSTHOG);
     });
+
+    describe('disconnected live sources', () => {
+        const { secret, ...disconnectedSource } = postHogSource;
+        const disconnected = {
+            ...disconnectedSource,
+            explorePrefix: 'web_events',
+        };
+
+        it('creates one with no credential and no explores', async () => {
+            const { service, externalConnectionModel, projectModel } =
+                buildService();
+            externalConnectionModel.create.mockResolvedValue(
+                posthogConnection({ hasSecret: false }),
+            );
+
+            await service.createDisconnectedLiveSource(
+                account,
+                'proj-1',
+                disconnected,
+            );
+
+            const [, , , config] = externalConnectionModel.create.mock.calls[0];
+            expect(config).not.toHaveProperty('secret');
+            expect(
+                externalConnectionModel.claimLiveSourceName.mock.calls[0][2],
+            ).toEqual(['web_events']);
+            expect(mockSecureFetch).not.toHaveBeenCalled();
+            expect(
+                projectModel.replaceApiSourceExplores,
+            ).not.toHaveBeenCalled();
+        });
+
+        it('refuses settings the integration rejects', async () => {
+            const { service, externalConnectionModel } = buildService();
+
+            await expect(
+                service.createDisconnectedLiveSource(account, 'proj-1', {
+                    ...disconnected,
+                    origin: 'https://example.com',
+                }),
+            ).rejects.toThrow(ParameterError);
+            expect(externalConnectionModel.create).not.toHaveBeenCalled();
+        });
+
+        it('renames one and keeps it without explores', async () => {
+            const { service, externalConnectionModel, projectModel } =
+                buildService({
+                    connections: [posthogConnection({ hasSecret: false })],
+                });
+            externalConnectionModel.update.mockResolvedValue(
+                posthogConnection({ name: 'Renamed', hasSecret: false }),
+            );
+
+            await expect(
+                service.update(account, 'proj-1', 'conn-1', {
+                    name: 'Renamed',
+                }),
+            ).resolves.toMatchObject({ name: 'Renamed' });
+            expect(
+                projectModel.replaceApiSourceExplores,
+            ).not.toHaveBeenCalled();
+        });
+
+        it('builds its explores once its key is added', async () => {
+            respondToScan('ok');
+            const { service, externalConnectionModel, projectModel } =
+                buildService({
+                    connections: [posthogConnection({ hasSecret: false })],
+                });
+            externalConnectionModel.update.mockResolvedValue(
+                posthogConnection({ hasSecret: true }),
+            );
+
+            await service.update(account, 'proj-1', 'conn-1', {
+                secret: 'phx_secret',
+            });
+
+            expect(projectModel.replaceApiSourceExplores).toHaveBeenCalled();
+        });
+    });
 });
 
 describe('ExternalConnectionService live source access rule', () => {

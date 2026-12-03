@@ -1,5 +1,6 @@
 import type { ContentAsCodeType } from '../../types/coder';
 import type { PromotionAction } from '../../types/promotion';
+import type { ApiConnectorType } from '../../types/querySources';
 import type {
     ApiKeyLocation,
     ExternalConnectionAuthType,
@@ -72,6 +73,62 @@ export type ApiExternalConnectionAsCodeUpsertRequest = {
 };
 
 export type ApiExternalConnectionAsCodeUpsertResponse = {
+    status: 'ok';
+    results: {
+        action:
+            | PromotionAction.CREATE
+            | PromotionAction.UPDATE
+            | PromotionAction.NO_CHANGES;
+    };
+};
+
+/**
+ * How a live source signs in, without the credential itself. Enough to
+ * create it disconnected; connecting it in the app replaces it.
+ */
+export type LiveSourceAsCodeAuth = {
+    type: ExternalConnectionAuthType;
+    api_key_name?: string;
+    api_key_location?: ApiKeyLocation;
+    oauth_token_url?: string;
+    oauth_client_id?: string;
+};
+
+/**
+ * Portable document for a live source, stored as
+ * `lightdash/live-sources/<explore_prefix>.yml`. Its explore prefix is the
+ * name model files use in `live_source:`. Never carries credentials, tokens
+ * or OAuth state: an upload that creates the live source leaves it
+ * disconnected until someone connects it in the app.
+ */
+export type LiveSourceAsCode = {
+    contentType: ContentAsCodeType.LIVE_SOURCE;
+    version: number;
+    name: string;
+    integration: ApiConnectorType;
+    explore_prefix: string;
+    origin: string;
+    auth: LiveSourceAsCodeAuth;
+    /** The integration's own settings, such as the GA4 property. */
+    settings: Record<string, unknown>;
+};
+
+export type ApiLiveSourceAsCodeListResponse = {
+    status: 'ok';
+    results: {
+        liveSources: LiveSourceAsCode[];
+        missingExplorePrefixes: string[];
+        total: number;
+        offset: number;
+    };
+};
+
+/** A flat wrapper, for the same TSOA reason as ApiExternalConnectionAsCodeUpsertRequest. */
+export type ApiLiveSourceAsCodeUpsertRequest = {
+    liveSource: LiveSourceAsCode;
+};
+
+export type ApiLiveSourceAsCodeUpsertResponse = {
     status: 'ok';
     results: {
         action:
