@@ -296,6 +296,8 @@ export type ExecuteAsyncFieldValueSearchRequestParams =
         limit?: number;
         filters?: AndFilterGroup;
         forceRefresh?: boolean;
+        /** Searches `fieldId` as a custom SQL dimension stored on this chart. */
+        savedChartUuid?: string;
     };
 
 export type ExecuteAsyncQueryRequestParams = (

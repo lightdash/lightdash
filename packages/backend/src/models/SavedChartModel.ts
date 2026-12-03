@@ -3525,6 +3525,8 @@ export class SavedChartModel {
                 /** Every explore the chart queries: its own, then a merge's other queries'. */
                 exploreNames: string[];
                 mergeSources: StoredMergeSources | null;
+                /** The custom SQL dimensions of the chart's latest version */
+                customSqlDimensions: CustomSqlDimension[];
             })[]
     > {
         const charts: (Pick<
@@ -3534,6 +3536,7 @@ export class SavedChartModel {
             spaceUuid: Space['uuid'];
             projectUuid: Project['projectUuid'];
             organizationUuid: Organization['organizationUuid'];
+            versionId: number;
             mergeSchemaVersion: number | null;
             merge: unknown;
         })[] = await this.database(SavedChartsTableName)
@@ -3549,6 +3552,7 @@ export class SavedChartModel {
                 tableName: `${SavedChartVersionsTableName}.explore_name`,
                 projectUuid: `${SavedChartsTableName}.project_uuid`,
                 organizationUuid: 'organizations.organization_uuid',
+                versionId: `${SavedChartVersionsTableName}.saved_queries_version_id`,
                 mergeSchemaVersion:
                     'saved_queries_version_merges.schema_version',
                 merge: 'saved_queries_version_merges.merge',
@@ -3604,28 +3608,47 @@ export class SavedChartModel {
         if (charts.length === 0) {
             throw new NotFoundError('Saved queries not found');
         }
-        return charts.map(({ mergeSchemaVersion, merge, ...chart }) => ({
-            ...chart,
-            exploreNames: [
-                ...new Set([
-                    chart.tableName,
-                    ...(mergeSchemaVersion === null
-                        ? []
-                        : getStoredMergeQueryExploreNames({
+        const customSqlDimensionRows: DbSavedChartCustomSqlDimension[] =
+            await this.database(SavedChartCustomSqlDimensionsTableName)
+                .whereIn(
+                    'saved_queries_version_id',
+                    charts.map(({ versionId }) => versionId),
+                )
+                .orderBy('order', 'asc');
+        return charts.map(
+            ({ versionId, mergeSchemaVersion, merge, ...chart }) => ({
+                ...chart,
+                customSqlDimensions: customSqlDimensionRows
+                    .filter((row) => row.saved_queries_version_id === versionId)
+                    .map<CustomSqlDimension>((row) => ({
+                        id: row.id,
+                        name: row.name,
+                        type: CustomDimensionType.SQL,
+                        table: row.table,
+                        sql: row.sql,
+                        dimensionType: row.dimension_type,
+                    })),
+                exploreNames: [
+                    ...new Set([
+                        chart.tableName,
+                        ...(mergeSchemaVersion === null
+                            ? []
+                            : getStoredMergeQueryExploreNames({
+                                  schemaVersion: mergeSchemaVersion,
+                                  value: merge,
+                              })),
+                    ]),
+                ],
+                mergeSources:
+                    mergeSchemaVersion === null
+                        ? null
+                        : getStoredMergeSources({
                               schemaVersion: mergeSchemaVersion,
                               value: merge,
-                          })),
-                ]),
-            ],
-            mergeSources:
-                mergeSchemaVersion === null
-                    ? null
-                    : getStoredMergeSources({
-                          schemaVersion: mergeSchemaVersion,
-                          value: merge,
-                          chartExploreName: chart.tableName,
-                      }),
-        }));
+                              chartExploreName: chart.tableName,
+                          }),
+            }),
+        );
     }
 
     async findInfoForDbtExposures(

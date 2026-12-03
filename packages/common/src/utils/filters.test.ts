@@ -1,6 +1,12 @@
 import { DashboardTileTypes } from '../types/dashboard';
 import { type Explore } from '../types/explore';
-import { DimensionType, FieldType, MetricType } from '../types/field';
+import {
+    BinType,
+    CustomDimensionType,
+    DimensionType,
+    FieldType,
+    MetricType,
+} from '../types/field';
 import {
     FilterGroupOperator,
     FilterOperator,
@@ -24,10 +30,13 @@ import {
     createFilterRuleFromField,
     createFilterRuleFromModelRequiredFilterRule,
     excludeTilesFromTabScopedFilters,
+    getAvailableCustomDimensionFilters,
     getDashboardFilterableFieldKey,
+    getDashboardFilterableFieldTableLabel,
     getDashboardFilterField,
     getDashboardFilterRulesForTile,
     getDashboardFilterRulesForTileAndReferences,
+    getExecutableFilterFieldIds,
     getFilterExpression,
     getFilterRuleFromFieldWithDefaultValue,
     getFilterRulesFromGroup,
@@ -35,6 +44,8 @@ import {
     getUnmetFilterRequirements,
     isEmptyDashboardFilterRule,
     isFilterRuleInQuery,
+    matchFieldByType,
+    matchFieldExact,
     overrideChartFilter,
     reduceRequiredDimensionFiltersToFilterRules,
     resetRequiredFilterRules,
@@ -1947,6 +1958,96 @@ describe('applyDashboardFiltersForTile', () => {
     });
 });
 
+describe('applyDashboardFiltersForTile with chart custom SQL dimensions', () => {
+    const metricQuery: MetricQuery = {
+        exploreName: 'test',
+        dimensions: [customSqlDimension.id],
+        metrics: [],
+        filters: {},
+        sorts: [],
+        limit: 500,
+        tableCalculations: [],
+        customDimensions: [customSqlDimension],
+    };
+    const rule: DashboardFilterRule = {
+        id: 'f-custom',
+        target: {
+            fieldId: customSqlDimension.id,
+            tableName: customSqlDimension.table,
+        },
+        operator: FilterOperator.EQUALS,
+        values: ['a'],
+        label: undefined,
+    };
+    const filters: DashboardFilters = {
+        dimensions: [rule],
+        metrics: [],
+        tableCalculations: [],
+    };
+
+    test('applies a rule on a custom dimension the tile chart defines', () => {
+        const result = applyDashboardFiltersForTile({
+            tileUuid: 't-1',
+            metricQuery,
+            dashboardFilters: filters,
+            explore: mockExplore,
+        });
+        expect(result.appliedDashboardFilters.dimensions).toEqual([rule]);
+        expect(
+            (result.metricQuery.filters.dimensions as AndFilterGroup).and,
+        ).toContainEqual(
+            expect.objectContaining({
+                target: { fieldId: customSqlDimension.id },
+                values: ['a'],
+            }),
+        );
+    });
+
+    test('drops it for a tile whose chart lacks the custom dimension', () => {
+        const result = applyDashboardFiltersForTile({
+            tileUuid: 't-1',
+            metricQuery: { ...metricQuery, customDimensions: [] },
+            dashboardFilters: filters,
+            explore: mockExplore,
+        });
+        expect(result.appliedDashboardFilters.dimensions).toEqual([]);
+    });
+
+    test('drops metric and table calculation rules on a custom dimension id', () => {
+        const result = applyDashboardFiltersForTile({
+            tileUuid: 't-1',
+            metricQuery,
+            dashboardFilters: {
+                dimensions: [],
+                metrics: [rule],
+                tableCalculations: [rule],
+            },
+            explore: mockExplore,
+        });
+        expect(result.appliedDashboardFilters).toEqual({
+            dimensions: [],
+            metrics: [],
+            tableCalculations: [],
+        });
+    });
+
+    test('never widens the allow-list from bin custom dimensions', () => {
+        expect(
+            getExecutableFilterFieldIds(mockExplore, [
+                {
+                    id: 'bin_dim',
+                    name: 'Bin dim',
+                    table: 'orders',
+                    type: CustomDimensionType.BIN,
+                    dimensionId: 'orders_status',
+                    binType: BinType.FIXED_NUMBER,
+                    binNumber: 3,
+                },
+            ]),
+        ).not.toContain('bin_dim');
+    });
+});
+
 describe('stripOverridesForLockedFiltersOnTab', () => {
     const TAB_A = 'tab-a';
     const TAB_B = 'tab-b';
@@ -3041,6 +3142,86 @@ describe('createDashboardFilterRuleFromField', () => {
             'tile-a': false,
             'tile-b': { fieldId: 'team_name', tableName: 'team' },
             'tile-c': { fieldId: 'team_name', tableName: 'team' },
+        });
+    });
+});
+
+describe('createDashboardFilterRuleFromField with a custom SQL dimension', () => {
+    const numberVersion = {
+        ...customSqlDimension,
+        dimensionType: DimensionType.NUMBER,
+    };
+
+    test('targets tiles defining the same id and type, excludes other types', () => {
+        const rule = createDashboardFilterRuleFromField({
+            field: customSqlDimension,
+            availableTileFilters: {
+                same: [customSqlDimension],
+                other_type: [numberVersion],
+                without: [dimension('name', 'team')],
+            },
+            isTemporary: false,
+        });
+        expect(rule.target).toEqual({
+            fieldId: customSqlDimension.id,
+            tableName: customSqlDimension.table,
+            fieldName: customSqlDimension.name,
+        });
+        expect(rule.tileTargets).toEqual({
+            same: {
+                fieldId: customSqlDimension.id,
+                tableName: customSqlDimension.table,
+            },
+            other_type: false,
+        });
+    });
+});
+
+describe('dashboard field matchers with a custom SQL dimension', () => {
+    test('match it by id and its dimension type, never as an explore field', () => {
+        const stringDimension = dimension('region', 'orders');
+        expect(matchFieldExact(customSqlDimension)(customSqlDimension)).toBe(
+            true,
+        );
+        expect(matchFieldExact(customSqlDimension)(stringDimension)).toBe(
+            false,
+        );
+        expect(matchFieldByType(customSqlDimension)(stringDimension)).toBe(
+            true,
+        );
+        expect(getDashboardFilterableFieldKey(customSqlDimension)).toBe(
+            'custom-sql-dimension::string',
+        );
+        expect(getDashboardFilterableFieldTableLabel(customSqlDimension)).toBe(
+            'Custom sql',
+        );
+    });
+});
+
+describe('getAvailableCustomDimensionFilters', () => {
+    test('lists one entry per id and type, indexed per tile', () => {
+        const numberVersion = {
+            ...customSqlDimension,
+            dimensionType: DimensionType.NUMBER,
+        };
+        expect(
+            getAvailableCustomDimensionFilters(
+                [
+                    { tileUuid: 'a', customDimensions: [customSqlDimension] },
+                    {
+                        tileUuid: 'b',
+                        customDimensions: [
+                            { ...customSqlDimension, sql: 'other' },
+                            numberVersion,
+                        ],
+                    },
+                    { tileUuid: 'c', customDimensions: [] },
+                ],
+                false,
+            ),
+        ).toEqual({
+            allFilterableCustomDimensions: [customSqlDimension, numberVersion],
+            savedQueryCustomDimensionFilters: { a: [0], b: [0, 1] },
         });
     });
 });

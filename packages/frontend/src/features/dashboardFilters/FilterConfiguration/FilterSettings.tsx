@@ -1,4 +1,5 @@
 import {
+    getItemLabelWithoutTableName,
     type DashboardFilterableField,
     type DashboardFilterRule,
     type FilterType,
@@ -29,13 +30,14 @@ const FilterSettings: FC<FilterSettingsProps> = ({
     onEditRequirementRules,
 }) => {
     const [filterLabel, setFilterLabel] = useState<string>();
+    const fieldLabel = field && getItemLabelWithoutTableName(field);
 
     // Set default label when using revert (undo) button
     useEffect(() => {
         if (filterLabel !== '') {
-            setFilterLabel(filterRule.label ?? field?.label);
+            setFilterLabel(filterRule.label ?? fieldLabel);
         }
-    }, [filterLabel, filterRule.label, field?.label]);
+    }, [filterLabel, filterRule.label, fieldLabel]);
 
     const handleToggleRequired = (checked: boolean) =>
         onChangeFilterRule(
@@ -63,7 +65,7 @@ const FilterSettings: FC<FilterSettingsProps> = ({
                         });
                     }}
                     placeholder={
-                        field ? `Label for ${field.label}` : 'Filter label'
+                        field ? `Label for ${fieldLabel}` : 'Filter label'
                     }
                     value={filterLabel}
                 />
