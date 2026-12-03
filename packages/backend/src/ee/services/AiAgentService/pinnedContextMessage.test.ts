@@ -38,7 +38,8 @@ describe('AiAgentService.createPinnedContextMessage open page', () => {
                 type: 'page',
                 path: '/projects/p1/dashboards/dashboard-1/view',
                 title: 'Executive dashboard',
-                summary: null,
+                summary:
+                    'Filters this dashboard has:\n- Month (orders_order_date_month) not set',
             },
         ]);
         expect(content).toContain(
@@ -46,6 +47,9 @@ describe('AiAgentService.createPinnedContextMessage open page', () => {
         );
         expect(content).toContain(
             'answer it with setDashboardFilters, which saves nothing',
+        );
+        expect(content).toContain(
+            '    - Month (orders_order_date_month) not set',
         );
     });
 

@@ -82,6 +82,17 @@ describe('buildPageOutline', () => {
         expect(outline).toContain('(35 more row items)');
     });
 
+    it('lists every control, however many the page has', () => {
+        const buttons = Array.from(
+            { length: 20 },
+            (_, index) => `<button>Filter ${index + 1}</button>`,
+        ).join('');
+        const outline = buildPageOutline(mount(`<main>${buttons}</main>`));
+
+        expect(outline).toContain('button "Filter 20"');
+        expect(outline).not.toContain('more button items');
+    });
+
     it('keeps a short table whole', () => {
         const outline = buildPageOutline(
             mount(`<main><table>${rows(6)}</table></main>`),

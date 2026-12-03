@@ -1,5 +1,6 @@
 import {
     createDashboardFilterRuleFromField,
+    FilterOperator,
     isFilterLockedOnTab,
     type DashboardFilterRule,
     type DashboardFilters,
@@ -137,22 +138,66 @@ export const planDashboardViewFilters = ({
     };
 };
 
-const describeRule = ({
-    label,
-    target,
+const VALUELESS_OPERATORS: ReadonlySet<string> = new Set([
+    FilterOperator.NULL,
+    FilterOperator.NOT_NULL,
+]);
+
+// A filter with nothing to match lets every row through, whatever its operator says.
+const isUnset = ({
     operator,
     values,
-    settings,
     disabled,
-}: DashboardFilterRule): string =>
-    [
-        label ? `- ${label} (${target.fieldId})` : `- ${target.fieldId}`,
-        disabled ? 'not set' : operator,
-        ...(disabled || !values || values.length === 0
-            ? []
-            : [JSON.stringify(values)]),
-        ...(disabled || !settings ? [] : [JSON.stringify(settings)]),
-    ].join(' ');
+}: DashboardFilterRule): boolean =>
+    disabled === true ||
+    (!VALUELESS_OPERATORS.has(operator) && (values ?? []).length === 0);
+
+const describeRule = (rule: DashboardFilterRule): string => {
+    const { label, target, operator, values, settings } = rule;
+    const name = label
+        ? `- ${label} (${target.fieldId})`
+        : `- ${target.fieldId}`;
+    return isUnset(rule)
+        ? `${name} not set`
+        : [
+              name,
+              operator,
+              ...(values && values.length > 0 ? [JSON.stringify(values)] : []),
+              ...(settings ? [JSON.stringify(settings)] : []),
+          ].join(' ');
+};
+
+const MAX_LISTED_FIELDS = 30;
+
+/**
+ * What a refused request could have asked for: the dashboard's own filters
+ * first, then the other fields it can filter, so the next try names a real one.
+ */
+export const describeFilterOptions = (
+    savedFilters: DashboardFilters,
+    temporaryFilters: DashboardFilters,
+    fieldsById: Record<string, FilterableDimension>,
+): string => {
+    const rules = [...savedFilters.dimensions, ...temporaryFilters.dimensions];
+    const filtered = new Set(rules.map(({ target }) => target.fieldId));
+    const others = Object.keys(fieldsById)
+        .filter((fieldId) => !filtered.has(fieldId))
+        .sort();
+    return [
+        ...(rules.length > 0
+            ? ['Filters this dashboard has:', ...rules.map(describeRule)]
+            : ['This dashboard has no filters of its own.']),
+        ...(others.length > 0
+            ? [
+                  `Other fields that can be filtered here: ${others
+                      .slice(0, MAX_LISTED_FIELDS)
+                      .join(
+                          ', ',
+                      )}${others.length > MAX_LISTED_FIELDS ? ', …' : ''}`,
+              ]
+            : []),
+    ].join('\n');
+};
 
 /** The dimension filters in effect, one per line, for the agent to read back. */
 export const describeDashboardFilters = (

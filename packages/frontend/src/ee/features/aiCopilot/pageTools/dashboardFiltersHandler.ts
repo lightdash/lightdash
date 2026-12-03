@@ -4,10 +4,13 @@ export type DashboardFiltersOutcome =
     | { ok: true; summary: string }
     | { ok: false; error: string };
 
-/** Applies view filters to the dashboard on screen and says what is in effect. */
-export type DashboardFiltersHandler = (
-    args: ToolSetDashboardFiltersArgs,
-) => DashboardFiltersOutcome;
+/** What the dashboard on screen offers Ask AI. */
+export type DashboardFiltersHandler = {
+    /** Applies view filters and says what is in effect. */
+    apply: (args: ToolSetDashboardFiltersArgs) => DashboardFiltersOutcome;
+    /** The dashboard's filters as they stand, with the field ids to set them by. */
+    describe: () => string;
+};
 
 const registry: { handler: DashboardFiltersHandler | null } = { handler: null };
 
