@@ -35,6 +35,8 @@ export type HomepageActionAsCode =
       }
     | { type: 'space'; spaceSlug: string; label: string; primary?: boolean };
 
+// The dashboard block's stored form stays in this type so the generated API
+// schema keeps its name; files only ever hold the slug form below.
 export type HomepageBlockAsCode =
     | Exclude<
           HomepageBlock,
@@ -42,7 +44,6 @@ export type HomepageBlockAsCode =
           | HomepageResourcesBlock
           | HomepageQuickActionsBlock
           | HomepageCtaBlock
-          | HomepageDashboardBlock
       >
     | {
           id: string;

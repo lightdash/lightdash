@@ -324,6 +324,12 @@ export const uploadHomepageConfig = (
                     },
                 };
             case 'dashboard': {
+                // The file schema only accepts the slug form
+                if (!('dashboardSlug' in value.config)) {
+                    throw new ParameterError(
+                        'A homepage dashboard block must reference its dashboard by slug',
+                    );
+                }
                 const { dashboardSlug, ...rest } = value.config;
                 return {
                     ...value,
