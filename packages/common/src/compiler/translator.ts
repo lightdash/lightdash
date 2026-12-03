@@ -95,6 +95,7 @@ import {
 } from '../utils/timeFrames';
 import {
     ExploreCompiler,
+    MISSING_JOIN_MODEL_REASON,
     showUnderlyingValuesWarning,
 } from './exploreCompiler';
 import { expandFieldsWithSetsLenient } from './fieldSetExpander';
@@ -1834,6 +1835,38 @@ export async function* iterateExplores(
             ),
         ].join(' ');
     };
+    const compiledSourceNames = new Set(
+        [...models, ...modelInventory].map(
+            (entry) => entry.lightdash_source_name ?? entry.package_name,
+        ),
+    );
+    const describeUnreadableSources = (
+        joinName: string,
+        unreadableSources: readonly { sourceName: string }[],
+    ): string => {
+        const unreadableSourceNames = unreadableSources
+            .map((source) => source.sourceName)
+            .sort();
+        const unreadableSourceList = unreadableSourceNames.join(', ');
+        if (plainExploreNameOwners === undefined)
+            return `source inventory is unavailable: ${unreadableSourceList}`;
+        const namesReadableSource = [...compiledSourceNames].some(
+            (sourceName) =>
+                !unreadableSourceNames.includes(sourceName) &&
+                joinName.startsWith(`${sourceName}__`),
+        );
+        if (namesReadableSource) return MISSING_JOIN_MODEL_REASON;
+        const readableCandidates = [...modelsByQualifiedName.entries()]
+            .filter(
+                ([, candidate]) =>
+                    candidate !== null && candidate.name === joinName,
+            )
+            .map(([qualifiedName]) => qualifiedName)
+            .sort();
+        if (readableCandidates.length > 0)
+            return `the bare model name can also match a model in these sources, whose models Lightdash cannot read: ${unreadableSourceList}. Use one of: ${readableCandidates.join(', ')}`;
+        return `no source that Lightdash can read has the model, and Lightdash cannot read the models of these sources: ${unreadableSourceList}`;
+    };
     const resolveJoins = (
         model: DbtModelNode,
         joins: DbtModelNode['meta']['joins'],
@@ -1939,10 +1972,10 @@ export async function* iterateExplores(
                 if (unavailableSiblings.length > 0) {
                     joinResolutionErrors.set(
                         join,
-                        `source inventory is unavailable: ${unavailableSiblings
-                            .map((source) => source.sourceName)
-                            .sort()
-                            .join(', ')}`,
+                        describeUnreadableSources(
+                            join.join,
+                            unavailableSiblings,
+                        ),
                     );
                     return join;
                 }
