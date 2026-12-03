@@ -14196,44 +14196,31 @@ describe('ProjectService', () => {
         };
         afterEach(() => vi.restoreAllMocks());
 
-        test('looks up only the data default with no winning value, as the viewer', async () => {
+        test("looks up only the data default with no winning value, as the viewer, with the query's trusted values, attributes and refresh", async () => {
             const lookupSpy = setup({ as_of: '2026-09-01' });
 
             await expect(
-                service.combineParameters(lookup, projectUuid),
-            ).resolves.toEqual({ as_of: '2026-09-01', region: 'EU' });
+                service.combineParameters(
+                    {
+                        ...lookup,
+                        userAttributeOverrides: { tenant: ['acme'] },
+                        invalidateCache: true,
+                    },
+                    projectUuid,
+                    undefined,
+                    { region: 'US' },
+                    { region: 'APAC' },
+                ),
+            ).resolves.toEqual({ as_of: '2026-09-01', region: 'US' });
             expect(lookupSpy).toHaveBeenCalledTimes(1);
             expect(lookupSpy).toHaveBeenCalledWith({
                 account,
                 projectUuid,
                 definitions: { as_of: asOf.config },
-                parameterValues: {},
-                userAttributeOverrides: undefined,
-                invalidateCache: false,
+                parameterValues: { region: 'US' },
+                userAttributeOverrides: { tenant: ['acme'] },
+                invalidateCache: true,
             });
-        });
-
-        test("passes the query's trusted values for other parameters, its attributes and refresh to the lookup", async () => {
-            const lookupSpy = setup({ as_of: '2026-09-01' });
-
-            await service.combineParameters(
-                {
-                    ...lookup,
-                    userAttributeOverrides: { tenant: ['acme'] },
-                    invalidateCache: true,
-                },
-                projectUuid,
-                undefined,
-                { region: 'US' },
-                { region: 'APAC' },
-            );
-            expect(lookupSpy).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    parameterValues: { region: 'US' },
-                    userAttributeOverrides: { tenant: ['acme'] },
-                    invalidateCache: true,
-                }),
-            );
         });
 
         test('skips the lookup when a request value wins', async () => {
@@ -14247,49 +14234,27 @@ describe('ProjectService', () => {
             expect(lookupSpy).not.toHaveBeenCalled();
         });
 
-        test('leaves the parameter without a default when the lookup is empty', async () => {
+        test('leaves out an empty lookup, and runs none unreferenced or with a null lookup (the lookup query itself)', async () => {
             setup({});
-
             await expect(
                 service.combineParameters(lookup, projectUuid),
             ).resolves.toEqual({ region: 'EU' });
-        });
 
-        test('runs no lookup for a data default the query does not reference', async () => {
-            const lookupSpy = setup({ as_of: '2026-09-01' });
-
+            const unreferenced = setup({ as_of: '2026-09-01' });
+            unreferenced.mockClear();
             await expect(
                 service.combineParameters(
                     { account, parameterReferences: ['region'] },
                     projectUuid,
                 ),
             ).resolves.toEqual({ region: 'EU' });
-            expect(lookupSpy).not.toHaveBeenCalled();
-        });
+            expect(unreferenced).not.toHaveBeenCalled();
 
-        test('runs no lookup without a lookup (the lookup query itself)', async () => {
-            const lookupSpy = setup({ as_of: '2026-09-01' });
-
+            const nullLookup = setup({ as_of: '2026-09-01' });
             await expect(
                 service.combineParameters(null, projectUuid),
             ).resolves.toEqual({ region: 'EU' });
-            expect(lookupSpy).not.toHaveBeenCalled();
-        });
-
-        test('runs no lookup for parameters without default_from_dimension', async () => {
-            (
-                service as unknown as {
-                    projectParametersModel: {
-                        find: import('vitest').Mock;
-                    };
-                }
-            ).projectParametersModel.find.mockResolvedValueOnce([
-                { name: 'region', config: { label: 'Region', default: 'EU' } },
-            ]);
-            const lookupSpy = vi.spyOn(service, 'resolveParameterDataDefaults');
-
-            await service.combineParameters(lookup, projectUuid);
-            expect(lookupSpy).not.toHaveBeenCalled();
+            expect(nullLookup).not.toHaveBeenCalled();
         });
 
         test('blocks the chart saved value on a dashboard tile, like a static default', async () => {

@@ -29,7 +29,9 @@ export type DashboardTileParameterInputs = {
 
 const resolveDefinitionDefaults = (
     definitions: ParameterDefinitions,
-    { now, timezone, dataDefaults }: ParameterFallbackSources,
+    now: Date,
+    timezone: string | null,
+    dataDefaults: ParametersValuesMap,
 ): ParametersValuesMap =>
     Object.entries(definitions).reduce<ParametersValuesMap>(
         (acc, [key, definition]) => {
@@ -56,23 +58,34 @@ export const getEffectiveParameterDefinitions = ({
     ...exploreDefinitions,
 });
 
-export const resolveFallbackParameterValues = (
-    sources: ParameterFallbackSources,
-): ParametersValuesMap => {
-    const { projectDefinitions, exploreDefinitions, virtualViewSavedValues } =
-        sources;
-    return {
-        ...resolveDefinitionDefaults(projectDefinitions, sources),
-        ...resolveDefinitionDefaults(exploreDefinitions, sources),
-        ...omitDisallowedParameterValues(
-            virtualViewSavedValues,
-            getEffectiveParameterDefinitions({
-                projectDefinitions,
-                exploreDefinitions,
-            }),
-        ),
-    };
-};
+export const resolveFallbackParameterValues = ({
+    projectDefinitions,
+    exploreDefinitions,
+    virtualViewSavedValues,
+    now,
+    timezone,
+    dataDefaults,
+}: ParameterFallbackSources): ParametersValuesMap => ({
+    ...resolveDefinitionDefaults(
+        projectDefinitions,
+        now,
+        timezone,
+        dataDefaults,
+    ),
+    ...resolveDefinitionDefaults(
+        exploreDefinitions,
+        now,
+        timezone,
+        dataDefaults,
+    ),
+    ...omitDisallowedParameterValues(
+        virtualViewSavedValues,
+        getEffectiveParameterDefinitions({
+            projectDefinitions,
+            exploreDefinitions,
+        }),
+    ),
+});
 
 // A chart's saved value applies only when the dashboard has no value and the definition no default
 export const canUseChartSavedParameterValue = ({

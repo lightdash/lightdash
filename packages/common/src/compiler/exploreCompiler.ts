@@ -1,5 +1,6 @@
 import {
     conflictingParameterDefaultsMessage,
+    dataDefaultLookupWarning,
     getConflictingParameterDefaults,
     getUnreadableDateDefaults,
     unreadableDateDefaultsMessage,
@@ -862,11 +863,10 @@ export class ExploreCompiler {
         if (circularDataDefaults.length > 0) {
             exploreWarnings.push({
                 type: InlineErrorType.INVALID_PARAMETER,
-                message: `Parameter${
-                    circularDataDefaults.length > 1 ? 's' : ''
-                } ${circularDataDefaults.join(', ')} ${
-                    circularDataDefaults.length > 1 ? 'take' : 'takes'
-                } default_from_dimension from "${name}", whose SQL references the parameter itself, so the default can't be looked up.`,
+                message: dataDefaultLookupWarning(
+                    circularDataDefaults,
+                    `"${name}", whose SQL references the parameter itself`,
+                ),
             });
         }
         const missingDataDefaultDimensions =
@@ -877,11 +877,10 @@ export class ExploreCompiler {
         if (missingDataDefaultDimensions.length > 0) {
             exploreWarnings.push({
                 type: InlineErrorType.INVALID_PARAMETER,
-                message: `Parameter${
-                    missingDataDefaultDimensions.length > 1 ? 's' : ''
-                } ${missingDataDefaultDimensions.join(', ')} ${
-                    missingDataDefaultDimensions.length > 1 ? 'take' : 'takes'
-                } default_from_dimension from a dimension "${baseTable}" doesn't have, so the default can't be looked up.`,
+                message: dataDefaultLookupWarning(
+                    missingDataDefaultDimensions,
+                    `a dimension "${baseTable}" doesn't have`,
+                ),
             });
         }
 

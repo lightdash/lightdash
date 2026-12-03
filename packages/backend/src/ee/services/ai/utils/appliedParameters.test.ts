@@ -165,7 +165,7 @@ describe('getAppliedParameters', () => {
         }
     });
 
-    it('reports a data default as looked up, never its static default, or unset when the lookup had none', () => {
+    it('reports a data default as looked up or described without data access, never its static default', () => {
         const withDataDefault = {
             ...explore,
             tables: {
@@ -185,78 +185,29 @@ describe('getAppliedParameters', () => {
                 },
             },
         } as unknown as Explore;
-        const query = {
-            dimensions: ['orders_in_range'],
-            metrics: [],
-            filters: {},
-        };
-        expect(
-            getAppliedParameters(
-                withDataDefault,
-                {},
-                query,
-                null,
-                'UTC',
-                {
-                    'orders.date_range': '2026-09-01',
-                },
-                true,
-            ),
-        ).toEqual({
-            applied: {},
-            defaulted: { 'orders.date_range': '2026-09-01' },
-            unset: [],
-        });
-        expect(
-            getAppliedParameters(
-                withDataDefault,
-                {},
-                query,
-                null,
-                'UTC',
-                {},
-                true,
-            ),
-        ).toEqual({
-            applied: {},
-            defaulted: {},
-            unset: ['orders.date_range'],
-        });
-    });
-
-    it('describes a data default instead of its value without data access', () => {
-        const withDataDefault = {
-            ...explore,
-            tables: {
-                orders: {
-                    ...explore.tables.orders,
-                    parameters: {
-                        date_range: {
-                            label: 'Date range',
-                            default_from_dimension: {
-                                model: 'orders',
-                                dimension: 'created',
-                                aggregate: 'max',
-                            },
-                        },
-                    },
-                },
-            },
-        } as unknown as Explore;
-        expect(
+        const applied = (dataDefaults: Record<string, string>, reveal = true) =>
             getAppliedParameters(
                 withDataDefault,
                 {},
                 { dimensions: ['orders_in_range'], metrics: [], filters: {} },
                 null,
                 'UTC',
-                { 'orders.date_range': '2026-09-01' },
-                false,
-            ),
-        ).toEqual({
+                dataDefaults,
+                reveal,
+            );
+        const looked = { 'orders.date_range': '2026-09-01' };
+        expect(applied(looked)).toEqual({
             applied: {},
-            defaulted: { 'orders.date_range': 'max of orders.created' },
+            defaulted: looked,
             unset: [],
+        });
+        expect(applied({})).toEqual({
+            applied: {},
+            defaulted: {},
+            unset: ['orders.date_range'],
+        });
+        expect(applied(looked, false)?.defaulted).toEqual({
+            'orders.date_range': 'max of orders.created',
         });
     });
 });

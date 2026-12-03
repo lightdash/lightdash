@@ -20602,7 +20602,7 @@ export class ProjectService
         };
     }
 
-    protected async getParameterDefinitionSources(
+    private async getParameterDefinitionSources(
         projectUuid: string,
         explores: Explore[],
         preloadedProjectParameters?: DbProjectParameter[],

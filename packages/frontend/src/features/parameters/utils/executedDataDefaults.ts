@@ -20,11 +20,7 @@ export type ParameterRun = {
     usedValues: ParametersValuesMap;
 };
 
-/**
- * Definitions with each data default (`default_from_dimension`) set to the value the first
- * run that used it ran with. Without one it has no default, and is marked unavailable once
- * a run that references it finished without a value.
- */
+// Each data default as the first run's used value; with none, unavailable once a referencing run finished
 export const withExecutedDataDefaults = (
     definitions: ParameterDefinitions,
     runs: ParameterRun[],

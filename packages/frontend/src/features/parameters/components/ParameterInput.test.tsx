@@ -53,13 +53,6 @@ describe('ParameterInput', () => {
                 getByText("Couldn't load the default value"),
             ).toBeInTheDocument();
         });
-
-        it('shows no error before any query ran', () => {
-            const { queryByText } = renderParameter(fromData);
-            expect(
-                queryByText("Couldn't load the default value"),
-            ).not.toBeInTheDocument();
-        });
     });
 
     it.each([

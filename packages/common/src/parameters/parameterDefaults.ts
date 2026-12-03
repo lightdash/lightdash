@@ -133,3 +133,11 @@ export const conflictingParameterDefaultsMessage = (names: string[]): string =>
     `Parameter${names.length > 1 ? 's' : ''} ${names.join(
         ', ',
     )} cannot set both "default" and "default_from_dimension"; "default_from_dimension" is used.`;
+
+export const dataDefaultLookupWarning = (
+    names: string[],
+    from: string,
+): string =>
+    `Parameter${names.length > 1 ? 's' : ''} ${names.join(', ')} ${
+        names.length > 1 ? 'take' : 'takes'
+    } default_from_dimension from ${from}, so the default can't be looked up.`;

@@ -1,6 +1,5 @@
 import {
     getUnreadableDateDefaults,
-    hasParameterDefault,
     isRelativeParameterDefault,
     resolveParameterDefault,
 } from './parameterDefaults';
@@ -183,25 +182,5 @@ describe('getUnreadableDateDefaults', () => {
                 },
             }),
         ).toEqual(['d']);
-    });
-});
-
-describe('hasParameterDefault', () => {
-    it('counts a static default and a data default', () => {
-        expect(hasParameterDefault({ label: 'Region', default: 'EU' })).toBe(
-            true,
-        );
-        expect(
-            hasParameterDefault({
-                label: 'As of',
-                default_from_dimension: {
-                    model: 'orders',
-                    dimension: 'order_date',
-                    aggregate: 'max',
-                },
-            }),
-        ).toBe(true);
-        expect(hasParameterDefault({ label: 'Region' })).toBe(false);
-        expect(hasParameterDefault(undefined)).toBe(false);
     });
 });

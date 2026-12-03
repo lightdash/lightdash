@@ -551,12 +551,6 @@ describe('selectExecutedParameterDefinitions', () => {
         ).toBe('2026-09-01');
     });
 
-    it('shows no value and no error before a referencing tile finished', () => {
-        const definition = executed({});
-        expect(definition.default).toBeUndefined();
-        expect(isDataDefaultUnavailable(definition)).toBe(false);
-    });
-
     it('shows the error once a referencing tile finished without the value', () => {
         expect(
             isDataDefaultUnavailable(

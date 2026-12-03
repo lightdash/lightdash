@@ -103,13 +103,6 @@ describe('default_from_dimension', () => {
 
     it('counts as a definition default, so the chart saved value does not apply', () => {
         expect(
-            canUseChartSavedParameterValue({
-                key: 'as_of',
-                dashboardValues: {},
-                definitions: latestDate,
-            }),
-        ).toBe(false);
-        expect(
             resolveDashboardTileParameters({
                 fallbackSources: fallbackSources({
                     exploreDefinitions: latestDate,

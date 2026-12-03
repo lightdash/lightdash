@@ -8,6 +8,7 @@ import {
     assertValidDbtModelIdentifiers,
     getDbtModelTextError,
 } from '../dbt/validateDbtText';
+import { dataDefaultLookupWarning } from '../parameters/parameterDefaults';
 import {
     buildModelGraph,
     convertColumnMetric,
@@ -2400,15 +2401,10 @@ export async function* iterateExplores(
                         ? [
                               {
                                   type: InlineErrorType.INVALID_PARAMETER,
-                                  message: `Parameter${
-                                      unknownDataDefaultModels.length > 1
-                                          ? 's'
-                                          : ''
-                                  } ${unknownDataDefaultModels.join(', ')} ${
-                                      unknownDataDefaultModels.length > 1
-                                          ? 'take'
-                                          : 'takes'
-                                  } default_from_dimension from a model that doesn't exist, so the default can't be looked up.`,
+                                  message: dataDefaultLookupWarning(
+                                      unknownDataDefaultModels,
+                                      "a model that doesn't exist",
+                                  ),
                               },
                           ]
                         : []),

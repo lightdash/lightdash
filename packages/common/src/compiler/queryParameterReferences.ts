@@ -160,11 +160,7 @@ const getDataDefaultSources = (
             : [],
     );
 
-/**
- * Parameters whose `default_from_dimension` reads this explore while the lookup's own SQL
- * (the dimension, base sql_where, sql_from, joins) references the parameter: the lookup runs
- * without that value, so it can't resolve the default.
- */
+// Data defaults reading this explore whose lookup SQL references the parameter itself, so they can't resolve
 export const getCircularDataDefaultParameters = (
     explore: DataDefaultSourceExplore,
     definitions: Record<string, LightdashProjectParameter>,
