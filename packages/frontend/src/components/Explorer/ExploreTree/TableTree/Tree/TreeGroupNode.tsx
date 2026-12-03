@@ -164,6 +164,7 @@ const TreeGroupNodeComponent: FC<Props> = ({ node }) => {
             pl={pl}
             label={
                 <HoverCard
+                    interactive
                     openDelay={300}
                     keepMounted={false}
                     withArrow

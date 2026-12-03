@@ -349,6 +349,7 @@ const SelectedFieldRow: FC<RowProps> = memo(({ row, source, onDeselect }) => {
                 >
                     <FieldIcon item={item} size={12} stroke={2} />
                     <HoverCard
+                        interactive
                         openDelay={300}
                         keepMounted={false}
                         withArrow

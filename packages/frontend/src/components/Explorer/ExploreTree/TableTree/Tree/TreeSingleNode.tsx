@@ -552,6 +552,7 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
                     label={
                         <Group wrap="nowrap" gap="xs">
                             <HoverCard
+                                interactive
                                 openDelay={300}
                                 keepMounted={false}
                                 withArrow
