@@ -16,6 +16,7 @@ import {
     EXPLORE_WITH_TABLE_REQUIRED_ATTRIBUTES,
 } from './UserAttributeUtil.mocks';
 import {
+    applyUserAccessControlOverrides,
     checkUserAttributesAccess,
     doesExploreMatchRequiredAttributes,
     exploreHasFilteredAttribute,
@@ -556,5 +557,38 @@ describe('metric-level attributes', () => {
         expect(
             filtered.tables.orders?.metrics.average_order_size,
         ).toBeDefined();
+    });
+});
+
+describe('applyUserAccessControlOverrides', () => {
+    const actor = {
+        userAttributes: { tenant: ['actor-tenant'], region: ['eu'] },
+        intrinsicUserAttributes: { email: 'actor@example.com' },
+    };
+
+    it('keeps the actor controls without overrides', () => {
+        expect(applyUserAccessControlOverrides(actor, {})).toEqual(actor);
+    });
+
+    it('merges attribute overrides and replaces the intrinsic attributes', () => {
+        expect(
+            applyUserAccessControlOverrides(actor, {
+                userAttributeOverrides: { tenant: ['viewer-tenant'] },
+                intrinsicUserAttributeOverrides: {
+                    email: 'viewer@customer.com',
+                },
+            }),
+        ).toEqual({
+            userAttributes: { tenant: ['viewer-tenant'], region: ['eu'] },
+            intrinsicUserAttributes: { email: 'viewer@customer.com' },
+        });
+    });
+
+    it("drops the actor's email when the viewer has none", () => {
+        expect(
+            applyUserAccessControlOverrides(actor, {
+                intrinsicUserAttributeOverrides: {},
+            }).intrinsicUserAttributes,
+        ).toEqual({});
     });
 });

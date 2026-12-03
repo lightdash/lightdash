@@ -142,6 +142,7 @@ import {
     GITHUB_MCP_SERVER_URL,
     hasAiAgentAccessToSpace,
     InsufficientGitPermissionsError,
+    IntrinsicUserAttributes,
     InvalidUser,
     isAgentToolName,
     isAiAgentComposerArtifactVizQuery,
@@ -401,6 +402,7 @@ import {
     ScreenshotContext,
     UnfurlService,
 } from '../../../services/UnfurlService/UnfurlService';
+import type { UserAccessControlOverrides } from '../../../services/UserAttributesService/UserAttributeUtils';
 import { wrapSentryTransaction } from '../../../utils';
 import { type ClientInfo } from '../../../utils/clientHeader';
 import { redactItemsMapSql } from '../../../utils/embedCompiledSql';
@@ -1078,6 +1080,8 @@ type EmbedAiAgentRuntimeOptions = {
     // Source spaces the agent may read but not write to.
     readOnlySpaceUuids: string[];
     userAttributeOverrides: UserAttributeValueMap;
+    // The viewer's email from the token, never the actor's
+    intrinsicUserAttributeOverrides: IntrinsicUserAttributes;
 };
 
 export type SuggestionClientInfo = ClientInfo;
@@ -3825,7 +3829,19 @@ export class AiAgentService extends BaseService {
                 ),
                 userAttributeOverrides:
                     account.access.controls?.userAttributes ?? {},
+                intrinsicUserAttributeOverrides:
+                    account.access.controls?.intrinsicUserAttributes ?? {},
             },
+        };
+    }
+
+    private static getAttributeOverrides(
+        runtimeOptions: EmbedAiAgentRuntimeOptions | null | undefined,
+    ): UserAccessControlOverrides {
+        return {
+            userAttributeOverrides: runtimeOptions?.userAttributeOverrides,
+            intrinsicUserAttributeOverrides:
+                runtimeOptions?.intrinsicUserAttributeOverrides,
         };
     }
 
@@ -4883,7 +4899,7 @@ export class AiAgentService extends BaseService {
         // envelope): pivot derivation follows the type's schema instead of
         // the builtin groupBy path.
         customChartType?: DataAppVizChart,
-        userAttributeOverrides?: UserAttributeValueMap,
+        attributeOverrides: UserAccessControlOverrides = {},
         account: RegisteredAccount = fromSession(user),
     ) {
         const explore = await this.getExplore(
@@ -4953,7 +4969,7 @@ export class AiAgentService extends BaseService {
                 querySurface,
                 pivotConfiguration,
                 parameters: parameters ?? undefined,
-                userAttributeOverrides,
+                ...attributeOverrides,
             },
         );
 
@@ -4994,7 +5010,7 @@ export class AiAgentService extends BaseService {
         projectUuid: string,
         toolArgs: ToolRunQueryArgsTransformed,
         querySurface: QuerySurface,
-        userAttributeOverrides?: UserAttributeValueMap,
+        attributeOverrides: UserAccessControlOverrides = {},
         account: RegisteredAccount = fromSession(user),
     ) {
         const mergeQuery = await this.buildAiMergeQuery(
@@ -5010,7 +5026,7 @@ export class AiAgentService extends BaseService {
             querySurface,
             parameters: toolArgs.queryConfig.parameters ?? undefined,
             mode: { type: 'interactive' },
-            userAttributeOverrides,
+            ...attributeOverrides,
         });
         if (outcome.outcome === 'refused') {
             throw new ParameterError(formatMergeQueryRefusal(outcome.errors), {
@@ -11432,7 +11448,7 @@ export class AiAgentService extends BaseService {
                 projectUuid,
                 parsed,
                 await this.getArtifactQuerySurface(artifact.promptUuid),
-                runtimeOptions?.userAttributeOverrides,
+                AiAgentService.getAttributeOverrides(runtimeOptions),
                 account,
             );
             this.analytics.track({
@@ -11505,6 +11521,8 @@ export class AiAgentService extends BaseService {
                     parameters: {},
                     userAttributeOverrides:
                         runtimeOptions?.userAttributeOverrides ?? {},
+                    intrinsicUserAttributeOverrides:
+                        runtimeOptions?.intrinsicUserAttributeOverrides ?? null,
                     invalidateCache: false,
                     plans: {},
                     authority: REQUEST_AUTHORITY,
@@ -11659,7 +11677,7 @@ export class AiAgentService extends BaseService {
             parsedVizConfig.parameters,
             await this.getArtifactQuerySurface(artifact.promptUuid),
             customChartType,
-            runtimeOptions?.userAttributeOverrides,
+            AiAgentService.getAttributeOverrides(runtimeOptions),
             account,
         );
 
@@ -11834,7 +11852,7 @@ export class AiAgentService extends BaseService {
             parsedVizConfig.parameters,
             await this.getArtifactQuerySurface(artifact.promptUuid),
             undefined,
-            runtimeOptions?.userAttributeOverrides,
+            AiAgentService.getAttributeOverrides(runtimeOptions),
             account,
         );
 
@@ -12195,6 +12213,9 @@ export class AiAgentService extends BaseService {
                         parameters: {},
                         userAttributeOverrides:
                             runtimeOptions?.userAttributeOverrides ?? {},
+                        intrinsicUserAttributeOverrides:
+                            runtimeOptions?.intrinsicUserAttributeOverrides ??
+                            null,
                         invalidateCache: false,
                         plans: {},
                         authority: REQUEST_AUTHORITY,
@@ -14902,8 +14923,9 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                             projectUuid,
                             mergeQuery,
                             parameters,
-                            userAttributeOverrides:
-                                runtimeOptions?.userAttributeOverrides,
+                            ...AiAgentService.getAttributeOverrides(
+                                runtimeOptions,
+                            ),
                         }),
                 });
             },
@@ -15012,8 +15034,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                 options?.runtimeOptions?.readOnlySpaceUuids ?? [],
             threadBinding,
             sqlScope,
-            userAttributeOverrides:
-                options?.runtimeOptions?.userAttributeOverrides,
+            ...AiAgentService.getAttributeOverrides(options?.runtimeOptions),
             agentUuid: runtimeAgentSettings.uuid,
             threadUuid: prompt.threadUuid,
             promptUuid: prompt.promptUuid,
