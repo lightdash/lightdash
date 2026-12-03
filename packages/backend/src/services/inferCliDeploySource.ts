@@ -24,6 +24,7 @@ type InferenceModels = {
         | 'getAllExploresFromCache'
         | 'getLegacyPrimaryExploreNames'
         | 'getWarehouseCredentialsForBinding'
+        | 'getPrimaryDbtSourceBinding'
     >;
     projectDbtSourcesModel: Pick<
         ProjectDbtSourcesModel,
@@ -35,6 +36,7 @@ type InferenceModels = {
         'getProject' | 'getCredentials'
     >;
     loadCompileState?: () => Promise<ModelSourceCompileState>;
+    isIndividualDbtSourceCompileEnabled?: () => Promise<boolean>;
 };
 
 export type ResolvedCliDeploySource = {
@@ -93,6 +95,14 @@ export const inferCliDeploySource = async (
             'The selected dbt source does not belong to this project.',
         );
     }
+    const firstSourceBinding = async (): Promise<string | null> => {
+        const binding =
+            await models.projectModel.getPrimaryDbtSourceBinding(projectUuid);
+        return binding !== null &&
+            (await models.isIndividualDbtSourceCompileEnabled?.())
+            ? binding
+            : null;
+    };
     const sourceName = (sourceUuid: string): string =>
         sourceUuid === identity.dbtSourceUuid
             ? identity.dbtSourceName
@@ -274,12 +284,16 @@ export const inferCliDeploySource = async (
                     );
                     let sourceDatabase = source?.warehouseLocation.database;
                     if (!sourceDatabase) {
-                        const credentials = source?.warehouseConnectionUuid
+                        const warehouseConnectionUuid =
+                            sourceUuid === identity.dbtSourceUuid
+                                ? await firstSourceBinding()
+                                : source?.warehouseConnectionUuid;
+                        const credentials = warehouseConnectionUuid
                             ? await models.warehouseConnectionModel.getCredentials(
                                   await models.warehouseConnectionModel.getProject(
                                       projectUuid,
                                   ),
-                                  source.warehouseConnectionUuid,
+                                  warehouseConnectionUuid,
                               )
                             : await models.projectModel.getWarehouseCredentialsForBinding(
                                   projectUuid,
@@ -300,7 +314,12 @@ export const inferCliDeploySource = async (
         return { sourceUuid: candidates[0], method };
     };
     const inferred = await infer();
-    if ('reason' in inferred && explicitSourceUuid === null) {
+    if (
+        'reason' in inferred &&
+        (explicitSourceUuid === null ||
+            (explicitSourceUuid === identity.dbtSourceUuid &&
+                (await models.loadCompileState?.()) === 'model_sources'))
+    ) {
         throw await conflictError(inferred.reason);
     }
     if (

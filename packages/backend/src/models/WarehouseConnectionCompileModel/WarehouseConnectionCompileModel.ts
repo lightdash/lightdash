@@ -1,4 +1,5 @@
 import {
+    ConflictError,
     NotFoundError,
     SingleConnectionProjectError,
     type DbtSourceBindings,
@@ -6,6 +7,7 @@ import {
 } from '@lightdash/common';
 import { type Knex } from 'knex';
 import { ProjectDbtSourcesModel } from '../ProjectDbtSourcesModel';
+import { CACHED_EXPLORES_PG_LOCK_NAMESPACE } from '../ProjectModel/ProjectModel';
 
 const WAREHOUSE_CONNECTIONS_TABLE = 'warehouse_connections';
 const MANIFESTS_TABLE = 'warehouse_connection_manifests';
@@ -141,6 +143,7 @@ export class WarehouseConnectionCompileModel {
     async bindPrimaryDbtSource(
         projectUuid: string,
         warehouseConnectionUuid: string | null,
+        { refuseDuringCompile = false }: { refuseDuringCompile?: boolean } = {},
     ): Promise<void> {
         await this.database.transaction(async (trx) => {
             const project = await trx('projects')
@@ -155,6 +158,19 @@ export class WarehouseConnectionCompileModel {
             }
             if (project.connection_mode !== 'multi') {
                 throw new SingleConnectionProjectError();
+            }
+            if (refuseDuringCompile) {
+                const compileLock = await trx.raw<{
+                    rows: { locked: boolean }[];
+                }>(
+                    `SELECT pg_try_advisory_xact_lock(${CACHED_EXPLORES_PG_LOCK_NAMESPACE}, project_id) AS locked FROM ?? WHERE project_uuid = ?`,
+                    ['projects', projectUuid],
+                );
+                if (compileLock.rows[0]?.locked === false) {
+                    throw new ConflictError(
+                        'A compile of this project is running. Try again when it ends.',
+                    );
+                }
             }
             const binding =
                 warehouseConnectionUuid === null ||

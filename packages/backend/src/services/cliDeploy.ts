@@ -24,7 +24,9 @@ export const NO_CLI_DEPLOY_SELECTION: CliDeploySelection = {
 type CliDeployModels = {
     projectModel: Pick<
         ProjectModel,
-        'getDbtSourceIdentity' | 'getWarehouseCredentialsForBinding'
+        | 'getDbtSourceIdentity'
+        | 'getWarehouseCredentialsForBinding'
+        | 'getPrimaryDbtSourceBinding'
     >;
     projectDbtSourcesModel: Pick<
         ProjectDbtSourcesModel,
@@ -34,6 +36,7 @@ type CliDeployModels = {
         WarehouseConnectionModel,
         'getProject' | 'list' | 'getCredentials'
     >;
+    isIndividualDbtSourceCompileEnabled: () => Promise<boolean>;
 };
 
 type DeployDestination = {
@@ -56,7 +59,17 @@ const resolveDestination = async (
     const identity =
         await models.projectModel.getDbtSourceIdentity(projectUuid);
     if (sourceUuid === identity.dbtSourceUuid) {
-        return { ...original, projectDbtSourceUuid: sourceUuid };
+        const binding =
+            await models.projectModel.getPrimaryDbtSourceBinding(projectUuid);
+        return {
+            ...original,
+            projectDbtSourceUuid: sourceUuid,
+            warehouseConnectionUuid:
+                binding !== null &&
+                (await models.isIndividualDbtSourceCompileEnabled())
+                    ? binding
+                    : null,
+        };
     }
     const source = (
         await models.projectDbtSourcesModel.getSourcesWithBindings(projectUuid)
