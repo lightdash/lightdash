@@ -64,12 +64,9 @@ div.markdown {
     line-height: 1.45;
 }
 
-.meta {
+.metricName {
+    color: var(--mantine-color-text);
     overflow-wrap: anywhere;
-}
-
-.metaName {
-    font-family: var(--mantine-font-family-monospace);
 }
 
 .sqlToggle {
@@ -82,4 +79,5 @@ div.markdown {
     font-size: 12px;
     white-space: pre-wrap;
     word-break: break-word;
+    border: 1px solid var(--mantine-color-default-border);
 }
