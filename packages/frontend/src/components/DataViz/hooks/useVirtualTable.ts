@@ -5,6 +5,7 @@ import {
     type VizColumnsConfig,
     type VizTableHeaderSortConfig,
 } from '@lightdash/common';
+import { useMantineTheme } from '@mantine/core';
 import {
     getCoreRowModel,
     useReactTable,
@@ -23,13 +24,14 @@ import {
 import {
     COLUMN_WIDTH_SAMPLE_ROWS,
     MAX_COLUMN_WIDTH,
+    compactPadding,
     getRowNumberWidth,
     measureColumnWidth,
+    measureCompactColumn,
+    tabularValueWidth,
 } from '../../common/Table/measureColumnWidth';
 import { useColumnWindow } from '../../common/Table/useColumnWindow';
 import { formatRowValueFromWarehouse } from '../formatters/formatRowValueFromWarehouse';
-
-const compactPadding = { header: 20, body: 20 };
 
 export const useVirtualTable = ({
     columnNames,
@@ -51,6 +53,7 @@ export const useVirtualTable = ({
     meta?: TableOptions<RawResultRow>['meta'];
 }) => {
     const viewport = useRef<HTMLDivElement>(null);
+    const { fontFamilyMonospace } = useMantineTheme();
     const windowingEnabled = useContext(ColumnWindowingContext);
     const columns: ColumnDef<RawResultRow, any>[] = useMemo(
         () =>
@@ -78,7 +81,6 @@ export const useVirtualTable = ({
         )
             return [];
         const sample = rows.slice(0, COLUMN_WIDTH_SAMPLE_ROWS);
-        const padding = isCompact ? compactPadding : undefined;
         const dataColumns = headers.map(({ id, column }) => {
             const fieldId = `field:${id}`;
             if (sample.some((row) => getJsonCellValue(row[id]))) {
@@ -93,16 +95,22 @@ export const useVirtualTable = ({
                 if (isCompact && value == null) return 'null';
                 return formatRowValueFromWarehouse(value);
             });
-            if (isCompact && columnTypes?.[id]) values.push(columnTypes[id]);
             return {
                 id: fieldId,
-                width: measureColumnWidth(
-                    label,
-                    values,
-                    (sortConfig?.[id]?.direction ? 20 : 0) +
-                        (config?.aggregation ? 16 : 0),
-                    padding,
-                ),
+                width: isCompact
+                    ? measureCompactColumn(
+                          [label, columnTypes?.[id] ?? ''],
+                          values,
+                          fontFamilyMonospace,
+                      )
+                    : measureColumnWidth(
+                          label,
+                          values,
+                          (sortConfig?.[id]?.direction ? 20 : 0) +
+                              (config?.aggregation ? 16 : 0),
+                          undefined,
+                          tabularValueWidth,
+                      ),
             };
         });
         return isCompact
@@ -125,6 +133,7 @@ export const useVirtualTable = ({
         columnsConfig,
         columnTypes,
         sortConfig,
+        fontFamilyMonospace,
     ]);
     const columnWindow = useColumnWindow(viewport, layout, headers.length);
 
