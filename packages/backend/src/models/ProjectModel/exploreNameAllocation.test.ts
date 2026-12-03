@@ -1,4 +1,5 @@
 import {
+    getDeferredExploreName,
     InlineErrorType,
     isExploreError,
     SupportedDbtAdapter,
@@ -63,7 +64,7 @@ const stagedExplore = (name: string, model: DbtExploreIdentity): Explore => ({
 const ownedAllocation = (
     name: string,
     sourceKey: string,
-    sourceName: string,
+    sourceName: string | null,
     model: DbtExploreIdentity,
 ) => ({
     explore_name_allocation_uuid: `${name}-uuid`,
@@ -223,6 +224,82 @@ describe('allocateStagedExploreNames', () => {
             (yamlExplore as Explore).warnings?.map(({ type }) => type),
         ).toEqual([InlineErrorType.EXPLORE_NAME_COLLISION]);
     });
+    describe('a source that was alone on its connection', () => {
+        const pairA = identity(primaryUuid, 'pair2_a', 'xt9_pair2_a');
+        const pairB = identity(yamlUuid, 'pair2_b', 'xt9_pair2_b');
+        const pairSources = [
+            { project_dbt_source_uuid: yamlUuid, name: 'pair2_b' },
+        ];
+        const staged = (model: DbtExploreIdentity) =>
+            stagedExplore(
+                getDeferredExploreName({
+                    unique_id: model.uniqueId,
+                    lightdash_source_uuid: model.sourceUuid ?? undefined,
+                }),
+                model,
+            );
+
+        test('gives a new qualified name the source name', async () => {
+            respond({
+                sourceName: 'pair2_a',
+                sources: pairSources,
+                allocations: [
+                    ownedAllocation('customers', 'primary', 'pair2_a', pairA),
+                ],
+                staged: [pairA, pairB].map(staged),
+            });
+
+            const result = await allocate([pairA, pairB]);
+
+            expect(result.names).toEqual(['customers', 'pair2_b__customers']);
+            expect(insertedNames()).toEqual(['pair2_b__customers']);
+        });
+
+        test('keeps a saved qualified name that uses the dbt package name', async () => {
+            respond({
+                sourceName: 'pair2_a',
+                sources: pairSources,
+                allocations: [
+                    ownedAllocation('customers', 'primary', 'pair2_a', pairA),
+                    ownedAllocation(
+                        'xt9_pair2_b__customers',
+                        yamlUuid,
+                        null,
+                        pairB,
+                    ),
+                ],
+                staged: [pairA, pairB].map(staged),
+            });
+
+            const result = await allocate([pairA, pairB]);
+
+            expect(result.names).toEqual([
+                'customers',
+                'xt9_pair2_b__customers',
+            ]);
+            expect(insertedNames()).toEqual([]);
+        });
+
+        test('gives a new qualified name the dbt package name when the model has no source name', async () => {
+            const pairBWithoutSourceName = { ...pairB, sourceName: null };
+            respond({
+                sourceName: 'pair2_a',
+                sources: pairSources,
+                allocations: [
+                    ownedAllocation('customers', 'primary', 'pair2_a', pairA),
+                ],
+                staged: [pairA, pairBWithoutSourceName].map(staged),
+            });
+
+            const result = await allocate([pairA, pairBWithoutSourceName]);
+
+            expect(result.names).toEqual([
+                'customers',
+                'xt9_pair2_b__customers',
+            ]);
+        });
+    });
+
     describe('a model whose qualified name another source holds', () => {
         const zzUuid = 'zz-source';
         const cliUuid = 'cli-source';

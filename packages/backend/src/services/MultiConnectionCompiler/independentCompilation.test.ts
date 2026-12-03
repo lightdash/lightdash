@@ -1810,6 +1810,11 @@ describe('generation-local source availability', () => {
         expect(individual).toEqual({
             ...merged,
             explores: merged.explores.map(withHealthySourceName),
+            naming: merged.naming?.map((identity) =>
+                identity.sourceUuid === 'healthy-uuid'
+                    ? { ...identity, sourceName: 'healthy' }
+                    : identity,
+            ),
         });
     });
 });
@@ -1985,6 +1990,114 @@ describe('join rules across connections when sources compile individually', () =
         expect(orders.tables[orders.baseTable]).toMatchObject({
             dbtSourceUuid: 'analytics-uuid',
             dbtSourceName: 'analytics',
+        });
+    });
+});
+
+describe('names a source alone in its compile group', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const timings = { gitRefreshMs: null, depsMs: null, manifestMs: 0 };
+    const yamlManifest = (): DbtManifest => {
+        const node = {
+            ...model('lightdash_yaml_org_repo_models', 'orders'),
+            lightdash_yaml_model: true,
+        };
+        return {
+            ...manifest(
+                'lightdash_yaml_org_repo_models',
+                'orders',
+                SupportedDbtAdapter.POSTGRES,
+            ),
+            nodes: { [node.unique_id]: node },
+        };
+    };
+    const withAnalytics = (
+        h: ReturnType<typeof harness>,
+        analyticsManifest: () => DbtManifest,
+    ) => {
+        const fetchOther = h.fetchSourceManifest.getMockImplementation()!;
+        h.fetchSourceManifest.mockImplementation(
+            async (dbtSource, credentials, connection) =>
+                dbtSource.name === 'analytics'
+                    ? { manifest: analyticsManifest(), timings }
+                    : fetchOther(dbtSource, credentials, connection),
+        );
+    };
+    const namingOf = async (
+        h: ReturnType<typeof harness>,
+        input: Parameters<MultiConnectionCompiler['compile']>[0],
+        uniqueId: string,
+    ) => {
+        const compilation = await h.compiler.compile(input);
+        await collect(compilation.exploreStream);
+        return compilation.naming?.models.find(
+            (identity) => identity.uniqueId === uniqueId,
+        );
+    };
+
+    it('names the models of a dbt source alone on another connection by its source name', async () => {
+        const h = harness();
+        withAnalytics(h, () =>
+            manifest('analytics_pkg', 'orders', SupportedDbtAdapter.TRINO),
+        );
+        const { input } = compileInputWithPrimarySource(h);
+
+        expect(
+            await namingOf(h, input, 'model.analytics_pkg.orders'),
+        ).toMatchObject({
+            sourceUuid: 'analytics-uuid',
+            sourceName: 'analytics',
+            packageName: 'analytics_pkg',
+        });
+    });
+
+    it('names the models of a Lightdash YAML source alone on another connection by its source name', async () => {
+        const h = harness();
+        withAnalytics(h, yamlManifest);
+        const { input } = compileInputWithPrimarySource(h);
+
+        expect(
+            await namingOf(
+                h,
+                input,
+                'model.lightdash_yaml_org_repo_models.orders',
+            ),
+        ).toMatchObject({
+            sourceUuid: 'analytics-uuid',
+            sourceName: 'analytics',
+        });
+    });
+
+    it('names the models of the first source alone on its connection by its source name', async () => {
+        const h = harness({ providerGroup: 'extra' });
+        withAnalytics(h, () =>
+            manifest('analytics_pkg', 'orders', SupportedDbtAdapter.TRINO),
+        );
+        const { input } = compileInputWithPrimarySource(h);
+
+        expect(h.plans[0].sources.map(({ name }) => name)).toEqual(['primary']);
+        expect(
+            await namingOf(h, input, 'model.primary_project.primary_orders'),
+        ).toMatchObject({
+            sourceUuid: 'primary-uuid',
+            sourceName: 'primary',
+            packageName: 'primary_project',
+        });
+    });
+
+    it('keeps the package namespace for a source alone on its connection when sources do not compile individually', async () => {
+        const h = harness();
+        withAnalytics(h, () =>
+            manifest('analytics_pkg', 'orders', SupportedDbtAdapter.TRINO),
+        );
+
+        expect(
+            await namingOf(h, h.input, 'model.analytics_pkg.orders'),
+        ).toMatchObject({
+            sourceUuid: 'analytics-uuid',
+            sourceName: null,
+            packageName: 'analytics_pkg',
         });
     });
 });
