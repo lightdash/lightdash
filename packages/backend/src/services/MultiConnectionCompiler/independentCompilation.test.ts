@@ -27,6 +27,7 @@ import {
     type CompilableDbtSource,
     type CompileGroupPlan,
 } from '../../projectAdapters/CompileGroup';
+import { CompileSecretValues } from '../../projectAdapters/sourceFailureIsolation';
 import { warehouseClientMock } from '../../utils/QueryBuilder/MetricQueryBuilder.mock';
 import { validExplore } from '../ProjectService/ProjectService.mock';
 import {
@@ -468,6 +469,68 @@ describe('independent source compilation', () => {
         await compilation.persistArtifacts();
         expect(h.projectModel.upsertMergedManifest).toHaveBeenCalledOnce();
         expect(h.saveCompileArtifacts).toHaveBeenCalledOnce();
+    });
+
+    it('masks the secret values the compile holds in source and connection warnings', async () => {
+        const knownSecrets = () => {
+            const secretValues = new CompileSecretValues();
+            secretValues.addWarehouseCredentials({
+                ...trino,
+                password: 'SyntheticTrinoPw31',
+            } as CreateWarehouseCredentials);
+            secretValues.addDbtTarget({
+                kind: 'target',
+                target: {},
+                environment: {
+                    LIGHTDASH_DBT_PROFILE_VAR_TOKEN: 'syntheticResolvedToken02',
+                },
+            });
+            return secretValues;
+        };
+        const sourceFailure = harness();
+        sourceFailure.input.secretValues = knownSecrets();
+        sourceFailure.fetchSourceManifest.mockImplementation(
+            async (dbtSource, credentials) => {
+                if (dbtSource.name === 'analytics')
+                    throw new DbtError(
+                        'Runtime Error: token syntheticResolvedToken02 was rejected',
+                    );
+                return {
+                    manifest: manifest(
+                        'shared_dimensions',
+                        'calendar',
+                        credentials.type === WarehouseTypes.TRINO
+                            ? SupportedDbtAdapter.TRINO
+                            : SupportedDbtAdapter.POSTGRES,
+                    ),
+                    timings: {
+                        gitRefreshMs: null,
+                        depsMs: null,
+                        manifestMs: 0,
+                    },
+                };
+            },
+        );
+        expect(
+            (await sourceFailure.compiler.compile(sourceFailure.input))
+                .warnings,
+        ).toEqual([
+            'Source "analytics" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.\nRuntime Error: token ***** was rejected',
+        ]);
+
+        const connectionFailure = harness();
+        connectionFailure.input.secretValues = knownSecrets();
+        connectionFailure.input.loadExtraCredentials = vi
+            .fn()
+            .mockRejectedValue(
+                new Error('sign-in refused for SyntheticTrinoPw31'),
+            );
+        expect(
+            (await connectionFailure.compiler.compile(connectionFailure.input))
+                .warnings,
+        ).toEqual([
+            'Connection "Trino (tpch)" failed to compile, so its previous explores are kept: sign-in refused for *****',
+        ]);
     });
 
     it('keeps the whole failed connection and persists only successful artifacts', async () => {
