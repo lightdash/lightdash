@@ -1,3 +1,10 @@
+# [3.504.0](https://github.com/lightdash/lightdash/compare/3.503.0...3.504.0) (2026-12-03)
+
+
+### Features
+
+* **charts:** add invert y-axis toggle to the axes config ([#33900](https://github.com/lightdash/lightdash/issues/33900)) ([1d845a3](https://github.com/lightdash/lightdash/commit/1d845a37e01f0862743d89fe76549b470e939e62))
+
 # [3.503.0](https://github.com/lightdash/lightdash/compare/3.502.1...3.503.0) (2026-12-03)
 
 
