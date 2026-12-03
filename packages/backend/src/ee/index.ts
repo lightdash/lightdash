@@ -1716,6 +1716,8 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                         models.getWarehouseConnectionIdentityModel(),
                     emailModel: models.getEmailModel(),
                     schedulerClient: clients.getSchedulerClient(),
+                    queryCompletionNotifier:
+                        repository.getQueryCompletionNotifier(),
                     natsClient: clients.getNatsClient(),
                     downloadFileModel: models.getDownloadFileModel(),
                     fileStorageClient: clients.getFileStorageClient(),
