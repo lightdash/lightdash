@@ -387,12 +387,10 @@ const runRecords = async (
             ),
         );
     return {
-        columns: request.columns.map(
-            ({ name, type }): LiveColumn => ({
-                name,
-                type: DIMENSION_TYPES[type],
-            }),
-        ),
+        columns: request.columns.map(({ name, type }): LiveColumn => ({
+            name,
+            type: DIMENSION_TYPES[type],
+        })),
         rows,
         hasMoreRows: total > rows.length || after !== undefined,
     };
@@ -496,12 +494,10 @@ const runPipelineStages = async (
             ),
         );
     return {
-        columns: request.columns.map(
-            ({ name, type }): LiveColumn => ({
-                name,
-                type: DIMENSION_TYPES[type],
-            }),
-        ),
+        columns: request.columns.map(({ name, type }): LiveColumn => ({
+            name,
+            type: DIMENSION_TYPES[type],
+        })),
         rows,
         hasMoreRows: stages.length > rows.length,
     };

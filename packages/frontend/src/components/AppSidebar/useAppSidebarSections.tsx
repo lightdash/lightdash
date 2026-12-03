@@ -148,17 +148,15 @@ export const useAppSidebarSections = ({
     // Without a project there is nowhere to go but home.
     const items = APP_SIDEBAR_ITEM_KEYS.filter(
         (key) => isAllowed[key] && (project !== null || key === 'home'),
-    ).map(
-        (key): AppSidebarItem => ({
-            key,
-            label: APP_SIDEBAR_ITEMS[key].label,
-            to: project ? getAppSidebarItemUrl(key, project) : '/',
-            icon: ITEM_ICONS[key],
-            status: statuses[key] ?? null,
-            onClick: clickHandlers[key] ?? null,
-            tourNav: APP_SIDEBAR_ITEMS[key].tourNav,
-        }),
-    );
+    ).map((key): AppSidebarItem => ({
+        key,
+        label: APP_SIDEBAR_ITEMS[key].label,
+        to: project ? getAppSidebarItemUrl(key, project) : '/',
+        icon: ITEM_ICONS[key],
+        status: statuses[key] ?? null,
+        onClick: clickHandlers[key] ?? null,
+        tourNav: APP_SIDEBAR_ITEMS[key].tourNav,
+    }));
 
     return APP_SIDEBAR_SECTIONS.map((section) => ({
         ...section,

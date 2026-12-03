@@ -129,21 +129,17 @@ const planKnowledgeDocuments = (
     );
     const declaredNames = new Set(declared.map(({ name }) => name));
     return [
-        ...declared.map(
-            (document): KnowledgeDocumentStep => ({
-                kind: 'apply',
-                document,
-                existing: existingByName.get(document.name),
-            }),
-        ),
+        ...declared.map((document): KnowledgeDocumentStep => ({
+            kind: 'apply',
+            document,
+            existing: existingByName.get(document.name),
+        })),
         ...owned
             .filter((existing) => !declaredNames.has(existing.name.trim()))
-            .map(
-                (existing): KnowledgeDocumentStep => ({
-                    kind: 'remove',
-                    existing,
-                }),
-            ),
+            .map((existing): KnowledgeDocumentStep => ({
+                kind: 'remove',
+                existing,
+            })),
     ];
 };
 

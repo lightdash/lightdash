@@ -1365,9 +1365,11 @@ describe.each([false, true])(
                 assertRequests([
                     ...proofRequests(auth),
                     ['GET', '/api/v1/user', auth],
-                    ...routes.map(
-                        ([method, url]): ExpectedRequest => [method, url, auth],
-                    ),
+                    ...routes.map(([method, url]): ExpectedRequest => [
+                        method,
+                        url,
+                        auth,
+                    ]),
                     ['GET', '/api/v1/health?skipMigrationCheck=true', auth],
                 ]);
                 clearRequests();

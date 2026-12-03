@@ -2175,8 +2175,7 @@ export class ProjectService
     protected async repairStalePreviewSsoCredentials(
         projectUuid: string,
         credentials: CreateWarehouseCredentials,
-        checkRefreshToken: CheckGoogleRefreshToken = this
-            .checkGoogleRefreshToken,
+        checkRefreshToken: CheckGoogleRefreshToken = this.checkGoogleRefreshToken,
     ): Promise<CreateWarehouseCredentials> {
         if (!getBigquerySsoCredentials(credentials)) return credentials;
         const preview = await this.projectModel.getSummary(projectUuid);

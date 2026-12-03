@@ -208,33 +208,25 @@ test.each(['parameters', 'explores'])(
         let ordinaryPid: number | undefined;
         const observer = vi
             .spyOn(client, 'query')
-            .mockImplementation(
-                async function observe(
-                    this: Knex.Client,
-                    connection,
-                    statement,
-                ) {
-                    const sql =
-                        typeof statement === 'string'
-                            ? statement
-                            : statement.sql;
-                    const result = await query.call(
-                        this,
-                        connection,
-                        statement,
-                    );
-                    const target =
-                        operation === 'parameters'
-                            ? /^delete from "project_parameters"/.test(sql)
-                            : /from "cached_explores".*for update/.test(sql);
-                    if (target && ordinaryPid === undefined) {
-                        ordinaryPid = connection.processID;
-                        held.resolve();
-                        await release.promise;
-                    }
-                    return result;
-                },
-            );
+            .mockImplementation(async function observe(
+                this: Knex.Client,
+                connection,
+                statement,
+            ) {
+                const sql =
+                    typeof statement === 'string' ? statement : statement.sql;
+                const result = await query.call(this, connection, statement);
+                const target =
+                    operation === 'parameters'
+                        ? /^delete from "project_parameters"/.test(sql)
+                        : /from "cached_explores".*for update/.test(sql);
+                if (target && ordinaryPid === undefined) {
+                    ordinaryPid = connection.processID;
+                    held.resolve();
+                    await release.promise;
+                }
+                return result;
+            });
         const order: string[] = [];
         const ordinary = (
             operation === 'parameters'

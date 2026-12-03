@@ -173,13 +173,11 @@ export const LIVE_SOURCE_CATALOG: LiveSourceCatalogEntry[] = [
             setup: toSetup(entry),
         };
     }),
-    ...REQUESTABLE_LIVE_INTEGRATIONS.map(
-        (entry): RequestableLiveSource => ({
-            ...entry,
-            status: 'requestable',
-            icon: ICONS[entry.id],
-        }),
-    ),
+    ...REQUESTABLE_LIVE_INTEGRATIONS.map((entry): RequestableLiveSource => ({
+        ...entry,
+        status: 'requestable',
+        icon: ICONS[entry.id],
+    })),
 ];
 
 export const isAvailableLiveSource = (

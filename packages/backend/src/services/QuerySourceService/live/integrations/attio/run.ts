@@ -383,9 +383,10 @@ export const runAttioQuery = async ({
         ),
     );
     return {
-        columns: columns.map(
-            (name): LiveColumn => ({ name, type: toColumnType(name, rows) }),
-        ),
+        columns: columns.map((name): LiveColumn => ({
+            name,
+            type: toColumnType(name, rows),
+        })),
         rows,
         hasMoreRows,
     };

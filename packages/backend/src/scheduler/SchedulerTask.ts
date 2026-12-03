@@ -3341,8 +3341,7 @@ export default class SchedulerTask {
                 )
                     throw new ForbiddenError('Invalid agent connection effect');
                 const validate = () =>
-                    this
-                        .getAgentConnectionGrantService!().assertActiveExecution(
+                    this.getAgentConnectionGrantService!().assertActiveExecution(
                         normalized.agentConnectionExecution!,
                         {
                             projectUuid: payload.projectUuid,

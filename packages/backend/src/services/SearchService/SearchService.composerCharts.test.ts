@@ -71,9 +71,8 @@ const setup = ({ enabled }: { enabled: boolean }) => {
         pages: [],
         dataApps: [],
     };
-    const search = vi.fn(
-        async (...args: unknown[]): Promise<SearchResults> =>
-            args[5] === true ? results : { ...results, composerCharts: [] },
+    const search = vi.fn(async (...args: unknown[]): Promise<SearchResults> =>
+        args[5] === true ? results : { ...results, composerCharts: [] },
     );
     const projectModel = {
         getSummary: vi

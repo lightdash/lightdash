@@ -45,9 +45,9 @@ const get = (url: string) =>
 describe('probeRouter', () => {
     it('serves livez before downstream middleware can touch the database', async () => {
         const app = express();
-        const getReadiness = vi.fn(
-            async (): Promise<ReadinessResult> => ({ status: 'ready' }),
-        );
+        const getReadiness = vi.fn(async (): Promise<ReadinessResult> => ({
+            status: 'ready',
+        }));
         const databaseTouch = vi.fn();
         app.use('/api/v1', createProbeRouter({ getReadiness }));
         app.use((_req, res) => {
@@ -69,12 +69,10 @@ describe('probeRouter', () => {
 
     it('maps not-ready verdicts to 503 responses', async () => {
         const app = express();
-        const getReadiness = vi.fn(
-            async (): Promise<ReadinessResult> => ({
-                status: 'not_ready',
-                reason: 'db_unavailable',
-            }),
-        );
+        const getReadiness = vi.fn(async (): Promise<ReadinessResult> => ({
+            status: 'not_ready',
+            reason: 'db_unavailable',
+        }));
         app.use('/api/v1', createProbeRouter({ getReadiness }));
         const { server, baseUrl } = await listen(app);
 
@@ -92,12 +90,10 @@ describe('probeRouter', () => {
 
     it('maps ready verdicts to 200 responses', async () => {
         const app = express();
-        const getReadiness = vi.fn(
-            async (): Promise<ReadinessResult> => ({
-                status: 'ready',
-                warnings: ['migration_parked'],
-            }),
-        );
+        const getReadiness = vi.fn(async (): Promise<ReadinessResult> => ({
+            status: 'ready',
+            warnings: ['migration_parked'],
+        }));
         app.use('/api/v1', createProbeRouter({ getReadiness }));
         const { server, baseUrl } = await listen(app);
 

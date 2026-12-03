@@ -1,7 +1,7 @@
 // IANA zones from Intl.supportedValuesOf('timeZone') (Node 24), plus existing picker aliases.
 // Keep this list static so browsers and backend validation offer the same choices.
 export enum TimeZone {
-    'UTC' = 'UTC', // A special value which we use to make skip tz behavior
+    UTC = 'UTC', // A special value which we use to make skip tz behavior
     'Africa/Abidjan' = 'Africa/Abidjan',
     'Africa/Accra' = 'Africa/Accra',
     'Africa/Addis_Ababa' = 'Africa/Addis_Ababa',

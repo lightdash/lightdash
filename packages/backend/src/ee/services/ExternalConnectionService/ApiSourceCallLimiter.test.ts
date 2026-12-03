@@ -67,16 +67,15 @@ const buildLimiter = ({
         ),
         refundApiSourceRateBuckets: vi.fn().mockResolvedValue(undefined),
         holdApiSourceRateBuckets: vi.fn().mockResolvedValue(undefined),
-        bookApiSourceRateTurn: vi.fn(
-            async (): Promise<ApiSourceRateTurn> =>
-                (
-                    turns.shift() ??
-                    ((now) => ({
-                        booked: true,
-                        turnAt: new Date(now),
-                        now: new Date(now),
-                    }))
-                )(clock),
+        bookApiSourceRateTurn: vi.fn(async (): Promise<ApiSourceRateTurn> =>
+            (
+                turns.shift() ??
+                ((now) => ({
+                    booked: true,
+                    turnAt: new Date(now),
+                    now: new Date(now),
+                }))
+            )(clock),
         ),
         tryTakeApiSourceRateSlot: vi.fn(
             async (_key: string, _slots: number, leaseUuid: string) => {

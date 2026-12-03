@@ -5141,19 +5141,20 @@ describe('resolver cache identity and lifecycle', () => {
         vi.spyOn(
             BigquerySsoCredentialResolver.prototype,
             'resolve',
-        ).mockImplementation(
-            async function resolve(this: BigquerySsoCredentialResolver, input) {
-                return {
-                    ...(await originalResolve.call(this, input)),
-                    agentSignIn: null,
-                    cacheable: false,
-                    clientOptions: {
-                        maxOpenConnections: 7,
-                        agentJobControls: true,
-                    },
-                };
-            },
-        );
+        ).mockImplementation(async function resolve(
+            this: BigquerySsoCredentialResolver,
+            input,
+        ) {
+            return {
+                ...(await originalResolve.call(this, input)),
+                agentSignIn: null,
+                cacheable: false,
+                clientOptions: {
+                    maxOpenConnections: 7,
+                    agentJobControls: true,
+                },
+            };
+        });
         const { factory, credentialSource, projectModel } = buildFixture();
         credentialSource.finish.mockResolvedValue({
             ...ssoCredentials(),

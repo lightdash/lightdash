@@ -114,13 +114,11 @@ const filterExpressionResolvedFiltersSchemaV2Transformed = z
         tableCalculations: resolvedFilterGroupTransformed.nullable(),
     })
     .strict()
-    .transform(
-        (data): Filters => ({
-            dimensions: toFilterGroup(data.dimensions),
-            metrics: toFilterGroup(data.metrics),
-            tableCalculations: toFilterGroup(data.tableCalculations),
-        }),
-    );
+    .transform((data): Filters => ({
+        dimensions: toFilterGroup(data.dimensions),
+        metrics: toFilterGroup(data.metrics),
+        tableCalculations: toFilterGroup(data.tableCalculations),
+    }));
 
 // Try the current per-category V2 shape first, then the historical
 // shared-connector V1 shape. The V1 parser remains last because it also accepts

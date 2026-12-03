@@ -23,11 +23,11 @@ import {
 } from './PreAggregationDuckDbClient';
 
 vi.mock('../../../utils/QueryBuilder/QueryComposer', () => ({
-    QueryComposer: vi.fn(
-        function MockQueryComposer(this: { getSql: () => string }) {
-            this.getSql = vi.fn().mockReturnValue('SELECT * FROM test');
-        },
-    ),
+    QueryComposer: vi.fn(function MockQueryComposer(this: {
+        getSql: () => string;
+    }) {
+        this.getSql = vi.fn().mockReturnValue('SELECT * FROM test');
+    }),
 }));
 
 const QueryComposerMock = vi.mocked(QueryComposer);

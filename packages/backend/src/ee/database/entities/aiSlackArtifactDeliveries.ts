@@ -52,9 +52,11 @@ export type AiSlackArtifactDeliveriesTable = Knex.CompositeTableType<
     DbAiSlackArtifactDelivery,
     Pick<DbAiSlackArtifactDelivery, 'ai_prompt_uuid' | 'render_inputs'>,
     {
-        [K in Exclude<
-            keyof DbAiSlackArtifactDelivery,
-            'ai_prompt_uuid' | 'created_at'
-        >]?: DbAiSlackArtifactDelivery[K] | Knex.Raw;
+        [
+            K in Exclude<
+                keyof DbAiSlackArtifactDelivery,
+                'ai_prompt_uuid' | 'created_at'
+            >
+        ]?: DbAiSlackArtifactDelivery[K] | Knex.Raw;
     }
 >;

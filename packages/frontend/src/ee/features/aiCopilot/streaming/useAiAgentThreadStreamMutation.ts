@@ -588,14 +588,12 @@ export function useAiAgentThreadStreamMutation() {
                                             }),
                                         );
                                     }
-                                    if (
-                                        !(
-                                            (part.type === 'tool-runQuery' ||
-                                                part.type ===
-                                                    'tool-generateVisualization') &&
-                                            part.state === 'output-available'
-                                        )
-                                    ) {
+                                    if (!(
+                                        (part.type === 'tool-runQuery' ||
+                                            part.type ===
+                                                'tool-generateVisualization') &&
+                                        part.state === 'output-available'
+                                    )) {
                                         break;
                                     }
 
