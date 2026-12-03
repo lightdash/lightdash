@@ -9,6 +9,8 @@ import {
 } from '@lightdash/common';
 import { assertLiveResultComplete, toLiveResult } from '../explores/build';
 import type { CompiledLiveQuery } from '../explores/definition';
+import { refuseLiveQuery } from '../query/refuse';
+import { tooManyRowsError } from '../query/rows';
 import type { LiveQueryResult } from '../query/run';
 
 /**
@@ -16,8 +18,15 @@ import type { LiveQueryResult } from '../query/run';
  * metric query, so its rows can be read back as the query's fields.
  */
 export type LiveFetchNode = {
-    query: ApiSourceQuery & { nodeId: QueryNodeId };
+    query: ApiSourceQuery & { nodeId: QueryNodeId; title: string };
     compiled: CompiledLiveQuery;
+    /**
+     * The composer step combines this fetch's rows (regroups, joins), so a
+     * fetch the API cut short refuses the query instead of totalling the
+     * rows it read. A pass-through fetch keeps today's rule: only rows
+     * sorted on our side need every row.
+     */
+    needsEveryRow: boolean;
 };
 
 /**
@@ -45,21 +54,28 @@ export type LiveRows = {
 /** A vendor fetch on the live source behind `connectionUuid`. */
 export const toLiveFetchNode = ({
     nodeId,
+    title,
     connectionUuid,
     compiled,
+    needsEveryRow,
 }: {
     nodeId: QueryNodeId;
+    /** What the user calls what this fetch reads, such as the explore's label. */
+    title: string;
     connectionUuid: string;
     compiled: CompiledLiveQuery;
+    needsEveryRow: boolean;
 }): LiveFetchNode => ({
     query: {
         sourceType: QuerySourceType.API,
         nodeId,
+        title,
         connectionUuid,
         payload: { kind: 'query', query: compiled.query },
         limit: compiled.requestLimit,
     },
     compiled,
+    needsEveryRow,
 });
 
 /**
@@ -79,6 +95,12 @@ export const toLiveFetchRows = ({
     label: string;
     maxRows: number;
 }): LiveRows => {
+    if (fetch.needsEveryRow && result.hasMoreRows) {
+        throw refuseLiveQuery(
+            'live_source.refused.row_limit',
+            `${tooManyRowsError({ label, maxRows }).message} "${fetch.query.title}" was cut off.`,
+        );
+    }
     assertLiveResultComplete({
         compiled: fetch.compiled,
         hasMoreRows: result.hasMoreRows,
@@ -113,4 +135,38 @@ export const runLiveCompose = (
                 'Unknown live composer step',
             );
     }
+};
+
+/**
+ * Reads every fetch's result, complete or refused, before the composer step
+ * sees any of them, then runs it.
+ */
+export const composeLiveFetches = ({
+    pipeline,
+    resultsByNodeId,
+    fields,
+    label,
+    maxRows,
+}: {
+    pipeline: LivePipeline;
+    resultsByNodeId: Record<QueryNodeId, LiveQueryResult>;
+    fields: ItemsMap;
+    label: string;
+    maxRows: number;
+}): LiveRows => {
+    const rowsByNodeId = Object.fromEntries(
+        pipeline.fetches.map((fetch) => {
+            const result = resultsByNodeId[fetch.query.nodeId];
+            if (!result) {
+                throw new UnexpectedServerError(
+                    `Live pipeline fetch "${fetch.query.nodeId}" has no result`,
+                );
+            }
+            return [
+                fetch.query.nodeId,
+                toLiveFetchRows({ fetch, result, fields, label, maxRows }),
+            ];
+        }),
+    );
+    return runLiveCompose(pipeline, rowsByNodeId);
 };
