@@ -53,6 +53,8 @@ const sanitizeFailureReason = (reason: string): string =>
         reason.replace(/-----BEGIN[\s\S]*?(?:-----END[^-]*-----|$)/g, '*****'),
     )
         .replace(/\b(?:github_pat_|gh[pousr]_)[A-Za-z0-9_]+/g, '*****')
+        .replace(/\b(?:glpat|gldt|glptt|gloas)-[A-Za-z0-9_.-]+/g, '*****')
+        .replace(/\bdbt[cu]_[A-Za-z0-9_-]+/g, '*****')
         .replace(
             /\b(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret)(["']?\s*[=:]\s*["']?)[^\s"',;]+/gi,
             '$1$2*****',

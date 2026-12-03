@@ -25,6 +25,45 @@ const source = (
     ...overrides,
 });
 
+const placedConnections: Array<
+    [string, NonNullable<PerSourceCompileStateSource['dbtConnection']>]
+> = [
+    [
+        'GitLab',
+        {
+            type: DbtProjectType.GITLAB,
+            personal_access_token: 'token',
+            repository: 'acme/finance',
+            branch: 'main',
+            project_sub_path: '/',
+        },
+    ],
+    [
+        'Azure DevOps',
+        {
+            type: DbtProjectType.AZURE_DEVOPS,
+            personal_access_token: 'token',
+            organization: 'acme',
+            project: 'analytics',
+            repository: 'finance',
+            branch: 'main',
+            project_sub_path: '/',
+        },
+    ],
+    [
+        'dbt Cloud',
+        {
+            type: DbtProjectType.DBT_CLOUD_IDE,
+            api_key: 'key',
+            environment_id: '1234',
+        },
+    ],
+    [
+        'a local dbt folder',
+        { type: DbtProjectType.DBT, project_dir: '/usr/app/finance' },
+    ],
+];
+
 describe('getPerSourceCompileState', () => {
     test.each([
         {
@@ -50,6 +89,12 @@ describe('getPerSourceCompileState', () => {
             sources: [source({ dbtConnection: githubConnection('lightdash') })],
             expected: 'lightdashYamlSource',
         },
+        ...placedConnections.map(([place, dbtConnection]) => ({
+            name: `an additional source in ${place}`,
+            dbtConnectionType: DbtProjectType.GITHUB,
+            sources: [source(), source({ dbtConnection })],
+            expected: 'sourceInAnotherPlace',
+        })),
     ])('finds $name', ({ dbtConnectionType, sources, expected }) => {
         expect(getPerSourceCompileState({ dbtConnectionType, sources })).toBe(
             expected,
@@ -77,6 +122,11 @@ describe('getPerSourceCompileState', () => {
             dbtConnectionType: DbtProjectType.GITHUB,
             sources: [source({ dbtConnection: null })],
         },
+        ...placedConnections.map(([place, dbtConnection]) => ({
+            name: `a first source in ${place}`,
+            dbtConnectionType: dbtConnection.type,
+            sources: [source({ isPrimary: true, dbtConnection }), source()],
+        })),
     ])('finds nothing for $name', ({ dbtConnectionType, sources }) => {
         expect(
             getPerSourceCompileState({ dbtConnectionType, sources }),
@@ -97,6 +147,22 @@ describe('assertFlagOffCompileSupported', () => {
             ),
         );
     });
+
+    test.each(placedConnections)(
+        'names a source in %s as the reason',
+        (place, dbtConnection) => {
+            expect(() =>
+                assertFlagOffCompileSupported({
+                    dbtConnectionType: DbtProjectType.GITHUB,
+                    sources: [source(), source({ dbtConnection })],
+                }),
+            ).toThrow(
+                new ParameterError(
+                    `This project uses per-source compile because it has a source in ${place}. Turn on the feature flag "individual-dbt-source-compile" to refresh it.`,
+                ),
+            );
+        },
+    );
 
     test('accepts a project in none of the states', () => {
         expect(() =>

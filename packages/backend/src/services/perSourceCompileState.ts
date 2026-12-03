@@ -9,7 +9,30 @@ import { type BoundProjectDbtSource } from '../models/ProjectDbtSourcesModel';
 export type PerSourceCompileState =
     | 'firstSourceRemoved'
     | 'firstSourceOnAnotherConnection'
-    | 'lightdashYamlSource';
+    | 'lightdashYamlSource'
+    | 'sourceInAnotherPlace';
+
+const perSourceCompileSourcePlaces: Partial<Record<DbtProjectType, string>> = {
+    [DbtProjectType.GITLAB]: 'GitLab',
+    [DbtProjectType.AZURE_DEVOPS]: 'Azure DevOps',
+    [DbtProjectType.DBT_CLOUD_IDE]: 'dbt Cloud',
+    [DbtProjectType.DBT]: 'a local dbt folder',
+};
+
+export const isPerSourceCompileSourceType = (type: DbtProjectType): boolean =>
+    perSourceCompileSourcePlaces[type] !== undefined;
+
+const findSourceInAnotherPlace = (
+    sources: PerSourceCompileStateSource[],
+): string | undefined =>
+    sources
+        .filter((source) => !source.isPrimary)
+        .map((source) =>
+            source.dbtConnection === null
+                ? undefined
+                : perSourceCompileSourcePlaces[source.dbtConnection.type],
+        )
+        .find((place) => place !== undefined);
 
 export type PerSourceCompileStateSource = Pick<
     BoundProjectDbtSource,
@@ -58,14 +81,21 @@ export const getPerSourceCompileState = ({
         )
     )
         return 'lightdashYamlSource';
+    if (findSourceInAnotherPlace(sources) !== undefined)
+        return 'sourceInAnotherPlace';
     return null;
 };
 
-const stateReasons: Record<PerSourceCompileState, string> = {
-    firstSourceRemoved: 'its first source was removed',
-    firstSourceOnAnotherConnection:
+const stateReasons: Record<
+    PerSourceCompileState,
+    (sources: PerSourceCompileStateSource[]) => string
+> = {
+    firstSourceRemoved: () => 'its first source was removed',
+    firstSourceOnAnotherConnection: () =>
         'its first source runs on another warehouse connection',
-    lightdashYamlSource: 'it has a Lightdash YAML source',
+    lightdashYamlSource: () => 'it has a Lightdash YAML source',
+    sourceInAnotherPlace: (sources) =>
+        `it has a source in ${findSourceInAnotherPlace(sources)}`,
 };
 
 export const assertFlagOffCompileSupported = (
@@ -74,6 +104,6 @@ export const assertFlagOffCompileSupported = (
     const state = getPerSourceCompileState(project);
     if (state === null) return;
     throw new ParameterError(
-        `This project uses per-source compile because ${stateReasons[state]}. Turn on the feature flag "${FeatureFlags.IndividualDbtSourceCompile}" to refresh it.`,
+        `This project uses per-source compile because ${stateReasons[state](project.sources)}. Turn on the feature flag "${FeatureFlags.IndividualDbtSourceCompile}" to refresh it.`,
     );
 };

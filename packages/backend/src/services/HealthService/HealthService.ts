@@ -1,13 +1,8 @@
-import {
-    ApiConnectorType,
-    HealthState,
-    LightdashInstallType,
-    LightdashMode,
-    SessionUser,
-} from '@lightdash/common';
+import { ApiConnectorType, HealthState, SessionUser } from '@lightdash/common';
 import { createHmac } from 'crypto';
 import { getDockerHubVersion } from '../../clients/DockerHub/DockerHub';
 import { isAppRuntimeConfigured } from '../../config/appRuntimeAvailability';
+import { isLocalDbtEnabled } from '../../config/localDbtAvailability';
 import { LightdashConfig } from '../../config/parseConfig';
 import { isSnowflakeAgentConfigured } from '../../config/snowflakeAgentConfiguration';
 import { isPreAggregatesEnabled } from '../../ee/preAggregates/isPreAggregatesEnabled';
@@ -137,10 +132,7 @@ export class HealthService extends BaseService {
             !(await this.organizationModel.hasOrgs());
         const hasOrgsExecutionTime = performance.now() - hasOrgsStartTime;
 
-        const localDbtEnabled =
-            process.env.LIGHTDASH_INSTALL_TYPE !==
-                LightdashInstallType.HEROKU &&
-            this.lightdashConfig.mode !== LightdashMode.CLOUD_BETA;
+        const localDbtEnabled = isLocalDbtEnabled(this.lightdashConfig);
 
         const getDockerHubVersionStartTime = performance.now();
         const dockerHubVersion = getDockerHubVersion();
