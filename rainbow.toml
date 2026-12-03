@@ -77,7 +77,7 @@ max_memory = "16gb"                # headroom the migrate rung and the pnpm inst
 # until both resolve (LearnSandboxService/runtime.ts). The training project's
 # sample data compiles with the DuckDB adapter.
 [runtime]
-system = ["postgresql-18-pgvector", "python3-venv"]  # Postgres 18 as the product databases (pgvector/pgvector:pg18); catalog migrations CREATE EXTENSION vector; the dbt venv
+system = ["postgresql-18-pgvector", "python3-venv", "nats-server"]  # Postgres 18 as the product databases (pgvector/pgvector:pg18); catalog migrations CREATE EXTENSION vector; the dbt venv
 build = [
   "TURBO_TELEMETRY_DISABLED=1 TURBO_NO_UPDATE_NOTIFIER=1 pnpm turbo run build --filter=@lightdash/warehouses",
   # McpService reads the MCP chart app's HTML from dist; dist is gitignored.
