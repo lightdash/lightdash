@@ -211,6 +211,7 @@ export class CommercialSchedulerClient extends SchedulerClient {
             {
                 runAt: now, // now
                 maxAttempts: 1,
+                priority: JobPriority.LOW,
             },
         );
         return { jobId };
