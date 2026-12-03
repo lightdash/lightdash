@@ -115,7 +115,8 @@
     transition: color 120ms ease;
 }
 
-.item[data-kind] :global(.mantine-NavLink-root):hover {
+.item[data-kind] :global(.mantine-NavLink-root):hover,
+.item[data-kind] :global(.mantine-NavLink-root[data-previewing]) {
     background-color: color-mix(in srgb, var(--kind) 7%, transparent);
 }
 
@@ -125,6 +126,13 @@
     p,
 .item[data-kind]
     :global(.mantine-NavLink-root):hover
+    :global(.mantine-NavLink-section[data-position='left']),
+.item[data-kind]
+    :global(.mantine-NavLink-root[data-previewing])
+    :global(.mantine-NavLink-label)
+    p,
+.item[data-kind]
+    :global(.mantine-NavLink-root[data-previewing])
     :global(.mantine-NavLink-section[data-position='left']) {
     color: var(--kind);
 }
