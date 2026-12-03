@@ -17,7 +17,10 @@ import {
     type ProjectContextEntry,
     type WarehouseClient,
 } from '@lightdash/common';
-import { loadLightdashModels } from '@lightdash/common/lightdash/loader';
+import {
+    loadLightdashModels,
+    NATIVE_MODEL_DIRECTORIES,
+} from '@lightdash/common/lightdash/loader';
 import fs from 'fs';
 import fsp from 'fs/promises';
 import os from 'os';
@@ -213,17 +216,42 @@ export class NativeGitProjectAdapter implements ProjectAdapter {
 
     private async loadModels(
         signal?: AbortSignal,
+        { withOtherSources = false }: { withOtherSources?: boolean } = {},
     ): Promise<LightdashModelWithSource[]> {
         if (signal) await this.checkout.refresh(signal);
         else await this.checkout.refresh();
         await this.assertWithinCheckout(this.dbtProjectDir);
-        const models = await loadLightdashModels(this.dbtProjectDir);
+        const models = await loadLightdashModels(
+            this.dbtProjectDir,
+            {},
+            { skipDirectoriesWithoutModels: withOtherSources },
+        );
         if (models.length === 0) {
             throw new ParseError(
-                'No native Lightdash models found. Add model YAML files under models/ or lightdash/models/ in the configured project subdirectory.',
+                withOtherSources
+                    ? await this.describeMissingModels()
+                    : 'No native Lightdash models found. Add model YAML files under models/ or lightdash/models/ in the configured project subdirectory.',
             );
         }
         return models;
+    }
+
+    private async describeMissingModels(): Promise<string> {
+        const folders = await Promise.all(
+            NATIVE_MODEL_DIRECTORIES.map(async (directory) => {
+                const stats = await fsp
+                    .stat(path.join(this.dbtProjectDir, directory))
+                    .catch(() => null);
+                const name = `${directory}/`;
+                return stats?.isDirectory()
+                    ? `${name} has no Lightdash model files`
+                    : `${name} does not exist`;
+            }),
+        );
+        const lookedIn = NATIVE_MODEL_DIRECTORIES.map(
+            (directory) => `${directory}/`,
+        ).join(' and ');
+        return `No Lightdash models found. Looked in ${lookedIn} in the configured project subdirectory. ${folders.join(', and ')}. A Lightdash model file is a YAML file with "type: model".`;
     }
 
     async prepareExploreStream(
@@ -244,7 +272,9 @@ export class NativeGitProjectAdapter implements ProjectAdapter {
         compilesWithOtherSources?: boolean;
     }): Promise<void> {
         if (options?.compilesWithOtherSources)
-            await this.loadModels(options.signal);
+            await this.loadModels(options.signal, {
+                withOtherSources: true,
+            });
         else if (options?.signal)
             await this.compileAllExplores(
                 undefined,
@@ -279,7 +309,9 @@ export class NativeGitProjectAdapter implements ProjectAdapter {
             );
         }
         const refreshStartedAt = Date.now();
-        const models = await this.loadModels(options.signal);
+        const models = await this.loadModels(options.signal, {
+            withOtherSources: true,
+        });
         const gitRefreshMs = Date.now() - refreshStartedAt;
         const manifestStartedAt = Date.now();
         const manifest = convertLightdashModelsToDbtManifest({
