@@ -757,25 +757,39 @@ describe('applyLimitToSqlQuery', () => {
     });
 
     it.each([
-        [
+        ...[
             SupportedDbtAdapter.POSTGRES,
+            SupportedDbtAdapter.DUCKDB,
+            SupportedDbtAdapter.REDSHIFT,
+            SupportedDbtAdapter.DATABRICKS,
+            SupportedDbtAdapter.SPARK,
+            SupportedDbtAdapter.CLICKHOUSE,
+        ].map((adapterType) => [
+            adapterType,
             '/*\nSELECT 1 -- /* old */\n*/\nSELECT a',
-        ],
+        ]),
         [SupportedDbtAdapter.BIGQUERY, "# Don't\nSELECT a -- we'll see\n"],
         [SupportedDbtAdapter.SNOWFLAKE, "// Don't\nSELECT a -- we'll see\n"],
         [SupportedDbtAdapter.CLICKHOUSE, "# Don't\nSELECT a // we'll see\n"],
-        // these two don't nest comments, so a value can't close an outer one
-        [SupportedDbtAdapter.BIGQUERY, '/* x /* y */ SELECT a'],
-        [SupportedDbtAdapter.TRINO, '/* x /* y */ SELECT a'],
-    ])('removes %s comments', (adapterType, sql) => {
-        expect(
-            applyLimitToSqlQueryForAdapter({
-                sqlQuery: `${sql} WHERE b = '*/ -- c'`,
-                limit: 5,
-                adapterType,
-            }).replace(/\s+/g, ' '),
-        ).toBe("SELECT a WHERE b = '*/ -- c' LIMIT 5");
-    });
+        // these don't nest comments, so a value can't close an outer one
+        ...[
+            SupportedDbtAdapter.BIGQUERY,
+            SupportedDbtAdapter.SNOWFLAKE,
+            SupportedDbtAdapter.TRINO,
+            SupportedDbtAdapter.ATHENA,
+        ].map((adapterType) => [adapterType, '/* x /* y */ SELECT a']),
+    ] as [SupportedDbtAdapter, string][])(
+        'removes %s comments',
+        (adapterType, sql) => {
+            expect(
+                applyLimitToSqlQueryForAdapter({
+                    sqlQuery: `${sql} WHERE b = '*/ -- c'`,
+                    limit: 5,
+                    adapterType,
+                }).replace(/\s+/g, ' '),
+            ).toBe("SELECT a WHERE b = '*/ -- c' LIMIT 5");
+        },
+    );
 
     it('should return the original query if limit is undefined', () => {
         const sqlQuery = 'SELECT * FROM users';
