@@ -22,6 +22,8 @@ export type ExploreCompilationAnalytics = {
     columnAccessFiltersCount: number;
     additionalDimensionsCount: number;
     nestedFieldsCount: number;
+    semiAdditiveMetricsCount: number;
+    levelOfDetailMetricsCount: number;
 };
 
 export class ExploreCompilationSummary {
@@ -39,6 +41,8 @@ export class ExploreCompilationSummary {
         columnAccessFiltersCount: 0,
         additionalDimensionsCount: 0,
         nestedFieldsCount: 0,
+        semiAdditiveMetricsCount: 0,
+        levelOfDetailMetricsCount: 0,
     };
 
     public readonly caseSensitiveExplores: { name: string; value: boolean }[] =
@@ -121,6 +125,12 @@ export class ExploreCompilationSummary {
         const dimensions = getDimensions(explore);
         const fields = getFields(explore);
         this.analytics.metricsCount += metrics.length;
+        this.analytics.semiAdditiveMetricsCount += metrics.filter(
+            ({ semiAdditive }) => semiAdditive !== undefined,
+        ).length;
+        this.analytics.levelOfDetailMetricsCount += metrics.filter(
+            ({ levelOfDetail }) => levelOfDetail !== undefined,
+        ).length;
         this.analytics.roundCount +=
             metrics.filter(({ round }) => round !== undefined).length +
             dimensions.filter(({ round }) => round !== undefined).length;
