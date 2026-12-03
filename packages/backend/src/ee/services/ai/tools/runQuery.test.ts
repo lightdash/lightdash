@@ -552,6 +552,7 @@ describe('getRunQuery', () => {
             runAsyncQuery,
             enableFilterExpressions: false,
             projectParameterDefinitions: {},
+            queryTimezone: 'UTC',
             getPrompt: vi.fn().mockResolvedValue(makePrompt()),
             sendFile: vi.fn().mockResolvedValue(undefined),
             createOrUpdateArtifact,
