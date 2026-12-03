@@ -9,7 +9,7 @@ import {
     buildLiveExploreDefinition,
     buildLiveExploreDefinitions,
     column,
-    defineLiveCatalogModel,
+    defineLiveModel,
     toLiveModelName,
     toUniqueLiveColumnKeys,
     type LiveCatalog,
@@ -417,7 +417,7 @@ export const readAirtableBase = async ({
 
 /** The tables explore, then one explore per table of the base. */
 export const airtableModel: LiveModel<ApiConnectorType.AIRTABLE> =
-    defineLiveCatalogModel({
+    defineLiveModel({
         catalog: AIRTABLE_CATALOG,
         models: AIRTABLE_MODELS,
         scan: async (args) => ({ tables: await readAirtableBase(args) }),

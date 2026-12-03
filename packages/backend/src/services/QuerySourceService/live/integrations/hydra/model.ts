@@ -12,7 +12,7 @@ import {
     buildLiveExploreDefinition,
     buildLiveExploreDefinitions,
     column,
-    defineLiveCatalogModel,
+    defineLiveModel,
     NON_ADDITIVE,
     toLiveModelName,
     toUniqueLiveColumnKeys,
@@ -385,19 +385,18 @@ export const readHydraObjects = async ({
     listHydraObjects(withHydraDefaults(settings).objects);
 
 /** The events and users explores, then one per object the workspace has. */
-export const hydraModel: LiveModel<ApiConnectorType.HYDRA> =
-    defineLiveCatalogModel({
-        catalog: HYDRA_CATALOG,
-        models: HYDRA_MODELS,
-        scan: readHydraObjects,
-        metadata: hydraObjectsSchema,
-        extend: ({ objects }) => {
-            const scanned = objects.map(toHydraObjectTable);
-            return {
-                catalog: { tables: scanned.map(({ table }) => table) },
-                explores: scanned.map(({ table, model }) =>
-                    buildLiveExploreDefinition(table, model),
-                ),
-            };
-        },
-    });
+export const hydraModel: LiveModel<ApiConnectorType.HYDRA> = defineLiveModel({
+    catalog: HYDRA_CATALOG,
+    models: HYDRA_MODELS,
+    scan: readHydraObjects,
+    metadata: hydraObjectsSchema,
+    extend: ({ objects }) => {
+        const scanned = objects.map(toHydraObjectTable);
+        return {
+            catalog: { tables: scanned.map(({ table }) => table) },
+            explores: scanned.map(({ table, model }) =>
+                buildLiveExploreDefinition(table, model),
+            ),
+        };
+    },
+});

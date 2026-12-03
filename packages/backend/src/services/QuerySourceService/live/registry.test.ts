@@ -214,11 +214,10 @@ describe.each(Object.values(SAMPLE_SETTINGS))(
 
         test('builds its explores from its catalog, keyed by the vendor key', () => {
             const { catalog } = integration.model;
-            if (!catalog) {
-                return;
-            }
             expect(catalog.kind).toBe(integration.kind);
-            const metadata = CATALOG_METADATA[settings.connector];
+            const metadata =
+                CATALOG_METADATA[settings.connector] ??
+                SAMPLE_METADATA[settings.connector];
             const state = {
                 scan: metadata
                     ? { at: '2026-11-06T12:00:00Z', metadata }
@@ -228,9 +227,9 @@ describe.each(Object.values(SAMPLE_SETTINGS))(
                 settings.connector,
                 state,
             );
-            const tableNames = sourceCatalog?.tables.map(({ name }) => name);
-            expect(new Set(tableNames).size).toBe(tableNames?.length);
-            sourceCatalog?.tables.forEach((table) => {
+            const tableNames = sourceCatalog.tables.map(({ name }) => name);
+            expect(new Set(tableNames).size).toBe(tableNames.length);
+            sourceCatalog.tables.forEach((table) => {
                 const keys = table.columns.map(({ key }) => key);
                 expect(new Set(keys).size).toBe(keys.length);
                 // Mechanical normalization only, plus a suffix on a collision
@@ -240,28 +239,28 @@ describe.each(Object.values(SAMPLE_SETTINGS))(
                     );
                 });
             });
-            if (metadata) {
-                expect(sourceCatalog?.tables.length).toBeGreaterThan(
+            if (CATALOG_METADATA[settings.connector]) {
+                expect(sourceCatalog.tables.length).toBeGreaterThan(
                     catalog.tables.length,
                 );
             }
-            getLiveSourceModels(settings.connector, state).forEach(
-                ({ definition }) => {
-                    const table = sourceCatalog?.tables.find(
-                        ({ name }) => name === definition.table,
-                    );
-                    expect(table).toBeDefined();
-                    [...definition.dimensions, ...definition.metrics].forEach(
-                        (field) => {
-                            expect(
-                                table?.columns.find(
-                                    ({ key }) => key === field.column,
-                                )?.vendorKey,
-                            ).toBe(field.apiName);
-                        },
-                    );
-                },
-            );
+            const models = getLiveSourceModels(settings.connector, state);
+            expect(models.length).toBeGreaterThan(0);
+            models.forEach(({ definition }) => {
+                const table = sourceCatalog.tables.find(
+                    ({ name }) => name === definition.table,
+                );
+                expect(table).toBeDefined();
+                [...definition.dimensions, ...definition.metrics].forEach(
+                    (field) => {
+                        expect(
+                            table?.columns.find(
+                                ({ key }) => key === field.column,
+                            )?.vendorKey,
+                        ).toBe(field.apiName);
+                    },
+                );
+            });
         });
 
         test('refuses a limit that is not a positive number before calling', async () => {

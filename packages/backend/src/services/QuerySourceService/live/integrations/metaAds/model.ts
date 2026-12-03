@@ -9,7 +9,7 @@ import {
     ADDITIVE,
     buildLiveExploreDefinitions,
     column,
-    defineLiveCatalogModel,
+    defineLiveModel,
     NON_ADDITIVE,
     ratio,
     type LiveCatalog,
@@ -392,7 +392,7 @@ export const [META_ADS_INSIGHTS_EXPLORE] = buildLiveExploreDefinitions(
 export const META_ADS_EXPLORES = [META_ADS_INSIGHTS_EXPLORE] as const;
 
 export const metaAdsModel: LiveModel<ApiConnectorType.META_ADS> =
-    defineLiveCatalogModel({
+    defineLiveModel({
         catalog: META_ADS_CATALOG,
         models: META_ADS_MODELS,
     });

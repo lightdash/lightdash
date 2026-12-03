@@ -9,7 +9,7 @@ import {
     ADDITIVE,
     buildLiveExploreDefinitions,
     column,
-    defineLiveCatalogModel,
+    defineLiveModel,
     NON_ADDITIVE,
     ratio,
     type LiveCatalog,
@@ -532,7 +532,7 @@ export const [GOOGLE_ADS_PERFORMANCE_EXPLORE] = buildLiveExploreDefinitions(
 export const GOOGLE_ADS_EXPLORES = [GOOGLE_ADS_PERFORMANCE_EXPLORE] as const;
 
 export const googleAdsModel: LiveModel<ApiConnectorType.GOOGLE_ADS> =
-    defineLiveCatalogModel({
+    defineLiveModel({
         catalog: GOOGLE_ADS_CATALOG,
         models: GOOGLE_ADS_MODELS,
     });

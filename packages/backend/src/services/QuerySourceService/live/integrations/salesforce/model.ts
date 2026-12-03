@@ -16,7 +16,7 @@ import {
     buildLiveExploreDefinition,
     buildLiveExploreDefinitions,
     column,
-    defineLiveCatalogModel,
+    defineLiveModel,
     pickLiveFields,
     toLiveColumnKey,
     toLiveModelName,
@@ -1076,7 +1076,7 @@ export const toSalesforceDiscoveredExplore = (
 };
 
 export const salesforceModel: LiveModel<ApiConnectorType.SALESFORCE> =
-    defineLiveCatalogModel({
+    defineLiveModel({
         catalog: SALESFORCE_CATALOG,
         models: SALESFORCE_MODELS,
         // Every object's table gets the fields the org has, and each

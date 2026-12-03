@@ -6,7 +6,7 @@ import {
 import {
     buildLiveExploreDefinitions,
     column,
-    defineLiveCatalogModel,
+    defineLiveModel,
     type LiveCatalog,
     type LiveCatalogColumn,
     type LiveDefaultModel,
@@ -1533,7 +1533,7 @@ export const STATSIG_EXPLORES = [
 ] as const;
 
 export const statsigModel: LiveModel<ApiConnectorType.STATSIG> =
-    defineLiveCatalogModel({
+    defineLiveModel({
         catalog: STATSIG_CATALOG,
         models: STATSIG_MODELS,
     });

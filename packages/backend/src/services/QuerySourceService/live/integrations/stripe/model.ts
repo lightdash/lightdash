@@ -8,7 +8,7 @@ import {
     ADDITIVE,
     buildLiveExploreDefinitions,
     column,
-    defineLiveCatalogModel,
+    defineLiveModel,
     type LiveCatalog,
     type LiveCatalogColumn,
     type LiveCatalogTable,
@@ -1259,5 +1259,7 @@ export const [
     STRIPE_BALANCE_TRANSACTIONS_EXPLORE,
 ] = STRIPE_EXPLORES;
 
-export const stripeModel: LiveModel<ApiConnectorType.STRIPE> =
-    defineLiveCatalogModel({ catalog: STRIPE_CATALOG, models: STRIPE_MODELS });
+export const stripeModel: LiveModel<ApiConnectorType.STRIPE> = defineLiveModel({
+    catalog: STRIPE_CATALOG,
+    models: STRIPE_MODELS,
+});

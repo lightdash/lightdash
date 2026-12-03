@@ -9,7 +9,7 @@ import {
     ADDITIVE,
     buildLiveExploreDefinitions,
     column,
-    defineLiveCatalogModel,
+    defineLiveModel,
     NON_ADDITIVE,
     ratio,
     type LiveCatalog,
@@ -609,7 +609,7 @@ export const [
 ] = AMPLITUDE_EXPLORES;
 
 export const amplitudeModel: LiveModel<ApiConnectorType.AMPLITUDE> =
-    defineLiveCatalogModel({
+    defineLiveModel({
         catalog: AMPLITUDE_CATALOG,
         models: AMPLITUDE_MODELS,
     });

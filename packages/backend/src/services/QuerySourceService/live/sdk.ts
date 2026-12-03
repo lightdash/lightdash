@@ -10,7 +10,6 @@ export {
     ALL_PUSHDOWN_REFUSED,
     REPORTS_PUSHDOWN,
     assertMaxRows,
-    defineLiveCatalogModel,
     defineLiveIntegration,
     defineLiveModel,
     formatTestCount,
@@ -18,7 +17,6 @@ export {
     pickLiveFields,
     readRule,
     toLiveModelName,
-    withFieldsOffByDefault,
 } from './integration';
 export type {
     LiveIntegrationSpec,
@@ -43,9 +41,12 @@ export type {
 
 // The catalog and its default models
 export {
+    ADDITIVE,
     buildLiveExploreDefinition,
     buildLiveExploreDefinitions,
     column,
+    NON_ADDITIVE,
+    ratio,
     toLiveColumnKey,
     toUniqueLiveColumnKeys,
     type LiveCatalog,
@@ -58,13 +59,6 @@ export {
 } from './catalog/catalog';
 
 // Explores and fields
-export {
-    ADDITIVE,
-    dimension,
-    metric,
-    NON_ADDITIVE,
-    ratio,
-} from './explores/declare';
 export {
     getActiveFilterRules,
     getApiName,

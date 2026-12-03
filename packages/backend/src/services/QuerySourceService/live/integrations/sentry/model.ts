@@ -8,7 +8,7 @@ import {
     ADDITIVE,
     buildLiveExploreDefinitions,
     column,
-    defineLiveCatalogModel,
+    defineLiveModel,
     NON_ADDITIVE,
     type LiveCatalog,
     type LiveDefaultModel,
@@ -644,5 +644,7 @@ export const SENTRY_EXPLORES = [
     SENTRY_SESSIONS_EXPLORE,
 ] as const;
 
-export const sentryModel: LiveModel<ApiConnectorType.SENTRY> =
-    defineLiveCatalogModel({ catalog: SENTRY_CATALOG, models: SENTRY_MODELS });
+export const sentryModel: LiveModel<ApiConnectorType.SENTRY> = defineLiveModel({
+    catalog: SENTRY_CATALOG,
+    models: SENTRY_MODELS,
+});

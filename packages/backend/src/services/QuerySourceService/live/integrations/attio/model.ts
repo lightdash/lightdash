@@ -13,7 +13,7 @@ import {
     buildLiveExploreDefinition,
     buildLiveExploreDefinitions,
     column,
-    defineLiveCatalogModel,
+    defineLiveModel,
     pickLiveFields,
     toLiveColumnKey,
     toLiveModelName,
@@ -767,75 +767,68 @@ export const toAttioCustomObjectExplore = (
     return buildLiveExploreDefinition(table, model);
 };
 
-export const attioModel: LiveModel<ApiConnectorType.ATTIO> =
-    defineLiveCatalogModel({
-        catalog: ATTIO_CATALOG,
-        models: ATTIO_MODELS,
-        // Every object's table gets the attributes the workspace has, and
-        // each custom object adds a table
-        scan: scanAttioAttributes,
-        metadata: z.object({
-            attributes: z.record(
-                z.string(),
-                attributesSchema.optional().catch(undefined),
-            ),
-            customObjects: z
-                .array(customObjectSchema)
-                .optional()
-                .catch(undefined),
-        }),
-        extend: ({ attributes, customObjects = [] }) => {
-            const scanned = ATTIO_MODELS.map((model) => {
-                const columns = toAttioAttributeColumns(
-                    readAttioAttributes(attributes, toAttioObject(model.name)),
-                    RECORD_COLUMNS.map(({ key }) => key),
-                );
-                return {
-                    model,
-                    ...columns,
-                    dimensions: withSystemFieldsOff(columns),
-                };
-            });
-            // Each custom object is a table of its own, off until turned on
-            const custom = customObjects.map((object) =>
-                toAttioCustomObjectTable(
-                    object,
-                    Object.hasOwn(attributes, object.slug)
-                        ? attributes[object.slug]
-                        : undefined,
-                ),
+export const attioModel: LiveModel<ApiConnectorType.ATTIO> = defineLiveModel({
+    catalog: ATTIO_CATALOG,
+    models: ATTIO_MODELS,
+    // Every object's table gets the attributes the workspace has, and
+    // each custom object adds a table
+    scan: scanAttioAttributes,
+    metadata: z.object({
+        attributes: z.record(
+            z.string(),
+            attributesSchema.optional().catch(undefined),
+        ),
+        customObjects: z.array(customObjectSchema).optional().catch(undefined),
+    }),
+    extend: ({ attributes, customObjects = [] }) => {
+        const scanned = ATTIO_MODELS.map((model) => {
+            const columns = toAttioAttributeColumns(
+                readAttioAttributes(attributes, toAttioObject(model.name)),
+                RECORD_COLUMNS.map(({ key }) => key),
             );
             return {
-                catalog: {
-                    columns: Object.fromEntries(
-                        scanned.map(({ model, columns }) => [
-                            model.table,
-                            columns,
-                        ]),
-                    ),
-                    tables: custom.map(({ table }) => table),
-                },
-                fields: Object.fromEntries(
-                    scanned.map(({ model, columns, dimensions }) => {
-                        const joined = withAttributes(
-                            toAttioObjectTable(model.table),
-                            model,
-                            { columns, dimensions },
-                        );
-                        return [
-                            model.name,
-                            pickLiveFields(
-                                buildLiveExploreDefinition(
-                                    joined.table,
-                                    joined.model,
-                                ),
-                            ),
-                        ];
-                    }),
-                ),
-                explores: custom.map(({ table, model }) =>
-                    buildLiveExploreDefinition(table, model),
-                ),
+                model,
+                ...columns,
+                dimensions: withSystemFieldsOff(columns),
             };
-        },
-    });
+        });
+        // Each custom object is a table of its own, off until turned on
+        const custom = customObjects.map((object) =>
+            toAttioCustomObjectTable(
+                object,
+                Object.hasOwn(attributes, object.slug)
+                    ? attributes[object.slug]
+                    : undefined,
+            ),
+        );
+        return {
+            catalog: {
+                columns: Object.fromEntries(
+                    scanned.map(({ model, columns }) => [model.table, columns]),
+                ),
+                tables: custom.map(({ table }) => table),
+            },
+            fields: Object.fromEntries(
+                scanned.map(({ model, columns, dimensions }) => {
+                    const joined = withAttributes(
+                        toAttioObjectTable(model.table),
+                        model,
+                        { columns, dimensions },
+                    );
+                    return [
+                        model.name,
+                        pickLiveFields(
+                            buildLiveExploreDefinition(
+                                joined.table,
+                                joined.model,
+                            ),
+                        ),
+                    ];
+                }),
+            ),
+            explores: custom.map(({ table, model }) =>
+                buildLiveExploreDefinition(table, model),
+            ),
+        };
+    },
+});
