@@ -1,3 +1,18 @@
+# [3.509.0](https://github.com/lightdash/lightdash/compare/3.508.0...3.509.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **explorer:** field details cards stay open while the cursor moves onto them ([#33982](https://github.com/lightdash/lightdash/issues/33982)) ([cc6d50c](https://github.com/lightdash/lightdash/commit/cc6d50c521f922dbebca1ea30a9b02e97a50ff36))
+* **explorer:** make section headers and open sections easier to tell apart ([#33980](https://github.com/lightdash/lightdash/issues/33980)) ([1631028](https://github.com/lightdash/lightdash/commit/163102844252537a1881919ed24e6b13e37a3de3))
+* **explorer:** the Split by chip runs the query so the grouped chart shows ([#33981](https://github.com/lightdash/lightdash/issues/33981)) ([e1c378e](https://github.com/lightdash/lightdash/commit/e1c378ef28240e58bd07f09ff212a2d061242b82))
+
+
+### Features
+
+* **explorer:** refined field details cards with copyable SQL ([#33987](https://github.com/lightdash/lightdash/issues/33987)) ([7a271ee](https://github.com/lightdash/lightdash/commit/7a271eeaf4b4ebf279b5aa27130c6fc8f553ebab))
+* **semantic-studio:** a resizable sidebar that remembers its width ([#33996](https://github.com/lightdash/lightdash/issues/33996)) ([986b3ec](https://github.com/lightdash/lightdash/commit/986b3ec5da4cc94d5594dea37f5b9931271ef732))
+
 # [3.508.0](https://github.com/lightdash/lightdash/compare/3.507.1...3.508.0) (2026-12-03)
 
 
