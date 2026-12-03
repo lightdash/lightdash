@@ -25,6 +25,7 @@ import { z } from 'zod';
 import { assertOAuthMcpToolAllowed } from '../auth/oauthScopes/mcpTools';
 import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
 import { allowApiKeyAuthentication } from '../controllers/authentication';
+import { unauthorisedInDemo } from '../controllers/authentication/middlewares';
 import {
     ExtraContext,
     isProjectScopedMcpTool,
@@ -334,6 +335,9 @@ const authenticateOnlyWithCredentials: RequestHandler = (req, res, next) => {
 // - It follows the same pattern as other protocol-specific endpoints (OAuth)
 mcpRouter.all(
     ['/', '/projects/:projectUuid'],
+    // Demo mode shares one logged-in user; MCP would let it write content and
+    // run raw SQL, so refuse the whole endpoint.
+    unauthorisedInDemo,
     aliasMcpBearerPersonalAccessToken,
     authenticateOnlyWithCredentials,
     requireOAuthScopeOperation('mcpRouter.handle'),
