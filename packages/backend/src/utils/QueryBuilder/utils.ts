@@ -217,15 +217,15 @@ const getWrapChars = (wrapChar: string): [string, string] => {
     }
 };
 
-// References to number parameters stay live: they can only become digits
+// `isLive` must only accept parameters that can't be replaced with text
 export const markValueAsData = (
     escapedValue: string,
-    numberParameters: string[],
+    isLive: (parameterName: string) => boolean,
 ): string =>
     markBracesAsData(escapedValue).replace(
         /\$\{\0((?:lightdash|ld)\.parameters\.(\w+(?:\.\w+)?))\}/g,
         (marked, reference: string, name: string) =>
-            numberParameters.includes(name) ? `\${${reference}}` : marked,
+            isLive(name) ? `\${${reference}}` : marked,
     );
 
 /** A builder whose escaped strings are inert to later template passes. */
@@ -235,7 +235,9 @@ export const withValuesMarkedAsData = (
 ): WarehouseSqlBuilder => {
     const markedSqlBuilder: WarehouseSqlBuilder = Object.create(sqlBuilder);
     markedSqlBuilder.escapeString = (value) =>
-        markValueAsData(sqlBuilder.escapeString(value), numberParameters);
+        markValueAsData(sqlBuilder.escapeString(value), (name) =>
+            numberParameters.includes(name),
+        );
     return markedSqlBuilder;
 };
 

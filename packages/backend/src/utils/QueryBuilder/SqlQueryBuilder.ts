@@ -115,9 +115,9 @@ export class SqlQueryBuilder {
     }
 
     private filtersToSql() {
-        const numberParameters = Object.keys(this.parameters ?? {}).filter(
-            (name) => typeof this.parameters?.[name] === 'number',
-        );
+        // An unset parameter must still be reported as missing
+        const isLive = (name: string) =>
+            ['undefined', 'number'].includes(typeof this.parameters?.[name]);
         // Recursive function to convert filters to SQL
         const getNestedFilterSQLFromGroup = (
             filterGroup: FilterGroup | undefined,
@@ -150,7 +150,7 @@ export class SqlQueryBuilder {
                             (value) =>
                                 markValueAsData(
                                     this.config.escapeString(value),
-                                    numberParameters,
+                                    isLive,
                                 ),
                             this.config.startOfWeek,
                             this.config.adapterType,

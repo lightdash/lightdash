@@ -151,31 +151,37 @@ describe('SqlQueryBuilder class', () => {
         });
 
         it.each([
-            [7, "IN ('7')"],
-            ['a', "IN ('${ld.parameters.p}')"],
-        ])('should filter by a reference to parameter %j', (p, expected) => {
-            const queryBuilder = new SqlQueryBuilder(
-                {
-                    referenceMap: SIMPLE_REFERENCE_MAP,
-                    select: ['test_field'],
-                    from: { name: 'test_table' },
-                    filters: {
-                        id: 'filter_group_1',
-                        and: [
-                            {
-                                ...SIMPLE_FILTER_RULE,
-                                operator: FilterOperator.EQUALS,
-                                values: ['${ld.parameters.p}'],
-                            },
-                        ],
+            [{ p: 7 }, "IN ('7')", []],
+            [{ p: 'a' }, "IN ('${ld.parameters.p}')", []],
+            [{}, "IN ('${ld.parameters.p}')", ['p']],
+        ])(
+            'should filter by a parameter reference with %j',
+            (parameters, expected, missing) => {
+                const queryBuilder = new SqlQueryBuilder(
+                    {
+                        referenceMap: SIMPLE_REFERENCE_MAP,
+                        select: ['test_field'],
+                        from: { name: 'test_table' },
+                        filters: {
+                            id: 'filter_group_1',
+                            and: [
+                                {
+                                    ...SIMPLE_FILTER_RULE,
+                                    operator: FilterOperator.EQUALS,
+                                    values: ['${ld.parameters.p}'],
+                                },
+                            ],
+                        },
+                        parameters,
+                        limit: undefined,
                     },
-                    parameters: { p },
-                    limit: undefined,
-                },
-                DEFAULT_CONFIG,
-            );
-            expect(queryBuilder.toSql()).toContain(expected);
-        });
+                    DEFAULT_CONFIG,
+                );
+                const result = queryBuilder.getSqlAndReferences();
+                expect(result.sql).toContain(expected);
+                expect([...result.missingParameterReferences]).toEqual(missing);
+            },
+        );
 
         it('should hoist a parameterized script prelude before filtering', () => {
             const queryBuilder = new SqlQueryBuilder(
