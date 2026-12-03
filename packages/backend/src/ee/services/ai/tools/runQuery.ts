@@ -211,6 +211,7 @@ type Dependencies = {
     slackLinksOnly: boolean;
     // Project-level parameter definitions; model-level ones come from the explore.
     projectParameterDefinitions: ParameterDefinitions;
+    queryTimezone: string;
     enableFilterExpressions: boolean;
     resolveCustomChartType: ResolveCustomChartTypeFn;
     exportCustomChartTypeImage: ExportCustomChartTypeImageFn;
@@ -494,6 +495,7 @@ export const getRunQuery = ({
     enableDataAccess,
     slackLinksOnly,
     projectParameterDefinitions,
+    queryTimezone,
     enableFilterExpressions,
     resolveCustomChartType,
     decisions,
@@ -830,6 +832,7 @@ export const getRunQuery = ({
                     projectParameterDefinitions,
                     metricQuery,
                     queryTool.queryConfig.parameters,
+                    queryTimezone,
                 );
 
                 // Semantic checks advise the model; they must not reject a
@@ -904,6 +907,7 @@ export const getRunQuery = ({
                                 projectParameterDefinitions,
                                 metricQuery,
                                 queryTool.queryConfig.parameters,
+                                queryTimezone,
                             ) +
                             getLiveResultNoticesNote(
                                 queryResults.liveResultNotices,
@@ -1031,6 +1035,7 @@ export const getRunQuery = ({
                         projectParameterDefinitions,
                         metricQuery,
                         queryTool.queryConfig.parameters,
+                        queryTimezone,
                     ) +
                     getExecutionStatsNote(queryResults.executionStats) +
                     getLiveResultNoticesNote(queryResults.liveResultNotices);

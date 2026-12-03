@@ -140,6 +140,11 @@ Unknown routes are rejected.
   of the session, in the builder, the standalone view and dashboard tiles alike.
 - **Shareable URL state** — the app can publish bounded state that the host mirrors into the URL and, for scheduled
   deliveries, into the schedule, so a link or a delivery reopens the same view.
+- **Links between views** — on the app's own page the host tells the app the page address (no query), so the SDK's
+  `AppLink` can render a real link to another view: the page plus the target `?state=`. A plain click sets the state
+  in place; a modified or middle click opens the view in a new tab. A builder preview of an older version gives
+  that version's viewer address, since the builder URL always opens the latest. No address is given in dashboard
+  tiles or embeds, where the page URL is not the app's link, and links there only navigate in place.
 - **Saved app state** — the host stores values the app saves through the
   SDK: per person (`useAppState`) or shared by every viewer with a version and a history of who changed what
   (`useSharedAppState`). Writes carry the version last read and conflict instead of overwriting. Embedded viewers

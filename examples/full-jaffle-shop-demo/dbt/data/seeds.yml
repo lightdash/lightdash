@@ -47,9 +47,9 @@ seeds:
   - name: raw_events
     config:
       column_types:
-        timestamp_tz: "{{ 'timestamp_tz' if target.type == 'snowflake' else ('timestamptz' if target.type == 'duckdb' else 'timestamp') }}"
-        timestamp_ltz: "{{ 'timestamp_ltz' if target.type == 'snowflake' else ('timestamptz' if target.type == 'duckdb' else 'timestamp') }}"
-        timestamp_ntz: "{{ 'timestamp_ntz' if target.type == 'snowflake' else ('timestamptz' if target.type == 'duckdb' else 'timestamp') }}"
+        timestamp_tz: "{{ 'timestamp_tz' if target.type == 'snowflake' else ('timestamptz' if target.type == 'duckdb' else ('string' if target.type in ['databricks', 'spark'] else 'timestamp')) }}"
+        timestamp_ltz: "{{ 'timestamp_ltz' if target.type == 'snowflake' else ('timestamptz' if target.type == 'duckdb' else ('string' if target.type in ['databricks', 'spark'] else 'timestamp')) }}"
+        timestamp_ntz: "{{ 'timestamp_ntz' if target.type == 'snowflake' else ('timestamptz' if target.type == 'duckdb' else ('string' if target.type in ['databricks', 'spark'] else 'timestamp')) }}"
   - name: raw_generated
     config:
       column_types:
@@ -86,9 +86,9 @@ seeds:
         primary_key: integer
         # Values arrive as strings like "$54.98"; keep the seed column textual
         # and cast in downstream models so all warehouses can load the raw data.
-        currency: varchar
-        # Athena's Hive metastore doesn't support TIME type; DuckDB can't auto-parse "7:01 AM" format
-        time: "{{ 'varchar' if target.type in ['athena', 'duckdb'] else 'time' }}"
+        currency: "{{ 'string' if target.type in ['bigquery', 'databricks', 'spark'] else 'varchar' }}"
+        # Only Postgres and Snowflake parse "7:01 AM" as TIME; everywhere else the column stays text.
+        time: "{{ 'time' if target.type in ['postgres', 'redshift', 'snowflake'] else ('string' if target.type in ['bigquery', 'databricks', 'spark'] else 'varchar') }}"
   - name: raw_subscriptions
     config:
       column_types:
@@ -104,11 +104,13 @@ seeds:
         event_id: integer
         user_id: integer
         event_timestamp: timestamp
-        event_properties: "{{ 'variant' if target.type == 'snowflake' else ('varchar' if target.type in ['athena', 'trino', 'duckdb', 'clickhouse'] else 'jsonb') }}"
+        # JSON arrives as text; only Postgres loads it into a native JSON column.
+        event_properties: "{{ 'jsonb' if target.type in ['postgres', 'redshift'] else ('string' if target.type in ['bigquery', 'databricks', 'spark'] else 'varchar') }}"
   - name: raw_plan
     config:
       column_types:
-        metadata: "{{ 'variant' if target.type == 'snowflake' else ('varchar' if target.type in ['athena', 'trino', 'duckdb', 'clickhouse'] else 'jsonb') }}"
+        # JSON arrives as text; only Postgres loads it into a native JSON column.
+        metadata: "{{ 'jsonb' if target.type in ['postgres', 'redshift'] else ('string' if target.type in ['bigquery', 'databricks', 'spark'] else 'varchar') }}"
   - name: raw_order_statuses
     description: "Order status lookup table — labels and priority for each status"
     config:
@@ -146,61 +148,62 @@ seeds:
   - name: raw_buildings
     config:
       column_types:
-        # DuckDB sniffs integer columns as BIGINT; force bigint to avoid type mismatch
-        building_id: bigint
-        address_zip: varchar
-        construction_year: bigint
-        last_renovation_year: bigint
-        building_age_years: bigint
-        total_square_feet: bigint
-        rentable_square_feet: bigint
-        usable_square_feet: bigint
-        common_area_square_feet: bigint
-        number_of_floors: bigint
-        basement_levels: bigint
-        roof_age_years: bigint
-        parking_spaces: bigint
-        parking_revenue_monthly: bigint
-        total_units: bigint
-        occupied_units: bigint
-        vacant_units: bigint
-        number_of_tenants: bigint
-        largest_tenant_sqft: bigint
-        building_value: bigint
-        assessed_value: bigint
-        property_tax_annual: bigint
-        insurance_premium_annual: bigint
-        utility_cost_monthly: bigint
-        maintenance_cost_monthly: bigint
-        janitorial_cost_monthly: bigint
-        security_cost_monthly: bigint
-        landscaping_cost_monthly: bigint
-        total_operating_cost_monthly: bigint
-        revenue_monthly: bigint
-        net_operating_income_monthly: bigint
-        energy_star_score: bigint
-        walkability_score: bigint
-        transit_score: bigint
-        bike_score: bigint
-        hvac_system_age: bigint
-        hvac_capacity_tons: bigint
-        electrical_capacity_amps: bigint
-        generator_capacity_kw: bigint
-        elevator_count: bigint
-        cctv_camera_count: bigint
-        bandwidth_mbps: bigint
-        average_water_usage_gallons: bigint
-        average_electricity_kwh: bigint
-        average_gas_therms: bigint
-        solar_capacity_kw: bigint
-        ev_charging_stations: bigint
-        bike_storage_capacity: bigint
-        building_code_violations: bigint
-        code_violations_resolved: bigint
-        insurance_claims_5yr: bigint
-        total_work_orders_ytd: bigint
-        open_work_orders: bigint
-        sprinkler_coverage: varchar
+        # DuckDB sniffs integer columns as BIGINT; force bigint to avoid type mismatch.
+        # BigQuery load jobs only accept its own type names.
+        building_id: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        address_zip: "{{ 'string' if target.type in ['bigquery', 'databricks', 'spark'] else 'varchar' }}"
+        construction_year: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        last_renovation_year: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        building_age_years: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        total_square_feet: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        rentable_square_feet: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        usable_square_feet: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        common_area_square_feet: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        number_of_floors: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        basement_levels: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        roof_age_years: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        parking_spaces: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        parking_revenue_monthly: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        total_units: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        occupied_units: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        vacant_units: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        number_of_tenants: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        largest_tenant_sqft: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        building_value: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        assessed_value: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        property_tax_annual: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        insurance_premium_annual: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        utility_cost_monthly: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        maintenance_cost_monthly: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        janitorial_cost_monthly: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        security_cost_monthly: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        landscaping_cost_monthly: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        total_operating_cost_monthly: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        revenue_monthly: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        net_operating_income_monthly: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        energy_star_score: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        walkability_score: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        transit_score: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        bike_score: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        hvac_system_age: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        hvac_capacity_tons: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        electrical_capacity_amps: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        generator_capacity_kw: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        elevator_count: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        cctv_camera_count: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        bandwidth_mbps: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        average_water_usage_gallons: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        average_electricity_kwh: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        average_gas_therms: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        solar_capacity_kw: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        ev_charging_stations: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        bike_storage_capacity: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        building_code_violations: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        code_violations_resolved: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        insurance_claims_5yr: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        total_work_orders_ytd: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        open_work_orders: "{{ 'int64' if target.type == 'bigquery' else 'bigint' }}"
+        sprinkler_coverage: "{{ 'string' if target.type in ['bigquery', 'databricks', 'spark'] else 'varchar' }}"
   - name: raw_orders
     config:
       column_types:

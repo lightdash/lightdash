@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 
-const useHeadway = () => {
+const useHeadway = (enabled: boolean) => {
     const [isHeadwayLoaded, setIsHeadwayLoaded] = useState(false);
 
     useEffect(() => {
-        if (isHeadwayLoaded) return;
+        if (!enabled || isHeadwayLoaded) return;
 
         const script = document.createElement('script');
         script.async = false;
@@ -14,7 +14,7 @@ const useHeadway = () => {
         script.onload = () => {
             setIsHeadwayLoaded(true);
         };
-    }, [isHeadwayLoaded]);
+    }, [enabled, isHeadwayLoaded]);
 
     return isHeadwayLoaded;
 };

@@ -180,7 +180,7 @@ SELECT
 FROM <qualified_table>
 ```
 
-Only define a sum when the field is additive at the proven grain. For balances, ratios, prices, percentages, and pre-aggregated values, prefer an evidenced aggregation such as average/min/max or omit the metric. A numeric warehouse type does not prove that a field is a measure.
+Only define a sum when the field is additive at the proven grain. For a balance, inventory level, or other snapshot value with a trusted snapshot date, define a sum with `semi_additive` (see [Metrics Reference](./metrics-reference.md#semi-additive-metrics)). For ratios, prices, percentages, and pre-aggregated values, prefer an evidenced aggregation such as average/min/max or omit the metric. A numeric warehouse type does not prove that a field is a measure.
 
 ### Safe categorical values
 

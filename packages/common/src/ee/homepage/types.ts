@@ -232,6 +232,9 @@ export type HomepageMetricRef = {
     tableName: string;
     metricName: string;
     label: string;
+    // Show an increase in red and a decrease in green, for metrics where
+    // lower is better (error rate, churn). Matches Big value "Flip positive color".
+    flipColors?: boolean;
 };
 
 export type HomepageMetricsBlock = {

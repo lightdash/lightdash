@@ -248,6 +248,7 @@ import { formatToolJsonOutput } from '../ai/tools/toolOutputFormat';
 import type { DocumentContentResult } from '../ai/types/aiAgentDependencies';
 import { toAbsoluteHref } from '../ai/utils/absoluteHref';
 import {
+    getQueryTimezoneIfNeeded,
     renderAppliedParameters,
     summarizeAppliedParameters,
 } from '../ai/utils/appliedParameters';
@@ -1263,6 +1264,11 @@ export class McpService extends BaseService {
                 projectParameterDefinitions,
                 query,
                 queryTool.queryConfig.parameters,
+                await getQueryTimezoneIfNeeded(
+                    projectParameterDefinitions,
+                    [explore],
+                    toolsRuntime.getQueryTimezone,
+                ),
             ),
         };
     }
@@ -1610,11 +1616,17 @@ export class McpService extends BaseService {
                 : await this.aiAgentModel.listComposerQueryNodes(
                       composerSessionScope(args.sessionId),
                   );
+        const projectParameterDefinitions =
+            await toolsRuntime.getProjectParameterDefinitions();
         const built = buildComposerQueryPipeline({
             args,
             explores,
-            projectParameterDefinitions:
-                await toolsRuntime.getProjectParameterDefinitions(),
+            projectParameterDefinitions,
+            queryTimezone: await getQueryTimezoneIfNeeded(
+                projectParameterDefinitions,
+                explores,
+                toolsRuntime.getQueryTimezone,
+            ),
             reusableNodes,
             scopeName: 'session',
             enablePythonNodes: true,
@@ -4040,14 +4052,19 @@ export class McpService extends BaseService {
                             projectUuid,
                             args.agentUuid,
                         );
-                        const [availableExplores, projectParameterDefinitions] =
-                            await Promise.all([
-                                toolsRuntime.listExplores(),
-                                toolsRuntime.getProjectParameterDefinitions(),
-                            ]);
+                        const [
+                            availableExplores,
+                            projectParameterDefinitions,
+                            queryTimezone,
+                        ] = await Promise.all([
+                            toolsRuntime.listExplores(),
+                            toolsRuntime.getProjectParameterDefinitions(),
+                            toolsRuntime.getQueryTimezone(),
+                        ]);
                         const result = executeGetMetadata(args, {
                             availableExplores,
                             projectParameterDefinitions,
+                            queryTimezone,
                         });
 
                         return await this.buildScopedResponse(

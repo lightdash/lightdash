@@ -175,3 +175,6 @@ examples/metricflow-demo/.fusion/
 
 # humanlayer task scratch
 .humanlayer/
+
+# Local credentials and run logs for scripts/ci-warehouses/seed.sh
+.ci-warehouses/

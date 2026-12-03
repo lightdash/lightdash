@@ -586,3 +586,60 @@ describe('SlackClient.updateAppCustomSettings', () => {
         ).rejects.toThrow("isn't a member of this channel");
     });
 });
+
+describe('SlackClient.startAgentStream custom icon', () => {
+    const clientWithIcon = () => {
+        const apiCallMock = vi.fn();
+        const client = new SlackClient({
+            slackAuthenticationModel: {
+                getInstallationFromOrganizationUuid: vi.fn().mockResolvedValue({
+                    appProfilePhotoUrl: 'https://img.example.com/logo.png',
+                    scopes: makeClient().getRequiredScopes(),
+                }),
+            },
+            slackChannelCacheModel: {},
+            lightdashConfig: { slack: {} },
+            analytics: {},
+            schedulerClient: {},
+        } as unknown as ConstructorParameters<typeof SlackClient>[0]);
+        vi.spyOn(client, 'getWebClient').mockResolvedValue({
+            apiCall: apiCallMock,
+        } as unknown as WebClient);
+        vi.spyOn(client, 'resolveChannelToId').mockResolvedValue('D123');
+        return { client, apiCallMock };
+    };
+
+    it('starts the stream with the configured profile photo', async () => {
+        const { client, apiCallMock } = clientWithIcon();
+        apiCallMock.mockResolvedValueOnce({ ok: true, ts: '1.2' });
+        await client.startAgentStream({
+            organizationUuid: 'org',
+            channelId: 'D123',
+            threadTs: '1.1',
+            username: 'HAL',
+        });
+        expect(apiCallMock).toHaveBeenCalledWith(
+            'chat.startStream',
+            expect.objectContaining({
+                username: 'HAL',
+                icon_url: 'https://img.example.com/logo.png',
+            }),
+        );
+    });
+
+    it('restarts the stream with the default icon when Slack rejects the URL', async () => {
+        const { client, apiCallMock } = clientWithIcon();
+        apiCallMock
+            .mockRejectedValueOnce({ data: { error: 'invalid_arguments' } })
+            .mockResolvedValueOnce({ ok: true, ts: '1.2' });
+        const result = await client.startAgentStream({
+            organizationUuid: 'org',
+            channelId: 'D123',
+            threadTs: '1.1',
+            username: 'HAL',
+        });
+        expect(result).toEqual({ ok: true, ts: '1.2' });
+        expect(apiCallMock.mock.calls[1][1]).not.toHaveProperty('icon_url');
+        expect(apiCallMock.mock.calls[1][1]).toMatchObject({ username: 'HAL' });
+    });
+});

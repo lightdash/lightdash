@@ -2,6 +2,8 @@ import {
     getExploreParameterDefinitions,
     getQueryParameterReferences,
     getReferencedParameterDefinitions,
+    isRelativeParameterDefault,
+    resolveParameterDefault,
     type Explore,
     type ParameterDefinitions,
     type ParametersValuesMap,
@@ -9,11 +11,27 @@ import {
     type ToolRunQueryAppliedParameters,
 } from '@lightdash/common';
 
+// Defaults other than `today` or relative ones ignore the timezone, so skip the lookup for them.
+export const getQueryTimezoneIfNeeded = async (
+    projectParameterDefinitions: ParameterDefinitions,
+    explores: Explore[],
+    getQueryTimezone: () => Promise<string>,
+): Promise<string> =>
+    [
+        ...Object.values(projectParameterDefinitions),
+        ...explores.flatMap((explore) =>
+            Object.values(getExploreParameterDefinitions(explore)),
+        ),
+    ].some(isRelativeParameterDefault)
+        ? getQueryTimezone()
+        : 'UTC';
+
 export const getAppliedParameters = (
     explore: Explore,
     projectParameterDefinitions: ParameterDefinitions,
     query: QueryParameterScope,
     provided: ParametersValuesMap | null,
+    queryTimezone: string,
 ): ToolRunQueryAppliedParameters | null => {
     const definitions = getReferencedParameterDefinitions(
         {
@@ -33,7 +51,11 @@ export const getAppliedParameters = (
     const defaulted = Object.fromEntries(
         referenced.flatMap((name) => {
             if (provided?.[name] !== undefined) return [];
-            const value = definitions[name].default;
+            const value = resolveParameterDefault(
+                definitions[name],
+                new Date(),
+                queryTimezone,
+            );
             return value !== undefined ? [[name, value] as const] : [];
         }),
     );
@@ -71,6 +93,7 @@ export const summarizeAppliedParameters = (
     projectParameterDefinitions: ParameterDefinitions,
     query: QueryParameterScope,
     provided: ParametersValuesMap | null,
+    queryTimezone: string,
 ): string =>
     renderAppliedParameters(
         getAppliedParameters(
@@ -78,5 +101,6 @@ export const summarizeAppliedParameters = (
             projectParameterDefinitions,
             query,
             provided,
+            queryTimezone,
         ),
     );

@@ -1,4 +1,5 @@
 import {
+    isGrainMetric,
     isMetric,
     isTableCalculation,
     MetricType,
@@ -29,6 +30,8 @@ export const getMergeTotalAggregation = (
     repeated = false,
 ): MergeTotalAggregation | null => {
     if (!item || !isMetric(item) || repeated) return null;
+    // Result rows of semi-additive and level of detail metrics aren't additive.
+    if (isGrainMetric(item)) return null;
     const { type } = item;
     switch (type) {
         case MetricType.SUM:

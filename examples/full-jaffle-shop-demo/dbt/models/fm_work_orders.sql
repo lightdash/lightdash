@@ -4,21 +4,41 @@ with work_orders as (
 
 ),
 
+-- The joined CTEs select only the columns used below and rename their keys.
+-- ClickHouse names an output column "work_orders.status" when another joined
+-- table also has a status column, so the names must not collide.
 buildings as (
 
-    select * from {{ ref('stg_fm_buildings') }}
+    select
+        building_id as joined_building_id,
+        building_name,
+        building_type,
+        address_city,
+        address_state,
+        region
+    from {{ ref('stg_fm_buildings') }}
 
 ),
 
 technicians as (
 
-    select * from {{ ref('stg_fm_technicians') }}
+    select
+        technician_id as joined_technician_id,
+        first_name,
+        last_name,
+        primary_trade,
+        seniority_level
+    from {{ ref('stg_fm_technicians') }}
 
 ),
 
 contracts as (
 
-    select * from {{ ref('stg_fm_service_contracts') }}
+    select
+        contract_id as joined_contract_id,
+        contract_type,
+        service_level
+    from {{ ref('stg_fm_service_contracts') }}
 
 ),
 
@@ -38,14 +58,9 @@ final as (
         contracts.service_level,
         
         -- Calculated fields
-        -- Athena/Trino: no EXTRACT(epoch FROM ...), use DATE_DIFF instead
         case
             when work_orders.completed_at is not null
-            {% if target.type == 'trino' or target.type == 'athena' %}
-            then DATE_DIFF('second', work_orders.request_date, work_orders.completed_at) / 3600.0
-            {% else %}
-            then extract(epoch from (work_orders.completed_at - work_orders.request_date))/3600
-            {% endif %}
+            then {{ timestamp_diff_hours('work_orders.completed_at', 'work_orders.request_date') }}
             else null
         end as total_duration_hours,
         
@@ -58,9 +73,9 @@ final as (
 
     from work_orders
 
-    left join buildings on work_orders.building_id = buildings.building_id
-    left join technicians on work_orders.technician_id = technicians.technician_id
-    left join contracts on work_orders.contract_id = contracts.contract_id
+    left join buildings on work_orders.building_id = buildings.joined_building_id
+    left join technicians on work_orders.technician_id = technicians.joined_technician_id
+    left join contracts on work_orders.contract_id = contracts.joined_contract_id
 
 )
 

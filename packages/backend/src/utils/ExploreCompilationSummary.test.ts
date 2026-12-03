@@ -168,6 +168,8 @@ describe('ExploreCompilationSummary', () => {
             columnAccessFiltersCount: 2,
             additionalDimensionsCount: 2,
             nestedFieldsCount: 0,
+            semiAdditiveMetricsCount: 0,
+            levelOfDetailMetricsCount: 0,
         });
         expect(summary.caseSensitiveExplores).toEqual([
             { name: 'orders', value: true },
@@ -210,6 +212,40 @@ describe('ExploreCompilationSummary', () => {
         summary.add(orders, true);
 
         expect(summary.analytics).toMatchObject({ nestedFieldsCount: 3 });
+    });
+
+    it('counts semi-additive and level of detail metrics', () => {
+        const summary = new ExploreCompilationSummary();
+        const accounts = explore('accounts', 'accounts', {
+            accounts: table(
+                'accounts',
+                { account_id: { name: 'account_id' } },
+                {
+                    balance: {
+                        name: 'balance',
+                        semiAdditive: {
+                            timeDimension: 'snapshot_date',
+                            position: 'last',
+                        },
+                    },
+                    revenue_per_customer: {
+                        name: 'revenue_per_customer',
+                        levelOfDetail: {
+                            type: 'fixed',
+                            dimensions: ['customer_id'],
+                        },
+                    },
+                    total: { name: 'total' },
+                },
+            ),
+        });
+
+        summary.add(accounts, true);
+
+        expect(summary.analytics).toMatchObject({
+            semiAdditiveMetricsCount: 1,
+            levelOfDetailMetricsCount: 1,
+        });
     });
 
     it('accepts an error explore whose base table is absent', () => {

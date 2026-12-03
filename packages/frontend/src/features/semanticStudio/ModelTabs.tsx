@@ -43,6 +43,7 @@ import MantineIcon from '../../components/common/MantineIcon';
 import useToaster from '../../hooks/toaster/useToaster';
 import useTracking from '../../providers/Tracking/useTracking';
 import { EventName } from '../../types/Events';
+import { SECTION_GAP } from '../externalConnections/liveSources/settingsLayout';
 import {
     PIERRE_HIGHLIGHTER_OPTIONS,
     PIERRE_POOL_OPTIONS,
@@ -693,9 +694,11 @@ export const LiveSourceFlow: FC<{
     }, [wantsSettings]);
     return (
         <Box className={classes.root} data-fit-content>
-            <Stack gap="lg">
+            <Stack gap={SECTION_GAP}>
                 {main}
-                <Box ref={settingsRef}>{settings}</Box>
+                <Box ref={settingsRef} className={classes.settingsAnchor}>
+                    {settings}
+                </Box>
             </Stack>
         </Box>
     );

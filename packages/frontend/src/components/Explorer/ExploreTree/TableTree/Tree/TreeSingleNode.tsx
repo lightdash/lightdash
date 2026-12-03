@@ -74,6 +74,7 @@ import { useCustomMetricDelete } from '../../useCustomMetricDelete';
 import { ItemDetailPreview } from '../ItemDetailPreview';
 import previewClasses from '../ItemDetailPreview.module.css';
 import { ITEM_DETAIL_PREVIEW_TRANSITION_PROPS } from '../itemDetailPreviewTransition';
+import { getMetricGrainDetail } from '../metricGrainDetail';
 import { MAX_GROUP_DEPTH } from './constants';
 import CustomMetricQuickCreate from './CustomMetricQuickCreate';
 import styles from './TreeSingleNode.module.css';
@@ -254,6 +255,7 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
                 filters: item.filters,
                 table: item.table,
                 name: item.name,
+                grain: getMetricGrainDetail(item, exploreData),
             };
         }
         if (isAdditionalMetric(item)) {
@@ -578,7 +580,7 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
                                     hidden={!isHover}
                                     p="sm"
                                     miw={240}
-                                    mah={360}
+                                    mah={440}
                                     /**
                                      * Takes up space to the right, so it's OK to go fairly wide in the interest
                                      * of readability.

@@ -711,6 +711,8 @@ export type MetricQueryExecutionProperties = {
     metricOverridesCount: number;
     limit: number;
     parametersCount: number;
+    semiAdditiveMetricsCount: number;
+    levelOfDetailMetricsCount: number;
 };
 
 type PaginatedMetricQueryExecutionProperties =
@@ -1687,6 +1689,8 @@ type ProjectCompiledEvent = BaseTrack & {
         columnAccessFiltersCount: number;
         additionalDimensionsCount: number;
         nestedFieldsCount: number;
+        semiAdditiveMetricsCount: number;
+        levelOfDetailMetricsCount: number;
         hasProjectContext: boolean;
         dbtSourceCount: number;
     };

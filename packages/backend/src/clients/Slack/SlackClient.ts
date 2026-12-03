@@ -1310,14 +1310,39 @@ export class SlackClient {
                           ),
                   }
                 : {};
-        return webClient.apiCall('chat.startStream', {
+        const installation =
+            await this.slackAuthenticationModel.getInstallationFromOrganizationUuid(
+                organizationUuid,
+            );
+        const customIconArgs = this.getCustomIconArgs(
+            installation?.scopes,
+            installation?.appProfilePhotoUrl,
+        );
+        const args = {
             channel: resolvedChannel,
             thread_ts: threadTs,
             task_display_mode: 'plan',
             ...recipientArgs,
             ...(username ? { username } : {}),
             ...(chunks ? { chunks } : {}),
-        });
+        };
+        return webClient
+            .apiCall('chat.startStream', { ...customIconArgs, ...args })
+            .catch((e) => {
+                // Same fallback as postMessage: the icon is cosmetic.
+                if (
+                    getSlackErrorCode(e) === 'invalid_arguments' &&
+                    'icon_url' in customIconArgs
+                ) {
+                    Logger.warn(
+                        `Slack rejected the custom app icon on stream start for organization ${organizationUuid}, retrying with the default icon: ${getSlackErrorMessages(
+                            e,
+                        ).join('; ')}`,
+                    );
+                    return webClient.apiCall('chat.startStream', args);
+                }
+                throw e;
+            });
     }
 
     async appendAgentStream({

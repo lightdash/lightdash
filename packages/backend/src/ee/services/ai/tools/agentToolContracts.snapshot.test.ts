@@ -196,6 +196,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
             getPrompt: noop,
             maxLimit: 500,
             projectParameterDefinitions: {},
+            queryTimezone: 'UTC',
             maxContextRows: Number.POSITIVE_INFINITY,
             exposeQueryUuid: false,
             runAsyncQuery: noop,
@@ -252,6 +253,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
             updateProgress: noopAsync,
             waitForSqlApproval: noop,
             projectParameterDefinitions: {},
+            queryTimezone: 'UTC',
         }),
         visualize: getVisualize({
             getPrompt: noop,
@@ -278,6 +280,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
         getMetadata: getGetMetadata({
             availableExplores: [],
             projectParameterDefinitions: {},
+            queryTimezone: null,
         }),
         analyzeFieldImpact: getAnalyzeFieldImpact({
             analyzeFieldImpact: noop,

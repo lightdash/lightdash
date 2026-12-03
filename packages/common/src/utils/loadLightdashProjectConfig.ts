@@ -3,6 +3,10 @@ import Ajv from 'ajv';
 import AjvErrors from 'ajv-errors';
 import * as yaml from 'js-yaml';
 import { validateParameterNames } from '../compiler/parameters';
+import {
+    getUnreadableDateDefaults,
+    unreadableDateDefaultsMessage,
+} from '../parameters/parameterDefaults';
 import lightdashProjectConfigSchema from '../schemas/json/lightdash-project-config-1.0.json';
 import { LightdashProjectConfigError, ParseError } from '../types/errors';
 import {
@@ -81,6 +85,16 @@ export const loadLightdashProjectConfig = async (
             } ${reservedParameters.join(', ')} ${
                 reservedParameters.length > 1 ? 'override' : 'overrides'
             } a reserved system variable and will take priority over it.`,
+        );
+    }
+
+    const unreadableDateDefaults = getUnreadableDateDefaults(
+        configFile.parameters,
+    );
+    if (unreadableDateDefaults.length > 0) {
+        // eslint-disable-next-line no-console
+        console.warn(
+            `lightdash.config.yml: ${unreadableDateDefaultsMessage(unreadableDateDefaults)}`,
         );
     }
 

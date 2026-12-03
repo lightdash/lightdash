@@ -35,12 +35,12 @@ payments as (
 -- Cross join line items and payments for the same order creates the fanout
 select
     -- Customer grain (dedupe by customer_id)
-    c.customer_id,
+    c.customer_id as customer_id,
     c.first_name,
     c.last_name,
 
     -- Order grain (dedupe by order_id)
-    o.order_id,
+    o.order_id as order_id,
     o.order_date,
     o.status as order_status,
     o.shipping_cost,

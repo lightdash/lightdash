@@ -1,0 +1,5 @@
+customer_id,name,region,segment
+1,Alice,North,Premium
+2,Bob,North,Standard
+3,Carol,South,Premium
+4,Dan,South,Standard

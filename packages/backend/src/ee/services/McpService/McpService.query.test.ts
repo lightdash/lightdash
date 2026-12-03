@@ -344,6 +344,7 @@ const makeService = ({
                               };
                     },
                     getProjectParameterDefinitions: async () => ({}),
+                    getQueryTimezone: async () => 'UTC',
                     runComposerQueriesUntilDeadline,
                 };
             },

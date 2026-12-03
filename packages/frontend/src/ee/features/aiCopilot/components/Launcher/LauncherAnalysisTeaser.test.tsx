@@ -106,15 +106,31 @@ describe('AnalysisTeaserContent', () => {
         expectNoTeaser();
     });
 
-    it('renders nothing while queries are settling', () => {
-        renderTeaser(buildAdapter({ inFlight: true }));
-        expectNoTeaser();
+    // Undecided, not absent: the entry holds its place but cannot run yet.
+    it('keeps the CTA, disabled, while queries are settling', () => {
+        renderTeaser(buildAdapter({ inFlight: true, sources: [] }));
+        expect(
+            screen.getByRole('button', { name: 'Analyse this view' }),
+        ).toBeDisabled();
+        expect(
+            screen.getByText('Waiting for the charts to load'),
+        ).toBeInTheDocument();
     });
 
-    it('renders nothing while the stored-analysis lookup is pending', () => {
+    it('keeps the CTA, disabled, while the stored-analysis lookup is pending', () => {
         renderTeaser(
             buildAdapter({ state: { status: 'idle' }, lookupPending: true }),
         );
+        expect(
+            screen.getByRole('button', { name: 'Analyse this view' }),
+        ).toBeDisabled();
+        expect(
+            screen.getByText('Checking for a saved analysis'),
+        ).toBeInTheDocument();
+    });
+
+    it('renders nothing on a view with nothing to analyse', () => {
+        renderTeaser(buildAdapter({ sources: [] }));
         expectNoTeaser();
     });
 
