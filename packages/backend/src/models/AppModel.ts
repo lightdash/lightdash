@@ -321,12 +321,14 @@ export class AppModel {
                 versionRow.app_version_id,
                 appRow.app_id,
             );
+
             await this.boltSearchService.index({
                 projectUuid: appRow.project_uuid,
                 items: [{ kind: 'data_app', uuid: appRow.app_id }],
                 source: 'AppModel.createWithVersion',
                 trx,
             });
+
             return { app: appRow, version: versionRow, thread };
         });
     }
@@ -1035,6 +1037,7 @@ export class AppModel {
         } else {
             await this.database.transaction(rename);
         }
+
         await this.boltSearchService.index({
             projectUuid,
             items: [{ kind: 'data_app', uuid: appUuid }],
@@ -1546,11 +1549,13 @@ export class AppModel {
         if (!row) {
             throw new NotFoundError(`App not found: ${appId}`);
         }
+
         await this.boltSearchService.index({
             projectUuid,
             items: [{ kind: 'data_app', uuid: appId }],
             source: 'AppModel.updateApp',
         });
+
         return row;
     }
 
@@ -2083,11 +2088,13 @@ export class AppModel {
         if (!row) {
             throw new NotFoundError(`App not found: ${appId}`);
         }
+
         await this.boltSearchService.index({
             projectUuid: row.project_uuid,
             items: [{ kind: 'data_app', uuid: appId }],
             source: 'AppModel.syncPromotedApp',
         });
+
         return row;
     }
 
@@ -2149,12 +2156,14 @@ export class AppModel {
             if (!row) {
                 throw new NotFoundError(`App not found: ${appId}`);
             }
+
             await this.boltSearchService.index({
                 projectUuid,
                 items: [{ kind: 'data_app', uuid: appId }],
                 source: 'AppModel.setMetadataIfUnset',
                 trx,
             });
+
             return row;
         });
     }
@@ -2193,6 +2202,7 @@ export class AppModel {
         if (updated === 0) {
             throw new NotFoundError(`App not found: ${appId}`);
         }
+
         await this.boltSearchService.index({
             projectUuid,
             items: [{ kind: 'data_app', uuid: appId }],
@@ -2470,6 +2480,7 @@ export class AppModel {
         if (deleted === 0) {
             throw new NotFoundError(`App not found: ${appId}`);
         }
+
         await this.boltSearchService.index({
             projectUuid,
             items: [{ kind: 'data_app', uuid: appId }],

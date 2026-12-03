@@ -132,6 +132,7 @@ export class ContentVerificationModel {
                 verified_by_user_uuid: userUuid,
                 verified_at: this.database.fn.now(),
             });
+
         await this.boltSearchService.index({
             projectUuid,
             items: [
@@ -150,22 +151,18 @@ export class ContentVerificationModel {
                 content_type: contentType,
                 content_uuid: contentUuid,
             })
-            .delete(['project_uuid']);
-        await Promise.all(
-            deleted.map((row: { project_uuid: string }) =>
-                this.boltSearchService.index({
-                    projectUuid: row.project_uuid,
-                    items: [
-                        {
-                            kind: contentType as `${ContentType}`,
-                            uuid: contentUuid,
-                        },
-                    ],
-                    source: 'ContentVerificationModel.unverify',
-                }),
-            ),
-        );
-        return deleted.length > 0;
+            .delete();
+
+        if (deleted === 0) return false;
+
+        await this.boltSearchService.index({
+            items: [
+                { kind: contentType as `${ContentType}`, uuid: contentUuid },
+            ],
+            source: 'ContentVerificationModel.unverify',
+        });
+
+        return true;
     }
 
     async getAllForProject(

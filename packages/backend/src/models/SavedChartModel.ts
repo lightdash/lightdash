@@ -938,12 +938,14 @@ export class SavedChartModel {
                     [version],
                 ) as unknown as ChartConfig['config'],
             });
+
         await this.boltSearchService.indexAsync({
             projectUuid,
             kinds: ['chart'],
             source: 'SavedChartModel.repinChartsUsingDataAppViz',
             rows: pinned.length,
         });
+
         return pinned.length;
     }
 
@@ -1361,11 +1363,13 @@ export class SavedChartModel {
             agentIdentity,
             onVersionCreated,
         );
+
         await this.boltSearchService.index({
             projectUuid,
             items: [{ kind: 'chart', uuid: newSavedChartUuid }],
             source: 'SavedChartModel.create',
         });
+
         return this.get(newSavedChartUuid);
     }
 
@@ -1438,12 +1442,14 @@ export class SavedChartModel {
             undefined,
             tx,
         );
+
         await this.boltSearchService.index({
             projectUuid: savedChart.projectUuid,
             items: [{ kind: 'chart', uuid: savedChartUuid }],
             source: 'SavedChartModel.createVersion',
             trx: tx,
         });
+
         return savedChart;
     }
 
@@ -1527,6 +1533,7 @@ export class SavedChartModel {
                 'Chart location changed. Reload the chart and try again.',
             );
         }
+
         await this.boltSearchService.index({
             projectUuid: savedChart.project_uuid,
             items: [{ kind: 'chart', uuid: savedChartUuid }],
@@ -1669,6 +1676,7 @@ export class SavedChartModel {
         } else {
             await this.database.transaction(rename);
         }
+
         await this.boltSearchService.index({
             projectUuid,
             items: [{ kind: 'chart', uuid: savedChartUuid }],
@@ -1716,6 +1724,7 @@ export class SavedChartModel {
             });
             await Promise.all(promises);
         });
+
         await this.boltSearchService.index({
             projectUuid,
             items: data.map((savedChart) => ({
@@ -1724,6 +1733,7 @@ export class SavedChartModel {
             })),
             source: 'SavedChartModel.updateMultiple',
         });
+
         return Promise.all(
             data.map(async (savedChart) =>
                 this.get(savedChart.uuid, undefined, { projectUuid }),
@@ -1746,11 +1756,13 @@ export class SavedChartModel {
             ContentReviewContentType.CHART,
             [savedChartUuid],
         );
+
         await this.boltSearchService.index({
             projectUuid: savedChart.projectUuid,
             items: [{ kind: 'chart', uuid: savedChartUuid }],
             source: 'SavedChartModel.permanentDelete',
         });
+
         return savedChart;
     }
 
@@ -3881,6 +3893,7 @@ export class SavedChartModel {
         if (updateCount !== 1) {
             throw new Error('Failed to move saved chart to space');
         }
+
         await this.boltSearchService.index({
             projectUuid,
             items: [{ kind: 'chart', uuid: savedChartUuid }],

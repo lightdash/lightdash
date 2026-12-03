@@ -492,12 +492,14 @@ export class SavedSqlModel {
                     savedSqlVersionUuid,
                     savedSqlUuid,
                 );
+
                 await this.boltSearchService.index({
                     projectUuid,
                     items: [{ kind: 'sql_chart', uuid: savedSqlUuid }],
                     source: 'SavedSqlModel.create',
                     trx,
                 });
+
                 return { savedSqlUuid, slug, savedSqlVersionUuid };
             })
             .catch((error: unknown) => {
@@ -547,33 +549,26 @@ export class SavedSqlModel {
                 savedSqlVersionUuid,
                 data.savedSqlUuid,
             );
-            const savedSql = await trx(SavedSqlTableName)
-                .select('project_uuid')
-                .where('saved_sql_uuid', data.savedSqlUuid)
-                .first();
-            if (savedSql) {
-                await this.boltSearchService.index({
-                    projectUuid: savedSql.project_uuid,
-                    items: [{ kind: 'sql_chart', uuid: data.savedSqlUuid }],
-                    source: 'SavedSqlModel.update',
-                    trx,
-                });
-            }
+
+            await this.boltSearchService.index({
+                items: [{ kind: 'sql_chart', uuid: data.savedSqlUuid }],
+                source: 'SavedSqlModel.update',
+                trx,
+            });
+
             return { savedSqlUuid: data.savedSqlUuid, savedSqlVersionUuid };
         });
     }
 
     async delete(uuid: string) {
-        const [deleted] = await this.database(SavedSqlTableName)
+        await this.database(SavedSqlTableName)
             .where('saved_sql_uuid', uuid)
-            .delete(['project_uuid']);
-        if (deleted) {
-            await this.boltSearchService.index({
-                projectUuid: deleted.project_uuid,
-                items: [{ kind: 'sql_chart', uuid }],
-                source: 'SavedSqlModel.delete',
-            });
-        }
+            .delete();
+
+        await this.boltSearchService.index({
+            items: [{ kind: 'sql_chart', uuid }],
+            source: 'SavedSqlModel.delete',
+        });
     }
 
     async softDelete(savedSqlUuid: string, userUuid: string): Promise<void> {
@@ -608,16 +603,14 @@ export class SavedSqlModel {
     }
 
     async permanentDelete(savedSqlUuid: string): Promise<void> {
-        const [deleted] = await this.database(SavedSqlTableName)
+        await this.database(SavedSqlTableName)
             .where('saved_sql_uuid', savedSqlUuid)
-            .delete(['project_uuid']);
-        if (deleted) {
-            await this.boltSearchService.index({
-                projectUuid: deleted.project_uuid,
-                items: [{ kind: 'sql_chart', uuid: savedSqlUuid }],
-                source: 'SavedSqlModel.permanentDelete',
-            });
-        }
+            .delete();
+
+        await this.boltSearchService.index({
+            items: [{ kind: 'sql_chart', uuid: savedSqlUuid }],
+            source: 'SavedSqlModel.permanentDelete',
+        });
     }
 
     async moveToSpace(
@@ -644,6 +637,7 @@ export class SavedSqlModel {
         if (updateCount !== 1) {
             throw new Error('Failed to move saved sql to space');
         }
+
         await this.boltSearchService.index({
             projectUuid,
             items: [{ kind: 'sql_chart', uuid: savedSqlUuid }],

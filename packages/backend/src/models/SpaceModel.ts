@@ -1116,12 +1116,14 @@ export class SpaceModel {
             trx !== undefined
                 ? await apply(trx)
                 : await this.database.transaction(apply);
+
         await this.boltSearchService.index({
             projectUuid: applied.projectUuid,
             items: [{ kind: 'space', uuid: applied.uuid }],
             source: 'SpaceModel.applySpaceAsCode',
             trx,
         });
+
         return applied;
     }
 
@@ -2299,31 +2301,6 @@ export class SpaceModel {
         return SpaceModel.convertCreatedSpace(space, projectUuid);
     }
 
-    private async indexSpace(
-        spaceUuid: string,
-        source: string,
-        projectUuid?: string,
-    ): Promise<void> {
-        const project =
-            projectUuid !== undefined
-                ? { project_uuid: projectUuid }
-                : await this.database(SpaceTableName)
-                      .innerJoin(
-                          ProjectTableName,
-                          `${ProjectTableName}.project_id`,
-                          `${SpaceTableName}.project_id`,
-                      )
-                      .select(`${ProjectTableName}.project_uuid`)
-                      .where(`${SpaceTableName}.space_uuid`, spaceUuid)
-                      .first();
-        if (!project) return;
-        await this.boltSearchService.index({
-            projectUuid: project.project_uuid,
-            items: [{ kind: 'space', uuid: spaceUuid }],
-            source,
-        });
-    }
-
     async permanentDelete(spaceUuid: string): Promise<void> {
         const project = await this.database(SpaceTableName)
             .innerJoin(
@@ -2334,16 +2311,19 @@ export class SpaceModel {
             .select(`${ProjectTableName}.project_uuid`)
             .where(`${SpaceTableName}.space_uuid`, spaceUuid)
             .first();
+
         await this.database(SpaceTableName)
             .where('space_uuid', spaceUuid)
             .delete();
-        if (project) {
-            await this.indexSpace(
-                spaceUuid,
-                'SpaceModel.permanentDelete',
-                project.project_uuid,
-            );
-        }
+
+        if (!project) return;
+
+        // The delete cascades to nested spaces and everything inside them,
+        // so the rows it removes are not known here.
+        await this.boltSearchService.indexAsync({
+            projectUuid: project.project_uuid,
+            source: 'SpaceModel.permanentDelete',
+        });
     }
 
     /** Returns the Documents and composer charts deleted along with the Space, stamped with its time and user. */
@@ -2697,7 +2677,11 @@ export class SpaceModel {
                 .update(updateData)
                 .where('space_uuid', spaceUuid);
         });
-        await this.indexSpace(spaceUuid, 'SpaceModel.update');
+
+        await this.boltSearchService.index({
+            items: [{ kind: 'space', uuid: spaceUuid }],
+            source: 'SpaceModel.update',
+        });
     }
 
     /**
@@ -2754,10 +2738,11 @@ export class SpaceModel {
                 .update(updateData)
                 .where('space_uuid', spaceUuid);
         });
-        await this.indexSpace(
-            spaceUuid,
-            'SpaceModel.updateWithCopiedPermissions',
-        );
+
+        await this.boltSearchService.index({
+            items: [{ kind: 'space', uuid: spaceUuid }],
+            source: 'SpaceModel.updateWithCopiedPermissions',
+        });
     }
 
     async moveToSpace(
@@ -2850,6 +2835,7 @@ export class SpaceModel {
                 targetSpaceUuid,
             ],
         );
+
         await this.boltSearchService.index({
             projectUuid,
             items: [{ kind: 'space', uuid: spaceUuid }],

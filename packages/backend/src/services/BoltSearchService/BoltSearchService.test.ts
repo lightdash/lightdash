@@ -137,6 +137,30 @@ describe('BoltSearchService', () => {
                 source: 'Test.broken',
             }),
         ).resolves.toBeUndefined();
+
+        await expect(
+            service.indexAsync(undefined as never),
+        ).resolves.toBeUndefined();
+    });
+
+    it('keeps recording after the registry is cleared', async () => {
+        await service.index({
+            items: [{ kind: 'space', uuid: 'a' }],
+            source: 'Test.cleared',
+        });
+
+        prometheus.register.clear();
+
+        await service.index({
+            items: [{ kind: 'space', uuid: 'a' }],
+            source: 'Test.cleared',
+        });
+
+        expect(
+            await counterValue('lightdash_bolt_search_index_calls_total', {
+                source: 'Test.cleared',
+            }),
+        ).toBe(1);
     });
 });
 
@@ -157,5 +181,14 @@ describe('countExploreIndexRows', () => {
         ] as unknown as Explore[];
 
         expect(countExploreIndexRows(explores)).toBe(6);
+    });
+
+    it('counts an explore it cannot read as one row', () => {
+        const explores = [
+            { name: 'null table', tables: { orders: null } },
+            null,
+        ] as unknown as Explore[];
+
+        expect(countExploreIndexRows(explores)).toBe(2);
     });
 });

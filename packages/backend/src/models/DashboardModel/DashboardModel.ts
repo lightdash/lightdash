@@ -1193,6 +1193,7 @@ export class DashboardModel {
         } else {
             await this.database.transaction(rename);
         }
+
         await this.boltSearchService.index({
             projectUuid,
             items: [{ kind: 'dashboard', uuid: dashboardUuid }],
@@ -2029,11 +2030,13 @@ export class DashboardModel {
             );
             return newDashboard.dashboard_uuid;
         });
+
         await this.boltSearchService.index({
             projectUuid,
             items: [{ kind: 'dashboard', uuid: dashboardId }],
             source: 'DashboardModel.create',
         });
+
         return this.getByIdOrSlug(dashboardId);
     }
 
@@ -2307,11 +2310,19 @@ export class DashboardModel {
             .where('dashboard_uuid', dashboardUuid)
             .delete();
         await this.dismissContentDrafts(dashboardUuid, ownedChartUuids);
+        // The delete cascades to the charts saved in the dashboard
         await this.boltSearchService.index({
             projectUuid: dashboard.projectUuid,
-            items: [{ kind: 'dashboard', uuid: dashboardUuid }],
+            items: [
+                { kind: 'dashboard', uuid: dashboardUuid },
+                ...ownedChartUuids.map((uuid) => ({
+                    kind: 'chart' as const,
+                    uuid,
+                })),
+            ],
             source: 'DashboardModel.permanentDelete',
         });
+
         return dashboard;
     }
 
@@ -2546,6 +2557,7 @@ export class DashboardModel {
         await db(DashboardVersionsTableName)
             .update({ config })
             .where('dashboard_version_id', latest.dashboard_version_id);
+
         await this.boltSearchService.index({
             projectUuid: latest.project_uuid,
             items: [{ kind: 'dashboard', uuid: dashboardUuid }],
@@ -3458,6 +3470,7 @@ export class DashboardModel {
         if (updateCount !== 1) {
             throw new Error('Failed to move dashboard to space');
         }
+
         await this.boltSearchService.index({
             projectUuid,
             items: [{ kind: 'dashboard', uuid: dashboardUuid }],

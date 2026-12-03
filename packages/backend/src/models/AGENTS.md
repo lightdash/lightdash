@@ -155,9 +155,11 @@ await this.boltSearchService.index({
 ```
 
 - `source` is the model and method making the call.
+- Pass `projectUuid` when the method already holds it. Never run a query only to find it.
 - Pass the method's `trx` or `tx` when it has one, even when it defaults to the plain connection.
 - Many rows or an unknown number: `indexAsync` with the list, or with no items for a whole project.
-- Explores and fields change only at compile, through `indexAsync` with `kinds`.
+- The service runs no queries. Report only counts the method already holds; a delete that cascades reports what it knows it removed, or the whole project when it does not know.
+- Every write to cached explores calls `indexAsync` with `kinds: ['explore', 'field']`: compiles, virtual views, live source and external source explores.
 - A new content type adds a kind to `BoltSearchContentKind` and calls the service from its model.
 - `BoltSearchService` is built in `ModelRepository` and passed to the models, so it never depends on a model.
 

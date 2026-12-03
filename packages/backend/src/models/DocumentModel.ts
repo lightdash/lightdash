@@ -388,6 +388,7 @@ export class DocumentModel {
                 [documentUuid],
             );
         });
+
         await this.boltSearchService.index({
             projectUuid,
             items: [{ kind: 'document', uuid: documentUuid }],
@@ -597,12 +598,14 @@ export class DocumentModel {
                 .update({ space_id: target.space_id, updated_at: new Date() });
             return this.getWithDatabase(trx, projectUuid, documentUuid);
         });
+
         await this.boltSearchService.index({
             projectUuid,
             items: [{ kind: 'document', uuid: documentUuid }],
             source: 'DocumentModel.moveToSpace',
             trx: tx,
         });
+
         return moved;
     }
 
@@ -951,11 +954,13 @@ export class DocumentModel {
                 document.document_uuid,
             );
         });
+
         await this.boltSearchService.index({
             projectUuid: input.projectUuid,
             items: [{ kind: 'document', uuid: created.documentUuid }],
             source: 'DocumentModel.create',
         });
+
         return created;
     }
 
@@ -1032,11 +1037,13 @@ export class DocumentModel {
             );
             return this.getWithDatabase(transaction, projectUuid, documentUuid);
         });
+
         await this.boltSearchService.index({
             projectUuid,
             items: [{ kind: 'document', uuid: documentUuid }],
             source: 'DocumentModel.updateContent',
         });
+
         return updated;
     }
 
@@ -1098,11 +1105,13 @@ export class DocumentModel {
                 });
             return this.getWithDatabase(transaction, projectUuid, documentUuid);
         });
+
         await this.boltSearchService.index({
             projectUuid,
             items: [{ kind: 'document', uuid: documentUuid }],
             source: 'DocumentModel.updateMetadata',
         });
+
         return updated;
     }
 }

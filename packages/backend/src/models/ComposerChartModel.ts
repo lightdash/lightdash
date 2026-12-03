@@ -136,12 +136,14 @@ export class ComposerChartModel {
                 chart: JSON.stringify(record.chart),
                 created_by_user_uuid: record.createdByUserUuid,
             });
+
             await this.boltSearchService.index({
                 projectUuid: record.projectUuid,
                 items: [{ kind: 'composer_chart', uuid }],
                 source: 'ComposerChartModel.create',
                 trx,
             });
+
             return uuid;
         });
     }
@@ -177,11 +179,13 @@ export class ComposerChartModel {
             }
         }
         const composerChart = await this.get(uuid);
+
         await this.boltSearchService.index({
             projectUuid: composerChart.projectUuid,
             items: [{ kind: 'composer_chart', uuid }],
             source: 'ComposerChartModel.update',
         });
+
         return composerChart;
     }
 
@@ -210,6 +214,7 @@ export class ComposerChartModel {
                 'This composer chart moved or was deleted. Reload and try again.',
             );
         }
+
         await this.boltSearchService.index({
             projectUuid,
             items: [{ kind: 'composer_chart', uuid: composerChartUuid }],
@@ -228,28 +233,26 @@ export class ComposerChartModel {
             .where('composer_chart_uuid', uuid)
             .where('space_uuid', spaceUuid)
             .whereNull('deleted_at');
-        const deleted =
+        const count =
             deletedByUserUuid === null
-                ? await query.delete(['project_uuid'])
-                : await query.update(
-                      {
-                          deleted_at: new Date(),
-                          deleted_by_user_uuid: deletedByUserUuid,
-                      },
-                      ['project_uuid'],
-                  );
-        if (deleted.length !== 1) {
+                ? await query.delete()
+                : await query.update({
+                      deleted_at: new Date(),
+                      deleted_by_user_uuid: deletedByUserUuid,
+                  });
+        if (count !== 1) {
             throw new ConflictError(
                 'This composer chart moved or was deleted. Reload and try again.',
             );
         }
-        if (deletedByUserUuid === null) {
-            await this.boltSearchService.index({
-                projectUuid: deleted[0].project_uuid,
-                items: [{ kind: 'composer_chart', uuid }],
-                source: 'ComposerChartModel.deleteFromSpace',
-            });
-        }
+
+        // A soft delete leaves the index row as it is
+        if (deletedByUserUuid !== null) return;
+
+        await this.boltSearchService.index({
+            items: [{ kind: 'composer_chart', uuid }],
+            source: 'ComposerChartModel.deleteFromSpace',
+        });
     }
 
     /** A soft-deleted chart with its owner and deleter, for restore and permanent delete. */
@@ -331,19 +334,19 @@ export class ComposerChartModel {
         spaceUuid: string,
         { deletedAt, deletedByUserUuid }: ComposerChartDeletion,
     ): Promise<void> {
-        const deleted = await this.database(ComposerChartsTableName)
+        const count = await this.database(ComposerChartsTableName)
             .where('composer_chart_uuid', uuid)
             .where('space_uuid', spaceUuid)
             .where('deleted_at', deletedAt)
             .where('deleted_by_user_uuid', deletedByUserUuid)
-            .delete(['project_uuid']);
-        if (deleted.length !== 1) {
+            .delete();
+        if (count !== 1) {
             throw new ConflictError(
                 'This composer chart moved or was restored. Reload and try again.',
             );
         }
+
         await this.boltSearchService.index({
-            projectUuid: deleted[0].project_uuid,
             items: [{ kind: 'composer_chart', uuid }],
             source: 'ComposerChartModel.permanentlyDeleteFromSpace',
         });
@@ -454,12 +457,14 @@ export class ComposerChartModel {
                 chart: JSON.stringify(source.chart),
                 created_by_user_uuid: target.userUuid,
             });
+
             await this.boltSearchService.index({
                 projectUuid: source.project_uuid,
                 items: [{ kind: 'composer_chart', uuid }],
                 source: 'ComposerChartModel.duplicate',
                 trx,
             });
+
             return uuid;
         });
     }
@@ -493,17 +498,17 @@ export class ComposerChartModel {
             .whereNull('deleted_at')
             .whereNotIn('composer_chart_uuid', shown)
             .whereNotIn('composer_chart_uuid', [...keep])
-            .delete(['composer_chart_uuid', 'project_uuid']);
-        if (deleted.length > 0) {
-            await this.boltSearchService.index({
-                projectUuid: deleted[0].project_uuid,
-                items: deleted.map((row: { composer_chart_uuid: string }) => ({
-                    kind: 'composer_chart' as const,
-                    uuid: row.composer_chart_uuid,
-                })),
-                source: 'ComposerChartModel.deleteOrphans',
-            });
-        }
+            .delete(['composer_chart_uuid']);
+
+        if (deleted.length === 0) return;
+
+        await this.boltSearchService.index({
+            items: deleted.map((row: { composer_chart_uuid: string }) => ({
+                kind: 'composer_chart' as const,
+                uuid: row.composer_chart_uuid,
+            })),
+            source: 'ComposerChartModel.deleteOrphans',
+        });
     }
 
     /** The chart's version that was current when the dashboard version was saved. */
@@ -612,18 +617,12 @@ export class ComposerChartModel {
             chart: JSON.stringify(version.chart),
             created_by_user_uuid: userUuid,
         });
-        const composerChart = await trx(ComposerChartsTableName)
-            .select('project_uuid')
-            .where('composer_chart_uuid', uuid)
-            .first();
-        if (composerChart) {
-            await this.boltSearchService.index({
-                projectUuid: composerChart.project_uuid,
-                items: [{ kind: 'composer_chart', uuid }],
-                source: 'ComposerChartModel.rollbackToDashboardVersion',
-                trx,
-            });
-        }
+
+        await this.boltSearchService.index({
+            items: [{ kind: 'composer_chart', uuid }],
+            source: 'ComposerChartModel.rollbackToDashboardVersion',
+            trx,
+        });
     }
 
     /** Live charts with a live owner in a live space whose current version renders the custom chart type. */
@@ -718,12 +717,15 @@ export class ComposerChartModel {
                         ),
                 )
                 .returning('composer_chart_uuid');
+
             await this.boltSearchService.indexAsync({
                 projectUuid,
                 kinds: ['composer_chart'],
                 source: 'ComposerChartModel.repinUsingDataAppViz',
                 rows: moved.length,
+                trx,
             });
+
             return moved.length;
         });
     }
@@ -1085,12 +1087,14 @@ export class ComposerChartModel {
                 chart: JSON.stringify(record.chart),
                 created_by_user_uuid: record.createdByUserUuid,
             });
+
             await this.boltSearchService.index({
                 projectUuid: record.projectUuid,
                 items: [{ kind: 'composer_chart', uuid: existing.uuid }],
                 source: 'ComposerChartModel.writeFromCode',
                 trx,
             });
+
             return existing.uuid;
         });
     }
