@@ -124,6 +124,7 @@ export class TableDataModel {
             columns: this.getColumns(),
             rows: this.getRows(),
             columnTypes: this.resultsRunner.getColumnTypes(),
+            columnsConfig: {},
         };
     }
 

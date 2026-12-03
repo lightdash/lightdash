@@ -569,9 +569,10 @@ export class CartesianChartDataModel {
     }
 
     static getDefaultSeriesLabel(column: PivotValuesColumn): string {
-        return column.pivotValues.length
-            ? CartesianChartDataModel.getSeriesName(column)
-            : friendlyName(column.pivotColumnName);
+        return CartesianChartDataModel.getColumnLabel(column) ===
+            column.pivotColumnName
+            ? friendlyName(column.pivotColumnName)
+            : CartesianChartDataModel.getSeriesName(column);
     }
 
     static getDefaultColor(index: number, orgColors?: string[]) {

@@ -206,7 +206,7 @@ export type PivotTableData = {
     columns: string[];
     rows: RawResultRow[];
     columnTypes: Record<string, DimensionType>;
-    columnsConfig?: VizColumnsConfig;
+    columnsConfig: VizColumnsConfig;
 };
 
 // TODO: This type is used by both the cartesian and pie chart data models,

@@ -356,6 +356,7 @@ export class PieChartDataModel {
             columns: Object.keys(transformedData.results[0]) ?? [],
             rows: transformedData.results,
             columnTypes: getColumnTypes(transformedData.columns),
+            columnsConfig: {},
         };
     }
 

@@ -18351,6 +18351,10 @@ describe('AsyncQueryService', () => {
     describe('runQueryAndTransformRows', () => {
         const buildWarehouseClientStreaming = (
             batches: Record<string, unknown>[][],
+            fields: Record<string, { type: DimensionType }> = {
+                dim_a: { type: DimensionType.STRING },
+                metric_x_any: { type: DimensionType.NUMBER },
+            },
         ) =>
             ({
                 executeAsyncQuery: vi.fn(
@@ -18363,10 +18367,7 @@ describe('AsyncQueryService', () => {
                     ) => {
                         for (const batch of batches) {
                             // eslint-disable-next-line no-await-in-loop
-                            await streamCallback?.(batch, {
-                                dim_a: { type: DimensionType.STRING },
-                                metric_x_any: { type: DimensionType.NUMBER },
-                            });
+                            await streamCallback?.(batch, fields);
                         }
                         return {
                             queryId: 'query-id',
@@ -18433,35 +18434,20 @@ describe('AsyncQueryService', () => {
 
         test('formats a date group as a day without renaming its pivot column', async () => {
             const cohort = new Date('2024-06-01');
-            const warehouseClient = {
-                executeAsyncQuery: vi.fn<WarehouseClient['executeAsyncQuery']>(
-                    async (_args, streamCallback) => {
-                        await streamCallback?.(
-                            [
-                                {
-                                    region: 'EU',
-                                    cohort,
-                                    orders_sum: 25,
-                                    row_index: 1,
-                                    column_index: 1,
-                                },
-                            ],
-                            {
-                                region: { type: DimensionType.STRING },
-                                cohort: { type: DimensionType.DATE },
-                                orders_sum: { type: DimensionType.NUMBER },
-                            },
-                        );
-                        return {
-                            queryId: 'query-id',
-                            queryMetadata: null,
-                            totalRows: 1,
-                            durationMs: 1,
-                            phaseTimings: {},
-                        };
-                    },
-                ),
-            } as unknown as WarehouseClient;
+            const warehouseClient = buildWarehouseClientStreaming(
+                [
+                    [
+                        {
+                            region: 'EU',
+                            cohort,
+                            orders_sum: 25,
+                            row_index: 1,
+                            column_index: 1,
+                        },
+                    ],
+                ],
+                { cohort: { type: DimensionType.DATE } },
+            );
 
             const { pivotDetails } =
                 await AsyncQueryService.runQueryAndTransformRows({
