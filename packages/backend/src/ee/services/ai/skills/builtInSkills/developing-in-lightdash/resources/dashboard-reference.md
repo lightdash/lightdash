@@ -341,7 +341,7 @@ Example: tabs are defined, so the `null` tile renders on `"Overview"` and the ot
 }
 ```
 
-A filter can also target a chart's custom SQL dimension: set `target.fieldId` to its bare id (no table prefix). It applies to every tile whose chart defines that id. Custom bin dimensions are not supported.
+A filter can also target a chart's custom SQL dimension: set `target.fieldId` to its bare id (no table prefix) and `target.tableName` to the custom dimension's `table`. It applies to every tile whose chart defines that id on that table. Custom bin dimensions are not supported.
 
 ### Filter Operators
 

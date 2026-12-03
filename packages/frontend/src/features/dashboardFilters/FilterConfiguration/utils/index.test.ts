@@ -1,8 +1,10 @@
 import {
+    CustomDimensionType,
     DashboardTileTypes,
     DimensionType,
     FieldType,
     FilterOperator,
+    type CustomSqlDimension,
     type DashboardFilterRule,
     type DashboardTile,
     type FilterableDimension,
@@ -237,6 +239,36 @@ describe('doesFilterApplyToTile', () => {
                 filterableFieldsByTileUuid,
             ),
         ).toBe(false);
+    });
+
+    it('matches a chart custom dimension only on its own table', () => {
+        const customDimension: CustomSqlDimension = {
+            id: 'orders_status',
+            name: 'Orders status',
+            table: 'events',
+            type: CustomDimensionType.SQL,
+            sql: '${events.status}',
+            dimensionType: DimensionType.STRING,
+        };
+        const fields = { 'tile-1': [customDimension] };
+
+        expect(
+            doesFilterApplyToTile(
+                createMockFilterRule({ tileTargets: undefined }),
+                tile1,
+                fields,
+            ),
+        ).toBe(false);
+        expect(
+            doesFilterApplyToTile(
+                createMockFilterRule({
+                    target: { fieldId: 'orders_status', tableName: 'events' },
+                    tileTargets: undefined,
+                }),
+                tile1,
+                fields,
+            ),
+        ).toBe(true);
     });
 
     it('should return false when no tileTargets and filterableFieldsByTileUuid is undefined', () => {
