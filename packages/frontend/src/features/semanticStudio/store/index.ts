@@ -41,6 +41,26 @@ const placeSlice = createSlice({
     },
 });
 
+/** The sidebar as the person left it, kept when the view around it changes. */
+export type StudioRail = {
+    search: string;
+    /** Sections and schemas opened or closed by hand; the rest follow their defaults. */
+    toggled: Record<string, boolean>;
+    /** How many rows of each long list are drawn. */
+    limits: Record<string, number>;
+};
+
+const railSlice = createSlice({
+    name: 'rail',
+    initialState: { search: '', toggled: {}, limits: {} } as StudioRail,
+    reducers: {
+        changed: (state, action: PayloadAction<Partial<StudioRail>>) => ({
+            ...state,
+            ...action.payload,
+        }),
+    },
+});
+
 const lensSlice = createSlice({
     name: 'lens',
     // The agent Studio is viewed as; null for everyone
@@ -117,6 +137,7 @@ const fieldDraftsSlice = createSlice({
 });
 
 export const placeActions = placeSlice.actions;
+export const railActions = railSlice.actions;
 export const lensActions = lensSlice.actions;
 export const chatActions = chatSlice.actions;
 export const publishedActions = publishedSlice.actions;
@@ -127,6 +148,7 @@ export const createStudioStore = () =>
     configureStore({
         reducer: {
             place: placeSlice.reducer,
+            rail: railSlice.reducer,
             lens: lensSlice.reducer,
             chat: chatSlice.reducer,
             published: publishedSlice.reducer,
