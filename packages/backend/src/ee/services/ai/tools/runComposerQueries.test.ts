@@ -136,6 +136,7 @@ const asSubmitted = (nodes: ComposerNode[]): SubmittedSourceQuery[] =>
                 getExplore: () => {
                     throw new Error('unexpected explore lookup');
                 },
+                filterTimezone: null,
             }),
         ),
     );
@@ -402,6 +403,8 @@ const makeTool = ({
         autoApproveSqlUserUuid,
         useSlackStreamCard,
         projectParameterDefinitions,
+        queryTimezone: 'UTC',
+        filterTimezone: null,
     };
 
     return {

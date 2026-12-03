@@ -218,7 +218,7 @@ See [Joins Reference](./joins-reference.md) for complete join configuration.
 
 ## Model-Level Metrics
 
-Define metrics independent of specific columns:
+Define metrics independent of specific columns. For a balance or other snapshot value, a per-entity average, or a share-of-total denominator, add `semi_additive` or `level_of_detail` to the metric instead of pre-computing the value in the model's SQL. See [Metrics Reference](./metrics-reference.md#choosing-a-metric-for-a-non-standard-grain).
 
 ```yaml
 meta:

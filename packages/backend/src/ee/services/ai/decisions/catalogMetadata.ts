@@ -12,6 +12,7 @@ export const prepareCatalogMetadata = (
     fields: FieldEntry[],
     availableExplores: Explore[],
     projectParameterDefinitions: ParameterDefinitions,
+    queryTimezone: string | null,
     fieldRanks?: ReadonlyMap<string, number> | null,
     exploreRanks?: ReadonlyMap<string, number> | null,
 ): string | null => {
@@ -28,6 +29,7 @@ export const prepareCatalogMetadata = (
     const dependencies = {
         availableExplores,
         projectParameterDefinitions,
+        queryTimezone,
         includeSourceDetails: true,
     };
     // Ranks are negative relevance probabilities. Keep the full discovery pool

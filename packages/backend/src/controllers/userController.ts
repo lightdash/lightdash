@@ -564,6 +564,7 @@ export class UserController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation('UserController.createWarehouseCredentials'),
     ])
     @Post('/warehouseCredentials')
@@ -592,6 +593,7 @@ export class UserController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation(
             'UserController.startRedshiftAwsSsoWarehouseCredentials',
         ),
@@ -649,6 +651,7 @@ export class UserController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation(
             'UserController.completeRedshiftAwsSsoWarehouseCredentials',
         ),
@@ -729,6 +732,7 @@ export class UserController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation('UserController.updateWarehouseCredentials'),
     ])
     @Patch('/warehouseCredentials/{uuid}')
@@ -762,6 +766,7 @@ export class UserController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation('UserController.deleteWarehouseCredentials'),
     ])
     @Delete('/warehouseCredentials/{uuid}')

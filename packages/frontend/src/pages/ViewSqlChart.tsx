@@ -331,6 +331,11 @@ const ViewSqlChart = () => {
                                                     .chartUnderlyingData
                                                     ?.rows ?? []
                                             }
+                                            columnTypes={
+                                                chartResultsData
+                                                    .chartUnderlyingData
+                                                    ?.columnTypes
+                                            }
                                             flexProps={{
                                                 mah: '100%',
                                             }}

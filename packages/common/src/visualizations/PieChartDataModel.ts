@@ -8,7 +8,7 @@ import {
     type ChartKind,
 } from '../types/savedCharts';
 import { type SqlRunnerQuery } from '../types/sqlRunner';
-import { applyCustomFormat } from '../utils/formatting';
+import { applyCustomFormat, formatRawDateValue } from '../utils/formatting';
 import { getLegendStyle } from './helpers/styles/legendStyles';
 import {
     formatColorIndicator,
@@ -18,6 +18,7 @@ import {
     getTooltipStyle,
 } from './helpers/styles/tooltipStyles';
 import {
+    getColumnTypes,
     VizAggregationOptions,
     VizIndexType,
     type PivotChartData,
@@ -349,6 +350,7 @@ export class PieChartDataModel {
         | {
               columns: string[];
               rows: RawResultRow[];
+              columnTypes: Record<string, DimensionType>;
           }
         | undefined {
         const transformedData = this.pivotedChartData;
@@ -359,6 +361,7 @@ export class PieChartDataModel {
         return {
             columns: Object.keys(transformedData.results[0]) ?? [],
             rows: transformedData.results,
+            columnTypes: getColumnTypes(transformedData.columns),
         };
     }
 
@@ -377,6 +380,8 @@ export class PieChartDataModel {
         if (!transformedData) {
             return {};
         }
+
+        const columnTypes = getColumnTypes(transformedData.columns);
 
         const spec = {
             legend: {
@@ -431,7 +436,10 @@ export class PieChartDataModel {
                         );
                         return {
                             name: firstIndexColumn?.reference
-                                ? result[firstIndexColumn.reference]
+                                ? formatRawDateValue(
+                                      result[firstIndexColumn.reference],
+                                      columnTypes[firstIndexColumn.reference],
+                                  )
                                 : '-',
                             groupId: firstIndexColumn?.reference,
                             // Pie chart uses only the first value column, though others

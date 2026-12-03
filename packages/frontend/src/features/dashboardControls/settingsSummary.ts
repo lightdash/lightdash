@@ -5,7 +5,7 @@ import {
     type DashboardTab,
 } from '@lightdash/common';
 
-// The Settings chip's summary: what an editor set on the filter, in short
+// The Settings cog's label: what an editor set on the filter, in short
 
 type LockState =
     | { hasTabs: false; isLocked: boolean }

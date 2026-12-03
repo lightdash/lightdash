@@ -172,7 +172,26 @@ const buildService = ({
         }),
         setCurrentActivity: vi.fn().mockResolvedValue(undefined),
         upsertSettings: vi.fn().mockResolvedValue(settings),
+        withReadDeadline: vi.fn(),
+        getUserQuestions: vi.fn().mockResolvedValue([]),
+        getSlowQueries: vi.fn().mockResolvedValue([]),
+        getProjectMemberRoles: vi
+            .fn()
+            .mockResolvedValue([{ userUuid: 'user-uuid', role: 'viewer' }]),
+        getInactiveUsers: vi.fn().mockResolvedValue([]),
+        getOrphanedContent: vi.fn().mockResolvedValue([]),
+        getUnusedAgents: vi.fn().mockResolvedValue([]),
+        getPreAggCandidateExplores: vi
+            .fn()
+            .mockResolvedValue([{ exploreName: 'orders' }]),
+        getSummarizedQueryUsageDayCount: vi.fn().mockResolvedValue(29),
+        getPreAggQueryShapes: vi.fn().mockResolvedValue([]),
+        getPreAggMissStats: vi.fn().mockResolvedValue([]),
     };
+    managedAgentModel.withReadDeadline.mockImplementation(
+        async (_deadlineAt: number, read: (model: unknown) => unknown) =>
+            read(managedAgentModel),
+    );
     const projectModel = {
         getSummary: vi.fn().mockResolvedValue({
             organizationUuid: ORGANIZATION_UUID,
@@ -188,6 +207,7 @@ const buildService = ({
     const dataRuntime = {
         listExplores: vi.fn().mockResolvedValue([]),
         getProjectParameterDefinitions: vi.fn().mockResolvedValue([]),
+        getQueryTimezone: vi.fn().mockResolvedValue('UTC'),
         getVerifiedFieldUsage: vi.fn().mockResolvedValue(new Map()),
         findContent: vi.fn().mockResolvedValue({ content: [] }),
         getDashboardCharts: vi.fn(),
@@ -213,6 +233,7 @@ const buildService = ({
         executeMetricQueryAndGetResults: vi.fn().mockResolvedValue({
             rows: [],
         }),
+        getAiFilterTimezone: vi.fn().mockResolvedValue(null),
     };
     const spacePermissionService = { resolveAccess: vi.fn() };
     const userModel = {
@@ -281,6 +302,7 @@ const buildService = ({
         managedAgentModel,
         projectModel,
         schedulerClient,
+        lightdashConfig,
         service,
     };
 };
@@ -569,6 +591,212 @@ describe('ManagedAgentService cleanup qualification enforcement', () => {
             });
         },
     );
+});
+
+describe('ManagedAgentService read time-box', () => {
+    const callRecentActions = (
+        service: unknown,
+        readDeadlineAt: number | null,
+    ) =>
+        (service as AnyType).handleToolCall(
+            PROJECT_UUID,
+            'session',
+            'run',
+            'get_recent_actions',
+            {},
+            undefined,
+            true,
+            null,
+            readDeadlineAt,
+        );
+
+    it.each([
+        ['get_recent_actions', ['getRecentActions']],
+        ['get_user_questions', ['getUserQuestions']],
+        ['get_slow_queries', ['getSlowQueries']],
+        ['get_inactive_users', ['getProjectMemberRoles', 'getInactiveUsers']],
+        ['get_orphaned_content', ['getOrphanedContent']],
+        ['get_unused_agents', ['getUnusedAgents']],
+        [
+            'get_preagg_candidates',
+            [
+                'getPreAggCandidateExplores',
+                'getSummarizedQueryUsageDayCount',
+                'getPreAggQueryShapes',
+                'getPreAggMissStats',
+            ],
+        ],
+    ])(
+        '%s runs each model read on the deadline-bound model',
+        async (tool, readNames) => {
+            const { service, managedAgentModel, lightdashConfig } =
+                buildService();
+            lightdashConfig.preAggregates.enabled = true;
+            const timedModel: Record<
+                string,
+                ReturnType<typeof vi.fn>
+            > = Object.fromEntries(
+                readNames.map((name) => [
+                    name,
+                    vi.fn(
+                        (managedAgentModel as AnyType)[
+                            name
+                        ].getMockImplementation(),
+                    ),
+                ]),
+            );
+            managedAgentModel.withReadDeadline.mockImplementation(
+                async (
+                    _deadlineAt: number,
+                    read: (model: unknown) => unknown,
+                ) => read(timedModel),
+            );
+            const readDeadlineAt = Date.now() + 60_000;
+
+            await (service as AnyType).handleToolCall(
+                PROJECT_UUID,
+                'session',
+                'run',
+                tool,
+                {},
+                undefined,
+                true,
+                null,
+                readDeadlineAt,
+            );
+
+            expect(
+                managedAgentModel.withReadDeadline.mock.calls.map(
+                    ([deadlineAt]) => deadlineAt,
+                ),
+            ).toEqual(readNames.map(() => readDeadlineAt));
+            for (const name of readNames) {
+                expect(timedModel[name]).toHaveBeenCalledTimes(1);
+                expect(
+                    (managedAgentModel as AnyType)[name],
+                ).not.toHaveBeenCalled();
+            }
+        },
+    );
+
+    it('starts no read once the run is out of time', async () => {
+        const { service, managedAgentModel } = buildService();
+        await expect(
+            callRecentActions(service, Date.now() - 1),
+        ).rejects.toThrow('Autopilot timed out');
+
+        expect(managedAgentModel.withReadDeadline).not.toHaveBeenCalled();
+        expect(managedAgentModel.getRecentActions).not.toHaveBeenCalled();
+    });
+
+    it('reads without a timeout outside an Autopilot run', async () => {
+        const { service, managedAgentModel } = buildService();
+        await callRecentActions(service, null);
+
+        expect(managedAgentModel.withReadDeadline).not.toHaveBeenCalled();
+        expect(managedAgentModel.getRecentActions).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe('ManagedAgentService daily query usage summary', () => {
+    const setup = ({
+        preAggregatesEnabled = true,
+        cleanupEnabled = true,
+        retentionDays = 32,
+    } = {}) => {
+        const { service, managedAgentModel } = buildService();
+        Object.assign((service as AnyType).lightdashConfig, {
+            preAggregates: { enabled: preAggregatesEnabled },
+            scheduler: {
+                queryHistory: {
+                    cleanup: { enabled: cleanupEnabled, retentionDays },
+                },
+            },
+        });
+        Object.assign(managedAgentModel, {
+            getQueryUsageDaysToSummarize: vi
+                .fn()
+                .mockResolvedValue(['2026-11-30', '2026-12-01']),
+            writeQueryUsageDailySummary: vi.fn().mockResolvedValue(1),
+            deleteQueryUsageDaysOlderThan: vi.fn().mockResolvedValue(4),
+        });
+        return { service, managedAgentModel: managedAgentModel as AnyType };
+    };
+
+    it('writes unwritten days oldest first and applies query history retention', async () => {
+        const { service, managedAgentModel } = setup();
+
+        await expect(service.summarizeDailyQueryUsage()).resolves.toEqual({
+            writtenDays: ['2026-11-30', '2026-12-01'],
+            deletedDays: 4,
+        });
+        expect(
+            managedAgentModel.getQueryUsageDaysToSummarize,
+        ).toHaveBeenCalledWith(31);
+        expect(
+            managedAgentModel.writeQueryUsageDailySummary.mock.calls,
+        ).toEqual([['2026-11-30'], ['2026-12-01']]);
+        expect(
+            managedAgentModel.deleteQueryUsageDaysOlderThan,
+        ).toHaveBeenCalledWith(32);
+    });
+
+    it('still writes newer days when one day fails, then fails the task', async () => {
+        const { service, managedAgentModel } = setup();
+        managedAgentModel.writeQueryUsageDailySummary.mockRejectedValueOnce(
+            new Error('bad row'),
+        );
+
+        await expect(service.summarizeDailyQueryUsage()).rejects.toThrow(
+            'Query usage summary failed for 2026-11-30',
+        );
+        expect(
+            managedAgentModel.writeQueryUsageDailySummary.mock.calls,
+        ).toEqual([['2026-11-30'], ['2026-12-01']]);
+    });
+
+    it.each([
+        [7, 6],
+        [1, 1],
+    ])(
+        'with %i retention days looks back %i days',
+        async (retentionDays, lookbackDays) => {
+            const { service, managedAgentModel } = setup({ retentionDays });
+
+            await service.summarizeDailyQueryUsage();
+
+            expect(
+                managedAgentModel.getQueryUsageDaysToSummarize,
+            ).toHaveBeenCalledWith(lookbackDays);
+        },
+    );
+
+    it('keeps summary rows when query history cleanup is off', async () => {
+        const { service, managedAgentModel } = setup({ cleanupEnabled: false });
+
+        await service.summarizeDailyQueryUsage();
+
+        expect(
+            managedAgentModel.getQueryUsageDaysToSummarize,
+        ).toHaveBeenCalledWith(31);
+        expect(
+            managedAgentModel.deleteQueryUsageDaysOlderThan,
+        ).not.toHaveBeenCalled();
+    });
+
+    it('only applies retention when pre-aggregates are off', async () => {
+        const { service, managedAgentModel } = setup({
+            preAggregatesEnabled: false,
+        });
+
+        await expect(service.summarizeDailyQueryUsage()).resolves.toEqual({
+            writtenDays: [],
+            deletedDays: 4,
+        });
+        expect(
+            managedAgentModel.getQueryUsageDaysToSummarize,
+        ).not.toHaveBeenCalled();
+    });
 });
 
 describe('ManagedAgentService discovery scope', () => {

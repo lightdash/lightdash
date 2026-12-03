@@ -3511,6 +3511,13 @@ A custom chart type is chosen the same way: by its own description first, then a
                       },
                     ],
                   },
+                  "timezone": {
+                    "description": "Project time zone (IANA name or UTC offset) that date-only filter values on timestamp fields are read in; null means UTC.",
+                    "type": [
+                      "string",
+                      "null",
+                    ],
+                  },
                   "type": {
                     "type": "string",
                   },
@@ -3521,6 +3528,7 @@ A custom chart type is chosen the same way: by its own description first, then a
                   "type",
                   "isPinned",
                   "selectedTags",
+                  "timezone",
                 ],
                 "type": "object",
               },
@@ -5329,7 +5337,7 @@ Example B — "Revenue by month with year-over-year comparison"
                 "type": "string",
               },
               "filters": {
-                "description": "\`type\` sets how rules combine within each category; dimensions, metrics and tableCalculations always combine with each other by AND. \`or\` makes every rule in a category optional, so a non-date filter beside alternative date ranges is silently dropped. For several periods at one granularity (e.g. "Mar or May 2025"), keep \`and\` with one \`equals\` rule on the date field at that grain and a value per period (\`2025-03-01\`, \`2025-05-01\`). Use \`or\`, with one \`inBetween\` per range, only when arbitrary date ranges (e.g. "Mar 1–6 vs Apr 1–6") are the sole dimension filters.",
+                "description": "\`type\` sets how rules combine within each category; dimensions, metrics and tableCalculations always combine with each other by AND. \`or\` makes every rule in a category optional, so a non-date filter beside alternative date ranges is silently dropped. For several periods at one granularity (e.g. "Mar or May 2025"), keep \`and\` with one \`equals\` rule on the date field at that grain and a value per period (\`2025-03-01\`, \`2025-05-01\`). Use \`or\`, with one \`inBetween\` per range, only when arbitrary date ranges (e.g. "Mar 1–6 vs Apr 1–6") are the sole dimension filters. On timestamp fields a date-only value means midnight in the project time zone (UTC when unset); as an inclusive upper bound (lessThanOrEqual, or the second inBetween value) it means 23:59:59 that day. When you report such a result, name the project time zone.",
                 "properties": {
                   "dimensions": {
                     "items": {

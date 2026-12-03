@@ -35,7 +35,13 @@ export const convertAdditionalMetric = ({
         modelName: table.name,
         dimensionSql: additionalMetric.sql,
         name: additionalMetric.name,
-        metric: { ...additionalMetric, filters: undefined },
+        metric: {
+            ...additionalMetric,
+            filters: undefined,
+            // Model-only properties: ignore them on a custom metric.
+            semi_additive: undefined,
+            level_of_detail: undefined,
+        },
         tableLabel: table.label,
     });
 

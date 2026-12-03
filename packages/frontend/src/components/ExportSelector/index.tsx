@@ -2,6 +2,7 @@ import { type ApiScheduledDownloadCsv } from '@lightdash/common';
 import { Button, Stack } from '@mantine/core';
 import { IconClipboardCopy, IconFileTypeCsv } from '@tabler/icons-react';
 import { memo, useState, type FC } from 'react';
+import { useIsDemoMode } from '../../features/demoMode/useIsDemoMode';
 import { ExportToGoogleSheet } from '../../features/export';
 import useHealth from '../../hooks/health/useHealth';
 import MantineIcon from '../common/MantineIcon';
@@ -18,6 +19,8 @@ const ExportSelector: FC<{
     const hasGoogleDrive =
         health.data?.auth.google.oauth2ClientId !== undefined &&
         health.data?.auth.google.googleDriveApiKey !== undefined;
+    // The public demo shows the export without Google keys, as a prompt
+    const isDemoMode = useIsDemoMode();
 
     // Reads as a menu: full-width rows, no borders. The options open in
     // a modal owned by the caller.
@@ -57,7 +60,7 @@ const ExportSelector: FC<{
                     Copy as CSV
                 </Button>
             )}
-            {hasGoogleDrive && getGsheetLink && (
+            {(hasGoogleDrive || isDemoMode) && getGsheetLink && (
                 <ExportToGoogleSheet getGsheetLink={getGsheetLink} />
             )}
         </Stack>

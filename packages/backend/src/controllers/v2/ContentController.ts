@@ -39,7 +39,11 @@ import {
 } from '../../auth/account';
 import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
 import { ContentArgs } from '../../models/ContentModel/ContentModelTypes';
-import { allowApiKeyAuthentication, isAuthenticated } from '../authentication';
+import {
+    allowApiKeyAuthentication,
+    isAuthenticated,
+    unauthorisedInDemo,
+} from '../authentication';
 import { BaseController } from '../baseController';
 
 @Route('/api/v2/content')
@@ -129,6 +133,7 @@ export class ContentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation('ContentController.moveContent'),
     ])
     @SuccessResponse('200', 'Success')
@@ -166,6 +171,7 @@ export class ContentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation('ContentController.bulkMoveContent'),
     ])
     @SuccessResponse('200', 'Success')
@@ -204,6 +210,7 @@ export class ContentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation('ContentController.deleteContent'),
     ])
     @SuccessResponse('200', 'Success')
@@ -237,6 +244,7 @@ export class ContentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation('ContentController.bulkDeleteContent'),
     ])
     @SuccessResponse('200', 'Success')
@@ -313,6 +321,7 @@ export class ContentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation('ContentController.restoreContent'),
     ])
     @SuccessResponse('200', 'Success')
@@ -338,6 +347,7 @@ export class ContentController extends BaseController {
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
+        unauthorisedInDemo,
         requireOAuthScopeOperation(
             'ContentController.permanentlyDeleteContent',
         ),

@@ -53,6 +53,8 @@ export type AppPreviewProps = {
     onSdkManifest?: (manifest: SdkManifest) => void;
     /** Whether the app may mirror its own state into the page URL. */
     urlStateSync?: boolean;
+    /** See `useAppSdkBridge`. */
+    linkPageUrl?: string;
     /** The host's AI analysis of the current view, pushed into the app. */
     insights?: DataAppInsightsPayload | null;
     onInsightAction?: (action: DataAppInsightAction) => void;
@@ -93,6 +95,7 @@ const AppPreview = forwardRef<AppIframePreviewHandle, AppPreviewProps>(
             onVizSubtotalsIntent,
             onSdkManifest,
             urlStateSync = true,
+            linkPageUrl,
             insights,
             onInsightAction,
             onInsightsInUse,
@@ -175,6 +178,7 @@ const AppPreview = forwardRef<AppIframePreviewHandle, AppPreviewProps>(
                 dataAppVizMode={dataAppVizMode}
                 onVizSubtotalsIntent={onVizSubtotalsIntent}
                 urlStateSync={urlStateSync}
+                linkPageUrl={linkPageUrl}
                 onSdkManifest={onSdkManifest}
                 insights={insights}
                 onInsightAction={onInsightAction}

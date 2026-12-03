@@ -127,6 +127,14 @@ export const SDK_FEATURES: SdkFeature[] = [
             'Sync in-app state to the page URL so app views can be shared and restored.',
     },
     {
+        key: 'app-links',
+        appliesTo: ['data_app'],
+        label: 'Links between app views',
+        description:
+            'Links from one view of the app to another open in a new tab on cmd/ctrl-click or middle-click, like any other link. Offer it when an app has list rows, cards or tabs that lead to another view.',
+        wiring: "Navigation between views must go through `<AppLink state={{ ... }}>` or `useAppLink({ ... })` from '@lightdash/query-sdk', setting keys the app reads with `useAppState(key, default, { scope: 'url' })`. Replace `onClick` handlers that set those keys on rows, cards and tabs.",
+    },
+    {
         key: 'app-state',
         appliesTo: ['data_app'],
         label: 'Saved app state',

@@ -20,25 +20,40 @@ const AppSyncModalContent: FC<Props> = ({
     opened,
     onClose,
 }) => {
-    const { action } = useSyncModal();
+    const { action, searchQuery, setSearchQuery } = useSyncModal();
     // The app schedulers endpoint returns every format unfiltered (small,
     // unpaginated list) — filter to gsheets here the same way
     // SqlChartSyncModal filters its own unfiltered schedulers list.
-    const { data } = useAppSchedulers({ projectUuid, appUuid });
+    const { data, isInitialLoading, error } = useAppSchedulers({
+        projectUuid,
+        appUuid,
+        includeLatestRun: true,
+    });
 
     const gsheetsSchedulers = useMemo(
         () =>
             (data?.pages.flatMap((page) => page.data) ?? []).filter(
-                (s) => s.format === SchedulerFormat.GSHEETS,
+                (s) =>
+                    s.format === SchedulerFormat.GSHEETS &&
+                    (!searchQuery ||
+                        s.name
+                            .toLowerCase()
+                            .includes(searchQuery.toLowerCase())),
             ),
-        [data],
+        [data, searchQuery],
     );
 
     if (action === SyncModalAction.VIEW || action === SyncModalAction.DELETE) {
         return (
             <>
                 <SyncModalView
+                    projectUuid={projectUuid}
                     schedulers={gsheetsSchedulers}
+                    opened={opened}
+                    loading={isInitialLoading}
+                    error={error}
+                    searchQuery={searchQuery}
+                    onSearchQueryChange={setSearchQuery}
                     resourceLabel="app"
                     onClose={onClose}
                 />

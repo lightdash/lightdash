@@ -1,7 +1,6 @@
 import {
     AgentIdentityConnectEntryPoint,
     AiAccessRefusalReason,
-    FeatureFlags,
     getAiAccessRefusalMessage,
     UserWarehouseCredentialPurpose,
     WarehouseTypes,
@@ -19,7 +18,6 @@ import { createProject } from '../helpers/projects';
 
 const siteUrl = new URL(SITE_URL);
 const stubUrl = process.env.SNOWFLAKE_AI_STUB_URL;
-const flagUrl = `/api/v2/feature-flag/${FeatureFlags.AgentIdentity}`;
 const settingsUrl = '/api/v2/org/agent-identity';
 const sql = "SELECT 'hello' AS greeting";
 
@@ -32,7 +30,6 @@ describe.skipIf(!stubUrl)(
         let projectUuid: string | undefined;
         let previousSettings: OrganizationAgentIdentitySettings | undefined;
         let previousClientExisted: boolean | undefined;
-        let clearFlag = false;
 
         const completeSignIn = async (
             client: ApiClient,
@@ -69,13 +66,6 @@ describe.skipIf(!stubUrl)(
                 'Snowflake agent sign-in requires an enterprise license on the server to run this loop.',
             ).toBe(true);
             admin = await login();
-            const flag = await admin.get<Body<{ enabled: boolean }>>(flagUrl);
-            if (!flag.body.results.enabled) {
-                expect(
-                    (await admin.post(flagUrl, { enabled: true })).status,
-                ).toBe(200);
-                clearFlag = true;
-            }
             const setup = await admin.get<
                 Body<OrganizationAgentIdentitySnowflakeSetup>
             >(`${settingsUrl}/snowflake/setup`);
@@ -177,10 +167,6 @@ describe.skipIf(!stubUrl)(
                     ).toBe(200);
                 });
             }
-            if (clearFlag)
-                cleanup.push(async () => {
-                    expect((await admin.delete(flagUrl)).status).toBe(200);
-                });
             const failures: unknown[] = [];
             for (const action of cleanup) {
                 try {

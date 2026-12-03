@@ -16516,6 +16516,16 @@ describe('AsyncQueryService', () => {
                         parameters: { status: { only: ['tile-2'] } },
                     },
                 ];
+                const chartOnly = {
+                    ...viewer,
+                    user: {
+                        ...(viewer as RegisteredAccount).user,
+                        ability: new Ability<PossibleAbilities>([
+                            { subject: 'Project', action: ['view'] },
+                            { subject: 'SavedChart', action: ['view'] },
+                        ]),
+                    },
+                } as unknown as Account;
                 const runControlledTile = (
                     tileUuid: string,
                     overrides: Partial<Parameters<typeof runTile>[0]> = {},
@@ -16531,14 +16541,24 @@ describe('AsyncQueryService', () => {
                         ...overrides,
                     });
 
-                test('a composer tile run with no app state takes its own control value', async () => {
+                const runComposerTile = ({
+                    tileUuid = 'tile-1',
+                    account = viewer,
+                    parameterControls,
+                    excludedParameterKeys,
+                }: {
+                    tileUuid?: string;
+                    account?: Account;
+                    parameterControls?: DashboardParameterControl[];
+                    excludedParameterKeys?: string[];
+                }) => {
                     const service = buildService().service as AnyType;
                     Object.assign(service, {
                         dashboardModel: {
                             getDashboardParameterStateByIdOrSlug: vi.fn(
                                 async () => ({
                                     parameters: undefined,
-                                    parameterControls: sharedKeyControls,
+                                    parameterControls,
                                     spaceUuid: 'dashboard-space-uuid',
                                 }),
                             ),
@@ -16554,32 +16574,48 @@ describe('AsyncQueryService', () => {
                             findExploreContainingTable: vi.fn(async () => null),
                         },
                     });
-                    const tileContext = (tileUuid: string) =>
-                        service.getComposerTileContext({
-                            account: viewer,
-                            projectUuid,
-                            organizationUuid: 'organization-uuid',
-                            dashboardUuid: 'dashboard-uuid',
+                    return service.getComposerTileContext({
+                        account,
+                        projectUuid,
+                        organizationUuid: 'organization-uuid',
+                        dashboardUuid: 'dashboard-uuid',
+                        tileUuid,
+                        dashboardFilters: {
+                            dimensions: [],
+                            metrics: [],
+                            tableCalculations: [],
+                        },
+                        chartSavedValues: { status: 'Cancelled' },
+                        parameters: undefined,
+                        excludedParameterKeys,
+                    });
+                };
+
+                test('a composer tile run with no app state takes its own control value', async () => {
+                    const run = (tileUuid: string) =>
+                        runComposerTile({
                             tileUuid,
-                            dashboardFilters: {
-                                dimensions: [],
-                                metrics: [],
-                                tableCalculations: [],
-                            },
-                            chartSavedValues: { status: 'Cancelled' },
-                            parameters: undefined,
-                            excludedParameterKeys: undefined,
+                            parameterControls: sharedKeyControls,
                         });
-                    await expect(tileContext('tile-1')).resolves.toMatchObject({
+                    await expect(run('tile-1')).resolves.toMatchObject({
                         dashboardValues: { status: 'Shipped' },
                     });
-                    await expect(tileContext('tile-2')).resolves.toMatchObject({
+                    await expect(run('tile-2')).resolves.toMatchObject({
                         dashboardValues: { status: 'Returned' },
                     });
-                    await expect(tileContext('tile-3')).resolves.toMatchObject({
+                    await expect(run('tile-3')).resolves.toMatchObject({
                         dashboardValues: {},
                         excludedKeys: ['status'],
                     });
+                });
+
+                test('a composer tile run from the app needs view on the dashboard, with no saved controls too', async () => {
+                    await expect(
+                        runComposerTile({
+                            account: chartOnly,
+                            excludedParameterKeys: [],
+                        }),
+                    ).rejects.toThrow(ForbiddenError);
                 });
 
                 test('with the flag on, each tile runs with its own control value', async () => {
@@ -16592,16 +16628,6 @@ describe('AsyncQueryService', () => {
                 });
 
                 test("a user who can view the chart but not the dashboard cannot run its tiles with the dashboard's controls", async () => {
-                    const chartOnly = {
-                        ...viewer,
-                        user: {
-                            ...(viewer as RegisteredAccount).user,
-                            ability: new Ability<PossibleAbilities>([
-                                { subject: 'Project', action: ['view'] },
-                                { subject: 'SavedChart', action: ['view'] },
-                            ]),
-                        },
-                    } as unknown as Account;
                     await expect(
                         runControlledTile('tile-1', { account: chartOnly }),
                     ).rejects.toThrow(ForbiddenError);

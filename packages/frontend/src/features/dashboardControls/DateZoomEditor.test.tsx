@@ -286,7 +286,9 @@ describe('Date zoom editor', () => {
         );
         await user.click(await screen.findByRole('option', { name: 'Day' }));
         await user.click(
-            within(dialog()).getByRole('button', { name: 'Rename' }),
+            within(dialog()).getByRole('button', {
+                name: 'Rename Revenue zoom',
+            }),
         );
         await user.clear(
             within(dialog()).getByRole('textbox', { name: 'Name' }),
@@ -638,7 +640,9 @@ describe('Date zoom editor', () => {
                 await screen.findByRole('option', { name: 'Day' }),
             );
             await user.click(
-                within(dialog()).getByRole('button', { name: 'Rename' }),
+                within(dialog()).getByRole('button', {
+                    name: 'Rename Revenue zoom',
+                }),
             );
             await user.clear(
                 within(dialog()).getByRole('textbox', { name: 'Name' }),

@@ -24,6 +24,7 @@ import type {
     RunAsyncQueryFn,
 } from '../types/aiAgentDependencies';
 import { AgentContext } from '../utils/AgentContext';
+import { anchorStructuredFilterDates } from '../utils/anchorStructuredFilterDates';
 import { populateCustomMetricsSQL } from '../utils/populateCustomMetricsSQL';
 import {
     getContextTruncationNote,
@@ -50,6 +51,8 @@ type Dependencies = {
     agentContext: AgentContext;
     maxLimit: number;
     maxContextRows: number;
+    // Zone for bare dates on timestamp fields; null reads them in UTC.
+    filterTimezone: string | null;
 };
 
 export const getRunMetricQuery = ({
@@ -59,6 +62,7 @@ export const getRunMetricQuery = ({
     agentContext: ctx,
     maxLimit,
     maxContextRows,
+    filterTimezone,
 }: Dependencies) => {
     const validateVizTool = (
         vizTool: ToolRunMetricQueryArgsTransformed,
@@ -112,12 +116,16 @@ export const getRunMetricQuery = ({
         execute: async (toolArgs, { abortSignal, messages }) => {
             try {
                 abortSignal?.throwIfAborted();
-                const vizTool =
-                    toolRunMetricQueryArgsSchemaTransformed.parse(toolArgs);
-
                 const explore = await getExplore({
-                    table: vizTool.vizConfig.exploreName,
+                    table: toolArgs.vizConfig.exploreName,
                 });
+                const vizTool = toolRunMetricQueryArgsSchemaTransformed.parse(
+                    anchorStructuredFilterDates(
+                        toolArgs,
+                        explore,
+                        filterTimezone,
+                    ),
+                );
 
                 validateVizTool(vizTool, explore);
 

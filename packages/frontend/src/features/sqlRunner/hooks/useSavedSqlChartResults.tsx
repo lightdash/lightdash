@@ -4,6 +4,7 @@ import {
     MAX_SAFE_INTEGER,
     type ApiError,
     type DashboardFilters,
+    type DimensionType,
     type IResultsRunner,
     type ParametersValuesMap,
     type QueryExecutionContext,
@@ -92,7 +93,11 @@ type UseSavedSqlChartResults = {
     resultsRunner: IResultsRunner;
     fileUrl: string;
     chartUnderlyingData:
-        | { columns: string[]; rows: RawResultRow[] }
+        | {
+              columns: string[];
+              rows: RawResultRow[];
+              columnTypes: Record<string, DimensionType>;
+          }
         | undefined;
     originalColumns: ResultColumns;
 };

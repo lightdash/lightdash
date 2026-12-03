@@ -6,6 +6,8 @@ const DefaultEdge: FC<EdgeProps> = ({
     sourceY,
     targetX,
     targetY,
+    sourcePosition,
+    targetPosition,
     markerEnd,
     ...props
 }) => {
@@ -14,6 +16,8 @@ const DefaultEdge: FC<EdgeProps> = ({
         sourceY,
         targetX,
         targetY,
+        sourcePosition,
+        targetPosition,
     });
 
     return <BaseEdge {...props} path={edgePath} markerEnd={markerEnd} />;

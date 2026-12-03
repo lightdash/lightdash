@@ -866,6 +866,7 @@ const prepareCandidateSeed = async (
     explores: Explore[],
     verifiedFieldUsage: Map<string, number>,
     projectParameterDefinitions: ParameterDefinitions,
+    queryTimezone: string,
 ): Promise<string | undefined> => {
     if (!args.decisions || args.execution.mode !== 'standard') return undefined;
     const query = getAgentQuestion(args);
@@ -895,6 +896,7 @@ const prepareCandidateSeed = async (
         ranked.fields,
         ranked.explores,
         projectParameterDefinitions,
+        queryTimezone,
         ranked.fieldRanks,
         ranked.exploreRanks,
     );
@@ -1848,6 +1850,7 @@ export const getAgentTools = (
     mcpToolSetup: AgentMcpToolSetup,
     verifiedFieldUsage: Map<string, number>,
     projectParameterDefinitions: ParameterDefinitions,
+    queryTimezone: string,
     agentContext: AgentContext,
 ): ToolSet => {
     const queryDependencies = withAnswerEvidence(
@@ -1959,6 +1962,7 @@ export const getAgentTools = (
                 userQuestion: getAgentQuestion(args),
                 conversation: decisionContext,
                 projectParameterDefinitions,
+                queryTimezone,
                 findExplores: dependencies.findExplores,
                 verifiedFieldUsage,
             }),
@@ -1969,6 +1973,7 @@ export const getAgentTools = (
                 includeSourceDetails: !!args.decisions,
                 availableExplores,
                 projectParameterDefinitions,
+                queryTimezone,
             }),
         analyzeFieldImpact: () =>
             getAnalyzeFieldImpact({
@@ -2115,8 +2120,10 @@ export const getAgentTools = (
                 enableChartExport: loadout.toolNames.has('exportChartAsCode'),
                 enableDataAccess: args.enableDataAccess,
                 projectParameterDefinitions,
+                queryTimezone,
                 slackLinksOnly: args.slackLinksOnly,
                 enableFilterExpressions: args.enableFilterExpressions,
+                filterTimezone: args.filterTimezone,
                 resolveCustomChartType: dependencies.resolveCustomChartType,
                 exportCustomChartTypeImage:
                     dependencies.exportCustomChartTypeImage,
@@ -2145,8 +2152,10 @@ export const getAgentTools = (
                 enableChartExport: false,
                 enableDataAccess: true,
                 projectParameterDefinitions,
+                queryTimezone,
                 slackLinksOnly: args.slackLinksOnly,
                 enableFilterExpressions: args.enableFilterExpressions,
+                filterTimezone: args.filterTimezone,
                 resolveCustomChartType: dependencies.resolveCustomChartType,
                 exportCustomChartTypeImage:
                     dependencies.exportCustomChartTypeImage,
@@ -2236,6 +2245,7 @@ export const getAgentTools = (
                 runAsyncQuery: dependencies.runDraftQuery,
                 maxLimit: args.maxQueryLimit,
                 maxContextRows: args.maxContextRows,
+                filterTimezone: args.filterTimezone,
             }),
         syncDbtProject: () =>
             getSyncDbtProject({
@@ -2275,6 +2285,7 @@ export const getAgentTools = (
                 searchFieldValues: dependencies.searchFieldValues,
                 getExplore: dependencies.getExplore,
                 enableFilterExpressions: args.enableFilterExpressions,
+                filterTimezone: args.filterTimezone,
             }),
         findCustomChartTypes: () =>
             getFindCustomChartTypes({
@@ -2338,6 +2349,8 @@ export const getAgentTools = (
                 autoApproveSqlUserUuid: args.autoApproveSqlUserUuid,
                 useSlackStreamCard: args.useSlackStreamCard,
                 projectParameterDefinitions,
+                queryTimezone,
+                filterTimezone: args.filterTimezone,
             }),
         visualize: () =>
             getVisualize({
@@ -2766,6 +2779,7 @@ export const getAgentMessages = (
         projectContextPreloaded,
         enableDataAccess: args.enableDataAccess,
         enableFilterExpressions: args.enableFilterExpressions,
+        filterTimezone: args.filterTimezone,
         writebackAttribution: args.writebackAttribution,
         siteUrl: args.siteUrl,
         canRunSql: args.canRunSql,
@@ -2886,12 +2900,14 @@ const prepareAgentTurn = async ({
         availableExplores,
         memoryBlock,
         projectParameterDefinitions,
+        queryTimezone,
         customChartTypeLibrary,
         verifiedFieldUsage,
     ] = await Promise.all([
         dependencies.listExplores(),
         getMemoryBlock(args, dependencies),
         dependencies.getProjectParameterDefinitions(),
+        dependencies.getQueryTimezone(),
         dependencies.listCustomChartTypes(),
         dependencies
             .getVerifiedFieldUsage()
@@ -2945,6 +2961,7 @@ const prepareAgentTurn = async ({
         mcpToolSetup,
         verifiedFieldUsage,
         projectParameterDefinitions,
+        queryTimezone,
         agentContext,
     );
     await persistDeepResearchExecutionContext(
@@ -2968,6 +2985,7 @@ const prepareAgentTurn = async ({
                   availableExplores,
                   verifiedFieldUsage,
                   projectParameterDefinitions,
+                  queryTimezone,
               ),
         fastDataAnswerContext
             ? Promise.resolve(fastDataAnswerContext)

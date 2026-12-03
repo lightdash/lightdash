@@ -18,7 +18,7 @@ import {
     isDimension,
     isFilterExpressionCurrentDateOperator,
     isFilterExpressionRelativeDateOperator,
-    isoDateTimeStringSchema,
+    isoDateTimeWithOffsetStringSchema,
     MetricType,
     parseFilterExpression,
     TableCalculationType,
@@ -38,6 +38,11 @@ import {
     type ToolRunQueryExpressionResolvedArgs,
 } from '@lightdash/common';
 import { z } from 'zod';
+import {
+    anchorTimestampFilterValues,
+    isIsoDate,
+    toUtcInstant,
+} from '../filterInstant';
 import { populateCustomMetricsSQL } from '../populateCustomMetricsSQL';
 import { suggestClosestFieldIds } from '../suggestClosestFieldIds';
 import type {
@@ -107,6 +112,8 @@ export type ResolveFilterExpressionArgsResult = ResolutionResult<{
 type ResolveFilterExpressionArgsOptions = {
     toolArgs: ExpressionToolArgs;
     getExplore: (exploreName: string) => Explore | Promise<Explore>;
+    // Zone for bare dates on timestamp fields; null reads them in UTC.
+    timezone: string | null;
 };
 
 const success = <T>(data: T): ResolutionResult<T> => ({
@@ -120,43 +127,20 @@ const failure = <T = never>(
 
 const dateOrDateTimeSchema = z.union([
     z.string().date(),
-    isoDateTimeStringSchema,
+    isoDateTimeWithOffsetStringSchema,
 ]);
 
-const isTimestampField = (field: ResolvedField): boolean =>
-    field.fieldType === DimensionType.TIMESTAMP ||
-    field.fieldType === MetricType.TIMESTAMP;
-
-const isInclusiveUpperBoundArgument = (
-    rule: FilterExpressionRule,
-    index: number,
-): boolean =>
-    (rule.operator.value === FilterOperator.LESS_THAN_OR_EQUAL &&
-        index === 0) ||
-    (rule.operator.value === FilterOperator.IN_BETWEEN && index === 1);
-
-// A bare date as an inclusive upper bound on a timestamp compiles to midnight
-// and drops the whole last day.
-const widenInclusiveUpperBound = ({
-    rule,
-    field,
-    scalar,
-    index,
-}: {
-    rule: FilterExpressionRule;
-    field: ResolvedField;
-    scalar: FilterExpressionScalar;
-    index: number;
-}): string => {
-    if (
-        !isInclusiveUpperBoundArgument(rule, index) ||
-        !isTimestampField(field) ||
-        !z.string().date().safeParse(scalar.value).success
-    ) {
-        return scalar.value;
-    }
-    return `${scalar.value}T23:59:59.999Z`;
-};
+// Bare dates on timestamp fields become explicit instants for that day in the zone.
+const anchorTimestampDates = (
+    rule: RawFilterRule,
+    timezone: string | null,
+): RawFilterRule =>
+    rule.values
+        ? {
+              ...rule,
+              values: anchorTimestampFilterValues(rule, rule.values, timezone),
+          }
+        : rule;
 
 const strictNumberPattern = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 
@@ -742,7 +726,7 @@ const convertStandardValues = ({
     source: FilterExpressionSource;
 }): ResolutionResult<RawFilterValue[]> => {
     const values: RawFilterValue[] = [];
-    for (const [index, scalar] of rule.arguments.entries()) {
+    for (const scalar of rule.arguments) {
         switch (field.filterType) {
             case FilterType.STRING:
                 values.push(scalar.value);
@@ -796,14 +780,16 @@ const convertStandardValues = ({
                             rule,
                             field,
                             span: scalar.span,
-                            problem: `"${rule.operator.value}" requires ISO date or UTC datetime values.`,
+                            problem: `"${rule.operator.value}" requires ISO date or ISO datetime values with a zone.`,
                             guidance:
-                                'Use YYYY-MM-DD or an ISO UTC datetime such as 2025-01-01T12:00:00Z.',
+                                'Use YYYY-MM-DD, or an ISO datetime with Z or an offset such as 2025-01-01T12:00:00+09:00. YYYY-MM-DD values use the project time zone, or UTC when none is set.',
                         }),
                     );
                 }
                 values.push(
-                    widenInclusiveUpperBound({ rule, field, scalar, index }),
+                    isIsoDate(scalar.value)
+                        ? scalar.value
+                        : toUtcInstant(scalar.value),
                 );
                 break;
             default:
@@ -1926,10 +1912,12 @@ const resolveCustomMetrics = ({
     customMetrics,
     tableCalculations,
     explore,
+    timezone,
 }: {
     customMetrics: ExpressionQueryConfig['customMetrics'];
     tableCalculations: ExpressionQueryConfig['tableCalculations'];
     explore: Parameters<typeof getFields>[0];
+    timezone: string | null;
 }): ResolutionResult<{
     raw: unknown;
     transformed: ReturnType<typeof customMetricsSchemaTransformed.parse>;
@@ -1996,7 +1984,10 @@ const resolveCustomMetrics = ({
                         `Explore field ${field.id} does not have a source table`,
                     );
                 }
-                filters.push({ table: field.table, filter: ruleResult.data });
+                filters.push({
+                    table: field.table,
+                    filter: anchorTimestampDates(ruleResult.data, timezone),
+                });
             }
             rawCustomMetrics.push({ ...customMetric, filters });
         } else {
@@ -2043,12 +2034,19 @@ const resolveCategoryExpression = ({
 export type ResolveSearchFieldValuesFilterExpressionResult =
     ResolutionResult<Filters>;
 
+// Chart edits persist raw dates into saved charts; value search reads them like query filters.
+export type SearchFilterDateValues =
+    | { kind: 'raw' }
+    | { kind: 'anchored'; timezone: string | null };
+
 export const resolveSearchFieldValuesFilterExpression = ({
     expressionInput,
     explore,
+    dateValues,
 }: {
     expressionInput: string;
     explore: Explore;
+    dateValues: SearchFilterDateValues;
 }): ResolveSearchFieldValuesFilterExpressionResult => {
     const source = {
         kind: 'queryFilter',
@@ -2077,7 +2075,12 @@ export const resolveSearchFieldValuesFilterExpression = ({
     return success(
         filtersSchemaTransformed.parse({
             type: 'and',
-            dimensions: result.data.rules,
+            dimensions:
+                dateValues.kind === 'anchored'
+                    ? result.data.rules.map((rule) =>
+                          anchorTimestampDates(rule, dateValues.timezone),
+                      )
+                    : result.data.rules,
             metrics: null,
             tableCalculations: null,
         }),
@@ -2088,10 +2091,12 @@ const resolveQueryFilters = ({
     filters,
     fields,
     exploreName,
+    timezone,
 }: {
     filters: ExpressionQueryConfig['filters'];
     fields: ResolvedField[];
     exploreName: string;
+    timezone: string | null;
 }): ResolutionResult<unknown> => {
     if (filters === null) return success(null);
 
@@ -2127,7 +2132,12 @@ const resolveQueryFilters = ({
                 },
             });
             if (!result.success) return result;
-            resolvedGroups[category] = result.data;
+            resolvedGroups[category] = {
+                ...result.data,
+                rules: result.data.rules.map((rule) =>
+                    anchorTimestampDates(rule, timezone),
+                ),
+            };
         }
     }
 
@@ -2171,6 +2181,7 @@ export const resolveExploreFilterExpressions = ({
     filters,
     explore,
     additionalMetrics,
+    timezone,
 }: {
     filters: Omit<
         NonNullable<ExpressionQueryConfig['filters']>,
@@ -2178,6 +2189,7 @@ export const resolveExploreFilterExpressions = ({
     > | null;
     explore: Explore;
     additionalMetrics: AdditionalMetric[];
+    timezone: string | null;
 }): ResolutionResult<Filters | null> => {
     const result = resolveQueryFilters({
         filters:
@@ -2187,6 +2199,7 @@ export const resolveExploreFilterExpressions = ({
             ...makeAdditionalMetricFields(explore, additionalMetrics),
         ],
         exploreName: explore.name,
+        timezone,
     });
     if (!result.success) return result;
     if (result.data === null) return success(null);
@@ -2198,14 +2211,17 @@ export const resolveExploreFilterExpressions = ({
 const resolveQueryConfig = ({
     queryConfig,
     explore,
+    timezone,
 }: {
     queryConfig: ExpressionQueryConfig;
     explore: Parameters<typeof getFields>[0];
+    timezone: string | null;
 }): ResolutionResult<ResolvedQueryConfigParts> => {
     const customMetricsResult = resolveCustomMetrics({
         customMetrics: queryConfig.customMetrics,
         tableCalculations: queryConfig.tableCalculations,
         explore,
+        timezone,
     });
     if (!customMetricsResult.success) return customMetricsResult;
 
@@ -2218,6 +2234,7 @@ const resolveQueryConfig = ({
         filters: queryConfig.filters,
         fields,
         exploreName: explore.name,
+        timezone,
     });
     if (!filtersResult.success) return filtersResult;
 
@@ -2230,11 +2247,13 @@ const resolveQueryConfig = ({
 export const resolveFilterExpressionArgs = async ({
     toolArgs,
     getExplore,
+    timezone,
 }: ResolveFilterExpressionArgsOptions): Promise<ResolveFilterExpressionArgsResult> => {
     const mainExplore = await getExplore(toolArgs.queryConfig.exploreName);
     const mainResult = resolveQueryConfig({
         queryConfig: toolArgs.queryConfig,
         explore: mainExplore,
+        timezone,
     });
     if (!mainResult.success) return mainResult;
 
@@ -2257,6 +2276,7 @@ export const resolveFilterExpressionArgs = async ({
                     result: resolveQueryConfig({
                         queryConfig: source.queryConfig,
                         explore: sourceExplore,
+                        timezone,
                     }),
                 };
             }),

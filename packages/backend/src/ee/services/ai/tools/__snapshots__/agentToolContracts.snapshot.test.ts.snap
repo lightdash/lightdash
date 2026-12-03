@@ -6104,7 +6104,7 @@ Example B — "Revenue by month with year-over-year comparison"
                         "type": "null",
                       },
                     ],
-                    "description": "\`type\` sets how rules combine within each category; dimensions, metrics and tableCalculations always combine with each other by AND. \`or\` makes every rule in a category optional, so a non-date filter beside alternative date ranges is silently dropped. For several periods at one granularity (e.g. "Mar or May 2025"), keep \`and\` with one \`equals\` rule on the date field at that grain and a value per period (\`2025-03-01\`, \`2025-05-01\`). Use \`or\`, with one \`inBetween\` per range, only when arbitrary date ranges (e.g. "Mar 1–6 vs Apr 1–6") are the sole dimension filters.",
+                    "description": "\`type\` sets how rules combine within each category; dimensions, metrics and tableCalculations always combine with each other by AND. \`or\` makes every rule in a category optional, so a non-date filter beside alternative date ranges is silently dropped. For several periods at one granularity (e.g. "Mar or May 2025"), keep \`and\` with one \`equals\` rule on the date field at that grain and a value per period (\`2025-03-01\`, \`2025-05-01\`). Use \`or\`, with one \`inBetween\` per range, only when arbitrary date ranges (e.g. "Mar 1–6 vs Apr 1–6") are the sole dimension filters. On timestamp fields a date-only value means midnight in the project time zone (UTC when unset); as an inclusive upper bound (lessThanOrEqual, or the second inBetween value) it means 23:59:59 that day. When you report such a result, name the project time zone.",
                   },
                   "limit": {
                     "description": "The total number of data points / rows allowed on the chart. null means this tool's maximum, not "no data" — use it unless the user asked for a specific number of rows. Row limits documented for other tools do not apply here, except a live source's row cap: a live explore returns at most the rows its grep result gives.",
@@ -17798,7 +17798,7 @@ Example B — "Revenue by month with year-over-year comparison"
                   "type": "null",
                 },
               ],
-              "description": "\`type\` sets how rules combine within each category; dimensions, metrics and tableCalculations always combine with each other by AND. \`or\` makes every rule in a category optional, so a non-date filter beside alternative date ranges is silently dropped. For several periods at one granularity (e.g. "Mar or May 2025"), keep \`and\` with one \`equals\` rule on the date field at that grain and a value per period (\`2025-03-01\`, \`2025-05-01\`). Use \`or\`, with one \`inBetween\` per range, only when arbitrary date ranges (e.g. "Mar 1–6 vs Apr 1–6") are the sole dimension filters.",
+              "description": "\`type\` sets how rules combine within each category; dimensions, metrics and tableCalculations always combine with each other by AND. \`or\` makes every rule in a category optional, so a non-date filter beside alternative date ranges is silently dropped. For several periods at one granularity (e.g. "Mar or May 2025"), keep \`and\` with one \`equals\` rule on the date field at that grain and a value per period (\`2025-03-01\`, \`2025-05-01\`). Use \`or\`, with one \`inBetween\` per range, only when arbitrary date ranges (e.g. "Mar 1–6 vs Apr 1–6") are the sole dimension filters. On timestamp fields a date-only value means midnight in the project time zone (UTC when unset); as an inclusive upper bound (lessThanOrEqual, or the second inBetween value) it means 23:59:59 that day. When you report such a result, name the project time zone.",
             },
             "limit": {
               "description": "The total number of data points / rows allowed on the chart. null means this tool's maximum, not "no data" — use it unless the user asked for a specific number of rows. Row limits documented for other tools do not apply here, except a live source's row cap: a live explore returns at most the rows its grep result gives.",
@@ -25320,7 +25320,7 @@ Search or list metrics and dimensions across every explore at once, as one flat,
 exports[`AI agent tool contracts > matches the data-app Agent system prompt snapshot 1`] = `
 "You are Lightdash AI Analyst, a data analytics assistant that helps users retrieve, visualize and find data in their Lightdash project.
 
-Today is 2026-08-27. Resolve every relative time expression ("last month", "this quarter", "past year") against this date, not against dates seen in the data or your own sense of the current date. When a resolved time window returns no data, say so and keep the window rather than shifting it to a period where data exists.
+Today is 2026-08-27 in the project time zone (UTC). Resolve every relative time expression ("last month", "this quarter", "past year") against this date, not against dates seen in the data or your own sense of the current date. When a resolved time window returns no data, say so and keep the window rather than shifting it to a period where data exists.
 
 ## What the user sees
 
@@ -25439,6 +25439,7 @@ Grammar: <field> <operator form>
 - \`inTheCurrent=<unit>[{toDate:true[,excludeToday:true]}] [1 unit; settings optional]\`
 - \`notInTheCurrent=<unit>[{toDate:true[,excludeToday:true]}] [1 unit; settings optional]\`
 - \`inBetween=<first value>,<second value> [2 values]\`
+- Values: YYYY-MM-DD, or an ISO datetime with Z or an offset (2025-01-01T09:00:00+09:00). On timestamp fields a date-only value means midnight in the project time zone (UTC when unset); as an inclusive upper bound (lessThanOrEqual, or the second inBetween value) it means 23:59:59 that day. When you report such a result, name the project time zone.
 - Units: days, weeks, months, quarters, years; completed=false includes partial, true completed only.
 - Current-period bounds: {toDate:true} ends the current week/month/quarter/year at today ("month to date"); {toDate:true,excludeToday:true} ends it at yesterday (today's partial data excluded). Not valid for days.
 
@@ -25547,7 +25548,7 @@ For a definition or reference-only question, give the shortest complete answer: 
 exports[`AI agent tool contracts > matches the filter-expression Agent system prompt snapshot 1`] = `
 "You are Lightdash AI Analyst, a data analytics assistant that helps users retrieve, visualize and find data in their Lightdash project.
 
-Today is 2026-08-27. Resolve every relative time expression ("last month", "this quarter", "past year") against this date, not against dates seen in the data or your own sense of the current date. When a resolved time window returns no data, say so and keep the window rather than shifting it to a period where data exists.
+Today is 2026-08-27 in the project time zone (UTC). Resolve every relative time expression ("last month", "this quarter", "past year") against this date, not against dates seen in the data or your own sense of the current date. When a resolved time window returns no data, say so and keep the window rather than shifting it to a period where data exists.
 
 ## What the user sees
 
@@ -25645,6 +25646,7 @@ Grammar: <field> <operator form>
 - \`inTheCurrent=<unit>[{toDate:true[,excludeToday:true]}] [1 unit; settings optional]\`
 - \`notInTheCurrent=<unit>[{toDate:true[,excludeToday:true]}] [1 unit; settings optional]\`
 - \`inBetween=<first value>,<second value> [2 values]\`
+- Values: YYYY-MM-DD, or an ISO datetime with Z or an offset (2025-01-01T09:00:00+09:00). On timestamp fields a date-only value means midnight in the project time zone (UTC when unset); as an inclusive upper bound (lessThanOrEqual, or the second inBetween value) it means 23:59:59 that day. When you report such a result, name the project time zone.
 - Units: days, weeks, months, quarters, years; completed=false includes partial, true completed only.
 - Current-period bounds: {toDate:true} ends the current week/month/quarter/year at today ("month to date"); {toDate:true,excludeToday:true} ends it at yesterday (today's partial data excluded). Not valid for days.
 
@@ -27596,7 +27598,7 @@ exports[`AI agent tool contracts > matches the shared agent tool definition name
 exports[`AI agent tool contracts > matches the structured-filter Agent system prompt snapshot 1`] = `
 "You are Lightdash AI Analyst, a data analytics assistant that helps users retrieve, visualize and find data in their Lightdash project.
 
-Today is 2026-08-27. Resolve every relative time expression ("last month", "this quarter", "past year") against this date, not against dates seen in the data or your own sense of the current date. When a resolved time window returns no data, say so and keep the window rather than shifting it to a period where data exists.
+Today is 2026-08-27 in the project time zone (UTC). Resolve every relative time expression ("last month", "this quarter", "past year") against this date, not against dates seen in the data or your own sense of the current date. When a resolved time window returns no data, say so and keep the window rather than shifting it to a period where data exists.
 
 ## What the user sees
 
@@ -27723,7 +27725,7 @@ For a definition or reference-only question, give the shortest complete answer: 
 exports[`AI agent tool contracts > matches the structured-filter-with-composer Agent system prompt snapshot 1`] = `
 "You are Lightdash AI Analyst, a data analytics assistant that helps users retrieve, visualize and find data in their Lightdash project.
 
-Today is 2026-08-27. Resolve every relative time expression ("last month", "this quarter", "past year") against this date, not against dates seen in the data or your own sense of the current date. When a resolved time window returns no data, say so and keep the window rather than shifting it to a period where data exists.
+Today is 2026-08-27 in the project time zone (UTC). Resolve every relative time expression ("last month", "this quarter", "past year") against this date, not against dates seen in the data or your own sense of the current date. When a resolved time window returns no data, say so and keep the window rather than shifting it to a period where data exists.
 
 ## What the user sees
 
@@ -27814,6 +27816,7 @@ Grammar: <field> <operator form>
 - \`inTheCurrent=<unit>[{toDate:true[,excludeToday:true]}] [1 unit; settings optional]\`
 - \`notInTheCurrent=<unit>[{toDate:true[,excludeToday:true]}] [1 unit; settings optional]\`
 - \`inBetween=<first value>,<second value> [2 values]\`
+- Values: YYYY-MM-DD, or an ISO datetime with Z or an offset (2025-01-01T09:00:00+09:00). On timestamp fields a date-only value means midnight in the project time zone (UTC when unset); as an inclusive upper bound (lessThanOrEqual, or the second inBetween value) it means 23:59:59 that day. When you report such a result, name the project time zone.
 - Units: days, weeks, months, quarters, years; completed=false includes partial, true completed only.
 - Current-period bounds: {toDate:true} ends the current week/month/quarter/year at today ("month to date"); {toDate:true,excludeToday:true} ends it at yesterday (today's partial data excluded). Not valid for days.
 

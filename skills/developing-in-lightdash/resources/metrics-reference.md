@@ -72,6 +72,19 @@ models:
 | `percent_of_total` | Percentage of column total |
 | `running_total` | Cumulative sum |
 
+### Choosing a Metric for a Non-Standard Grain
+
+Some values need more than a plain aggregation. Pick the metric property by the question you need to answer:
+
+| Need | Use |
+|------|-----|
+| A balance, inventory level, headcount, or other snapshot value that must not add up across time | [`semi_additive`](#semi-additive-metrics) |
+| A per-entity average, such as average revenue per customer | [`level_of_detail`](#level-of-detail-metrics) with `include` |
+| A denominator for a share of total, or a value that ignores a selected dimension | [`level_of_detail`](#level-of-detail-metrics) with `exclude` or `fixed` |
+| A value repeated on several rows that must count once per key | [`sum_distinct` or `average_distinct`](#distinct-aggregation-configuration) |
+
+Define these values as metrics. Don't pre-compute a latest balance, a per-customer total, or a group total as a column in a dbt model: a pre-computed column can't follow the dimensions and filters of each query. Pre-compute a total only when it must ignore the query's filters.
+
 ## Configuration Options
 
 ### Basic Configuration
@@ -164,6 +177,121 @@ models:
           sql: "${TABLE}.order_total"
           distinct_keys: order_id
 ```
+
+### Semi-Additive Metrics
+
+A semi-additive metric adds up across most dimensions but not across time. Account balances, inventory levels, and headcount are typical examples: the sum of a balance across accounts is meaningful, but the sum across days isn't. To aggregate only the rows at the last or first value of a time dimension, add `semi_additive`.
+
+The examples in this section and the next use dbt `meta:`. For dbt 1.10+ or dbt Fusion, nest the same properties under `config: meta:`. In pure Lightdash YAML, put `metrics:` at the top level of the model.
+
+```yaml
+models:
+  - name: balances
+    meta:
+      metrics:
+        # Sum of the balances on the last snapshot date
+        ending_balance:
+          type: sum
+          sql: "${TABLE}.balance"
+          semi_additive:
+            time_dimension: snapshot_date
+
+        # Sum of the balances on the first snapshot date
+        opening_balance:
+          type: sum
+          sql: "${TABLE}.balance"
+          semi_additive:
+            time_dimension: snapshot_date
+            position: first
+
+        # Sum of each account's own latest balance
+        latest_balance:
+          type: sum
+          sql: "${TABLE}.balance"
+          semi_additive:
+            time_dimension: snapshot_date
+            group_by: [account_id]
+```
+
+| Property | Required | Description |
+| -------- | -------- | ----------- |
+| `time_dimension` | Yes | The dimension that the metric isn't additive across. To reference a joined table's dimension, use `table.dimension`. |
+| `position` | No | `last` or `first`. Default: `last`. |
+| `group_by` | No | One dimension or a list of dimensions that identify an entity. The metric picks the last row per entity instead of per result row. |
+
+The metric picks the last date as follows:
+
+- The query's dimension filters apply first. With a date filter, the metric uses the last date inside the filtered range.
+- The metric picks the last date separately for each result row. To get one ending balance per month, group by month.
+- Without `group_by`, the metric leaves out an entity that has no row on that date. If the table has rows only on the days when a value changed, set `group_by`.
+- The last date is the last date that has a row, even when the metric's value on that row is null or the metric's own `filters` exclude the row.
+
+### Level of Detail Metrics
+
+A level of detail metric aggregates at its own grain instead of the dimensions selected in the query. Add `level_of_detail` with exactly one of `fixed`, `include`, or `exclude`. Each one takes one dimension or a list of dimensions. To reference a joined table's dimension, use `table.dimension`.
+
+```yaml
+models:
+  - name: orders
+    meta:
+      metrics:
+        # include: total per customer, then averaged over the customers in each result row
+        average_customer_revenue:
+          type: sum
+          sql: "${TABLE}.amount"
+          level_of_detail:
+            include: [customers.customer_id]
+            aggregate: average
+
+        # fixed: always the total of the row's region, whatever else is selected
+        region_revenue:
+          type: sum
+          sql: "${TABLE}.amount"
+          level_of_detail:
+            fixed: [customers.region]
+
+        # fixed with no dimensions: the grand total on every row
+        overall_revenue:
+          type: sum
+          sql: "${TABLE}.amount"
+          level_of_detail:
+            fixed: []
+
+        # exclude: the total across all values of a selected dimension
+        revenue_all_categories:
+          type: sum
+          sql: "${TABLE}.amount"
+          level_of_detail:
+            exclude: [category]
+
+        # Ratios combine a regular metric with a level of detail metric
+        share_of_revenue:
+          type: number
+          sql: "${total_revenue} / NULLIF(${revenue_all_categories}, 0)"
+          format: percent
+```
+
+| Property    | Description |
+| ----------- | ----------- |
+| `fixed`     | Aggregates at exactly these dimensions and ignores the selected dimensions. An empty list (`[]`) gives the grand total. |
+| `include`   | Aggregates at the selected dimensions plus these dimensions, then re-aggregates to the selected dimensions. |
+| `exclude`   | Aggregates at the selected dimensions minus these dimensions. The value repeats on every row that shares the remaining dimensions. An excluded dimension that isn't selected has no effect. If you exclude a date dimension (`order_date`), the metric excludes all of its time intervals. If you exclude one interval (`order_date_month`), the metric excludes only that interval. |
+| `aggregate` | The function that re-aggregates grain values: `sum`, `average`, `min`, `max`, `count`, or `median`. Default: `sum` for `sum`, `count`, and `count_distinct` metrics, `min` for `min`, `max` for `max`, and `average` for other types. |
+
+`aggregate` applies only when the metric's grain is finer than the result, or unrelated to the result. A result row then covers several grain values, and the metric counts each value once.
+
+For `fixed`, `include`, and `exclude`, the query's dimension filters apply before the metric aggregates. A `fixed` metric therefore changes when you filter the query. If a total must ignore a filter, pre-compute it as a column in the dbt model instead.
+
+### Limits of Semi-Additive and Level of Detail Metrics
+
+- Supported metric types: `sum`, `count`, `count_distinct`, `average`, `min`, `max`, `median`, and `percentile`.
+- A metric can't set both `semi_additive` and `level_of_detail`, and you can't build a level of detail metric on another level of detail metric.
+- As with every other metric, fan-out protection needs a `primary_key` on the metric's table.
+- Period-over-period comparisons of these metrics return an error.
+- You can't query these metrics together with a `type: number` metric that wraps another metric in an aggregate function, such as `sum(${max_metric})`.
+- Pre-aggregates never serve these metrics. A query that selects one runs on the warehouse.
+- Only metrics in model YAML can use these properties. Custom metrics that you create in the Explore view or send in a query (`additionalMetrics` in chart YAML) can't.
+- **View underlying data** on a semi-additive metric shows only the rows on the first or last date. On a level of detail metric, it shows the rows of the selected cell, which can be fewer than the rows the value was computed from.
 
 ### Metric Filters
 

@@ -2,6 +2,7 @@ import {
     assertUnreachable,
     DimensionType,
     FieldType,
+    getColumnTypes,
     QueryExecutionContext,
     SqlRunnerFieldType,
     type ParametersValuesMap,
@@ -73,6 +74,7 @@ export class SqlRunnerResultsRunnerFrontend extends BaseResultsRunner {
             rows,
             projectUuid,
             columnNames: fields.map((field) => field.name),
+            columnTypes: getColumnTypes(columns),
             runPivotQuery: getPivotQueryFunctionForSqlQuery(lightdashApi, {
                 projectUuid,
                 limit,
@@ -113,6 +115,7 @@ export class SqlChartResultsRunner extends BaseResultsRunner {
             fields,
             rows: pivotChartData.results,
             columnNames: fields.map((field) => field.name),
+            columnTypes: getColumnTypes(Object.values(originalColumns)),
             runPivotQuery: async () => pivotChartData,
         });
     }

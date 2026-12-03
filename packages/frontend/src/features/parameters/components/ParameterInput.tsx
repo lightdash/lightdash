@@ -35,6 +35,7 @@ import {
     MAX_AUTOCOMPLETE_RESULTS,
     useFieldValuesSafely,
 } from '../../../hooks/useFieldValues';
+import { useProjectQueryTimezone } from '../hooks/useProjectQueryTimezone';
 import { getParameterDisplayValue } from '../utils/parameterDisplayValue';
 import ParameterDateInput from './ParameterDateInput';
 import styles from './ParameterInput.module.css';
@@ -173,15 +174,20 @@ export const ParameterInput: FC<ParameterInputProps> = ({
         return map;
     }, [results, shouldFetch]);
 
+    const timezone = useProjectQueryTimezone();
     const placeholder = useMemo(() => {
-        const resolvedDefault = resolveParameterDefault(parameter);
+        const resolvedDefault = resolveParameterDefault(
+            parameter,
+            new Date(),
+            timezone,
+        );
         if (!resolvedDefault) return 'Choose value...';
         const shownDefault =
             parameter.multiple || !Array.isArray(resolvedDefault)
                 ? resolvedDefault
                 : resolvedDefault[0];
-        return `${getParameterDisplayValue(parameter, shownDefault)} (default)`;
-    }, [parameter]);
+        return `${getParameterDisplayValue(parameter, shownDefault, timezone)} (default)`;
+    }, [parameter, timezone]);
 
     const currentStringValues = useMemo((): string[] => {
         if (parameter.type !== 'string' || value == null) return [];
@@ -345,7 +351,11 @@ export const ParameterInput: FC<ParameterInputProps> = ({
                   ]
                 : [];
 
-        const resolvedDefault = resolveParameterDefault(parameter);
+        const resolvedDefault = resolveParameterDefault(
+            parameter,
+            new Date(),
+            timezone,
+        );
         const defaultValues =
             resolvedDefault === undefined
                 ? []
@@ -433,6 +443,7 @@ export const ParameterInput: FC<ParameterInputProps> = ({
         currentValues,
         refreshOptions,
         searchedMaxResults,
+        timezone,
     ]);
 
     const renderOption = useCallback(

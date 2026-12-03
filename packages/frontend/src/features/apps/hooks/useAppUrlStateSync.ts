@@ -43,6 +43,13 @@ const readValidatedSeed = (): string | null => {
     return parseValidatedState(raw) ? raw : null;
 };
 
+/**
+ * The page's own address, without query or fragment: what an app builds links
+ * to its other views on. Other params are left out, they are not the app's.
+ */
+export const readAppPageUrl = (): string =>
+    `${window.location.origin}${window.location.pathname}`;
+
 const writeUrlStateParam = (encoded: string | null) => {
     const url = new URL(window.location.href);
     if (encoded === null) {

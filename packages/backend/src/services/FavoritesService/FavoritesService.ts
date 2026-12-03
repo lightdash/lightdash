@@ -12,6 +12,7 @@ import {
     type ResourceViewSpaceItem,
     type ToggleFavoriteResponse,
 } from '@lightdash/common';
+import { validate as isUuid } from 'uuid';
 import { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
 import { toSessionUser } from '../../auth/account';
 import { AppModel } from '../../models/AppModel';
@@ -24,6 +25,7 @@ import { BaseService } from '../BaseService';
 import type { DirectAccessService } from '../DirectAccess/DirectAccessService';
 import type { DocumentService } from '../DocumentService/DocumentService';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
+import { sortFavoriteItems } from './favoritesOrder';
 
 type FavoritesServiceArguments = {
     analytics: LightdashAnalytics;
@@ -84,13 +86,10 @@ export class FavoritesService extends BaseService {
         this.documentService = documentService;
     }
 
-    async toggleFavorite(
+    private async assertCanViewProject(
         account: RegisteredAccount,
         projectUuid: string,
-        contentType: ContentType,
-        contentUuid: string,
-    ): Promise<ToggleFavoriteResponse> {
-        const user = toSessionUser(account);
+    ) {
         const project = await this.projectModel.getSummary(projectUuid);
         const auditedAbility = this.createAuditedAbility(account);
         if (
@@ -107,6 +106,20 @@ export class FavoritesService extends BaseService {
         ) {
             throw new ForbiddenError();
         }
+        return { project, auditedAbility };
+    }
+
+    async toggleFavorite(
+        account: RegisteredAccount,
+        projectUuid: string,
+        contentType: ContentType,
+        contentUuid: string,
+    ): Promise<ToggleFavoriteResponse> {
+        const user = toSessionUser(account);
+        const { project, auditedAbility } = await this.assertCanViewProject(
+            account,
+            projectUuid,
+        );
 
         // Verify the user has permission to view the content they're trying to
         // favorite; resource-aware access so directly granted content counts.
@@ -280,22 +293,7 @@ export class FavoritesService extends BaseService {
         projectUuid: string,
     ): Promise<FavoriteItems> {
         const user = toSessionUser(account);
-        const project = await this.projectModel.getSummary(projectUuid);
-        const auditedAbility = this.createAuditedAbility(account);
-        if (
-            auditedAbility.cannot(
-                'view',
-                subject('Project', {
-                    ...project,
-                    metadata: {
-                        projectUuid: project.projectUuid,
-                        projectName: project.name,
-                    },
-                }),
-            )
-        ) {
-            throw new ForbiddenError();
-        }
+        await this.assertCanViewProject(account, projectUuid);
 
         const spaces = await this.spaceModel.find({ projectUuid });
         const spaceUuids = spaces.map((s) => s.uuid);
@@ -397,7 +395,7 @@ export class FavoritesService extends BaseService {
             };
         });
 
-        return [
+        const items: FavoriteItems = [
             ...favSpaces,
             ...dashboards,
             ...charts,
@@ -413,5 +411,25 @@ export class FavoritesService extends BaseService {
                 },
             })),
         ];
+
+        return sortFavoriteItems(items, favoriteRows);
+    }
+
+    async reorderFavorites(
+        account: RegisteredAccount,
+        projectUuid: string,
+        contentUuids: string[],
+    ): Promise<void> {
+        const user = toSessionUser(account);
+        await this.assertCanViewProject(account, projectUuid);
+        if (!contentUuids.every((contentUuid) => isUuid(contentUuid))) {
+            throw new ParameterError('Favorites must be identified by uuid');
+        }
+
+        await this.userFavoritesModel.setFavoritesOrder(
+            user.userUuid,
+            projectUuid,
+            [...new Set(contentUuids)],
+        );
     }
 }

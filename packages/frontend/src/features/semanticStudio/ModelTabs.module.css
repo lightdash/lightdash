@@ -96,3 +96,8 @@
 .rowContent > button {
     margin-inline: 14px;
 }
+
+/* Scrolled to from ?view=settings: stops clear of the page's pinned title and summary. */
+.settingsAnchor {
+    scroll-margin-top: 148px;
+}

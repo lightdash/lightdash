@@ -36,9 +36,14 @@ const formatValue = (
 export const getParameterDisplayValue = (
     parameter: LightdashProjectParameter,
     value: ParameterValue | null,
+    timezone?: string,
 ): string => {
     if (value === null || value === undefined || value === '') {
-        const defaultVal = resolveParameterDefault(parameter);
+        const defaultVal = resolveParameterDefault(
+            parameter,
+            new Date(),
+            timezone,
+        );
         return defaultVal !== undefined
             ? formatValue(parameter, defaultVal)
             : 'any value';

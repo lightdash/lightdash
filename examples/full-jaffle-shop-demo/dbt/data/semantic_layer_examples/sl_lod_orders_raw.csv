@@ -1,0 +1,11 @@
+order_id,customer_id,category,amount
+101,1,Electronics,400.00
+102,1,Electronics,200.00
+103,1,Clothing,300.00
+104,1,Clothing,100.00
+105,2,Electronics,200.00
+106,2,Clothing,100.00
+107,3,Electronics,300.00
+108,3,Electronics,200.00
+109,3,Clothing,100.00
+110,4,Electronics,200.00

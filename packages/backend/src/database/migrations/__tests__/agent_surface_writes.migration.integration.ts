@@ -500,6 +500,9 @@ describe('trusted surface to persisted chart identity', () => {
             aiAgentSkillModel: {
                 findBoundToAgent: vi.fn().mockResolvedValue([]),
             },
+            projectService: {
+                getAiFilterTimezone: vi.fn().mockResolvedValue(null),
+            },
         } as unknown as ConstructorParameters<typeof AiAgentService>[0]);
         vi.spyOn(
             service as unknown as {

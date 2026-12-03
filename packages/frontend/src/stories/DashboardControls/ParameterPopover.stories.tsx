@@ -342,9 +342,9 @@ export const Settings: Story = {
             }),
         );
         await userEvent.click(canvas.getByRole('button', { name: 'Back' }));
-        const chip = canvas.getByRole('button', { name: 'Settings: Orders' });
-        await expect(chip).toHaveTextContent('Settings · Orders');
-        await expect(chip).toHaveFocus();
+        await expect(
+            canvas.getByRole('button', { name: 'Settings: Orders' }),
+        ).toHaveFocus();
         await expect(
             canvas.getByText(`Sets 3 of ${TOTAL_TILE_COUNT} tiles`),
         ).toBeVisible();
@@ -407,7 +407,7 @@ export const Viewer: Story = {
         isViewer: true,
     },
     play: async ({ canvas }) => {
-        for (const name of [/Choose tiles/, /^Settings/, /^Rename$/])
+        for (const name of [/Choose tiles/, /^Settings/, /^Rename/])
             await expect(canvas.queryByRole('button', { name })).toBeNull();
     },
 };
@@ -446,7 +446,9 @@ export const RenameThenCancel: Story = {
         ),
     },
     play: async ({ canvas, userEvent, args }) => {
-        await userEvent.click(canvas.getByRole('button', { name: 'Rename' }));
+        await userEvent.click(
+            canvas.getByRole('button', { name: 'Rename Region' }),
+        );
         await expect(
             canvas.getByRole('textbox', { name: 'Name' }),
         ).toHaveFocus();

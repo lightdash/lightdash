@@ -120,7 +120,7 @@
                             }
                         },
                         "default": {
-                            "description": "The default value(s) for the parameter. For date parameters, `today` resolves to the current date at query time.",
+                            "description": "The default value(s) for the parameter. For date parameters, `today` resolves to the current date at query time, and `N days|weeks|months|years ago` (for example `7 days ago`) to that many units before it, in the project timezone.",
                             "oneOf": [
                                 { "type": ["string", "number"] },
                                 {

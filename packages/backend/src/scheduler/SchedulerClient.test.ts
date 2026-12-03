@@ -6,6 +6,7 @@ import {
     SchedulerFormat,
     TraceTaskBase,
     type AgentConnectionExecution,
+    type ExportContentPayload,
     type NotificationPayloadBase,
     type SendNowScheduler,
     type UploadMetricGsheetPayload,
@@ -271,6 +272,22 @@ describe('query history backfill scheduling', () => {
                 maxAttempts: 1,
                 priority: JobPriority.LOW,
             },
+        );
+    });
+});
+
+describe('scheduleTask', () => {
+    it('keeps an explicit high priority', async () => {
+        graphileAddJob.mockClear();
+        await makeClient(false).scheduleTask(
+            SCHEDULER_TASKS.EXPORT_CONTENT,
+            { organizationUuid: ORG_UUID } as ExportContentPayload,
+            JobPriority.HIGH,
+        );
+        expect(graphileAddJob).toHaveBeenCalledWith(
+            SCHEDULER_TASKS.EXPORT_CONTENT,
+            expect.anything(),
+            expect.objectContaining({ priority: JobPriority.HIGH }),
         );
     });
 });

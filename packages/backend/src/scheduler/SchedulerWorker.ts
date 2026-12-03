@@ -3,6 +3,7 @@ import {
     getErrorMessage,
     getSchedulerUuid,
     isSchedulerTaskName,
+    JobPriority,
     SCHEDULER_TASKS,
     SchedulerJobStatus,
     sleep,
@@ -943,6 +944,7 @@ export class SchedulerWorker extends SchedulerTask {
                 options: {
                     backfillPeriod: 24 * 3600 * 1000, // 24 hours in ms
                     maxAttempts: 3,
+                    priority: JobPriority.LOW,
                 },
             },
             {
@@ -976,6 +978,7 @@ export class SchedulerWorker extends SchedulerTask {
                     queueName: 'clean-expired-previews',
                     backfillPeriod: 2 * 3600 * 1000, // 2 hours in ms
                     maxAttempts: 3,
+                    priority: JobPriority.LOW,
                 },
             },
             ...(this.lightdashConfig.usageEvents.enabled &&
@@ -990,6 +993,7 @@ export class SchedulerWorker extends SchedulerTask {
                               // Let the next nightly run catch up instead of retrying
                               // expensive compaction during business hours.
                               maxAttempts: 1,
+                              priority: JobPriority.LOW,
                           },
                       },
                   ]

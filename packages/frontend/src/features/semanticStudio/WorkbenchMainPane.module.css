@@ -153,10 +153,27 @@
 }
 
 /* In the workspace every page opens the same way: the title where a model's is, and room under the last row for the dock. */
-.main > .mainHeader {
+.mainTop > .mainHeader {
     padding: 16px 24px;
 }
 
 .main > .mainBody {
     padding-bottom: 72px;
+}
+
+/* The page's name, its actions and a live source's summary stay in view while the page scrolls under them. */
+.mainTop {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    flex: none;
+    background: var(--mantine-color-body);
+}
+
+.mainTopSummary {
+    padding-inline: 24px;
+}
+
+.mainTop[data-with-summary] + .mainBody {
+    padding-top: 20px;
 }
