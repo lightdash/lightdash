@@ -6,6 +6,7 @@ import {
     defineUserAbility,
     FilterOperator,
     ForbiddenError,
+    JobPriority,
     NotFoundError,
     OrganizationMemberRole,
     ParameterError,
@@ -639,6 +640,7 @@ describe('DashboardService', () => {
                     format,
                     parameters: { region: 'APAC' },
                 }),
+                JobPriority.HIGH,
             );
         },
     );
@@ -700,6 +702,7 @@ describe('DashboardService', () => {
                 encodedJwt: 'encoded-jwt',
                 userUuid: 'external::user-1',
             }),
+            JobPriority.HIGH,
         );
     });
 
@@ -749,6 +752,7 @@ describe('DashboardService', () => {
                     encodedJwt: 'encoded-jwt',
                     selectedTabs: ['tab-uuid'],
                 }),
+                JobPriority.HIGH,
             );
         },
     );
