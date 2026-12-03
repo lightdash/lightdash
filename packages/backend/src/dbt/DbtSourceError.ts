@@ -5,12 +5,13 @@ export class DbtSourceError extends ParameterError {
 
     declare readonly cause: unknown;
 
-    constructor(message: string, cause: unknown) {
+    constructor(message: string, cause: unknown, logs?: DbtLog[]) {
         super(message);
         Object.defineProperty(this, 'cause', { value: cause });
         this.logs =
-            cause instanceof DbtError || cause instanceof DbtSourceError
+            logs ??
+            (cause instanceof DbtError || cause instanceof DbtSourceError
                 ? (cause.logs ?? [])
-                : [];
+                : []);
     }
 }

@@ -50,6 +50,7 @@ import { type DbtBaseProjectAdapter } from '../../projectAdapters/dbtBaseProject
 import { DbtManifestProjectAdapter } from '../../projectAdapters/dbtManifestProjectAdapter';
 import { DbtSourceSetProjectAdapter } from '../../projectAdapters/dbtSourceSetProjectAdapter';
 import {
+    CompileSecretValues,
     isFatalSourceFailure,
     SourceFailureIsolation,
     validateDbtSourceManifest,
@@ -183,6 +184,7 @@ class ExtraConnectionCheckError extends Error {
 
 type MultiConnectionCompileInput = SourceDiskLifecycle & {
     onSourceWarning?: (warning: string) => Promise<void>;
+    secretValues?: CompileSecretValues;
     projectUuid: string;
     context: ConnectionContext;
     primary: PrimaryCompileInput;
@@ -282,10 +284,10 @@ export class MultiConnectionCompiler {
                     await lifecycle.releaseSourceDisk?.(source);
                     return result;
                 } catch (error) {
-                    throw new DbtSourceError(
-                        `Failed to load dbt source "${source.name}"${repoSuffix}: ${getErrorMessage(error)}`,
-                        error,
-                    );
+                    const message = `Failed to load dbt source "${source.name}"${repoSuffix}: ${getErrorMessage(error)}`;
+                    throw lifecycle.isolation
+                        ? lifecycle.isolation.sourceError(message, error)
+                        : new DbtSourceError(message, error);
                 }
             },
         }));
@@ -622,6 +624,7 @@ export class MultiConnectionCompiler {
         compileSourcesIndividually = false,
         dbtSources,
         onSourceWarning = async () => {},
+        secretValues = new CompileSecretValues(),
     }: MultiConnectionCompileInput): Promise<MultiConnectionCompilation> {
         const listedDbtSources = compileSourcesIndividually
             ? dbtSources
@@ -642,6 +645,7 @@ export class MultiConnectionCompiler {
             projectUuid,
             compileSourcesIndividually ? null : identity.dbtSourceUuid,
             onSourceWarning,
+            secretValues,
         );
         const lifecycle = { isolation, releaseSourceDisk };
         const projectFiles = new SourceProjectFilesRegistry();
@@ -821,8 +825,8 @@ export class MultiConnectionCompiler {
                 }
                 const warning = `Connection "${
                     extraPlan.connectionName
-                }" failed to compile, so its previous explores are kept: ${getErrorMessage(
-                    error,
+                }" failed to compile, so its previous explores are kept: ${secretValues.mask(
+                    getErrorMessage(error),
                 )}`;
                 warnings.push(warning);
                 Logger.warn(

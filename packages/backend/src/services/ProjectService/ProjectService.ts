@@ -389,7 +389,6 @@ import {
     getDbtPartialParseBaseline,
     type DbtPartialParseBaseline,
 } from '../../dbt/dbtPartialParseBaseline';
-import { DbtSourceError } from '../../dbt/DbtSourceError';
 import { type DbPreAggregateDefinitionIn } from '../../ee/database/entities/preAggregates';
 import { PreAggregateModel } from '../../ee/models/PreAggregateModel';
 import { enhanceExploresForPreAggregates } from '../../ee/preAggregates/enhanceExploresForPreAggregates';
@@ -481,6 +480,7 @@ import { DbtSourceSetProjectAdapter } from '../../projectAdapters/dbtSourceSetPr
 import { assertGithubInstallationResolved } from '../../projectAdapters/githubAuthorization';
 import { projectAdapterFromConfig } from '../../projectAdapters/projectAdapter';
 import {
+    CompileSecretValues,
     isFatalSourceFailure,
     SourceFailureIsolation,
     validateDbtSourceManifest,
@@ -8530,6 +8530,7 @@ export class ProjectService
             dbtVersionOption: DbtVersionOption;
             dbtPartialParse: boolean;
             dbtTargetPolicy: DbtTargetPolicy;
+            secretValues?: CompileSecretValues;
         }) => Promise<T>,
         manifestFetchAdapters: ProjectAdapter[],
         /** Compiles this branch of the project's repository instead, leaving the live project as it is. */
@@ -8573,6 +8574,14 @@ export class ProjectService
                 },
             ),
             async (connection) => {
+                const secretValues = new CompileSecretValues();
+                secretValues.addDbtConnection(dbtConnection);
+                secretValues.addWarehouseCredentials(
+                    connection.warehouseCredentials,
+                );
+                secretValues.addWarehouseCredentials(
+                    connection.connectionCredentials,
+                );
                 const adapter = await projectAdapterFromConfig(
                     dbtConnection,
                     connection.warehouseClient,
@@ -8588,12 +8597,16 @@ export class ProjectService
                           })
                         : null,
                     {
-                        resolve: () =>
-                            this.warehouseClientFactory.toDbtTarget(
-                                connection.warehouseCredentials,
-                                connection.connectionCredentials,
-                                dbtTargetPolicy,
-                            ),
+                        resolve: () => {
+                            const target =
+                                this.warehouseClientFactory.toDbtTarget(
+                                    connection.warehouseCredentials,
+                                    connection.connectionCredentials,
+                                    dbtTargetPolicy,
+                                );
+                            secretValues.addDbtTarget(target);
+                            return target;
+                        },
                         policy: dbtTargetPolicy,
                     },
                     this.analytics,
@@ -8607,6 +8620,7 @@ export class ProjectService
                         dbtVersionOption,
                         dbtPartialParse,
                         dbtTargetPolicy,
+                        secretValues,
                     });
                 } finally {
                     await this.destroyPrimaryCompileAdapter(
@@ -8772,7 +8786,15 @@ export class ProjectService
         },
         partialParseBaseline: DbtPartialParseBaseline | null,
         dbtTargetPolicy: DbtTargetPolicy,
+        secretValues: CompileSecretValues = new CompileSecretValues(),
     ): Promise<ProjectAdapter> {
+        secretValues.addDbtConnection(dbtConnection);
+        secretValues.addWarehouseCredentials(
+            shared.connection.warehouseCredentials,
+        );
+        secretValues.addWarehouseCredentials(
+            shared.connection.connectionCredentials,
+        );
         const resolvedConnection =
             await this.resolveDbtConnectionInstallationId(
                 dbtConnection,
@@ -8790,12 +8812,15 @@ export class ProjectService
             this.lightdashConfig.dbt.environmentVariableAllowlist,
             partialParseBaseline,
             {
-                resolve: () =>
-                    this.warehouseClientFactory.toDbtTarget(
+                resolve: () => {
+                    const target = this.warehouseClientFactory.toDbtTarget(
                         shared.connection.warehouseCredentials,
                         warehouseCredentials,
                         dbtTargetPolicy,
-                    ),
+                    );
+                    secretValues.addDbtTarget(target);
+                    return target;
+                },
                 policy: dbtTargetPolicy,
             },
             this.analytics,
@@ -9066,6 +9091,7 @@ export class ProjectService
             dbtVersionOption: DbtVersionOption;
             dbtPartialParse: boolean;
             dbtTargetPolicy: DbtTargetPolicy;
+            secretValues?: CompileSecretValues;
         };
         sources: ProjectDbtSource[];
         manifestFetchAdapters: ProjectAdapter[];
@@ -9126,11 +9152,16 @@ export class ProjectService
                     warning,
                 );
         };
+        const secretValues = primary.secretValues ?? new CompileSecretValues();
+        sources.forEach((source) =>
+            secretValues.addDbtConnection(source.dbtConnection),
+        );
         const isolation = new SourceFailureIsolation(
             this.projectModel,
             projectUuid,
             compileSourcesIndividually ? null : identity.dbtSourceUuid,
             appendCompileWarning,
+            secretValues,
         );
 
         await Promise.all(
@@ -9281,6 +9312,7 @@ export class ProjectService
                                   })
                                 : null,
                             primary.dbtTargetPolicy,
+                            secretValues,
                         );
                         sourceAdapterBuilds.add(build);
                         try {
@@ -9290,7 +9322,7 @@ export class ProjectService
                         }
                         manifestFetchAdapters.push(adapter);
                     } catch (error) {
-                        throw new DbtSourceError(
+                        throw isolation.sourceError(
                             `Failed to connect dbt source "${source.name}"${repoSuffix}: ${getErrorMessage(error)}`,
                             error,
                         );
@@ -9329,7 +9361,7 @@ export class ProjectService
                                 await sourceAdapter.releaseDisk();
                                 return resultWithProjectFiles;
                             } catch (error) {
-                                throw new DbtSourceError(
+                                throw isolation.sourceError(
                                     `Failed to load dbt source "${source.name}"${repoSuffix}: ${getErrorMessage(error)}`,
                                     error,
                                 );
@@ -9761,6 +9793,7 @@ export class ProjectService
             dbtVersionOption: DbtVersionOption;
             dbtPartialParse: boolean;
             dbtTargetPolicy: DbtTargetPolicy;
+            secretValues?: CompileSecretValues;
         };
         manifestFetchAdapters: ProjectAdapter[];
         trackingParams: TrackingParams;
@@ -9802,6 +9835,10 @@ export class ProjectService
         const dbtSources = compileSourcesIndividually
             ? await this.getDbtSources(projectUuid)
             : undefined;
+        const secretValues = primary.secretValues ?? new CompileSecretValues();
+        dbtSources?.forEach((source) =>
+            secretValues.addDbtConnection(source.dbtConnection),
+        );
         const usesPrimaryAdapter = (source: CompilableDbtSource) =>
             source.isPrimary && source.warehouseConnectionUuid === null;
         const getSourceAdapter = async (
@@ -9830,6 +9867,7 @@ export class ProjectService
                           })
                         : null,
                     primary.dbtTargetPolicy,
+                    secretValues,
                 );
                 sourceAdapterBuilds.add(build);
                 try {
@@ -9880,6 +9918,7 @@ export class ProjectService
         if (!compileSourcesIndividually || dbtSources?.length === 0)
             await fetchPrimaryManifest();
         return this.multiConnectionCompiler.compile({
+            secretValues,
             onSourceWarning: async (warning) => {
                 if (jobUuid)
                     await this.jobModel.appendJobStepWarning(
@@ -9951,6 +9990,7 @@ export class ProjectService
                         isRegisteredUser: true,
                         purpose: 'compile',
                     });
+                secretValues.addWarehouseCredentials(credentials);
                 return credentials;
             },
             trackingParams,
@@ -10019,6 +10059,7 @@ export class ProjectService
             dbtVersionOption: DbtVersionOption;
             dbtPartialParse: boolean;
             dbtTargetPolicy: DbtTargetPolicy;
+            secretValues?: CompileSecretValues;
         };
         manifestFetchAdapters: ProjectAdapter[];
         onDbtSourceCount?: (dbtSourceCount: number) => void;
