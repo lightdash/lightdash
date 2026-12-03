@@ -12,6 +12,7 @@ import type { CompiledLiveQuery } from '../explores/definition';
 import { refuseLiveQuery } from '../query/refuse';
 import { tooManyRowsError } from '../query/rows';
 import type { LiveQueryResult } from '../query/run';
+import { regroupLiveRows, type LiveRegroup } from './regroup';
 
 /**
  * A vendor fetch: an api node whose request the integration compiled from a
@@ -30,14 +31,17 @@ export type LiveFetchNode = {
 };
 
 /**
- * The composer step over the fetches' rows. Pass-through for now: it returns
- * the one fetch it reads as it is.
+ * The composer step over the fetches' rows: pass-through returns the one
+ * fetch it reads as it is; regroup groups its rows by fewer or coarser
+ * dimensions, combining each metric by its additivity.
  */
-export type LiveComposeNode = {
-    kind: 'pass_through';
-    nodeId: QueryNodeId;
-    reads: QueryNodeId;
-};
+export type LiveComposeNode =
+    | { kind: 'pass_through'; nodeId: QueryNodeId; reads: QueryNodeId }
+    | ({
+          kind: 'regroup';
+          nodeId: QueryNodeId;
+          reads: QueryNodeId;
+      } & LiveRegroup);
 
 /** A query on a live source explore as vendor fetches and one composer step. */
 export type LivePipeline = {
@@ -119,21 +123,19 @@ export const runLiveCompose = (
     { compose }: LivePipeline,
     rowsByNodeId: Record<QueryNodeId, LiveRows>,
 ): LiveRows => {
+    const rows = rowsByNodeId[compose.reads];
+    if (!rows) {
+        throw new UnexpectedServerError(
+            `Live pipeline fetch "${compose.reads}" returned no rows`,
+        );
+    }
     switch (compose.kind) {
-        case 'pass_through': {
-            const rows = rowsByNodeId[compose.reads];
-            if (!rows) {
-                throw new UnexpectedServerError(
-                    `Live pipeline fetch "${compose.reads}" returned no rows`,
-                );
-            }
+        case 'pass_through':
             return rows;
-        }
+        case 'regroup':
+            return regroupLiveRows(rows, compose);
         default:
-            return assertUnreachable(
-                compose.kind,
-                'Unknown live composer step',
-            );
+            return assertUnreachable(compose, 'Unknown live composer step');
     }
 };
 
@@ -154,6 +156,19 @@ export const composeLiveFetches = ({
     label: string;
     maxRows: number;
 }): LiveRows => {
+    const { compose } = pipeline;
+    // Regrouping a cut-short fetch would total only the rows it read
+    if (
+        compose.kind === 'regroup' &&
+        !pipeline.fetches.some(
+            ({ query, needsEveryRow }) =>
+                query.nodeId === compose.reads && needsEveryRow,
+        )
+    ) {
+        throw new UnexpectedServerError(
+            `Live pipeline regroups fetch "${compose.reads}", which doesn't need every row`,
+        );
+    }
     const rowsByNodeId = Object.fromEntries(
         pipeline.fetches.map((fetch) => {
             const result = resultsByNodeId[fetch.query.nodeId];
