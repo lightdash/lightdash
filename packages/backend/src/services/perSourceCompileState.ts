@@ -5,11 +5,13 @@ import {
     type DbtProjectConfig,
 } from '@lightdash/common';
 import { type BoundProjectDbtSource } from '../models/ProjectDbtSourcesModel';
+import { isCliDeployedSource } from './cliDeployedSource';
 
 export type PerSourceCompileState =
     | 'firstSourceRemoved'
     | 'firstSourceOnAnotherConnection'
     | 'lightdashYamlSource'
+    | 'cliDeployedSource'
     | 'sourceInAnotherPlace';
 
 const perSourceCompileSourcePlaces: Partial<Record<DbtProjectType, string>> = {
@@ -81,6 +83,7 @@ export const getPerSourceCompileState = ({
         )
     )
         return 'lightdashYamlSource';
+    if (sources.some(isCliDeployedSource)) return 'cliDeployedSource';
     if (findSourceInAnotherPlace(sources) !== undefined)
         return 'sourceInAnotherPlace';
     return null;
@@ -94,6 +97,7 @@ const stateReasons: Record<
     firstSourceOnAnotherConnection: () =>
         'its first source runs on another warehouse connection',
     lightdashYamlSource: () => 'it has a Lightdash YAML source',
+    cliDeployedSource: () => 'it has a source that the Lightdash CLI deploys',
     sourceInAnotherPlace: (sources) =>
         `it has a source in ${findSourceInAnotherPlace(sources)}`,
 };

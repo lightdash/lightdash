@@ -62,6 +62,7 @@ import {
     type TrackingParams,
 } from '../../types';
 import { runWithConcurrency } from '../../utils/runWithConcurrency';
+import { splitCliDeployedSources } from '../cliDeployedSource';
 import { projectMergedManifest } from '../ProjectService/projectMergedManifest';
 import { type ConnectionContext } from '../WarehouseClientFactory/ConnectionContext';
 import {
@@ -375,11 +376,13 @@ export class MultiConnectionCompiler {
         compileSourcesIndividually,
         projectFiles,
         plainExploreNameOwners,
+        cliDeployedSources,
     }: {
         projectUuid: string;
         context: ConnectionContext;
         projectFiles: SourceProjectFilesRegistry;
         plainExploreNameOwners?: PlainExploreNameOwners;
+        cliDeployedSources: readonly BoundProjectDbtSource[];
         plan: CompileGroupPlan & { warehouseConnectionUuid: string };
         dbtVersion: SupportedDbtVersions;
         fetchSourceManifest: FetchSourceManifest;
@@ -439,6 +442,7 @@ export class MultiConnectionCompiler {
                     joinAvailability: compileGroupAvailability(
                         plan.sources,
                         lifecycle?.isolation?.failedSourceUuids ?? [],
+                        cliDeployedSources,
                     ),
                     warehouseClient,
                     cachedWarehouse: {
@@ -619,9 +623,13 @@ export class MultiConnectionCompiler {
         dbtSources,
         onSourceWarning = async () => {},
     }: MultiConnectionCompileInput): Promise<MultiConnectionCompilation> {
-        const plannedDbtSources = compileSourcesIndividually
+        const listedDbtSources = compileSourcesIndividually
             ? dbtSources
             : undefined;
+        const { compiledSources: plannedDbtSources, cliDeployedSources } =
+            listedDbtSources
+                ? splitCliDeployedSources(listedDbtSources)
+                : { compiledSources: undefined, cliDeployedSources: [] };
         const [originalPlan, ...extraPlans] = await this.planGroups(
             projectUuid,
             plannedDbtSources,
@@ -641,7 +649,7 @@ export class MultiConnectionCompiler {
             ? await this.projectModel.getPlainExploreNameOwners(
                   projectUuid,
                   identity.dbtSourceUuid,
-                  plannedDbtSources ??
+                  listedDbtSources ??
                       [originalPlan, ...extraPlans].flatMap(
                           (plan) => plan.sources,
                       ),
@@ -676,6 +684,7 @@ export class MultiConnectionCompiler {
             joinAvailability: compileGroupAvailability(
                 originalPlan.sources,
                 isolation.failedSourceUuids,
+                cliDeployedSources,
             ),
             warehouseClient: primary.connection.deriveClient(
                 primary.warehouseCredentials,
@@ -746,6 +755,7 @@ export class MultiConnectionCompiler {
                     compileSourcesIndividually,
                     projectFiles,
                     plainExploreNameOwners,
+                    cliDeployedSources,
                 });
                 if (compiledGroup) compiledExtraGroups.push(compiledGroup);
             } catch (error) {
@@ -854,6 +864,7 @@ export class MultiConnectionCompiler {
             !plannedDbtSources.some((source) => source.isPrimary)
                 ? [identity.dbtSourceUuid]
                 : []),
+            ...cliDeployedSources.map((source) => source.projectDbtSourceUuid),
         ];
         warnings.push(...isolation.warnings);
         if (originalAdapter instanceof DbtSourceSetProjectAdapter) {

@@ -28,6 +28,7 @@ import {
     type CompileGroupPlan,
 } from '../../projectAdapters/CompileGroup';
 import { warehouseClientMock } from '../../utils/QueryBuilder/MetricQueryBuilder.mock';
+import { validExplore } from '../ProjectService/ProjectService.mock';
 import {
     connectionContextFromUser,
     WarehouseCredentialKind,
@@ -111,7 +112,13 @@ const source = (name: string, precedence: number): CompilableDbtSource => ({
     warehouseConnectionUuid: null,
     warehouseLocation: { database: null, schema: null },
     hasCredentialError: false,
-    dbtConnection: { type: DbtProjectType.NONE },
+    dbtConnection: {
+        type: DbtProjectType.GITHUB,
+        authorization_method: 'personal_access_token',
+        repository: `acme/${name}`,
+        branch: 'main',
+        project_sub_path: '/',
+    },
 });
 const collect = async <T>(stream: AsyncIterable<T>): Promise<T[]> => {
     const items: T[] = [];
@@ -1435,6 +1442,186 @@ describe('generation-local source availability', () => {
             'analytics-uuid',
         ]);
         expect(compilation.warnings).toEqual([]);
+    });
+
+    describe('a source that the Lightdash CLI deploys', () => {
+        const cliSource = (): CompilableDbtSource => ({
+            ...source('marketing_cli', 3),
+            dbtConnection: { type: DbtProjectType.NONE },
+        });
+        const primaryFetch = () =>
+            vi.fn(async () => {
+                throw new Error(
+                    'A project with no dbt connection has no manifest',
+                );
+            });
+
+        it('compiles the pulled sources and keeps the explores of the CLI source', async () => {
+            const h = harness();
+            h.fetchSourceManifest.mockImplementation(
+                async (dbtSource, credentials) => {
+                    const adapter =
+                        credentials.type === WarehouseTypes.TRINO
+                            ? SupportedDbtAdapter.TRINO
+                            : SupportedDbtAdapter.POSTGRES;
+                    if (dbtSource.name !== 'shared')
+                        return {
+                            manifest: manifest('analytics', 'orders', adapter),
+                            timings: {
+                                gitRefreshMs: null,
+                                depsMs: null,
+                                manifestMs: 0,
+                            },
+                        };
+                    const joining = manifest(
+                        'shared_dimensions',
+                        'calendar',
+                        adapter,
+                    );
+                    (
+                        joining.nodes[
+                            'model.shared_dimensions.calendar'
+                        ] as DbtRawModelNode
+                    ).meta = {
+                        joins: [
+                            {
+                                join: 'marketing_cli__campaigns',
+                                alias: 'campaigns',
+                                sql_on: '${calendar.id} = ${campaigns.id}',
+                            },
+                        ],
+                    };
+                    return {
+                        manifest: joining,
+                        timings: {
+                            gitRefreshMs: null,
+                            depsMs: null,
+                            manifestMs: 0,
+                        },
+                    };
+                },
+            );
+            const pulledSources = h.plans.flatMap((plan) => plan.sources);
+            const onSourceWarning = vi.fn(async () => undefined);
+
+            const compilation = await h.compiler.compile({
+                ...h.input,
+                onSourceWarning,
+                compileSourcesIndividually: true,
+                dbtSources: [...pulledSources, cliSource()],
+                primary: { ...h.input.primary, fetchManifest: primaryFetch() },
+            });
+            const explores = await collect(compilation.exploreStream);
+
+            expect(h.compiler.planGroups).toHaveBeenCalledWith(
+                'project',
+                pulledSources,
+            );
+            expect(
+                h.fetchSourceManifest.mock.calls.map(
+                    ([dbtSource]) => dbtSource.name,
+                ),
+            ).not.toContain('marketing_cli');
+            expect(compilation.carry).toEqual({
+                kind: 'connections',
+                warehouseConnectionUuids: [],
+                dbtSourceUuids: ['primary-uuid', 'marketing_cli-uuid'],
+            });
+            expect(compilation.naming?.refreshedSourceUuids).toEqual([
+                'shared-uuid',
+                'analytics-uuid',
+            ]);
+            expect(compilation.warnings).toEqual([]);
+            expect(onSourceWarning).not.toHaveBeenCalled();
+            const calendar = explores.find(
+                (explore) =>
+                    explore.dbtModelIdentity?.uniqueId ===
+                    'model.shared_dimensions.calendar',
+            ) as Explore;
+            expect(calendar.joinedTables).toEqual([]);
+            expect(calendar.warnings?.map(({ message }) => message)).toEqual([
+                'Join "campaigns" to table "marketing_cli__campaigns" was skipped because source "marketing_cli" inventory is unavailable.',
+            ]);
+        });
+
+        it('stamps a deploy to the CLI source with that source and keeps every other source', async () => {
+            const marketing = cliSource();
+            const sales = {
+                ...source('sales_cli', 4),
+                dbtConnection: { type: DbtProjectType.NONE },
+            };
+            const compiler = new MultiConnectionCompiler({
+                projectModel: {
+                    getDbtSourceIdentity: vi.fn(async () => ({
+                        dbtSourceUuid: 'primary-uuid',
+                        dbtSourceName: 'primary',
+                    })),
+                    getPrimaryDbtSourceBinding: vi.fn(),
+                },
+                projectDbtSourcesModel: {
+                    getSourcesWithBindings: vi.fn(async () => [
+                        source('shared', 1),
+                        marketing,
+                        sales,
+                    ]),
+                },
+                warehouseClientFactory: {},
+                warehouseConnectionCompileModel: {},
+            } as unknown as ConstructorParameters<
+                typeof MultiConnectionCompiler
+            >[0]);
+            const deployed: Explore = {
+                ...validExplore,
+                name: 'campaigns',
+                baseTable: 'campaigns',
+                tables: {
+                    campaigns: { ...validExplore.tables.a, name: 'campaigns' },
+                },
+            };
+
+            const prepared = await compiler.prepareSourceDeploy({
+                projectUuid: 'project',
+                projectDbtSourceUuid: marketing.projectDbtSourceUuid,
+                explores: [deployed],
+            });
+            const [explore] = (await collect(
+                prepared.exploreStream,
+            )) as Explore[];
+
+            expect(prepared.carry).toEqual({
+                kind: 'otherDbtSources',
+                dbtSourceUuid: 'marketing_cli-uuid',
+                warehouseConnectionUuid: null,
+            });
+            expect(explore.tables[explore.baseTable]).toMatchObject({
+                dbtSourceUuid: 'marketing_cli-uuid',
+                dbtSourceName: 'marketing_cli',
+            });
+        });
+
+        it('refuses the refresh before anything is saved when the CLI deploys every source', async () => {
+            const h = harness();
+            const fetchPrimary = primaryFetch();
+
+            await expect(
+                h.compiler.compile({
+                    ...h.input,
+                    compileSourcesIndividually: true,
+                    dbtSources: [cliSource()],
+                    primary: {
+                        ...h.input.primary,
+                        fetchManifest: fetchPrimary,
+                    },
+                }),
+            ).rejects.toThrow(
+                'The Lightdash CLI deploys every source of this project, so there is nothing to refresh. Run "lightdash deploy --source <source name>" to update its explores.',
+            );
+            expect(h.compiler.planGroups).not.toHaveBeenCalled();
+            expect(fetchPrimary).not.toHaveBeenCalled();
+            expect(h.fetchSourceManifest).not.toHaveBeenCalled();
+            expect(h.saveMultiConnectionExplores).not.toHaveBeenCalled();
+            expect(h.projectModel.deleteMergedManifest).not.toHaveBeenCalled();
+        });
     });
 
     it('compiles a rebound primary source in the group of its connection', async () => {

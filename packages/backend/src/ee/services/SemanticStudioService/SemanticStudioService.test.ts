@@ -547,6 +547,7 @@ const setup = ({
         },
         projectDbtSourcesModel: {
             hasSources: async () => hasModelSources,
+            hasServerCompiledSources: async () => hasModelSources,
         },
         projectModel: {
             get: async () => ({

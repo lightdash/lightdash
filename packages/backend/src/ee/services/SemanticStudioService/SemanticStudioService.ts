@@ -130,7 +130,10 @@ import {
 export type SemanticStudioServiceArguments = {
     analytics: Pick<LightdashAnalytics, 'track'>;
     featureFlagModel: Pick<FeatureFlagModel, 'get'>;
-    projectDbtSourcesModel: Pick<ProjectDbtSourcesModel, 'hasSources'>;
+    projectDbtSourcesModel: Pick<
+        ProjectDbtSourcesModel,
+        'hasSources' | 'hasServerCompiledSources'
+    >;
     projectModel: {
         get: (projectUuid: string) => Promise<ModelProject>;
         getAllExploreSummaries: (

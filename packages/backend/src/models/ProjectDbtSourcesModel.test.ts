@@ -156,6 +156,25 @@ describe('ProjectDbtSourcesModel', () => {
             expect(tracker.history.select[0].bindings).toContain(false);
         });
 
+        it('hasSources keeps its query, and hasServerCompiledSources leaves out the sources that the Lightdash CLI deploys', async () => {
+            tracker.on.select(ProjectDbtSourcesTableName).responseOnce([]);
+            tracker.on.select(ProjectDbtSourcesTableName).responseOnce([]);
+
+            await model.hasSources(upstreamProjectUuid);
+            await model.hasServerCompiledSources(upstreamProjectUuid);
+
+            expect(tracker.history.select.map(({ sql }) => sql)).toEqual([
+                'select * from "project_dbt_sources" where "project_uuid" = $1 and "is_primary" = $2 limit $3',
+                'select * from "project_dbt_sources" where "project_uuid" = $1 and "is_primary" = $2 and "dbt_connection_type" IS DISTINCT FROM $3 limit $4',
+            ]);
+            expect(tracker.history.select[1].bindings).toEqual([
+                upstreamProjectUuid,
+                false,
+                DbtProjectType.NONE,
+                1,
+            ]);
+        });
+
         it('updateSource cannot change the primary row', async () => {
             tracker.on.update(ProjectDbtSourcesTableName).responseOnce([]);
 
