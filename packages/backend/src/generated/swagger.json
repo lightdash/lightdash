@@ -4441,6 +4441,10 @@
                         "$ref": "#/components/schemas/MarkLine",
                         "description": "Reference line configuration"
                     },
+                    "connectNulls": {
+                        "type": "boolean",
+                        "description": "Connect null data points with a line for this line/area series. Overrides layout.connectNulls when set"
+                    },
                     "smooth": {
                         "type": "boolean",
                         "description": "Use smooth curves for line/area charts"

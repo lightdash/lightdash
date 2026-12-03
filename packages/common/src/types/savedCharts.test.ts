@@ -202,9 +202,9 @@ describe('getSeriesConnectNulls', () => {
     ])(
         'series $series on a chart set to $layout gives $expected',
         ({ series, layout, expected }) => {
-            expect(getSeriesConnectNulls({ connectNulls: series }, layout)).toBe(
-                expected,
-            );
+            expect(
+                getSeriesConnectNulls({ connectNulls: series }, layout),
+            ).toBe(expected);
         },
     );
 });

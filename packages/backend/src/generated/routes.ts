@@ -4511,6 +4511,7 @@ const models: TsoaRoute.Models = {
             nestedProperties: {
                 isFilteredOut: { dataType: 'boolean' },
                 markLine: { ref: 'MarkLine' },
+                connectNulls: { dataType: 'boolean' },
                 smooth: { dataType: 'boolean' },
                 showSymbol: { dataType: 'boolean' },
                 areaStyle: { ref: 'Record_string.unknown_' },

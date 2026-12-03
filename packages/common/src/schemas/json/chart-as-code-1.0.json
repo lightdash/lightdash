@@ -4677,6 +4677,10 @@
                     "description": "Color for the series (hex code)",
                     "type": "string"
                 },
+                "connectNulls": {
+                    "description": "Connect null data points with a line for this line/area series. Overrides layout.connectNulls when set",
+                    "type": "boolean"
+                },
                 "encode": {
                     "description": "Field references for this series",
                     "properties": {

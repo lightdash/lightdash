@@ -59,7 +59,12 @@ const hasSamePivotFields = (
 
 type SeriesRenderProperties = Pick<
     Series,
-    'type' | 'areaStyle' | 'smooth' | 'showSymbol' | 'yAxisIndex' | 'connectNulls'
+    | 'type'
+    | 'areaStyle'
+    | 'smooth'
+    | 'showSymbol'
+    | 'yAxisIndex'
+    | 'connectNulls'
 >;
 
 const getRenderPropertiesByField = (

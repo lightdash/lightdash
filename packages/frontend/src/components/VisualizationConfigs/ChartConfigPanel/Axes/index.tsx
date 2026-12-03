@@ -49,7 +49,8 @@ const selectLinesConnectNulls = (
     const connected = lines.filter((series) =>
         getSeriesConnectNulls(series, layoutConnectNulls),
     ).length;
-    if (lines.length === 0) return layoutConnectNulls === false ? 'none' : 'all';
+    if (lines.length === 0)
+        return layoutConnectNulls === false ? 'none' : 'all';
     if (connected === lines.length) return 'all';
     return connected === 0 ? 'none' : 'mixed';
 };
