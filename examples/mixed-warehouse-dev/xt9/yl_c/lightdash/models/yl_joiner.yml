@@ -1,0 +1,21 @@
+type: model
+name: yl_joiner
+label: Joins the long YAML model by its bare name
+sql_from: jaffle.orders
+primary_key: order_id
+joins:
+  - join: xt9_ylong_klmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrst
+    alias: yl_bare
+    sql_on: ${yl_joiner.customer_id} = ${yl_bare.customer_id}
+    relationship: many-to-one
+metrics:
+  yl_joiner_count:
+    type: count_distinct
+    sql: ${order_id}
+dimensions:
+  - name: order_id
+    type: number
+    sql: ${TABLE}.order_id
+  - name: customer_id
+    type: number
+    sql: ${TABLE}.customer_id

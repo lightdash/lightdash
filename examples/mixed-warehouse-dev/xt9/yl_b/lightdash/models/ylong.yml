@@ -1,0 +1,13 @@
+type: model
+name: xt9_ylong_klmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrstklmnopqrst
+label: Long YAML model from yl_b
+sql_from: jaffle.customers
+primary_key: customer_id
+metrics:
+  yl_b_count:
+    type: count_distinct
+    sql: ${customer_id}
+dimensions:
+  - name: customer_id
+    type: number
+    sql: ${TABLE}.customer_id
