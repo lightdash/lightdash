@@ -1,3 +1,11 @@
+# [3.510.0](https://github.com/lightdash/lightdash/compare/3.509.2...3.510.0) (2026-12-03)
+
+
+### Features
+
+* **ai:** let Ask AI see the open page and navigate ([#33902](https://github.com/lightdash/lightdash/issues/33902)) ([d1d9a65](https://github.com/lightdash/lightdash/commit/d1d9a65c95cc20b11b8e4a8bd24b13bbf11c15f1))
+* **nav:** open the Ask AI panel from the sidebar ([#33910](https://github.com/lightdash/lightdash/issues/33910)) ([f36a48c](https://github.com/lightdash/lightdash/commit/f36a48c6bd1b05b604dabe502b4b75f8bcab01c3))
+
 ## [3.509.2](https://github.com/lightdash/lightdash/compare/3.509.1...3.509.2) (2026-12-03)
 
 
