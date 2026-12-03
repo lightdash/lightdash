@@ -506,7 +506,7 @@ export default class PrometheusMetrics {
                 this.queryUnclaimedStatusWriteFailureCounter =
                     new prometheus.Counter({
                         name: 'lightdash_query_unclaimed_status_write_failures_total',
-                        help: 'Queries left queued because the error status write failed after their job failed before claim',
+                        help: 'Failed attempts to mark a query as errored after its job failed before claim',
                         ...rest,
                     });
 

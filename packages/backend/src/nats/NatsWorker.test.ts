@@ -51,7 +51,6 @@ describe('NatsWorker subject dispatch', () => {
     };
     const prometheusMetrics = {
         incrementQueryStatus: vi.fn(),
-        trackQueryStateTransition: vi.fn(),
         incrementQueryUnclaimedStatusWriteFailure: vi.fn(),
     };
 
@@ -264,9 +263,6 @@ describe('NatsWorker subject dispatch', () => {
 
             expect(
                 prometheusMetrics.incrementQueryStatus,
-            ).not.toHaveBeenCalled();
-            expect(
-                prometheusMetrics.trackQueryStateTransition,
             ).not.toHaveBeenCalled();
             expect(
                 prometheusMetrics.incrementQueryUnclaimedStatusWriteFailure,
