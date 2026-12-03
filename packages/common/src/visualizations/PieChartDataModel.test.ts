@@ -6,7 +6,7 @@ it('labels date slices without a time', async () => {
     const model = new PieChartDataModel({
         resultsRunner: {
             getColumnNames: () => ['day', 'orders'],
-            getColumnTypes: () => ({ day: DimensionType.DATE }),
+            getColumnTypes: () => ({}),
             getRows: () => [],
             getPivotQueryDimensions: () => [],
             getPivotQueryMetrics: () => [],
@@ -24,7 +24,7 @@ it('labels date slices without a time', async () => {
                         pivotValues: [],
                     },
                 ],
-                columns: [],
+                columns: [{ reference: 'day', type: DimensionType.DATE }],
                 columnCount: 2,
             }),
         },

@@ -18,6 +18,7 @@ import {
     getTooltipStyle,
 } from './helpers/styles/tooltipStyles';
 import {
+    getColumnTypes,
     VizAggregationOptions,
     VizIndexType,
     type PivotChartData,
@@ -349,6 +350,7 @@ export class PieChartDataModel {
         | {
               columns: string[];
               rows: RawResultRow[];
+              columnTypes: Record<string, DimensionType>;
           }
         | undefined {
         const transformedData = this.pivotedChartData;
@@ -359,6 +361,7 @@ export class PieChartDataModel {
         return {
             columns: Object.keys(transformedData.results[0]) ?? [],
             rows: transformedData.results,
+            columnTypes: getColumnTypes(transformedData.columns),
         };
     }
 
@@ -378,7 +381,7 @@ export class PieChartDataModel {
             return {};
         }
 
-        const columnTypes = this.resultsRunner.getColumnTypes();
+        const columnTypes = getColumnTypes(transformedData.columns);
 
         const spec = {
             legend: {

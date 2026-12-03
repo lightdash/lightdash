@@ -2,6 +2,7 @@ import {
     assertUnreachable,
     DimensionType,
     FieldType,
+    getColumnTypes,
     QueryExecutionContext,
     SqlRunnerFieldType,
     type ParametersValuesMap,
@@ -33,15 +34,6 @@ const getSqlRunnerFieldTypeFromDimensionType = (
             return assertUnreachable(type, `Unknown field type: ${type}`);
     }
 };
-
-const getColumnTypes = (
-    columns: Pick<VizColumn, 'reference' | 'type'>[],
-): Record<string, DimensionType> =>
-    Object.fromEntries(
-        columns.flatMap((column) =>
-            column.type ? [[column.reference, column.type]] : [],
-        ),
-    );
 
 export class SqlRunnerResultsRunnerFrontend extends BaseResultsRunner {
     constructor({

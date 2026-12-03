@@ -10,7 +10,6 @@ import {
     type SqlRunnerField,
     type SqlRunnerPivotQueryBody,
     type SqlRunnerQuery,
-    type VizColumn,
     type VizSortBy,
 } from '@lightdash/common';
 import { type LightdashApi } from '../../api';
@@ -139,19 +138,13 @@ export const getPivotQueryFunctionForSqlQuery = (
             },
         );
 
-        const columns: VizColumn[] = Object.keys(pivotResults.columns).map(
-            (field) => ({
-                reference: field,
-            }),
-        );
-
         return {
             queryUuid: pivotResults.queryUuid,
             fileUrl: pivotResults.fileUrl,
             results: pivotResults.results,
             indexColumn: pivotResults.indexColumn,
             valuesColumns: pivotResults.valuesColumns,
-            columns,
+            columns: Object.values(pivotResults.columns),
             columnCount: pivotResults.columnCount,
         };
     };
@@ -186,15 +179,9 @@ export const getSqlChartPivotChartData = async (
         },
     );
 
-    const columns: VizColumn[] = Object.keys(pivotResults.columns).map(
-        (field) => ({
-            reference: field,
-        }),
-    );
-
     return {
         ...pivotResults,
-        columns,
+        columns: Object.values(pivotResults.columns),
     };
 };
 
@@ -245,15 +232,9 @@ export const getDashboardSqlChartPivotChartData = async (
         },
     );
 
-    const columns: VizColumn[] = Object.keys(pivotResults.columns).map(
-        (field) => ({
-            reference: field,
-        }),
-    );
-
     return {
         ...pivotResults,
-        columns,
+        columns: Object.values(pivotResults.columns),
     };
 };
 
@@ -295,14 +276,8 @@ export const getEmbedDashboardSqlChartPivotChartData = async (
         },
     );
 
-    const columns: VizColumn[] = Object.keys(pivotResults.columns).map(
-        (field) => ({
-            reference: field,
-        }),
-    );
-
     return {
         ...pivotResults,
-        columns,
+        columns: Object.values(pivotResults.columns),
     };
 };

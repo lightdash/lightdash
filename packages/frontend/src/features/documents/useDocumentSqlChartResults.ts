@@ -5,7 +5,6 @@ import {
     type DocumentQueryReference,
     type DocumentSqlChart,
     type IResultsRunner,
-    type VizColumn,
 } from '@lightdash/common';
 import { useQuery } from '@tanstack/react-query';
 import getChartDataModel from '../../components/DataViz/transformers/getChartDataModel';
@@ -61,11 +60,11 @@ export const useDocumentSqlChartResults = ({
                     projectUuid,
                     queryUuid,
                 );
-            const columns: VizColumn[] = Object.keys(pivotResults.columns).map(
-                (reference) => ({ reference }),
-            );
             const resultsRunner = new SqlChartResultsRunner({
-                pivotChartData: { ...pivotResults, columns },
+                pivotChartData: {
+                    ...pivotResults,
+                    columns: Object.values(pivotResults.columns),
+                },
                 originalColumns,
             });
             const vizDataModel = getChartDataModel(
