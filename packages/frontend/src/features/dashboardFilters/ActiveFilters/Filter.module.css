@@ -74,9 +74,12 @@
     );
 }
 
+/* The button's line-height of 1 leaves no room below the baseline, so
+   overflow: hidden would clip descenders */
 .ruleLabel {
     max-width: 100%;
     overflow: hidden;
+    line-height: var(--mantine-line-height-xs);
 }
 
 /* The default pill in every state; hover keeps the border */
