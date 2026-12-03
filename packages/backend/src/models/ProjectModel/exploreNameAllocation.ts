@@ -30,6 +30,7 @@ import { planExploreNameClaims } from './exploreNameReservationPolicy';
 
 export type ExploreNaming = {
     mode: 'refresh' | 'deploy';
+    compileSourcesIndividually?: boolean;
     models: DbtExploreIdentity[];
     refreshedSourceUuids: string[];
     warnings: string[];
@@ -1018,7 +1019,12 @@ export const allocateStagedExploreNames = async (
                 const reason = isOwnedExploreNameAllocation(qualifiedOwner)
                     ? `it is owned by ${ownerDescription(qualifiedOwner)}`
                     : 'the plain name is reserved because of an unresolved collision';
-                const message = `Model "${identity.modelName}" (${identity.uniqueId}) cannot use explore name "${qualified}" because ${reason}. Rename the source, package or model and deploy again.`;
+                const advice =
+                    naming.mode === 'refresh' &&
+                    naming.compileSourcesIndividually
+                        ? 'Rename the source, package or model, then refresh the project.'
+                        : 'Rename the source, package or model and deploy again.';
+                const message = `Model "${identity.modelName}" (${identity.uniqueId}) cannot use explore name "${qualified}" because ${reason}. ${advice}`;
                 if (naming.mode === 'deploy') throw new ConflictError(message);
                 blocked.set(key, message);
             } else {
@@ -1129,6 +1135,9 @@ export const allocateStagedExploreNames = async (
                   name: assigned,
                   label: explore.label,
                   dbtModelIdentity: identity,
+                  ...(naming.compileSourcesIndividually
+                      ? { dbtSourceUuid: identity.sourceUuid ?? primaryUuid }
+                      : {}),
                   errors: [
                       {
                           type: InlineErrorType.EXPLORE_NAME_COLLISION,

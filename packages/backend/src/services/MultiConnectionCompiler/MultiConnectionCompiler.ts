@@ -997,6 +997,7 @@ export class MultiConnectionCompiler {
             warnings,
             naming: {
                 mode: 'refresh',
+                compileSourcesIndividually,
                 warnings,
                 refreshedSourceUuids: [
                     ...(compileSourcesIndividually
