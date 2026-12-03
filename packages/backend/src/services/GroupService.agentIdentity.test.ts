@@ -44,7 +44,7 @@ const setup = (
         getGroupWithMembers: vi.fn().mockResolvedValue(group),
         addGroupMembers: vi.fn().mockResolvedValue([membership]),
         removeGroupMember: vi.fn().mockResolvedValue(true),
-        updateGroup: vi.fn().mockResolvedValue(group),
+        updateGroup: vi.fn().mockResolvedValue({ before: group, after: group }),
         deleteGroup: vi.fn().mockResolvedValue(undefined),
         upsertGroupAsCode: vi.fn().mockResolvedValue({
             action: PromotionAction.UPDATE,
