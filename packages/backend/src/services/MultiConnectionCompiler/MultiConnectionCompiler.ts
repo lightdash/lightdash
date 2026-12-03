@@ -43,6 +43,7 @@ import {
     ManifestCollisionError,
     mergeCompileGroupManifests,
     planCompileGroups,
+    withSingleSourceName,
     type CompilableDbtSource,
     type CompileGroupPlan,
     type SourceManifest,
@@ -1035,14 +1036,26 @@ export class MultiConnectionCompiler {
                 models: [
                     ...(originalMerged === null
                         ? []
-                        : [originalMerged.manifest]),
-                    ...compiledExtraGroups.map(
-                        (group) =>
-                            mergeCompileGroupManifests(group.sourceManifests)
-                                .manifest,
+                        : [
+                              {
+                                  manifest: originalMerged.manifest,
+                                  sources: originalSources,
+                              },
+                          ]),
+                    ...compiledExtraGroups.map((group) => ({
+                        manifest: mergeCompileGroupManifests(
+                            group.sourceManifests,
+                        ).manifest,
+                        sources: group.sourceManifests,
+                    })),
+                ].flatMap(({ manifest, sources }) =>
+                    getExploreIdentities(
+                        getModelsFromManifest(
+                            compileSourcesIndividually
+                                ? withSingleSourceName(manifest, sources)
+                                : manifest,
+                        ),
                     ),
-                ].flatMap((manifest) =>
-                    getExploreIdentities(getModelsFromManifest(manifest)),
                 ),
             },
             persistArtifacts: async () => {
