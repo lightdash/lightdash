@@ -1,3 +1,54 @@
+# [3.507.0](https://github.com/lightdash/lightdash/compare/3.506.2...3.507.0) (2026-12-03)
+
+
+### Features
+
+* **dashboards:** the controls bar replaces the old filter bar for everyone ([#33705](https://github.com/lightdash/lightdash/issues/33705)) ([50c01ed](https://github.com/lightdash/lightdash/commit/50c01ed591c0b85a8db1c5d1f02062a2c1df5278))
+* **embed:** refresh embedded dashboard data with refreshKey ([#33977](https://github.com/lightdash/lightdash/issues/33977)) ([82d84dc](https://github.com/lightdash/lightdash/commit/82d84dc13dbf953513f03c80fa27bc5d9c7e740c))
+
+## [3.506.2](https://github.com/lightdash/lightdash/compare/3.506.1...3.506.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **sql-runner:** show dates in date-grouped chart series names ([#33968](https://github.com/lightdash/lightdash/issues/33968)) ([4483718](https://github.com/lightdash/lightdash/commit/4483718e67e453b4348bdb525a5b2dde2c240c19))
+
+## [3.506.1](https://github.com/lightdash/lightdash/compare/3.506.0...3.506.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **dashboards:** keep date parts out of date zoom ([#33975](https://github.com/lightdash/lightdash/issues/33975)) ([116c0ed](https://github.com/lightdash/lightdash/commit/116c0edf37cc53b131637cca28a3ecb303106a79))
+
+# [3.506.0](https://github.com/lightdash/lightdash/compare/3.505.2...3.506.0) (2026-12-03)
+
+
+### Features
+
+* create a spreadsheet from Google Sheets sync setup ([#33970](https://github.com/lightdash/lightdash/issues/33970)) ([5f3a32b](https://github.com/lightdash/lightdash/commit/5f3a32b563d1be11a0dd8eefe5ce2cdc6403d3b9))
+* **semantic-studio:** show where each model reaches in Explore and which AI agents can use it ([#33924](https://github.com/lightdash/lightdash/issues/33924)) ([33414d2](https://github.com/lightdash/lightdash/commit/33414d240231792bb2447d45f93e030509b3749d))
+
+## [3.505.2](https://github.com/lightdash/lightdash/compare/3.505.1...3.505.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ai-agent:** scope embedded agent queries to the embed viewer's attributes ([#33969](https://github.com/lightdash/lightdash/issues/33969)) ([79d2078](https://github.com/lightdash/lightdash/commit/79d20786e9dc8b4e9a38af048ce9987fe114ddba))
+
+## [3.505.1](https://github.com/lightdash/lightdash/compare/3.505.0...3.505.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **semantic-studio:** the dbt draft overview runs the full width of its pane ([#33973](https://github.com/lightdash/lightdash/issues/33973)) ([f15af91](https://github.com/lightdash/lightdash/commit/f15af917f938cdcb8c7d08976308d59ced39e0e6))
+
+# [3.505.0](https://github.com/lightdash/lightdash/compare/3.504.0...3.505.0) (2026-12-03)
+
+
+### Features
+
+* run a Google Sheets sync once from the editor ([#33915](https://github.com/lightdash/lightdash/issues/33915)) ([1a0878f](https://github.com/lightdash/lightdash/commit/1a0878f6d1dee201e77c39e1757acb7d9cd84c1f))
+
 # [3.504.0](https://github.com/lightdash/lightdash/compare/3.503.0...3.504.0) (2026-12-03)
 
 

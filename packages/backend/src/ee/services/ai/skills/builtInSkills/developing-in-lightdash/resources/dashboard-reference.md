@@ -633,7 +633,7 @@ When `config` is omitted, date zoom is enabled with all default granularities.
 
 ### Parameter controls
 
-When dashboard controls are enabled, `config.parameterControls` stores each control's value and its per-parameter tile rules. Each control has a `slug`, derived from its label (else its first parameter key) on every download and never saved; repeated slugs are all numbered (`-1`, `-2`). A slug only links references inside the same file. An upload keeps a control's internal ID only when no other control shares its unnumbered slug, on the saved dashboard or in the file, so relabelling a control gives it a new slug and ID. Duplicate slugs are rejected.
+`config.parameterControls` stores each control's value and its per-parameter tile rules. Each control has a `slug`, derived from its label (else its first parameter key) on every download and never saved; repeated slugs are all numbered (`-1`, `-2`). A slug only links references inside the same file. An upload keeps a control's internal ID only when no other control shares its unnumbered slug, on the saved dashboard or in the file, so relabelling a control gives it a new slug and ID. Duplicate slugs are rejected.
 
 ```yaml
 config:
@@ -657,7 +657,7 @@ A key accepts `all`, `except`, or `only`; tile references are tile slugs. At mos
 
 ### Control sections
 
-When dashboard controls are enabled, `config.controlSections` groups controls into named sections on the filter bar. Each section is `{ slug, name, collapsed? }`. A control joins a section through its own `sectionSlug`, set to a section's `slug`: on a dimension or metric filter, a parameter control in `config.parameterControls`, or a date zoom control in `config.dateZoomConfig.controls`. A control without `sectionSlug` sits on the bar outside any section.
+`config.controlSections` groups controls into named sections on the filter bar. Each section is `{ slug, name, collapsed? }`. A control joins a section through its own `sectionSlug`, set to a section's `slug`: on a dimension or metric filter, a parameter control in `config.parameterControls`, or a date zoom control in `config.dateZoomConfig.controls`. A control without `sectionSlug` sits on the bar outside any section.
 
 ```json
 {
@@ -722,14 +722,14 @@ Besides the dashboard-wide date zoom (`isDateZoomDisabled`, `dateZoomGranulariti
 ```
 
 - `uuid` and `controlUuid` identify the control: keep them exactly as read. A new control needs a new UUID v4, and its tile targets point at it with `controlUuid`. Renaming a control keeps its UUID.
-- `slug` is derived from the name on every read when dashboard controls are enabled, and only resolves `controlOrder` refs in the same edit. `controlSlug` is written on reads and ignored on save.
+- `slug` is derived from the name on every read, and only resolves `controlOrder` refs in the same edit. `controlSlug` is written on reads and ignored on save.
 - `granularity` is `Day`, `Week`, `Month`, `Quarter`, `Year` (or `Second`, `Minute`, `Hour`), or a custom granularity name.
 - `fieldId` and `tableName` are `null` for a tile with no date field to re-grain that only uses the control's grain through a parameter. A `tileTargets` key that matches no tile slug is dropped on save.
 - `hidden: true` hides the control from viewers; its grain still applies to its tiles. `sectionSlug` puts it in a section.
 
 ### Control order
 
-When dashboard controls are enabled, `config.controlOrder` sets the order of controls on the filter bar: the bar follows it entry by entry, mixing kinds. Each entry is `{ kind, slug, newLine? }`, where `kind` is `filter`, `parameter`, `dateZoom` or `section`, and `slug` is the control's `slug` in the same file: a dimension or metric filter's `slug`, a parameter control's `slug`, a date zoom control's `slug` in `config.dateZoomConfig.controls`, or a section's `slug` in `config.controlSections`. Slugs are derived on every download: a filter's from its field id, a parameter control's from its label, a date zoom control's and a section's from its name; repeated ones are all numbered (`-1`, `-2`). They are never saved: they only link entries to controls in the same file. Renaming a section or parameter control gives it a new slug and ID; renaming a date zoom control gives it a new slug only.
+`config.controlOrder` sets the order of controls on the filter bar: the bar follows it entry by entry, mixing kinds. Each entry is `{ kind, slug, newLine? }`, where `kind` is `filter`, `parameter`, `dateZoom` or `section`, and `slug` is the control's `slug` in the same file: a dimension or metric filter's `slug`, a parameter control's `slug`, a date zoom control's `slug` in `config.dateZoomConfig.controls`, or a section's `slug` in `config.controlSections`. Slugs are derived on every download: a filter's from its field id, a parameter control's from its label, a date zoom control's and a section's from its name; repeated ones are all numbered (`-1`, `-2`). They are never saved: they only link entries to controls in the same file. Renaming a section or parameter control gives it a new slug and ID; renaming a date zoom control gives it a new slug only.
 
 ```json
 {
@@ -745,7 +745,7 @@ When dashboard controls are enabled, `config.controlOrder` sets the order of con
 }
 ```
 
-- With dashboard controls enabled, reads include `controlOrder` only once the dashboard has a stored order, and always include a `slug` on every filter and date zoom control. To reorder a dashboard without one, write the list. An edit stores the list as given; CLI uploads follow the same rule.
+- Reads include `controlOrder` only once the dashboard has a stored order, and always include a `slug` on every filter and date zoom control. To reorder a dashboard without one, write the list. An edit stores the list as given; CLI uploads follow the same rule.
 - Reorder by moving entries. Unknown or repeated slugs are rejected, and the error lists the valid ones.
 - A section's members come from each control's `sectionSlug`, not from the list. Members follow their entries inside the section.
 - The list wins over each kind's own array: to swap two filters, swap their entries; `filters.dimensions`, `parameterControls` and `controlSections` order doesn't change the bar.

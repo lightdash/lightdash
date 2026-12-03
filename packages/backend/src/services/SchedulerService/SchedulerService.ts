@@ -1949,17 +1949,35 @@ export class SchedulerService extends BaseService {
             });
         }
 
-        if (
-            scheduler.format === SchedulerFormat.GSHEETS &&
-            auditedAbility.cannot(
-                'create',
-                subject('GoogleSheets', {
-                    organizationUuid,
-                    projectUuid,
-                }),
-            )
-        ) {
-            throw new ForbiddenError();
+        if (scheduler.format === SchedulerFormat.GSHEETS) {
+            if (
+                auditedAbility.cannot(
+                    'create',
+                    subject('GoogleSheets', { organizationUuid, projectUuid }),
+                )
+            ) {
+                throw new ForbiddenError();
+            }
+            if (
+                scheduler.dashboardUuid ||
+                [
+                    scheduler.savedChartUuid,
+                    scheduler.savedSqlUuid,
+                    scheduler.appUuid,
+                ].filter(Boolean).length !== 1 ||
+                scheduler.targets.length > 0 ||
+                scheduler.thresholds?.length ||
+                !isSchedulerGsheetsOptions(scheduler.options) ||
+                !scheduler.options.gdriveId
+            ) {
+                throw new ParameterError(
+                    'Select one chart or data app and a destination spreadsheet for the sync',
+                );
+            }
+            return this.schedulerClient.addOneTimeSheetsJob(
+                { ...scheduler, createdBy: user.userUuid },
+                { organizationUuid, projectUuid, userUuid: user.userUuid },
+            );
         }
 
         // The body is client-supplied: only trust sourceSchedulerUuid for

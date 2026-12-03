@@ -1,109 +1,42 @@
-import {
-    type LightdashProjectParameter,
-    type ParametersValuesMap,
-    type ParameterValue,
-} from '@lightdash/common';
-import {
-    ActionIcon,
-    Box,
-    Button,
-    Divider,
-    Drawer,
-    Group,
-    Text,
-    Tooltip,
-} from '@mantine/core';
+import { Box, Button, Divider, Drawer, Group, Tooltip } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
-import {
-    IconAdjustmentsHorizontal,
-    IconCalendar,
-    IconChevronUp,
-    IconEye,
-    IconEyeOff,
-    IconFilter,
-} from '@tabler/icons-react';
+import { IconChevronUp, IconFilter } from '@tabler/icons-react';
 import { useState, type FC, type ReactNode } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
 import { useCompactContentHeader } from '../../components/common/Page/useCompactContentHeader';
 import { useUiStrings } from '../../ee/providers/Embed/useUiStrings';
-import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
 import {
-    selectIsAddFilterDisabled,
     selectIsDateZoomRefusedOnAllChartTiles,
-    useDashboardAllFilters,
     useDashboardSelector,
 } from '../dashboard/store';
-import { DateZoom } from '../dateZoom';
-import { Parameters } from '../parameters';
 import classes from './DashboardFiltersBar.module.css';
-import FilterGroupSeparator from './FilterGroupSeparator';
-import FilterRequirementsButton from './FilterRequirements/FilterRequirementsButton';
-import DashboardFilters from './index';
 
 type Props = {
     isEditMode: boolean;
-    activeTabUuid: string | undefined;
     hasTilesThatSupportFilters: boolean;
     hasDashboardTiles: boolean;
-    parameters: Record<string, LightdashProjectParameter>;
-    shadowedReservedNames: string[];
-    parameterValues: ParametersValuesMap;
-    onParameterChange: (key: string, value: ParameterValue | null) => void;
-    onParameterClearAll: () => void;
-    isParameterLoading: boolean;
-    missingRequiredParameters: string[];
-    pinnedParameters: string[];
-    onParameterPin: (parameterKey: string) => void;
-    parameterOrder: string[];
-    onParameterReorder: (order: string[]) => void;
     isDateZoomDisabled: boolean;
     onCollapse: () => void;
-    /** Replaces the filters and the requirements button. Defaults to both. */
-    filterArea?: ReactNode;
+    filterArea: ReactNode;
     /**
      * Shows the bar in place on a narrow screen, as edit mode does, instead
-     * of behind its drawer button, and closes the drawer (default false).
+     * of behind its drawer button, and closes the drawer.
      */
-    isCompactDrawerSuppressed?: boolean;
-    /** How the filter row aligns its items (default `flex-start`). */
-    filtersAlign?: 'flex-start' | 'center';
-    /**
-     * Wraps the parameters in their own column beside a filter area that
-     * spans several lines (default false: inline with the filters).
-     */
-    isParametersColumn?: boolean;
-    /** The funnel, sliders and calendar circles before each group (default true). */
-    withGroupMarkers?: boolean;
-    /** The named zooms' pills, "Add date zoom" and the editor's eye beside Default zoom (default true). */
-    withDateZoomControls?: boolean;
-    /** Replaces the shipped Default zoom on the right. Defaults to `DateZoom`. */
-    defaultZoom?: ReactNode;
+    isCompactDrawerSuppressed: boolean;
+    filtersAlign: 'flex-start' | 'center';
+    /** Default zoom on the right. */
+    defaultZoom: ReactNode;
 };
 
 export const DashboardFiltersBar: FC<Props> = ({
     isEditMode,
-    activeTabUuid,
     hasTilesThatSupportFilters,
     hasDashboardTiles,
-    parameters,
-    shadowedReservedNames,
-    parameterValues,
-    onParameterChange,
-    onParameterClearAll,
-    isParameterLoading,
-    missingRequiredParameters,
-    pinnedParameters,
-    onParameterPin,
-    parameterOrder,
-    onParameterReorder,
     isDateZoomDisabled,
     onCollapse,
     filterArea,
-    isCompactDrawerSuppressed = false,
-    filtersAlign = 'flex-start',
-    isParametersColumn = false,
-    withGroupMarkers = true,
-    withDateZoomControls = true,
+    isCompactDrawerSuppressed,
+    filtersAlign,
     defaultZoom,
 }) => {
     const compact = useCompactContentHeader();
@@ -118,48 +51,10 @@ export const DashboardFiltersBar: FC<Props> = ({
         if (isCompactDrawerSuppressed) close();
     }
     const getUiString = useUiStrings();
-    const isAddFilterDisabled = useDashboardSelector(selectIsAddFilterDisabled);
     // Only live source tiles, which keep their saved grain: no zoom to offer
     const isDateZoomRefusedOnAllChartTiles = useDashboardSelector(
         selectIsDateZoomRefusedOnAllChartTiles,
     );
-    const allFilters = useDashboardAllFilters();
-    const setIsDateZoomDisabled = useDashboardContext(
-        (c) => c.setIsDateZoomDisabled,
-    );
-    const hasFilters =
-        allFilters.dimensions.length > 0 ||
-        allFilters.metrics.length > 0 ||
-        allFilters.tableCalculations.length > 0;
-    const hasParameters = Object.keys(parameters).length > 0;
-
-    const parametersSeparator: ReactNode = (
-        <FilterGroupSeparator
-            icon={IconAdjustmentsHorizontal}
-            tooltipLabel={
-                <Box>
-                    <Text fw={500} fz="xs">
-                        Parameters
-                    </Text>
-                    <Text fz="xs">
-                        Adjust preset inputs that change how the dashboard's
-                        numbers are calculated.
-                    </Text>
-                </Box>
-            }
-        />
-    );
-
-    const renderFilters = !isAddFilterDisabled || isEditMode || hasFilters;
-
-    const wrapParameters = (node: ReactNode) =>
-        isParametersColumn ? (
-            <Group className={classes.parameters} gap="xs">
-                {node}
-            </Group>
-        ) : (
-            node
-        );
 
     const content = (
         <div className={classes.content}>
@@ -192,70 +87,7 @@ export const DashboardFiltersBar: FC<Props> = ({
                             gap="xs"
                             wrap="wrap"
                         >
-                            {renderFilters && withGroupMarkers && (
-                                <FilterGroupSeparator
-                                    icon={IconFilter}
-                                    tooltipLabel={
-                                        <Box>
-                                            <Text fw={500} fz="xs">
-                                                Filters
-                                            </Text>
-                                            <Text fz="xs">
-                                                Refine your dashboard by
-                                                choosing which data to see.
-                                            </Text>
-                                        </Box>
-                                    }
-                                />
-                            )}
-                            {filterArea ?? (
-                                <>
-                                    <DashboardFilters
-                                        isEditMode={isEditMode}
-                                        activeTabUuid={activeTabUuid}
-                                    />
-
-                                    {isEditMode && <FilterRequirementsButton />}
-                                </>
-                            )}
-
-                            {hasDashboardTiles && hasParameters && (
-                                <>
-                                    {renderFilters && (
-                                        <Divider orientation="vertical" />
-                                    )}
-
-                                    {wrapParameters(
-                                        <Parameters
-                                            isEditMode={isEditMode}
-                                            parameterValues={parameterValues}
-                                            onParameterChange={
-                                                onParameterChange
-                                            }
-                                            onClearAll={onParameterClearAll}
-                                            parameters={parameters}
-                                            shadowedReservedNames={
-                                                shadowedReservedNames
-                                            }
-                                            isLoading={isParameterLoading}
-                                            missingRequiredParameters={
-                                                missingRequiredParameters
-                                            }
-                                            pinnedParameters={pinnedParameters}
-                                            onParameterPin={onParameterPin}
-                                            parameterOrder={parameterOrder}
-                                            onParameterReorder={
-                                                onParameterReorder
-                                            }
-                                            separator={
-                                                compact || !withGroupMarkers
-                                                    ? undefined
-                                                    : parametersSeparator
-                                            }
-                                        />,
-                                    )}
-                                </>
-                            )}
+                            {filterArea}
                         </Group>
                     )}
                 </Group>
@@ -264,64 +96,8 @@ export const DashboardFiltersBar: FC<Props> = ({
                 <Group gap="xs" ml="auto" wrap={compact ? 'wrap' : 'nowrap'}>
                     {hasDashboardTiles &&
                         !isDateZoomRefusedOnAllChartTiles &&
-                        (!isDateZoomDisabled || isEditMode) && (
-                            <>
-                                {/* A replaced Default zoom is one of the bar's controls: no rule before it */}
-                                {defaultZoom === undefined && (
-                                    <Divider orientation="vertical" />
-                                )}
-
-                                {withGroupMarkers && (
-                                    <FilterGroupSeparator
-                                        icon={IconCalendar}
-                                        tooltipLabel={
-                                            <Box>
-                                                <Text fw={500} fz="xs">
-                                                    Date Zoom
-                                                </Text>
-                                                <Text fz="xs">
-                                                    Quickly change the date
-                                                    granularity of charts.
-                                                </Text>
-                                            </Box>
-                                        }
-                                    />
-                                )}
-                                {isEditMode && withDateZoomControls && (
-                                    <Tooltip
-                                        label={
-                                            isDateZoomDisabled
-                                                ? 'Date zoom is hidden from viewers. Click to show.'
-                                                : 'Hide date zoom from viewers'
-                                        }
-                                    >
-                                        <ActionIcon
-                                            aria-label="Toggle date zoom visibility for viewers"
-                                            onClick={() =>
-                                                setIsDateZoomDisabled(
-                                                    !isDateZoomDisabled,
-                                                )
-                                            }
-                                        >
-                                            <MantineIcon
-                                                color="dimmed"
-                                                icon={
-                                                    isDateZoomDisabled
-                                                        ? IconEyeOff
-                                                        : IconEye
-                                                }
-                                            />
-                                        </ActionIcon>
-                                    </Tooltip>
-                                )}
-                                {defaultZoom ?? (
-                                    <DateZoom
-                                        isEditMode={isEditMode}
-                                        withControls={withDateZoomControls}
-                                    />
-                                )}
-                            </>
-                        )}
+                        (!isDateZoomDisabled || isEditMode) &&
+                        defaultZoom}
 
                     {/* A compact viewer's bar is a drawer with its own close */}
                     {(isEditMode || !compact) && (

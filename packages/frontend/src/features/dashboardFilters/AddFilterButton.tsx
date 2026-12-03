@@ -1,16 +1,11 @@
-import { type DashboardFilterRule } from '@lightdash/common';
-import { Button, Divider, Group, Popover, Text, Tooltip } from '@mantine/core';
-import { useDisclosure, useId } from '@mantine/hooks';
-import { IconEye, IconEyeOff, IconRotate2 } from '@tabler/icons-react';
+import { Button, Divider, Group, Text, Tooltip } from '@mantine/core';
+import { IconPlus, IconRotate2 } from '@tabler/icons-react';
 import clsx from 'clsx';
-import { useCallback, useMemo, useRef, type FC, type ReactNode } from 'react';
-import { flushSync } from 'react-dom';
+import { useMemo, type FC, type ReactNode } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
 import { useUiStrings } from '../../ee/providers/Embed/useUiStrings';
 import useDashboardContext from '../../providers/Dashboard/useDashboardContext';
 import {
-    selectDashboardTabs,
-    selectDashboardTiles,
     selectHaveFiltersChanged,
     selectIsAddFilterDisabled,
     selectSqlChartTilesMetadata,
@@ -18,63 +13,37 @@ import {
     useHasDashboardTemporaryFilters,
 } from '../dashboard/store';
 import classes from './AddFilterButton.module.css';
-import FilterConfiguration from './FilterConfiguration';
 
 type Props = {
     isEditMode: boolean;
-    activeTabUuid: string | undefined;
-    openPopoverId: string | undefined;
-    onPopoverOpen: (popoverId: string) => void;
-    onPopoverClose: () => void;
-    onSave: (value: DashboardFilterRule) => void;
+    onAdd: () => void;
     onResetDashboardFilters: () => void;
-    /** Public class contract hooks — set only by embed wrappers, never in the main app. */
+    /** Public class contract hook — set only by embed wrappers, never in the main app. */
     triggerClassName?: string;
-    dropdownClassName?: string;
-    /**
-     * Overrides the view-mode tooltip on the trigger button. Pass `null` to
-     * hide it entirely. Defaults to the app's "edit mode" copy.
-     */
-    unsavedFiltersTooltip?: string | null;
-    /** Shown in place of the edit-mode eye (default: the eye). */
-    editModeAction?: ReactNode;
+    /** Overrides the view-mode tooltip on the trigger (default: the app's "edit mode" copy). */
+    unsavedFiltersTooltip?: string;
+    /** Shown after the trigger in edit mode. */
+    editModeAction: ReactNode;
     /** The trigger's text (default: "Add filter"). */
     label?: string;
-    /** Optional icon displayed before the trigger label. */
-    leadingIcon?: ReactNode;
     /** The trigger opens a menu: whether it is open (default: no menu). */
     isMenuOpen?: boolean;
 };
 
 const AddFilterButton: FC<Props> = ({
     isEditMode,
-    activeTabUuid,
-    openPopoverId,
-    onPopoverOpen,
-    onPopoverClose,
-    onSave,
+    onAdd,
     onResetDashboardFilters,
     triggerClassName,
-    dropdownClassName,
     unsavedFiltersTooltip,
     editModeAction,
     label,
-    leadingIcon,
     isMenuOpen,
 }) => {
-    const popoverId = useId();
     const getUiString = useUiStrings();
     const isAddFilterDisabled = useDashboardSelector(selectIsAddFilterDisabled);
-    const setIsAddFilterDisabled = useDashboardContext(
-        (c) => c.setIsAddFilterDisabled,
-    );
-    const dashboardTiles = useDashboardSelector(selectDashboardTiles);
-    const dashboardTabs = useDashboardSelector(selectDashboardTabs);
     const allFilterableFields = useDashboardContext(
         (c) => c.allFilterableFields,
-    );
-    const allFilterableMetrics = useDashboardContext(
-        (c) => c.allFilterableMetrics,
     );
     const sqlChartTilesMetadata = useDashboardSelector(
         selectSqlChartTilesMetadata,
@@ -85,9 +54,6 @@ const AddFilterButton: FC<Props> = ({
             Object.keys(sqlChartTilesMetadata).length === 0
         );
     }, [allFilterableFields, sqlChartTilesMetadata]);
-    const filterableFieldsByTileUuid = useDashboardContext(
-        (c) => c.filterableFieldsByTileUuid,
-    );
     const isLoadingDashboardFilters = useDashboardContext(
         (c) => c.isLoadingDashboardFilters,
     );
@@ -103,52 +69,6 @@ const AddFilterButton: FC<Props> = ({
         (c) => c.setHaveFiltersChanged,
     );
 
-    const isPopoverOpen = openPopoverId === popoverId;
-
-    const [isSubPopoverOpen, { close: closeSubPopover, open: openSubPopover }] =
-        useDisclosure();
-
-    const handleClose = useCallback(() => {
-        if (isPopoverOpen) onPopoverClose();
-        closeSubPopover();
-    }, [isPopoverOpen, onPopoverClose, closeSubPopover]);
-
-    // A viewer's new filter is kept when the popover closes, as "any value"
-    // until a value is set
-    const draftRef = useRef<DashboardFilterRule | undefined>(undefined);
-    const handleSaveChanges = useCallback(
-        (newRule: DashboardFilterRule) => {
-            draftRef.current = undefined;
-            onSave(newRule);
-            handleClose();
-        },
-        [onSave, handleClose],
-    );
-
-    const handleDraftChange = useCallback(
-        (rule: DashboardFilterRule | undefined) => {
-            draftRef.current = rule;
-        },
-        [],
-    );
-    const dropdownRef = useRef<HTMLDivElement>(null);
-    const handleDismiss = useCallback(() => {
-        // Inputs that commit typed text on blur would lose it: the popover
-        // closes on mousedown, before the blur
-        const activeElement = document.activeElement;
-        if (
-            (activeElement instanceof HTMLInputElement ||
-                activeElement instanceof HTMLTextAreaElement) &&
-            dropdownRef.current?.contains(activeElement)
-        ) {
-            flushSync(() => activeElement.blur());
-        }
-        const draft = draftRef.current;
-        draftRef.current = undefined;
-        if (!isEditMode && isPopoverOpen && draft) onSave(draft);
-        handleClose();
-    }, [isEditMode, isPopoverOpen, onSave, handleClose]);
-
     const showResetFiltersButton = !isEditMode && haveFiltersChanged;
     const hasAttachedButton = showResetFiltersButton || isEditMode;
 
@@ -161,7 +81,7 @@ const AddFilterButton: FC<Props> = ({
                 </Text>{' '}
                 mode will be saved
             </Text>
-        ) : unsavedFiltersTooltip === null ? null : (
+        ) : (
             <Text fz="xs">{unsavedFiltersTooltip}</Text>
         );
 
@@ -191,121 +111,44 @@ const AddFilterButton: FC<Props> = ({
 
     return (
         <Group gap={0} wrap="nowrap" data-filter-actions>
-            <Popover
-                position="bottom-start"
-                trapFocus
-                opened={isPopoverOpen}
-                closeOnEscape={!isSubPopoverOpen}
-                closeOnClickOutside={!isSubPopoverOpen}
-                onClose={handleDismiss}
-                onDismiss={!isSubPopoverOpen ? handleDismiss : undefined}
-                disabled={disabled}
-                transitionProps={{ transition: 'pop-top-left' }}
-                withArrow
-                offset={1}
-                arrowOffset={14}
-                classNames={{ dropdown: dropdownClassName }}
+            <Tooltip
+                disabled={isEditMode}
+                position="top-start"
+                offset={0}
+                arrowOffset={16}
+                label={tooltipLabel}
             >
-                <Popover.Target>
-                    <Tooltip
-                        disabled={
-                            isPopoverOpen || isEditMode || tooltipLabel === null
-                        }
-                        position="top-start"
-                        offset={0}
-                        arrowOffset={16}
-                        label={tooltipLabel}
-                    >
-                        <Button
-                            data-dashboard-filter-control
-                            leftSection={leadingIcon}
-                            className={clsx(
-                                triggerClassName,
-                                classes.dashed,
-                                editModeAction && classes.splitBorder,
-                                hasAttachedButton && classes.attachedLeft,
-                            )}
-                            size="xs"
-                            variant="default"
-                            radius={100}
-                            disabled={disabled}
-                            loading={
-                                isLoadingDashboardFilters ||
-                                isFetchingDashboardFilters
-                            }
-                            onClick={() =>
-                                isPopoverOpen
-                                    ? handleDismiss()
-                                    : onPopoverOpen(popoverId)
-                            }
-                            {...(isMenuOpen !== undefined && {
-                                'aria-haspopup': 'menu',
-                                'aria-expanded': isMenuOpen,
-                            })}
-                        >
-                            {label ?? getUiString('filters.addFilter')}
-                        </Button>
-                    </Tooltip>
-                </Popover.Target>
-
-                <Popover.Dropdown ref={dropdownRef}>
-                    {dashboardTiles && (
-                        <FilterConfiguration
-                            isCreatingNew={true}
-                            isEditMode={isEditMode}
-                            activeTabUuid={activeTabUuid}
-                            fields={[
-                                ...(allFilterableFields || []),
-                                ...(allFilterableMetrics ?? []),
-                            ]}
-                            tiles={dashboardTiles}
-                            tabs={dashboardTabs}
-                            availableTileFilters={
-                                filterableFieldsByTileUuid ?? {}
-                            }
-                            onSave={handleSaveChanges}
-                            onDraftChange={handleDraftChange}
-                            popoverProps={{
-                                onOpen: openSubPopover,
-                                onClose: closeSubPopover,
-                            }}
-                        />
+                <Button
+                    data-dashboard-filter-control
+                    leftSection={<MantineIcon icon={IconPlus} size={14} />}
+                    className={clsx(
+                        triggerClassName,
+                        classes.dashed,
+                        editModeAction && classes.splitBorder,
+                        hasAttachedButton && classes.attachedLeft,
                     )}
-                </Popover.Dropdown>
-            </Popover>
+                    size="xs"
+                    variant="default"
+                    radius={100}
+                    disabled={disabled}
+                    loading={
+                        isLoadingDashboardFilters || isFetchingDashboardFilters
+                    }
+                    onClick={onAdd}
+                    {...(isMenuOpen !== undefined && {
+                        'aria-haspopup': 'menu',
+                        'aria-expanded': isMenuOpen,
+                    })}
+                >
+                    {label ?? getUiString('filters.addFilter')}
+                </Button>
+            </Tooltip>
 
             {isEditMode && (
                 <>
                     <Divider orientation="vertical" />
 
-                    {editModeAction ?? (
-                        <Tooltip
-                            label={
-                                isAddFilterDisabled
-                                    ? 'Hidden from viewers. Click to show.'
-                                    : 'Visible to viewers. Click to hide.'
-                            }
-                        >
-                            <Button
-                                aria-label="Toggle filter visibility for viewers"
-                                size="xs"
-                                variant="default"
-                                color="gray"
-                                onClick={() =>
-                                    setIsAddFilterDisabled(!isAddFilterDisabled)
-                                }
-                                className={classes.attachedRight}
-                            >
-                                <MantineIcon
-                                    icon={
-                                        isAddFilterDisabled
-                                            ? IconEyeOff
-                                            : IconEye
-                                    }
-                                />
-                            </Button>
-                        </Tooltip>
-                    )}
+                    {editModeAction}
                 </>
             )}
 

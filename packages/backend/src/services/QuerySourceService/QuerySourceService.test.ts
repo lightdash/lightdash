@@ -79,6 +79,7 @@ const executionContext: SourceQueryExecutionContext & {
 } = {
     parameters: {},
     userAttributeOverrides: {},
+    intrinsicUserAttributeOverrides: null,
     invalidateCache: false,
     aiAttribution: null,
     authority: { kind: 'request' },
@@ -490,6 +491,7 @@ describe('QuerySourceService', () => {
                 context: QueryExecutionContext.MULTI_SOURCE_QUERY,
                 parameters: { region: 'EU' },
                 userAttributeOverrides: { tenant: ['acme'] },
+                intrinsicUserAttributeOverrides: null,
                 invalidateCache: true,
                 aiAttribution: null,
                 queries: [
@@ -599,6 +601,7 @@ describe('QuerySourceService', () => {
                 submission: [],
                 parameters: {},
                 userAttributeOverrides: {},
+                intrinsicUserAttributeOverrides: null,
                 invalidateCache: false,
                 pivotConfiguration: null,
                 plan: null,
@@ -1562,6 +1565,7 @@ describe('composer pipelines return the standard results interface', () => {
             context: QueryExecutionContext.MULTI_SOURCE_QUERY,
             parameters: { region: 'EU' },
             userAttributeOverrides: {},
+            intrinsicUserAttributeOverrides: null,
             invalidateCache: true,
             aiAttribution: null,
             queries: [duckdbNode],
@@ -1880,6 +1884,10 @@ describe('composer bound run', () => {
         const { registry, asyncQueryService } = createBoundSources();
         const { service } = createService(registry);
         const binding = bindingFor(account);
+        const viewerIdentity = {
+            userAttributeOverrides: { tenant: ['viewer-tenant'] },
+            intrinsicUserAttributeOverrides: { email: 'viewer@customer.com' },
+        };
 
         const { queries } = await service.submitComposerRun({
             account,
@@ -1887,6 +1895,7 @@ describe('composer bound run', () => {
             binding,
             context: QueryExecutionContext.DASHBOARD,
             invalidateCache: true,
+            ...viewerIdentity,
         });
 
         expect(queries.map(({ nodeId }) => nodeId).sort()).toEqual(
@@ -1905,6 +1914,14 @@ describe('composer bound run', () => {
                     invalidateCache: true,
                     context: QueryExecutionContext.DASHBOARD,
                 }),
+            );
+        }
+        for (const execute of [
+            asyncQueryService.executeAsyncMetricQuery,
+            asyncQueryService.executeAsyncSqlQuery,
+        ]) {
+            expect(execute).toHaveBeenCalledWith(
+                expect.objectContaining(viewerIdentity),
             );
         }
         expect(asyncQueryService.compileComposerMerge).toHaveBeenCalledWith(
@@ -1929,6 +1946,8 @@ describe('composer bound run', () => {
                 binding: bindingFor(account),
                 context: QueryExecutionContext.DASHBOARD,
                 invalidateCache: false,
+                userAttributeOverrides: {},
+                intrinsicUserAttributeOverrides: null,
             }),
         ).rejects.toThrow(ForbiddenError);
         expect(
@@ -1954,6 +1973,8 @@ describe('composer bound run', () => {
                 binding: bindingFor(agent),
                 context: QueryExecutionContext.DASHBOARD,
                 invalidateCache: false,
+                userAttributeOverrides: {},
+                intrinsicUserAttributeOverrides: null,
             }),
         ).rejects.toThrow('Raw SQL');
         expect(
@@ -1973,6 +1994,8 @@ describe('composer bound run', () => {
                 binding: bindingFor(account),
                 context: QueryExecutionContext.DASHBOARD,
                 invalidateCache: false,
+                userAttributeOverrides: {},
+                intrinsicUserAttributeOverrides: null,
             }),
         ).rejects.toThrow('python queries are not enabled');
         expect(

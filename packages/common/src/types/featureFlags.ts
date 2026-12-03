@@ -55,14 +55,6 @@ export enum FeatureFlags {
     DashboardTabsInMemory = 'dashboard-tabs-in-memory',
 
     /**
-     * Enable dashboard controls: the new bar and sidebar for filter
-     * controls.
-     * Rolled out per organization. Temporary: remove once the new bar
-     * replaces the shipped one.
-     */
-    DashboardControls = 'dashboard-controls',
-
-    /**
      * Wide result tables mount only the columns in view. Frontend only; off
      * by default; organization scope. Temporary: remove once it is the default.
      */

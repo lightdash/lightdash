@@ -14,7 +14,6 @@ import {
 import { DashboardStoreTestProvider } from '../../testing/DashboardStoreTestProvider';
 import { renderWithProviders as renderWithAppProviders } from '../../testing/testUtils';
 import { dashboardParametersActions } from '../dashboard/store';
-import { DashboardFiltersBar } from '../dashboardFilters/DashboardFiltersBar';
 import type * as AddControlModule from './AddControl';
 import { ControlsBar } from './ControlsBar';
 import type * as DateZoomPillsModule from './DateZoomPills';
@@ -43,23 +42,6 @@ vi.mock('../../components/common/Page/useCompactContentHeader', () => ({
 }));
 
 // Children are shipped components with their own tests; stub them to pin the bar's composition
-vi.mock('../dashboardFilters', () => ({
-    default: ({ isEditMode }: { isEditMode: boolean }) => (
-        <button data-edit-mode={isEditMode}>Add filter</button>
-    ),
-}));
-
-vi.mock(
-    '../dashboardFilters/FilterRequirements/FilterRequirementsButton',
-    () => ({ default: () => <button>Required</button> }),
-);
-
-vi.mock('../parameters', () => ({
-    Parameters: ({ parameters }: { parameters: Record<string, unknown> }) => (
-        <div data-testid="parameters">{Object.keys(parameters).join(',')}</div>
-    ),
-}));
-
 vi.mock('./useControlsEditor', () => ({
     useControlsEditorSelector: (
         selector: (value: typeof mockEditor.current) => unknown,
@@ -98,11 +80,9 @@ vi.mock('./SectionedFilters', async () => {
     };
 });
 
-// The shipped date zoom on the right; without its controls, Default zoom alone
+// The shipped Default zoom on the right
 vi.mock('../dateZoom', () => ({
-    DateZoom: ({ withControls = true }: { withControls?: boolean }) => (
-        <div data-testid={withControls ? 'date-zoom' : 'default-zoom'} />
-    ),
+    DateZoom: () => <div data-testid="default-zoom" />,
 }));
 
 // An editor's Default zoom opens its popover instead
@@ -119,17 +99,6 @@ const baseProps: ComponentProps<typeof ControlsBar> = {
     activeTabUuid: undefined,
     hasTilesThatSupportFilters: true,
     hasDashboardTiles: true,
-    parameters: {},
-    shadowedReservedNames: [],
-    parameterValues: {},
-    onParameterChange: vi.fn(),
-    onParameterClearAll: vi.fn(),
-    isParameterLoading: false,
-    missingRequiredParameters: [],
-    pinnedParameters: [],
-    onParameterPin: vi.fn(),
-    parameterOrder: [],
-    onParameterReorder: vi.fn(),
     isDateZoomDisabled: false,
     onCollapse: vi.fn(),
 };
@@ -196,7 +165,6 @@ describe('ControlsBar', () => {
             screen.queryByRole('button', { name: 'Add filter' }),
         ).not.toBeInTheDocument();
         // Named zooms are pills among the controls; Default zoom stays on the right
-        expect(screen.queryByTestId('date-zoom')).not.toBeInTheDocument();
         expect(screen.getByTestId('default-zoom')).toBeInTheDocument();
         await userEvent.click(screen.getByRole('button', { name: 'Hide' }));
         expect(onCollapse).toHaveBeenCalledTimes(1);
@@ -243,7 +211,6 @@ describe('ControlsBar', () => {
         expect(
             screen.queryByRole('button', { name: 'Add filter' }),
         ).not.toBeInTheDocument();
-        expect(screen.queryByTestId('date-zoom')).not.toBeInTheDocument();
     });
 
     it('renders the sectioned filters in view mode for a stored order with no sections, the flat bar for none', () => {
@@ -380,19 +347,7 @@ describe('ControlsBar', () => {
         ).toContainElement(screen.getByTestId('sectioned-filters'));
     });
 
-    it('leaves the shipped bar as it is when it is given no filter area', () => {
-        renderWithProviders(<DashboardFiltersBar {...baseProps} isEditMode />);
-
-        expect(
-            screen.getByRole('button', { name: 'Add filter' }),
-        ).toHaveAttribute('data-edit-mode', 'true');
-        expect(
-            screen.getByRole('button', { name: 'Required' }),
-        ).toBeInTheDocument();
-        expect(screen.queryByTestId('filter-pills')).not.toBeInTheDocument();
-    });
-
-    it('drops the shipped parameter group: parameters are pills after the filters', () => {
+    it('shows parameters as pills after the filters', () => {
         const store = createDashboardTestStore();
         store.dispatch(
             dashboardParametersActions.syncParameterControls({
@@ -402,36 +357,16 @@ describe('ControlsBar', () => {
         );
         renderWithProviders(
             <DashboardStoreTestProvider store={store}>
-                <ControlsBar
-                    {...baseProps}
-                    parameters={{
-                        region: { label: 'Region', options: ['EMEA'] },
-                    }}
-                />
+                <ControlsBar {...baseProps} />
             </DashboardStoreTestProvider>,
         );
 
-        expect(screen.queryByTestId('parameters')).not.toBeInTheDocument();
         expect(
             screen
                 .getByTestId('filter-pills')
                 .nextElementSibling?.getAttribute('data-testid'),
         ).toBe('parameter-pills');
     });
-
-    it.each([false, true])(
-        'renders no legacy parameters while controls are not built (edit mode: %s)',
-        (isEditMode) => {
-            renderWithProviders(
-                <ControlsBar
-                    {...baseProps}
-                    isEditMode={isEditMode}
-                    parameters={{ region: { label: 'Region' } }}
-                />,
-            );
-            expect(screen.queryByTestId('parameters')).not.toBeInTheDocument();
-        },
-    );
 
     it('collapses into a drawer trigger on compact viewports in view mode', () => {
         mockCompact.current = true;
@@ -507,18 +442,6 @@ describe('ControlsBar', () => {
                 ).toBe(isEditMode);
             },
         );
-
-        it('leaves the shipped bar as it is: date zoom on the right, no filters', () => {
-            renderWithAppProviders(
-                <DashboardStoreTestProvider store={markdownOnly()}>
-                    <DashboardFiltersBar {...noFilterTiles} />
-                </DashboardStoreTestProvider>,
-            );
-            expect(screen.getByTestId('date-zoom')).toBeInTheDocument();
-            expect(
-                screen.queryByRole('button', { name: 'Add filter' }),
-            ).toBeNull();
-        });
     });
 
     it('keeps the capsules while a tile change reloads the filter fields', () => {

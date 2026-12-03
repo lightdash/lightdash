@@ -256,6 +256,8 @@ type SummaryExtraFields = {
     databaseName: string;
     /** The base table's relation identifier, as the warehouse quotes it; absent when the base table is a query. */
     sqlTable?: string;
+    /** Every tag on the base table's own fields; only on a list asked for with them. */
+    baseTableFieldTags?: string[];
 };
 
 // Dotted names, each bare or quoted; a quoted name may hold spaces, a bare one holds no space or parenthesis

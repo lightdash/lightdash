@@ -12,7 +12,9 @@ import { getVisiblePreviewTokenError } from '../../../../../features/apps/hooks/
 import { useEmbedAppPreviewToken } from '../../../../../features/apps/hooks/useEmbedAppPreviewToken';
 import { usePreviewOrigin } from '../../../../../features/apps/previewOrigin';
 import {
+    selectInvalidateCache,
     selectParameterControls,
+    selectRefreshCounter,
     useDashboardSelector,
 } from '../../../../../features/dashboard/store';
 import useDashboardFiltersForTile from '../../../../../hooks/dashboard/useDashboardFiltersForTile';
@@ -63,8 +65,12 @@ const EmbedDataAppTile: FC<Props> = ({ tile, projectUuid }) => {
         [dashboardFiltersForApp],
     );
 
+    // A dashboard refresh reloads the iframe so its queries re-fire
+    const invalidateCache = useDashboardSelector(selectInvalidateCache);
+    const refreshCounter = useDashboardSelector(selectRefreshCounter);
+
     const previewUrl = tokenQuery.data
-        ? `${previewOrigin}/api/apps/${appUuid}/versions/${tokenQuery.data.version}/t/${tokenQuery.data.token}/?f=${filtersKey}#transport=postMessage&projectUuid=${projectUuid}`
+        ? `${previewOrigin}/api/apps/${appUuid}/versions/${tokenQuery.data.version}/t/${tokenQuery.data.token}/?f=${filtersKey}&r=${refreshCounter}#transport=postMessage&projectUuid=${projectUuid}`
         : undefined;
 
     const visibleTokenError = getVisiblePreviewTokenError(
@@ -82,7 +88,7 @@ const EmbedDataAppTile: FC<Props> = ({ tile, projectUuid }) => {
         (c) => c.markTileScreenshotErrored,
     );
     const iframeKey = tokenQuery.data
-        ? `${appUuid}:${tokenQuery.data.version}:${filtersKey}`
+        ? `${appUuid}:${tokenQuery.data.version}:${filtersKey}:${refreshCounter}`
         : null;
     const loadedIframeKey = useRef<string | null>(null);
     const handleIframeLoad = useCallback(() => {
@@ -145,6 +151,7 @@ const EmbedDataAppTile: FC<Props> = ({ tile, projectUuid }) => {
                         appUuid={appUuid}
                         identityKey={`${appUuid}:${tokenQuery.data.version}`}
                         dashboardFilters={dashboardFiltersForApp}
+                        invalidateCache={invalidateCache}
                         onIframeLoad={handleIframeLoad}
                     />
                 )}

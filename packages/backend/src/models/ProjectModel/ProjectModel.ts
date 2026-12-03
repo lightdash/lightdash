@@ -417,7 +417,14 @@ type RawSummaryRow = {
     aiHint: Explore['aiHint'] | null;
     customMeta: Explore['customMeta'] | null;
     apiSourceIntegration: ApiConnectorType | null;
+    baseTableFieldTags?: Array<string | null> | null;
 };
+
+// Every tag on the base table's own dimensions and metrics; repeats are dropped when the rows are read
+const BASE_TABLE_FIELD_TAGS_SQL = `(
+    jsonb_path_query_array(base_table.value, '$.dimensions.*.tags[*]')
+    || jsonb_path_query_array(base_table.value, '$.metrics.*.tags[*]')
+) as "baseTableFieldTags"`;
 
 export type ExploreTableSummary = Pick<
     CompiledTable,
@@ -3465,7 +3472,12 @@ export class ProjectModel {
      * @param projectUuid - The project uuid.
      * @returns An array of lightweight explore summary objects.
      */
-    async getAllExploreSummaries(projectUuid: string): Promise<
+    async getAllExploreSummaries(
+        projectUuid: string,
+        { withBaseTableFieldTags }: { withBaseTableFieldTags: boolean } = {
+            withBaseTableFieldTags: false,
+        },
+    ): Promise<
         Array<
             SummaryExplore & {
                 baseTableRequiredAttributes: Explore['tables'][string]['requiredAttributes'];
@@ -3499,6 +3511,7 @@ export class ProjectModel {
                     explore_summary."aiHint" as "aiHint",
                     explore_summary."customMeta" as "customMeta",
                     explore_summary."apiSource"->>'integration' as "apiSourceIntegration"
+                    ${withBaseTableFieldTags ? `, ${BASE_TABLE_FIELD_TAGS_SQL}` : ''}
                 `),
             )
             .joinRaw(
@@ -3556,6 +3569,18 @@ export class ProjectModel {
             baseTableAnyAttributes: row.baseTableAnyAttributes ?? undefined,
             ...(row.apiSourceIntegration
                 ? { apiSourceIntegration: row.apiSourceIntegration }
+                : {}),
+            ...(row.baseTableFieldTags
+                ? {
+                      baseTableFieldTags: [
+                          ...new Set(
+                              row.baseTableFieldTags.filter(
+                                  (tag): tag is string =>
+                                      typeof tag === 'string',
+                              ),
+                          ),
+                      ],
+                  }
                 : {}),
             ...(row.errors ? { errors: row.errors } : {}), // Fatal errors from ExploreError
             ...(row.warnings ? { warnings: row.warnings } : {}), // Non-fatal warnings from partial compilation

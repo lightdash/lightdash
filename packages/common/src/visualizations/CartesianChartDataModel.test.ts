@@ -485,4 +485,58 @@ describe('CartesianChartDataModel getSpec', () => {
         expect(spec.xAxis.type).toBe(VizIndexType.TIME);
         expect(spec.xAxis.axisLabel.hideOverlap).toBe(true);
     });
+
+    test('names date groups by day and keeps settings keyed by column name', async () => {
+        const group = (value: string, formatted: string, suffix = value) => ({
+            referenceField: 'orderTotal',
+            pivotColumnName: `orderTotal_sum_${suffix}`,
+            aggregation: VizAggregationOptions.SUM,
+            pivotValues: [{ referenceField: 'cohort', value, formatted }],
+        });
+        const day = group(
+            '2024-06-01T00:00:00.000Z',
+            '2024-06-01',
+            'Sat Jun 01 2024 00:00:00 GMT+0000 (Coordinated Universal Time)',
+        );
+        const region = group('eu-west', 'eu-west');
+        const model = new CartesianChartDataModel({
+            resultsRunner: {
+                ...resultsRunner,
+                getPivotedVisualizationData: async () => ({
+                    ...pivotChartData,
+                    valuesColumns: [day, region],
+                }),
+            },
+        });
+        await model.getPivotedChartData({
+            sql: 'SELECT 1',
+            limit: 500,
+            sortBy: [],
+            filters: [],
+        });
+
+        const spec = model.getSpec({
+            series: {
+                [day.pivotColumnName]: { color: '#123456' },
+                [region.pivotColumnName]: { whichYAxis: 1 },
+            },
+        });
+
+        expect(spec.series[0]).toMatchObject({
+            name: 'Ordertotal sum 2024-06-01',
+            color: '#123456',
+        });
+        expect(spec.yAxis[0].name).toBe('Ordertotal sum 2024-06-01');
+        expect(spec.yAxis[1].name).toBe('Order total sum eu west');
+        // Some warehouses return dates as plain strings
+        expect(
+            CartesianChartDataModel.getDefaultSeriesLabel(
+                group('2024-06-01', '2024-06-01'),
+            ),
+        ).toBe('Ordertotal sum 2024-06-01');
+        expect(
+            model.getPivotedTableData()?.columnsConfig[day.pivotColumnName]
+                .label,
+        ).toBe('orderTotal_sum_2024-06-01');
+    });
 });

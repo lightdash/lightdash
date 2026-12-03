@@ -8,18 +8,14 @@ import {
     type DashboardFilters,
     type DashboardTile,
 } from '@lightdash/common';
-import { useQuery } from '@tanstack/react-query';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import dayjs from 'dayjs';
 import { type ReactElement } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-    createDashboardTestStore,
-    seedDashboardEditState,
-} from '../../../testing/dashboardStore';
+import { createDashboardTestStore } from '../../../testing/dashboardStore';
 import { DashboardStoreTestProvider } from '../../../testing/DashboardStoreTestProvider';
 import { renderWithProviders as renderWithAppProviders } from '../../../testing/testUtils';
-import { dashboardTileStatusActions } from '../../dashboard/store';
 import FilterConfiguration from './index';
 
 vi.mock('../../../providers/Dashboard/useDashboardTileStatusContext', () => ({
@@ -107,6 +103,12 @@ const anyValueRule: DashboardFilterRule = {
     label: undefined,
 };
 
+// In edit mode a disabled rule hides its value input
+const enabledAnyValueRule: DashboardFilterRule = {
+    ...anyValueRule,
+    disabled: false,
+};
+
 describe('FilterConfiguration', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -118,27 +120,21 @@ describe('FilterConfiguration', () => {
     });
 
     it.each(['hover', 'focus', 'touch'])(
-        'shows the selected field description on %s, even with a custom filter label',
+        'shows the selected field description on %s',
         async (interaction) => {
             const user = userEvent.setup();
             const description = 'The first name supplied by the customer.';
             renderWithProviders(
                 <FilterConfiguration
-                    isEditMode={false}
                     tiles={[]}
                     tabs={[]}
                     availableTileFilters={{}}
                     field={{ ...mockField, description }}
                     defaultFilterRule={anyValueRule}
-                    originalFilterRule={{
-                        ...anyValueRule,
-                        label: 'Customer name',
-                    }}
                     onSave={vi.fn()}
                 />,
             );
 
-            expect(screen.getByText('Customer name')).toBeVisible();
             expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
             const info = screen.getByRole('button', { name: description });
             if (interaction === 'hover') {
@@ -159,7 +155,6 @@ describe('FilterConfiguration', () => {
         (description) => {
             const { container } = renderWithProviders(
                 <FilterConfiguration
-                    isEditMode={false}
                     tiles={[]}
                     tabs={[]}
                     availableTileFilters={{}}
@@ -176,20 +171,24 @@ describe('FilterConfiguration', () => {
     );
 
     it.each(['pointer', 'keyboard'])(
-        'saves a typed value once when Apply is activated with %s',
+        'saves a value still being typed once when Apply is activated with %s',
         async (activation) => {
             const user = userEvent.setup({ pointerEventsCheck: 0 });
             const onSave = vi.fn();
+            const ruleWithValue: DashboardFilterRule = {
+                ...anyValueRule,
+                disabled: false,
+                values: ['eve'],
+            };
 
             renderWithProviders(
                 <FilterConfiguration
-                    isEditMode={false}
                     tiles={[]}
                     tabs={[]}
                     availableTileFilters={{}}
                     field={mockField}
-                    defaultFilterRule={anyValueRule}
-                    originalFilterRule={anyValueRule}
+                    defaultFilterRule={ruleWithValue}
+                    originalFilterRule={ruleWithValue}
                     onSave={onSave}
                 />,
             );
@@ -215,85 +214,24 @@ describe('FilterConfiguration', () => {
             });
 
             expect(onSave).toHaveBeenCalledWith(
-                expect.objectContaining({ values: ['adam'] }),
+                expect.objectContaining({ values: ['eve', 'adam'] }),
             );
+            expect(onSave).toHaveBeenCalledTimes(1);
         },
     );
 
-    it('searches SQL columns as they arrive and shows more are loading', async () => {
-        const country = { reference: 'country', type: DimensionType.STRING };
-        const total = { reference: 'total', type: DimensionType.NUMBER };
-        const store = createDashboardTestStore({
-            dashboardFilters,
-            sqlChartTilesMetadata: { 'sql-1': { columns: [country, total] } },
-        });
-        seedDashboardEditState(store, {
-            dashboardTiles: ['sql-1', 'sql-2'].map(
-                (uuid) =>
-                    ({
-                        uuid,
-                        type: DashboardTileTypes.SQL_CHART,
-                        properties: { savedSqlUuid: `chart-${uuid}` },
-                    }) as DashboardTile,
-            ),
-        });
-        // A mounted SQL chart tile whose results query has not returned
-        const RunningTile = () => {
-            useQuery(
-                ['savedSqlChartResults', 'chart', { tileUuid: 'sql-2' }],
-                () => new Promise<null>(() => {}),
-            );
-            return null;
-        };
-        renderWithAppProviders(
-            <DashboardStoreTestProvider store={store}>
-                <RunningTile />
-                <FilterConfiguration
-                    isEditMode
-                    isCreatingNew
-                    tiles={[]}
-                    tabs={[]}
-                    fields={[]}
-                    availableTileFilters={{}}
-                    onSave={vi.fn()}
-                />
-            </DashboardStoreTestProvider>,
-        );
-
-        const input = screen.getByPlaceholderText('Search column...');
-        await waitFor(() => expect(input).toHaveAttribute('aria-busy', 'true'));
-        await userEvent.type(input, 'tot');
-        act(() => {
-            store.dispatch(
-                dashboardTileStatusActions.updateSqlChartTilesMetadata({
-                    tileUuid: 'sql-2',
-                    metadata: { columns: [country] },
-                }),
-            );
-        });
-        expect(input).toHaveValue('tot');
-        expect(
-            screen
-                .getAllByRole('option', { hidden: true })
-                .map((option) => option.textContent),
-        ).toEqual(['total']);
-        // sql-2 has its columns now, even before its query settles
-        expect(input).toHaveAttribute('aria-busy', 'false');
-    });
-
-    it('applies a null-only selection and returns to Any Value when it is removed', async () => {
+    it('applies a null-only selection, then waits for a value once it is removed', async () => {
         const user = userEvent.setup({ pointerEventsCheck: 0 });
         const onSave = vi.fn();
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode={false}
                 tiles={[]}
                 tabs={[]}
                 availableTileFilters={{}}
                 field={mockField}
-                defaultFilterRule={anyValueRule}
-                originalFilterRule={anyValueRule}
+                defaultFilterRule={enabledAnyValueRule}
+                originalFilterRule={enabledAnyValueRule}
                 onSave={onSave}
             />,
         );
@@ -318,79 +256,16 @@ describe('FilterConfiguration', () => {
 
         await user.click(screen.getByRole('button', { name: 'Remove (null)' }));
 
-        // Functionally back to the saved state, so no reset affordance
-        expect(
-            screen.queryByRole('button', {
-                name: 'Reset filter to original value',
-            }),
-        ).not.toBeInTheDocument();
-
-        await user.click(screen.getByRole('button', { name: 'Apply' }));
-
-        expect(onSave).toHaveBeenLastCalledWith(
-            expect.objectContaining({
-                values: [],
-                includeNull: false,
-                disabled: true,
-            }),
-        );
+        // An enabled rule with no value and no null cannot apply in edit mode
+        expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled();
+        expect(onSave).toHaveBeenCalledTimes(1);
     });
-
-    it.each([undefined, true])(
-        'resets a changed null selection to its saved state (%s)',
-        async (includeNull) => {
-            const user = userEvent.setup({ pointerEventsCheck: 0 });
-            const onSave = vi.fn();
-            const savedRule: DashboardFilterRule = {
-                ...anyValueRule,
-                values: ['adam'],
-                disabled: false,
-                includeNull,
-            };
-
-            renderWithProviders(
-                <FilterConfiguration
-                    isEditMode={false}
-                    tiles={[]}
-                    tabs={[]}
-                    availableTileFilters={{}}
-                    field={mockField}
-                    defaultFilterRule={savedRule}
-                    originalFilterRule={savedRule}
-                    onSave={onSave}
-                />,
-            );
-
-            const input = document.querySelector(
-                'input[data-autofocus]',
-            ) as HTMLInputElement;
-            await user.click(input);
-            await user.click(
-                screen.getByRole('option', { name: '(null)', hidden: true }),
-            );
-            await user.click(
-                screen.getByRole('button', {
-                    name: 'Reset filter to original value',
-                }),
-            );
-            await user.click(screen.getByRole('button', { name: 'Apply' }));
-
-            expect(onSave).toHaveBeenLastCalledWith(
-                expect.objectContaining({
-                    values: ['adam'],
-                    includeNull,
-                    disabled: false,
-                }),
-            );
-        },
-    );
 
     it('allows changing between multiple and single values', async () => {
         const user = userEvent.setup();
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode
                 tiles={[]}
                 tabs={[]}
                 availableTileFilters={{}}
@@ -421,7 +296,7 @@ describe('FilterConfiguration', () => {
     });
 
     it('preserves a timestamp value when changing to is between', async () => {
-        const user = userEvent.setup();
+        const user = userEvent.setup({ pointerEventsCheck: 0 });
         const onSave = vi.fn();
         const timestampValue = '2024-11-01T10:00:00-05:00';
         const timestampRule: DashboardFilterRule = {
@@ -436,8 +311,6 @@ describe('FilterConfiguration', () => {
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode={false}
-                isTemporary
                 tiles={[]}
                 tabs={[]}
                 availableTileFilters={{}}
@@ -452,14 +325,28 @@ describe('FilterConfiguration', () => {
         await user.click(
             await screen.findByRole('option', { name: 'is between' }),
         );
+        // The end calendar opens on the current month
+        const endDay = dayjs().date(20);
+        await user.click(
+            screen.getByRole('button', { name: /End date/, hidden: true }),
+        );
+        await user.click(
+            await screen.findByRole('button', {
+                name: endDay.format('D MMMM YYYY'),
+                hidden: true,
+            }),
+        );
         fireEvent.mouseDown(screen.getByRole('button', { name: 'Apply' }));
 
         await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
-        expect(onSave).toHaveBeenCalledWith(
-            expect.objectContaining({
-                operator: FilterOperator.IN_BETWEEN,
-                values: [timestampValue],
-            }),
+        const { operator, values } = onSave.mock.calls[0][0];
+        expect(operator).toBe(FilterOperator.IN_BETWEEN);
+        expect(values).toHaveLength(2);
+        expect(dayjs(values[0]).valueOf()).toBe(
+            dayjs(timestampValue).valueOf(),
+        );
+        expect(String(values[1])).toMatch(
+            new RegExp(`^${endDay.format('YYYY-MM-DD')}`),
         );
     });
 
@@ -484,7 +371,6 @@ describe('FilterConfiguration', () => {
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode
                 tiles={[]}
                 tabs={[]}
                 availableTileFilters={{}}
@@ -525,7 +411,6 @@ describe('FilterConfiguration', () => {
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode
                 tiles={[]}
                 tabs={[]}
                 availableTileFilters={{}}
@@ -567,7 +452,6 @@ describe('FilterConfiguration', () => {
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode
                 tiles={[]}
                 tabs={[]}
                 availableTileFilters={{}}
@@ -596,7 +480,6 @@ describe('FilterConfiguration', () => {
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode
                 tiles={[]}
                 tabs={[]}
                 availableTileFilters={{}}
@@ -633,7 +516,6 @@ describe('FilterConfiguration', () => {
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode
                 tiles={[]}
                 tabs={[]}
                 availableTileFilters={{}}
@@ -666,7 +548,6 @@ describe('FilterConfiguration', () => {
     it('shows an enabled unchecked required toggle when the filter is not part of a rule', () => {
         renderWithProviders(
             <FilterConfiguration
-                isEditMode
                 tiles={[]}
                 tabs={[]}
                 availableTileFilters={{}}
@@ -707,7 +588,6 @@ describe('FilterConfiguration', () => {
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode
                 tiles={[dataAppTile]}
                 tabs={[]}
                 availableTileFilters={{}}
@@ -781,7 +661,6 @@ describe('FilterConfiguration', () => {
 
         renderWithProviders(
             <FilterConfiguration
-                isEditMode
                 tiles={[mergedTile]}
                 tabs={[]}
                 availableTileFilters={{ 'merged-tile': [mockField] }}

@@ -3,6 +3,7 @@ import {
     DimensionType,
     getAllDimensionsMap,
     getTimeDimensionsMap,
+    isDatePartDimension,
     isStandardDateGranularity,
     isSubDayGranularity,
     replaceDimensionInExplore,
@@ -31,9 +32,14 @@ export function updateExploreWithDateZoom(
 
         let timeOrDateDimension = dateZoom?.xAxisFieldId;
 
+        if (isDatePartDimension(allDimensionsMap[timeOrDateDimension ?? ''])) {
+            timeOrDateDimension = undefined;
+        }
+
         if (!timeOrDateDimension) {
             timeOrDateDimension = metricQuery.dimensions.find(
                 (dimension) =>
+                    !isDatePartDimension(allDimensionsMap[dimension]) &&
                     !!resolveToBaseTimeDimension(
                         dimension,
                         allDimensionsMap,

@@ -10,28 +10,19 @@ import {
 } from './useFilterTabPlacement';
 
 type Props = {
-    isEditMode: boolean;
     activeTabUuid: string | undefined;
     openPopoverId: string | undefined;
     onPopoverOpen: (popoverId: string) => void;
     onPopoverClose: () => void;
-    triggerClassName?: string;
-    dropdownClassName?: string;
-    /** Passed to each `Filter` (default false). */
-    isPlain?: boolean;
     /** Passed to each `Filter` (default none). */
     tablesTooltipNote?: string;
 };
 
 export const TemporaryFilters: FC<Props> = ({
-    isEditMode,
     activeTabUuid,
     openPopoverId,
     onPopoverOpen,
     onPopoverClose,
-    triggerClassName,
-    dropdownClassName,
-    isPlain = false,
     tablesTooltipNote,
 }) => {
     const dashboardTemporaryFilters = useDashboardTemporaryFilters();
@@ -75,14 +66,9 @@ export const TemporaryFilters: FC<Props> = ({
                 return metricField ? (
                     <Filter
                         key={item.id}
-                        isTemporary
-                        isEditMode={isEditMode}
                         {...getOrphanedState(item, appliesToTabs)}
                         field={metricField}
                         filterRule={item}
-                        triggerClassName={triggerClassName}
-                        dropdownClassName={dropdownClassName}
-                        isPlain={isPlain}
                         tablesTooltipNote={tablesTooltipNote}
                         openPopoverId={openPopoverId}
                         onPopoverOpen={onPopoverOpen}
@@ -95,14 +81,14 @@ export const TemporaryFilters: FC<Props> = ({
                                 value,
                                 index,
                                 true,
-                                isEditMode,
+                                true,
                             )
                         }
                     />
                 ) : (
                     <UnresolvedFilter
                         key={item.id}
-                        isEditMode={isEditMode}
+                        isEditMode
                         filterRule={item}
                         onRemove={() =>
                             removeMetricDashboardFilter(index, true)
@@ -127,13 +113,8 @@ export const TemporaryFilters: FC<Props> = ({
                     <Filter
                         key={item.id}
                         {...getOrphanedState(item, appliesToTabs)}
-                        isTemporary
-                        isEditMode={isEditMode}
                         field={field}
                         filterRule={item}
-                        triggerClassName={triggerClassName}
-                        dropdownClassName={dropdownClassName}
-                        isPlain={isPlain}
                         tablesTooltipNote={tablesTooltipNote}
                         openPopoverId={openPopoverId}
                         onPopoverOpen={onPopoverOpen}
@@ -146,14 +127,14 @@ export const TemporaryFilters: FC<Props> = ({
                                 value,
                                 index,
                                 true,
-                                isEditMode,
+                                true,
                             )
                         }
                     />
                 ) : (
                     <UnresolvedFilter
                         key={item.id}
-                        isEditMode={isEditMode}
+                        isEditMode
                         filterRule={item}
                         onRemove={() =>
                             removeDimensionDashboardFilter(index, true)

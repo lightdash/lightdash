@@ -3,7 +3,6 @@ import {
     type FilterableItem,
 } from '@lightdash/common';
 import {
-    Badge,
     Button,
     CloseButton,
     getDefaultZIndex,
@@ -15,7 +14,6 @@ import {
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
 import { IconInfoCircle, IconPlus, IconTrash } from '@tabler/icons-react';
-import { clsx } from 'clsx';
 import {
     Fragment,
     useCallback,
@@ -126,12 +124,8 @@ const RuleCard: FC<RuleCardProps> = ({
 );
 
 type Props = {
-    /**
-     * Anchors the popover to another element in place of the "Filter rules"
-     * button (default: the button). Must take a ref. `close` discards staged
-     * edits, as the button's second click does.
-     */
-    renderTarget?: (target: {
+    /** The popover's anchor; must take a ref. `close` discards staged edits. */
+    renderTarget: (target: {
         open: () => void;
         close: () => void;
         isOpen: boolean;
@@ -377,38 +371,12 @@ const FilterRequirementsButton: FC<Props> = ({ renderTarget }) => {
             arrowOffset={14}
         >
             <Popover.Target>
-                {renderTarget?.({
+                {renderTarget({
                     open,
                     close: handleClose,
                     isOpen: isPopoverOpen,
                     requirementCount,
-                }) ?? (
-                    <Button
-                        size="xs"
-                        variant="default"
-                        radius={100}
-                        className={clsx(
-                            classes.requirementsButton,
-                            requirementCount > 0 &&
-                                classes.requirementsButtonActive,
-                        )}
-                        rightSection={
-                            requirementCount > 0 ? (
-                                <Badge
-                                    size="xs"
-                                    color="yellow"
-                                    autoContrast
-                                    circle
-                                >
-                                    {requirementCount}
-                                </Badge>
-                            ) : undefined
-                        }
-                        onClick={() => (isPopoverOpen ? handleClose() : open())}
-                    >
-                        Filter rules
-                    </Button>
-                )}
+                })}
             </Popover.Target>
 
             <Popover.Dropdown p={0}>

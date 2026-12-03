@@ -559,10 +559,8 @@ describe('EmbedService', () => {
         ];
         const buildService = ({
             parameterControls,
-            dashboardControlsEnabled = false,
         }: {
             parameterControls?: DashboardParameterControl[];
-            dashboardControlsEnabled?: boolean;
         } = {}) => {
             const resolveDashboardTileParameters = vi
                 .fn()
@@ -595,12 +593,6 @@ describe('EmbedService', () => {
                     projectParametersModel: {
                         find: vi.fn().mockResolvedValue([]),
                     },
-                },
-                featureFlagModel: {
-                    get: vi.fn().mockResolvedValue({
-                        id: FeatureFlags.DashboardControls,
-                        enabled: dashboardControlsEnabled,
-                    }),
                 },
             } as unknown as ConstructorParameters<typeof EmbedService>[0]);
             const combine = (
@@ -655,10 +647,9 @@ describe('EmbedService', () => {
             });
         });
 
-        test('with the flag on, saved controls set each tile with its own control', async () => {
+        test('saved controls set each tile with its own control', async () => {
             const { combine, resolveDashboardTileParameters } = buildService({
                 parameterControls: sharedStatusControls,
-                dashboardControlsEnabled: true,
             });
 
             await combine('tile-2');
@@ -679,48 +670,8 @@ describe('EmbedService', () => {
             );
         });
 
-        test('with the flag off, saved controls are ignored', async () => {
-            const { combine, resolveDashboardTileParameters } = buildService({
-                parameterControls: sharedStatusControls,
-            });
-
-            await combine('tile-3');
-            expect(resolveDashboardTileParameters).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    dashboardValues: { status: 'Shipped', region: 'US' },
-                    excludedKeys: [],
-                }),
-            );
-        });
-
-        test('with the flag off, the viewer exclusion is ignored', async () => {
-            const { combine, resolveDashboardTileParameters } = buildService({
-                parameterControls: sharedStatusControls,
-            });
-            await combine('tile-3', ['status']);
-            expect(resolveDashboardTileParameters).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    dashboardValues: { status: 'Shipped', region: 'US' },
-                    excludedKeys: [],
-                }),
-            );
-        });
-
-        test('a legacy dashboard ignores viewer exclusions when controls are disabled', async () => {
+        test('a legacy dashboard uses the viewer exclusions', async () => {
             const { combine, resolveDashboardTileParameters } = buildService();
-            await combine('tile-3', ['status']);
-            expect(resolveDashboardTileParameters).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    dashboardValues: { status: 'Shipped', region: 'US' },
-                    excludedKeys: [],
-                }),
-            );
-        });
-
-        test('a legacy dashboard uses the viewer exclusions when controls are enabled', async () => {
-            const { combine, resolveDashboardTileParameters } = buildService({
-                dashboardControlsEnabled: true,
-            });
             await combine('tile-3', ['status']);
             expect(resolveDashboardTileParameters).toHaveBeenCalledWith(
                 expect.objectContaining({
@@ -733,7 +684,6 @@ describe('EmbedService', () => {
         test("the viewer's per-tile resolution stands as sent, so a tile the control excludes takes the viewer's value", async () => {
             const { combine, resolveDashboardTileParameters } = buildService({
                 parameterControls: sharedStatusControls,
-                dashboardControlsEnabled: true,
             });
 
             await combine('tile-3', []);

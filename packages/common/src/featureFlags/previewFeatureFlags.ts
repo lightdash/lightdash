@@ -24,10 +24,6 @@ const PREVIEW_EXCLUDED_FEATURE_FLAGS: ReadonlySet<string> = new Set<string>([
     // rides inside the modal, so it must stay off with it.
     FeatureFlags.InDashboardChartEditor,
     FeatureFlags.DashboardCustomMetrics,
-    // Replaces the dashboard filter bar's edit mode with a sidebar that is
-    // still being built. Opt-in: previews and the dashboard E2E specs stay on
-    // the shipped filter popover.
-    FeatureFlags.DashboardControls,
     // Replaces the top navbar the E2E specs navigate through. Opt-in until
     // the sidebar has its own coverage.
     FeatureFlags.LeftNavigation,

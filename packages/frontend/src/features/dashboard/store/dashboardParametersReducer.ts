@@ -23,9 +23,6 @@ export type DashboardParametersState = {
     parameterControlPicks: Record<string, ParameterValue | null>;
     parameterTilePicks: Record<string, ParametersValuesMap>;
     pinnedParameters: string[];
-    havePinnedParametersChanged: boolean;
-    parameterOrder: string[];
-    hasParameterOrderChanged: boolean;
     parameterDefinitions: ParameterDefinitions;
     parameterLabelOverrides: LanguageMap['parameters'];
     /** Each tile's references: its query's once it reports them, else the listed ones */
@@ -45,7 +42,7 @@ export type DashboardParametersState = {
     tileListedVirtualViewSavedParameters: Record<string, ParametersValuesMap>;
     /** Own reports that cover only part of a tile's queries (a merged chart's primary explore) */
     tilePartialVirtualViewReports: Record<string, ParametersValuesMap>;
-    /** Null until seeded, which happens only with the dashboard-controls flag on */
+    /** Null until seeded */
     parameterControls: DashboardParameterControl[] | null;
     /** The dashboard has a saved list; otherwise the list is filled from the tiles */
     areParameterControlsSaved: boolean;
@@ -63,9 +60,6 @@ export const initialDashboardParametersState: DashboardParametersState = {
     parameterControlPicks: {},
     parameterTilePicks: {},
     pinnedParameters: [],
-    havePinnedParametersChanged: false,
-    parameterOrder: [],
-    hasParameterOrderChanged: false,
     parameterDefinitions: {},
     parameterLabelOverrides: undefined,
     tileParameterReferences: {},
@@ -111,28 +105,9 @@ export const dashboardParametersActions = {
         value: ParameterValue | null;
         tileUuids: string[];
     }>('dashboardParameters/setParameterTilePicks'),
-    setPinnedParameters: createAction<string[]>(
-        'dashboardParameters/setPinnedParameters',
-    ),
-    toggleParameterPin: createAction<string>(
-        'dashboardParameters/toggleParameterPin',
-    ),
-    setHavePinnedParametersChanged: createAction<boolean>(
-        'dashboardParameters/setHavePinnedParametersChanged',
-    ),
-    /** Seeds pins from the saved config without marking them as changed */
+    /** Seeds pins from the saved config */
     syncPinnedParameters: createAction<string[]>(
         'dashboardParameters/syncPinnedParameters',
-    ),
-    setParameterOrder: createAction<string[]>(
-        'dashboardParameters/setParameterOrder',
-    ),
-    setHasParameterOrderChanged: createAction<boolean>(
-        'dashboardParameters/setHasParameterOrderChanged',
-    ),
-    /** Seeds the order from the saved config without marking it as changed */
-    syncParameterOrder: createAction<string[]>(
-        'dashboardParameters/syncParameterOrder',
     ),
     addParameterDefinitions: createAction<ParameterDefinitions>(
         'dashboardParameters/addParameterDefinitions',
@@ -185,7 +160,7 @@ export const dashboardParametersActions = {
         controls: DashboardParameterControl[];
         isSaved: boolean;
     }>('dashboardParameters/syncParameterControls'),
-    /** The flag went off: tiles take the dashboard-wide values again */
+    /** Controls unseeded until tile sources settle: tiles take the dashboard-wide values */
     deactivateParameterControls: createAction(
         'dashboardParameters/deactivateParameterControls',
     ),
@@ -303,7 +278,7 @@ export const dashboardParametersReducer = (
 ): DashboardParametersState => {
     if (dashboardParametersActions.setIsEditMode.match(action)) {
         if (state.isEditMode === action.payload) return state;
-        // Edit mode starts from the saved values; without controls (flag off) picks from the URL stay unused
+        // Edit mode starts from the saved values; before controls seed, picks from the URL stay unused
         const clearsControlPicks =
             action.payload && state.parameterControls !== null;
         const next = {
@@ -401,7 +376,7 @@ export const dashboardParametersReducer = (
                   }).map((key) => [key, null]),
               )
             : {};
-        // Without controls (flag off, or before they seed) the control picks apply nowhere, so they stay
+        // Before controls seed the control picks apply nowhere, so they stay
         const hasControls = state.parameterControls !== null;
         return withParameters(
             isEqual(parameterPicks, state.parameterPicks) &&
@@ -455,51 +430,10 @@ export const dashboardParametersReducer = (
         });
         return { ...state, parameterTilePicks };
     }
-    if (dashboardParametersActions.setPinnedParameters.match(action)) {
-        return {
-            ...state,
-            pinnedParameters: action.payload,
-            havePinnedParametersChanged: true,
-        };
-    }
-    if (dashboardParametersActions.toggleParameterPin.match(action)) {
-        const key = action.payload;
-        return {
-            ...state,
-            pinnedParameters: state.pinnedParameters.includes(key)
-                ? state.pinnedParameters.filter((pinned) => pinned !== key)
-                : [...state.pinnedParameters, key],
-            havePinnedParametersChanged: true,
-        };
-    }
-    if (
-        dashboardParametersActions.setHavePinnedParametersChanged.match(action)
-    ) {
-        return state.havePinnedParametersChanged === action.payload
-            ? state
-            : { ...state, havePinnedParametersChanged: action.payload };
-    }
     if (dashboardParametersActions.syncPinnedParameters.match(action)) {
         return state.pinnedParameters === action.payload
             ? state
             : { ...state, pinnedParameters: action.payload };
-    }
-    if (dashboardParametersActions.setParameterOrder.match(action)) {
-        return {
-            ...state,
-            parameterOrder: action.payload,
-            hasParameterOrderChanged: true,
-        };
-    }
-    if (dashboardParametersActions.setHasParameterOrderChanged.match(action)) {
-        return state.hasParameterOrderChanged === action.payload
-            ? state
-            : { ...state, hasParameterOrderChanged: action.payload };
-    }
-    if (dashboardParametersActions.syncParameterOrder.match(action)) {
-        return state.parameterOrder === action.payload
-            ? state
-            : { ...state, parameterOrder: action.payload };
     }
     if (dashboardParametersActions.addParameterDefinitions.match(action)) {
         return {

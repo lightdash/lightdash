@@ -3,7 +3,6 @@ import {
     DASHBOARD_GRID_CLASS,
     DashboardTileTypes,
     EMBED_MINIMAL_SEARCH_PARAM,
-    FeatureFlags,
     QueryExecutionContext,
     SessionStorageKeys,
     assertUnreachable,
@@ -101,7 +100,6 @@ import {
     appendNewTilesToBottom,
     useUpdateDashboard,
 } from '../../../../../hooks/dashboard/useDashboard';
-import { useServerFeatureFlag } from '../../../../../hooks/useServerOrClientFeatureFlag';
 import useDashboardContext from '../../../../../providers/Dashboard/useDashboardContext';
 import useDashboardTileStatusContext from '../../../../../providers/Dashboard/useDashboardTileStatusContext';
 import { type EmbedExploreOptions } from '../../../../providers/Embed/types';
@@ -442,6 +440,7 @@ const EmbedDashboard: FC<{
     chartSaveDestinations?: ChartSaveDestination[];
     sharesViewWithAiAgent?: boolean;
     refreshKey?: number;
+    definitionRefreshKey?: number;
 }> = ({
     containerStyles,
     initialDashboard,
@@ -450,6 +449,7 @@ const EmbedDashboard: FC<{
     chartSaveDestinations,
     sharesViewWithAiAgent = true,
     refreshKey,
+    definitionRefreshKey,
 }) => {
     const projectUuid = useDashboardContext((c) => c.projectUuid);
     const activeTab = useDashboardSelector(selectActiveTab);
@@ -533,10 +533,6 @@ const EmbedDashboard: FC<{
     const [uncontrolledIsEditMode, setUncontrolledIsEditMode] = useState(false);
     const isEditModeControlled = controlledIsEditMode !== undefined;
     const isEditMode = controlledIsEditMode ?? uncontrolledIsEditMode;
-    const { data: dashboardControlsFlag } = useServerFeatureFlag(
-        FeatureFlags.DashboardControls,
-    );
-    const isControlsEnabled = dashboardControlsFlag?.enabled === true;
     const setIsEditMode = useCallback(
         (nextIsEditMode: boolean) => {
             if (!isEditModeControlled) {
@@ -560,7 +556,10 @@ const EmbedDashboard: FC<{
         !initialDashboard,
         embedDashboardUuid,
     );
-    useEmbedDashboardRefreshKey(refreshKey, isEditMode);
+    useEmbedDashboardRefreshKey(
+        { refreshKey, definitionRefreshKey },
+        isEditMode,
+    );
     useEffect(() => {
         if (initialDashboard) {
             setLocalDashboard(initialDashboard);
@@ -601,7 +600,7 @@ const EmbedDashboard: FC<{
             setHaveTilesChanged(false);
             setHaveTabsChanged(false);
             setHaveFiltersChanged(false);
-            if (isControlsEnabled) settleControlDrafts(updatedDashboard.config);
+            settleControlDrafts(updatedDashboard.config);
             setIsEditMode(false);
             dispatchEmbedEvent(LightdashEventType.DashboardSaved, {
                 dashboardUuid: updatedDashboard.uuid,
@@ -610,7 +609,6 @@ const EmbedDashboard: FC<{
         },
         [
             dispatchEmbedEvent,
-            isControlsEnabled,
             settleControlDrafts,
             setDashboardTabs,
             setDashboardTiles,
@@ -858,27 +856,26 @@ const EmbedDashboard: FC<{
         [filteredTiles, isEditMode],
     );
 
-    // With the controls, the stores know an editor is editing, as in the app:
-    // a viewer's parameter picks and zoom pick are dropped, never saved
-    const isControlsEditor = isControlsEnabled && isEditorInEditMode;
+    // The stores know an editor is editing, as in the app: a viewer's
+    // parameter picks and zoom pick are dropped, never saved.
     // The provider's date zoom sync follows the store's mode: no saved
     // default while editing, and it applies again on the way out
     useEffect(() => {
         dashboardDispatch(
-            dashboardParametersActions.setIsEditMode(isControlsEditor),
+            dashboardParametersActions.setIsEditMode(isEditorInEditMode),
         );
-        if (!isControlsEditor) return;
+        if (!isEditorInEditMode) return;
         setDateZoomGranularity(undefined);
         // A viewer's named zoom picks go for good, as the app's Edit drops them
         dashboardDispatch(dashboardDateZoomActions.clearControlGranularities());
-    }, [dashboardDispatch, isControlsEditor, setDateZoomGranularity]);
+    }, [dashboardDispatch, isEditorInEditMode, setDateZoomGranularity]);
     // "Hide date zoom for viewers" starts from the saved value, only while an
     // editor edits where the token allows date zoom: an embed viewer's date
     // zoom follows the token
     const savedIsDateZoomDisabled =
         dashboard?.config?.isDateZoomDisabled ?? false;
     const ownsDateZoomVisibility =
-        isControlsEditor && dashboard?.canDateZoom === true;
+        isEditorInEditMode && dashboard?.canDateZoom === true;
     useEffect(() => {
         if (!ownsDateZoomVisibility) return undefined;
         setIsDateZoomDisabled(savedIsDateZoomDisabled);
@@ -912,7 +909,6 @@ const EmbedDashboard: FC<{
     );
     const haveControlsChanged = useDashboardSelector(
         (state) =>
-            isControlsEnabled &&
             !!dashboard &&
             haveEmbedControlsChanged(
                 dashboard,
@@ -1117,10 +1113,10 @@ const EmbedDashboard: FC<{
         const wasEditMode = wasEditModeRef.current;
         wasEditModeRef.current = isEditMode;
         // The config as the store is seeded on the way out: translated
-        if (isControlsEnabled && wasEditMode && !isEditMode) {
+        if (wasEditMode && !isEditMode) {
             resetControlDrafts(translatedConfig);
         }
-    }, [translatedConfig, isControlsEnabled, isEditMode, resetControlDrafts]);
+    }, [translatedConfig, isEditMode, resetControlDrafts]);
 
     // Filters are not part of resetDashboardDraft: it also runs on mount, where
     // it would clobber the SDK/URL filter overrides the provider applies.
@@ -1128,14 +1124,13 @@ const EmbedDashboard: FC<{
         resetDashboardDraft();
         resetDashboardFilters();
         setHaveFiltersChanged(false);
-        if (isControlsEnabled) resetControlDrafts(dashboard?.config);
+        resetControlDrafts(dashboard?.config);
         if (ownsDateZoomVisibility) {
             setIsDateZoomDisabled(savedIsDateZoomDisabled);
         }
         setIsEditMode(false);
     }, [
         dashboard,
-        isControlsEnabled,
         ownsDateZoomVisibility,
         savedIsDateZoomDisabled,
         setIsDateZoomDisabled,
@@ -1148,7 +1143,7 @@ const EmbedDashboard: FC<{
 
     const controlDrafts = useDashboardSelector(
         (state) =>
-            isControlsEnabled && dashboard
+            dashboard
                 ? getEmbedControlDrafts(state, dashboard.config, tokenAllows)
                 : null,
         isEqual,
@@ -1157,7 +1152,7 @@ const EmbedDashboard: FC<{
     // What Save writes
     const dashboardUpdate = useMemo(
         () =>
-            dashboard
+            dashboard && controlDrafts
                 ? buildEmbedDashboardUpdate({
                       dashboard,
                       name: draftDashboardName.trim() || dashboard.name,
@@ -1366,9 +1361,7 @@ const EmbedDashboard: FC<{
                     onClick={handleSaveDashboard}
                     loading={isSaving}
                     disabled={!hasDashboardChanged}
-                    className={
-                        isControlsEnabled ? headerClasses.save : undefined
-                    }
+                    className={headerClasses.save}
                 >
                     Save
                 </Button>
@@ -1405,11 +1398,7 @@ const EmbedDashboard: FC<{
                 {editControls}
             </Group>
         );
-        return isControlsEnabled ? (
-            <EmbedToolbarGuard>{toolbar}</EmbedToolbarGuard>
-        ) : (
-            toolbar
-        );
+        return <EmbedToolbarGuard>{toolbar}</EmbedToolbarGuard>;
     };
 
     const renderGridWithGuidedSetup = (options?: { isTabEmpty?: boolean }) => (
@@ -1521,12 +1510,7 @@ const EmbedDashboard: FC<{
                             <EmbedDashboardHeader
                                 dashboard={dashboard}
                                 projectUuid={projectUuid}
-                                activeTiles={filteredTiles}
                                 isEditMode={canWriteDashboard && isEditMode}
-                                // No grid, so no controls bar for viewers: the
-                                // shipped filters. An editor keeps the bar, as
-                                // in the app, so an open edit outlives the last tile
-                                isControlsEnabled={isControlsEditor}
                             />
                             {renderDashboardEditToolbar()}
                             <Box mt="lg">
@@ -1548,9 +1532,7 @@ const EmbedDashboard: FC<{
                             <EmbedDashboardHeader
                                 dashboard={dashboard}
                                 projectUuid={projectUuid}
-                                activeTiles={filteredTiles}
                                 isEditMode={canWriteDashboard && isEditMode}
-                                isControlsEnabled={isControlsEnabled}
                                 tabs={
                                     <Tabs.List px="lg">
                                         {visibleTabs.map((tab) => (
@@ -1579,9 +1561,7 @@ const EmbedDashboard: FC<{
                             <EmbedDashboardHeader
                                 dashboard={dashboard}
                                 projectUuid={projectUuid}
-                                activeTiles={filteredTiles}
                                 isEditMode={canWriteDashboard && isEditMode}
-                                isControlsEnabled={isControlsEnabled}
                             />
                             {renderDashboardEditToolbar()}
                             {renderGridWithGuidedSetup()}
@@ -1599,17 +1579,13 @@ const EmbedDashboard: FC<{
                             editChart={chartToEdit}
                         />
                     )}
-                    {isControlsEnabled && (
-                        <>
-                            <TileOverlays />
-                            <TabCounts />
-                            <FieldTilesBar />
-                            <ParameterTileOverlays />
-                            <ParameterTilesBar />
-                            <DateZoomTileOverlays />
-                            <DateZoomTilesBar />
-                        </>
-                    )}
+                    <TileOverlays />
+                    <TabCounts />
+                    <FieldTilesBar />
+                    <ParameterTileOverlays />
+                    <ParameterTilesBar />
+                    <DateZoomTileOverlays />
+                    <DateZoomTilesBar />
                 </ControlsEditorProvider>
             </div>
         </div>

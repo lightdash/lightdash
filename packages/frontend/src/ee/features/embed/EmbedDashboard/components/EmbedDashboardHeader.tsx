@@ -2,7 +2,6 @@ import {
     isFilterInteractivityEnabled,
     isParameterInteractivityVisible,
     type Dashboard,
-    type DashboardTile,
     type InteractivityOptions,
 } from '@lightdash/common';
 import { Box } from '@mantine/core';
@@ -18,20 +17,14 @@ type Props = {
     projectUuid: string;
     /** Tab switcher, pinned on top of the filters when the dashboard has tabs */
     tabs?: ReactNode;
-    /** Tiles rendered on the active tab */
-    activeTiles: DashboardTile[];
     isEditMode?: boolean;
-    /** The filters open in the dashboard's controls bar editor (default false). */
-    isControlsEnabled?: boolean;
 };
 
 const EmbedDashboardHeader: FC<Props> = ({
     dashboard,
     projectUuid,
     tabs,
-    activeTiles,
     isEditMode = false,
-    isControlsEnabled = false,
 }) => {
     const hasFilterBar =
         dashboard.canDateZoom ||
@@ -58,9 +51,7 @@ const EmbedDashboardHeader: FC<Props> = ({
         <EmbedDashboardFilterBar
             dashboard={dashboard}
             shouldShowFilters={shouldShowFilters}
-            activeTiles={activeTiles}
             isEditMode={isEditMode}
-            isControlsEnabled={isControlsEnabled}
         />
     ) : null;
 

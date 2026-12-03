@@ -1,34 +1,7 @@
-import { useDraggable, useDroppable } from '@dnd-kit/core';
+import { useDroppable } from '@dnd-kit/core';
 import { Box } from '@mantine/core';
 import { type FC, type ReactNode } from 'react';
 import classes from './DndHelpers.module.css';
-
-export const DraggableItem: FC<{
-    id: string;
-    children: ReactNode;
-    disabled?: boolean;
-}> = ({ id, children, disabled }) => {
-    const { attributes, listeners, setNodeRef, transform } = useDraggable({
-        id,
-        disabled,
-    });
-
-    return (
-        <Box
-            ref={setNodeRef}
-            className={classes.draggable}
-            data-dragging={transform ? true : undefined}
-            style={{
-                '--drag-x': transform ? `${transform.x}px` : undefined,
-                '--drag-y': transform ? `${transform.y}px` : undefined,
-            }}
-            {...(disabled ? {} : listeners)}
-            {...(disabled ? {} : attributes)}
-        >
-            {children}
-        </Box>
-    );
-};
 
 export const DroppableArea: FC<{
     id: string;

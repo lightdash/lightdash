@@ -406,7 +406,6 @@ describe('scheduled summary dashboard parameters', () => {
             dashboard,
             contentScheduler,
             await service['getDeliveryTileParameters'](
-                fromSession(summaryUser),
                 dashboard,
                 contentScheduler,
             ),
@@ -432,15 +431,6 @@ describe('scheduled summary dashboard parameters', () => {
         ]);
     });
 
-    test('queries by parameter name when dashboard controls are off', async () => {
-        const { queried } = await runContent(false, { 'control-a': 'APAC' });
-
-        expect(queried).toEqual([
-            ['tile-a', { currency: 'EUR' }],
-            ['tile-b', { currency: 'EUR' }],
-        ]);
-    });
-
     test("pins each tile's delivery values for follow-up questions", async () => {
         const { service, asyncQueryService } = setup(true);
         Object.assign(asyncQueryService, {
@@ -456,11 +446,7 @@ describe('scheduled summary dashboard parameters', () => {
             SchedulerAiAugmentationService['getDashboardContextOverrides'](
                 dashboard,
                 pinned,
-                await service['getDeliveryTileParameters'](
-                    fromSession(summaryUser),
-                    dashboard,
-                    pinned,
-                ),
+                await service['getDeliveryTileParameters'](dashboard, pinned),
             );
 
         expect(

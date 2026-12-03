@@ -21,6 +21,7 @@ const EmbedDashboardPage: FC<{
     // Off where the dashboard replaces the agent conversation it would feed
     sharesViewWithAiAgent?: boolean;
     refreshKey?: number;
+    definitionRefreshKey?: number;
 }> = ({
     containerStyles,
     initialDashboard,
@@ -29,6 +30,7 @@ const EmbedDashboardPage: FC<{
     chartSaveDestinations,
     sharesViewWithAiAgent = true,
     refreshKey,
+    definitionRefreshKey,
 }) => {
     const projectUuidFromParams = useProjectUuid();
     const { health } = useApp();
@@ -76,6 +78,7 @@ const EmbedDashboardPage: FC<{
                         chartSaveDestinations={chartSaveDestinations}
                         sharesViewWithAiAgent={sharesViewWithAiAgent}
                         refreshKey={refreshKey}
+                        definitionRefreshKey={definitionRefreshKey}
                     />
                 </TileQueryQueueProvider>
             </DashboardProvider>

@@ -72811,6 +72811,48 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
+            "Pick_SchedulerGsheetsOptions.gdriveId-or-gdriveName-or-url_": {
+                "properties": {
+                    "url": {
+                        "type": "string"
+                    },
+                    "gdriveId": {
+                        "type": "string"
+                    },
+                    "gdriveName": {
+                        "type": "string"
+                    }
+                },
+                "required": ["url", "gdriveId", "gdriveName"],
+                "type": "object",
+                "description": "From T, pick a set of properties whose keys are in the union K"
+            },
+            "ApiCreateSyncSpreadsheet": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/Pick_SchedulerGsheetsOptions.gdriveId-or-gdriveName-or-url_"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "CreateSyncSpreadsheet": {
+                "properties": {
+                    "title": {
+                        "type": "string"
+                    },
+                    "projectUuid": {
+                        "$ref": "#/components/schemas/UUID"
+                    }
+                },
+                "required": ["title", "projectUuid"],
+                "type": "object"
+            },
             "CustomLabel": {
                 "properties": {},
                 "additionalProperties": {
@@ -73616,6 +73658,13 @@
             },
             "SummaryExtraFields": {
                 "properties": {
+                    "baseTableFieldTags": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "description": "Every tag on the base table's own fields; only on a list asked for with them."
+                    },
                     "sqlTable": {
                         "type": "string",
                         "description": "The base table's relation identifier, as the warehouse quotes it; absent when the base table is a query."
@@ -73712,6 +73761,13 @@
                     "sqlTable": {
                         "type": "string",
                         "description": "The base table's relation identifier, as the warehouse quotes it; absent when the base table is a query."
+                    },
+                    "baseTableFieldTags": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "description": "Every tag on the base table's own fields; only on a list asked for with them."
                     }
                 },
                 "type": "object",
@@ -83020,7 +83076,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.504.0",
+        "version": "3.507.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
@@ -120251,6 +120307,47 @@
                 "tags": ["Integrations"],
                 "security": [],
                 "parameters": []
+            }
+        },
+        "/api/v1/gdrive/spreadsheets": {
+            "post": {
+                "operationId": "createSyncSpreadsheet",
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiCreateSyncSpreadsheet"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "summary": "Create a blank Google spreadsheet for a sync",
+                "tags": ["Integrations"],
+                "security": [],
+                "parameters": [],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/CreateSyncSpreadsheet"
+                            }
+                        }
+                    }
+                }
             }
         },
         "/api/v1/gdrive/upload-gsheet": {
