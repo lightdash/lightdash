@@ -12744,8 +12744,6 @@ export class ProjectService
                         message: getErrorMessage(e),
                     });
                     throw e;
-                } finally {
-                    span.end();
                 }
             },
         );
