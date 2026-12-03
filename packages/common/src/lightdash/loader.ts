@@ -55,30 +55,28 @@ export async function loadLightdashModel(
     return parsed;
 }
 
-export async function findLightdashModelFiles(
-    projectDir: string,
-): Promise<string[]> {
-    const possibleDirs = NATIVE_MODEL_DIRECTORIES.map((dir) =>
-        path.join(projectDir, dir),
-    );
-    let modelsDir: string | undefined;
-    for await (const dir of possibleDirs) {
-        try {
-            if ((await fs.stat(dir)).isDirectory()) {
-                modelsDir = dir;
-                break;
-            }
-        } catch (error) {
-            if (!(
-                error instanceof Error &&
-                'code' in error &&
-                error.code === 'ENOENT'
-            ))
-                throw error;
-        }
-    }
-    if (!modelsDir) return [];
+export type FindLightdashModelFilesOptions = {
+    skipDirectoriesWithoutModels?: boolean;
+};
 
+async function isExistingDirectory(dir: string): Promise<boolean> {
+    try {
+        return (await fs.stat(dir)).isDirectory();
+    } catch (error) {
+        if (
+            error instanceof Error &&
+            'code' in error &&
+            error.code === 'ENOENT'
+        )
+            return false;
+        throw error;
+    }
+}
+
+async function findModelFilesInDirectory(
+    projectDir: string,
+    modelsDir: string,
+): Promise<string[]> {
     const relativeModelsDir = path.relative(
         await fs.realpath(projectDir),
         await fs.realpath(modelsDir),
@@ -118,10 +116,28 @@ export async function findLightdashModelFiles(
     return files;
 }
 
+export async function findLightdashModelFiles(
+    projectDir: string,
+    options: FindLightdashModelFilesOptions = {},
+): Promise<string[]> {
+    const possibleDirs = NATIVE_MODEL_DIRECTORIES.map((dir) =>
+        path.join(projectDir, dir),
+    );
+    for await (const dir of possibleDirs) {
+        if (await isExistingDirectory(dir)) {
+            const files = await findModelFilesInDirectory(projectDir, dir);
+            if (files.length > 0 || !options.skipDirectoriesWithoutModels)
+                return files;
+        }
+    }
+    return [];
+}
+
 export async function loadLightdashModels(
     projectDir: string,
+    options: FindLightdashModelFilesOptions = {},
 ): Promise<LightdashModelWithSource[]> {
-    const files = await findLightdashModelFiles(projectDir);
+    const files = await findLightdashModelFiles(projectDir, options);
     const models: LightdashModelWithSource[] = [];
     const names = new Map<string, string>();
     for await (const filePath of files) {
