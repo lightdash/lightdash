@@ -72,6 +72,7 @@ const LOGGED_OPERATIONS = new Set([
     'filter-value',
     'mcp-error',
     'model-routing',
+    'page-turn',
     'query-error',
     'query-intent',
     'query-plan-intent',
