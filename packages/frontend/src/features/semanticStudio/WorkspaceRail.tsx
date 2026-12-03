@@ -22,7 +22,7 @@ import MantineIcon from '../../components/common/MantineIcon';
 import TruncatedText from '../../components/common/TruncatedText';
 import { AddSourceButton } from './AddSourceButton';
 import { DraftMarksContext } from './draftMarks';
-import { AgentLensContext, isUsableBy } from './exposure';
+import { agentScopeText, isUsableBy, useAgentLens } from './exposure';
 import { LineCounts } from './LineCounts';
 import {
     getExplore,
@@ -266,9 +266,9 @@ const Rail: FC<
         hasSeveralDatabases,
     } = useCatalogTables(view.project.id);
     const [search, setSearch] = useState('');
-    const lens = useContext(AgentLensContext);
-    const lensAgent =
-        view.project.agents.find(({ uuid }) => uuid === lens.agentUuid) ?? null;
+    const { agent: lensAgent, setAgentUuid: setLensAgentUuid } = useAgentLens(
+        view.project.agents,
+    );
     // Viewed as an agent, every list keeps only what it can use
     const inLens = (explore: Explore) =>
         isUsableBy(explore, lensAgent?.uuid ?? null);
@@ -291,17 +291,15 @@ const Rail: FC<
     // The open model stays listed while filtered, dimmed, so the filter never loses your place
     const isListed = (explore: Explore) =>
         inLens(explore) || explore.id === openExplore;
+    const isMatch = (explore: Explore) =>
+        `${explore.label} ${explore.name}`.toLowerCase().includes(query) &&
+        isListed(explore);
     const models = view.project.explores
         .filter(
             ({ sourceId }) =>
                 getSource(view.project, sourceId).kind === 'modelled',
         )
-        .filter(
-            (explore) =>
-                `${explore.label} ${explore.name}`
-                    .toLowerCase()
-                    .includes(query) && isListed(explore),
-        )
+        .filter(isMatch)
         .sort((a, b) => a.label.localeCompare(b.label));
     const warehouse = view.tree.nodes.find(
         ({ ref }) => ref.type === 'kind' && ref.kind === 'modelled',
@@ -344,17 +342,15 @@ const Rail: FC<
             ? [...firstModels, openModelRow]
             : firstModels;
     // Live and file sources are taggable models too, so they stay when the agent reaches one
-    const reachesLens = (node: TreeNode): boolean =>
-        node.ref.type === 'explore'
-            ? isListed(getExplore(view.project, node.ref.exploreId))
-            : node.ref.type === 'source'
-              ? view.project.explores.some(
-                    (explore) =>
-                        node.ref.type === 'source' &&
-                        explore.sourceId === node.ref.sourceId &&
-                        isListed(explore),
-                )
-              : node.children.some(reachesLens);
+    const reachesLens = ({ ref, children }: TreeNode): boolean => {
+        if (ref.type === 'explore')
+            return isListed(getExplore(view.project, ref.exploreId));
+        if (ref.type !== 'source') return children.some(reachesLens);
+        const { sourceId } = ref;
+        return view.project.explores.some(
+            (explore) => explore.sourceId === sourceId && isListed(explore),
+        );
+    };
     const otherSources = inCode
         ? []
         : view.tree.nodes
@@ -369,12 +365,7 @@ const Rail: FC<
         ({ sourceId }) => getSource(view.project, sourceId).kind === 'sqlViews',
     );
     const views = allViews
-        .filter(
-            (explore) =>
-                `${explore.label} ${explore.name}`
-                    .toLowerCase()
-                    .includes(query) && isListed(explore),
-        )
+        .filter(isMatch)
         .sort((a, b) => a.label.localeCompare(b.label));
     const areViewsOpen = toggled.views ?? true;
     const hasModelsSection = view.project.explores.some(
@@ -449,8 +440,8 @@ const Rail: FC<
                 {view.project.agents.length > 0 && !inCode ? (
                     <AgentFilterMenu
                         agents={view.project.agents}
-                        selectedUuid={lens.agentUuid}
-                        onSelect={lens.setAgentUuid}
+                        selectedUuid={lensAgent?.uuid ?? null}
+                        onSelect={setLensAgentUuid}
                     />
                 ) : null}
             </Box>
@@ -465,11 +456,7 @@ const Rail: FC<
                             maw={240}
                             position="right"
                             withinPortal
-                            label={`${
-                                lensAgent.tags && lensAgent.tags.length > 0
-                                    ? `Sees models and fields tagged ${lensAgent.tags.join(', ')}.`
-                                    : 'Has no tags, so it sees every model.'
-                            } Editing is off while you view as an agent.`}
+                            label={`${agentScopeText(lensAgent)} Editing is off while you view as an agent.`}
                         >
                             <Box className={classes.lensName}>
                                 <LightdashUserAvatar
@@ -494,7 +481,7 @@ const Rail: FC<
                             type="button"
                             className={classes.lensClear}
                             aria-label="Stop viewing as this agent"
-                            onClick={() => lens.setAgentUuid(null)}
+                            onClick={() => setLensAgentUuid(null)}
                         >
                             <MantineIcon icon={IconX} size={12} />
                         </button>

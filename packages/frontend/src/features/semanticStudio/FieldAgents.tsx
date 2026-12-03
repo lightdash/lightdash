@@ -2,11 +2,8 @@ import { type AgentExposure } from '@lightdash/common';
 import { Anchor, Text } from '@mantine/core';
 import { Fragment, type FC } from 'react';
 import { Link } from 'react-router';
-import { agentExposureText, getAgentSettingsPath } from './exposure';
+import { agentExposureText, getAgentSettingsPath, quoted } from './exposure';
 import classes from './Workspace.module.css';
-
-const quoted = (tags: string[] | null) =>
-    (tags ?? []).map((tag) => `"${tag}"`).join(' or ');
 
 const AgentLink: FC<{ projectUuid: string; exposure: AgentExposure }> = ({
     projectUuid,
@@ -34,7 +31,8 @@ export const FieldAgentsFact: FC<{
                 <Fragment key={exposure.agent.uuid}>
                     Hidden from{' '}
                     <AgentLink projectUuid={projectUuid} exposure={exposure} />,
-                    which needs the tag {quoted(exposure.agent.tags)}.{' '}
+                    which needs the tag{' '}
+                    {quoted(exposure.agent.tags ?? [], ' or ')}.{' '}
                 </Fragment>
             ))}
             {visibleTo.length > 0 ? 'Visible to ' : null}

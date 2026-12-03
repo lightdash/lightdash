@@ -1,9 +1,14 @@
-import { type AgentExposure, type ExposureAgent } from '@lightdash/common';
+import { assertUnreachable, type AgentExposure } from '@lightdash/common';
 import { Anchor, Box, Text, Title } from '@mantine/core';
+import { upperFirst } from 'es-toolkit/compat';
 import { type FC } from 'react';
 import { Link } from 'react-router';
-import { agentExposureText, getAgentSettingsPath } from './exposure';
-import { type Explore } from './model';
+import {
+    agentBlockedReason,
+    agentScopeText,
+    getAgentSettingsPath,
+} from './exposure';
+import { type Explore, type StudioAgent } from './model';
 import { NodeIcon } from './shared';
 import { type ViewModel } from './useSemanticStudio';
 import classes from './Workspace.module.css';
@@ -18,19 +23,15 @@ const reachLabel = (exposure: AgentExposure) => {
             return `Only fields tagged ${exposure.tags.join(', ')}`;
         case 'partial':
             return `${exposure.visibleFields} of ${exposure.totalFields} fields`;
-        case 'none': {
-            const reason = agentExposureText(exposure)
-                .replace(/^can't use it: /, '')
-                .replaceAll('`', '');
-            return reason.charAt(0).toUpperCase() + reason.slice(1);
-        }
+        case 'none':
+            return upperFirst(agentBlockedReason(exposure));
         default:
-            return '';
+            return assertUnreachable(exposure, 'Unknown agent exposure');
     }
 };
 
 /** One agent's world: the models it reaches, and the ones it can't with why. */
-export const WorkspaceAgent: FC<{ view: ViewModel; agent: ExposureAgent }> = ({
+export const WorkspaceAgent: FC<{ view: ViewModel; agent: StudioAgent }> = ({
     view,
     agent,
 }) => {
@@ -56,16 +57,13 @@ export const WorkspaceAgent: FC<{ view: ViewModel; agent: ExposureAgent }> = ({
             rows: rows.filter(({ exposure }) => exposure.access === 'none'),
         },
     ].filter((group) => group.rows.length > 0);
-    const tags = agent.tags ?? [];
     return (
         <Box className={classes.object}>
             <Box className={classes.pane}>
                 <Box className={classes.header}>
                     <Title order={3}>{agent.name}</Title>
                     <Text fz="sm" c="dimmed">
-                        {tags.length === 0
-                            ? 'It has no tags, so it sees every model in the table selection.'
-                            : `It sees models and fields tagged ${tags.join(', ')}.`}{' '}
+                        {agentScopeText(agent)}{' '}
                         <Anchor
                             component={Link}
                             to={getAgentSettingsPath(

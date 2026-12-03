@@ -1072,7 +1072,7 @@
     padding: 0 8px;
 }
 
-/* The agents sit under the lists, always in reach; one picked filters everything above */
+/* The open model stays listed when the agent filter would hide it */
 .row[data-off-filter] {
     opacity: 0.5;
 }
@@ -1095,7 +1095,7 @@
 .lensSection {
     flex: none;
     margin: 0 8px 8px;
-    padding: 6px 6px 6px;
+    padding: 6px;
     border-radius: var(--mantine-radius-md);
     background: var(--mantine-color-blue-light);
 }
@@ -1120,11 +1120,6 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: inherit;
-    text-align: left;
     cursor: default;
 }
 

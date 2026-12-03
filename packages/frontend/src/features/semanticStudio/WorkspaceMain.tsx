@@ -1,6 +1,6 @@
 import { Box } from '@mantine/core';
-import { useContext, type FC, type ReactNode } from 'react';
-import { AgentLensContext } from './exposure';
+import { type FC, type ReactNode } from 'react';
+import { useAgentLens } from './exposure';
 import {
     LiveExploreEditAction,
     LiveExploreNotInUseBadge,
@@ -24,9 +24,7 @@ export const WorkspaceMain: FC<{
     canBuild: boolean;
 }> = ({ view, openTable, fallback, code, canBuild }) => {
     const keepsDraft = useKeepsSemanticLayerDraft(view.project.id);
-    const { agentUuid } = useContext(AgentLensContext);
-    const lensAgent =
-        view.project.agents.find(({ uuid }) => uuid === agentUuid) ?? null;
+    const { agent: lensAgent } = useAgentLens(view.project.agents);
     if (openTable !== null) {
         return (
             <Box className={classes.object}>

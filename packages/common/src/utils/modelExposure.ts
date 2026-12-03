@@ -122,20 +122,18 @@ type ExposureTable = {
     metrics: Record<string, ExposureField>;
 };
 
+const fieldsOf = (table: ExposureTable): ExposureField[] => [
+    ...Object.values(table.dimensions),
+    ...Object.values(table.metrics),
+];
+
+// Time intervals (order_date_month, ...) count as their base field
 const countFields = (tables: Record<string, ExposureTable>) =>
-    Object.values(tables).reduce(
-        (sum, table) =>
-            sum +
-            [
-                ...Object.values(table.dimensions),
-                ...Object.values(table.metrics),
-                // Time intervals (order_date_month, ...) count as their base field
-            ].filter(
-                (field) =>
-                    !field.hidden && !field.timeIntervalBaseDimensionName,
-            ).length,
-        0,
-    );
+    Object.values(tables)
+        .flatMap(fieldsOf)
+        .filter(
+            (field) => !field.hidden && !field.timeIntervalBaseDimensionName,
+        ).length;
 
 /** What each agent can use of a model, from the compiled explore: exact down to its fields. */
 export const getModelExposure = (
@@ -165,10 +163,7 @@ export const getModelExposure = (
                 const joinedMatch = Object.entries(explore.tables).some(
                     ([name, table]) =>
                         name !== explore.baseTable &&
-                        [
-                            ...Object.values(table.dimensions),
-                            ...Object.values(table.metrics),
-                        ].some(
+                        fieldsOf(table).some(
                             (field) =>
                                 field.tags !== undefined &&
                                 isTaggedForAgent(field.tags, agent.tags),

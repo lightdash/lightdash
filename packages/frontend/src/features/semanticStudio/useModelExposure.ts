@@ -1,5 +1,6 @@
 import {
     filterExploreByTags,
+    getFields,
     getItemId,
     getModelExposure,
     type ModelExposure,
@@ -36,14 +37,7 @@ export const useModelExposure = (
             });
             visibleTo.set(
                 agent.uuid,
-                new Set(
-                    Object.values(visible?.tables ?? {}).flatMap((table) =>
-                        [
-                            ...Object.values(table.dimensions),
-                            ...Object.values(table.metrics),
-                        ].map(getItemId),
-                    ),
-                ),
+                new Set(visible ? getFields(visible).map(getItemId) : []),
             );
         });
         return { exposure, visibleTo };

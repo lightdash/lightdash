@@ -14,7 +14,6 @@ import dayjs from 'dayjs';
 import { uniqBy } from 'es-toolkit/compat';
 import {
     Fragment,
-    useContext,
     useEffect,
     useRef,
     useState,
@@ -29,7 +28,7 @@ import useHealth from '../../hooks/health/useHealth';
 import { useExploreByProjectUuid } from '../../hooks/useExplore';
 import { useTableFields } from '../sqlRunner/hooks/useTableFields';
 import { CodeSnippet } from './CodeSnippet';
-import { AgentLensContext } from './exposure';
+import { useAgentLens } from './exposure';
 import { FieldAgentsFact, FieldAgentsHint } from './FieldAgents';
 import { FieldCode, type FieldWord } from './FieldCode';
 import { JoinDiagram } from './JoinDiagram';
@@ -450,8 +449,10 @@ export const ModelPage: FC<
             .filter(({ hiddenIds }) => !hiddenIds?.has(id))
             .map(({ exposure }) => exposure);
     // Viewed as an agent, the fields it can't see fade
-    const { agentUuid: lensUuid, setAgentUuid: setLensUuid } =
-        useContext(AgentLensContext);
+    const { agent: lensAgent, setAgentUuid: setLensUuid } = useAgentLens(
+        view.project.agents,
+    );
+    const lensUuid = lensAgent?.uuid ?? null;
     const lensHidden =
         agentFields.find(({ exposure }) => exposure.agent.uuid === lensUuid)
             ?.hiddenIds ?? null;
@@ -593,6 +594,7 @@ export const ModelPage: FC<
                         ) : null}
                         {own.map((field) => {
                             const isOpen = open === field.id;
+                            const hiddenFrom = hiddenFromOf(field.id);
                             const yml = files.find((file) =>
                                 /^ya?ml$/.test(extensionOf(nameOf(file))),
                             );
@@ -635,17 +637,9 @@ export const ModelPage: FC<
                                             >
                                                 {field.label}
                                             </Text>
-                                            {hiddenFromOf(field.id).length >
-                                            0 ? (
+                                            {hiddenFrom.length > 0 ? (
                                                 <Tooltip
-                                                    label={`Hidden from ${hiddenFromOf(
-                                                        field.id,
-                                                    )
-                                                        .map(
-                                                            ({ agent }) =>
-                                                                agent.name,
-                                                        )
-                                                        .join(', ')}`}
+                                                    label={`Hidden from ${hiddenFrom.map(({ agent }) => agent.name).join(', ')}`}
                                                     openDelay={300}
                                                 >
                                                     <MantineIcon
@@ -731,9 +725,7 @@ export const ModelPage: FC<
                                                         projectUuid={
                                                             projectUuid
                                                         }
-                                                        hiddenFrom={hiddenFromOf(
-                                                            field.id,
-                                                        )}
+                                                        hiddenFrom={hiddenFrom}
                                                         visibleTo={visibleToOf(
                                                             field.id,
                                                         )}
