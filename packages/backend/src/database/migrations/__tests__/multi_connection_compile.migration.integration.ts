@@ -966,6 +966,7 @@ describe('Multi-connection compile on the real schema', () => {
                     replaceYamlTags: async () => ({
                         yamlTagsToCreateOrUpdate: [],
                     }),
+                    getYamlTags: async () => [],
                 },
                 projectParametersModel: {
                     replace: async () => {},
