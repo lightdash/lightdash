@@ -146,19 +146,15 @@ export const isAllowedInDemo = (method: string, path: string): boolean =>
  * In demo mode, refuses every POST, PUT, PATCH and DELETE that is not on
  * `DEMO_MODE_ALLOWED_WRITES`. Does nothing in any other mode.
  */
-export const createDemoModeWriteGuard = ({
-    mode,
-}: {
-    mode: LightdashMode;
-}): RequestHandler => {
-    if (mode !== LightdashMode.DEMO) {
-        return (_req, _res, next) => next();
-    }
-    return (req, _res, next) => {
-        if (isAllowedInDemo(req.method, req.path)) {
+export const createDemoModeWriteGuard =
+    ({ mode }: { mode: LightdashMode }): RequestHandler =>
+    (req, _res, next) => {
+        if (
+            mode !== LightdashMode.DEMO ||
+            isAllowedInDemo(req.method, req.path)
+        ) {
             next();
             return;
         }
         next(new AuthorizationError('Action not available in demo'));
     };
-};
