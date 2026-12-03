@@ -1434,7 +1434,7 @@ describe('ProjectModel', () => {
                         name: 'orders',
                         label: 'Orders',
                         tags: [],
-                        baseTableFieldTags: ['sales'],
+                        baseTableFieldTags: ['sales', null, 'sales'],
                     },
                 ]);
 
