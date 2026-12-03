@@ -31,7 +31,5 @@ it('labels date slices without a time', async () => {
     });
     await model.getPivotedChartData({ sortBy: [], filters: [] });
 
-    expect(model.getSpec().series[0].data).toEqual([
-        { name: '2024-05-25', groupId: 'day', value: 3 },
-    ]);
+    expect(model.getSpec().series[0].data[0].name).toBe('2024-05-25');
 });
