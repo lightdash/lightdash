@@ -849,9 +849,21 @@ A project update that sets the dbt connection to "none" removes the first
 source in the same way as the removal endpoint. This does not apply to a
 preview project.
 
+While the project has no dbt connection of its own and keeps the record of
+the explore names of its removed first source, the name of that source is
+reserved. The sources API refuses to add a source with that name or to rename a
+source to it, with "The name "<name>" belongs to the first source of this
+project, which was removed. Choose another name for this source." A join
+`<name>__<model name>` is skipped with "the model is not available in this
+project" until the first source returns under its own name. A source that
+took the name before this rule keeps it, and an edit that keeps its name is
+still saved.
+
 When the project gets a dbt connection again and another source uses the
 stored name of the first source, the first source takes a free name with a
-number, for example `dbt_project_2`. The project row gets the same name.
+number, for example `dbt_project_2`. The project row gets the same name. This
+happens only when a source took the name before the reservation, or when the
+project keeps no record of the explore names of its first source.
 
 The flag is a one-way switch for a project in one of these states:
 
@@ -865,7 +877,8 @@ The flag is a one-way switch for a project in one of these states:
 With the flag off, a refresh of such a project fails at the start with a
 message that names the flag. Nothing is deleted. The sources list of a project
 with no dbt connection of its own and with sources shows only the stored
-sources, so the name of the removed first source is free.
+sources, so the name of the removed first source is free. With the flag off,
+the sources API does not reserve that name.
 
 An uploaded manifest source is not one of these states. A refresh with the flag
 off compiles a manifest source as before, also when the source was added with
