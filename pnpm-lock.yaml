@@ -1239,6 +1239,9 @@ importers:
       peggy:
         specifier: 4.2.0
         version: 4.2.0
+      tsrs:
+        specifier: 7.1.0-beta.tsrs6
+        version: 7.1.0-beta.tsrs6
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -1903,6 +1906,9 @@ importers:
       react-dom:
         specifier: 19.3.0
         version: 19.3.0(react@19.3.0)
+      tsrs:
+        specifier: 7.1.0-beta.tsrs6
+        version: 7.1.0-beta.tsrs6
       typescript:
         specifier: 7.0.2
         version: 7.0.2

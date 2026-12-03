@@ -13720,7 +13720,7 @@ export class AsyncQueryService extends ProjectService {
                         | 'columnCount'
                         | 'truncated'
                     >,
-                ) => {
+                ) =>
                     void source.logCall({
                         queryUuid,
                         context,
@@ -13730,7 +13730,6 @@ export class AsyncQueryService extends ProjectService {
                         cacheHit: false,
                         ...call,
                     });
-                };
                 try {
                     const { result, shaped } =
                         await this.traceComposerQueryStage(
