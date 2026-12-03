@@ -462,6 +462,8 @@ export type TableChart = {
     conditionalFormattings?: ConditionalFormattingConfig[];
     /** Display metrics as rows instead of columns */
     metricsAsRows?: boolean;
+    /** Width in px of the metric names column shown when metricsAsRows is on */
+    metricLabelColumnWidth?: number;
     /** Limit displayed rows to first/last N */
     rowLimit?: RowLimit;
 };

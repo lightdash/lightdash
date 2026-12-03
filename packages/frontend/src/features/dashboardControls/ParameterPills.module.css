@@ -22,3 +22,8 @@
     inline-size: var(--parameter-remove-size);
     block-size: var(--parameter-remove-size);
 }
+
+/* An embed's contract class around the pills: no box, so the bar lays them out */
+.group {
+    display: contents;
+}

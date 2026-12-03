@@ -242,10 +242,10 @@ const appliesTo = () =>
         .getByRole('button', { name: /^Applies to/ })
         .getAttribute('aria-label');
 const valueInput = () => screen.getByTestId('value-input');
-// The name is text; its pencil turns it into an input
+// The name is a button that turns into an input
 const nameInput = () => {
     if (screen.queryByLabelText('Name') === null)
-        fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+        fireEvent.click(screen.getByRole('button', { name: /^Rename / }));
     return screen.getByLabelText('Name');
 };
 
@@ -876,7 +876,9 @@ describe('EditorPopover', () => {
             expect(
                 screen.getByRole('dialog', { name: 'Order status' }),
             ).toBeInTheDocument();
-            expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+            expect(
+                screen.queryByRole('button', { name: /^Rename/ }),
+            ).toBeNull();
             expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
         });
 

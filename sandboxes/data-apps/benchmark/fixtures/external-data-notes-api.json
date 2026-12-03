@@ -1,0 +1,24 @@
+{
+  "alias": "notes-api",
+  "name": "Team notes",
+  "instructions": "The team's own notes service. Notes are stored here, per region.",
+  "signature": "client.externalFetch(alias: string, opts: { method?: 'GET' | 'POST'; path: string; query?: Record<string, string>; body?: unknown }): Promise<{ status: number; contentType: string | null; headers: Record<string, string>; body: unknown }>",
+  "origin": "https://notes.example.com",
+  "requestUrl": "https://notes.example.com + path  (your path is appended to the origin verbatim). Example full URL: https://notes.example.com/v1/notes",
+  "howToCall": "const result = await client.externalFetch('notes-api', { method: 'GET', path: '/v1/notes', query: { /* string values only */ } });\nconst data = result.body;",
+  "rules": [
+    "query is Record<string, string> — EVERY value must be a string.",
+    "path is the COMPLETE path appended to the origin and must start with one of allowedPathPrefixes.",
+    "method must be one of allowedMethods.",
+    "Auth is injected by Lightdash — never include credentials, API keys, or headers."
+  ],
+  "allowedMethods": ["GET", "POST"],
+  "allowedPathPrefixes": ["/v1/notes"],
+  "samples": [
+    {
+      "label": "List notes for a region",
+      "request": { "method": "GET", "path": "/v1/notes", "query": { "region": "EMEA" } },
+      "response": { "notes": [{ "id": "n1", "region": "EMEA", "text": "Q3 dip was the pricing change." }] }
+    }
+  ]
+}

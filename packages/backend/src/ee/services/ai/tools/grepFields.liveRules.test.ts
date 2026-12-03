@@ -139,12 +139,12 @@ const grep = async (patterns: string[]) => {
     };
 };
 
-describe('grepFields on live data source explores', () => {
+describe('grepFields on live source explores', () => {
     it('gives the row cap, each matched field’s operators and the combinations that clash', async () => {
         const { result } = await grep(['stage|owner']);
 
         expect(result).toContain(
-            'live data source (HubSpot): one query returns at most 1000 rows',
+            'live source (HubSpot): one query returns at most 1000 rows',
         );
         expect(result).toContain(
             "hubspot_deals_owner_email can't run with hubspot_deals_close_date: Owners are read separately from deals.",

@@ -45,7 +45,10 @@ const itemsMap = {
     },
 } as unknown as ItemsMap;
 
-const setup = ({ ambientEnabled = true } = {}) => {
+const setup = ({
+    ambientEnabled = true,
+    copilotConfig = { providers: {} },
+}: { ambientEnabled?: boolean; copilotConfig?: object } = {}) => {
     const analytics = { track: vi.fn() };
     const service = new AiService({
         lightdashConfig: lightdashConfigMock,
@@ -57,7 +60,7 @@ const setup = ({ ambientEnabled = true } = {}) => {
             get: vi.fn().mockResolvedValue({ enabled: ambientEnabled }),
         },
         orgAiCopilotConfigResolver: {
-            getCopilotConfig: vi.fn().mockResolvedValue({ providers: {} }),
+            getCopilotConfig: vi.fn().mockResolvedValue(copilotConfig),
             getAccessibleModelIds: vi.fn(),
         },
     } as unknown as ConstructorParameters<typeof AiService>[0]);
@@ -121,5 +124,27 @@ describe('generateCustomViz', () => {
             service.generateCustomViz(request(makeUser())),
         ).rejects.toThrow('Ambient AI is not available');
         expect(generateText).not.toHaveBeenCalled();
+    });
+
+    it("runs on the organization's own provider instead of the instance Anthropic key", async () => {
+        const { service } = setup({
+            ambientEnabled: false,
+            copilotConfig: {
+                providers: {
+                    anthropic: { apiKey: 'instance-key' },
+                    openai: { apiKey: 'org-key' },
+                },
+                defaultProvider: 'openai',
+                byoProviders: ['openai'],
+            },
+        });
+        vi.mocked(generateText).mockResolvedValue({
+            output: { spec: '{}' },
+            usage: {},
+        } as never);
+
+        await service.generateCustomViz(request(makeUser()));
+
+        expect(vi.mocked(generateText).mock.calls[0][0].model).toBe('test');
     });
 });

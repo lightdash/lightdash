@@ -103,6 +103,14 @@ describe('useTableConfig', () => {
         });
     });
 
+    it('keeps the metric names column width through save and reload', () => {
+        const { result } = render({ metricsAsRows: true });
+        act(() => result.current.setMetricLabelColumnWidth(180));
+        const saved = result.current.validConfig;
+        expect(saved.metricLabelColumnWidth).toBe(180);
+        expect(render(saved).result.current.metricLabelColumnWidth).toBe(180);
+    });
+
     it('toggles flags', () => {
         const { result } = render(undefined);
         act(() => result.current.toggle('showColumnCalculation'));

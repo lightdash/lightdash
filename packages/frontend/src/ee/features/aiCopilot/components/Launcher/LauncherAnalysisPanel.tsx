@@ -8,6 +8,7 @@ import {
     Box,
     Button,
     Center,
+    Collapse,
     Group,
     Paper,
     ScrollArea,
@@ -16,14 +17,17 @@ import {
     Text,
     Tooltip,
 } from '@mantine/core';
+import { useDisclosure } from '@mantine/hooks';
 import {
+    IconChevronDown,
+    IconChevronRight,
     IconMinus,
     IconRefresh,
     IconSparkles,
     IconZoomIn,
 } from '@tabler/icons-react';
 import MDEditor from '@uiw/react-md-editor';
-import { useState, type CSSProperties, type FC } from 'react';
+import { useState, type CSSProperties, type FC, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import Callout from '../../../../../components/common/Callout';
 import EmptyStateLoader from '../../../../../components/common/EmptyStateLoader';
@@ -35,6 +39,7 @@ import {
     UNAVAILABLE_SETTINGS_PATH,
     type DataAppAnalysisUnavailableReason,
 } from '../../../../../features/apps/analysis/useDataAppAnalysisAvailability';
+import { useTimeAgo } from '../../../../../hooks/useTimeAgo';
 import useApp from '../../../../../providers/App/useApp';
 import { rehypeRemoveHeaderLinks } from '../../../../../utils/markdownUtils';
 import { closePanel } from '../../store/aiAgentLauncherSlice';
@@ -193,6 +198,73 @@ const CompactAnomalyCard: FC<{
     );
 };
 
+// About the analysis, not part of it: one quiet line each until asked for.
+const Detail: FC<{ label: string; children: ReactNode }> = ({
+    label,
+    children,
+}) => {
+    const [opened, { toggle }] = useDisclosure(false);
+    return (
+        <Stack gap="xxs" align="flex-start">
+            <Button
+                size="compact-xs"
+                variant="subtle"
+                color="gray"
+                leftSection={
+                    <MantineIcon
+                        icon={opened ? IconChevronDown : IconChevronRight}
+                        size={14}
+                    />
+                }
+                onClick={toggle}
+                aria-expanded={opened}
+            >
+                {label}
+            </Button>
+            <Collapse expanded={opened}>
+                <Box className={styles.detail}>{children}</Box>
+            </Collapse>
+        </Stack>
+    );
+};
+
+const AnalysisDetails: FC<{
+    limitations: string[];
+    generatedAt: Date | string;
+    dataAsOf: string | null;
+    queryCount: number;
+    scope: string;
+}> = ({ limitations, generatedAt, dataAsOf, queryCount, scope }) => {
+    const timeAgo = useTimeAgo(generatedAt);
+    return (
+        <Stack gap="xxs" className={styles.about}>
+            {limitations.length > 0 && (
+                <Detail label={`Limitations · ${limitations.length}`}>
+                    <ul className={styles.limitations}>
+                        {limitations.map((limitation) => (
+                            <li key={limitation}>{limitation}</li>
+                        ))}
+                    </ul>
+                </Detail>
+            )}
+            {dataAsOf && <Detail label="Data period">{dataAsOf}</Detail>}
+            <Detail
+                label={
+                    queryCount > 0
+                        ? `Scope · ${queryCount} ${queryCount === 1 ? 'query' : 'queries'}`
+                        : 'Scope'
+                }
+            >
+                {scope}
+            </Detail>
+            <Detail label={`Generated · ${timeAgo}`}>
+                By AI from the data on this page, on{' '}
+                {new Date(generatedAt).toLocaleString()}
+            </Detail>
+        </Stack>
+    );
+};
+
 type Props = {
     adapter: LauncherAnalysisAdapter;
     transitionStyle?: CSSProperties;
@@ -207,6 +279,7 @@ export const LauncherAnalysisPanel: FC<Props> = ({
     const {
         sources,
         inFlight,
+        lookupPending,
         state,
         investigations,
         analyse,
@@ -223,6 +296,11 @@ export const LauncherAnalysisPanel: FC<Props> = ({
 
     const canAnalyse =
         availability.status === 'available' && sources.length > 0 && !inFlight;
+    const scope = `The queries this view ran for the current filters; ${
+        targetKind === 'app'
+            ? 'hidden tabs may be included'
+            : 'charts on the active tab only'
+    }`;
 
     return (
         <LauncherPanelFrame transitionStyle={transitionStyle}>
@@ -273,20 +351,21 @@ export const LauncherAnalysisPanel: FC<Props> = ({
                         )}
                         {availability.status === 'available' && (
                             <>
-                                <Text fz="xs" c="dimmed">
-                                    Based on the queries this view ran for the
-                                    current filters
-                                    {sources.length > 0
-                                        ? ` (${sources.length})`
-                                        : ''}
-                                    {targetKind === 'app'
-                                        ? '; hidden tabs may be included.'
-                                        : '; charts on the active tab only.'}
-                                    {inFlight
-                                        ? ' Waiting for queries to finish.'
-                                        : ''}
-                                </Text>
-                                {state.status === 'idle' && (
+                                {state.status !== 'ready' && (
+                                    <Text fz="xs" c="dimmed">
+                                        Based on{' '}
+                                        {scope.charAt(0).toLowerCase() +
+                                            scope.slice(1)}
+                                        .
+                                        {inFlight
+                                            ? ' Waiting for queries to finish.'
+                                            : ''}
+                                    </Text>
+                                )}
+                                {state.status === 'idle' && lookupPending && (
+                                    <EmptyStateLoader title="Checking for a saved analysis…" />
+                                )}
+                                {state.status === 'idle' && !lookupPending && (
                                     <Center py="xl">
                                         <Stack gap="xs" align="center">
                                             <Button
@@ -338,7 +417,7 @@ export const LauncherAnalysisPanel: FC<Props> = ({
                                             <Text fz="sm" fw={600}>
                                                 {state.analysis.headline}
                                             </Text>
-                                            <Text fz="sm" c="dimmed">
+                                            <Text fz="sm">
                                                 {state.analysis.summary}
                                             </Text>
                                         </Stack>
@@ -388,7 +467,7 @@ export const LauncherAnalysisPanel: FC<Props> = ({
                                                             canInvestigate={
                                                                 selectedAgentUuid !==
                                                                     null &&
-                                                                !state.stale
+                                                                !state.viewDiffers
                                                             }
                                                             canContinue={
                                                                 canContinueInAskAi
@@ -414,36 +493,21 @@ export const LauncherAnalysisPanel: FC<Props> = ({
                                                 )}
                                             </Stack>
                                         )}
-                                        {state.analysis.limitations.length >
-                                            0 && (
-                                            <Callout
-                                                variant="info"
-                                                title="Limitations"
-                                            >
-                                                <Stack gap={4}>
-                                                    {state.analysis.limitations.map(
-                                                        (limitation) => (
-                                                            <Text
-                                                                key={limitation}
-                                                                fz="xs"
-                                                            >
-                                                                {limitation}
-                                                            </Text>
-                                                        ),
-                                                    )}
-                                                </Stack>
-                                            </Callout>
-                                        )}
-                                        <Text fz="xs" c="dimmed">
-                                            AI-generated from the data on this
-                                            page
-                                            {state.analysis.dataAsOf
-                                                ? ` · Data as of ${state.analysis.dataAsOf}`
-                                                : ''}
-                                            {` · Generated ${new Date(
-                                                state.analysis.generatedAt,
-                                            ).toLocaleString()}`}
-                                        </Text>
+                                        <AnalysisDetails
+                                            limitations={
+                                                state.analysis.limitations
+                                            }
+                                            generatedAt={
+                                                state.analysis.generatedAt
+                                            }
+                                            dataAsOf={state.analysis.dataAsOf}
+                                            queryCount={sources.length}
+                                            scope={
+                                                inFlight
+                                                    ? `${scope}. Waiting for queries to finish.`
+                                                    : `${scope}.`
+                                            }
+                                        />
                                     </>
                                 )}
                             </>

@@ -1,0 +1,13 @@
+balance_id,customer_id,account_type,balance_date,balance
+1,cust-001,checking,2024-01-01,100
+2,cust-001,savings,2024-01-01,110
+3,cust-001,checking,2024-02-10,140
+4,cust-001,savings,2024-02-10,150
+5,cust-001,checking,2024-03-15,200
+6,cust-001,savings,2024-03-30,210
+7,cust-001,checking,2025-02-15,280
+8,cust-001,savings,2025-02-15,290
+9,cust-001,checking,2025-03-20,300
+10,cust-001,savings,2025-03-20,310
+11,cust-002,checking,2025-03-30,200
+12,cust-002,savings,2025-03-30,310

@@ -1,5 +1,5 @@
 /**
- * How long a live data source's results are reused, how often they are, and
+ * How long a live source's results are reused, how often they are, and
  * clearing them. The duration is one choice with nothing to review, so it
  * saves as soon as it is made.
  */

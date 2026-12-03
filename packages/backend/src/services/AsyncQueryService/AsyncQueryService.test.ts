@@ -2263,7 +2263,7 @@ describe('AsyncQueryService', () => {
         });
     });
 
-    describe('live data source result sharing', () => {
+    describe('live source result sharing', () => {
         const setup = ({
             latest,
             running = null,
@@ -2525,7 +2525,7 @@ describe('AsyncQueryService', () => {
         });
     });
 
-    describe('metric queries on live data source explores', () => {
+    describe('metric queries on live source explores', () => {
         const CONNECTION_UUID = '03386598-7a51-45b2-b1f9-5ef55bd09016';
         const [apiExplore] = buildLiveExplores({
             connectionUuid: CONNECTION_UUID,
@@ -9303,10 +9303,6 @@ describe('AsyncQueryService', () => {
             status: QueryHistoryStatus.READY,
         } as QueryHistory;
         vi.mocked(service.queryHistoryModel.get).mockResolvedValue(history);
-        vi.spyOn(
-            service as AnyType,
-            'throwIfCannotReadQueryHistory',
-        ).mockResolvedValue(undefined);
         await expect(
             service.getAsyncQueryResults({
                 account: sessionAccount,
@@ -9533,6 +9529,194 @@ describe('AsyncQueryService', () => {
                     pageSize: 10,
                 }),
             ).rejects.toThrow(ForbiddenError);
+        });
+
+        describe('status polls', () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock);
+            const chartQuery = (status: QueryHistoryStatus): QueryHistory => ({
+                ...buildPendingAiQueryHistory(sessionAccount.user.id),
+                context: QueryExecutionContext.CHART,
+                status,
+                requestParameters: {
+                    chartUuid: 'chart-uuid',
+                } as ExecuteAsyncQueryRequestParams,
+            });
+            const poll = (row: QueryHistory, account = sessionAccount) => {
+                service.queryHistoryModel.get = vi.fn().mockResolvedValue(row);
+                return service.getAsyncQueryResults({
+                    account,
+                    projectUuid,
+                    queryUuid: 'test-query-uuid',
+                });
+            };
+
+            beforeEach(() => {
+                (service as AnyType).savedChartModel = {
+                    get: vi
+                        .fn()
+                        .mockRejectedValue(
+                            new ForbiddenError(
+                                "You don't have access to this chart",
+                            ),
+                        ),
+                };
+                vi.spyOn(
+                    service,
+                    'assertCanReadStoredResults',
+                ).mockRejectedValue(
+                    new ForbiddenError('Stored results refused'),
+                );
+            });
+
+            test.each([
+                QueryHistoryStatus.PENDING,
+                QueryHistoryStatus.QUEUED,
+                QueryHistoryStatus.EXECUTING,
+                QueryHistoryStatus.CANCELLED,
+            ])(
+                'a %s poll returns its status without the chart or stored-results checks',
+                async (status) => {
+                    await expect(poll(chartQuery(status))).resolves.toEqual({
+                        status,
+                        queryUuid: 'test-query-uuid',
+                    });
+                },
+            );
+
+            test.each([
+                QueryHistoryStatus.READY,
+                QueryHistoryStatus.ERROR,
+                QueryHistoryStatus.EXPIRED,
+            ])(
+                'a %s poll is refused to a caller without chart access',
+                async (status) => {
+                    await expect(poll(chartQuery(status))).rejects.toThrow(
+                        "You don't have access to this chart",
+                    );
+                },
+            );
+
+            test.each([
+                QueryHistoryStatus.READY,
+                QueryHistoryStatus.ERROR,
+                QueryHistoryStatus.EXPIRED,
+            ])(
+                'a %s poll is refused when the stored-results check refuses',
+                async (status) => {
+                    await expect(
+                        poll({
+                            ...chartQuery(status),
+                            requestParameters:
+                                {} as ExecuteAsyncQueryRequestParams,
+                        }),
+                    ).rejects.toThrow('Stored results refused');
+                },
+            );
+
+            test('a pending poll is refused to a caller who cannot view the project', async () => {
+                await expect(
+                    poll(chartQuery(QueryHistoryStatus.QUEUED), {
+                        ...sessionAccount,
+                        user: {
+                            ...sessionAccount.user,
+                            ability: new Ability<PossibleAbilities>([]),
+                        },
+                    } as Account),
+                ).rejects.toThrow(
+                    "You don't have access to this resource or action",
+                );
+            });
+
+            test('a pending poll is refused on an analytics project of another organization', async () => {
+                projectModel.getSummary.mockResolvedValueOnce({
+                    ...projectSummary,
+                    provisioningSource: 'analytics',
+                    organizationUuid: 'another-organization',
+                });
+                await expect(
+                    poll(chartQuery(QueryHistoryStatus.QUEUED)),
+                ).rejects.toThrow(
+                    'Analytics project belongs to another organization',
+                );
+            });
+
+            test('a pending poll from an embed token still runs the stored-results check', async () => {
+                await expect(
+                    poll(
+                        {
+                            ...buildPendingAiQueryHistory(
+                                'embed-write-user-uuid',
+                            ),
+                            status: QueryHistoryStatus.QUEUED,
+                        },
+                        buildEmbedAiAccount('embed-write-user-uuid'),
+                    ),
+                ).rejects.toThrow('Stored results refused');
+            });
+
+            test('a pending poll of an agent connection query still runs the stored-results check', async () => {
+                await expect(
+                    poll({
+                        ...chartQuery(QueryHistoryStatus.QUEUED),
+                        requestParameters: {} as ExecuteAsyncQueryRequestParams,
+                        agentIdentity: buildAgentIdentityClaim({
+                            subject: {
+                                type: 'user',
+                                uuid: sessionAccount.user.id,
+                            },
+                            surface: AgentActorSurface.CLI,
+                            clientId: 'lightdash-cli',
+                            agentConnectionGrant: {
+                                grantUuid: 'grant',
+                                revision: 1,
+                            },
+                        }),
+                    }),
+                ).rejects.toThrow('Stored results refused');
+            });
+
+            const ordinaryQuery = (): QueryHistory => ({
+                ...chartQuery(QueryHistoryStatus.QUEUED),
+                requestParameters: {} as ExecuteAsyncQueryRequestParams,
+            });
+
+            test('a pending poll from an agent connection token still runs the stored-results check', async () => {
+                await expect(
+                    poll(
+                        ordinaryQuery(),
+                        fromOauth(
+                            defaultSessionUser,
+                            {
+                                accessToken: 'connection-token',
+                                client: { id: 'lightdash-cli' },
+                            },
+                            null,
+                            { ...grantFixture(), revision: 1 },
+                        ),
+                    ),
+                ).rejects.toThrow('Stored results refused');
+            });
+
+            test('a pending poll inside an agent connection still runs the stored-results check', async () => {
+                await expect(
+                    withTestQueryAgent(
+                        sessionAccount,
+                        buildAgentIdentityClaim({
+                            subject: {
+                                type: 'user',
+                                uuid: sessionAccount.user.id,
+                            },
+                            surface: AgentActorSurface.CLI,
+                            clientId: 'lightdash-cli',
+                            agentConnectionGrant: {
+                                grantUuid: 'grant',
+                                revision: 1,
+                            },
+                        }),
+                        () => poll(ordinaryQuery()),
+                    ),
+                ).rejects.toThrow('Stored results refused');
+            });
         });
 
         test('Error and Status Scenarios - Combined', async () => {
@@ -16077,7 +16261,7 @@ describe('AsyncQueryService', () => {
             });
         });
 
-        describe('dashboard date zoom on a live data source tile', () => {
+        describe('dashboard date zoom on a live source tile', () => {
             const [liveExplore] = buildLiveExplores({
                 connectionUuid: '03386598-7a51-45b2-b1f9-5ef55bd09016',
                 sourceName: 'ga4_03386598',
@@ -16332,6 +16516,16 @@ describe('AsyncQueryService', () => {
                         parameters: { status: { only: ['tile-2'] } },
                     },
                 ];
+                const chartOnly = {
+                    ...viewer,
+                    user: {
+                        ...(viewer as RegisteredAccount).user,
+                        ability: new Ability<PossibleAbilities>([
+                            { subject: 'Project', action: ['view'] },
+                            { subject: 'SavedChart', action: ['view'] },
+                        ]),
+                    },
+                } as unknown as Account;
                 const runControlledTile = (
                     tileUuid: string,
                     overrides: Partial<Parameters<typeof runTile>[0]> = {},
@@ -16347,14 +16541,24 @@ describe('AsyncQueryService', () => {
                         ...overrides,
                     });
 
-                test('a composer tile run with no app state takes its own control value', async () => {
+                const runComposerTile = ({
+                    tileUuid = 'tile-1',
+                    account = viewer,
+                    parameterControls,
+                    excludedParameterKeys,
+                }: {
+                    tileUuid?: string;
+                    account?: Account;
+                    parameterControls?: DashboardParameterControl[];
+                    excludedParameterKeys?: string[];
+                }) => {
                     const service = buildService().service as AnyType;
                     Object.assign(service, {
                         dashboardModel: {
                             getDashboardParameterStateByIdOrSlug: vi.fn(
                                 async () => ({
                                     parameters: undefined,
-                                    parameterControls: sharedKeyControls,
+                                    parameterControls,
                                     spaceUuid: 'dashboard-space-uuid',
                                 }),
                             ),
@@ -16370,32 +16574,48 @@ describe('AsyncQueryService', () => {
                             findExploreContainingTable: vi.fn(async () => null),
                         },
                     });
-                    const tileContext = (tileUuid: string) =>
-                        service.getComposerTileContext({
-                            account: viewer,
-                            projectUuid,
-                            organizationUuid: 'organization-uuid',
-                            dashboardUuid: 'dashboard-uuid',
+                    return service.getComposerTileContext({
+                        account,
+                        projectUuid,
+                        organizationUuid: 'organization-uuid',
+                        dashboardUuid: 'dashboard-uuid',
+                        tileUuid,
+                        dashboardFilters: {
+                            dimensions: [],
+                            metrics: [],
+                            tableCalculations: [],
+                        },
+                        chartSavedValues: { status: 'Cancelled' },
+                        parameters: undefined,
+                        excludedParameterKeys,
+                    });
+                };
+
+                test('a composer tile run with no app state takes its own control value', async () => {
+                    const run = (tileUuid: string) =>
+                        runComposerTile({
                             tileUuid,
-                            dashboardFilters: {
-                                dimensions: [],
-                                metrics: [],
-                                tableCalculations: [],
-                            },
-                            chartSavedValues: { status: 'Cancelled' },
-                            parameters: undefined,
-                            excludedParameterKeys: undefined,
+                            parameterControls: sharedKeyControls,
                         });
-                    await expect(tileContext('tile-1')).resolves.toMatchObject({
+                    await expect(run('tile-1')).resolves.toMatchObject({
                         dashboardValues: { status: 'Shipped' },
                     });
-                    await expect(tileContext('tile-2')).resolves.toMatchObject({
+                    await expect(run('tile-2')).resolves.toMatchObject({
                         dashboardValues: { status: 'Returned' },
                     });
-                    await expect(tileContext('tile-3')).resolves.toMatchObject({
+                    await expect(run('tile-3')).resolves.toMatchObject({
                         dashboardValues: {},
                         excludedKeys: ['status'],
                     });
+                });
+
+                test('a composer tile run from the app needs view on the dashboard, with no saved controls too', async () => {
+                    await expect(
+                        runComposerTile({
+                            account: chartOnly,
+                            excludedParameterKeys: [],
+                        }),
+                    ).rejects.toThrow(ForbiddenError);
                 });
 
                 test('with the flag on, each tile runs with its own control value', async () => {
@@ -16408,16 +16628,6 @@ describe('AsyncQueryService', () => {
                 });
 
                 test("a user who can view the chart but not the dashboard cannot run its tiles with the dashboard's controls", async () => {
-                    const chartOnly = {
-                        ...viewer,
-                        user: {
-                            ...(viewer as RegisteredAccount).user,
-                            ability: new Ability<PossibleAbilities>([
-                                { subject: 'Project', action: ['view'] },
-                                { subject: 'SavedChart', action: ['view'] },
-                            ]),
-                        },
-                    } as unknown as Account;
                     await expect(
                         runControlledTile('tile-1', { account: chartOnly }),
                     ).rejects.toThrow(ForbiddenError);
@@ -26223,7 +26433,7 @@ describe('fresh stored result read boundary', () => {
         ).resolves.toMatchObject({ rows: [{}] });
     });
 
-    test('a live data source result is readable without looking up its placeholder explore', async () => {
+    test('a live source result is readable without looking up its placeholder explore', async () => {
         const f = setupRead();
         vi.mocked(f.service.projectModel.getExploreFromCache).mockRejectedValue(
             new NotFoundError(
@@ -26765,6 +26975,21 @@ describe('fresh execution producer to result reader', () => {
             updateClaimedQueryToError: vi.fn(
                 async (uuid: string, error: string) => {
                     Object.assign(rows.get(uuid)!, {
+                        status: QueryHistoryStatus.ERROR,
+                        error,
+                    });
+                    return 1;
+                },
+            ),
+            updateUnclaimedQueryToError: vi.fn(
+                async (uuid: string, error: string) => {
+                    const row = rows.get(uuid)!;
+                    if (
+                        row.status !== QueryHistoryStatus.PENDING &&
+                        row.status !== QueryHistoryStatus.QUEUED
+                    )
+                        return 0;
+                    Object.assign(row, {
                         status: QueryHistoryStatus.ERROR,
                         error,
                     });

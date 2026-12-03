@@ -19,7 +19,9 @@ import {
     SessionUser,
     type Account,
     type AgentWorkMarker,
+    type AiDashboardRuntimeOverrides,
     type DashboardDAO,
+    type ParametersValuesMap,
 } from '@lightdash/common';
 import { fromSession } from '../../../auth/account/account';
 import type { LightdashConfig } from '../../../config/parseConfig';
@@ -55,6 +57,10 @@ import {
     type PollingOptions,
 } from '../../../services/AsyncQueryService/types';
 import { BaseService } from '../../../services/BaseService';
+import {
+    getDashboardTileParameterLayer,
+    getDeliveryParameterControls,
+} from '../../../services/ProjectService/parameters';
 import { SchedulerService } from '../../../services/SchedulerService/SchedulerService';
 import { SchedulerAiAugmentationModel } from '../../models/SchedulerAiAugmentationModel';
 import { convertQueryResultsToCsv } from '../ai/utils/convertQueryResultsToCsv';
@@ -95,6 +101,9 @@ type Dependencies = {
     aiService: AiService;
     lightdashConfig: Pick<LightdashConfig, 'scheduler'>;
 };
+
+/** A tile's values from a delivery's per-control values */
+type TileParameters = (tileUuid: string) => ParametersValuesMap;
 
 export class SchedulerAiAugmentationService
     extends BaseService
@@ -459,12 +468,21 @@ export class SchedulerAiAugmentationService
             );
         }
 
+        const account = fromSession(creator);
+        const tileParameters =
+            dashboard &&
+            (await this.getDeliveryTileParameters(
+                account,
+                dashboard,
+                scheduler,
+            ));
         const deliveryContent = await this.getDeliveryContent({
-            account: fromSession(creator),
+            account,
             projectUuid,
             dashboard,
             scheduler,
             deliveryQueries,
+            tileParameters,
         });
 
         return this.aiAgentService.generateScheduledReport(creator, {
@@ -480,10 +498,12 @@ export class SchedulerAiAugmentationService
             dashboard: dashboard
                 ? {
                       dashboardUuid: dashboard.uuid,
-                      runtimeOverrides: getDashboardRuntimeOverrides(
-                          dashboard,
-                          scheduler,
-                      ),
+                      runtimeOverrides:
+                          SchedulerAiAugmentationService.getDashboardContextOverrides(
+                              dashboard,
+                              scheduler,
+                              tileParameters,
+                          ),
                   }
                 : null,
             sourceThreadUuid: augmentation.sourceThreadUuid,
@@ -524,6 +544,13 @@ export class SchedulerAiAugmentationService
             dashboard,
             scheduler,
             deliveryQueries,
+            tileParameters:
+                dashboard &&
+                (await this.getDeliveryTileParameters(
+                    account,
+                    dashboard,
+                    scheduler,
+                )),
         });
 
         return this.aiService.generateDeliverySummary(creator, {
@@ -543,12 +570,14 @@ export class SchedulerAiAugmentationService
         dashboard,
         scheduler,
         deliveryQueries,
+        tileParameters,
     }: {
         account: Account;
         projectUuid: string;
         dashboard: DashboardDAO | null;
         scheduler: SchedulerAndTargets | SendNowScheduler;
         deliveryQueries: SchedulerDeliveryQuery[] | undefined;
+        tileParameters: TileParameters | null;
     }): Promise<string> {
         if (deliveryQueries && deliveryQueries.length > 0) {
             try {
@@ -572,6 +601,7 @@ export class SchedulerAiAugmentationService
                 account,
                 dashboard,
                 scheduler,
+                tileParameters,
             );
         }
         return this.getChartDeliveryContent(account, scheduler, projectUuid);
@@ -645,21 +675,108 @@ export class SchedulerAiAugmentationService
         );
     }
 
+    /** Each tile's values from a delivery's per-control values; null where they do not apply */
+    private async getDeliveryTileParameters(
+        account: Account,
+        dashboard: DashboardDAO,
+        scheduler: SchedulerAndTargets | SendNowScheduler,
+    ): Promise<TileParameters | null> {
+        const parameterControlValues = isDashboardScheduler(scheduler)
+            ? scheduler.parameterControlValues
+            : undefined;
+        // Without them the query resolves the saved controls
+        const parameterControls =
+            parameterControlValues &&
+            Object.keys(parameterControlValues).length > 0
+                ? await getDeliveryParameterControls({
+                      featureFlagModel: this.featureFlagModel,
+                      user: {
+                          organizationUuid: dashboard.organizationUuid,
+                          userUuid: account.isRegisteredUser()
+                              ? account.user.id
+                              : undefined,
+                      },
+                      config: dashboard.config,
+                      parameterControlValues,
+                  })
+                : null;
+        if (parameterControls === null) return null;
+        const userParameterNames = (
+            await this.asyncQueryService.projectParametersModel.find(
+                dashboard.projectUuid,
+            )
+        ).map(({ name }) => name);
+        return (tileUuid) =>
+            getDashboardTileParameterLayer({
+                parameterControls,
+                dashboardParameters: dashboard.parameters,
+                tileUuid,
+                chartSavedValues: {},
+                requestParameters: isDashboardScheduler(scheduler)
+                    ? scheduler.parameters
+                    : undefined,
+                userParameterNames,
+                pickedControlIds: Object.keys(parameterControlValues ?? {}),
+            }).dashboardValues;
+    }
+
+    private static getDeliveryChartTiles(
+        dashboard: DashboardDAO,
+        scheduler: SchedulerAndTargets | SendNowScheduler,
+    ) {
+        const selectedTabs = getDeliverySelectedTabs(scheduler);
+        return dashboard.tiles
+            .filter(isDashboardChartTileType)
+            .filter((tile) => tile.properties.savedChartUuid)
+            .filter((tile) => isTileInSelectedTabs(tile, selectedTabs));
+    }
+
+    // Pins the values each tile was summarised with, so follow-up questions match the delivery
+    private static getDashboardContextOverrides(
+        dashboard: DashboardDAO,
+        scheduler: SchedulerAndTargets | SendNowScheduler,
+        tileParameters: TileParameters | null,
+    ): AiDashboardRuntimeOverrides {
+        const overrides = getDashboardRuntimeOverrides(dashboard, scheduler);
+        if (tileParameters === null) return overrides;
+        return {
+            ...overrides,
+            tileParameters:
+                SchedulerAiAugmentationService.getDeliveryChartTiles(
+                    dashboard,
+                    scheduler,
+                )
+                    .map((tile) => ({
+                        tile: {
+                            uuid: tile.uuid,
+                            name:
+                                tile.properties.title ||
+                                tile.properties.chartName ||
+                                'Untitled chart',
+                        },
+                        parameters: tileParameters(tile.uuid),
+                    }))
+                    .filter(
+                        ({ parameters }) => Object.keys(parameters).length > 0,
+                    ),
+        };
+    }
+
     private async getDashboardDeliveryContent(
         account: Account,
         dashboard: DashboardDAO,
         scheduler: SchedulerAndTargets | SendNowScheduler,
+        tileParameters: TileParameters | null,
     ): Promise<string> {
         const dashboardFilters = getDeliveryDashboardFilters(
             dashboard,
             scheduler,
         );
         const parameters = getDeliveryDashboardParameters(dashboard, scheduler);
-        const selectedTabs = getDeliverySelectedTabs(scheduler);
-        const chartTiles = dashboard.tiles
-            .filter(isDashboardChartTileType)
-            .filter((tile) => tile.properties.savedChartUuid)
-            .filter((tile) => isTileInSelectedTabs(tile, selectedTabs));
+        const chartTiles = SchedulerAiAugmentationService.getDeliveryChartTiles(
+            dashboard,
+            scheduler,
+        );
 
         // Sequential so we never hold every chart's results in memory at once,
         // and charts past the character budget are skipped without querying.
@@ -680,7 +797,8 @@ export class SchedulerAiAugmentationService
                             dashboardFilters,
                             dashboardSorts: [],
                             context: QueryExecutionContext.AI,
-                            parameters,
+                            parameters:
+                                tileParameters?.(tile.uuid) ?? parameters,
                         },
                         this.schedulerPollingOptions,
                     );

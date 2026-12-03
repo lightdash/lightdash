@@ -1,5 +1,5 @@
 /**
- * One live data source's settings, below its summary and explores on its
+ * One live source's settings, below its summary and explores on its
  * own page: a card per subject, most used first. Each card only reads; Edit
  * opens its rows as fields in a dialog. Caching alone saves as it is changed.
  */
@@ -15,6 +15,7 @@ import { LiveSourceRateLimitsCard } from './LiveSourceRateLimits';
 import { type LiveSourceConnection } from './liveSourceRows';
 import { SettingsCard, SettingsRow } from './LiveSourceSettingsRows';
 import { LiveSourceUsageCard } from './LiveSourceUsageCard';
+import { SECTION_GAP } from './settingsLayout';
 import { useLiveSourceForm } from './useLiveSourceForm';
 
 export const LiveSourceSettings: FC<{
@@ -27,7 +28,7 @@ export const LiveSourceSettings: FC<{
     // Details and Authentication save into one payload, so they share a form
     const source = useLiveSourceForm(projectUuid, connection);
     return (
-        <Stack gap="lg">
+        <Stack gap={SECTION_GAP}>
             <LiveSourceDetailsCard connection={connection} source={source} />
             <LiveSourceUsageCard
                 projectUuid={projectUuid}
@@ -53,7 +54,7 @@ export const LiveSourceSettings: FC<{
             />
             <SettingsCard title="Danger zone" tone="danger">
                 <SettingsRow
-                    label="Delete live data source"
+                    label="Delete live source"
                     hint="Charts that use it will stop working"
                 >
                     <Button

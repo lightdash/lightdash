@@ -109,7 +109,7 @@ export type LiveExploreDefinition = {
     }[];
 };
 
-/** Builds a live data source explore whose field ids are `<exploreName>_<field name>`. */
+/** Builds a live source explore whose field ids are `<exploreName>_<field name>`. */
 export const buildLiveExplore = ({
     definition,
     exploreName,
@@ -334,12 +334,12 @@ export const getLiveRequestLimit = (
 
 export type LivePeriodFormat = 'iso_week' | 'year_month' | 'year';
 
-/** The explore's live data source rules; fails for any other explore. */
+/** The explore's live source rules; fails for any other explore. */
 export const getLiveExplore = (explore: Explore): ApiSourceExplore => {
     const { apiSource } = explore;
     if (explore.type !== ExploreType.API_SOURCE || !apiSource) {
         throw new ParameterError(
-            `"${explore.name}" isn't a live data source explore`,
+            `"${explore.name}" isn't a live source explore`,
         );
     }
     return apiSource;
@@ -430,7 +430,7 @@ export const getApiName = (apiSource: ApiSourceExplore, fieldId: FieldId) => {
         : undefined;
     if (!rule) {
         throw new ParameterError(
-            `"${fieldId}" isn't available from this live data source.`,
+            `"${fieldId}" isn't available from this live source.`,
         );
     }
     return rule.apiName;

@@ -31,6 +31,7 @@ type Dependencies = {
     searchFieldValues: SearchFieldValuesFn;
     getExplore: GetExploreFn;
     enableFilterExpressions: boolean;
+    filterTimezone: string | null;
 };
 
 type SearchFieldValuesToolInput =
@@ -59,6 +60,7 @@ export const getSearchFieldValues = ({
     searchFieldValues,
     getExplore,
     enableFilterExpressions,
+    filterTimezone,
     decisions,
 }: Dependencies) => {
     const toolView = enableFilterExpressions
@@ -89,6 +91,10 @@ export const getSearchFieldValues = ({
                             resolveSearchFieldValuesFilterExpression({
                                 expressionInput: expressionArgs.filters,
                                 explore,
+                                dateValues: {
+                                    kind: 'anchored',
+                                    timezone: filterTimezone,
+                                },
                             });
                         if (!resolution.success) {
                             const result = formatFilterExpressionError(

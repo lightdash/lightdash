@@ -14,7 +14,7 @@ import { login } from '../helpers/auth';
 import { pollUntil } from '../helpers/polling';
 
 // Hydra is an integration with seeded data and no vendor behind it, so
-// these tests reach the live data source engine without any outside call.
+// these tests reach the live source engine without any outside call.
 
 const projectUuid = SEED_PROJECT.project_uuid;
 const connectionsUrl = `/api/v1/ee/projects/${projectUuid}/external-connections`;

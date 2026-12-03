@@ -3,6 +3,7 @@ import {
     getErrorMessage,
     getSchedulerUuid,
     isSchedulerTaskName,
+    JobPriority,
     SCHEDULER_TASKS,
     SchedulerJobStatus,
     sleep,
@@ -63,7 +64,7 @@ import schedulerWorkerEventEmitter from './SchedulerWorkerEventEmitter';
 import { SchedulerWorkerHealth } from './SchedulerWorkerHealth';
 import { TypedTaskList } from './types';
 
-/** The live data source call log, which only commercial builds have. */
+/** The live source call log, which only commercial builds have. */
 type ApiSourceCallLog = {
     cleanupApiSourceCalls: (
         cutoffDate: Date,
@@ -943,6 +944,7 @@ export class SchedulerWorker extends SchedulerTask {
                 options: {
                     backfillPeriod: 24 * 3600 * 1000, // 24 hours in ms
                     maxAttempts: 3,
+                    priority: JobPriority.LOW,
                 },
             },
             {
@@ -976,6 +978,7 @@ export class SchedulerWorker extends SchedulerTask {
                     queueName: 'clean-expired-previews',
                     backfillPeriod: 2 * 3600 * 1000, // 2 hours in ms
                     maxAttempts: 3,
+                    priority: JobPriority.LOW,
                 },
             },
             ...(this.lightdashConfig.usageEvents.enabled &&
@@ -990,6 +993,7 @@ export class SchedulerWorker extends SchedulerTask {
                               // Let the next nightly run catch up instead of retrying
                               // expensive compaction during business hours.
                               maxAttempts: 1,
+                              priority: JobPriority.LOW,
                           },
                       },
                   ]
@@ -2262,7 +2266,7 @@ export class SchedulerWorker extends SchedulerTask {
                     `Agent action log cleanup completed. Total records deleted: ${actionCleanup.totalDeleted} in ${actionCleanup.batchCount} batches`,
                 );
 
-                // Live data source calls expire with the queries they belong to
+                // Live source calls expire with the queries they belong to
                 if (this.apiSourceCallLog) {
                     const callCleanup =
                         await this.apiSourceCallLog.cleanupApiSourceCalls(
@@ -2270,11 +2274,11 @@ export class SchedulerWorker extends SchedulerTask {
                             cleanupOptions,
                         );
                     Logger.info(
-                        `Live data source call log cleanup completed. Total records deleted: ${callCleanup.totalDeleted} in ${callCleanup.batchCount} batches`,
+                        `Live source call log cleanup completed. Total records deleted: ${callCleanup.totalDeleted} in ${callCleanup.batchCount} batches`,
                     );
                     if (!callCleanup.completed) {
                         Logger.warn(
-                            `Live data source call log cleanup stopped before clearing the retention backlog; the rest older than ${cutoffDate.toISOString()} goes in later runs`,
+                            `Live source call log cleanup stopped before clearing the retention backlog; the rest older than ${cutoffDate.toISOString()} goes in later runs`,
                         );
                     }
                 }

@@ -100,6 +100,23 @@ describe('buildInitialDashboardState', () => {
         expect(state.parameters.isEditMode).toBe(false);
     });
 
+    it('restores control picks from their own keys in view mode only', () => {
+        const search = searchOf({
+            'parameter.control-1': JSON.stringify('US'),
+            'parameter.control-2': 'not json',
+        });
+        expect(build(search).state.parameters.parameterControlPicks).toEqual({
+            'control-1': 'US',
+        });
+        expect(
+            build(search, true).state.parameters.parameterControlPicks,
+        ).toEqual({});
+        expect(build(search).urlRestoreErrors.parameters).toBe(false);
+        expect(build(search).state.parameters.parametersHaveChanged).toBe(
+            false,
+        );
+    });
+
     it('ignores URL parameters in edit mode', () => {
         const { state, urlRestoreErrors } = build(
             searchOf({ parameters: JSON.stringify({ status: 'Cancelled' }) }),

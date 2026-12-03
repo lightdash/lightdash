@@ -274,4 +274,5 @@ additionalMetrics:
 - The time dimension in `dimensions` must match the grain referenced by `timeDimensionId`. For year-over-year, use `_year` suffix; for month-over-month, use `_month`.
 - Countries/categories that only exist in one period will show `∅` (null) for the comparison column — this is expected behavior.
 - PoP metrics must be listed in both `additionalMetrics` and `metrics` arrays.
+- A PoP comparison of a metric that sets `semi_additive` or `level_of_detail` returns an error. See [Metrics Reference](./metrics-reference.md#limits-of-semi-additive-and-level-of-detail-metrics).
 - YAML keys must be sorted alphabetically for `lightdash upload` to accept the file.

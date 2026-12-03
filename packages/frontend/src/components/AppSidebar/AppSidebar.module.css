@@ -60,6 +60,53 @@
     display: none;
 }
 
+.favorite {
+    transform: var(--favorite-drag-transform);
+    transition: var(--favorite-drag-transition);
+}
+
+/* The lifted copy stands in for the row, which only keeps its place open. */
+.favorite[data-dragging='true'] {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.favorites:has(.favorite[data-dragging='true']) * {
+    cursor: grabbing;
+}
+
+.favoriteLifted {
+    /* Letting go over the copy would otherwise hold a hover fill on it. */
+    pointer-events: none;
+    box-shadow: var(--mantine-shadow-sm);
+    transition:
+        box-shadow 200ms ease,
+        background-color 200ms ease;
+
+    &:not([data-active]) {
+        background-color: var(--mantine-color-body);
+    }
+
+    @starting-style {
+        box-shadow: none;
+    }
+}
+
+/* Settling back into the list, the copy loses its lift on the way down. */
+.favoriteDropping .favoriteLifted {
+    box-shadow: none;
+
+    &:not([data-active]) {
+        background-color: transparent;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .favoriteLifted {
+        transition: none;
+    }
+}
+
 .top {
     display: flex;
     flex-direction: column;
@@ -74,6 +121,7 @@
 }
 
 .searchTrigger {
+    position: relative;
     display: flex;
     flex: none;
     align-items: center;
@@ -177,10 +225,78 @@
     }
 }
 
+/* Inherits the row's font so its line box matches the label's, which puts the
+   smaller text on the label's baseline. */
 .itemStatus {
+    white-space: nowrap;
+}
+
+.itemStatusText {
     font-size: rem(11px);
     color: var(--mantine-color-dimmed);
+}
+
+/* Anchors the row's shortcut hint. */
+.item {
+    position: relative;
+}
+
+/* Shown once a modifier has been held a while: over the end of a row, where
+   its status sits, or over the whole of a control too small to have an end. */
+.shortcutHint {
+    position: absolute;
+    top: 50%;
+    right: rem(6px);
+    z-index: 1;
+    transform: translateY(-50%);
+    opacity: 0;
+    pointer-events: none;
     white-space: nowrap;
+    transition: opacity 120ms ease-out;
+}
+
+:global(body[data-shortcut-hints]) .shortcutHint,
+:global(body[data-shortcut-hints-pinned]) .shortcutHint {
+    opacity: 1;
+}
+
+/* A modifier held for a shortcut the person already knows is let go before
+   the navigation's hints get in the way. */
+:global(body[data-shortcut-hints]:not([data-shortcut-hints-pinned]))
+    .shortcutHint {
+    transition-delay: 350ms;
+}
+
+/* The rail has no room for a hint beside its icons. */
+.sidebar[data-collapsed='true'] .shortcutHint {
+    display: none;
+}
+
+.shortcutHint[data-placement='control'] {
+    right: 50%;
+    transform: translate(50%, -50%);
+}
+
+/* Collapsing is done from the sidebar's edge, so its hint hangs there. */
+.shortcutHint[data-placement='edge'] {
+    right: auto;
+    left: calc(100% + rem(6px));
+    box-shadow: var(--mantine-shadow-sm);
+}
+
+.shortcutModifier[data-word='true'] {
+    margin-right: rem(3px);
+}
+
+/* A spelled-out modifier is wider than the control, so only the key shows. */
+.shortcutHint[data-placement='control'] .shortcutModifier[data-word='true'] {
+    display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .shortcutHint {
+        transition-duration: 0s;
+    }
 }
 
 /* A row with nothing on the right would still reserve that slot's margin. */
@@ -275,6 +391,11 @@
     white-space: nowrap;
 }
 
+/* Two icons share the row with the name, so each gives some width back. */
+.account .iconTrigger {
+    width: rem(28px);
+}
+
 .triggerIcon {
     position: relative;
     display: flex;
@@ -285,21 +406,22 @@
 }
 
 /* The What's new count shrinks to the same dot the bell uses. */
-.footer .triggerIcon :global(#headway-badge) {
+.footer .iconTrigger :global(#headway-badge) {
     top: 0;
     left: 0;
 }
 
-.footer .triggerIcon :global(.HW_badge) {
-    top: rem(-2px);
-    left: rem(10px);
-    width: rem(8px);
-    height: rem(8px);
+.footer .iconTrigger :global(.HW_badge) {
+    top: rem(8px);
+    left: rem(17px);
+    width: rem(6px);
+    height: rem(6px);
     font-size: 0;
-    background: var(--mantine-color-red-filled);
+    background: var(--mantine-color-pink-4);
 }
 
 .iconTrigger {
+    position: relative;
     display: flex;
     flex: none;
     align-items: center;
@@ -314,14 +436,21 @@
     }
 }
 
-/* The rail is one control wide, so the bell sits under the account. */
+/* The rail is one control wide, so the icons sit under the account, spaced
+   like the rows above them. */
 .sidebar[data-collapsed='true'] .account {
     flex-direction: column;
     align-items: flex-start;
+    gap: rem(2px);
+}
+
+.sidebar[data-collapsed='true'] .account .item {
+    flex: none;
 }
 
 .sidebar[data-collapsed='true'] .iconTrigger {
     width: rem(32px);
+    height: rem(32px);
 }
 
 .dot {
@@ -346,15 +475,52 @@
 
 /* The rail clips the labels, so they are hidden rather than cut mid-letter. */
 .sidebar[data-collapsed='true']
-    :is(.sectionLabel, .itemLabel, .itemSection[data-position='right']) {
+    :is(.itemLabel, .itemSection[data-position='right']) {
     opacity: 0;
     transition: none;
 }
 
+/* A hidden label would still hold its line open, and the rail has no height
+   to spare: it thins to a rule between the groups instead. */
+.sidebar[data-collapsed='true'] .sectionLabel {
+    height: rem(1px);
+    padding: 0;
+    margin: 0 rem(6px) rem(6px);
+    overflow: hidden;
+    /* The label's own letters would show through the rule as dots. */
+    font-size: 0;
+    color: transparent;
+    background-color: var(--mantine-color-ldGray-3);
+    transition: none;
+}
+
+.sidebar[data-collapsed='true'] .sectionChevron {
+    display: none;
+}
+
+.sidebar[data-collapsed='true'] .sectionToggle {
+    width: calc(100% - rem(12px));
+}
+
+.sidebar[data-collapsed='true'] :is(.content, .scroll) {
+    gap: rem(6px);
+}
+
 .sidebar[data-collapsed='true'] .item {
     width: rem(32px);
+    /* Square rows, so every destination fits a small screen unscrolled. */
+    height: rem(32px);
+    padding-block: 0;
     overflow: hidden;
     white-space: nowrap;
+}
+
+/* A short window has no room for square rows: the footer's own rows would
+   push the last destinations out of sight. */
+@media (height < 50em) {
+    .sidebar[data-collapsed='true'] :is(.item, .iconTrigger, .learnRing) {
+        height: rem(28px);
+    }
 }
 
 /* The page reads as a card set into the sidebar's gray. It scrolls with the

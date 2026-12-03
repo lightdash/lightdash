@@ -1302,7 +1302,7 @@ export type QueryResultsMetadata = {
     performance: QueryResultsPerformance;
     preAggregate: QueryResultsPreAggregate | null;
     /**
-     * What a live data source result leaves out, such as rows past the
+     * What a live source result leaves out, such as rows past the
      * integration's cap; absent for other queries.
      */
     liveResultNotices?: LiveResultNotice[];

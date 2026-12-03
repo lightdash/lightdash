@@ -44,6 +44,7 @@ import {
     getCustomLabelsFromVizTableConfig,
     getDownloadPivotConfig,
     getDownloadPivotOptions,
+    getEmbedExportTileParameters,
     getEmbedParameterValues,
     getErrorMessage,
     getHiddenFieldsFromVizTableConfig,
@@ -238,7 +239,7 @@ import {
     areDashboardControlsEnabled,
     getDashboardParametersValuesMap,
     getDashboardTileParameterLayer,
-    getEnabledParameterControls,
+    getDeliveryParameterControls,
 } from '../services/ProjectService/parameters';
 import {
     ProjectService,
@@ -1012,6 +1013,10 @@ export default class SchedulerTask {
             (isDashboardScheduler(scheduler) || isChartScheduler(scheduler))
                 ? scheduler.parameters
                 : undefined);
+        const sendNowSchedulerParameterControlValues =
+            !schedulerUuid && isDashboardScheduler(scheduler)
+                ? scheduler.parameterControlValues
+                : undefined;
 
         const selectedTabs = isDashboardScheduler(scheduler)
             ? (scheduler.selectedTabs ?? null)
@@ -1122,6 +1127,7 @@ export default class SchedulerTask {
                         sendNowSchedulerFilters,
                         sendNowSchedulerChartFilters,
                         sendNowSchedulerParameters,
+                        sendNowSchedulerParameterControlValues,
                         tileParameters,
                     });
                     if (unfurlImage.imageUrl === undefined) {
@@ -1150,6 +1156,7 @@ export default class SchedulerTask {
                                     exportOptions?.dashboardFilters,
                                 sendNowSchedulerFilters,
                                 sendNowSchedulerParameters,
+                                sendNowSchedulerParameterControlValues,
                                 tileParameters,
                             });
                         pdfFile = perTabResult.pdfFile;
@@ -1228,6 +1235,7 @@ export default class SchedulerTask {
                                     exportOptions?.dashboardFilters,
                                 sendNowSchedulerFilters,
                                 sendNowSchedulerParameters,
+                                sendNowSchedulerParameterControlValues,
                                 tileParameters,
                             });
                         pdfFile = perTabResult.pdfFile;
@@ -1252,6 +1260,7 @@ export default class SchedulerTask {
                             sendNowSchedulerFilters,
                             sendNowSchedulerChartFilters,
                             sendNowSchedulerParameters,
+                            sendNowSchedulerParameterControlValues,
                             tileParameters,
                         });
                         if (!unfurlPdf.pdfFile) {
@@ -1841,7 +1850,7 @@ export default class SchedulerTask {
                                   ...schedulerParameters,
                               });
                         const parameterControls =
-                            await getEnabledParameterControls({
+                            await getDeliveryParameterControls({
                                 featureFlagModel: this.featureFlagModel,
                                 user: {
                                     organizationUuid:
@@ -1849,6 +1858,11 @@ export default class SchedulerTask {
                                     userUuid,
                                 },
                                 config: dashboard.config,
+                                parameterControlValues: isDashboardScheduler(
+                                    scheduler,
+                                )
+                                    ? scheduler.parameterControlValues
+                                    : undefined,
                             });
                         const userParameterNames =
                             parameterControls === null
@@ -1858,20 +1872,6 @@ export default class SchedulerTask {
                                           dashboard.projectUuid,
                                       )
                                   ).map(({ name }) => name);
-                        const getTileParameters = (tileUuid: string) =>
-                            parameterControls === null
-                                ? finalParameters
-                                : getDashboardTileParameterLayer({
-                                      parameterControls,
-                                      dashboardParameters: dashboard.parameters,
-                                      tileUuid,
-                                      chartSavedValues: {},
-                                      requestParameters:
-                                          requestedParameters ??
-                                          schedulerParameters,
-                                      userParameterNames,
-                                  }).dashboardValues;
-
                         const controlsEnabled =
                             parameterControls !== null ||
                             (dashboard.config?.parameterControls ===
@@ -1885,6 +1885,62 @@ export default class SchedulerTask {
                                         userUuid,
                                     },
                                 })));
+                        // A token that restricts parameters keeps the server's
+                        // per-tile resolution, fed with the tile's own values
+                        // it allows, as that tile's on-screen query is.
+                        const getEmbedTileRequestParameters = (
+                            tileUuid: string,
+                        ) => {
+                            const tile =
+                                exportOptions?.tileParameters &&
+                                Object.hasOwn(
+                                    exportOptions.tileParameters,
+                                    tileUuid,
+                                )
+                                    ? exportOptions.tileParameters[tileUuid]
+                                    : undefined;
+                            return controlsEnabled &&
+                                isJwtUser(account) &&
+                                !canEmbedViewerResolveTileParameters(
+                                    account.access.parameters,
+                                ) &&
+                                tile
+                                ? getEmbedParameterValues(
+                                      account.access.parameters,
+                                      tile.parameters,
+                                  )
+                                : undefined;
+                        };
+                        const getTileParameters = (tileUuid: string) =>
+                            parameterControls === null
+                                ? {
+                                      ...finalParameters,
+                                      ...getEmbedTileRequestParameters(
+                                          tileUuid,
+                                      ),
+                                  }
+                                : getDashboardTileParameterLayer({
+                                      parameterControls,
+                                      dashboardParameters: dashboard.parameters,
+                                      tileUuid,
+                                      chartSavedValues: {},
+                                      requestParameters:
+                                          getEmbedTileRequestParameters(
+                                              tileUuid,
+                                          ) ??
+                                          requestedParameters ??
+                                          schedulerParameters,
+                                      userParameterNames,
+                                      pickedControlIds: isDashboardScheduler(
+                                          scheduler,
+                                      )
+                                          ? Object.keys(
+                                                scheduler.parameterControlValues ??
+                                                    {},
+                                            )
+                                          : undefined,
+                                  }).dashboardValues;
+
                         const getExportTileParameters = (tileUuid: string) =>
                             controlsEnabled &&
                             (!isJwtUser(account) ||
@@ -5042,13 +5098,17 @@ export default class SchedulerTask {
                     ...getDashboardParametersValuesMap(dashboard),
                     ...schedulerParameters,
                 };
-                const parameterControls = await getEnabledParameterControls({
+                const parameterControlValues = isDashboardScheduler(scheduler)
+                    ? scheduler.parameterControlValues
+                    : undefined;
+                const parameterControls = await getDeliveryParameterControls({
                     featureFlagModel: this.featureFlagModel,
                     user: {
                         organizationUuid: dashboard.organizationUuid,
                         userUuid: scheduler.createdBy,
                     },
                     config: dashboard.config,
+                    parameterControlValues,
                 });
 
                 const userParameterNames =
@@ -5103,6 +5163,9 @@ export default class SchedulerTask {
                                               requestParameters:
                                                   schedulerParameters,
                                               userParameterNames,
+                                              pickedControlIds: Object.keys(
+                                                  parameterControlValues ?? {},
+                                              ),
                                           }).dashboardValues,
                             },
                             this.schedulerPollingOptions,
@@ -7012,19 +7075,21 @@ export default class SchedulerTask {
                 }
 
                 if (isEmbedRender && payload.encodedJwt) {
+                    // The rendered embed page queries with this token, so
+                    // the server filters these values again per tile.
                     const tileParameters =
                         payload.tileParameters !== undefined &&
                         isJwtUser(overrideAccount) &&
-                        canEmbedViewerResolveTileParameters(
-                            overrideAccount.access.parameters,
-                        ) &&
                         (await areDashboardControlsEnabled({
                             featureFlagModel: this.featureFlagModel,
                             user: {
                                 organizationUuid: payload.organizationUuid,
                             },
                         }))
-                            ? payload.tileParameters
+                            ? getEmbedExportTileParameters(
+                                  overrideAccount.access.parameters,
+                                  payload.tileParameters,
+                              )
                             : undefined;
                     const embedExportArgs = {
                         projectUuid: payload.projectUuid,

@@ -14,6 +14,7 @@ import {
     isCustomChartTypeSlugChartConfig,
     isSlackPrompt,
     SnowflakeTokenError,
+    toolRunQueryArgsSchemaPersisted,
     toolRunQueryArgsSchemaTransformed,
     toolRunQueryExpressionArgsSchemaV2RejectingMerge,
     type AiArtifact,
@@ -67,6 +68,7 @@ import type {
 } from '../types/aiAgentDependencies';
 import { AgentContext } from '../utils/AgentContext';
 import { AiAgentUnknownFieldsError } from '../utils/AiAgentUnknownFieldsError';
+import { anchorStructuredFilterDates } from '../utils/anchorStructuredFilterDates';
 import {
     getAppliedParameters,
     summarizeAppliedParameters,
@@ -211,7 +213,10 @@ type Dependencies = {
     slackLinksOnly: boolean;
     // Project-level parameter definitions; model-level ones come from the explore.
     projectParameterDefinitions: ParameterDefinitions;
+    queryTimezone: string;
     enableFilterExpressions: boolean;
+    // Zone for bare dates on timestamp fields; null reads them in UTC.
+    filterTimezone: string | null;
     resolveCustomChartType: ResolveCustomChartTypeFn;
     exportCustomChartTypeImage: ExportCustomChartTypeImageFn;
 };
@@ -494,7 +499,9 @@ export const getRunQuery = ({
     enableDataAccess,
     slackLinksOnly,
     projectParameterDefinitions,
+    queryTimezone,
     enableFilterExpressions,
+    filterTimezone,
     resolveCustomChartType,
     decisions,
     question,
@@ -533,6 +540,8 @@ export const getRunQuery = ({
                 let queryTool: ToolRunQueryArgsTransformed;
                 let persistedExpressionArgs: ToolRunQueryExpressionResolvedArgs | null =
                     null;
+                // Structured args are replayed from the artifact, so persist them anchored.
+                let replayArgs: RunQueryToolInput = toolArgs;
 
                 if (enableFilterExpressions) {
                     const normalizedExpressionToolArgs: ToolRunQueryExpressionArgs =
@@ -546,6 +555,7 @@ export const getRunQuery = ({
                         toolArgs: normalizedExpressionToolArgs,
                         getExplore: (exploreName) =>
                             ctx.getExplore(exploreName),
+                        timezone: filterTimezone,
                     });
                     if (!resolution.success) {
                         const { error } = resolution;
@@ -582,8 +592,21 @@ export const getRunQuery = ({
                     queryTool = resolution.data.transformed;
                     persistedExpressionArgs = resolution.data.persistedArgs;
                 } else {
+                    const structuredArgs =
+                        toolRunQueryArgsSchemaPersisted.parse(toolArgs);
+                    const anchoredQueryConfig = anchorStructuredFilterDates(
+                        structuredArgs.queryConfig,
+                        ctx.getExplore(structuredArgs.queryConfig.exploreName),
+                        filterTimezone,
+                    );
+                    if (anchoredQueryConfig !== structuredArgs.queryConfig) {
+                        replayArgs = {
+                            ...structuredArgs,
+                            queryConfig: anchoredQueryConfig,
+                        };
+                    }
                     queryTool =
-                        toolRunQueryArgsSchemaTransformed.parse(toolArgs);
+                        toolRunQueryArgsSchemaTransformed.parse(replayArgs);
                     // The input schema rejects merges; never drop one silently.
                     if (queryTool.mergeConfig) {
                         throw new AiAgentValidatorError(AI_AGENT_MERGE_REFUSAL);
@@ -601,8 +624,8 @@ export const getRunQuery = ({
                 }
                 const artifactToolArgs =
                     purpose === 'answer'
-                        ? { ...toolArgs, chartConfig: null }
-                        : toolArgs;
+                        ? { ...replayArgs, chartConfig: null }
+                        : replayArgs;
 
                 const explore = ctx.getExplore(
                     queryTool.queryConfig.exploreName,
@@ -674,7 +697,7 @@ export const getRunQuery = ({
                 // emits yAxisMetrics with only the base metric id (it can't
                 // know the auto-generated PoP ids); the server fills them
                 // in here before persisting the artifact.
-                let expandedToolArgs: typeof toolArgs = artifactToolArgs;
+                let expandedToolArgs: RunQueryToolInput = artifactToolArgs;
                 if (
                     expandedMetrics.length >
                         queryTool.queryConfig.metrics.length &&
@@ -724,7 +747,7 @@ export const getRunQuery = ({
                               config: expandedToolArgs,
                           }
                         : {
-                              // Envelope: model output verbatim,
+                              // Envelope: model output (dates anchored),
                               // server-derived uuid beside it.
                               source: 'customChartType',
                               schemaVersion: 1,
@@ -732,7 +755,7 @@ export const getRunQuery = ({
                                   customChartTypeBinding.dataAppVizUuid,
                               dataAppVizVersion:
                                   customChartTypeBinding.dataAppVizVersion,
-                              config: toolArgs,
+                              config: replayArgs,
                           };
                 const artifactConfig =
                     expandedPersistedExpressionArgs === null
@@ -830,6 +853,7 @@ export const getRunQuery = ({
                     projectParameterDefinitions,
                     metricQuery,
                     queryTool.queryConfig.parameters,
+                    queryTimezone,
                 );
 
                 // Semantic checks advise the model; they must not reject a
@@ -904,6 +928,7 @@ export const getRunQuery = ({
                                 projectParameterDefinitions,
                                 metricQuery,
                                 queryTool.queryConfig.parameters,
+                                queryTimezone,
                             ) +
                             getLiveResultNoticesNote(
                                 queryResults.liveResultNotices,
@@ -1031,6 +1056,7 @@ export const getRunQuery = ({
                         projectParameterDefinitions,
                         metricQuery,
                         queryTool.queryConfig.parameters,
+                        queryTimezone,
                     ) +
                     getExecutionStatsNote(queryResults.executionStats) +
                     getLiveResultNoticesNote(queryResults.liveResultNotices);

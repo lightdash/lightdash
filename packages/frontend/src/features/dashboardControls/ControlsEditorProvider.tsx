@@ -4,11 +4,14 @@ import {
     createDashboardFilterRuleFromSqlColumn,
     FilterOperator,
     isMetric,
+    withResuggestedTileSources,
+    withSuggestedTileSources,
     type Dashboard,
     type DashboardControlSection,
     type DashboardFilterableField,
     type DashboardFilterRule,
     type DashboardFilters,
+    type TileSourceFilters,
     type ResultColumn,
 } from '@lightdash/common';
 import { VisuallyHidden } from '@mantine/core';
@@ -43,6 +46,7 @@ import {
     selectDashboardFilters,
     selectDashboardTiles,
     selectHaveFiltersChanged,
+    selectTileSourceFilters,
     selectRawTemporaryFilters,
     useDashboardSelector,
     useDashboardStore,
@@ -290,6 +294,7 @@ type Latest = {
     isEmbedded: boolean;
     haveFiltersChanged: boolean;
     filterableFieldsByTileUuid: DashboardContextType['filterableFieldsByTileUuid'];
+    tileSourceFilters: TileSourceFilters | undefined;
     filterFieldsMap: FieldsMap;
     dashboardTiles: Dashboard['tiles'] | undefined;
     controlSectionIds: string[];
@@ -434,19 +439,26 @@ const asWritten = (rule: DashboardFilterRule, isViewer: boolean) =>
 const getFirstFieldRule = (
     placeholder: DashboardFilterRule,
     field: DashboardFilterableField,
-    filterableFieldsByTileUuid: Latest['filterableFieldsByTileUuid'],
-    isViewer: boolean,
+    current: Pick<
+        Latest,
+        'filterableFieldsByTileUuid' | 'tileSourceFilters' | 'isViewer'
+    >,
 ): DashboardFilterRule =>
     asWritten(
         adoptPlaceholder(
             placeholder,
-            createDashboardFilterRuleFromField({
+            withSuggestedTileSources(
+                createDashboardFilterRuleFromField({
+                    field,
+                    availableTileFilters:
+                        current.filterableFieldsByTileUuid ?? {},
+                    isTemporary: current.isViewer,
+                }),
                 field,
-                availableTileFilters: filterableFieldsByTileUuid ?? {},
-                isTemporary: isViewer,
-            }),
+                current.tileSourceFilters,
+            ),
         ),
-        isViewer,
+        current.isViewer,
     );
 
 type ProviderProps = PropsWithChildren<{
@@ -493,6 +505,7 @@ export const ControlsEditorProvider: FC<ProviderProps> = ({
     const filterableFieldsByTileUuid = useDashboardContext(
         (c) => c.filterableFieldsByTileUuid,
     );
+    const tileSourceFilters = useDashboardSelector(selectTileSourceFilters);
     const filterFieldsMap = useFilterFieldsMap();
     const savedTiles = useDashboardContext((c) => c.dashboard?.tiles);
     const dashboardTiles = useDashboardSelector(selectDashboardTiles);
@@ -544,6 +557,7 @@ export const ControlsEditorProvider: FC<ProviderProps> = ({
         isEmbedded,
         haveFiltersChanged,
         filterableFieldsByTileUuid,
+        tileSourceFilters,
         filterFieldsMap,
         dashboardTiles,
         controlSectionIds,
@@ -858,12 +872,7 @@ export const ControlsEditorProvider: FC<ProviderProps> = ({
             const current = latest.current;
             if (current.placeholder === null) return;
             writeFirstRule(
-                getFirstFieldRule(
-                    current.placeholder,
-                    field,
-                    current.filterableFieldsByTileUuid,
-                    current.isViewer,
-                ),
+                getFirstFieldRule(current.placeholder, field, current),
                 isMetric(field) ? 'metrics' : 'dimensions',
             );
         },
@@ -896,8 +905,9 @@ export const ControlsEditorProvider: FC<ProviderProps> = ({
         [writeFirstRule],
     );
 
-    const updateFilter = useCallback(
-        (next: DashboardFilterRule) => {
+    // Undo writes back what was there, so it suggests nothing
+    const writeRule = useCallback(
+        (next: DashboardFilterRule, isResuggested: boolean) => {
             // Any write ends the undo of the last "Apply to all"
             writeUndo(null);
             const current = latest.current;
@@ -925,9 +935,21 @@ export const ControlsEditorProvider: FC<ProviderProps> = ({
                     .applied > 0 &&
                 getFieldCount(next, firstFieldId, tiles, fieldsByTile)
                     .applied === 0;
-            const rule = isFirstFieldGone
+            const written = isFirstFieldGone
                 ? removeField(next, firstFieldId, tiles, fieldsByTile)
                 : next;
+            const isDimensionRule = getFilters(current).dimensions.some(
+                ({ id }) => id === next.id,
+            );
+            // A merged tile moved to another field gets that field's suggestions
+            const rule =
+                isResuggested && previous !== null && isDimensionRule
+                    ? withResuggestedTileSources(
+                          previous,
+                          written,
+                          current.tileSourceFilters,
+                      )
+                    : written;
             if (
                 isFirstFieldGone &&
                 getClickedFieldId(current, previous) === firstFieldId
@@ -1001,6 +1023,10 @@ export const ControlsEditorProvider: FC<ProviderProps> = ({
             orderSectionChanges,
         ],
     );
+    const updateFilter = useCallback(
+        (next: DashboardFilterRule) => writeRule(next, true),
+        [writeRule],
+    );
 
     // Undo is the bar's: an apply makes one only on the clicked field
     const applyWithUndo = useCallback(
@@ -1055,11 +1081,11 @@ export const ControlsEditorProvider: FC<ProviderProps> = ({
             )
         )
             return;
-        updateFilter(applied.previous);
+        writeRule(applied.previous, false);
         // A waiting field the apply put on tiles waits again
         const { filterId, waitingFieldIds } = applied;
         setWaiting({ filterId, fieldIds: waitingFieldIds });
-    }, [updateFilter, toSavedNow]);
+    }, [writeRule, toSavedNow]);
 
     // Any other field clicked, or the field unclicked, ends the undo
     const selectField = useCallback(

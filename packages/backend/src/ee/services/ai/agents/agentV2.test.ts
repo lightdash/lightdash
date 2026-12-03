@@ -88,6 +88,7 @@ const buildAgentDependencies = (updatePrompt: ReturnType<typeof vi.fn>) =>
             listExplores: vi.fn().mockResolvedValue([]),
             getVerifiedFieldUsage: vi.fn().mockResolvedValue(new Map()),
             getProjectParameterDefinitions: vi.fn().mockResolvedValue({}),
+            getQueryTimezone: vi.fn().mockResolvedValue('UTC'),
             listCustomChartTypes: vi
                 .fn()
                 .mockResolvedValue({ types: [], totalCount: 0 }),
@@ -2590,6 +2591,7 @@ describe('getAgentTools workstream tool gate', () => {
             mcpStub,
             new Map(),
             {},
+            'UTC',
             new AgentContext([]),
         );
 
@@ -2619,6 +2621,7 @@ describe('getAgentTools workstream tool gate', () => {
                 mcpStub,
                 new Map(),
                 {},
+                'UTC',
                 new AgentContext([validExplore]),
             );
             const result = await tools.getMetadata.execute!(
@@ -2692,6 +2695,7 @@ describe('getAgentTools workstream tool gate', () => {
             mcpStub,
             new Map(),
             {},
+            'UTC',
             new AgentContext([]),
         );
         const load = (name: string) =>
@@ -2763,6 +2767,7 @@ describe('getAgentTools workstream tool gate', () => {
             mcpStub,
             new Map(),
             {},
+            'UTC',
             new AgentContext([validExplore]),
         );
         await tools.generateVisualization.execute!(
@@ -3103,6 +3108,7 @@ describe('getAgentTools workstream tool gate', () => {
             setup,
             new Map(),
             {},
+            'UTC',
             new AgentContext([]),
         );
 
@@ -3250,6 +3256,7 @@ describe('getAgentTools workstream tool gate', () => {
                 setup,
                 new Map(),
                 {},
+                'UTC',
                 new AgentContext([]),
             ),
         );

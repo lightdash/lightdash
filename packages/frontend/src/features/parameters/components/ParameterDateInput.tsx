@@ -6,6 +6,7 @@ import {
 import { type FC } from 'react';
 import CalendarPickerInput from '../../../components/common/DatePickers/CalendarPickerInput';
 import { Z_INDEX_FLOATING } from '../../../components/common/Page/constants';
+import { useProjectQueryTimezone } from '../hooks/useProjectQueryTimezone';
 import {
     parseParameterDateValue,
     serializeParameterDateValue,
@@ -35,7 +36,12 @@ const ParameterDateInput: FC<Props> = ({
     isError,
 }) => {
     const currentDate = parseParameterDateValue(currentValue);
-    const resolvedDefault = resolveParameterDefault(parameter);
+    const timezone = useProjectQueryTimezone();
+    const resolvedDefault = resolveParameterDefault(
+        parameter,
+        new Date(),
+        timezone,
+    );
     const defaultValue =
         typeof resolvedDefault === 'string'
             ? parseParameterDateValue(resolvedDefault)

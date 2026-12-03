@@ -12,6 +12,7 @@ import classes from './SchedulerDeliveryModal.module.css';
 
 type Props = {
     sections: SchedulerSectionId[];
+    setupGroupLabel?: string;
     active: SchedulerSectionId;
     onSelect: (id: SchedulerSectionId) => void;
 };
@@ -20,6 +21,7 @@ const GROUP_ORDER: SchedulerNavGroup[] = ['delivery', 'content'];
 
 export const SchedulerDeliveryNav: FC<Props> = ({
     sections,
+    setupGroupLabel,
     active,
     onSelect,
 }) => {
@@ -31,7 +33,11 @@ export const SchedulerDeliveryNav: FC<Props> = ({
         return (
             <Select
                 m="md"
-                aria-label="Delivery section"
+                aria-label={
+                    setupGroupLabel
+                        ? `${setupGroupLabel} section`
+                        : 'Delivery section'
+                }
                 value={active}
                 allowDeselect={false}
                 data={sections.map((id) => ({
@@ -56,7 +62,9 @@ export const SchedulerDeliveryNav: FC<Props> = ({
                     return (
                         <Stack key={group} gap={4}>
                             <div className={classes.navGroupLabel}>
-                                {NAV_GROUP_LABELS[group]}
+                                {group === 'delivery' && setupGroupLabel
+                                    ? setupGroupLabel
+                                    : NAV_GROUP_LABELS[group]}
                             </div>
                             {groupSections.map((id) => {
                                 const section = SCHEDULER_SECTIONS[id];

@@ -196,7 +196,7 @@ export type QueryHistory = {
     preAggregateExecution: PreAggregateExecutionEngine | null; // engine for preAggregateCompiledSql
     preAggregateFallbackReason: PreAggregateFallbackReason | null; // non-null ⇒ matched but served from source warehouse
     processingStartedAt: Date | null; // when the NATS worker picked up the job
-    /** What a live data source result leaves out; null for other queries. */
+    /** What a live source result leaves out; null for other queries. */
     liveResultNotices?: LiveResultNotice[] | null;
 };
 

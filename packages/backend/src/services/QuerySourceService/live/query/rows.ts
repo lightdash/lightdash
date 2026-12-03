@@ -2,7 +2,7 @@ import { type ParameterError } from '@lightdash/common';
 import { refuseLiveQuery } from './refuse';
 
 /**
- * The error every live data source gives when a query has more rows than one
+ * The error every live source gives when a query has more rows than one
  * query can read: answering from part of the rows would sort and total wrong.
  */
 export const tooManyRowsError = ({

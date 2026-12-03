@@ -7,7 +7,6 @@ import {
     type CustomChartTypeLibrary,
 } from '@lightdash/common';
 import { SystemModelMessage } from 'ai';
-import moment from 'moment';
 import type { DeferredPromptSection, PromptSection } from '../loadout';
 import { AiAgentSkillReference } from '../skills/types';
 import { readLibraryPath } from '../tools/readLibraries';
@@ -18,6 +17,7 @@ import {
     AiAgentThreadBindingContext,
     type CustomSqlPermissions,
 } from '../types/aiAgent';
+import { toZonedDate } from '../utils/filterInstant';
 import { escapeXmlText, xmlBuilder } from '../xmlBuilder';
 import { renderAvailableCustomChartTypes } from './availableCustomChartTypes';
 import { renderAvailableExplores } from './availableExplores';
@@ -205,6 +205,7 @@ export const getSystemPromptV2 = (
         threadBinding?: AiAgentThreadBindingContext | null;
         threadContext?: string | null;
         date?: string;
+        filterTimezone?: string | null;
         enableDataAccess?: boolean;
         enableFilterExpressions?: boolean;
         writebackAttribution?: AiWritebackAttribution | null;
@@ -232,7 +233,8 @@ export const getSystemPromptV2 = (
         requestingUser = null,
         threadBinding = null,
         threadContext = null,
-        date = moment().utc().format('YYYY-MM-DD'),
+        filterTimezone = null,
+        date = toZonedDate(new Date(), filterTimezone),
         enableDataAccess = false,
         enableFilterExpressions = false,
         writebackAttribution = null,
@@ -529,6 +531,10 @@ export const getSystemPromptV2 = (
                 : '',
         )
         .replace('{{date}}', date)
+        .replace(
+            '{{project_timezone}}',
+            ` in the project time zone (${filterTimezone ?? 'UTC'})`,
+        )
         .replace('{{available_explores}}', availableExploresContent)
         .replace(
             '{{available_custom_chart_types}}',

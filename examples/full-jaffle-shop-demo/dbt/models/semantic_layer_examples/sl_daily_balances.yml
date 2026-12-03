@@ -1,0 +1,57 @@
+version: 2
+models:
+  - name: sl_daily_balances
+    description: >-
+      Semi-additive example. Daily balances for two accounts over two month
+      ends. Account B has no row on the last day of February, which separates
+      "balance on the last date" from "latest balance of every account".
+    meta:
+      label: "Semi-additive: daily balances"
+      primary_key: balance_id
+    columns:
+      - name: balance_id
+        meta:
+          dimension:
+            type: number
+            hidden: true
+      - name: balance_date
+        meta:
+          dimension:
+            type: date
+            time_intervals: [DAY, MONTH]
+      - name: account
+        meta:
+          dimension:
+            type: string
+      - name: balance
+        meta:
+          dimension:
+            type: number
+          metrics:
+            balance_naive:
+              type: sum
+              label: "🚨 Sum of all days"
+            closing_balance:
+              type: sum
+              label: Closing balance
+              semi_additive:
+                time_dimension: balance_date
+                position: last
+            opening_balance:
+              type: sum
+              label: Opening balance
+              semi_additive:
+                time_dimension: balance_date
+                position: first
+            balance_last_per_account:
+              type: sum
+              label: Latest balance of every account
+              semi_additive:
+                time_dimension: balance_date
+                group_by: account
+            average_balance_last_per_account:
+              type: average
+              label: Average latest balance per account
+              semi_additive:
+                time_dimension: balance_date
+                group_by: account

@@ -1,6 +1,6 @@
 {
     "name": "backend",
-    "version": "3.481.0",
+    "version": "3.502.0",
     "private": true,
     "license": "MIT",
     "main": "dist/index",
@@ -164,6 +164,7 @@
         "knex": "2.5.1",
         "marked": "9.0.3",
         "moment": "2.31.0",
+        "moment-timezone": "0.5.48",
         "nanoid": "3.3.18",
         "nats": "2.29.3",
         "node-cache": "5.1.2",
@@ -189,6 +190,7 @@
         "pg-connection-string": "2.7.0",
         "pgsql-ast-parser": "12.0.2",
         "playwright": "1.56.1",
+        "polished": "4.2.2",
         "prom-client": "15.1.2",
         "qs": "6.16.1",
         "quickjs-emscripten": "0.32.0",

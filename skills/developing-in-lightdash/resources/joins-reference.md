@@ -332,7 +332,7 @@ models:
 ## Best Practices
 
 1. **Choose the right join type**: Use `left` to preserve base table rows, `inner` when both sides are required
-2. **Specify relationships**: Helps Lightdash optimize fan-out calculations
+2. **Specify relationships**: Helps Lightdash optimize fan-out calculations. Fan-out protection needs a `primary_key` on the metric's table, including for `semi_additive` and `level_of_detail` metrics
 3. **Use aliases for self-joins**: When joining the same table multiple times
 4. **Limit fields when appropriate**: Reduce clutter by including only needed fields
 5. **Add clear labels**: Help users understand what data is being joined

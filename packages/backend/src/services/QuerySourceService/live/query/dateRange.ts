@@ -77,7 +77,7 @@ export const splitDateRangeFilter = (
 };
 
 const SUB_DAY_MESSAGE = (unit: UnitOfTime) =>
-    `Live data sources report by day; filter in days or longer, not ${unit}.`;
+    `Live sources report by day; filter in days or longer, not ${unit}.`;
 
 /**
  * The first day of the calendar period `periodsBack` periods before the one
@@ -184,7 +184,7 @@ const getNotPastRange = (
     const settings: { completed?: boolean } = rule.settings ?? {};
     if (settings.completed) {
         throw new ParameterError(
-            '"not in the past" can\'t exclude completed periods on live data sources: they leave two date ranges. Use "in the past" or "before".',
+            '"not in the past" can\'t exclude completed periods on live sources: they leave two date ranges. Use "in the past" or "before".',
         );
     }
     const { start } = getPastRange(rule, today);

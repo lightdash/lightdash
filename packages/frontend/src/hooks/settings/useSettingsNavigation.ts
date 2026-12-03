@@ -1,5 +1,5 @@
 import { subject } from '@casl/ability';
-import { AGENT_IDENTITY_SETTINGS_PATH } from '@lightdash/common';
+import { AGENT_IDENTITY_SETTINGS_PATH, LightdashMode } from '@lightdash/common';
 import {
     IconApps,
     IconBolt,
@@ -208,14 +208,17 @@ export const useSettingsNavigation = (
             });
         }
 
-        yourSettings.push({
-            label: MOBILE_STRINGS.navLabel,
-            to: '/generalSettings/mobile',
-            icon: IconDeviceMobile,
-            keywords: ['phone', 'app', 'ios', 'android', 'iphone'],
-            children: [],
-            exact: true,
-        });
+        // The public demo is a shared login that must never be handed to a phone.
+        if (health?.mode !== LightdashMode.DEMO) {
+            yourSettings.push({
+                label: MOBILE_STRINGS.navLabel,
+                to: '/generalSettings/mobile',
+                icon: IconDeviceMobile,
+                keywords: ['phone', 'app', 'ios', 'android', 'iphone'],
+                children: [],
+                exact: true,
+            });
+        }
 
         const organizationItems: SettingsNavigationItem[] = [];
 
@@ -1213,7 +1216,7 @@ export const useSettingsNavigation = (
                 // Managed on the Semantic Layer page; still listed here so
                 // people who look for it in settings find their way.
                 projectItems.push({
-                    label: 'Live data sources',
+                    label: 'Live sources',
                     to: getSemanticStudioLiveSourcesUrl(project.projectUuid),
                     icon: IconBroadcast,
                     keywords: [

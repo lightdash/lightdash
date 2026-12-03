@@ -20,24 +20,37 @@ const SqlChartSyncModalContent: FC<Props> = ({
     opened,
     onClose,
 }) => {
-    const { action } = useSyncModal();
-    const { data: schedulers } = useSqlChartSchedulers(
-        projectUuid,
-        savedSqlUuid,
-    );
+    const { action, searchQuery, setSearchQuery } = useSyncModal();
+    const {
+        data: schedulers,
+        isInitialLoading,
+        error,
+    } = useSqlChartSchedulers(projectUuid, savedSqlUuid);
 
     const gsheetsSchedulers = useMemo(
         () =>
-            schedulers?.filter((s) => s.format === SchedulerFormat.GSHEETS) ??
-            [],
-        [schedulers],
+            schedulers?.filter(
+                (s) =>
+                    s.format === SchedulerFormat.GSHEETS &&
+                    (!searchQuery ||
+                        s.name
+                            .toLowerCase()
+                            .includes(searchQuery.toLowerCase())),
+            ) ?? [],
+        [schedulers, searchQuery],
     );
 
     if (action === SyncModalAction.VIEW || action === SyncModalAction.DELETE) {
         return (
             <>
                 <SyncModalView
+                    projectUuid={projectUuid}
                     schedulers={gsheetsSchedulers}
+                    opened={opened}
+                    loading={isInitialLoading}
+                    error={error}
+                    searchQuery={searchQuery}
+                    onSearchQueryChange={setSearchQuery}
                     resourceLabel="chart"
                     onClose={onClose}
                 />

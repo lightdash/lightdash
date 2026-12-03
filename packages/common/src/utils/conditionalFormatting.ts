@@ -31,6 +31,7 @@ import {
     type FilterableItem,
 } from '../types/field';
 import { FilterOperator, type FieldTarget } from '../types/filter';
+import { type ResultRow } from '../types/results';
 import assertUnreachable from './assertUnreachable';
 import {
     getItemId,
@@ -133,6 +134,79 @@ export const getMinMaxFromMinMaxMap = (
     min: Math.min(...Object.values(minMaxMap).map((m) => m.min)),
     max: Math.max(...Object.values(minMaxMap).map((m) => m.max)),
 });
+
+/** Min and max of each field across the rows, over all its pivot columns when pivoted. */
+export const getConditionalFormattingMinMaxMapFromRows = ({
+    fieldIds,
+    itemsMap,
+    rows,
+    pivotValuesColumns,
+    isColumnVisible,
+}: {
+    fieldIds: Set<string>;
+    itemsMap: ItemsMap;
+    rows: ResultRow[];
+    /** The SQL pivot's value columns; undefined when the results are not pivoted. */
+    pivotValuesColumns:
+        | Array<{ referenceField: string; pivotColumnName: string }>
+        | undefined;
+    isColumnVisible: (fieldId: string) => boolean;
+}): ConditionalFormattingMinMaxMap | undefined => {
+    const fieldColumnMapping = new Map<string, string[]>();
+    for (const fieldId of fieldIds) {
+        const field = itemsMap[fieldId];
+        if (isColumnVisible(fieldId) && field && isNumericItem(field)) {
+            if (!pivotValuesColumns) {
+                fieldColumnMapping.set(fieldId, [fieldId]);
+            } else {
+                const pivotColumnNames = pivotValuesColumns
+                    .filter((col) => col.referenceField === fieldId)
+                    .map((col) => col.pivotColumnName);
+                if (pivotColumnNames.length > 0) {
+                    fieldColumnMapping.set(fieldId, pivotColumnNames);
+                }
+            }
+        }
+    }
+
+    if (fieldColumnMapping.size === 0) {
+        return undefined;
+    }
+
+    // Accumulated in the scan: spreading every value into Math.min overflows the stack
+    const result = new Map<string, { min: number; max: number }>();
+    for (const row of rows) {
+        for (const [fieldId, columnNames] of fieldColumnMapping.entries()) {
+            const field = itemsMap[fieldId];
+
+            for (const columnName of columnNames) {
+                const rawValue = row[columnName]?.value?.raw;
+                if (
+                    rawValue !== undefined &&
+                    rawValue !== null &&
+                    rawValue !== ''
+                ) {
+                    const numValue = Number(rawValue);
+                    if (!Number.isNaN(numValue)) {
+                        const value = convertFormattedValue(numValue, field);
+                        const current = result.get(fieldId);
+                        result.set(
+                            fieldId,
+                            current
+                                ? {
+                                      min: Math.min(current.min, value),
+                                      max: Math.max(current.max, value),
+                                  }
+                                : { min: value, max: value },
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    return result.size > 0 ? Object.fromEntries(result) : undefined;
+};
 
 export class ConditionalFormattingError extends LightdashError {
     constructor(message: string) {
@@ -674,7 +748,7 @@ export const getConditionalFormattingDescription = (
     );
 };
 
-type GetColorFromRangeFunction = (
+export type GetColorFromRangeFunction = (
     value: number,
     colorRange: ConditionalFormattingColorRange,
     minMaxRange: ConditionalFormattingMinMax,

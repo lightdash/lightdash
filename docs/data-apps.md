@@ -140,7 +140,12 @@ Unknown routes are rejected.
   of the session, in the builder, the standalone view and dashboard tiles alike.
 - **Shareable URL state** — the app can publish bounded state that the host mirrors into the URL and, for scheduled
   deliveries, into the schedule, so a link or a delivery reopens the same view.
-- **Saved app state** — behind the `enable-data-app-state` flag, the host stores values the app saves through the
+- **Links between views** — on the app's own page the host tells the app the page address (no query), so the SDK's
+  `AppLink` can render a real link to another view: the page plus the target `?state=`. A plain click sets the state
+  in place; a modified or middle click opens the view in a new tab. A builder preview of an older version gives
+  that version's viewer address, since the builder URL always opens the latest. No address is given in dashboard
+  tiles or embeds, where the page URL is not the app's link, and links there only navigate in place.
+- **Saved app state** — the host stores values the app saves through the
   SDK: per person (`useAppState`) or shared by every viewer with a version and a history of who changed what
   (`useSharedAppState`). Writes carry the version last read and conflict instead of overwriting. Embedded viewers
   read shared values and never write. Caps: 64 KB per value, 200 keys per app per scope, 1,000 history versions
@@ -205,8 +210,7 @@ Checks live in the service layer against a subject that carries the app's space 
 - **Restore from soft delete and permanent delete** are admin-only and bypass the contextual check.
 - **Custom dependencies** are a separate admin-level scope on top of an organization feature flag.
 - **App state** reads need view; writes need view and a registered session (embeds are read-only); deleting a
-  shared key needs manage. All of it sits behind the `enable-data-app-state` flag, resolved per user before
-  organization. Because view starts at interactive viewer, plain viewers cannot use it either. Every viewer who
+  shared key needs manage. Because view starts at interactive viewer, plain viewers cannot use it either. Every viewer who
   can write may write any shared key; per-app comment-only or edit roles are not modelled.
 
 Once an app moves into a space, its creator has no special rights; access follows the space.

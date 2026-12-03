@@ -176,7 +176,7 @@ export type Row = Record<string, string | number | boolean | null>;
 
 export type FormatFunction = (row: Row, fieldId: string) => string;
 
-/** A live data source result cut off at a row limit; see `QueryResult.truncated`. */
+/** A live source result cut off at a row limit; see `QueryResult.truncated`. */
 export type QueryResultTruncation = {
     /** Rows returned. */
     rowCount: number;
@@ -194,7 +194,7 @@ export type QueryResult = {
     /** Async query UUID for the source query. Useful for debugging and advanced flows. */
     queryUuid?: string;
     /**
-     * Set when a live data source returned only the first rows: the query hit
+     * Set when a live source returned only the first rows: the query hit
      * its row limit or the integration's cap and the source has more.
      * `message` is the sentence Lightdash shows for it.
      */

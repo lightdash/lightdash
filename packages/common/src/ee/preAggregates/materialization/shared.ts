@@ -1,5 +1,6 @@
 import type { Explore } from '../../../types/explore';
 import {
+    isGrainMetric,
     MetricType,
     type CompiledDimension,
     type CompiledMetric,
@@ -224,7 +225,10 @@ export const selectPreAggregateMetrics = ({
             return;
         }
 
-        if (!preAggregateUtils.isSupportedMetricType(metric.type)) {
+        if (
+            isGrainMetric(metric) ||
+            !preAggregateUtils.isSupportedMetricType(metric.type)
+        ) {
             unsupportedMetrics.push({
                 reference: metricReference,
                 metricType: metric.type,

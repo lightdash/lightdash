@@ -3,6 +3,7 @@ import {
     sqlAggregationWrapsReferences,
 } from '../../compiler/exploreCompiler';
 import {
+    isGrainMetric,
     MetricType,
     type CompiledMetric,
     type FieldId,
@@ -196,7 +197,10 @@ const analyzeNumberMetricDependencies = ({
 
             // Exact-only leaves stay ineligible: a number metric re-aggregates
             // its references, which is never safe for them.
-            if (!isReAggregatableMetricType(referencedMetric.type)) {
+            if (
+                isGrainMetric(referencedMetric) ||
+                !isReAggregatableMetricType(referencedMetric.type)
+            ) {
                 result = getIneligibleResult({
                     reason: PreAggregateNumberMetricDependencyIneligibilityReason.UNSUPPORTED_LEAF_METRIC_TYPE,
                     ineligibleMetricFieldId: referencedMetricFieldId,

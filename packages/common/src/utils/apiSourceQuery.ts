@@ -36,7 +36,7 @@ import { getFilterTypeFromItem } from './filters';
 import { getItemId, getItemLabelWithoutTableName } from './item';
 import { LIVE_INTEGRATION_CATALOG } from './liveSourceIntegrations';
 
-/** Why a metric query can't run on a live data source explore, with what to change. */
+/** Why a metric query can't run on a live source explore, with what to change. */
 export type ApiSourceQueryIssue = {
     code: LiveSourceRefusalCode;
     fieldId: FieldId | null;
@@ -143,7 +143,7 @@ export const getApiSourceCapabilities = (
     apiSource.capabilities ?? getLegacyCapabilities(apiSource);
 
 /**
- * The filter operators a live data source runs on a field: none for a field
+ * The filter operators a live source runs on a field: none for a field
  * it doesn't know, or a metric where it can't filter metrics. The Explore
  * and dashboard filters offer only these; the query check refuses the rest.
  */
@@ -162,7 +162,7 @@ export const getApiSourceFilterOperators = (
     return fieldRule.filterOperators;
 };
 
-/** Whether a live data source runs `feature`; only `native` runs today. */
+/** Whether a live source runs `feature`; only `native` runs today. */
 export const isApiSourcePushdownSupported = (
     pushdown: ApiSourcePushdown,
 ): boolean => pushdown === 'native';
@@ -207,7 +207,7 @@ const getUnsupportedFeatureIssues = (
     const isRefused = (feature: ApiSourcePushdown) =>
         !isApiSourcePushdownSupported(feature);
     const toFeatureMessage = (name: string) =>
-        `${name} can't run on live data sources yet. Remove them from the query.`;
+        `${name} can't run on live sources yet. Remove them from the query.`;
     const features = [
         {
             isUsed:
@@ -247,7 +247,7 @@ const getUnsupportedFeatureIssues = (
             isUsed: !!context.isPivoted && isRefused(pushdown.pivots),
             code: 'live_source.refused.pivot' as const,
             message:
-                "Pivoted results aren't available from live data sources yet. Remove the pivot to run this query.",
+                "Pivoted results aren't available from live sources yet. Remove the pivot to run this query.",
         },
         {
             // The keywords saved charts store by default ask for no zone in
@@ -259,13 +259,13 @@ const getUnsupportedFeatureIssues = (
                 dates.timezone === 'fixed',
             code: 'live_source.refused.timezone' as const,
             message:
-                'This live data source reports dates in its own time zone. Remove the time zone override to run this query.',
+                'This live source reports dates in its own time zone. Remove the time zone override to run this query.',
         },
         {
             isUsed:
                 !!context.dateZoomGranularity && isRefused(pushdown.dateZoom),
             code: 'live_source.refused.date_zoom' as const,
-            message: "Date zoom isn't available on live data sources yet.",
+            message: "Date zoom isn't available on live sources yet.",
         },
     ];
     return features
@@ -319,7 +319,7 @@ const getUnknownFieldIssues = (
         .map((fieldId) => ({
             code: 'live_source.refused.unknown_field',
             fieldId,
-            message: `"${fieldId}" isn't available from this live data source.`,
+            message: `"${fieldId}" isn't available from this live source.`,
         }));
 };
 
@@ -439,7 +439,7 @@ const getFilterIssues = (
                       code: 'live_source.refused.or_group' as const,
                       fieldId: null,
                       message:
-                          'This live data source only combines filters with AND. Replace the OR group with separate queries.',
+                          'This live source only combines filters with AND. Replace the OR group with separate queries.',
                   },
               ]
             : []),
@@ -449,7 +449,7 @@ const getFilterIssues = (
                       code: 'live_source.refused.nested_group' as const,
                       fieldId: null,
                       message:
-                          "This live data source can't nest filter groups. Put every filter in one group.",
+                          "This live source can't nest filter groups. Put every filter in one group.",
                   },
               ]
             : []),
@@ -737,7 +737,7 @@ const getDateRangeIssues = (
                   {
                       code: 'live_source.refused.date_operator' as const,
                       fieldId: dateRange.fieldId,
-                      message: `Live data sources report by day; filter in days or longer, not ${String(unit)}.`,
+                      message: `Live sources report by day; filter in days or longer, not ${String(unit)}.`,
                   },
               ]
             : [];
@@ -797,7 +797,7 @@ const getSizeIssues = (
         .map(({ count, max, noun }) => ({
             code: 'live_source.refused.too_many_fields',
             fieldId: null,
-            message: `This live data source allows at most ${max} ${noun} per query; this one has ${count}.`,
+            message: `This live source allows at most ${max} ${noun} per query; this one has ${count}.`,
         }));
 };
 

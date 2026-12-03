@@ -1177,7 +1177,7 @@ describe('getFieldValuesMetricQuery', () => {
     });
 });
 
-describe('getFieldValuesMetricQuery on a live data source', () => {
+describe('getFieldValuesMetricQuery on a live source', () => {
     const liveExplore = (operators: FilterOperator[]): Explore => ({
         ...validExplore,
         type: ExploreType.API_SOURCE,

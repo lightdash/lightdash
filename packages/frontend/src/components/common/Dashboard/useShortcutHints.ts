@@ -11,13 +11,15 @@ export const useModKeyLabel = () => {
 const HINT_DELAY_MS = 150;
 const HINTS_ATTRIBUTE = 'shortcutHints';
 const PINNED_HINTS_ATTRIBUTE = 'shortcutHintsPinned';
-const MODIFIER_KEYS = ['Meta', 'Control'];
+const MODIFIER_KEYS = ['Meta', 'Control', 'Alt'];
 
-// The targets useHotkeys ignores: the shortcuts do nothing while typing
-const isTypingTarget = (target: EventTarget | null) =>
+// The targets useHotkeys ignores, and Monaco, whose input is neither a field
+// nor contentEditable: the shortcuts do nothing while typing
+export const isTypingTarget = (target: EventTarget | null) =>
     target instanceof HTMLElement &&
     (target.isContentEditable ||
-        ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+        ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) ||
+        target.closest('.monaco-editor') !== null);
 
 /** Keeps every ShortcutHint on the page shown, whatever keys are held */
 export const usePinnedShortcutHints = (enabled: boolean) => {
@@ -30,7 +32,7 @@ export const usePinnedShortcutHints = (enabled: boolean) => {
     }, [enabled]);
 };
 
-/** Reveals every ShortcutHint on the page while ⌘ or Ctrl is held */
+/** Reveals every ShortcutHint on the page while ⌘, Ctrl or ⌥ is held */
 export const useShortcutHints = (enabled: boolean) => {
     useEffect(() => {
         if (!enabled) return;
@@ -38,7 +40,7 @@ export const useShortcutHints = (enabled: boolean) => {
         // A macOS screenshot takes the key-up without blurring the window:
         // the next pointer move then reports that no modifier is held
         const onMouseMove = (event: MouseEvent) => {
-            if (!event.metaKey && !event.ctrlKey) hide();
+            if (!event.metaKey && !event.ctrlKey && !event.altKey) hide();
         };
         function hide() {
             window.clearTimeout(timer);

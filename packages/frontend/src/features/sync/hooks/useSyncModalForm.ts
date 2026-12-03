@@ -23,7 +23,13 @@ import { useSyncModal } from '../providers/useSyncModal';
 import { type SyncResource } from '../types';
 
 export const useSyncModalForm = (resource: SyncResource) => {
-    const { action, setAction, currentSchedulerUuid } = useSyncModal();
+    const {
+        action,
+        setAction,
+        setSearchQuery,
+        setCurrentSchedulerUuid,
+        currentSchedulerUuid,
+    } = useSyncModal();
 
     const isEditing = action === SyncModalAction.EDIT;
     const {
@@ -65,6 +71,7 @@ export const useSyncModalForm = (resource: SyncResource) => {
         }
     })();
     const {
+        data: createdSync,
         mutate: createChartSync,
         isLoading: isCreateChartSyncLoading,
         isSuccess: isCreateChartSyncSuccess,
@@ -157,7 +164,7 @@ export const useSyncModalForm = (resource: SyncResource) => {
         (values: SyncModalFormValues) => {
             const defaultNewSchedulerValues = {
                 format: SchedulerFormat.GSHEETS,
-                enabled: true,
+                enabled: isEditing ? (schedulerData?.enabled ?? true) : true,
                 targets: [],
                 // TODO: Related to scheduled deliveries, not syncs. Irrelevant.
                 includeLinks: false,
@@ -210,16 +217,30 @@ export const useSyncModalForm = (resource: SyncResource) => {
 
             createChartSync({ resourceUuid, data: payload });
         },
-        [resource, createChartSync, isEditing, updateChartSync],
+        [
+            resource,
+            createChartSync,
+            isEditing,
+            schedulerData?.enabled,
+            updateChartSync,
+        ],
     );
 
     useEffect(() => {
         if (isSuccess) {
+            if (createdSync) setCurrentSchedulerUuid(createdSync.schedulerUuid);
+            setSearchQuery(undefined);
             form.reset();
             setAction(SyncModalAction.VIEW);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isSuccess, setAction]);
+    }, [
+        isSuccess,
+        createdSync,
+        setAction,
+        setSearchQuery,
+        setCurrentSchedulerUuid,
+    ]);
 
     return {
         form,

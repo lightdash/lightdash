@@ -9,6 +9,7 @@ import {
     getErrorMessage,
     getSchedulerResourcePath,
     getSchedulerResourceTypeAndId,
+    getStoredParameterControlValues,
     getTimezoneLabel,
     getTotalFilterRules,
     getTzMinutesOffset,
@@ -1991,6 +1992,11 @@ export class SchedulerService extends BaseService {
             new Date(),
             {
                 ...scheduler,
+                ...(isDashboardScheduler(scheduler) && {
+                    parameterControlValues: getStoredParameterControlValues(
+                        scheduler.parameterControlValues,
+                    ),
+                }),
                 // Force the creator to the authenticated caller: the body is
                 // client-supplied, and downstream (e.g. AI augmentation) runs
                 // as createdBy, so a forged uuid must never be trusted.
@@ -2151,6 +2157,40 @@ export class SchedulerService extends BaseService {
         return schedulerRuns;
     }
 
+    async getSingleSchedulerRuns(
+        user: SessionUser,
+        schedulerUuid: string,
+        paginateArgs?: KnexPaginateArgs,
+        searchQuery?: string,
+        sort?: { column: string; direction: 'asc' | 'desc' },
+        filters?: { statuses?: SchedulerRunStatus[]; destinations?: string[] },
+    ): Promise<KnexPaginatedData<SchedulerRun[]>> {
+        const scheduler = await this.getScheduler(user, schedulerUuid);
+        const { projectUuid, organizationUuid } =
+            await this.getSchedulerProjectContext(scheduler);
+        const ability = this.createAuditedAbility(user);
+        if (
+            ability.cannot(
+                'manage',
+                subject('ScheduledDeliveries', {
+                    projectUuid,
+                    organizationUuid,
+                    userUuid: scheduler.createdBy,
+                    metadata: { schedulerUuid },
+                }),
+            )
+        )
+            throw new ForbiddenError();
+
+        return this.schedulerModel.getRunsForSchedulers({
+            schedulers: [scheduler],
+            paginateArgs,
+            searchQuery,
+            sort,
+            filters,
+        });
+    }
+
     async getRunLogs(
         user: SessionUser,
         runId: string,
@@ -2198,6 +2238,10 @@ export class SchedulerService extends BaseService {
                     'SQL chart referenced by scheduler no longer exists',
                 );
             }
+        } else if (scheduler.appUuid) {
+            await this.checkViewResource(user, scheduler);
+            const context = await this.getSchedulerProjectContext(scheduler);
+            projectUuid = context.projectUuid;
         } else {
             throw new NotFoundError('Scheduler resource not found');
         }

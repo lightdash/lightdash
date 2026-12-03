@@ -10,8 +10,8 @@ conditions as (
     select * from {{ ref('stg_health_conditions') }}
 ),
 
--- Athena/Trino: DISTINCT ON is PostgreSQL-specific, use ROW_NUMBER() instead
-{% if target.type == 'trino' or target.type == 'athena' %}
+-- DISTINCT ON is PostgreSQL-specific; other warehouses use ROW_NUMBER() instead
+{% if target.type not in ['postgres', 'redshift', 'duckdb'] %}
 latest_vitals as (
     select
         patient_id,
@@ -53,12 +53,7 @@ patient_conditions as (
         count(case when chronic then 1 end) as chronic_conditions,
         count(case when severity = 'Severe' then 1 end) as severe_conditions,
         count(case when managed then 1 end) as managed_conditions,
-        -- Athena/Trino: no string_agg, use array_join(array_agg(...))
-        {% if target.type == 'trino' or target.type == 'athena' %}
-        array_join(array_agg(distinct condition_category), ', ') as condition_categories
-        {% else %}
-        string_agg(distinct condition_category, ', ') as condition_categories
-        {% endif %}
+        {{ string_agg_distinct('condition_category') }} as condition_categories
     from conditions
     group by patient_id
 ),
@@ -79,7 +74,7 @@ patient_visits as (
 
 health_scores as (
     select
-        p.patient_id,
+        p.patient_id as patient_id,
         p.full_name,
         p.age,
         p.health_plan,
@@ -91,12 +86,7 @@ health_scores as (
         coalesce(pv.emergency_visits, 0) as emergency_visits,
         coalesce(pv.chronic_management_visits, 0) as chronic_management_visits,
         pv.last_visit_date,
-        -- Athena/Trino: date subtraction returns INTERVAL not integer, use DATE_DIFF instead
-        {% if target.type == 'trino' or target.type == 'athena' %}
-        DATE_DIFF('day', pv.last_visit_date, current_date) as days_since_last_visit,
-        {% else %}
-        current_date - pv.last_visit_date as days_since_last_visit,
-        {% endif %}
+        {{ date_diff_days('current_date', 'pv.last_visit_date') }} as days_since_last_visit,
 
         -- Condition metrics
         coalesce(pc.total_conditions, 0) as total_conditions,
@@ -157,11 +147,7 @@ health_scores as (
             end -
             -- Penalty for missed follow-ups (days since last visit if follow-up required)
             case
-                {% if target.type == 'trino' or target.type == 'athena' %}
-                when pv.visits_requiring_followup > 0 and DATE_DIFF('day', pv.last_visit_date, current_date) > 60
-                {% else %}
-                when pv.visits_requiring_followup > 0 and (current_date - pv.last_visit_date) > 60
-                {% endif %}
+                when pv.visits_requiring_followup > 0 and {{ date_diff_days('current_date', 'pv.last_visit_date') }} > 60
                 then 20
                 else 0
             end

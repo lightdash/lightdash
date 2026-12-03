@@ -594,7 +594,7 @@ const ProjectSettings: FC<{
                       },
                   ]
                 : []),
-            // Live data sources moved to the Semantic Layer page; old links
+            // Live sources moved to the Semantic Layer page; old links
             // and sign-in callbacks land there.
             {
                 path: `/liveDataSources/*`,

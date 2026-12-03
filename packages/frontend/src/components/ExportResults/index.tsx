@@ -164,8 +164,7 @@ const ExportResults: FC<ExportResultsProps> = memo(
                             ? `${chartName}_${formatDate(new Date())}`
                             : undefined,
                         conditionalFormattings:
-                            fileType === DownloadFileType.XLSX &&
-                            (!pivotConfig || !exportPivotedData)
+                            fileType === DownloadFileType.XLSX
                                 ? conditionalFormattings
                                 : undefined,
                         // Pivoted exports get their totals from `pivotConfig`

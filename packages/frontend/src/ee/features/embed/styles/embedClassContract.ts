@@ -24,7 +24,7 @@ export const EMBED_CLASS_CONTRACT = [
     'ld-dashboard-filter', // each filter pill
     'ld-dashboard-add-filter',
     'ld-dashboard-date-zoom',
-    'ld-dashboard-parameters',
+    'ld-dashboard-parameters', // around the parameter pills; among the filters, one per run of them
     'ld-dashboard-parameter', // each parameter pill
     'ld-dashboard-filter-dropdown', // portalled
     'ld-dashboard-add-filter-dropdown', // portalled

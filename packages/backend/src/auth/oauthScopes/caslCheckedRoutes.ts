@@ -574,6 +574,7 @@ export const OAUTH_CASL_CHECKED_ROUTES: readonly string[] = [
     'SchedulerController.get',
     'SchedulerController.getLogs',
     'SchedulerController.getRunLogs',
+    'SchedulerController.getSingleSchedulerRuns',
     'SchedulerController.getRuns',
     'SchedulerController.getSchedulerStatus',
     'SchedulerController.getSchedulers',

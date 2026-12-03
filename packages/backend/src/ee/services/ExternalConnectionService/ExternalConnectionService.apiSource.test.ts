@@ -418,7 +418,7 @@ describe('ExternalConnectionService api sources', () => {
         expect(init.maxTimeoutMs).toBe(60_000);
     });
 
-    it('refuses a connection that is not a live data source', async () => {
+    it('refuses a connection that is not a live source', async () => {
         const { service } = buildService({
             connections: [posthogConnection({ apiSource: null })],
         });
@@ -512,7 +512,7 @@ describe('ExternalConnectionService api sources', () => {
         }).catch((caught: unknown) => caught);
         expect(error).toBeInstanceOf(TimeoutError);
         expect((error as Error).message).toBe(
-            'Live data source "Product analytics" did not respond within 45 seconds',
+            'Live source "Product analytics" did not respond within 45 seconds',
         );
     });
 
@@ -869,7 +869,7 @@ describe('ExternalConnectionService rate-limit usage', () => {
         ).not.toHaveBeenCalled();
     });
 
-    it('refuses a connection that is not a live data source', async () => {
+    it('refuses a connection that is not a live source', async () => {
         const { service } = buildService({
             connections: [posthogConnection({ apiSource: null })],
         });
@@ -1425,7 +1425,7 @@ describe('ExternalConnectionService live source cache', () => {
         ).not.toHaveBeenCalled();
     });
 
-    it('refuses connections that are not live data sources', async () => {
+    it('refuses connections that are not live sources', async () => {
         const { service } = buildService({
             connections: [
                 posthogConnection({ kind: 'data_app', apiSource: null }),
@@ -1433,7 +1433,7 @@ describe('ExternalConnectionService live source cache', () => {
         });
         await expect(
             service.purgeLiveSourceCache(account, 'proj-1', 'conn-1'),
-        ).rejects.toThrow('is not a live data source');
+        ).rejects.toThrow('is not a live source');
     });
 });
 
@@ -1771,7 +1771,7 @@ describe('ExternalConnectionService live source explores', () => {
             });
             await expect(
                 service.update(account, 'proj-1', 'conn-1', { tags: ['a'] }),
-            ).rejects.toThrow('Only live data sources have tags');
+            ).rejects.toThrow('Only live sources have tags');
             expect(externalConnectionModel.update).not.toHaveBeenCalled();
         });
 

@@ -95,6 +95,9 @@ type Dependencies = {
     useSlackStreamCard?: boolean;
     // Model-level definitions come from the explore.
     projectParameterDefinitions: ParameterDefinitions;
+    queryTimezone: string;
+    // Zone for bare dates on timestamp fields; null reads them in UTC.
+    filterTimezone: string | null;
 };
 
 const toolDefinition = queryToolDefinition.for('agent');
@@ -191,6 +194,8 @@ export const getRunComposerQueries = ({
     autoApproveSqlUserUuid = null,
     useSlackStreamCard = false,
     projectParameterDefinitions,
+    queryTimezone,
+    filterTimezone,
 }: Dependencies) => {
     const approvalGate = createSqlApprovalGate(
         {
@@ -257,11 +262,13 @@ export const getRunComposerQueries = ({
                     args: { queries: queryNodes, terminalNodeId },
                     explores: agentContext.getAvailableExplores(),
                     projectParameterDefinitions,
+                    queryTimezone,
                     reusableNodes: threadNodes,
                     enablePythonNodes,
                     canRunSql,
                     sqlDisabledMessage:
                         'This pipeline contains "sql" nodes but SQL execution is not enabled for this agent. Rebuild the pipeline without sql nodes (semanticLayer and duckdb nodes are still available).',
+                    filterTimezone,
                 });
                 if ('error' in built) {
                     return await persistIfResumed(

@@ -7,6 +7,7 @@ import {
     isDashboardDataAppTileType,
     isField,
     isFilterableField,
+    keepDashboardTileSources,
     type DashboardFieldTarget,
     type DashboardFilterableField,
     type DashboardFilterRule,
@@ -223,6 +224,14 @@ const FilterConfiguration: FC<Props> = ({
         [columnsOptions, draftFilterRule, selectedField],
     );
 
+    // A tile turned off and on again in this draft keeps its saved per-source fields
+    const getKeptTileTarget = useCallback(
+        (tileUuid: string) =>
+            draftFilterRule?.tileTargets?.[tileUuid] ||
+            defaultFilterRule?.tileTargets?.[tileUuid],
+        [draftFilterRule, defaultFilterRule],
+    );
+
     const handleChangeTileConfiguration = useCallback(
         (
             action: FilterActions,
@@ -283,7 +292,11 @@ const FilterConfiguration: FC<Props> = ({
 
                         if (!target) return draftState;
 
-                        draftState.tileTargets[tileUuid] = target;
+                        draftState.tileTargets[tileUuid] =
+                            keepDashboardTileSources(
+                                getKeptTileTarget(tileUuid),
+                                target,
+                            );
                         return draftState;
                     }
                     case FilterActions.REMOVE:
@@ -307,6 +320,7 @@ const FilterConfiguration: FC<Props> = ({
             draftFilterRule,
             sqlChartTilesMetadata,
             tiles,
+            getKeptTileTarget,
         ],
     );
 
@@ -342,10 +356,14 @@ const FilterConfiguration: FC<Props> = ({
                         }
 
                         if (!selectedField) return;
-                        draftState.tileTargets[tileUuid] = {
-                            fieldId: getItemId(selectedField),
-                            tableName: selectedField.table,
-                        };
+                        draftState.tileTargets[tileUuid] =
+                            keepDashboardTileSources(
+                                getKeptTileTarget(tileUuid),
+                                {
+                                    fieldId: getItemId(selectedField),
+                                    tableName: selectedField.table,
+                                },
+                            );
                     });
                     return draftState;
                 });
@@ -353,7 +371,13 @@ const FilterConfiguration: FC<Props> = ({
                 setDraftFilterRule(newFilterRule);
             }
         },
-        [selectedField, setDraftFilterRule, draftFilterRule, tiles],
+        [
+            selectedField,
+            setDraftFilterRule,
+            draftFilterRule,
+            tiles,
+            getKeptTileTarget,
+        ],
     );
 
     const handleApply = useCallback(() => {

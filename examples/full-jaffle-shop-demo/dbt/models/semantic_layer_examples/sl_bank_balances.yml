@@ -1,0 +1,83 @@
+version: 2
+models:
+  - name: sl_bank_balances
+    description: >-
+      Semi-additive example. Account balance snapshots, one row per customer,
+      account type and snapshot date. Snapshots are sparse: accounts don't all
+      report on the same dates. Same rows as the Snowflake semantic views
+      NON ADDITIVE BY documentation.
+    meta:
+      label: "Semi-additive: bank balances"
+      primary_key: balance_id
+      metrics:
+        closing_balance_per_customer:
+          type: number
+          label: Closing balance per customer
+          description: Closing balance divided by the customers that reported on the last snapshot date.
+          sql: ${closing_balance} / NULLIF(${closing_customers}, 0)
+    columns:
+      - name: balance_id
+        meta:
+          dimension:
+            type: number
+            hidden: true
+      - name: customer_id
+        meta:
+          dimension:
+            type: string
+          metrics:
+            closing_customers:
+              type: count_distinct
+              label: Customers on the last snapshot date
+              semi_additive:
+                time_dimension: balance_date
+      - name: account_type
+        meta:
+          dimension:
+            type: string
+      - name: balance_date
+        meta:
+          dimension:
+            type: date
+            time_intervals: [DAY, MONTH, YEAR]
+      - name: balance
+        meta:
+          dimension:
+            type: number
+          metrics:
+            total_balance:
+              type: sum
+              label: "🚨 Sum of all snapshots"
+              description: >-
+                Plain sum. Adds the same account up once per snapshot, so it
+                is only meaningful for a single date.
+            closing_balance:
+              type: sum
+              label: Closing balance
+              description: >-
+                Sum of the balances on the last snapshot date of each result
+                row. Accounts with no snapshot on that date are left out.
+              semi_additive:
+                time_dimension: balance_date
+            opening_balance:
+              type: sum
+              label: Opening balance
+              description: Sum of the balances on the first snapshot date of each result row.
+              semi_additive:
+                time_dimension: balance_date
+                position: first
+            latest_balance:
+              type: sum
+              label: Latest balance of every account
+              description: >-
+                Sum of each account's own latest balance, even when accounts
+                last reported on different dates.
+              semi_additive:
+                time_dimension: balance_date
+                group_by: [customer_id, account_type]
+            average_closing_balance:
+              type: average
+              label: Average closing balance
+              description: Average balance of the accounts that reported on the last snapshot date.
+              semi_additive:
+                time_dimension: balance_date

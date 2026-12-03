@@ -4,6 +4,7 @@ import {
     FieldType,
     FilterOperator,
     FilterType,
+    type ApiSourceExplore,
     type DashboardControlSection,
     type DashboardFilterableField,
     type DashboardFilterRule,
@@ -108,6 +109,18 @@ const mockUiOverrides = vi.hoisted(() => ({
 vi.mock('../../ee/providers/Embed/useEmbed', () => ({
     default: () => ({ t: (key: string) => mockUiOverrides.current[key] }),
 }));
+
+// The live source behind the field's table; none outside its test
+const mockApiSource = vi.hoisted(() => ({
+    current: null as ApiSourceExplore | null,
+}));
+vi.mock(
+    '../externalConnections/liveSources/apiSourceExplore',
+    async (importOriginal) => ({
+        ...(await importOriginal<object>()),
+        useLiveSourceApiSource: () => mockApiSource.current,
+    }),
+);
 
 vi.mock('../../providers/Dashboard/useDashboardContext', () => ({
     default: vi.fn((selector) =>
@@ -257,6 +270,7 @@ describe('FilterPopover', () => {
         Object.values(callbacks).forEach((callback) => callback.mockClear());
         mockListOpens.mockClear();
         mockUiOverrides.current = {};
+        mockApiSource.current = null;
     });
 
     describe('header', () => {
@@ -339,6 +353,27 @@ describe('FilterPopover', () => {
                 expect(
                     within(menu).getByRole('menuitem', { name }),
                 ).toBeInTheDocument();
+        });
+
+        it('lists only the operators a live source runs on the field', async () => {
+            mockApiSource.current = {
+                fields: {
+                    orders_status: {
+                        apiName: 'status',
+                        filterOperators: [
+                            FilterOperator.EQUALS,
+                            FilterOperator.NOT_EQUALS,
+                        ],
+                    },
+                },
+            } as unknown as ApiSourceExplore;
+            renderPopover();
+            const menu = await openOperatorMenu();
+            expect(
+                within(menu)
+                    .getAllByRole('menuitem')
+                    .map((item) => item.textContent),
+            ).toEqual(['is', 'is not']);
         });
 
         it('picks an operator from the menu and Apply hands it on', async () => {
@@ -505,7 +540,9 @@ describe('FilterPopover', () => {
     describe('name', () => {
         it('renames with Enter, committing the label and naming the dialog', async () => {
             renderPopover();
-            fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Rename Status' }),
+            );
             const input = screen.getByRole('textbox', { name: 'Name' });
             expect(input).toHaveFocus();
             // Its Escape reverts the name and never cancels the editor
@@ -518,13 +555,32 @@ describe('FilterPopover', () => {
                 screen.getByRole('dialog', { name: 'Order status' }),
             ).toBeInTheDocument();
             expect(
-                screen.getByRole('button', { name: 'Rename' }),
+                screen.getByRole('button', { name: 'Rename Order status' }),
+            ).toHaveFocus();
+        });
+
+        it('is the rename button itself, with no pencil, and takes focus back after Escape', async () => {
+            renderPopover();
+            expect(
+                screen.queryByRole('button', { name: 'Rename' }),
+            ).not.toBeInTheDocument();
+            const name = screen.getByRole('button', { name: 'Rename Status' });
+            expect(name).toHaveTextContent('Status');
+            fireEvent.click(name);
+            await userEvent.type(
+                screen.getByRole('textbox', { name: 'Name' }),
+                'x{Escape}',
+            );
+            expect(
+                screen.getByRole('button', { name: 'Rename Status' }),
             ).toHaveFocus();
         });
 
         it('rename, then Cancel hands the cancel on', async () => {
             renderPopover();
-            fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Rename Status' }),
+            );
             await userEvent.type(
                 screen.getByRole('textbox', { name: 'Name' }),
                 'Order status{Enter}',
@@ -535,7 +591,9 @@ describe('FilterPopover', () => {
 
         it('reverts on Escape to the label it had', async () => {
             renderPopover({ rule: makeRule({ label: 'Order status' }) });
-            fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Rename Order status' }),
+            );
             await userEvent.type(
                 screen.getByRole('textbox', { name: 'Name' }),
                 'x{Escape}',
@@ -550,7 +608,9 @@ describe('FilterPopover', () => {
 
         it('writes an emptied label as no label, back to the field name', async () => {
             renderPopover();
-            fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+            fireEvent.click(
+                screen.getByRole('button', { name: 'Rename Status' }),
+            );
             await userEvent.type(
                 screen.getByRole('textbox', { name: 'Name' }),
                 '   {Enter}',
@@ -561,11 +621,12 @@ describe('FilterPopover', () => {
             ).toBeInTheDocument();
         });
 
-        it('has no pencil for a viewer', () => {
+        it('is plain text for a viewer, not a button', () => {
             renderPopover({ isViewer: true, canChooseTiles: false });
             expect(
-                screen.queryByRole('button', { name: 'Rename' }),
+                screen.queryByRole('button', { name: /^Rename/ }),
             ).not.toBeInTheDocument();
+            expect(screen.getByText('Status')).toBeInTheDocument();
         });
 
         it('names a SQL column filter by its column', () => {
@@ -898,13 +959,13 @@ describe('FilterPopover', () => {
 
         it("gives a viewer's saved filter the value alone", () => {
             renderPopover({ isViewer: true, canChooseTiles: false });
-            for (const name of [/Choose tiles/, /^Settings/, /^Rename$/])
+            for (const name of [/Choose tiles/, /^Settings/, /^Rename/])
                 expect(
                     screen.queryByRole('button', { name }),
                 ).not.toBeInTheDocument();
         });
 
-        it('summarises section, required and lock on the Settings chip', () => {
+        it('summarises section, required and lock on the Settings button', () => {
             renderPopover(
                 {
                     rule: makeRule({
@@ -1001,7 +1062,26 @@ describe('FilterPopover', () => {
     });
 
     describe('Settings', () => {
-        it('opens in place, focuses Back, and Back gives focus to the Settings chip', () => {
+        it('is a cog in the header, with no chip under the value', () => {
+            renderPopover();
+            const settings = screen.getByRole('button', { name: 'Settings' });
+            expect(settings).not.toHaveTextContent('Settings');
+            expect(
+                settings.compareDocumentPosition(
+                    screen.getByRole('button', { name: /Choose tiles$/ }),
+                ) & Node.DOCUMENT_POSITION_FOLLOWING,
+            ).toBeTruthy();
+            expect(
+                screen.getByRole('button', { name: 'Fill the input' }),
+            ).toBeInTheDocument();
+            expect(
+                settings.compareDocumentPosition(
+                    screen.getByRole('button', { name: 'Fill the input' }),
+                ) & Node.DOCUMENT_POSITION_FOLLOWING,
+            ).toBeTruthy();
+        });
+
+        it('opens in place, focuses Back, and Back gives focus to the cog', () => {
             renderPopover();
             fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
             expect(screen.getByRole('button', { name: 'Back' })).toHaveFocus();

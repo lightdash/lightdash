@@ -31,13 +31,16 @@ import {
     type DbManagedAgentRun,
     type DbManagedAgentSettings,
 } from '../database/entities/managedAgent';
+import { ManagedAgentQueryUsageSummarizedDaysTableName } from '../database/entities/managedAgentQueryUsage';
 import {
     inactiveUsersSql,
     orphanedContentSql,
     preAggCandidateExploresSql,
     preAggMissStatsSql,
     preAggQueryShapesSql,
+    queryUsageDaysToSummarizeSql,
     unusedAgentsSql,
+    writeQueryUsageDailySummarySql,
     type InactiveUserActivitySource,
     type OrphanedContentOwnerStatus,
     type UnusedAgentReason,
@@ -49,6 +52,29 @@ export class ManagedAgentModel {
 
     constructor({ database }: { database: Knex }) {
         this.database = database;
+    }
+
+    // Runs one read statement in a read-only transaction that Postgres cancels at deadlineAt.
+    // The budget is set once, so each call must be a single statement.
+    async withReadDeadline<T>(
+        deadlineAt: number,
+        read: (model: ManagedAgentModel) => Promise<T>,
+    ): Promise<T> {
+        return this.database.transaction(
+            async (trx) => {
+                // Measured after the pool hands over a connection
+                const timeoutMs = Math.ceil(deadlineAt - Date.now());
+                if (timeoutMs <= 0) throw new Error('Autopilot timed out');
+                // Transaction-local, and never looser than a configured statement_timeout
+                await trx.raw(
+                    `SELECT set_config('statement_timeout', LEAST(?::bigint, NULLIF(setting::bigint, 0))::text, true)
+                     FROM pg_settings WHERE name = 'statement_timeout'`,
+                    [timeoutMs],
+                );
+                return read(new ManagedAgentModel({ database: trx }));
+            },
+            { readOnly: true },
+        );
     }
 
     // --- Settings ---
@@ -629,11 +655,24 @@ export class ManagedAgentModel {
         return row?.last_modified_at ?? null;
     }
 
+    async getProjectMemberRoles(
+        projectUuid: string,
+        organizationUuid: string,
+    ): Promise<Array<{ userUuid: string; role: string }>> {
+        const membership = await this.database.raw<{
+            rows: Array<{ user_uuid: string; role: string }>;
+        }>(usersInProjectSql(), { projectUuid, organizationUuid });
+        return membership.rows.map((row) => ({
+            userUuid: row.user_uuid,
+            role: row.role,
+        }));
+    }
+
     // Last-seen is the newest of the three project-scoped signals we record for
     // a human: viewing a chart, viewing a dashboard, running a query.
     async getInactiveUsers(
         projectUuid: string,
-        organizationUuid: string,
+        members: Array<{ userUuid: string; role: string }>,
         inactiveDays: number,
         limit: number = 30,
     ): Promise<
@@ -646,16 +685,12 @@ export class ManagedAgentModel {
             lastActiveSource: InactiveUserActivitySource | null;
         }>
     > {
-        const membership = await this.database.raw<{
-            rows: Array<{ user_uuid: string; role: string }>;
-        }>(usersInProjectSql(), { projectUuid, organizationUuid });
-        const memberUuids = membership.rows.map((row) => row.user_uuid);
-        if (memberUuids.length === 0) return [];
+        if (members.length === 0) return [];
 
         const roleByUserUuid = new Map(
-            membership.rows.map((row) => [row.user_uuid, row.role]),
+            members.map((member) => [member.userUuid, member.role]),
         );
-        const memberUuidList = memberUuids.join(',');
+        const memberUuidList = members.map((m) => m.userUuid).join(',');
 
         const rows = await this.database.raw<{
             rows: Array<{
@@ -812,6 +847,62 @@ export class ManagedAgentModel {
         }));
     }
 
+    async getQueryUsageDaysToSummarize(
+        lookbackDays: number,
+    ): Promise<string[]> {
+        const rows = await this.database.raw<{ rows: Array<{ day: string }> }>(
+            queryUsageDaysToSummarizeSql(),
+            [lookbackDays],
+        );
+        return rows.rows.map((r) => r.day);
+    }
+
+    /** Writes one day (YYYY-MM-DD) once; returns 0 if another run claimed it */
+    async writeQueryUsageDailySummary(day: string): Promise<number> {
+        return this.database.transaction(async (trx) => {
+            // A concurrent claim waits on this key, then skips once it commits
+            const claimed = await trx(
+                ManagedAgentQueryUsageSummarizedDaysTableName,
+            )
+                .insert({ day })
+                .onConflict('day')
+                .ignore()
+                .returning('day');
+            if (claimed.length === 0) return 0;
+            const inserted = await trx.raw<{ rowCount: number }>(
+                writeQueryUsageDailySummarySql(),
+                { day },
+            );
+            return inserted.rowCount;
+        });
+    }
+
+    /** Deletes summarised days past retention; their usage rows cascade */
+    async deleteQueryUsageDaysOlderThan(
+        retentionDays: number,
+    ): Promise<number> {
+        return this.database(ManagedAgentQueryUsageSummarizedDaysTableName)
+            .where(
+                'day',
+                '<',
+                this.database.raw(`CURRENT_DATE - ?::int`, [retentionDays]),
+            )
+            .delete();
+    }
+
+    async getSummarizedQueryUsageDayCount(windowDays: number): Promise<number> {
+        const [{ count }] = await this.database(
+            ManagedAgentQueryUsageSummarizedDaysTableName,
+        )
+            .where(
+                'day',
+                '>=',
+                this.database.raw(`CURRENT_DATE - ?::int`, [windowDays]),
+            )
+            .count<{ count: string }[]>('* as count');
+        return Number(count);
+    }
+
     async getPreAggCandidateExplores(
         projectUuid: string,
         windowDays: number,
@@ -821,10 +912,8 @@ export class ManagedAgentModel {
         Array<{
             exploreName: string;
             queryCount: number;
-            distinctUsers: number;
             totalExecutionMs: number;
             avgExecutionMs: number;
-            p95ExecutionMs: number;
             preAggHitCount: number;
             contextCounts: Record<string, number>;
         }>
@@ -833,10 +922,8 @@ export class ManagedAgentModel {
             rows: Array<{
                 explore_name: string;
                 query_count: string;
-                distinct_users: string;
                 total_execution_ms: string;
                 avg_execution_ms: string;
-                p95_execution_ms: string;
                 preagg_hit_count: string;
                 context_counts: Record<string, number> | null;
             }>;
@@ -850,10 +937,8 @@ export class ManagedAgentModel {
         return rows.rows.map((r) => ({
             exploreName: r.explore_name,
             queryCount: Number(r.query_count),
-            distinctUsers: Number(r.distinct_users),
             totalExecutionMs: Number(r.total_execution_ms),
             avgExecutionMs: Number(r.avg_execution_ms),
-            p95ExecutionMs: Number(r.p95_execution_ms),
             preAggHitCount: Number(r.preagg_hit_count),
             contextCounts: r.context_counts ?? {},
         }));
@@ -891,10 +976,10 @@ export class ManagedAgentModel {
                 avg_execution_ms: string;
                 total_execution_ms: string;
             }>;
-        }>(preAggQueryShapesSql(), [
+        }>(preAggQueryShapesSql(exploreNames.length), [
             windowDays,
             projectUuid,
-            exploreNames.join(','),
+            ...exploreNames,
             shapesPerExplore,
         ]);
 

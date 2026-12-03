@@ -461,7 +461,7 @@ export class ExploreSplitError extends NotFoundError {
     }
 }
 
-/** A saved chart's explore is a live data source explore an admin switched off. */
+/** A saved chart's explore is a live source explore an admin switched off. */
 export class LiveExploreSwitchedOffError extends NotFoundError {
     constructor({
         exploreName,

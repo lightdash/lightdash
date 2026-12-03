@@ -83,3 +83,24 @@
     border-top: 1px solid var(--mantine-color-default-border);
     padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
 }
+
+.about {
+    border-top: 1px solid var(--mantine-color-default-border);
+    padding-top: var(--mantine-spacing-sm);
+}
+
+.detail {
+    padding-left: var(--mantine-spacing-lg);
+    padding-bottom: var(--mantine-spacing-xs);
+    font-size: var(--mantine-font-size-xs);
+    line-height: var(--mantine-line-height-xs);
+    color: var(--mantine-color-dimmed);
+}
+
+.limitations {
+    margin: 0;
+    padding-left: var(--mantine-spacing-md);
+    display: flex;
+    flex-direction: column;
+    gap: var(--mantine-spacing-xxs);
+}

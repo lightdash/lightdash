@@ -9,6 +9,15 @@ export enum Frequency {
     CUSTOM = 'CUSTOM',
 }
 
+export const FREQUENCY_LABEL: Record<Frequency, string> = {
+    [Frequency.HOURLY]: 'Hourly',
+    [Frequency.DAILY]: 'Daily',
+    [Frequency.WEEKDAYS]: 'Weekdays',
+    [Frequency.WEEKLY]: 'Weekly',
+    [Frequency.MONTHLY]: 'Monthly',
+    [Frequency.CUSTOM]: 'Custom',
+};
+
 const hasAllHours = (count: number) => count === 24;
 const hasAllDays = (count: number) => count === 31;
 const hasAllMonths = (count: number) => count === 12;

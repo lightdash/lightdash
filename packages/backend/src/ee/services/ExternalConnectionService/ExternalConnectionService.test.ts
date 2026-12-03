@@ -1527,13 +1527,13 @@ describe('ExternalConnectionService proposeConfig', () => {
     });
 });
 
-describe('live data source permission', () => {
+describe('live source permission', () => {
     const liveSource: ExternalConnectionListItem = {
         ...listedConnection,
         externalConnectionUuid: 'live-uuid',
         name: 'PostHog',
         kind: 'live_source',
-        // Linking never applies to live data sources, whatever is stored
+        // Linking never applies to live sources, whatever is stored
         allowDataAppBuilderLinking: true,
         apiSource: {
             connector: 'posthog',
@@ -1590,7 +1590,7 @@ describe('live data source permission', () => {
         [['LiveSource', 'ExternalConnection'], true, true],
         [[], false, false],
     ] as const)(
-        'holding %j manages live data sources: %s, data app connections: %s',
+        'holding %j manages live sources: %s, data app connections: %s',
         async (held, live, dataApp) => {
             await expect(canManage([...held], liveSource)).resolves.toBe(live);
             await expect(canManage([...held], dataAppConnection)).resolves.toBe(
@@ -1655,7 +1655,7 @@ describe('live data source permission', () => {
         );
     });
 
-    it('refuses turning on data app linking for a live data source', async () => {
+    it('refuses turning on data app linking for a live source', async () => {
         const updateFn = vi.fn();
         const { service } = buildService({ connection: liveSource, updateFn });
         withAbility(service, ['LiveSource']);
@@ -1663,7 +1663,7 @@ describe('live data source permission', () => {
             service.update(adminAccount, projectUuid, 'live-uuid', {
                 allowDataAppBuilderLinking: true,
             }),
-        ).rejects.toThrow('Live data sources cannot be linked to data apps');
+        ).rejects.toThrow('Live sources cannot be linked to data apps');
         expect(updateFn).not.toHaveBeenCalled();
     });
 });

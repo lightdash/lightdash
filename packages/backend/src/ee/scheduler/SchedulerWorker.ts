@@ -4,6 +4,7 @@ import {
     getErrorMessage,
     getManagedAgentScheduleCron,
     isSchedulerTaskName,
+    JobPriority,
     PersistentDownloadFileAccessMode,
     SCHEDULER_TASKS,
     SchedulerJobStatus,
@@ -330,7 +331,11 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                 // and a rollback is repaired the same way.
                 task: EE_SCHEDULER_TASKS.REBUILD_OUTDATED_API_SOURCE_EXPLORES,
                 pattern: '*/15 * * * *',
-                options: { backfillPeriod: 0, maxAttempts: 1 },
+                options: {
+                    backfillPeriod: 0,
+                    maxAttempts: 1,
+                    priority: JobPriority.LOW,
+                },
             },
             {
                 task: EE_SCHEDULER_TASKS.SWEEP_UNCLAIMED_AI_THREAD_FILES,
@@ -419,6 +424,14 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                 pattern: '45 0 * * *', // 00:45 UTC daily
                 options: {
                     backfillPeriod: 24 * 3600 * 1000, // 24 hours in ms
+                    maxAttempts: 3,
+                },
+            },
+            {
+                task: EE_SCHEDULER_TASKS.SUMMARIZE_QUERY_USAGE,
+                pattern: '5 1 * * *', // 01:05 UTC daily, after the midnight Autopilot runs
+                options: {
+                    backfillPeriod: 24 * 3600 * 1000,
                     maxAttempts: 3,
                 },
             },
@@ -554,6 +567,13 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                     `MCP tool call cleanup completed. Records deleted: ${deleted}; session client info deleted: ${deletedSessionClientInfo}`,
                 );
             },
+            [EE_SCHEDULER_TASKS.SUMMARIZE_QUERY_USAGE]: async () => {
+                const { writtenDays, deletedDays } =
+                    await this.managedAgentService.summarizeDailyQueryUsage();
+                Logger.info(
+                    `Query usage summary completed. Days written: ${writtenDays.join(', ') || 'none'}; days past retention deleted: ${deletedDays}`,
+                );
+            },
             [EE_SCHEDULER_TASKS.CLEAN_RATE_COUNTERS]: async () => {
                 // One clock for both tables so their windows line up.
                 const now = new Date();
@@ -578,7 +598,7 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                         cutoff,
                     );
                 Logger.info(
-                    `Live data source rate-limit cleanup completed. Rows deleted: ${deleted}`,
+                    `Live source rate-limit cleanup completed. Rows deleted: ${deleted}`,
                 );
             },
             [EE_SCHEDULER_TASKS.CLEAN_DATA_APP_ANALYSES]: async (
@@ -1174,7 +1194,7 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                         await this.externalConnectionService.rebuildOutdatedApiSourceExplores();
                     if (rebuilt > 0 || failed > 0) {
                         Logger.info(
-                            `Rebuilt ${rebuilt} live data sources after a code change; ${failed} failed`,
+                            `Rebuilt ${rebuilt} live sources after a code change; ${failed} failed`,
                         );
                     }
                 },

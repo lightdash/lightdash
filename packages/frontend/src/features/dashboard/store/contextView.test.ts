@@ -114,6 +114,7 @@ describe('dashboard context view', () => {
                     allFilterableMetrics: [],
                     savedQueryFilters: {},
                     savedQueryMetricFilters: {},
+                    sourcesByTile: {},
                     hiddenFilterableFieldIds: [],
                 },
             }),

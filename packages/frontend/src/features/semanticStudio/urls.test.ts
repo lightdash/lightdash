@@ -97,7 +97,7 @@ describe('Semantic Layer URLs', () => {
         }
     });
 
-    describe('old Settings › Live data sources links', () => {
+    describe('old Settings › Live sources links', () => {
         it.each([
             ['', '', '/projects/p/semantic-layer/kinds/live'],
             ['/', '', '/projects/p/semantic-layer/kinds/live'],

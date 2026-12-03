@@ -18,13 +18,13 @@ type Dependencies = {
 const toolDefinition = listExploresToolDefinition.for('mcp');
 
 /**
- * A live data source explore reads its integration's API at query time, so
+ * A live source explore reads its integration's API at query time, so
  * external agents need its rules to build a query the API accepts.
  */
-const renderLiveDataSource = (apiSource: ApiSourceExplore) => {
+const renderLiveSource = (apiSource: ApiSourceExplore) => {
     const rules = getLiveQueryRules(apiSource);
     return (
-        <liveDataSource
+        <liveSource
             integration={rules.integration}
             maxRows={rules.maxRows}
             maxDimensions={apiSource.maxDimensions ?? undefined}
@@ -69,7 +69,7 @@ const renderLiveDataSource = (apiSource: ApiSourceExplore) => {
                     ))}
                 </incompatibleFields>
             )}
-        </liveDataSource>
+        </liveSource>
     );
 };
 
@@ -81,9 +81,9 @@ const renderExplore = (explore: Explore) => {
             name={explore.name}
             label={explore.label}
             baseTable={explore.baseTable}
-            type={explore.apiSource ? 'liveDataSource' : undefined}
+            type={explore.apiSource ? 'liveSource' : undefined}
         >
-            {explore.apiSource && renderLiveDataSource(explore.apiSource)}
+            {explore.apiSource && renderLiveSource(explore.apiSource)}
             {explore.apiSource &&
                 [explore.aiHint ?? []]
                     .flat()

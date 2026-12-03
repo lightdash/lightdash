@@ -10,7 +10,9 @@ import {
     type DashboardFilterRule,
     type FilterRule,
     type ParametersValuesMap,
+    type ParameterValue,
     type SchedulerAndTargets,
+    type SchedulerParameterControlValues,
     type ThresholdOptions,
 } from '@lightdash/common'; // pragma: allowlist secret
 
@@ -98,14 +100,32 @@ export const getSchedulerFilterSummaries = (
     return [];
 };
 
+export const formatParameterValue = (value: ParameterValue | null): string => {
+    if (
+        value === null ||
+        value === '' ||
+        (Array.isArray(value) && value.length === 0)
+    )
+        return 'No value set';
+    return Array.isArray(value) ? value.join(', ') : String(value);
+};
+
+/** Values by control apply only with the dashboard's saved controls (controlNames null without them) */
 export const getSchedulerParameterSummaries = (
     parameters: ParametersValuesMap | undefined,
-): ConditionSummary[] => {
-    if (!parameters) return [];
-
-    return Object.entries(parameters).map(([key, value]) => ({
+    parameterControlValues: SchedulerParameterControlValues | undefined,
+    controlNames: Record<string, string> | null,
+): ConditionSummary[] => [
+    ...Object.entries(parameters ?? {}).map(([key, value]) => ({
         field: friendlyName(key),
         operator: 'is',
         value: Array.isArray(value) ? value.join(', ') : String(value),
-    }));
-};
+    })),
+    ...(controlNames === null
+        ? []
+        : Object.entries(parameterControlValues ?? {}).map(([id, value]) => ({
+              field: controlNames[id] ?? 'Removed control',
+              operator: 'is',
+              value: formatParameterValue(value),
+          }))),
+];

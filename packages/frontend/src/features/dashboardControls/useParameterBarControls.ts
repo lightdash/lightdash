@@ -26,7 +26,7 @@ import {
     selectTileParameterReferences,
     useDashboardSelector,
 } from '../dashboard/store';
-import { applyParameterPicks } from '../dashboard/store/parameterControls';
+import { getShownParameterControls } from '../dashboard/store/parameterControls';
 import {
     getControlSectionId,
     getParameterControlBaseName,
@@ -178,16 +178,7 @@ export const useBuildParameterBar = (): ParameterBar => {
                 },
             ];
         };
-        const shown = applyParameterPicks(
-            controls.map((control) =>
-                Object.hasOwn(controlPicks, control.id)
-                    ? { ...control, value: controlPicks[control.id] }
-                    : control,
-            ),
-            Object.fromEntries(
-                Object.entries(picks).filter(([, value]) => value !== null),
-            ),
-        );
+        const shown = getShownParameterControls(controls, picks, controlPicks);
         const controlledKeys = getControlledKeys(controls);
         // Per key, the tiles no control sets it on that are left without a
         // value, or hold a viewer's value for it (so it can change again)

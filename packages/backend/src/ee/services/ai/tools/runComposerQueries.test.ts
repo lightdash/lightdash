@@ -136,6 +136,7 @@ const asSubmitted = (nodes: ComposerNode[]): SubmittedSourceQuery[] =>
                 getExplore: () => {
                     throw new Error('unexpected explore lookup');
                 },
+                filterTimezone: null,
             }),
         ),
     );
@@ -402,6 +403,8 @@ const makeTool = ({
         autoApproveSqlUserUuid,
         useSlackStreamCard,
         projectParameterDefinitions,
+        queryTimezone: 'UTC',
+        filterTimezone: null,
     };
 
     return {
@@ -1865,7 +1868,7 @@ describe('api composer nodes', () => {
         limit: 500,
     };
 
-    it('never offers the api node, since live data sources are explores', () => {
+    it('never offers the api node, since live sources are explores', () => {
         const args = makeArgs({ queries: [apiNode, joinNode] });
         const { tool } = makeTool();
         expect((tool.inputSchema as ZodType).safeParse(args).success).toBe(

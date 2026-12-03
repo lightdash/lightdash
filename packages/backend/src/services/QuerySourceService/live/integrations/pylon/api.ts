@@ -55,7 +55,7 @@ export const toPylonError = (response: LiveHttpResponse): Error => {
     }
     if (response.status === 401) {
         return new WarehouseConnectionError(
-            `Pylon rejected the API token${detail}. Ask a Pylon admin for a new token and update this live data source. A source created through the API with an EU workspace's token (it starts pylon_api_eu_) must use https://api.eu.usepylon.com.`,
+            `Pylon rejected the API token${detail}. Ask a Pylon admin for a new token and update this live source. A source created through the API with an EU workspace's token (it starts pylon_api_eu_) must use https://api.eu.usepylon.com.`,
         );
     }
     if (response.status === 403) {

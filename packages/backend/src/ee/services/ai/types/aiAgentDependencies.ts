@@ -571,7 +571,7 @@ export type RunAsyncQueryFn = (
     cacheMetadata: CacheMetadata;
     fields: ItemsMap;
     executionStats: WarehouseExecutionStats | null;
-    /** What a live data source result leaves out; absent for other queries. */
+    /** What a live source result leaves out; absent for other queries. */
     liveResultNotices?: LiveResultNotice[];
 }>;
 

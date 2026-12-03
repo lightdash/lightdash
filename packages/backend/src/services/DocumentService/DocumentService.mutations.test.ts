@@ -1968,7 +1968,7 @@ describe.each(agentActionTestCases)(
     },
 );
 
-describe('DocumentService live data source charts', () => {
+describe('DocumentService live source charts', () => {
     const ga4Explore = () => {
         const apiSource = {
             connector: ApiConnectorType.GA4,

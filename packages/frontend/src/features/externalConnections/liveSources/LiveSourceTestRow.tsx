@@ -1,5 +1,5 @@
 /**
- * The last row of a live data source's Access card: a small read that checks
+ * The last row of a live source's Access card: a small read that checks
  * the source can reach its integration. Adding a source and its settings show
  * the same row. The outcome takes the place of the hint: a short green line
  * when it works, the integration's message when it doesn't.

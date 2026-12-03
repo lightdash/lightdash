@@ -1,4 +1,8 @@
-import { ALL_TASK_NAMES, SCHEDULER_TASKS } from '@lightdash/common';
+import {
+    ALL_TASK_NAMES,
+    JobPriority,
+    SCHEDULER_TASKS,
+} from '@lightdash/common';
 import { type LightdashConfig } from '../config/parseConfig';
 import {
     SchedulerWorker,
@@ -76,6 +80,7 @@ describe('SchedulerWorker — CLEAN_EXPIRED_PREVIEWS learn sandbox sweep', () =>
                 queueName: 'clean-expired-previews',
                 backfillPeriod: 2 * 3600 * 1000,
                 maxAttempts: 3,
+                priority: JobPriority.LOW,
             },
         });
     });

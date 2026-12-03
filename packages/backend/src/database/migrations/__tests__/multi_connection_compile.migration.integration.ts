@@ -863,7 +863,7 @@ describe('Multi-connection compile on the real schema', () => {
 
         type CompileServiceOptions = {
             dbtProjectDir: string | undefined;
-            primaryModels?: FixtureModel[];
+            primaryManifest?: DbtManifest;
             failedSources?: string[];
         };
         const defaultCompileServiceOptions: CompileServiceOptions = {
@@ -873,7 +873,7 @@ describe('Multi-connection compile on the real schema', () => {
         const primaryBuild = async (
             projectUuid: string,
             dbtProjectDir: string | undefined,
-            models = primaryModels,
+            manifest: DbtManifest,
         ): Promise<PrimaryBuild> => {
             const warehouseCredentials = postgresWarehouse(ORIGINAL_DB);
             const connection: ScopedWarehouseConnection = {
@@ -901,7 +901,7 @@ describe('Multi-connection compile on the real schema', () => {
             };
             return {
                 adapter: new DbtManifestProjectAdapter({
-                    parsedManifest: dbtManifest('primary', models),
+                    parsedManifest: manifest,
                     warehouseClient: connection.warehouseClient,
                     cachedWarehouse: cachedWarehouse as never,
                     dbtVersion: SupportedDbtVersions.V1_8,
@@ -915,6 +915,9 @@ describe('Multi-connection compile on the real schema', () => {
                 dbtPartialParse: false,
             };
         };
+
+        const primaryManifestOf = (options: CompileServiceOptions) =>
+            options.primaryManifest ?? dbtManifest('primary', primaryModels);
 
         const compileService = (
             projectUuid: string,
@@ -972,7 +975,7 @@ describe('Multi-connection compile on the real schema', () => {
                     const primary = await primaryBuild(
                         projectUuid,
                         options.dbtProjectDir,
-                        options.primaryModels,
+                        primaryManifestOf(options),
                     );
                     try {
                         return await fn(primary);
@@ -985,7 +988,7 @@ describe('Multi-connection compile on the real schema', () => {
                 primaryBuild(
                     projectUuid,
                     options.dbtProjectDir,
-                    options.primaryModels,
+                    primaryManifestOf(options),
                 ),
             );
             vi.spyOn(internals, 'buildSourceAdapter').mockImplementation(
@@ -1072,8 +1075,11 @@ describe('Multi-connection compile on the real schema', () => {
             };
         };
 
-        const runTestAndCompileProject = async (projectUuid: string) => {
-            const { service, internals } = compileService(projectUuid);
+        const runTestAndCompileProject = async (
+            projectUuid: string,
+            options = defaultCompileServiceOptions,
+        ) => {
+            const { service, internals } = compileService(projectUuid, options);
             const user = await compilingUser(projectUuid);
             const jobUuid = randomUUID();
             await new JobModel({ database }).create(
@@ -1159,14 +1165,14 @@ describe('Multi-connection compile on the real schema', () => {
             const fixture = await createProject();
             const { service } = compileService(fixture.projectUuid, {
                 ...defaultCompileServiceOptions,
-                primaryModels: [
+                primaryManifest: dbtManifest('primary', [
                     ...primaryModels,
                     {
                         name: 'finance__orders',
                         database: ORIGINAL_DB,
                         table: 'orders',
                     },
-                ],
+                ]),
             });
             const user = await compilingUser(fixture.projectUuid);
             const firstJob = await createJob(
@@ -1286,7 +1292,7 @@ describe('Multi-connection compile on the real schema', () => {
                 ];
                 const { service } = compileService(fixture.projectUuid, {
                     ...defaultCompileServiceOptions,
-                    primaryModels: models,
+                    primaryManifest: dbtManifest('primary', models),
                 });
                 const user = await compilingUser(fixture.projectUuid);
                 const account = fromSession(user, 'session-cookie');
@@ -1509,6 +1515,80 @@ describe('Multi-connection compile on the real schema', () => {
                     .whereNot('source_key', 'primary'),
             ).toEqual([]);
         });
+
+        test.each([
+            ['compileProject', runCompileProject],
+            ['testAndCompileProject', runTestAndCompileProject],
+        ] as const)(
+            '%s after the extra sources are removed names a model without an explore in lineage',
+            async (_entryPoint, run) => {
+                const fixture = await createProject();
+                const primaryManifest = dbtManifest('primary', [
+                    ...primaryModels,
+                    {
+                        name: 'orders_rollup',
+                        database: ORIGINAL_DB,
+                        table: 'orders',
+                    },
+                ]);
+                const rollup = fixtureModelNode(
+                    primaryManifest,
+                    'model.primary.orders_rollup',
+                );
+                delete primaryManifest.nodes['model.primary.orders_rollup'];
+                [1, 2].forEach((version) => {
+                    const uniqueId = `model.primary.orders_rollup.v${version}`;
+                    primaryManifest.nodes[uniqueId] = {
+                        ...rollup,
+                        unique_id: uniqueId,
+                        version,
+                        latest_version: 2,
+                        meta: { hidden: true },
+                        depends_on: {
+                            macros: [],
+                            nodes: ['model.primary.orders'],
+                        },
+                    } as typeof rollup;
+                });
+                const options = { dbtProjectDir: undefined, primaryManifest };
+                await runCompileProject(fixture.projectUuid, options);
+                await database('project_dbt_sources')
+                    .where('project_uuid', fixture.projectUuid)
+                    .delete();
+                await runCompileProject(fixture.projectUuid, options);
+                await database('warehouse_connections')
+                    .where(
+                        'warehouse_connection_uuid',
+                        fixture.extraConnectionUuid,
+                    )
+                    .delete();
+                expect(
+                    await database('explore_name_allocations')
+                        .where('project_uuid', fixture.projectUuid)
+                        .first(),
+                ).toBeDefined();
+
+                const { job } = await run(fixture.projectUuid, options);
+
+                expect(job.jobStatus).toBe(JobStatusType.DONE);
+                const orders = (await cachedExplores(fixture.projectUuid)).find(
+                    (row) => row.name === 'orders',
+                )?.explore;
+                expect(orders).not.toHaveProperty('errors');
+                expect(orders).toMatchObject({
+                    tables: {
+                        orders: {
+                            lineageGraph: {
+                                orders: [],
+                                orders_rollup: [
+                                    { type: 'model', name: 'orders' },
+                                ],
+                            },
+                        },
+                    },
+                });
+            },
+        );
 
         const killExtraWarehouse = async (fixture: Fixture) =>
             warehouseConnectionModel.updateExtraCredentials(
@@ -4262,7 +4342,10 @@ Sources in this project: Core models, marketing, finance.`,
                         fixture.projectUuid,
                         {
                             ...defaultCompileServiceOptions,
-                            primaryModels: refreshedModels(label),
+                            primaryManifest: dbtManifest(
+                                'primary',
+                                refreshedModels(label),
+                            ),
                             failedSources: ['marketing'],
                         },
                     );
@@ -4310,7 +4393,10 @@ Sources in this project: Core models, marketing, finance.`,
                 ).toEqual(names.map(() => fixture.sourceUuids.marketing));
                 const { job } = await runCompileProject(fixture.projectUuid, {
                     ...defaultCompileServiceOptions,
-                    primaryModels: refreshedModels('Recovered'),
+                    primaryManifest: dbtManifest(
+                        'primary',
+                        refreshedModels('Recovered'),
+                    ),
                 });
                 expect(job.jobStatus).toBe(JobStatusType.DONE);
                 expect(
@@ -7047,7 +7133,7 @@ Sources in this project: Core models, marketing, finance.`,
                 errors: [
                     {
                         message: expect.stringContaining(
-                            'source "finance": unresolved temporary model reference at "explore.baseTable"',
+                            'source "finance": the explore has an unresolved temporary model reference to "primary:model.finance.orders" at "explore.baseTable"',
                         ),
                     },
                 ],

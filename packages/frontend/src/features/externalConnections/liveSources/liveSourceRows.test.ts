@@ -38,7 +38,7 @@ const usage = (
 });
 
 describe('toLiveSourceRows', () => {
-    it('keeps live data sources only, by integration then name', () => {
+    it('keeps live sources only, by integration then name', () => {
         const rows = toLiveSourceRows(
             [
                 connection({ externalConnectionUuid: 'ph-b', name: 'b' }),

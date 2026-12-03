@@ -92,6 +92,29 @@ describe('getGrepWarehouseColumns', () => {
         expect(JSON.stringify(ids)).not.toContain('paid');
     });
 
+    it('finds a column whose name is not written in English', async () => {
+        const output = await grep({ pattern: '売上' }, async () => ({
+            tables: [
+                {
+                    database: 'db',
+                    schema: 'raw',
+                    table: 'orders',
+                    columns: [
+                        { name: '売上金額', type: 'number' },
+                        { name: '顧客名', type: 'string' },
+                    ],
+                },
+            ],
+            unreadTableCount: 0,
+        }));
+        expect(output).toMatchObject({
+            structuredContent: {
+                matchCount: 1,
+                tables: [{ columns: [{ name: '売上金額', type: 'number' }] }],
+            },
+        });
+    });
+
     it('says how many tables were left unsearched and passes the schema on', async () => {
         const listWarehouseColumns = vi.fn<ListWarehouseColumnsFn>(
             async () => ({ tables, unreadTableCount: 40 }),

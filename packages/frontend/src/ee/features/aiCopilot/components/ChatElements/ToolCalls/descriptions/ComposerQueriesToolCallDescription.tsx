@@ -77,11 +77,11 @@ const readsDetail = (inputs: string[]) => {
     return named.length > 0 ? `Reads ${named.join(', ')}` : '';
 };
 
-// One look for every query on a live data source, through its explore or an
+// One look for every query on a live source, through its explore or an
 // api node from an older thread.
 const LIVE_SOURCE_PRESENTATION = {
     icon: IconApi,
-    badge: 'Live data source',
+    badge: 'Live source',
     detail: '',
 } as const;
 
@@ -144,7 +144,7 @@ const getNodePresentation = (
     }
 };
 
-/** A live data source explore reads by its label, e.g. "Events". */
+/** A live source explore reads by its label, e.g. "Events". */
 const NodeExploreFields: FC<{ exploreName: string; fieldIds: string[] }> = ({
     exploreName,
     fieldIds,

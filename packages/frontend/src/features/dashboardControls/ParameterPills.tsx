@@ -26,6 +26,7 @@ import { getParameterControlOptionValues } from '../dashboard/store/parameterCon
 import filterClasses from '../dashboardFilters/ActiveFilters/Filter.module.css';
 import { useFilterTabPlacement } from '../dashboardFilters/ActiveFilters/useFilterTabPlacement';
 import { ShadowedReservedNameWarning } from '../parameters/components/ShadowedReservedNameWarning';
+import { useProjectQueryTimezone } from '../parameters/hooks/useProjectQueryTimezone';
 import { getParameterDisplayValue } from '../parameters/utils/parameterDisplayValue';
 import { useControlContractClasses } from './controlContractClasses';
 import { ControlEditorPopover } from './ControlEditorPopover';
@@ -62,6 +63,7 @@ const ParameterEditorContent: FC<{
     bar: ParameterBar;
 }> = ({ entry, bar }) => {
     const projectUuid = useProjectUuid();
+    const timezone = useProjectQueryTimezone();
     const dashboardValues = useDashboardSelector(
         selectDashboardEffectiveParameterValues,
     );
@@ -117,7 +119,7 @@ const ParameterEditorContent: FC<{
             hasChosenTiles={mappedControl !== undefined}
             totalTileCount={bar.totalTileCount}
             projectUuid={projectUuid}
-            projectTimezone={null}
+            projectTimezone={timezone ?? null}
             parameterValues={parameterValues}
             shadowedReservedNames={bar.shadowedReservedNames}
             isViewer={isViewer}
@@ -163,6 +165,7 @@ const ParameterPill: FC<{
     neighbourIds: string[];
 }> = ({ entry, bar, neighbourIds }) => {
     const getUiString = useUiStrings();
+    const timezone = useProjectQueryTimezone();
     const contractClasses = useControlContractClasses();
     const { control, parameters, input, isNeedsValue, isMissing } = entry;
     const isOpen = useParameterEditorSelector(
@@ -220,7 +223,7 @@ const ParameterPill: FC<{
     const isNotSet = !hasValue && !isMissing;
     // As the legacy pill: with no value, the default its keys share
     const defaults = parameters.map(({ definition }) =>
-        resolveParameterDefault(definition),
+        resolveParameterDefault(definition, new Date(), timezone),
     );
     const showsDefault =
         isNotSet &&
@@ -401,6 +404,7 @@ const ParameterPill: FC<{
                                         {getParameterDisplayValue(
                                             input.definition,
                                             entry.shownValue,
+                                            timezone,
                                         )}
                                     </Text>
                                 </>
@@ -441,6 +445,8 @@ type Props = {
     isInBarContext?: boolean;
     /** Only these pills, in this order (default every one of the pass, in list order). */
     ids?: string[];
+    /** An embed's class contract hook around the pills, on an element without a box (default none: no element). */
+    groupClassName?: string;
 };
 
 // Parameter controls after the filters of the same pass, in list order
@@ -448,6 +454,7 @@ export const ParameterPills: FC<Props> = ({
     sectionId,
     isInBarContext = false,
     ids,
+    groupClassName,
 }) => {
     const bar = useParameterBarControls();
     const isViewer = useParameterEditorSelector((c) => c.isViewer);
@@ -475,7 +482,7 @@ export const ParameterPills: FC<Props> = ({
     const neighbourIds = entries
         .filter(({ isNeedsValue }) => !isNeedsValue)
         .map(({ control }) => control.id);
-    return (
+    const pills = (
         <>
             {entries.map((entry) => {
                 const pill = (
@@ -502,5 +509,10 @@ export const ParameterPills: FC<Props> = ({
                 );
             })}
         </>
+    );
+    return groupClassName === undefined || entries.length === 0 ? (
+        pills
+    ) : (
+        <div className={`${groupClassName} ${classes.group}`}>{pills}</div>
     );
 };

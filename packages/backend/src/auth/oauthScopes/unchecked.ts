@@ -42,6 +42,7 @@ export const OAUTH_UNCHECKED_OPERATIONS = {
     'ExploreController.CheckPreAggregate': 'read',
     'ExploreController.ValidateFormula': 'read',
     'FavoritesController.toggleFavorite': 'write',
+    'FavoritesController.reorderFavorites': 'write',
     'FileController.getFile': 'read',
     'GeoJsonProxyController.get': 'read',
     'MapTileController.getTile': 'read',

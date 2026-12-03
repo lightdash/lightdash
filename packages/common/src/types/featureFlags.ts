@@ -11,6 +11,14 @@ export enum FeatureFlags {
      * Snowflake agent sign-in. Off by default; organization scope; no handler.
      */
     AgentIdentity = 'agent-identity',
+    /**
+     * Temporary. With agent identity on, MCP refuses personal access tokens;
+     * this flag admits the caller's token again, without agent limits, while
+     * a headless client moves to sign-in. Off by default; evaluated for the
+     * caller, so a user override exempts one person; no handler. Remove once
+     * no override is left.
+     */
+    McpPatWithAgentIdentity = 'mcp-pat-with-agent-identity',
 
     MultiConnectionProjects = 'multi-connection-projects',
     /**
@@ -55,14 +63,6 @@ export enum FeatureFlags {
     DashboardControls = 'dashboard-controls',
 
     /**
-     * Dashboard edit ergonomics: editing uses a grid twice as fine (72
-     * columns, half-height rows), so tiles can land on half-steps, saved as
-     * fractional positions. Rolled out per organization. Temporary: remove
-     * once it is the default.
-     */
-    DashboardEditErgonomics = 'dashboard-edit-ergonomics',
-
-    /**
      * Wide result tables mount only the columns in view. Frontend only; off
      * by default; organization scope. Temporary: remove once it is the default.
      */
@@ -99,14 +99,6 @@ export enum FeatureFlags {
      * earlier results and pre-aggregates. Off by default; organization scope.
      */
     AiAccessSkipResultsCache = 'ai-access-skip-results-cache',
-
-    /**
-     * Per-user / per-organization gate for the data app state store
-     * (`useAppState` / `useSharedAppState` in the SDK and its endpoints).
-     * Resolves user override, then organization, then instance default.
-     * Disabled by default on Cloud and self-hosted.
-     */
-    EnableDataAppState = 'enable-data-app-state',
 
     /**
      * Per-organization gate for Viewer access to data apps. Viewers open

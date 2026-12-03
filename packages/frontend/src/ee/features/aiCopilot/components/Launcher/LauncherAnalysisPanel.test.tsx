@@ -1,5 +1,5 @@
 import { type LightdashUserWithAbilityRules } from '@lightdash/common';
-import { act, screen } from '@testing-library/react';
+import { act, fireEvent, screen } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
@@ -57,7 +57,12 @@ const buildController = (
     ({
         sources: [{ queryUuid: 'q-1', label: 'Orders' }],
         inFlight: false,
-        state: { status: 'ready', analysis: readyAnalysis, stale: false },
+        state: {
+            status: 'ready',
+            analysis: readyAnalysis,
+            stale: false,
+            viewDiffers: false,
+        },
         investigations: {},
         analyse: vi.fn(),
         investigate: vi.fn(),
@@ -146,6 +151,32 @@ describe('LauncherAnalysisPanel unavailable states', () => {
 });
 
 describe('LauncherAnalysisPanel without agent access', () => {
+    it('shows a checking state instead of the first-run button while the lookup is pending', async () => {
+        renderPanel(
+            available,
+            buildController({ state: { status: 'idle' }, lookupPending: true }),
+        );
+        expect(
+            await screen.findByText('Checking for a saved analysis…'),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('button', { name: 'Analyse this view' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('offers the first run once the lookup has answered with a miss', async () => {
+        renderPanel(
+            available,
+            buildController({
+                state: { status: 'idle' },
+                lookupPending: false,
+            }),
+        );
+        expect(
+            await screen.findByRole('button', { name: 'Analyse this view' }),
+        ).toBeInTheDocument();
+    });
+
     it('lists anomalies but hides the agent picker and Investigate', async () => {
         renderPanel(
             available,
@@ -165,6 +196,56 @@ describe('LauncherAnalysisPanel without agent access', () => {
         expect(
             screen.queryByRole('button', { name: 'Investigate' }),
         ).toBeNull();
+    });
+
+    it('blocks Investigate on a changed view before the warning shows', async () => {
+        renderPanel(
+            available,
+            buildController({
+                state: {
+                    status: 'ready',
+                    analysis: readyAnalysis,
+                    stale: false,
+                    viewDiffers: true,
+                } as unknown as DataAppAnalysisController['state'],
+            }),
+        );
+        expect(
+            await screen.findByRole('button', { name: 'Investigate' }),
+        ).toBeDisabled();
+        expect(screen.queryByText('The view changed')).not.toBeInTheDocument();
+    });
+
+    it('keeps limitations folded behind their count until asked for', async () => {
+        renderPanel(
+            available,
+            buildController({
+                state: {
+                    status: 'ready',
+                    analysis: {
+                        ...readyAnalysis,
+                        limitations: ['No comparison period', 'March is blank'],
+                        dataAsOf: 'Orders to 2026-02-01',
+                    },
+                    stale: false,
+                    viewDiffers: false,
+                } as unknown as DataAppAnalysisController['state'],
+            }),
+        );
+        const toggle = await screen.findByRole('button', {
+            name: 'Limitations · 2',
+        });
+        expect(toggle).toHaveAttribute('aria-expanded', 'false');
+        fireEvent.click(toggle);
+        expect(toggle).toHaveAttribute('aria-expanded', 'true');
+        expect(screen.getByText('March is blank')).toBeInTheDocument();
+        // Facts about the analysis are folded the same way, one row each.
+        ['Data period', 'Scope · 1 query', /^Generated · /].forEach((name) =>
+            expect(screen.getByRole('button', { name })).toHaveAttribute(
+                'aria-expanded',
+                'false',
+            ),
+        );
     });
 
     it('offers Investigate when the viewer has an agent', async () => {

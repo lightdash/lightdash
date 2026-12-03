@@ -1,5 +1,9 @@
 import { subject } from '@casl/ability';
-import { AGENT_IDENTITY_SETTINGS_PATH, ProjectType } from '@lightdash/common';
+import {
+    AGENT_IDENTITY_SETTINGS_PATH,
+    LightdashMode,
+    ProjectType,
+} from '@lightdash/common';
 import {
     Anchor,
     ActionIcon,
@@ -46,6 +50,7 @@ import {
 import PageSpinner from '../components/PageSpinner';
 import ProjectSettings from '../components/Settings/ProjectSettings';
 import SettingsNavigation from '../components/Settings/SettingsNavigation';
+import { isSettingsSearchFocusRequested } from '../components/Settings/settingsSearchFocus';
 import SettingsSearchInput from '../components/Settings/SettingsSearchInput';
 import AccessTokensPanel from '../components/UserSettings/AccessTokensPanel';
 import AllowedDomainsPanel from '../components/UserSettings/AllowedDomainsPanel';
@@ -186,6 +191,9 @@ const Settings: FC = () => {
         setPrevPathname(location.pathname);
         setSearch('');
     }
+    const searchFocusRequest = isSettingsSearchFocusRequested(location.state)
+        ? location.key
+        : null;
 
     const {
         user,
@@ -541,10 +549,12 @@ const Settings: FC = () => {
             });
         }
 
-        allowedRoutes.push({
-            path: '/mobile',
-            element: <MobileSettingsPage />,
-        });
+        if (health?.mode !== LightdashMode.DEMO) {
+            allowedRoutes.push({
+                path: '/mobile',
+                element: <MobileSettingsPage />,
+            });
+        }
 
         if (
             (dataAppsFlag?.enabled || isChartStudioAvailable) &&
@@ -955,6 +965,7 @@ const Settings: FC = () => {
         hasSocialLogin,
         showImpersonationPanel,
         health?.license?.valid,
+        health?.mode,
         health?.hasSlack,
         health?.hasGithub,
         health?.hasGitlab,
@@ -1256,7 +1267,11 @@ const Settings: FC = () => {
                             </Tooltip>
                         )}
                     </Group>
-                    <SettingsSearchInput value={search} onChange={setSearch} />
+                    <SettingsSearchInput
+                        value={search}
+                        onChange={setSearch}
+                        focusRequest={searchFocusRequest}
+                    />
                     <ScrollArea
                         type="scroll"
                         scrollbarSize={8}

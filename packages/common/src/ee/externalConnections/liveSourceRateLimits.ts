@@ -9,7 +9,7 @@ export const LIVE_SOURCE_DAILY_RATE_LIMIT = {
 export const LIVE_SOURCE_RATE_LIMIT_MAX = 2_147_483_647;
 
 /**
- * The limits an admin set on one live data source. Each lowers the
+ * The limits an admin set on one live source. Each lowers the
  * integration's own limit; a window left out of `buckets`, or a null value,
  * keeps it.
  */

@@ -1,4 +1,5 @@
 import {
+    applyParameterControlValues,
     FeatureFlags,
     getAvailableParametersFromTables,
     getTileParameterInputs,
@@ -10,6 +11,7 @@ import {
     type Explore,
     type ParameterDefinitions,
     type ParametersValuesMap,
+    type SchedulerParameterControlValues,
 } from '@lightdash/common';
 import type { DbProjectParameter } from '../../database/entities/projectParameters';
 import type {
@@ -73,6 +75,19 @@ export const getEnabledParameterControls = async ({
     return enabled ? config.parameterControls : null;
 };
 
+/** The enabled controls with a dashboard delivery's values by control over each control's saved value */
+export const getDeliveryParameterControls = async ({
+    parameterControlValues,
+    ...args
+}: Parameters<typeof getEnabledParameterControls>[0] & {
+    parameterControlValues: SchedulerParameterControlValues | undefined;
+}): Promise<DashboardParameterControl[] | null> => {
+    const controls = await getEnabledParameterControls(args);
+    return controls === null
+        ? null
+        : applyParameterControlValues(controls, parameterControlValues ?? {});
+};
+
 /**
  * A tile's dashboard layer: per tile from the controls when there are any,
  * else every saved dashboard value under the request's, as before controls.
@@ -84,6 +99,7 @@ export const getDashboardTileParameterLayer = ({
     chartSavedValues,
     requestParameters,
     userParameterNames,
+    pickedControlIds,
 }: {
     parameterControls: DashboardParameterControl[] | null;
     dashboardParameters: DashboardParameters | undefined;
@@ -91,6 +107,8 @@ export const getDashboardTileParameterLayer = ({
     chartSavedValues: ParametersValuesMap;
     requestParameters: ParametersValuesMap | undefined;
     userParameterNames: string[];
+    /** A delivery's controls with a value of their own */
+    pickedControlIds?: string[];
 }): Pick<DashboardTileParameterInputs, 'dashboardValues' | 'excludedKeys'> =>
     parameterControls === null
         ? {
@@ -109,6 +127,7 @@ export const getDashboardTileParameterLayer = ({
               },
               overrides: requestParameters ?? {},
               userParameterNames,
+              pickedControlIds,
           });
 
 /**

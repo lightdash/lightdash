@@ -441,7 +441,7 @@ export type SourceQueryStatus = {
     warehouseExecutionTimeMs: number | null;
     /** Result columns; null until the query is ready. */
     columns: ResultColumns | null;
-    /** What a ready live data source result leaves out, e.g. rows past its cap. */
+    /** What a ready live source result leaves out, e.g. rows past its cap. */
     liveResultNotices?: LiveResultNotice[];
 };
 

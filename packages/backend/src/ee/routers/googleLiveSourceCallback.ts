@@ -9,7 +9,7 @@ export const isGoogleLiveSourceCallback = (req: Request): boolean =>
     typeof req.query.state === 'string' &&
     req.query.state === req.session.oauth.state;
 
-/** Finishes a live-source Google sign-in and returns to the Live data sources page. */
+/** Finishes a live-source Google sign-in and returns to the Live sources page. */
 export const handleGoogleLiveSourceCallback = async (
     req: Request,
     res: Response,
@@ -27,7 +27,7 @@ export const handleGoogleLiveSourceCallback = async (
     const code = typeof req.query.code === 'string' ? req.query.code : null;
     if (!code || req.query.error) {
         res.redirect(
-            service.getLiveDataSourcesUrl(
+            service.getLiveSourcesUrl(
                 session.projectUuid,
                 {
                     error: 'Google sign-in was cancelled',
@@ -47,7 +47,7 @@ export const handleGoogleLiveSourceCallback = async (
         if ('pending' in result) {
             req.session.pendingGoogleLiveSource = result.pending;
             res.redirect(
-                service.getLiveDataSourcesUrl(
+                service.getLiveSourcesUrl(
                     session.projectUuid,
                     {
                         pickGoogleSource: true,
@@ -58,7 +58,7 @@ export const handleGoogleLiveSourceCallback = async (
             return;
         }
         res.redirect(
-            service.getLiveDataSourcesUrl(
+            service.getLiveSourcesUrl(
                 session.projectUuid,
                 {
                     connectionUuid: result.connection.externalConnectionUuid,
@@ -71,7 +71,7 @@ export const handleGoogleLiveSourceCallback = async (
             `Google live-source sign-in failed for ${session.connector}: ${getErrorMessage(e)}`,
         );
         res.redirect(
-            service.getLiveDataSourcesUrl(
+            service.getLiveSourcesUrl(
                 session.projectUuid,
                 {
                     error: getErrorMessage(e),

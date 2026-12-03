@@ -5,6 +5,7 @@ import {
     FilterOperator,
     type Dashboard,
     type DashboardAvailableFilters,
+    type DashboardParameterControl,
     type DashboardFilterRule,
     type DashboardFilters,
     type DashboardTab,
@@ -12,6 +13,7 @@ import {
     type InteractivityOptions,
     type LanguageMap,
     type ParametersValuesMap,
+    type SchedulerParameterControlValues,
     type SortField,
 } from '@lightdash/common';
 import { act, cleanup, renderHook } from '@testing-library/react';
@@ -21,6 +23,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type SdkFilter } from '../../ee/features/embed/EmbedDashboard/types';
 import { LightdashEventType } from '../../ee/features/embed/events/types';
 import {
+    dashboardParametersActions,
     dashboardTileStatusActions,
     selectAppliedParameterValues,
     selectChartZoomableFieldsByTileUuid,
@@ -36,6 +39,7 @@ import {
     selectHavePinnedParametersChanged,
     selectMissingRequiredParameters,
     emptyDashboardFilters,
+    selectParameterControlPicks,
     selectParameterOrder,
     selectParametersHaveChanged,
     selectParameterValues,
@@ -62,6 +66,7 @@ import {
     useDashboardSelector,
     useDashboardTemporaryFilters,
     useDashboardUnmetFilterRequirements,
+    type DashboardStore,
 } from '../../features/dashboard/store';
 import DashboardProvider from './DashboardProvider';
 import useDashboardContext from './useDashboardContext';
@@ -71,6 +76,9 @@ const mocks = vi.hoisted(() => ({
     isDashboardLoading: false,
     availableFilters: undefined as unknown,
     projectParameters: undefined as unknown,
+    savedParameterControls: undefined as
+        | DashboardParameterControl[]
+        | undefined,
     versionRefresh: vi.fn(),
     showToastWarning: vi.fn(),
     showToastInfo: vi.fn(),
@@ -93,7 +101,18 @@ vi.mock('../../hooks/dashboard/useDashboardTileParameterReferences', () => ({
     useDashboardTileParameterReferences: () => undefined,
 }));
 vi.mock('../../hooks/dashboard/useSyncParameterControls', () => ({
-    useSyncParameterControls: () => undefined,
+    // Saved controls reach the store as the real hook syncs them with the flag on
+    useSyncParameterControls: ({ store }: { store: DashboardStore }) => {
+        useEffect(() => {
+            if (mocks.savedParameterControls)
+                store.dispatch(
+                    dashboardParametersActions.syncParameterControls({
+                        controls: mocks.savedParameterControls,
+                        isSaved: true,
+                    }),
+                );
+        }, [store]);
+    },
 }));
 vi.mock('../../hooks/dashboard/useDashboard', () => ({
     useDashboardQuery: () => ({
@@ -154,6 +173,7 @@ const useStoreValues = () => ({
     dashboardParameters: useDashboardSelector(selectDashboardParameters),
     parameterValues: useDashboardSelector(selectParameterValues),
     appliedParameterValues: useDashboardSelector(selectAppliedParameterValues),
+    parameterControlPicks: useDashboardSelector(selectParameterControlPicks),
     parameterDefinitions: useDashboardSelector(
         selectDashboardParameterDefinitions,
     ),
@@ -247,6 +267,7 @@ const useHarness = () => ({
 
 type ProviderOptions = {
     schedulerParameters?: ParametersValuesMap;
+    schedulerParameterControlValues?: SchedulerParameterControlValues;
     parameterLabelOverrides?: LanguageMap['parameters'];
     projectUuid?: string;
     dateZoom?: string;
@@ -283,6 +304,7 @@ const renderDashboard = (
     path = '/dashboard/dashboard-uuid',
     {
         schedulerParameters,
+        schedulerParameterControlValues,
         parameterLabelOverrides,
         projectUuid = 'project-uuid',
         dateZoom,
@@ -295,6 +317,9 @@ const renderDashboard = (
                 <DashboardProvider
                     projectUuid={projectUuid}
                     schedulerParameters={schedulerParameters}
+                    schedulerParameterControlValues={
+                        schedulerParameterControlValues
+                    }
                     parameterLabelOverrides={parameterLabelOverrides}
                     dateZoom={dateZoom}
                 >
@@ -419,6 +444,7 @@ beforeEach(() => {
     mocks.isDashboardLoading = false;
     mocks.availableFilters = undefined;
     mocks.projectParameters = undefined;
+    mocks.savedParameterControls = undefined;
     mocks.tileStatus = {
         areAllChartsLoaded: false,
         availableCustomGranularities: {},
@@ -1231,6 +1257,7 @@ describe('filters: requirements', () => {
         const availableFilters: DashboardAvailableFilters = {
             savedQueryFilters: { 'tile-1': [0] },
             savedQueryMetricFilters: {},
+            sourcesByTile: {},
             allFilterableFields: [
                 {
                     fieldType: 'dimension',
@@ -1486,6 +1513,7 @@ describe('filters: SDK mode', () => {
     const availableFilters: DashboardAvailableFilters = {
         savedQueryFilters: { 'tile-1': [0], 'tile-2': [0] },
         savedQueryMetricFilters: {},
+        sourcesByTile: {},
         allFilterableFields: [
             {
                 fieldType: 'dimension',
@@ -1848,6 +1876,36 @@ describe('parameters: saved parameters and modes', () => {
             status: 'Delivered',
             n: 2,
         });
+    });
+
+    it("applies a delivery's values by control as picks on the saved controls", () => {
+        mocks.savedParameterControls = ['sales', 'ops'].map((id) => ({
+            id,
+            label: id,
+            value: 'placed',
+            valueType: { type: 'string', multiple: false },
+            parameters: { status: 'all' },
+        }));
+        const { result } = renderDashboard(undefined, {
+            schedulerParameterControlValues: {
+                sales: 'shipped',
+                ops: 'completed',
+                deleted: 'ignored',
+            },
+            loadLikeDashboardPage: false,
+        });
+        expect(result.current.parameterControlPicks).toEqual({
+            sales: 'shipped',
+            ops: 'completed',
+        });
+    });
+
+    it("ignores a delivery's values by control without saved controls", () => {
+        const { result } = renderDashboard(undefined, {
+            schedulerParameterControlValues: { sales: 'shipped' },
+            loadLikeDashboardPage: false,
+        });
+        expect(result.current.parameterControlPicks).toEqual({});
     });
 
     it('refreshDashboardVersion stores the fresh saved parameters', async () => {

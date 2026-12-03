@@ -158,7 +158,7 @@ export const toLiveHttpError = (
         return new WarehouseConnectionError(
             say(
                 messages.unauthorized ??
-                    `${integrationLabel} rejected the credentials: they are invalid or expired. Reconnect, or update this live data source with a new key.`,
+                    `${integrationLabel} rejected the credentials: they are invalid or expired. Reconnect, or update this live source with a new key.`,
             ),
         );
     }

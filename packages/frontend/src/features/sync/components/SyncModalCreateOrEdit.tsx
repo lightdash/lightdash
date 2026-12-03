@@ -1,19 +1,33 @@
 import { subject } from '@casl/ability';
-import { Button, Stack, Tabs } from '@mantine/core';
-import { type FC } from 'react';
+import {
+    Accordion,
+    Button,
+    ScrollArea,
+    Stack,
+    Text,
+    useMatches,
+} from '@mantine/core';
+import { useState, type FC } from 'react';
 import ErrorState from '../../../components/common/ErrorState';
 import { GSheetsIcon } from '../../../components/common/GSheetsIcon';
-import MantineModal, {
-    type MantineModalProps,
-} from '../../../components/common/MantineModal';
+import { type MantineModalProps } from '../../../components/common/MantineModal';
 import SuboptimalState from '../../../components/common/SuboptimalState/SuboptimalState';
 import useApp from '../../../providers/App/useApp';
+import {
+    type SchedulerSectionId,
+    SCHEDULER_SECTIONS,
+} from '../../scheduler/components/SchedulerForm/layout/navSections';
+import classes from '../../scheduler/components/SchedulerForm/layout/SchedulerDeliveryModal.module.css';
+import { SchedulerDeliveryNav } from '../../scheduler/components/SchedulerForm/layout/SchedulerDeliveryNav';
+import { SchedulerDialog } from '../../scheduler/components/SchedulerForm/layout/SchedulerDialog';
+import { NextRunsPreview } from '../../scheduler/components/SchedulerForm/layout/SchedulerNextRuns';
 import { SchedulerPauseReason } from '../../scheduler/components/SchedulerPauseReason';
 import { useSyncModalForm } from '../hooks/useSyncModalForm';
 import { SyncModalAction } from '../providers/types';
 import { useSyncModal } from '../providers/useSyncModal';
 import { type SyncResource } from '../types';
 import { SyncChartFilterOverrides } from './SyncChartFilterOverrides';
+import { SyncDestinationLink } from './SyncDestinationLink';
 import { SyncModalForm } from './SyncModalForm';
 import { SyncModalFormProvider } from './syncModalFormContext';
 
@@ -41,6 +55,8 @@ export const SyncModalCreateOrEdit: FC<Props> = ({
         schedulerError,
     } = useSyncModalForm(resource);
 
+    const [section, setSection] = useState<SchedulerSectionId>('setup');
+    const compact = useMatches({ base: true, sm: false });
     const hasSetGoogleSheet = form.values.options.gdriveId !== '';
 
     if (isEditing && isLoadingSchedulerData) {
@@ -62,66 +78,111 @@ export const SyncModalCreateOrEdit: FC<Props> = ({
             }),
         );
     const formId = 'api-sync-form';
-    const setup = (
-        <SyncModalForm
-            id={formId}
-            onSubmit={handleSubmit}
-            isApp={resource.type === 'app'}
-            supportsFilters={resource.type !== 'sqlChart'}
-        />
+    const preview = (
+        <Stack className={classes.preview}>
+            <Stack p="md" gap="xs">
+                <span className={classes.previewLabel}>Destination</span>
+                <SyncDestinationLink {...form.values.options} />
+                {form.values.options.gdriveId && (
+                    <Text size="xs" c="dimmed">
+                        {resource.type === 'app'
+                            ? 'One tab per query'
+                            : form.values.saveInNewTab
+                              ? form.values.options.tabName
+                              : 'First tab'}
+                    </Text>
+                )}
+            </Stack>
+            <NextRunsPreview
+                cron={form.values.cron}
+                timezone={form.values.timezone}
+            />
+        </Stack>
     );
-
     return (
         <SyncModalFormProvider form={form}>
-            <MantineModal
+            <SchedulerDialog
                 opened={opened}
                 onClose={onClose}
-                title="Sync with Google Sheets"
+                title={
+                    isEditing
+                        ? 'Edit Google Sheets sync'
+                        : 'New Google Sheets sync'
+                }
                 icon={GSheetsIcon}
-                size="xl"
-                onCancel={() => setAction(SyncModalAction.VIEW)}
-                modalBodyProps={{
-                    bg: 'background',
-                }}
-                actions={
+                editing
+            >
+                <form
+                    id={formId}
+                    onSubmit={form.onSubmit(handleSubmit)}
+                    className={classes.body}
+                >
+                    <SchedulerDeliveryNav
+                        setupGroupLabel="Sync"
+                        sections={['setup', 'data']}
+                        active={section}
+                        onSelect={setSection}
+                    />
+                    <ScrollArea className={classes.center} type="hover">
+                        <div className={classes.centerInner}>
+                            <Stack gap="lg">
+                                <SchedulerPauseReason
+                                    scheduler={savedScheduler}
+                                />
+                                <span className={classes.sectionTitle}>
+                                    {SCHEDULER_SECTIONS[section].label}
+                                </span>
+                                <SyncModalForm
+                                    setup={section === 'setup'}
+                                    isApp={resource.type === 'app'}
+                                    supportsFilters={
+                                        resource.type !== 'sqlChart'
+                                    }
+                                />
+                                {section === 'data' && chart && (
+                                    <SyncChartFilterOverrides
+                                        chart={chart}
+                                        canAdjustFilters={canAdjustFilters}
+                                        savedFilters={savedFilters}
+                                        isEditing={isEditing}
+                                        filtersWithUnmetRequirements={
+                                            filtersWithUnmetRequirements
+                                        }
+                                    />
+                                )}
+                            </Stack>
+                        </div>
+                    </ScrollArea>
+                    {compact ? (
+                        <Accordion px="md" pb="md">
+                            <Accordion.Item value="preview">
+                                <Accordion.Control>
+                                    Destination and next runs
+                                </Accordion.Control>
+                                <Accordion.Panel>{preview}</Accordion.Panel>
+                            </Accordion.Item>
+                        </Accordion>
+                    ) : (
+                        preview
+                    )}
+                </form>
+                <div className={classes.footer}>
+                    <Button
+                        variant="subtle"
+                        onClick={() => setAction(SyncModalAction.VIEW)}
+                    >
+                        Cancel
+                    </Button>
                     <Button
                         form={formId}
                         type="submit"
                         disabled={!hasSetGoogleSheet || !form.isValid()}
                         loading={isLoading}
                     >
-                        {isEditing ? 'Save changes' : 'Create'}
+                        {isEditing ? 'Save changes' : 'Create sync'}
                     </Button>
-                }
-            >
-                <Stack gap="md">
-                    <SchedulerPauseReason scheduler={savedScheduler} />
-                    {chart ? (
-                        <Tabs defaultValue="setup">
-                            <Tabs.List aria-label="Sync settings">
-                                <Tabs.Tab value="setup">Setup</Tabs.Tab>
-                                <Tabs.Tab value="filters">Filters</Tabs.Tab>
-                            </Tabs.List>
-                            <Tabs.Panel value="setup" pt="md">
-                                {setup}
-                            </Tabs.Panel>
-                            <Tabs.Panel value="filters" pt="md">
-                                <SyncChartFilterOverrides
-                                    chart={chart}
-                                    canAdjustFilters={canAdjustFilters}
-                                    savedFilters={savedFilters}
-                                    isEditing={isEditing}
-                                    filtersWithUnmetRequirements={
-                                        filtersWithUnmetRequirements
-                                    }
-                                />
-                            </Tabs.Panel>
-                        </Tabs>
-                    ) : (
-                        setup
-                    )}
-                </Stack>
-            </MantineModal>
+                </div>
+            </SchedulerDialog>
         </SyncModalFormProvider>
     );
 };

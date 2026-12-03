@@ -57,7 +57,7 @@ type LiveIntegrationCatalogFields<C extends ApiConnectorType> = {
      *
      * To gate an integration, add `LiveSource<Integration> = 'live-source-<connector>'`
      * to `FeatureFlags` and set it here; nothing else is needed. Off hides it
-     * everywhere and refuses its actions. See docs/feature-flags.md#live-data-source-integrations.
+     * everywhere and refuses its actions. See docs/feature-flags.md#live-source-integrations.
      */
     featureFlag?: FeatureFlags;
 };

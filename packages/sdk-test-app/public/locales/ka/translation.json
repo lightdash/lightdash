@@ -608,6 +608,8 @@
         "filters.tileCard.filteredViaHeading": "გაფილტრულია სხვა ველით",
         "filters.tileCard.notFilteredLabel": "არ არის გაფილტრული",
         "filters.tileCard.fieldNotOnTile": "არჩეული ველი „{field}“ ამ ფილაზე მიუწვდომელია",
+        "filters.tileCard.filterSource": "{source}-ის გაფილტვრა",
+        "filters.tileCard.sourceField": "ველი {source}-ისთვის",
         "filters.fieldBar.region": "{field}-ით გაფილტრული ფილები",
         "filters.fieldBar.tilesOf.singular": "ფილა",
         "filters.fieldBar.tilesOf.plural": "ფილა",

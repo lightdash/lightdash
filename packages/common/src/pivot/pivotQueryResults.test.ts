@@ -1023,6 +1023,60 @@ describe('convertSqlPivotedRowsToPivotData', () => {
         expect(result.columnTotals).toStrictEqual([[111, null, 333, null]]);
     });
 
+    it('spans header groups by exact pivot values', () => {
+        const columns: Array<[unknown, unknown]> = [
+            ['a', 1],
+            ['a', '1'],
+            ['a:b', 1],
+            ['a', null],
+            ['a', undefined],
+        ];
+        const result = convertSqlPivotedRowsToPivotData({
+            rows: [{ idx: { value: { raw: 'row', formatted: 'row' } } }],
+            pivotDetails: {
+                totalColumnCount: columns.length,
+                valuesColumns: columns.map(([d0, d1], i) => ({
+                    referenceField: 'metric',
+                    pivotColumnName: `col_${i}`,
+                    aggregation: VizAggregationOptions.ANY,
+                    pivotValues: [
+                        { referenceField: 'd0', value: d0 },
+                        { referenceField: 'd1', value: d1 },
+                    ],
+                    columnIndex: i,
+                })),
+                indexColumn: [
+                    { type: VizIndexType.CATEGORY, reference: 'idx' },
+                ],
+                groupByColumns: [{ reference: 'd0' }, { reference: 'd1' }],
+                sortBy: [],
+                originalColumns: {},
+            },
+            pivotConfig: {
+                rowTotals: false,
+                columnTotals: false,
+                metricsAsRows: false,
+                columnOrder: ['idx', 'd0', 'd1', 'metric'],
+            },
+            getField: () => undefined,
+            getFieldLabel: (fieldId) => fieldId,
+            groupedSubtotals: undefined,
+        });
+
+        const colSpans = result.headerValues
+            .slice(0, 2)
+            .map((level) =>
+                level.map((cell) =>
+                    cell.type === 'value' ? cell.colSpan : -1,
+                ),
+            );
+        // Spans count every matching column, adjacent or not.
+        expect(colSpans).toStrictEqual([
+            [4, 0, 1, 0, 0],
+            [1, 1, 1, 1, 1],
+        ]);
+    });
+
     it('should limit pivot columns when columnLimit is provided', () => {
         const fullResult = convertSqlPivotedRowsToPivotData({
             rows: SQL_PIVOTED_ROWS,

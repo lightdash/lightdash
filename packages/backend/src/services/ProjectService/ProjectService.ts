@@ -164,10 +164,11 @@ import {
     isMissingBigqueryKeyfile,
     isNotNull,
     isPeriodOverPeriodAdditionalMetric,
+    isRelativeParameterDefault,
     isReservedParameterName,
     isSqlTableCalculation,
     isSshTunnelErrorData,
-    isTodayParameterDefault,
+    isTimestampConversionEnabled,
     isUserManagedExplore,
     isUserWithOrg,
     isValidTimezone,
@@ -328,6 +329,7 @@ import {
     type RunQueryTags,
     type SharedSignInStatus,
     type SignInSubject,
+    type StoredMergeSources,
     type Tag,
     type UUID,
     type WarehouseLocation,
@@ -423,7 +425,10 @@ import { OrganizationModel } from '../../models/OrganizationModel';
 import { OrganizationSettingsModel } from '../../models/OrganizationSettingsModel';
 import { ProjectCompileLogModel } from '../../models/ProjectCompileLogModel';
 import { ProjectDbtSourcesModel } from '../../models/ProjectDbtSourcesModel';
-import { type ExploreNaming } from '../../models/ProjectModel/exploreNameAllocation';
+import {
+    getExploreIdentities,
+    type ExploreNaming,
+} from '../../models/ProjectModel/exploreNameAllocation';
 import {
     ProjectModel,
     type ExploreWriteCheck,
@@ -473,7 +478,10 @@ import {
     SourceFailureIsolation,
     validateDbtSourceManifest,
 } from '../../projectAdapters/sourceFailureIsolation';
-import { compileMetricQuery } from '../../queryCompiler';
+import {
+    compileFormulaTableCalculation,
+    compileMetricQuery,
+} from '../../queryCompiler';
 import {
     armCompileShutdown,
     CompileInterruptedError,
@@ -641,6 +649,7 @@ import {
 } from './connectionSqlRunner';
 import { developmentView, toExploreSummaryWithAccess } from './developmentView';
 import { getFieldValuesMetricQuery } from './fieldValuesQueryBuilder';
+import { getSourcesByTile } from './joinKeySuggestions';
 import { getAvailableParameterDefinitions } from './parameters';
 import { mergePersonalWarehouseCredentials } from './personalWarehouseCredentials';
 import {
@@ -889,7 +898,11 @@ type ResolvedCompileAdapter = {
     stagedMergedManifest?: Buffer;
     connectionWarnings?: string[];
     failedDbtSourceUuids?: string[];
-    exploreNaming?: ExploreNaming;
+    exploreNaming?: PendingExploreNaming;
+};
+/** Explore naming whose models are null until the compile reports the models it compiled. */
+type PendingExploreNaming = Omit<ExploreNaming, 'models'> & {
+    models: ExploreNaming['models'] | null;
 };
 /** What a compile that saved only the explores a change reaches reports to its job. */
 export type IncrementalCompileResult = {
@@ -1595,6 +1608,9 @@ export class ProjectService
         explore: Explore;
         parameters: ParametersValuesMap | undefined;
     }): MetricQueryExecutionProperties {
+        const queriedMetrics = getMetrics(explore).filter((metric) =>
+            metricQuery.metrics.includes(getItemId(metric)),
+        );
         return {
             exploreName: explore.name,
             dashboardId: queryTags.dashboard_uuid ?? null,
@@ -1698,6 +1714,12 @@ export class ProjectService
             ).length,
             limit: metricQuery.limit,
             parametersCount: Object.keys(parameters || {}).length,
+            semiAdditiveMetricsCount: queriedMetrics.filter(
+                ({ semiAdditive }) => semiAdditive !== undefined,
+            ).length,
+            levelOfDetailMetricsCount: queriedMetrics.filter(
+                ({ levelOfDetail }) => levelOfDetail !== undefined,
+            ).length,
         };
     }
 
@@ -7134,7 +7156,7 @@ export class ProjectService
                         let stagedMergedManifest: Buffer | undefined;
                         let connectionWarnings: string[] | undefined;
                         let failedDbtSourceUuids: string[] | undefined;
-                        let exploreNaming: ExploreNaming | undefined;
+                        let pendingNaming: PendingExploreNaming | undefined;
                         let multiConnection: MultiConnectionCompilation | null =
                             null;
                         try {
@@ -7180,7 +7202,7 @@ export class ProjectService
                                     stagedMergedManifest,
                                     connectionWarnings,
                                     failedDbtSourceUuids,
-                                    exploreNaming,
+                                    exploreNaming: pendingNaming,
                                 } = await this.resolveCompileAdapter({
                                     projectUuid,
                                     jobUuid: job.jobUuid,
@@ -7191,14 +7213,18 @@ export class ProjectService
                                 }));
                             }
                             timings.compileExplores.start = performance.now();
-                            const exploreStream =
-                                multiConnection?.exploreStream ??
-                                (await compileAdapter.prepareExploreStream(
-                                    trackingParams,
-                                    false, // loadSources
-                                    true, // allowPartialCompilation
-                                    exploreNaming !== undefined,
-                                ));
+                            const { exploreStream, exploreNaming } =
+                                multiConnection
+                                    ? {
+                                          exploreStream:
+                                              multiConnection.exploreStream,
+                                          exploreNaming: undefined,
+                                      }
+                                    : await ProjectService.prepareNamedExploreStream(
+                                          compileAdapter,
+                                          trackingParams,
+                                          pendingNaming,
+                                      );
                             await this.saveCompiledDbtManifestBestEffort(
                                 projectUuid,
                                 user.organizationUuid,
@@ -9387,15 +9413,9 @@ export class ProjectService
                 refreshedSourceUuids: successful.map(
                     ({ task }) => task.context.uuid,
                 ),
-                models: getModelsFromManifest(mergedManifest).map((model) => ({
-                    sourceUuid: model.lightdash_source_uuid ?? null,
-                    sourceName: model.lightdash_source_name ?? null,
-                    packageName: model.package_name,
-                    uniqueId: model.unique_id,
-                    version: model.version,
-                    latestVersion: model.latest_version,
-                    modelName: model.name,
-                })),
+                models: getExploreIdentities(
+                    getModelsFromManifest(mergedManifest),
+                ),
             },
         };
     }
@@ -9564,6 +9584,46 @@ export class ProjectService
         });
     }
 
+    /** Compiles explores; with naming deferred, the naming lists every model the compile named, including ones that get no explore. */
+    private static async prepareNamedExploreStream(
+        adapter: ProjectAdapter,
+        trackingParams: TrackingParams,
+        naming: PendingExploreNaming | undefined,
+    ): Promise<{
+        exploreStream: AsyncIterable<Explore | ExploreError>;
+        exploreNaming: ExploreNaming | undefined;
+    }> {
+        const exploreStream = await adapter.prepareExploreStream(
+            trackingParams,
+            false, // loadSources
+            true, // allowPartialCompilation
+            naming !== undefined,
+        );
+        if (naming === undefined)
+            return { exploreStream, exploreNaming: undefined };
+        if (naming.models !== null)
+            return {
+                exploreStream,
+                exploreNaming: { ...naming, models: naming.models },
+            };
+        if (!(adapter instanceof DbtBaseProjectAdapter)) {
+            // Only dbt adapters defer naming; the others compile final names.
+            return { exploreStream, exploreNaming: { ...naming, models: [] } };
+        }
+        if (adapter.lastCompiledModels === null) {
+            throw new UnexpectedServerError(
+                'The compile did not keep the models it named',
+            );
+        }
+        return {
+            exploreStream,
+            exploreNaming: {
+                ...naming,
+                models: getExploreIdentities(adapter.lastCompiledModels),
+            },
+        };
+    }
+
     private async resolveCompileAdapter({
         projectUuid,
         organizationUuid,
@@ -9589,7 +9649,9 @@ export class ProjectService
         manifestFetchAdapters: ProjectAdapter[];
         onDbtSourceCount?: (dbtSourceCount: number) => void;
     }): Promise<ResolvedCompileAdapter> {
-        const existingNaming = async (): Promise<ExploreNaming | undefined> => {
+        const existingNaming = async (): Promise<
+            PendingExploreNaming | undefined
+        > => {
             if (
                 !(await this.projectModel.hasExploreNameAllocations(
                     projectUuid,
@@ -9601,8 +9663,8 @@ export class ProjectService
             return {
                 mode: 'refresh',
                 warnings: [],
-                models: [],
                 refreshedSourceUuids: [identity.dbtSourceUuid],
+                models: null,
             };
         };
         const sources =
@@ -10107,7 +10169,7 @@ export class ProjectService
         };
     }
 
-    /** The request a live data source explore sends its integration, shown where SQL would be. */
+    /** The request a live source explore sends its integration, shown where SQL would be. */
     private async compileApiSourceQueryForResponse({
         account,
         projectUuid,
@@ -10197,7 +10259,7 @@ export class ProjectService
                 : await this.getExplore(account, projectUuid, args.exploreName);
         if (sourceExplore.type === ExploreType.API_SOURCE) {
             throw new ParameterError(
-                `"${sourceExplore.label}" is a live data source; its queries run on its integration, not as SQL.`,
+                `"${sourceExplore.label}" is a live source; its queries run on its integration, not as SQL.`,
             );
         }
         auditMetricQueryAttributeAccess({
@@ -10326,6 +10388,8 @@ export class ProjectService
                 continueOnError: true, // Return SQL even with compilation errors for debugging
                 useTimezoneAwareDateTrunc,
                 columnTimezone: sqlBuilderSettings.columnTimezone,
+                convertTimestampsToUtc:
+                    sqlBuilderSettings.convertTimestampsToUtc,
                 dataTimezone: sqlBuilderSettings.dataTimezone ?? undefined,
                 applyDateZoomToFilters: undefined,
             },
@@ -10549,7 +10613,7 @@ export class ProjectService
         sourceTitleById?: Record<string, string>;
         /**
          * Composer only: each source is a node that already runs at its own
-         * limit, so a live data source can be a source; its rows are joined
+         * limit, so a live source can be a source; its rows are joined
          * in DuckDB.
          */
         sourcesRunAsNodes?: boolean;
@@ -10822,7 +10886,7 @@ export class ProjectService
                     };
                 }
 
-                // A live data source leg runs on its integration as its own
+                // A live source leg runs on its integration as its own
                 // query, and the join reads its rows in DuckDB like a stored
                 // result; it has no SQL. It gets the refusals it would get alone.
                 const explore = exploreBySourceId[source.id];
@@ -11446,9 +11510,16 @@ export class ProjectService
         exploreName: string;
         formula: string;
         metricQuery: MetricQuery;
+        tableCalculationName: string | null;
     }): Promise<ApiFormulaValidationResults> {
-        const { account, projectUuid, exploreName, formula, metricQuery } =
-            args;
+        const {
+            account,
+            projectUuid,
+            exploreName,
+            formula,
+            metricQuery,
+            tableCalculationName,
+        } = args;
 
         const { organizationUuid } =
             await this.projectModel.getSummary(projectUuid);
@@ -11467,11 +11538,8 @@ export class ProjectService
             throw new ForbiddenError();
         }
 
-        const explore = await this.getExplore(
-            account,
-            projectUuid,
-            exploreName,
-        );
+        // Refuses an explore the account cannot access.
+        await this.getExplore(account, projectUuid, exploreName);
 
         const sqlBuilderSettings = await this.getWarehouseSqlBuilderSettings(
             projectUuid,
@@ -11483,34 +11551,14 @@ export class ProjectService
             sqlBuilderSettings.startOfWeek,
         );
 
-        const queryWithFormula: MetricQuery = {
-            ...metricQuery,
-            tableCalculations: [
-                ...metricQuery.tableCalculations,
-                {
-                    name: '__formula_validation__',
-                    displayName: '',
-                    formula,
-                },
-            ],
-        };
-
         try {
-            const compiled = compileMetricQuery({
-                explore,
-                metricQuery: queryWithFormula,
+            const compiled = compileFormulaTableCalculation({
+                formula,
+                editedName: tableCalculationName,
+                metricQuery,
                 warehouseSqlBuilder,
-                availableParameters: [],
             });
-
-            const validationCalc = compiled.compiledTableCalculations.find(
-                (tc) => tc.name === '__formula_validation__',
-            );
-
-            return {
-                valid: true,
-                compiledSql: validationCalc?.compiledSql ?? '',
-            };
+            return { valid: true, compiledSql: compiled.compiledSql };
         } catch (e) {
             return {
                 valid: false,
@@ -12535,6 +12583,10 @@ export class ProjectService
                                     columnTimezone: getColumnTimezone(
                                         warehouseClient.credentials,
                                     ),
+                                    convertTimestampsToUtc:
+                                        isTimestampConversionEnabled(
+                                            warehouseClient.credentials,
+                                        ),
                                     dataTimezone:
                                         warehouseClient.credentials
                                             .dataTimezone,
@@ -12692,8 +12744,6 @@ export class ProjectService
                         message: getErrorMessage(e),
                     });
                     throw e;
-                } finally {
-                    span.end();
                 }
             },
         );
@@ -13594,6 +13644,9 @@ export class ProjectService
                         columnTimezone: getColumnTimezone(
                             warehouseClient.credentials,
                         ),
+                        convertTimestampsToUtc: isTimestampConversionEnabled(
+                            warehouseClient.credentials,
+                        ),
                     },
                 ).compile();
 
@@ -13922,7 +13975,7 @@ export class ProjectService
                         let stagedMergedManifest: Buffer | undefined;
                         let connectionWarnings: string[] | undefined;
                         let failedDbtSourceUuids: string[] | undefined;
-                        let exploreNaming: ExploreNaming | undefined;
+                        let pendingNaming: PendingExploreNaming | undefined;
                         const trackingParams = {
                             projectUuid,
                             organizationUuid: project.organizationUuid,
@@ -13963,7 +14016,7 @@ export class ProjectService
                                 stagedMergedManifest,
                                 connectionWarnings,
                                 failedDbtSourceUuids,
-                                exploreNaming,
+                                exploreNaming: pendingNaming,
                             } = await this.resolveCompileAdapter({
                                 projectUuid,
                                 jobUuid,
@@ -13977,14 +14030,16 @@ export class ProjectService
                             }));
                         }
                         const packages = await adapter.getDbtPackages();
-                        const exploreStream =
-                            multiConnection?.exploreStream ??
-                            (await adapter.prepareExploreStream(
-                                trackingParams,
-                                false, // loadSources
-                                true, // allowPartialCompilation
-                                exploreNaming !== undefined,
-                            ));
+                        const { exploreStream, exploreNaming } = multiConnection
+                            ? {
+                                  exploreStream: multiConnection.exploreStream,
+                                  exploreNaming: undefined,
+                              }
+                            : await ProjectService.prepareNamedExploreStream(
+                                  adapter,
+                                  trackingParams,
+                                  pendingNaming,
+                              );
                         await this.saveCompiledDbtManifestBestEffort(
                             projectUuid,
                             project.organizationUuid,
@@ -14860,11 +14915,22 @@ export class ProjectService
                 organizationUuid,
                 projectUuid,
             ));
-        const visibleExploreSummaries = shouldIncludePreAggregateExplores
+        // An embed that cannot see compiled SQL gets no table identifier either, as on a single explore
+        const hidesRelations = this.cannotViewEmbedCompiledSql(
+            account,
+            projectUuid,
+        );
+        const shownSummaries = shouldIncludePreAggregateExplores
             ? allExploreSummaries
             : allExploreSummaries.filter(
                   (explore) => explore.type !== ExploreType.PRE_AGGREGATE,
               );
+        const visibleExploreSummaries = hidesRelations
+            ? shownSummaries.map((explore) => ({
+                  ...explore,
+                  sqlTable: undefined,
+              }))
+            : shownSummaries;
 
         if (filtered) {
             const { tableSelection } = await this.getTablesConfiguration(
@@ -16987,6 +17053,14 @@ export class ProjectService
             filters: FilterableDimension[];
             metricFilters: Metric[];
             hiddenFieldIds: string[];
+            merge: {
+                sources: StoredMergeSources;
+                exploresByName: Record<string, Explore>;
+                filterableFieldsByExplore: Record<
+                    string,
+                    FilterableDimension[]
+                >;
+            } | null;
         };
 
         let allFilters: ChartFilters[] = [];
@@ -17098,6 +17172,7 @@ export class ProjectService
                                 filters: [],
                                 metricFilters: [],
                                 hiddenFieldIds: [],
+                                merge: null,
                             };
                         }
 
@@ -17144,6 +17219,9 @@ export class ProjectService
                         const hiddenFieldIds = explores.flatMap(({ explore }) =>
                             getHiddenFilterableFieldIds(explore),
                         );
+                        const mergeSources =
+                            savedChartsByUuid.get(savedChart.uuid)
+                                ?.mergeSources ?? null;
 
                         return {
                             uuid: savedChart.uuid,
@@ -17156,6 +17234,32 @@ export class ProjectService
                                 getDashboardFilterableFieldKey,
                             ),
                             hiddenFieldIds,
+                            merge:
+                                mergeSources === null
+                                    ? null
+                                    : {
+                                          sources: mergeSources,
+                                          exploresByName: Object.fromEntries(
+                                              explores.map(
+                                                  ({
+                                                      exploreName,
+                                                      explore,
+                                                  }) => [exploreName, explore],
+                                              ),
+                                          ),
+                                          filterableFieldsByExplore:
+                                              Object.fromEntries(
+                                                  explores.map(
+                                                      (
+                                                          { exploreName },
+                                                          index,
+                                                      ) => [
+                                                          exploreName,
+                                                          filters[index],
+                                                      ],
+                                                  ),
+                                              ),
+                                      },
                         };
                     }),
                 );
@@ -17229,11 +17333,28 @@ export class ProjectService
             };
         }, {});
 
+        const sourcesByTile = getSourcesByTile({
+            tiles: tiles.map((tile) => {
+                const merge = allFilters.find(
+                    (result) => result.uuid === chartUuidOf(tile),
+                )?.merge;
+                return {
+                    tileUuid: tile.tileUuid,
+                    mergeSources: merge?.sources ?? null,
+                    exploresByName: merge?.exploresByName ?? {},
+                    filterableFieldsByExplore:
+                        merge?.filterableFieldsByExplore ?? {},
+                };
+            }),
+            filterIndexMap,
+        });
+
         return {
             savedQueryFilters,
             allFilterableFields,
             allFilterableMetrics,
             savedQueryMetricFilters,
+            sourcesByTile,
             hiddenFilterableFieldIds: Array.from(
                 new Set(
                     allFilters.flatMap(({ hiddenFieldIds }) => hiddenFieldIds),
@@ -19544,6 +19665,15 @@ export class ProjectService
         return projectTimezone ?? this.lightdashConfig.query.timezone ?? 'UTC';
     }
 
+    // Zone AI tools read bare filter dates in; null (UTC) without timezone support.
+    async getAiFilterTimezone(
+        user: { userUuid: string; organizationUuid?: string },
+        projectUuid: string,
+    ): Promise<string | null> {
+        if (!(await this.isTimezoneSupportEnabled(user))) return null;
+        return this.getQueryTimezoneForProject(projectUuid);
+    }
+
     async createTag(
         user: SessionUser,
         {
@@ -20522,15 +20652,15 @@ export class ProjectService
                 preloadedProjectParameters,
             );
 
-        // A `today` default is taken in the project's query timezone, so "today" means
+        // A `today` or relative default is taken in the project's query timezone, so "today" means
         // the same day the project's date dimensions report. Only look the zone up when
         // a definition actually needs it.
-        const hasTodayDefault = [
+        const hasRelativeDefault = [
             ...Object.values(projectDefinitions),
             ...Object.values(exploreDefinitions),
-        ].some(isTodayParameterDefault);
+        ].some(isRelativeParameterDefault);
         const now = new Date();
-        const timezone = hasTodayDefault
+        const timezone = hasRelativeDefault
             ? await this.getQueryTimezoneForProject(projectUuid)
             : null;
 

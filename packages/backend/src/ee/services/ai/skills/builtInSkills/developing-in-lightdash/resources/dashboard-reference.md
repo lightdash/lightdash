@@ -500,6 +500,38 @@ Set a tile target to `false` to exclude it from the filter entirely:
 }
 ```
 
+#### Merged-Chart Tiles: A Field per Source (`sources`)
+
+A merged chart joins several queries, called sources. A tile target's `fieldId` alone filters only the source that has that field, so the other sources run unfiltered and their rows come through the join. Add `sources` to the tile target to choose, per source, the field the filter uses there or that it skips that source:
+
+```json
+{
+    "tileTargets": {
+        "orders-vs-payments": {
+            "fieldId": "orders_status",
+            "tableName": "orders",
+            "sources": {
+                "orders": { "fieldId": "orders_status", "tableName": "orders" },
+                "payments": {
+                    "fieldId": "payments_status",
+                    "tableName": "payments"
+                },
+                "refunds": false
+            }
+        }
+    }
+}
+```
+
+`chartQuery` shows only a merged chart's own query. To write `sources`, read that chart once with `readContent` for its `merge` block.
+
+- **Source ids** come from the chart's `merge` block: the chart's own query is `merge.chartAs`, or the chart's `tableName` when `chartAs` is absent; every other source is a key of `merge.queries`. Charts saved in the older shape list `merge.sources`; use each source's `id`.
+- **A field** filters that source on that field. **`false`** leaves the source unfiltered. **A source you leave out** is filtered only when it has the tile target's own field.
+- **For a join key**, give each source the field it joins on (`merge.keys`), so every source keeps the same rows.
+- **Dimension filters only**: metric filters ignore `sources`.
+- **The tile shows an error instead of results** when a listed field is gone from its source, a listed source id is no longer in the chart's `merge`, or an equality date filter moves to a field whose grain can't be matched.
+- **Keep `sources` as is** when an edit keeps the tile's `fieldId`. When the tile's `fieldId` changes, write `sources` again for the new field.
+
 #### Empty `tileTargets`
 
 When all tiles use the same explore, you can leave `tileTargets` empty. The filter will apply to all tiles that have the matching field:
@@ -980,6 +1012,10 @@ This usually happens when those tiles use a different explore than the filter's 
     }
 }
 ```
+
+**Problem: A filter on a merged-chart tile still shows rows it should exclude**
+
+**Solution:** add `sources` to that tile target (see "Merged-Chart Tiles: A Field per Source").
 
 **Problem: Filter applies to a tile when it shouldn't**
 

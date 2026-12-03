@@ -35,6 +35,7 @@ import {
     MAX_AUTOCOMPLETE_RESULTS,
     useFieldValuesSafely,
 } from '../../../hooks/useFieldValues';
+import { useProjectQueryTimezone } from '../hooks/useProjectQueryTimezone';
 import { getParameterDisplayValue } from '../utils/parameterDisplayValue';
 import ParameterDateInput from './ParameterDateInput';
 import styles from './ParameterInput.module.css';
@@ -94,6 +95,7 @@ export const ParameterInput: FC<ParameterInputProps> = ({
     const multiSelectRef = useRef<HTMLInputElement>(null);
 
     const [search, setSearch] = useState('');
+    const [isSearchTyped, setIsSearchTyped] = useState(false);
     const [forceRefresh, setForceRefresh] = useState<boolean>(false);
 
     // Create field for fetching if options_from_dimension exists
@@ -124,8 +126,13 @@ export const ParameterInput: FC<ParameterInputProps> = ({
         field
     );
 
+    // A single-value control shows its value in the input, which the select copies
+    // into the search: only what the viewer types is a query
+    const fieldValuesSearch =
+        keepCurrentValue && !parameter.multiple && !isSearchTyped ? '' : search;
+
     const fieldValuesResult = useFieldValuesSafely(
-        search,
+        fieldValuesSearch,
         [],
         projectUuid,
         field,
@@ -167,15 +174,20 @@ export const ParameterInput: FC<ParameterInputProps> = ({
         return map;
     }, [results, shouldFetch]);
 
+    const timezone = useProjectQueryTimezone();
     const placeholder = useMemo(() => {
-        const resolvedDefault = resolveParameterDefault(parameter);
+        const resolvedDefault = resolveParameterDefault(
+            parameter,
+            new Date(),
+            timezone,
+        );
         if (!resolvedDefault) return 'Choose value...';
         const shownDefault =
             parameter.multiple || !Array.isArray(resolvedDefault)
                 ? resolvedDefault
                 : resolvedDefault[0];
-        return `${getParameterDisplayValue(parameter, shownDefault)} (default)`;
-    }, [parameter]);
+        return `${getParameterDisplayValue(parameter, shownDefault, timezone)} (default)`;
+    }, [parameter, timezone]);
 
     const currentStringValues = useMemo((): string[] => {
         if (parameter.type !== 'string' || value == null) return [];
@@ -339,7 +351,11 @@ export const ParameterInput: FC<ParameterInputProps> = ({
                   ]
                 : [];
 
-        const resolvedDefault = resolveParameterDefault(parameter);
+        const resolvedDefault = resolveParameterDefault(
+            parameter,
+            new Date(),
+            timezone,
+        );
         const defaultValues =
             resolvedDefault === undefined
                 ? []
@@ -403,11 +419,15 @@ export const ParameterInput: FC<ParameterInputProps> = ({
             });
         }
 
+        // Past the first results the list is cut, so a value not in it may still exist
         return [
             ...regularItems,
+            ...(searchedMaxResults ? unavailableItems : []),
             ...defaultItems,
             ...fetchedItems,
-            ...(unavailableItems.length > 0 && unavailableOptions !== undefined
+            ...(!searchedMaxResults &&
+            unavailableItems.length > 0 &&
+            unavailableOptions !== undefined
                 ? [{ group: unavailableOptions, items: unavailableItems }]
                 : []),
             ...specialItems,
@@ -422,6 +442,8 @@ export const ParameterInput: FC<ParameterInputProps> = ({
         unavailableOptions,
         currentValues,
         refreshOptions,
+        searchedMaxResults,
+        timezone,
     ]);
 
     const renderOption = useCallback(
@@ -657,6 +679,8 @@ export const ParameterInput: FC<ParameterInputProps> = ({
             data={selectData}
             value={currentValues.length > 0 ? String(currentValues[0]) : null}
             onChange={handleChange}
+            onInput={() => setIsSearchTyped(true)}
+            onDropdownClose={() => setIsSearchTyped(false)}
             searchValue={
                 shouldFetch || parameter.allow_custom_values
                     ? search

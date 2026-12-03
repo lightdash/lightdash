@@ -129,7 +129,8 @@
     font-size: 13px;
     color: var(--mantine-color-ldGray-6);
 
-    padding: 0 var(--tab-padding-x);
+    /* Tabs outside .tabsRoot keep the default padding */
+    padding: 0 var(--tab-padding-x, var(--mantine-spacing-sm));
 
     span {
         overflow: hidden;
@@ -156,11 +157,8 @@
 
 .tabGridContainer {
     position: relative;
-}
-
-/* Room for the first row's top grip to clear the sticky filters bar; kept
-   in view so entering edit doesn't move the grid */
-.tabGridContainer[data-grip-room] {
+    /* Room for the first row's top grip to clear the sticky filters bar; kept
+       in view so entering edit doesn't move the grid */
     padding-top: 4px;
 }
 

@@ -1,6 +1,5 @@
 import { subject } from '@casl/ability';
 import {
-    getHumanReadableCronExpression,
     isEmailTarget,
     isGoogleChatTarget,
     isMsTeamsTarget,
@@ -12,15 +11,12 @@ import {
 } from '@lightdash/common';
 import {
     ActionIcon,
-    Badge,
     Button,
     Group,
     Loader,
-    Paper,
     Stack,
     Switch,
     Text,
-    TextInput,
     Tooltip,
 } from '@mantine/core';
 import { useDisclosure } from '@mantine/hooks';
@@ -29,36 +25,26 @@ import {
     IconBrandGoogle,
     IconBrandSlack,
     IconBrandTeams,
-    IconCalendarClock,
-    IconCalendarTime,
-    IconClock,
     IconCode,
     IconHistory,
     IconMail,
     IconPencil,
     IconPlus,
-    IconSearch,
     IconSend,
     IconSparkles,
     IconTrash,
-    IconX,
-    type Icon,
 } from '@tabler/icons-react';
 import { type UseInfiniteQueryResult } from '@tanstack/react-query';
-import dayjs from 'dayjs';
-import relativeTime from 'dayjs/plugin/relativeTime';
 import { useMemo, useState, type FC } from 'react';
 import ErrorState from '../../../../../components/common/ErrorState';
 import MantineIcon from '../../../../../components/common/MantineIcon';
 import {
-    Frequency,
+    FREQUENCY_LABEL,
     mapCronExpressionToFrequency,
 } from '../../../../../components/CronInput/cronInputUtils';
-import { getRunStatusConfig } from '../../../../../components/SchedulersView/SchedulersViewUtils';
 import { useAiAgentButtonVisibility } from '../../../../../ee/features/aiCopilot/hooks/useAiAgentsButtonVisibility';
 import { useGetSlackChannelName } from '../../../../../hooks/slack/useGetSlackChannelName';
 import { useActiveProjectUuid } from '../../../../../hooks/useActiveProject';
-import { useInfiniteScroll } from '../../../../../hooks/useInfiniteScroll';
 import { useProject } from '../../../../../hooks/useProject';
 import useApp from '../../../../../providers/App/useApp';
 import ScheduledDeliveryAsCodeModal from '../../../../contentAsCode/components/ScheduledDeliveryAsCodeModal';
@@ -71,20 +57,10 @@ import { SchedulerDeleteModal } from '../../SchedulerDeleteModal';
 import { SchedulerPauseReason } from '../../SchedulerPauseReason';
 import { getSchedulerDeliveryType } from '../../types';
 import { isDeliveryListScheduler } from './deliveryListFilter';
-import { getNextRuns } from './nextRuns';
 import classes from './SchedulerDeliveryModal.module.css';
 import { SchedulerDetailConditions } from './SchedulerDetailConditions';
-
-dayjs.extend(relativeTime);
-
-const FREQUENCY_LABEL: Record<Frequency, string> = {
-    [Frequency.HOURLY]: 'Hourly',
-    [Frequency.DAILY]: 'Daily',
-    [Frequency.WEEKDAYS]: 'Weekdays',
-    [Frequency.WEEKLY]: 'Weekly',
-    [Frequency.MONTHLY]: 'Monthly',
-    [Frequency.CUSTOM]: 'Custom',
-};
+import { SchedulerListSidebar } from './SchedulerListSidebar';
+import { DetailPill, SchedulerRunSummary } from './SchedulerRunSummary';
 
 const FORMAT_LABEL: Partial<Record<SchedulerFormat, string>> = {
     [SchedulerFormat.CSV]: '.csv',
@@ -92,30 +68,6 @@ const FORMAT_LABEL: Partial<Record<SchedulerFormat, string>> = {
     [SchedulerFormat.IMAGE]: 'Image',
     [SchedulerFormat.PDF]: 'PDF',
 };
-
-const DetailPill: FC<{
-    icon?: Icon;
-    dot?: 'active' | 'paused';
-    label: string;
-}> = ({ icon, dot, label }) => (
-    <Paper radius="xl" px="xs" py={2}>
-        <Group gap={6} wrap="nowrap">
-            {dot && (
-                <span
-                    className={`${classes.badgeDot} ${
-                        dot === 'active'
-                            ? classes.statusDotActive
-                            : classes.statusDotPaused
-                    }`}
-                />
-            )}
-            {icon && <MantineIcon icon={icon} size="sm" color="dimmed" />}
-            <Text size="xs" truncate maw={220}>
-                {label}
-            </Text>
-        </Group>
-    </Paper>
-);
 
 const SchedulerDetail: FC<{
     scheduler: SchedulerAndTargets;
@@ -244,27 +196,8 @@ const SchedulerDetail: FC<{
             }),
         [scheduler.targets, getSlackChannelName],
     );
-    const runStatus = scheduler.latestRun
-        ? getRunStatusConfig(scheduler.latestRun.runStatus)
-        : null;
     const hasHistoryResource = !!(
         scheduler.dashboardUuid || scheduler.savedChartUuid
-    );
-
-    const nextRuns = useMemo(
-        () =>
-            scheduler.enabled
-                ? getNextRuns(
-                      scheduler.cron,
-                      scheduler.timezone || project?.schedulerTimezone,
-                  )
-                : [],
-        [
-            scheduler.enabled,
-            scheduler.cron,
-            scheduler.timezone,
-            project?.schedulerTimezone,
-        ],
     );
 
     if (!project) return null;
@@ -323,88 +256,10 @@ const SchedulerDetail: FC<{
                 <Stack gap="lg" mt="sm">
                     <SchedulerDetailConditions scheduler={scheduler} />
 
-                    <Group gap="sm" wrap="nowrap" align="flex-start">
-                        <MantineIcon
-                            icon={IconClock}
-                            size="md"
-                            color="ldGray.5"
-                        />
-                        <Stack gap={4}>
-                            <span className={classes.detailMetaLabel}>
-                                Runs
-                            </span>
-                            <Text size="sm">
-                                {getHumanReadableCronExpression(
-                                    scheduler.cron,
-                                    scheduler.timezone ||
-                                        project.schedulerTimezone,
-                                )}
-                            </Text>
-                        </Stack>
-                    </Group>
-
-                    {nextRuns.length > 0 && (
-                        <Group gap="sm" wrap="nowrap" align="flex-start">
-                            <MantineIcon
-                                icon={IconCalendarTime}
-                                size="md"
-                                color="ldGray.5"
-                            />
-                            <Stack gap={4}>
-                                <span className={classes.detailMetaLabel}>
-                                    Next runs
-                                </span>
-                                <Stack gap={2}>
-                                    {nextRuns.map((run) => (
-                                        <Group key={run.label} gap="xs">
-                                            <Text size="sm">{run.label}</Text>
-                                            <Text size="xs" c="dimmed">
-                                                {run.relative}
-                                            </Text>
-                                        </Group>
-                                    ))}
-                                </Stack>
-                            </Stack>
-                        </Group>
-                    )}
-
-                    <Group gap="sm" wrap="nowrap" align="flex-start">
-                        <MantineIcon
-                            icon={IconCalendarClock}
-                            size="md"
-                            color="ldGray.5"
-                        />
-                        <Stack gap={4}>
-                            <span className={classes.detailMetaLabel}>
-                                Last run
-                            </span>
-                            {scheduler.latestRun && runStatus ? (
-                                <Group gap="xs">
-                                    <Text size="sm">
-                                        {dayjs(
-                                            scheduler.latestRun.scheduledTime,
-                                        ).fromNow()}
-                                    </Text>
-                                    <Badge
-                                        size="sm"
-                                        color={runStatus.color}
-                                        leftSection={
-                                            <MantineIcon
-                                                icon={runStatus.icon}
-                                                size={10}
-                                            />
-                                        }
-                                    >
-                                        {runStatus.label}
-                                    </Badge>
-                                </Group>
-                            ) : (
-                                <Text size="sm" c="dimmed" fs="italic">
-                                    Not run yet
-                                </Text>
-                            )}
-                        </Stack>
-                    </Group>
+                    <SchedulerRunSummary
+                        scheduler={scheduler}
+                        projectTimezone={project.schedulerTimezone}
+                    />
 
                     <Group gap="sm" wrap="nowrap" align="flex-start">
                         <MantineIcon
@@ -594,12 +449,6 @@ export const SchedulerList: FC<Props> = ({
         schedulers.find((s) => s.schedulerUuid === selectedUuid) ??
         schedulers[0];
 
-    const { containerRef: scrollRef, onScroll } = useInfiniteScroll({
-        fetchNextPage,
-        isFetching: isFetchingNextPage,
-        hasMore: hasNextPage ?? false,
-    });
-
     const noun = isThresholdAlert ? 'alert' : 'delivery';
     const isSearching = Boolean(searchQuery);
     const isEmpty = schedulers.length === 0;
@@ -667,107 +516,19 @@ export const SchedulerList: FC<Props> = ({
 
     return (
         <div className={classes.listBody}>
-            <div className={classes.listSidebar}>
-                {onSearchQueryChange && (
-                    <TextInput
-                        size="xs"
-                        placeholder="Search..."
-                        leftSection={<MantineIcon icon={IconSearch} />}
-                        rightSection={
-                            isFetching && !isInitialLoading ? (
-                                <Loader size={12} />
-                            ) : (
-                                searchQuery && (
-                                    <ActionIcon
-                                        onClick={() =>
-                                            onSearchQueryChange(undefined)
-                                        }
-                                        variant="transparent"
-                                        size="xs"
-                                        color="ldGray.5"
-                                    >
-                                        <MantineIcon icon={IconX} />
-                                    </ActionIcon>
-                                )
-                            )
-                        }
-                        value={searchQuery ?? ''}
-                        onChange={(e) =>
-                            onSearchQueryChange(
-                                e.currentTarget.value || undefined,
-                            )
-                        }
-                    />
-                )}
-                <div
-                    ref={scrollRef}
-                    className={classes.listItems}
-                    onScroll={onScroll}
-                >
-                    {schedulers.map((scheduler) => (
-                        <button
-                            key={scheduler.schedulerUuid}
-                            type="button"
-                            className={
-                                scheduler.schedulerUuid ===
-                                selected?.schedulerUuid
-                                    ? `${classes.listItem} ${classes.listItemActive}`
-                                    : classes.listItem
-                            }
-                            onClick={() =>
-                                setSelectedUuid(scheduler.schedulerUuid)
-                            }
-                        >
-                            <span
-                                className={`${classes.statusDot} ${
-                                    scheduler.enabled
-                                        ? classes.statusDotActive
-                                        : classes.statusDotPaused
-                                }`}
-                            />
-                            <Stack gap={0} miw={0}>
-                                <span className={classes.listItemName}>
-                                    {scheduler.name}
-                                </span>
-                                <span className={classes.listItemMeta}>
-                                    {
-                                        FREQUENCY_LABEL[
-                                            mapCronExpressionToFrequency(
-                                                scheduler.cron,
-                                            )
-                                        ]
-                                    }
-                                    {!scheduler.enabled && ' · Paused'}
-                                </span>
-                            </Stack>
-                        </button>
-                    ))}
-                    {isEmpty && isSearching && (
-                        <Text size="sm" c="dimmed" ta="center" mt="md">
-                            No results
-                        </Text>
-                    )}
-                    {isFetchingNextPage && (
-                        <Group justify="center" py="xs">
-                            <Loader size="xs" />
-                        </Group>
-                    )}
-                </div>
-                <button
-                    type="button"
-                    className={classes.newDeliveryButton}
-                    onClick={onCreate}
-                >
-                    <MantineIcon
-                        icon={IconPlus}
-                        size="sm"
-                        display="inline"
-                        className={classes.inlineIcon}
-                    />
-                    New {noun}
-                </button>
-            </div>
-
+            <SchedulerListSidebar
+                schedulers={schedulers}
+                selectedUuid={selected?.schedulerUuid}
+                onSelect={setSelectedUuid}
+                noun={noun}
+                searchQuery={searchQuery}
+                onSearchQueryChange={onSearchQueryChange}
+                isFetching={isFetching}
+                isFetchingNextPage={isFetchingNextPage}
+                hasMore={hasNextPage}
+                fetchNextPage={fetchNextPage}
+                onCreate={onCreate}
+            />
             {selected ? (
                 <SchedulerDetail
                     key={selected.schedulerUuid}

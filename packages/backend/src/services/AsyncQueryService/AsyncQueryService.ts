@@ -99,6 +99,7 @@ import {
     isMergeMetricSource,
     isMergeResultSource,
     isMetric,
+    isTimestampConversionEnabled,
     isValidTimezone,
     isVizTableConfig,
     ItemsMap,
@@ -484,7 +485,11 @@ import {
     type ComposerQueryStage,
     type ComposerStageTimedCallback,
 } from './composerQueryStage';
-import { resolveDashboardDateFilters } from './dashboardDateFilters';
+import {
+    createDashboardFieldResolver,
+    resolveDashboardDateFilters,
+    type DashboardFieldResolver,
+} from './dashboardDateFilters';
 import { getValidatedDashboardSorts } from './dashboardSorts';
 import { DuckdbQueryRefusal } from './DuckdbQueryRefusal';
 import { getPivotedColumns } from './getPivotedColumns';
@@ -497,6 +502,7 @@ import {
     applyDashboardFiltersToMergeQuery,
     applyFilterOverridesToMergeQuery,
     formatRefusedMergeDashboardFilters,
+    formatRefusedMergeSourceMappings,
     type MergeSourceExplores,
 } from './mergeDashboardFilters';
 import { MergedChartRun } from './MergedChartRun';
@@ -740,7 +746,7 @@ type AsyncQueryServiceArguments = ProjectServiceArguments & {
     /** Lazy: the query source registry is built over this service. */
     getQuerySourceService: () => QuerySourceService;
     preAggregateStrategy?: PreAggregateStrategy;
-    /** EE resolver for live data sources; absent in OSS. */
+    /** EE resolver for live sources; absent in OSS. */
     getLiveSourceForExplore?: LiveSourceResolver;
     /** EE resolver for external tables; absent in OSS. */
     externalSourceTableResolver?: (
@@ -1181,13 +1187,10 @@ export class AsyncQueryService extends ProjectService {
         queryUuid: string,
         workerLabel: string,
         queryTagsOverride?: RunQueryTags,
-        onConnectionClaimed?: () => void,
     ): Promise<boolean> {
         const canRun = await this.prepareQueuedQueryForExecution(
             queryUuid,
             workerLabel,
-            undefined,
-            onConnectionClaimed,
         );
         if (!canRun) {
             return false;
@@ -2855,10 +2858,39 @@ export class AsyncQueryService extends ProjectService {
         ]);
         const { organizationUuid } = project;
 
-        await this.throwIfCannotReadQueryHistory(
+        await this.assertAnalyticsProjectAccess(account, {
+            ...project,
+            projectUuid,
+        });
+        this.assertCanViewQueryHistory(
             account,
             projectUuid,
-            project,
+            organizationUuid,
+            queryHistory,
+        );
+
+        const resultReader = reader ?? buildResultReader(account);
+        // A status-only reply carries no results and the row is creator-scoped; embed tokens and agent connections can share a creator
+        const needsContentChecks =
+            isJwtUser(account) ||
+            isConnectionProducedQuery(queryHistory) ||
+            (account.authentication.type === 'oauth' &&
+                account.authentication.agentConnectionGrant != null) ||
+            (resultReader.kind === 'agent' &&
+                getAgentConnectionGrantRef(resultReader.claim) !== null);
+        if (
+            !needsContentChecks &&
+            (queryHistory.status === QueryHistoryStatus.PENDING ||
+                queryHistory.status === QueryHistoryStatus.QUEUED ||
+                queryHistory.status === QueryHistoryStatus.EXECUTING ||
+                queryHistory.status === QueryHistoryStatus.CANCELLED)
+        ) {
+            return { status: queryHistory.status, queryUuid };
+        }
+
+        await this.assertSavedChartQuerySourceAccess(
+            account,
+            projectUuid,
             queryHistory,
         );
 
@@ -2867,7 +2899,7 @@ export class AsyncQueryService extends ProjectService {
             projectUuid,
             queryHistory,
             aiAccessOnly,
-            reader,
+            resultReader,
         );
 
         const {
@@ -2897,7 +2929,7 @@ export class AsyncQueryService extends ProjectService {
                     projectUuid,
                     queryHistory,
                     aiAccessOnly,
-                    reader,
+                    resultReader,
                 );
             return {
                 status,
@@ -3044,7 +3076,7 @@ export class AsyncQueryService extends ProjectService {
                 projectUuid,
                 queryHistory,
                 aiAccessOnly,
-                reader,
+                resultReader,
             );
 
         return {
@@ -4059,16 +4091,6 @@ export class AsyncQueryService extends ProjectService {
                     pivotDetails &&
                     queryHistory.metricQuery;
 
-                // Conditional formatting fills are only applied to the
-                // (unpivoted) direct export. Pivoted exports remap value
-                // columns and are not yet supported — log rather than fail.
-                if (isPivotXlsx && conditionalFormattings?.length) {
-                    this.logger.warn(
-                        'Conditional formatting is not applied to pivoted XLSX exports',
-                        { queryUuid },
-                    );
-                }
-
                 const xlsxResult = isPivotXlsx
                     ? await ExcelService.downloadAsyncPivotTableXlsx({
                           resultsFileName,
@@ -4095,6 +4117,8 @@ export class AsyncQueryService extends ProjectService {
                               hiddenFields,
                               pivotConfig: downloadPivotConfig,
                               attachmentDownloadName,
+                              conditionalFormattings:
+                                  conditionalFormattings ?? [],
                           },
                           timezone: displayTimezone ?? undefined,
                       })
@@ -5336,7 +5360,6 @@ export class AsyncQueryService extends ProjectService {
         queryUuid: string,
         workerLabel: string,
         queryTagsOverride?: RunQueryTags,
-        onConnectionClaimed?: () => void,
     ): Promise<boolean> {
         let connectionClaimed = false;
         const canRun = await this.prepareQueuedQueryForExecution(
@@ -5345,7 +5368,6 @@ export class AsyncQueryService extends ProjectService {
             undefined,
             () => {
                 connectionClaimed = true;
-                onConnectionClaimed?.();
             },
         );
 
@@ -5381,7 +5403,6 @@ export class AsyncQueryService extends ProjectService {
         queryUuid: string,
         workerLabel: string,
         queryTagsOverride?: RunQueryTags,
-        onConnectionClaimed?: () => void,
     ): Promise<boolean> {
         let connectionClaimed = false;
         const canRun = await this.prepareQueuedQueryForExecution(
@@ -5390,7 +5411,6 @@ export class AsyncQueryService extends ProjectService {
             undefined,
             () => {
                 connectionClaimed = true;
-                onConnectionClaimed?.();
             },
         );
 
@@ -6876,8 +6896,10 @@ export class AsyncQueryService extends ProjectService {
         skipModelRequiredFilters,
         columnTimezone,
         dataTimezone,
+        convertTimestampsToUtc,
         sessionTimezone,
         applyDateZoomToFilters,
+        underlyingDataMetricId,
         context,
         preloadedUserAccessControls,
         preloadedProjectParameters,
@@ -6905,6 +6927,7 @@ export class AsyncQueryService extends ProjectService {
         pivotDimensions?: string[];
         columnTimezone?: string;
         dataTimezone?: string;
+        convertTimestampsToUtc?: boolean;
         sessionTimezone?: string | null;
         /**
          * Opt-in: rewrite WHERE filter LHS to use the zoom-grain dimension
@@ -6912,6 +6935,7 @@ export class AsyncQueryService extends ProjectService {
          * underlying-data path sets this (PROD-880).
          */
         applyDateZoomToFilters?: boolean;
+        underlyingDataMetricId?: string;
         skipModelRequiredFilters?: boolean;
         preloadedUserAccessControls?: UserAccessControls;
         preloadedProjectParameters?: DbProjectParameter[];
@@ -6983,7 +7007,9 @@ export class AsyncQueryService extends ProjectService {
                 useTimezoneAwareDateTrunc,
                 columnTimezone,
                 dataTimezone,
+                convertTimestampsToUtc,
                 applyDateZoomToFilters,
+                underlyingDataMetricId,
                 displayTimezone,
                 queryExecutionContext: context,
             },
@@ -7843,10 +7869,6 @@ export class AsyncQueryService extends ProjectService {
                             this.logger.error(
                                 `Async query ${queryHistoryUuid} failed: ${getErrorMessage(e)}`,
                             );
-                            span.setStatus({
-                                code: 2, // ERROR
-                                message: getErrorMessage(e),
-                            });
                         });
                     };
 
@@ -7981,8 +8003,6 @@ export class AsyncQueryService extends ProjectService {
                         message: getErrorMessage(e),
                     });
                     throw e;
-                } finally {
-                    span.end();
                 }
             },
         );
@@ -8520,6 +8540,8 @@ export class AsyncQueryService extends ProjectService {
                 ? { skipModelRequiredFilters: true }
                 : {}),
             columnTimezone: getColumnTimezone(warehouseCredentials),
+            convertTimestampsToUtc:
+                isTimestampConversionEnabled(warehouseCredentials),
             dataTimezone: warehouseCredentials.dataTimezone,
             preloadedUserAccessControls,
             preloadedProjectParameters: projectParameters,
@@ -9361,6 +9383,8 @@ export class AsyncQueryService extends ProjectService {
             projectUuid,
             userAttributeOverrides,
             columnTimezone: getColumnTimezone(warehouseCredentials),
+            convertTimestampsToUtc:
+                isTimestampConversionEnabled(warehouseCredentials),
             dataTimezone: warehouseCredentials.dataTimezone,
         });
 
@@ -9957,6 +9981,8 @@ export class AsyncQueryService extends ProjectService {
             pivotConfiguration,
             pivotDimensions: savedChart.pivotConfig?.columns,
             columnTimezone: getColumnTimezone(warehouseCredentials),
+            convertTimestampsToUtc:
+                isTimestampConversionEnabled(warehouseCredentials),
             dataTimezone: warehouseCredentials.dataTimezone,
             preloadedUserAccessControls,
         });
@@ -10335,11 +10361,15 @@ export class AsyncQueryService extends ProjectService {
               })
             : baseMergeQuery;
         const { mergeQuery, refusedDashboardFilters } = dashboardFilters
-            ? applyDashboardFiltersToMergeQuery({
+            ? await applyDashboardFiltersToMergeQuery({
                   tileUuid: null,
                   mergeQuery: withOverrides,
                   dashboardFilters,
                   exploreBySourceId,
+                  resolveField: this.getMergeFieldResolver(
+                      projectUuid,
+                      exploreBySourceId,
+                  ),
               })
             : { mergeQuery: withOverrides, refusedDashboardFilters: [] };
         if (refusedDashboardFilters.length > 0) {
@@ -10562,6 +10592,20 @@ export class AsyncQueryService extends ProjectService {
         };
     }
 
+    private getMergeFieldResolver(
+        projectUuid: string,
+        exploreBySourceId: MergeSourceExplores,
+    ): DashboardFieldResolver {
+        return createDashboardFieldResolver({
+            explores: Object.values(exploreBySourceId),
+            findExploreContainingTable: (tableName) =>
+                this.projectModel.findExploreContainingTable(
+                    projectUuid,
+                    tableName,
+                ),
+        });
+    }
+
     /**
      * A merged chart on a dashboard tile: the tile's dashboard filters are
      * pushed into each source before the join and the chart's own sort rides
@@ -10622,15 +10666,25 @@ export class AsyncQueryService extends ProjectService {
             appliedDashboardFilters,
             appliedDashboardFiltersBySourceId,
             refusedDashboardFilters,
-        } = applyDashboardFiltersToMergeQuery({
+            refusedSourceMappings,
+        } = await applyDashboardFiltersToMergeQuery({
             tileUuid,
             mergeQuery: baseMergeQuery,
             dashboardFilters,
             exploreBySourceId,
+            resolveField: this.getMergeFieldResolver(
+                projectUuid,
+                exploreBySourceId,
+            ),
         });
         if (refusedDashboardFilters.length > 0) {
             throw new ParameterError(
                 formatRefusedMergeDashboardFilters(refusedDashboardFilters),
+            );
+        }
+        if (refusedSourceMappings.length > 0) {
+            throw new ParameterError(
+                formatRefusedMergeSourceMappings(refusedSourceMappings),
             );
         }
         const chartSavedValues = savedChart.parameters ?? {};
@@ -10788,7 +10842,7 @@ export class AsyncQueryService extends ProjectService {
             ),
         ]);
 
-        // A live data source whose integration refuses date zoom keeps its
+        // A live source whose integration refuses date zoom keeps its
         // saved grain, so one zoom never fails its tiles. Direct metric
         // queries still refuse the zoom.
         const dateZoom = isDateZoomRefusedOnExplore(explore)
@@ -11064,6 +11118,8 @@ export class AsyncQueryService extends ProjectService {
             pivotConfiguration,
             pivotDimensions: savedChart.pivotConfig?.columns,
             columnTimezone: getColumnTimezone(warehouseCredentials),
+            convertTimestampsToUtc:
+                isTimestampConversionEnabled(warehouseCredentials),
             dataTimezone: warehouseCredentials.dataTimezone,
             sessionTimezone,
             preloadedUserAccessControls: userAccessControls,
@@ -11259,7 +11315,7 @@ export class AsyncQueryService extends ProjectService {
             );
         if (explore.type === ExploreType.API_SOURCE) {
             throw new ParameterError(
-                "Underlying data isn't available from live data sources: their integrations only return aggregated rows.",
+                "Underlying data isn't available from live sources: their integrations only return aggregated rows.",
             );
         }
 
@@ -11457,9 +11513,12 @@ export class AsyncQueryService extends ProjectService {
             parameters: combinedParameters,
             projectUuid,
             columnTimezone: getColumnTimezone(warehouseCredentials),
+            convertTimestampsToUtc:
+                isTimestampConversionEnabled(warehouseCredentials),
             dataTimezone: warehouseCredentials.dataTimezone,
             // PROD-880: rewrite WHERE LHS to zoom grain (safe here — filters are click-only)
             applyDateZoomToFilters: true,
+            underlyingDataMetricId: underlyingDataItemId,
             preloadedUserAccessControls,
         });
 
@@ -11906,6 +11965,8 @@ export class AsyncQueryService extends ProjectService {
             pivotConfiguration,
             context,
             columnTimezone: getColumnTimezone(warehouseCredentials),
+            convertTimestampsToUtc:
+                isTimestampConversionEnabled(warehouseCredentials),
             dataTimezone: warehouseCredentials.dataTimezone,
             preloadedUserAccessControls: userAccessControls,
         });
@@ -13077,18 +13138,16 @@ export class AsyncQueryService extends ProjectService {
         return { queryUuid };
     }
 
-    // Live data sources are wired only with a valid Enterprise licence
+    // Live sources are wired only with a valid Enterprise licence
     private getLiveSourceResolver(): LiveSourceResolver {
         if (!this.getLiveSourceForExplore) {
-            throw new ForbiddenError(
-                'Live data sources need an Enterprise licence',
-            );
+            throw new ForbiddenError('Live sources need an Enterprise licence');
         }
         return this.getLiveSourceForExplore;
     }
 
     /**
-     * Logs every refusal of a live data source query by code, so the team
+     * Logs every refusal of a live source query by code, so the team
      * sees which limits users hit. Never fails the query it describes.
      */
     private trackApiSourceRefusals({
@@ -13152,12 +13211,12 @@ export class AsyncQueryService extends ProjectService {
         const { apiSource } = explore;
         if (!apiSource) {
             throw new UnexpectedServerError(
-                `"${explore.name}" isn't a live data source explore`,
+                `"${explore.name}" isn't a live source explore`,
             );
         }
         if (!account.isRegisteredUser()) {
             throw new ForbiddenError(
-                "Live data sources can't be queried from embedded content yet",
+                "Live sources can't be queried from embedded content yet",
             );
         }
         assertRegisteredAccount(account);
@@ -14396,7 +14455,6 @@ export class AsyncQueryService extends ProjectService {
         queryUuid: string,
         workerLabel: string,
         queryTagsOverride?: RunQueryTags,
-        onConnectionClaimed?: () => void,
     ): Promise<boolean> {
         const pickedUpAt = Date.now();
         // A DuckDB query may queue behind the legs it references, so it is
@@ -14409,7 +14467,6 @@ export class AsyncQueryService extends ProjectService {
                 AsyncQueryService.REFERENCE_WAIT_TIMEOUT_MS,
             () => {
                 connectionClaimed = true;
-                onConnectionClaimed?.();
             },
         );
         if (!canRun) {
@@ -17492,7 +17549,7 @@ export class AsyncQueryService extends ProjectService {
         pivotDetails: ReadyQueryResultsPage['pivotDetails'];
         displayTimezone: string | null;
         executionStats: WarehouseExecutionStats | null;
-        /** What a live data source result leaves out; empty for other queries. */
+        /** What a live source result leaves out; empty for other queries. */
         liveResultNotices: LiveResultNotice[];
     }> {
         const { account, projectUuid } = args;
@@ -17637,7 +17694,7 @@ export class AsyncQueryService extends ProjectService {
         pivotDetails: ReadyQueryResultsPage['pivotDetails'];
         displayTimezone: string | null;
         executionStats: WarehouseExecutionStats | null;
-        /** What a live data source result leaves out; empty for other queries. */
+        /** What a live source result leaves out; empty for other queries. */
         liveResultNotices: LiveResultNotice[];
     }> {
         const { account, projectUuid } = args;
@@ -17685,7 +17742,7 @@ export class AsyncQueryService extends ProjectService {
         pivotDetails: ReadyQueryResultsPage['pivotDetails'];
         displayTimezone: string | null;
         executionStats: WarehouseExecutionStats | null;
-        /** What a live data source result leaves out; empty for other queries. */
+        /** What a live source result leaves out; empty for other queries. */
         liveResultNotices: LiveResultNotice[];
     }> {
         const queryHistory = await this.queryHistoryModel.get(
@@ -17890,6 +17947,8 @@ export class AsyncQueryService extends ProjectService {
             projectUuid,
             materializationRole: userAccessControls,
             columnTimezone: getColumnTimezone(warehouseCredentials),
+            convertTimestampsToUtc:
+                isTimestampConversionEnabled(warehouseCredentials),
             dataTimezone: warehouseCredentials.dataTimezone,
         });
         const fields = queryComposer.getFields();
@@ -17997,7 +18056,7 @@ export class AsyncQueryService extends ProjectService {
         pivotDetails: ReadyQueryResultsPage['pivotDetails'];
         displayTimezone: string | null;
         executionStats: WarehouseExecutionStats | null;
-        /** What a live data source result leaves out; empty for other queries. */
+        /** What a live source result leaves out; empty for other queries. */
         liveResultNotices: LiveResultNotice[];
     }> {
         const { account, projectUuid } = args;
@@ -18127,7 +18186,7 @@ export class AsyncQueryService extends ProjectService {
         pivotDetails: ReadyQueryResultsPage['pivotDetails'];
         displayTimezone: string | null;
         executionStats: WarehouseExecutionStats | null;
-        /** What a live data source result leaves out; empty for other queries. */
+        /** What a live source result leaves out; empty for other queries. */
         liveResultNotices: LiveResultNotice[];
     }> {
         const { account, projectUuid } = args;

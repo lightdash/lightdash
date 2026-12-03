@@ -1,7 +1,7 @@
 import { DateGranularity, type DateZoomControl } from '@lightdash/common';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState, type ComponentProps, type FC } from 'react';
+import { StrictMode, useState, type ComponentProps, type FC } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../testing/testUtils';
 import { DateZoomControlPopover } from './DateZoomControlPopover';
@@ -68,6 +68,22 @@ const renderEditor = (
 };
 
 describe('DateZoomControlPopover', () => {
+    it('focuses the cog after Back under StrictMode', async () => {
+        renderWithProviders(
+            <StrictMode>
+                <Editor
+                    control={zoom}
+                    overrides={{}}
+                    onApply={vi.fn()}
+                    onChooseTiles={vi.fn()}
+                />
+            </StrictMode>,
+        );
+        await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
+        await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+        expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
+    });
+
     it('edits the grain and hands the zoom back on Apply', async () => {
         const { onApply, onChooseTiles } = renderEditor();
         const grain = screen.getByRole('combobox', { name: 'Revenue zoom' });
@@ -92,7 +108,10 @@ describe('DateZoomControlPopover', () => {
 
     it('renames, falling back to "Date zoom" when emptied', async () => {
         const { onApply } = renderEditor();
-        await userEvent.click(screen.getByRole('button', { name: 'Rename' }));
+        expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+        await userEvent.click(
+            screen.getByRole('button', { name: 'Rename Revenue zoom' }),
+        );
         await userEvent.clear(screen.getByRole('textbox', { name: 'Name' }));
         await userEvent.keyboard('{Enter}');
         expect(
@@ -122,7 +141,8 @@ describe('DateZoomControlPopover', () => {
         expect(
             screen.getByRole('button', { name: 'Settings: Revenue' }),
         ).toHaveFocus();
-        expect(screen.getByText('Hidden from viewers')).toBeInTheDocument();
+        // The pill's eye-off says it; the header does not
+        expect(screen.queryByText('Hidden from viewers')).toBeNull();
         await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
         expect(onApply).toHaveBeenCalledWith({
             ...zoom,

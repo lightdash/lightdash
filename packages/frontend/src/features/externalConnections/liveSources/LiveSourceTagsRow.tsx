@@ -1,5 +1,5 @@
 /**
- * A live data source's tags, which its explores carry. An AI agent limited
+ * A live source's tags, which its explores carry. An AI agent limited
  * to tags uses the source when they share one, as it does a dbt explore.
  */
 import {

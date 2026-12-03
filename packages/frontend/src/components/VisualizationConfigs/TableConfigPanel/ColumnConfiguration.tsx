@@ -3,20 +3,12 @@ import {
     isTableColumnFrozen,
     isTableColumnVisible,
 } from '@lightdash/visualization/editor';
-import {
-    ActionIcon,
-    Box,
-    Group,
-    Text,
-    TextInput,
-    Tooltip,
-} from '@mantine/core';
+import { ActionIcon, Box, Group, TextInput, Tooltip } from '@mantine/core';
 import {
     IconEye,
     IconEyeOff,
     IconLock,
     IconLockOpen,
-    IconX,
 } from '@tabler/icons-react';
 import { useState, type FC } from 'react';
 import {
@@ -34,7 +26,7 @@ import {
     useVisualizationInputs,
     useVisualizationInputSelector,
 } from '../../LightdashVisualization/useVisualizationContext';
-import styles from './ColumnConfiguration.module.css';
+import ColumnWidthBadge from './ColumnWidthBadge';
 
 type ColumnConfigurationInputProps = {
     fieldId: string;
@@ -225,28 +217,13 @@ const ColumnConfiguration: FC<ColumnConfigurationProps> = ({
             ) : null}
 
             {columnWidth !== undefined ? (
-                <Tooltip position="top" label="Reset column width to auto">
-                    <Group
-                        gap={2}
-                        wrap="nowrap"
-                        className={styles.widthBadge}
-                        bg="ldGray.1"
-                        px={4}
-                        py={2}
-                        onClick={() => {
-                            updateColumnProperty(fieldId, {
-                                width: undefined,
-                            });
-                        }}
-                    >
-                        <Text size="xs" c="dimmed">
-                            {Math.round(columnWidth)}px
-                        </Text>
-                        <ActionIcon size="xs" variant="transparent">
-                            <IconX size={12} />
-                        </ActionIcon>
-                    </Group>
-                </Tooltip>
+                <ColumnWidthBadge
+                    width={columnWidth}
+                    resetLabel="Reset column width to auto"
+                    onReset={() =>
+                        updateColumnProperty(fieldId, { width: undefined })
+                    }
+                />
             ) : null}
         </Group>
     );

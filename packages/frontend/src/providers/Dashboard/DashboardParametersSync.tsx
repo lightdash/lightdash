@@ -5,6 +5,7 @@ import { LightdashEventType } from '../../ee/features/embed/events/types';
 import useEmbed from '../../ee/providers/Embed/useEmbed';
 import {
     dashboardParametersActions,
+    selectAreParameterControlsSaved,
     selectDashboardEffectiveParameterValues,
     selectDashboardParameterReferences,
     selectEmbedDashboard,
@@ -20,7 +21,10 @@ import {
 import { useParameters } from '../../features/parameters';
 import {
     getDashboardParameterOverrides,
+    getParameterControlPickOverrides,
+    getParameterControlPickParams,
     getPickedParameterOverrides,
+    isParameterControlPickParam,
 } from './dashboardParametersUrl';
 
 type Props = {
@@ -42,14 +46,29 @@ const DashboardParametersSync: FC<Props> = ({ projectUuid, isEditMode }) => {
     const savedParameters = useDashboardSelector(selectSavedParameters);
     const parameterControls = useDashboardSelector(selectParameterControls);
     const parameterPicks = useDashboardSelector(selectParameterPicks);
+    const areParameterControlsSaved = useDashboardSelector(
+        selectAreParameterControlsSaved,
+    );
+    const parameterControlPicks = useDashboardSelector(
+        selectParameterControlPicks,
+    );
     const dashboardParameterReferences = useDashboardSelector(
         selectDashboardParameterReferences,
+    );
+
+    const tokenParameterValues = useDashboardSelector(
+        (state) => selectEmbedDashboard(state)?.parameterInteractivity?.values,
     );
 
     // Keep runtime parameter overrides in shared dashboard URLs. Saved defaults
     // are omitted so unchanged dashboards keep clean, stable URLs.
     useEffect(() => {
         if (embed.mode === 'sdk' || isEditMode) return;
+        // What a reload gives the controls by name: the token's values, then the picks the URL keeps
+        const namedValues = {
+            ...tokenParameterValues,
+            ...getPickedParameterOverrides(parameterPicks),
+        };
 
         const currentParams = new URLSearchParams(search);
         const newParams = new URLSearchParams(search);
@@ -59,12 +78,45 @@ const DashboardParametersSync: FC<Props> = ({ projectUuid, isEditMode }) => {
                       parameterValues,
                       savedParameters,
                   )
-                : getPickedParameterOverrides(parameterPicks);
+                : {
+                      ...getPickedParameterOverrides(parameterPicks),
+                      // A control's pick beats a value by name
+                      ...(areParameterControlsSaved
+                          ? {}
+                          : getParameterControlPickOverrides(
+                                parameterControls,
+                                parameterControlPicks,
+                                namedValues,
+                            )),
+                  };
 
         if (Object.keys(overrides).length === 0) {
             newParams.delete('parameters');
         } else {
             newParams.set('parameters', JSON.stringify(overrides));
+        }
+
+        // A saved control's pick goes under its own key, as a named zoom's does.
+        // Without controls the keys are left alone.
+        if (parameterControls !== null) {
+            const pickParams = areParameterControlsSaved
+                ? getParameterControlPickParams(
+                      parameterControls,
+                      parameterControlPicks,
+                      namedValues,
+                  )
+                : {};
+            [...newParams.keys()].forEach((key) => {
+                if (
+                    isParameterControlPickParam(key) &&
+                    !Object.hasOwn(pickParams, key)
+                ) {
+                    newParams.delete(key);
+                }
+            });
+            Object.entries(pickParams).forEach(([key, value]) =>
+                newParams.set(key, value),
+            );
         }
 
         if (newParams.toString() !== currentParams.toString()) {
@@ -74,15 +126,18 @@ const DashboardParametersSync: FC<Props> = ({ projectUuid, isEditMode }) => {
             );
         }
     }, [
+        areParameterControlsSaved,
         embed.mode,
         isEditMode,
         navigate,
+        parameterControlPicks,
         parameterControls,
         parameterPicks,
         parameterValues,
         pathname,
         savedParameters,
         search,
+        tokenParameterValues,
     ]);
 
     // Tell an embedding host when the viewer changes a parameter: when what
@@ -92,13 +147,7 @@ const DashboardParametersSync: FC<Props> = ({ projectUuid, isEditMode }) => {
     const effectiveParameterValues = useDashboardSelector(
         selectDashboardEffectiveParameterValues,
     );
-    const parameterControlPicks = useDashboardSelector(
-        selectParameterControlPicks,
-    );
     const parameterTilePicks = useDashboardSelector(selectParameterTilePicks);
-    const tokenParameterValues = useDashboardSelector(
-        (state) => selectEmbedDashboard(state)?.parameterInteractivity?.values,
-    );
     const viewerChoices = useMemo(
         () =>
             JSON.stringify([

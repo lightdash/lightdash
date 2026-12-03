@@ -97,7 +97,8 @@ Openings (optional props, defaults are today's behaviour):
 - `FilterRequirements/FilterRequirementsButton`: `renderTarget` (must take a
   ref; the popover anchors on it).
 - `FilterRequirements/RequiredFilterCard`: `onChangeOtherFilterRule`,
-  `disabledReason`, `isListInPortal`, `withCard` (off, Required's icon is the
+  `disabledReason`, `isListInPortal`, `captionClassName` (default: the
+  captions' own gaps), `withCard` (off, Required's icon is the
   pill's asterisk rather than the dashed circle).
 - `ActiveFilters/FilterPillButton`: `removeLabel`, `fieldIconOverride`,
   `isLockSpaceReserved`, `areActionsHidden`, `dragHandle` (unused
@@ -122,7 +123,13 @@ Openings (optional props, defaults are today's behaviour):
   `DefaultZoomButton` in the shipped Default zoom's place.
 - `SectionedFilters`: `editorActions` (default `AddControl`; the embed
   passes one with its class contract) and `hiddenFilters` (default none;
-  the embed passes the saved rules its token hides). `AddControl`: `withParameters` and
+  the embed passes the saved rules its token hides) and `withFilters`
+  (default `true`; `false` for an embed viewer whose token hides the
+  filters: the sections and stored order with the parameter controls and
+  date zooms alone, no section of filters only) and `parametersClassName`
+  (default none; the embed's `ld-dashboard-parameters`, passed on as
+  `ParameterPills`' `groupClassName`: a `display: contents` element around
+  each run of parameter pills, and no element without it). `AddControl`: `withParameters` and
   `withDateZooms` (default `true`; the embed passes what its token shows,
   so an editor cannot add a control the bar hides). `FilterBarMenu`:
   `withDateZooms` (default `true`: both date zoom items; `AddControl`
@@ -165,7 +172,7 @@ Fix behaviour in the shared piece, once, never in a copy.
 | `FilterPills.tsx`, `FilterPill.tsx`, `TemporaryFilterPills.tsx` | Bar pills: an editor's, a viewer's saved and own pills (each anchors the editor), an editor's temporary pills (shipped) |
 | `SettledFilterFields.tsx` | Keeps the last fields while tiles reload, so the bar does not flash a first load |
 | `FilterEditor.tsx` | `EditorPopover`, under a pill or "Add filter"; wires `FilterPopover` to the provider, a placeholder's field search |
-| `FilterPopover.tsx`, `FilterValueSettings.tsx`, `useRuleEdits.ts`, `NameInput.tsx`, `SectionSetting.tsx`, `ViewerControls.tsx`, `settingsSummary.ts`, `editorFocus.ts`, `useSettingsChipFocus.ts` | The popover, by props: header (icon, name, operator menu), value, chips (tiles, Settings), the prompt, Cancel and Apply, the Settings view (section, required, lock) |
+| `FilterPopover.tsx`, `FilterValueSettings.tsx`, `useRuleEdits.ts`, `NameInput.tsx`, `SectionSetting.tsx`, `ViewerControls.tsx`, `settingsSummary.ts`, `editorFocus.ts`, `useSettingsCogFocus.ts` | The popover, by props: header (icon, name that renames, operator menu, Settings cog), value, tiles, the prompt, Cancel and Apply, the Settings view (section, required, lock) |
 | `FieldsAndTiles.tsx`, `fieldCandidates.ts` | A new filter's field search; field candidates for "Add a field" and the cards |
 | `peers.ts` | Multi-field model on the saved shape, scopes, counts |
 | `ControlTilesBar.tsx` | The parameter key's and date zoom's floating bar: host, tab scopes, slide guard |

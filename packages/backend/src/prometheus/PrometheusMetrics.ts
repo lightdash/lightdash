@@ -1022,7 +1022,7 @@ export default class PrometheusMetrics {
                 });
                 this.liveSourceCacheHitCounter = new prometheus.Counter({
                     name: 'lightdash_live_source_cache_hits_total',
-                    help: 'Live data source queries answered from a stored result without calling the integration, by integration',
+                    help: 'Live source queries answered from a stored result without calling the integration, by integration',
                     labelNames: ['integration'],
                     ...rest,
                 });
@@ -1115,14 +1115,14 @@ export default class PrometheusMetrics {
 
                 this.liveSourceRateWaitHistogram = new prometheus.Histogram({
                     name: 'lightdash_live_source_rate_limit_wait_seconds',
-                    help: 'How long live data source calls waited for their rate-limit turn',
+                    help: 'How long live source calls waited for their rate-limit turn',
                     labelNames: ['integration'],
                     buckets: [0, 0.1, 0.5, 1, 2.5, 5, 10, 30, 60, 120],
                     ...rest,
                 });
                 this.liveSourceRateRefusalCounter = new prometheus.Counter({
                     name: 'lightdash_live_source_rate_limit_refusals_total',
-                    help: 'Live data source calls refused by the rate-limit gate',
+                    help: 'Live source calls refused by the rate-limit gate',
                     labelNames: ['integration', 'code'],
                     ...rest,
                 });

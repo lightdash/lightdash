@@ -39,19 +39,25 @@ through `stories/DashboardControls/StatefulPopovers.tsx`). Top to bottom:
   blocked). Everything under it is dimmed and `inert` meanwhile.
 - Header, a sentence: the field's icon (`FieldIcon`, a SQL icon for a
   column), the name, the field's description as an info icon with a
-  tooltip (only when it has one), the operator menu and, for editors, the
-  "Rename" pencil.
+  tooltip (only when it has one, `DescriptionInfo`), the operator menu
+  and, for editors, the Settings cog on the right (`SettingsButton`). No
+  Required, Locked or Hidden cue: the pill shows those.
 - Name: the label, else the field's name (as the pill), else "Filter
-  name". The pencil turns it into `NameInput` (`data-controls-label`,
+  name". For editors the name is itself the rename button (`RenamableName`,
+  "Rename {name}", a fill on hover, a text cursor, tooltip "Rename {name}" so a
+  truncated name reads in full);
+  it turns into `NameInput` (`data-controls-label`,
   `data-own-escape`, named "Name", placeholder "Label for {field}" as the
   shipped "Filter label" input); blur and Enter commit through
   `withFilterRuleLabel` (all spaces is no label, so emptying it restores
   the rule exactly), Escape writes back the label it had when renaming
   started. Blur commits synchronously, so Apply, Cancel and Escape see the
-  text. Focus goes back to the pencil (`useRefocusAfter` in
-  `nameFocus.ts`, shared with section names). A viewer has no pencil.
+  text. Focus goes back to the name (`useRefocusAfter` in
+  `nameFocus.ts`, shared with section names). A viewer's name is plain
+  text.
 - Operator menu (`controls.operatorLabel`, "Operator: {operator}"): the
-  shipped options (`getFilterOperatorOptions`), each labelled as the
+  shipped options (`getFilterOperatorOptions`, cut to those a live data
+  source runs by `getLiveSourceOperatorOptions`), each labelled as the
   operator itself, written with `getFilterRuleWithOperator` through the
   same edit rules as the value. For editors, where `supportsSingleValue`,
   an "Allow multiple values" checkbox ends the menu (the shipped "Single
@@ -61,20 +67,25 @@ through `stories/DashboardControls/StatefulPopovers.tsx`). Top to bottom:
   own, with the viewer's clear X (`ClearToAnyValueButton`, the shipped
   one) and a viewer's new filter's "Value" label. None for is null / is
   not null.
-- Chips: "Applies to {n of m tiles} · Choose tiles" (m: the tiles that can
+- Settings cog: named "Settings: {summary}" (`getSettingsSummary`:
+  section, required with its alternatives, lock), else "Settings".
+- Tiles: "Applies to {n of m tiles} · Choose tiles" (m: the tiles that can
   take a filter, `canTileTakeFilter`, so it agrees with mapping's total),
   which enters mapping (`docs/fields-and-tiles.md`), wherever
-  `canChooseTiles`; and, for editors, "Settings" with its summary
-  (`getSettingsSummary`: section, required with its alternatives, lock),
-  which wraps rather than truncates.
+  `canChooseTiles` (`TilesChip`; its icon sits on the 16px content edge).
 - Footer: Cancel (`discard`) and Apply (`close`), and, on a viewer's saved
   filter whose value differs from the saved one (`hasSavedFilterValueChanged`),
   the shipped "Reset to original value" button before them. It writes the
   saved value into the draft (`getFilterRuleRevertableObject`), so Apply
   still decides; the form remounts so every input shows it.
-- Settings view, in place of the value and the chips: back arrow and the
-  filter's name, Section (`SectionSetting`, when the dashboard has
-  sections), then `ViewerControls` (Required, then Lock). Same footer.
+- Settings view, in place of the value and the tiles: `SettingsHeader`
+  on the value header's line (back arrow, "Settings", the name dimmed),
+  then rows: Section (`SectionSetting`, when the dashboard has sections),
+  then `ViewerControls` (Required, then Lock). Each row has 10px above and
+  below, a hairline between rows (`.settingsRows`); labels are
+  14px medium, as form labels; captions sit 4px under their label, indented to its text (`.settingCaption`, passed to
+  `RequiredFilterCard` as `captionClassName`). Same footer. The parameter
+  and date zoom popovers share the header, cog, name and rows.
   There is no Move left / Move right: Alt+Left / Alt+Right on a focused
   pill moves it (`docs/sections.md`).
 
@@ -92,8 +103,8 @@ the searchable unit select) opens it on focus over the footer, so the
 operator takes focus instead. Nothing under an open question
 takes focus (it is `inert`). A new filter's field search
 (`[data-controls-start]`) takes it when it opens. The back arrow takes it
-when Settings opens, and Back gives it to the Settings chip
-(`useSettingsChipFocus`). All with `preventScroll`: the popover is still
+when Settings opens, and Back gives it to the header's cog
+(`useSettingsCogFocus`). All with `preventScroll`: the popover is still
 being placed. The first target is marked `data-autofocus` too, since the
 focus trap hands focus to it once the popover is placed (`editorFocus.ts`).
 

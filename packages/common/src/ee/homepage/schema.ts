@@ -166,6 +166,7 @@ const metricRefSchema = z.object({
     tableName: z.string(),
     metricName: z.string(),
     label: z.string(),
+    flipColors: z.boolean().optional(),
 });
 
 const metricsBlockSchema = z.object({

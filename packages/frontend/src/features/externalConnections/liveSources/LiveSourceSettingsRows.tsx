@@ -1,5 +1,5 @@
 /**
- * The rows a live data source's settings are made of: a label and a short
+ * The rows a live source's settings are made of: a label and a short
  * hint on the left, a control on the right, grouped in titled cards. Adding a
  * source and changing its settings use the same ones.
  */

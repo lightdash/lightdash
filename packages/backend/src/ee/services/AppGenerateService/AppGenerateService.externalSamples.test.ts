@@ -1,7 +1,6 @@
 // Stub the e2b/ai SDKs before importing AppGenerateService so the tests never
 // reach the real sandbox or model client.
 import {
-    FeatureFlags,
     ForbiddenError,
     ParameterError,
     TableSelectionType,
@@ -449,14 +448,11 @@ describe('AppGenerateService pipeline external connection samples', () => {
         expect(resolveSpy).toHaveBeenCalledWith('app-1');
     });
 
-    const assembleWith = async (opts: {
-        flagEnabled: boolean;
-        isDataAppViz?: boolean;
-        builder?: { userUuid: string; organizationUuid: string };
-    }) => {
+    const assembleWith = async (
+        opts: { isDataAppViz?: boolean; isIteration?: boolean } = {},
+    ) => {
         const sandbox = makeSandbox();
-        const { service, featureFlagModel } = buildService();
-        featureFlagModel.get.mockResolvedValue({ enabled: opts.flagEnabled });
+        const { service } = buildService();
         vi.spyOn(
             service as unknown as PrivateWithSamples,
             'resolveExternalConnectionSamples',
@@ -490,36 +486,39 @@ describe('AppGenerateService pipeline external connection samples', () => {
             undefined,
             undefined,
             opts.isDataAppViz ?? false,
-            opts.builder,
+            opts.isIteration,
         );
         const promptWrite = sandbox.files.write.mock.calls.find(
             ([path]) => path === '/tmp/prompt.txt',
         );
-        return { prompt: String(promptWrite?.[1] ?? ''), featureFlagModel };
+        return String(promptWrite?.[1] ?? '');
     };
 
-    it('tells the agent about saved app state only when the builder has the flag', async () => {
-        const builder = { userUuid: 'user-1', organizationUuid: 'org-1' };
-        const on = await assembleWith({ flagEnabled: true, builder });
-        expect(on.prompt).toContain('Saved app state is available');
-        expect(on.prompt).toContain('/app/references/app-state.md');
-        expect(on.featureFlagModel.get).toHaveBeenCalledWith({
-            user: builder,
-            featureFlagId: FeatureFlags.EnableDataAppState,
-        });
+    it('tells the agent about saved app state for data apps, never chart types', async () => {
+        const app = await assembleWith();
+        expect(app).toContain('Saved app state is available');
+        expect(app).toContain('/app/references/app-state.md');
 
-        const off = await assembleWith({ flagEnabled: false, builder });
-        expect(off.prompt).not.toContain('Saved app state');
+        const viz = await assembleWith({ isDataAppViz: true });
+        expect(viz).not.toContain('Saved app state');
 
-        const viz = await assembleWith({
-            flagEnabled: true,
+        const vizFollowUp = await assembleWith({
             isDataAppViz: true,
-            builder,
+            isIteration: true,
         });
-        expect(viz.prompt).not.toContain('Saved app state');
+        expect(vizFollowUp).not.toContain('Saved app state');
+    });
 
-        const noBuilder = await assembleWith({ flagEnabled: true });
-        expect(noBuilder.prompt).not.toContain('Saved app state');
+    it('tells a follow-up request to leave existing state where it is', async () => {
+        const first = await assembleWith();
+        expect(first).toContain('by default without being asked');
+        expect(first).not.toContain('already exists');
+
+        const followUp = await assembleWith({ isIteration: true });
+        expect(followUp).toContain('Saved app state is available');
+        expect(followUp).toContain('already exists');
+        expect(followUp).toContain('/app/references/app-state.md');
+        expect(followUp).not.toContain('by default without being asked');
     });
 
     it('omits the explores catalog and stale model files for chart types', async () => {

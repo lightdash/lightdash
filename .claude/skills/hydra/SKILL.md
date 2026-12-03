@@ -1,6 +1,6 @@
 ---
 name: hydra
-description: Live data source integrations, through their spec and use cases. Modes are view, assess <tool>, test <integration> and add. Use only when invoked as hydra.
+description: Live source integrations, through their spec and use cases. Modes are view, assess <tool>, test <integration> and add. Use only when invoked as hydra.
 disable-model-invocation: true
 allowed-tools: Read, Edit, Write, Glob, Grep, Bash
 ---
@@ -67,6 +67,6 @@ The same rules apply in `assess` and `add`.
 ## Rules
 
 - Live integrations return only what the vendor's API computes natively.
-- Say "live data source" and "integration", never "connection".
+- Say "live source" and "integration", never "connection".
 - Specs and use cases hold vendor facts only. They name no customers and link no tickets.
 - `auth.testWith` is `test_account`, `real_account`, `paid_account` or `unknown`.

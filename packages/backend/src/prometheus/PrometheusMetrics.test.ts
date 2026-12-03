@@ -572,7 +572,7 @@ describe('live API source metrics', () => {
         });
     });
 
-    it('counts live data source cache hits by integration', async () => {
+    it('counts live source cache hits by integration', async () => {
         const metrics = new PrometheusMetrics({
             ...lightdashConfigMock.prometheus,
             enabled: true,

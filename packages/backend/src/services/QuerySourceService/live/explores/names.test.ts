@@ -22,7 +22,7 @@ import { getLiveFieldEditKey, type LiveSourceFieldEdits } from './fields';
 import { getLiveSourceModels } from './source';
 
 /**
- * Locks every live data source explore name and field id. Saved charts,
+ * Locks every live source explore name and field id. Saved charts,
  * dashboard filters and scheduled deliveries store them, so a rename breaks
  * customer content. Update the snapshot only for a deliberate, additive
  * change, never to rename or remove an id. See `getLiveExploreName`.
@@ -240,7 +240,7 @@ const answerBy =
         };
     };
 
-describe('live data source names', () => {
+describe('live source names', () => {
     test.each(SOURCES)(
         '$name explore names and field ids never change',
         async ({ name, apiSource, answers }) => {

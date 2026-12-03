@@ -14,6 +14,11 @@ type HostContext = {
     appUuid: string | null;
     /** Host answers the space-charts virtual route. False for older hosts. */
     spaceCharts: boolean;
+    /**
+     * The Lightdash page showing this app, without its `?state=`. Null where
+     * the page is not the app's own link (dashboard tiles, embeds, old hosts).
+     */
+    pageUrl: string | null;
     /** A ready handshake has been seen at all. */
     ready: boolean;
 };
@@ -21,6 +26,7 @@ type HostContext = {
 const EMPTY_CONTEXT: HostContext = {
     appUuid: null,
     spaceCharts: false,
+    pageUrl: null,
     ready: false,
 };
 
@@ -32,6 +38,7 @@ const set = (next: HostContext) => {
     if (
         next.appUuid === value.appUuid &&
         next.spaceCharts === value.spaceCharts &&
+        next.pageUrl === value.pageUrl &&
         next.ready === value.ready
     )
         return;
@@ -66,6 +73,17 @@ export function waitForHostContext(timeoutMs: number): Promise<HostContext> {
     });
 }
 
+// Links built on it are opened by the browser: http(s) only.
+const httpUrlOrNull = (raw: unknown): string | null => {
+    if (typeof raw !== 'string') return null;
+    try {
+        const { protocol } = new URL(raw);
+        return protocol === 'http:' || protocol === 'https:' ? raw : null;
+    } catch {
+        return null;
+    }
+};
+
 let activeCleanup: (() => void) | null = null;
 
 /** Called by `createPostMessageTransport()`; one listener per bundle. */
@@ -75,12 +93,18 @@ export function mountHostContext(targetWindow: Window): () => void {
     const handler = (event: MessageEvent) => {
         if (event.source !== targetWindow) return;
         const data = event.data as
-            | { type?: unknown; appUuid?: unknown; spaceCharts?: unknown }
+            | {
+                  type?: unknown;
+                  appUuid?: unknown;
+                  spaceCharts?: unknown;
+                  pageUrl?: unknown;
+              }
             | undefined;
         if (data?.type !== SDK_READY_MESSAGE) return;
         set({
             appUuid: typeof data.appUuid === 'string' ? data.appUuid : null,
             spaceCharts: data.spaceCharts === true,
+            pageUrl: httpUrlOrNull(data.pageUrl),
             ready: true,
         });
     };
@@ -99,6 +123,14 @@ export function useHostAppUuid(): string | null {
     return useSyncExternalStore(
         subscribe,
         () => value.appUuid,
+        () => null,
+    );
+}
+
+export function useHostPageUrl(): string | null {
+    return useSyncExternalStore(
+        subscribe,
+        () => value.pageUrl,
         () => null,
     );
 }

@@ -130,7 +130,7 @@ import {
 
 type AnyAiModel<P = AiProvider> = P extends AiProvider ? AiModel<P> : never;
 
-/** A live data source the agent can read the fields of. */
+/** A live source the agent can read the fields of. */
 export type AgentLiveSource = {
     connectionUuid: string;
     name: string;
@@ -368,6 +368,8 @@ export type AiAgentArgs = AnyAiModel & {
     // A web app thread whose UI renders askUser questions, so the tool is offered.
     enableAskUser: boolean;
     enableFilterExpressions: boolean;
+    // Zone for bare dates on timestamp-field filters; null reads them in UTC.
+    filterTimezone: string | null;
     // dbt project root within the repo (from project_sub_path); '.' = repo root,
     // null when repo discovery is off or there is no /dbt mount.
     repoFsRoot: string | null;
@@ -381,7 +383,7 @@ export type AiAgentArgs = AnyAiModel & {
     // access and the agent's enableComposerQueries opt-in.
     enableComposerQueries: boolean;
     enableComposerPythonNodes: boolean;
-    // The project's live data sources the user can view, listed in the prompt
+    // The project's live sources the user can view, listed in the prompt
     // for the field tools.
     liveSources: AgentLiveSource[];
     // Whether the user can save a generated dashboard anywhere in the project.
@@ -461,6 +463,7 @@ export type AiAgentDependencies = {
     listExplores: ListExploresFn;
     getExplore: GetExploreFn;
     getProjectParameterDefinitions: GetProjectParameterDefinitionsFn;
+    getQueryTimezone: () => Promise<string>;
     // The whole cached project_context document.
     getProjectContextDocument: () => Promise<ProjectContextEntry[]>;
     getAiAgentMemoryContextEntries: () => Promise<MemorySearchEntry[]>;

@@ -1,6 +1,6 @@
 /**
  * Builds the page's model from what the project really has: its explores,
- * external sources (CSV uploads and Google Sheets) and live data sources.
+ * external sources (CSV uploads and Google Sheets) and live sources.
  */
 import {
     DbtProjectType,
@@ -97,12 +97,12 @@ const liveSource = (connection: ExternalConnectionListItem): Source => ({
     kind: 'live',
     type: 'live',
     name: connection.name,
-    origin: 'Live data source',
+    origin: 'Live source',
     onWarehouse: false,
     status: null,
     integration: connection.apiSource?.connector,
     connectionUuid: connection.externalConnectionUuid,
-    // Managed on the live data sources page, not in settings.
+    // Managed on the live sources page, not in settings.
     settingsPath: null,
 });
 
@@ -131,7 +131,7 @@ const unlistedLiveSource = (explore: SummaryExplore): Source => ({
     kind: 'live',
     type: 'live',
     name: explore.label || explore.name,
-    origin: 'Live data source',
+    origin: 'Live source',
     onWarehouse: false,
     status: null,
     integration: integrationOf(explore.name),

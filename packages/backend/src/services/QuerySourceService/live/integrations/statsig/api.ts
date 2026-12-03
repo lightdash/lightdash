@@ -42,7 +42,7 @@ export const toStatsigError = (response: LiveHttpResponse): Error =>
         detail: readVendorDetail(response.body),
         messages: {
             unauthorized:
-                'Statsig rejected the API key. Create a Console API key in Project Settings, API Keys, and update this live data source. Server and client SDK keys do not work.',
+                'Statsig rejected the API key. Create a Console API key in Project Settings, API Keys, and update this live source. Server and client SDK keys do not work.',
             forbidden:
                 "The Statsig Console API key can't read this. Use a Console API key of this project.",
             notFound:

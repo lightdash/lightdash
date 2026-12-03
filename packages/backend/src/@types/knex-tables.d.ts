@@ -782,6 +782,12 @@ import {
     ManagedAgentSettingsTableName,
 } from '../ee/database/entities/managedAgent';
 import {
+    ManagedAgentQueryUsageDailyTable,
+    ManagedAgentQueryUsageDailyTableName,
+    ManagedAgentQueryUsageSummarizedDaysTable,
+    ManagedAgentQueryUsageSummarizedDaysTableName,
+} from '../ee/database/entities/managedAgentQueryUsage';
+import {
     McpSessionClientInfoTable,
     McpSessionClientInfoTableName,
     McpToolCallTable,
@@ -1094,6 +1100,8 @@ declare module 'knex/types/tables' {
         [QueryHistoryTableName]: QueryHistoryTable;
         [PreAggregateDefinitionsTableName]: PreAggregateDefinitionsTable;
         [PreAggregateDailyStatsTableName]: PreAggregateDailyStatsTable;
+        [ManagedAgentQueryUsageDailyTableName]: ManagedAgentQueryUsageDailyTable;
+        [ManagedAgentQueryUsageSummarizedDaysTableName]: ManagedAgentQueryUsageSummarizedDaysTable;
         [PreAggregateMaterializationsTableName]: PreAggregateMaterializationsTable;
         [ProjectParametersTableName]: ProjectParametersTable;
         [RolesTableName]: RoleTable;
