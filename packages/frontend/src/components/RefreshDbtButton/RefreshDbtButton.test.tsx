@@ -15,7 +15,7 @@ const renderButton = () =>
 const state = vi.hoisted(() => ({
     dbtType: 'none' as string,
     flagOn: true,
-    sources: [] as { isPrimary: boolean; name: string }[],
+    sources: [] as { isPrimary: boolean; name: string; type?: string }[],
     refresh: vi.fn(),
 }));
 
@@ -97,12 +97,46 @@ describe('RefreshDbtButton', () => {
         fireEvent.click(button.parentElement!);
 
         expect(
-            screen.getByText(/This project has no model sources/),
+            screen.getByText(/Lightdash reads no model sources/),
         ).toBeInTheDocument();
         expect(screen.getByText(/project settings/)).toBeInTheDocument();
         expect(
             screen.queryByText(/deployed using the CLI/),
         ).not.toBeInTheDocument();
+    });
+
+    it('does not refresh a project whose only sources are CLI sources', () => {
+        state.sources = [
+            { isPrimary: false, name: 'cli_models', type: DbtProjectType.NONE },
+        ];
+        renderButton();
+
+        const button = screen.getByRole('button', { name: 'Refresh project' });
+        expect(button).toBeDisabled();
+        fireEvent.click(button.parentElement!);
+
+        expect(
+            screen.getByText(/Lightdash reads no model sources/),
+        ).toBeInTheDocument();
+        expect(state.refresh).not.toHaveBeenCalled();
+    });
+
+    it('refreshes a project with a CLI source and a source that Lightdash reads', () => {
+        state.sources = [
+            { isPrimary: false, name: 'cli_models', type: DbtProjectType.NONE },
+            {
+                isPrimary: false,
+                name: 'pg_orders',
+                type: DbtProjectType.GITHUB,
+            },
+        ];
+        renderButton();
+
+        const button = screen.getByRole('button', { name: /Refresh/ });
+        expect(button).toBeEnabled();
+        fireEvent.click(button);
+
+        expect(state.refresh).toHaveBeenCalledTimes(1);
     });
 
     it('keeps the CLI text when the flag is off', () => {

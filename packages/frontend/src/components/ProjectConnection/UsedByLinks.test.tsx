@@ -1,4 +1,7 @@
-import { type ProjectDbtSourceSummary } from '@lightdash/common';
+import {
+    DbtProjectType,
+    type ProjectDbtSourceSummary,
+} from '@lightdash/common';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
@@ -65,5 +68,29 @@ describe('UsedByLinks', () => {
             'nothing',
         );
         expect(within(dialog).getByText('No sources match.')).toBeVisible();
+    });
+
+    it('shows a terminal icon, not a dbt logo, for a source that the Lightdash CLI deploys', () => {
+        const [primary, cli] = sources(2);
+        renderWithProviders(
+            <MemoryRouter>
+                <UsedByLinks
+                    projectUuid="project-uuid"
+                    sources={[primary, { ...cli, type: DbtProjectType.NONE }]}
+                    emptyLabel="—"
+                />
+            </MemoryRouter>,
+        );
+
+        const cliLink = screen.getByRole('link', {
+            name: 'Open source_1 on Model sources',
+        });
+        expect(cliLink.querySelector('img')).toBeNull();
+        expect(cliLink.querySelector('.tabler-icon-terminal-2')).not.toBeNull();
+        expect(
+            screen
+                .getByRole('link', { name: 'Open source_0 on Model sources' })
+                .querySelector('img'),
+        ).not.toBeNull();
     });
 });
