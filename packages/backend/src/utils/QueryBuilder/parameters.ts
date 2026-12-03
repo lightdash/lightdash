@@ -140,6 +140,13 @@ export const safeReplaceParametersWithSqlBuilder = (
         quoteChar: sqlBuilder.getStringQuoteChar(),
     });
 
+export const getNumberParameters = (
+    definitions: ParameterDefinitions,
+): string[] =>
+    Object.keys(definitions).filter(
+        (name) => definitions[name].type === 'number',
+    );
+
 /**
  * **Warning:** this function does not wrap the parameter values in quotes.
  * Use it only when you are sure that the parameters are safe. E.g. when in used in filter string compiler it get's wrapped in quotes.

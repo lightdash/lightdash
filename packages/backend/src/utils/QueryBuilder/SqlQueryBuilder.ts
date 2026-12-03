@@ -4,7 +4,6 @@ import {
     FilterGroup,
     isAndFilterGroup,
     isFilterGroup,
-    markBracesAsData,
     quoteFieldReference,
     renderFilterRuleSql,
     SupportedDbtAdapter,
@@ -17,6 +16,7 @@ import { prepareSqlForWrapping } from './sqlScript';
 import {
     applyLimitToSqlQuery,
     extractOuterLimitOffsetFromSQL,
+    markValueAsData,
     removeCommentsAndOuterLimitOffset,
     removeTrailingSemicolon,
     type LimitOffsetClause,
@@ -115,6 +115,9 @@ export class SqlQueryBuilder {
     }
 
     private filtersToSql() {
+        const numberParameters = Object.keys(this.parameters ?? {}).filter(
+            (name) => typeof this.parameters?.[name] === 'number',
+        );
         // Recursive function to convert filters to SQL
         const getNestedFilterSQLFromGroup = (
             filterGroup: FilterGroup | undefined,
@@ -145,8 +148,9 @@ export class SqlQueryBuilder {
                             reference.sql,
                             this.config.stringQuoteChar,
                             (value) =>
-                                markBracesAsData(
+                                markValueAsData(
                                     this.config.escapeString(value),
+                                    numberParameters,
                                 ),
                             this.config.startOfWeek,
                             this.config.adapterType,

@@ -217,13 +217,25 @@ const getWrapChars = (wrapChar: string): [string, string] => {
     }
 };
 
+// References to number parameters stay live: they can only become digits
+export const markValueAsData = (
+    escapedValue: string,
+    numberParameters: string[],
+): string =>
+    markBracesAsData(escapedValue).replace(
+        /\$\{\0((?:lightdash|ld)\.parameters\.(\w+(?:\.\w+)?))\}/g,
+        (marked, reference: string, name: string) =>
+            numberParameters.includes(name) ? `\${${reference}}` : marked,
+    );
+
 /** A builder whose escaped strings are inert to later template passes. */
 export const withValuesMarkedAsData = (
     sqlBuilder: WarehouseSqlBuilder,
+    numberParameters: string[] = [],
 ): WarehouseSqlBuilder => {
     const markedSqlBuilder: WarehouseSqlBuilder = Object.create(sqlBuilder);
     markedSqlBuilder.escapeString = (value) =>
-        markBracesAsData(sqlBuilder.escapeString(value));
+        markValueAsData(sqlBuilder.escapeString(value), numberParameters);
     return markedSqlBuilder;
 };
 
@@ -528,6 +540,8 @@ const E_QUOTED = /\b[eE]'(?:[^'\\]|\\[\s\S])*'/.source;
 const TRIPLE_QUOTED = /'''(?:[^\\]|\\[\s\S])*?'''|"""(?:[^\\]|\\[\s\S])*?"""/
     .source;
 
+const BACKSLASH_BACKTICK_QUOTED = /`(?:[^`\\]|\\[\s\S])*`/.source;
+
 const getQuotedPattern = (adapterType: SupportedDbtAdapter): string => {
     switch (adapterType) {
         case SupportedDbtAdapter.POSTGRES:
@@ -537,14 +551,15 @@ const getQuotedPattern = (adapterType: SupportedDbtAdapter): string => {
         case SupportedDbtAdapter.ATHENA:
             return ANSI_QUOTED;
         case SupportedDbtAdapter.BIGQUERY:
-            return `${TRIPLE_QUOTED}|${BACKSLASH_QUOTED}`;
+            return `${TRIPLE_QUOTED}|${BACKSLASH_BACKTICK_QUOTED}|${BACKSLASH_QUOTED}`;
         case SupportedDbtAdapter.DATABRICKS:
         case SupportedDbtAdapter.SPARK:
             return `${RAW_QUOTED}|${BACKSLASH_QUOTED}`;
         case SupportedDbtAdapter.SNOWFLAKE:
         case SupportedDbtAdapter.REDSHIFT:
-        case SupportedDbtAdapter.CLICKHOUSE:
             return `${DOLLAR_QUOTED}|${BACKSLASH_QUOTED}`;
+        case SupportedDbtAdapter.CLICKHOUSE:
+            return `${DOLLAR_QUOTED}|${BACKSLASH_BACKTICK_QUOTED}|${BACKSLASH_QUOTED}`;
         default:
             return assertUnreachable(adapterType, 'Unknown adapter type');
     }

@@ -743,6 +743,8 @@ describe('applyLimitToSqlQuery', () => {
         ],
         [SupportedDbtAdapter.BIGQUERY, `a = '''it's''' AND b IN ('-- y')`],
         [SupportedDbtAdapter.POSTGRES, `a$$b = 1 AND b IN ('$$ -- y')`],
+        [SupportedDbtAdapter.BIGQUERY, '`x\\`#y` = 1'],
+        [SupportedDbtAdapter.CLICKHOUSE, '`x\\`# y` = 1'],
         [SupportedDbtAdapter.DATABRICKS, `a = r'\\' AND b IN ('-- y')`],
         // a lone backslash only escapes the quote in some dialects
         [SupportedDbtAdapter.POSTGRES, `a = '\\' AND b IN ('-- y', '*/')`],

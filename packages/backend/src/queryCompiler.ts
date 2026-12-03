@@ -444,12 +444,14 @@ type CompileAdditionalMetricArgs = {
     explore: Pick<Explore, 'tables' | 'targetDatabase'>;
     warehouseSqlBuilder: WarehouseSqlBuilder;
     availableParameters: string[];
+    numberParameters: string[];
 };
 const compileAdditionalMetric = ({
     additionalMetric,
     explore,
     warehouseSqlBuilder,
     availableParameters,
+    numberParameters,
 }: CompileAdditionalMetricArgs): CompiledMetric => {
     const table = explore.tables[additionalMetric.table];
     if (table === undefined) {
@@ -459,7 +461,7 @@ const compileAdditionalMetric = ({
         );
     }
     const exploreCompiler = new ExploreCompiler(
-        withValuesMarkedAsData(warehouseSqlBuilder),
+        withValuesMarkedAsData(warehouseSqlBuilder, numberParameters),
     );
 
     const metric = convertAdditionalMetric({ additionalMetric, table });
@@ -590,6 +592,7 @@ type CompileMetricQueryArgs = {
     metricQuery: MetricQuery;
     warehouseSqlBuilder: WarehouseSqlBuilder;
     availableParameters: string[];
+    numberParameters?: string[];
 };
 
 const assertSafeSortFieldId = (fieldId: string): void => {
@@ -601,6 +604,7 @@ export const compileMetricQuery = ({
     metricQuery,
     warehouseSqlBuilder,
     availableParameters,
+    numberParameters = [],
 }: CompileMetricQueryArgs): CompiledMetricQuery => {
     metricQuery.sorts.forEach((sort) => assertSafeSortFieldId(sort.fieldId));
     (metricQuery.customDimensions || []).forEach((customDimension) =>
@@ -668,6 +672,7 @@ export const compileMetricQuery = ({
             explore: { ...explore, tables: metricTables },
             warehouseSqlBuilder,
             availableParameters: availableParametersWithReserved,
+            numberParameters,
         }),
     );
 

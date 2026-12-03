@@ -150,6 +150,33 @@ describe('SqlQueryBuilder class', () => {
             );
         });
 
+        it.each([
+            [7, "IN ('7')"],
+            ['a', "IN ('${ld.parameters.p}')"],
+        ])('should filter by a reference to parameter %j', (p, expected) => {
+            const queryBuilder = new SqlQueryBuilder(
+                {
+                    referenceMap: SIMPLE_REFERENCE_MAP,
+                    select: ['test_field'],
+                    from: { name: 'test_table' },
+                    filters: {
+                        id: 'filter_group_1',
+                        and: [
+                            {
+                                ...SIMPLE_FILTER_RULE,
+                                operator: FilterOperator.EQUALS,
+                                values: ['${ld.parameters.p}'],
+                            },
+                        ],
+                    },
+                    parameters: { p },
+                    limit: undefined,
+                },
+                DEFAULT_CONFIG,
+            );
+            expect(queryBuilder.toSql()).toContain(expected);
+        });
+
         it('should hoist a parameterized script prelude before filtering', () => {
             const queryBuilder = new SqlQueryBuilder(
                 {

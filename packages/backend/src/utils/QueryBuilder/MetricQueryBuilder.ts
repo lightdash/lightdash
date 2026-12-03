@@ -98,6 +98,7 @@ import {
 } from '../../queryCompiler';
 import { reportMalformedFilterValues } from './malformedFilterValueReporter';
 import {
+    getNumberParameters,
     safeReplaceParametersWithTypes,
     unsafeReplaceParametersAsRaw,
 } from './parameters';
@@ -578,6 +579,9 @@ export class MetricQueryBuilder {
                     metricQuery: collapsed.metricQuery,
                     warehouseSqlBuilder: args.warehouseSqlBuilder,
                     availableParameters: Object.keys(args.parameterDefinitions),
+                    numberParameters: getNumberParameters(
+                        args.parameterDefinitions,
+                    ),
                 }),
                 pivotConfiguration: collapsed.pivotConfiguration,
             };
