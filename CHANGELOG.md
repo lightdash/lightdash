@@ -1,3 +1,10 @@
+## [3.509.2](https://github.com/lightdash/lightdash/compare/3.509.1...3.509.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **scim:** serialize group updates so parallel PATCHes don't drop members ([#33983](https://github.com/lightdash/lightdash/issues/33983)) ([e8f16e4](https://github.com/lightdash/lightdash/commit/e8f16e468612c457420a069fae1b98c034c3f8bf))
+
 ## [3.509.1](https://github.com/lightdash/lightdash/compare/3.509.0...3.509.1) (2026-12-03)
 
 
