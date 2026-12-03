@@ -1405,6 +1405,28 @@ describe('MCP tool contracts', () => {
                 args: { filters },
                 error: 'values: Invalid input: expected array, received undefined at filters.dimensions[0]',
             },
+            {
+                tool: 'search_field_values',
+                args: {
+                    filters: {
+                        type: 'and',
+                        dimensions: [
+                            {
+                                fieldId: 'orders_order_date',
+                                fieldType: 'date',
+                                fieldFilterType: 'date',
+                                operator: 'inTheCurrent',
+                                values: [2],
+                                settings: {
+                                    completed: true,
+                                    unitOfTime: 'months',
+                                },
+                            },
+                        ],
+                    },
+                },
+                error: 'values[0]: Invalid input: expected 1; settings.completed: Invalid input: expected false at filters.dimensions[0]',
+            },
         ];
 
         it.each(cases)('$tool names $error', async ({ tool, args, error }) => {

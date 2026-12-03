@@ -12,7 +12,12 @@ const OPTIONAL_TYPES_TO_PROCESS = [
     'ZodTuple',
 ] as const;
 
-/** Sent keys an option declares, doubled when it takes their value; null when it can take a non-object. */
+const isTag = (field: z.ZodType): boolean =>
+    field instanceof z.ZodLiteral ||
+    (field instanceof z.ZodUnion &&
+        field.options.every((option) => option instanceof z.ZodLiteral));
+
+/** Sent keys an option declares, matching literal tags first; null when it can take a non-object. */
 const scoreOption = (option: unknown, input: unknown): number | null => {
     if (option instanceof z.ZodUnion) {
         const scores = option.options.map((inner) => scoreOption(inner, input));
@@ -25,7 +30,9 @@ const scoreOption = (option: unknown, input: unknown): number | null => {
     return Object.entries(Object(input)).reduce((score, [key, value]) => {
         const field = shape.get(key);
         if (!field) return score;
-        return score + (field.safeParse(value).success ? 2 : 1);
+        return (
+            score + (isTag(field) && field.safeParse(value).success ? 100 : 1)
+        );
     }, 0);
 };
 
