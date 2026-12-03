@@ -13,6 +13,7 @@ import { PageType } from '../../types/Events';
 import useApp from '../App/useApp';
 import { LIGHTDASH_APP_NAME } from './constants';
 import TrackingContext from './context';
+import { setOutsideProviderTrack } from './trackOutsideProvider';
 import {
     type EventData,
     type IdentifyData,
@@ -142,6 +143,10 @@ const TrackingProviderMain: FC<React.PropsWithChildren<TrackingData>> = ({
             lightdashContext,
         ],
     );
+    useEffect(() => {
+        setOutsideProviderTrack(track);
+    }, [track]);
+
     const identify = useCallback(
         ({ id, traits }: IdentifyData) => {
             if (!mode || mode === LightdashMode.DEMO) return;
