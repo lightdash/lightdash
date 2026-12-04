@@ -928,6 +928,9 @@ export const REST_OPERATION_CAPABILITIES = {
     'ExternalConnectionController.getLiveSourceFields': [
         AgentCapability.Administration,
     ],
+    'ExternalConnectionController.getLiveSourceModels': [
+        AgentCapability.Administration,
+    ],
     'ExternalConnectionController.linkAppExternalConnection': [
         AgentCapability.Administration,
     ],
