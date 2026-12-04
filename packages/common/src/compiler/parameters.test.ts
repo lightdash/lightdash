@@ -1,6 +1,7 @@
 import { ExploreType, type Explore } from '../types/explore';
 import { type LightdashProjectParameter } from '../types/lightdashProjectConfig';
 import {
+    getAvailableParameterNames,
     getExploreParameterDefinitions,
     getExploreParameterReferences,
     getMissingRequiredParameters,
@@ -9,6 +10,7 @@ import {
     hasReservedParameterReference,
     validateParameterConfiguration,
     validateParameterNames,
+    validateParameterReferences,
 } from './parameters';
 
 describe('getParameterReferences', () => {
@@ -799,5 +801,64 @@ describe('getExploreParameterReferences', () => {
         } as unknown as Explore);
 
         expect(references).toEqual([]);
+    });
+});
+
+describe('date_range parameter references', () => {
+    const projectParameters: Record<string, LightdashProjectParameter> = {
+        period: {
+            label: 'Period',
+            type: 'date_range',
+            default: 'inThePast 14 days',
+        },
+        country: { label: 'Country' },
+    };
+    const available = getAvailableParameterNames(projectParameters, {
+        'orders.status': { label: 'Status' },
+    });
+
+    it('exposes a date_range parameter only through .start and .end', () => {
+        expect(available).toEqual(
+            expect.arrayContaining([
+                'period.start',
+                'period.end',
+                'country',
+                'orders.status',
+            ]),
+        );
+        expect(available).not.toContain('period');
+        expect(() =>
+            validateParameterReferences(
+                'orders',
+                ['period.start', 'period.end', 'country'],
+                available,
+            ),
+        ).not.toThrow();
+    });
+
+    it('rejects a bare reference to a date_range parameter', () => {
+        expect(() =>
+            validateParameterReferences('orders', ['period'], available),
+        ).toThrow(
+            'Missing parameters: period. Hint: "period" can\'t be used on its own — use ${lightdash.parameters.period.start} or ${lightdash.parameters.period.end}',
+        );
+    });
+
+    it('rejects .start or .end on a parameter that is not a date_range', () => {
+        expect(() =>
+            validateParameterReferences('orders', ['country.end'], available),
+        ).toThrow(
+            'Missing parameters: country.end. Hint: "country" has no .end: only date_range parameters have .start and .end',
+        );
+    });
+
+    it('rejects a date_range end that clashes with a model parameter', () => {
+        expect(() =>
+            getAvailableParameterNames(projectParameters, {
+                'period.start': { label: 'Start' },
+            }),
+        ).toThrow(
+            'Parameter references "period.start" are ambiguous: they name both a date_range parameter\'s end and a model parameter. Rename one of them.',
+        );
     });
 });

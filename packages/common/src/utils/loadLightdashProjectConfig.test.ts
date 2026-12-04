@@ -68,6 +68,32 @@ content_as_code:
         }
     });
 
+    it('loads a date_range parameter and warns on an unreadable default', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        try {
+            const config = await loadLightdashProjectConfig(`parameters:
+  period:
+    label: Period
+    type: date_range
+    default: inThePast 14 days
+  broken:
+    label: Broken
+    type: date_range
+    default: last fortnight
+`);
+            expect(config.parameters?.period).toEqual({
+                label: 'Period',
+                type: 'date_range',
+                default: 'inThePast 14 days',
+            });
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(warn.mock.calls[0][0]).toContain('broken');
+            expect(warn.mock.calls[0][0]).not.toContain('period');
+        } finally {
+            warn.mockRestore();
+        }
+    });
+
     it('should load a valid config with parameters', async () => {
         const config = await loadLightdashProjectConfig(
             validConfigWithParameters,

@@ -3,6 +3,7 @@ import { type LightdashProjectParameter } from '../types/lightdashProjectConfig'
 import { type ParameterValue } from '../types/parameters';
 import { TimeFrames } from '../types/timeFrames';
 import { formatDate } from '../utils/formatting';
+import { parseDateRangeDefault } from './dateRangeParameter';
 
 /**
  * Sentinel `default` for a `date` parameter that resolves to the current date every time
@@ -109,3 +110,24 @@ export const unreadableDateDefaultsMessage = (names: string[]): string =>
     `Date parameter${names.length > 1 ? 's' : ''} ${names.join(
         ', ',
     )} must default to YYYY-MM-DD, "today" or "N days|weeks|months|years ago".`;
+
+/** Names of `date_range` parameters whose default isn't a supported date filter. */
+export const getUnreadableDateRangeDefaults = (
+    parameters: Record<string, LightdashProjectParameter | null> | undefined,
+): string[] =>
+    Object.entries(parameters ?? {})
+        .filter(
+            ([, definition]) =>
+                typeof definition === 'object' &&
+                definition !== null &&
+                definition.type === 'date_range' &&
+                definition.default !== undefined &&
+                (typeof definition.default !== 'string' ||
+                    parseDateRangeDefault(definition.default) === null),
+        )
+        .map(([name]) => name);
+
+export const unreadableDateRangeDefaultsMessage = (names: string[]): string =>
+    `Date range parameter${names.length > 1 ? 's' : ''} ${names.join(
+        ', ',
+    )} must default to a date filter such as "inThePast 14 days", "inTheNext 2 completed weeks", "inTheCurrent quarter" or "between 2024-01-01 and 2024-03-31".`;

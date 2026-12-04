@@ -165,6 +165,15 @@
                             },
                             "required": ["allow_custom_values"],
                             "errorMessage": "Must have one of the following properties: allow_custom_values, options, options_from_dimension"
+                        },
+                        {
+                            "properties": {
+                                "type": {
+                                    "const": "date_range"
+                                }
+                            },
+                            "required": ["type"],
+                            "errorMessage": "Must have one of the following properties: allow_custom_values, options, options_from_dimension"
                         }
                     ]
                 }
