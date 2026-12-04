@@ -912,10 +912,12 @@ export class AiAgentCoderService extends BaseService {
                     if (pinnedCredentialUuid) {
                         try {
                             await this.aiOrganizationSettingsService.validateAgentProviderCredential(
-                                organizationUuid,
-                                pinnedCredentialUuid,
-                                agent.modelConfig,
-                                projectUuid,
+                                {
+                                    organizationUuid,
+                                    projectUuid,
+                                    credentialUuid: pinnedCredentialUuid,
+                                    modelConfig: agent.modelConfig,
+                                },
                             );
                         } catch (error) {
                             changes.failed = [

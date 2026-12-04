@@ -6869,10 +6869,12 @@ export class AiAgentService extends BaseService {
 
         if (body.providerCredentialUuid) {
             await this.aiOrganizationSettingsService.validateAgentProviderCredential(
-                organizationUuid,
-                body.providerCredentialUuid,
-                body.modelConfig ?? null,
-                body.projectUuid,
+                {
+                    organizationUuid,
+                    projectUuid: body.projectUuid,
+                    credentialUuid: body.providerCredentialUuid,
+                    modelConfig: body.modelConfig ?? null,
+                },
             );
         }
 
@@ -8605,9 +8607,9 @@ export class AiAgentService extends BaseService {
             );
         }
 
-        // Validate the pair the agent will hold after this update, so both
-        // "pin a credential" and "change the model while pinned" are checked.
-        // Only when the pair actually changes: an already-broken pin (flag
+        // Validate what the agent will hold after this update, so "pin a
+        // credential", "change the model while pinned" and "move a pinned
+        // agent" are all checked. Only when one of them actually changes: an already-broken pin (flag
         // turned off, credential unreadable) must not block unrelated edits —
         // the escape hatch is clearing the pin, which skips validation.
         const nextProviderCredentialUuid =
@@ -8619,16 +8621,18 @@ export class AiAgentService extends BaseService {
                 ? body.modelConfig
                 : agent.modelConfig) ?? null;
         const nextProjectUuid = body.projectUuid ?? agent.projectUuid;
-        const pinOrModelChanged =
+        const pinModelOrProjectChanged =
             nextProviderCredentialUuid !== agent.providerCredentialUuid ||
             nextProjectUuid !== agent.projectUuid ||
             !isEqual(nextModelConfig, agent.modelConfig ?? null);
-        if (nextProviderCredentialUuid && pinOrModelChanged) {
+        if (nextProviderCredentialUuid && pinModelOrProjectChanged) {
             await this.aiOrganizationSettingsService.validateAgentProviderCredential(
-                organizationUuid,
-                nextProviderCredentialUuid,
-                nextModelConfig,
-                nextProjectUuid,
+                {
+                    organizationUuid,
+                    projectUuid: nextProjectUuid,
+                    credentialUuid: nextProviderCredentialUuid,
+                    modelConfig: nextModelConfig,
+                },
             );
         }
 
