@@ -181,6 +181,7 @@ describe('DuckLake sessions', () => {
         (file: string) => `SELECT * FROM histogram("${file}", n)`,
         (file: string) => `SELECT * FROM histogram("""${file}""", n)`,
         () => 'SELECT * FROM histogram(pg_settings, setting)',
+        () => 'SELECT * FROM histogram("pg_catalog.pg_settings", setting)',
         () => 'SELECT * FROM histogram(package.json, name)',
         (file: string) => `SELECT * FROM glob/* /* */ */('${file}')`,
         (file: string) =>
@@ -209,7 +210,7 @@ describe('DuckLake sessions', () => {
         ],
         [
             'a table function on a CTE',
-            'WITH filtered AS (FROM lake.orders) FROM histogram(filtered, n)',
+            'WITH "résumé-1" AS (FROM lake.orders) FROM histogram("résumé-1", n)',
         ],
         ['a macro', 'SELECT lake.parquet_source_metadata(n) FROM lake.orders'],
         ['a table macro', 'FROM lake.read_numbers(2)'],

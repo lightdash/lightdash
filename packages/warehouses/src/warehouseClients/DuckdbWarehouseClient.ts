@@ -3461,7 +3461,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 );
             }
             if (/^histogram(?:_values)?$/i.test(call.function_name)) {
-                // These take a table name, and read quotes inside it again
+                // These take a table name, and split it again at dots and quotes
                 const source =
                     call.children.find(({ alias }: AnyType) =>
                         /^source$/i.test(alias),
@@ -3469,18 +3469,25 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                     call.children.find(({ alias }: AnyType) => alias === '');
                 const name: string[] = source?.column_names ?? [];
                 return (
-                    isInLake(name) ||
-                    (/^\w+(?:\.\w+)*$/.test(name.join('.')) &&
-                        !isFile(name) &&
-                        !isSettingsView(name))
+                    name.length > 0 &&
+                    !name.some((part) => /[".]/.test(part)) &&
+                    !isFile(name) &&
+                    !isSettingsView(name)
                 );
             }
             return DUCKLAKE_TABLE_FUNCTION_PATTERN.test(call.function_name);
         };
         // DuckDB writes an infinite number as bare Infinity
-        const nodes: AnyType[] = rows.map(({ ast }) =>
-            JSON.parse(ast.replace(/("value":)-?Infinity/g, '$1null')),
-        );
+        let nodes: AnyType[];
+        try {
+            nodes = rows.map(({ ast }) =>
+                JSON.parse(ast.replace(/("value":)-?Infinity/g, '$1null')),
+            );
+        } catch {
+            throw new Error(
+                'SQL validation error: the query cannot be checked',
+            );
+        }
         // eslint-disable-next-line no-restricted-syntax
         for (const node of nodes) {
             if (
