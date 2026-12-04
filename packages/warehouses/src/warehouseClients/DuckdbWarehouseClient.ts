@@ -546,10 +546,14 @@ const BLOCKED_FUNCTION_PATTERN =
 const BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN =
     /\b(read\s*_\s*(?:blob|csv(?:\s*_\s*auto)?|json(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|ndjson(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|parquet|text|xlsx|duckdb)|parquet\s*_\s*(?:scan|metadata|schema|file\s*_\s*metadata|full\s*_\s*metadata|kv\s*_\s*metadata|bloom\s*_\s*probe)|sniff\s*_\s*csv|csv\s*_\s*sniffer|glob|sqlite\s*_\s*scan|postgres\s*_\s*scan|mysql\s*_\s*scan)\s*"?\s*\(/i;
 
-// Catalog extension functions open files and servers themselves, outside
-// DuckDB's file restrictions; the others run SQL held in a string.
+// Matched against DuckDB's parse tree. These read paths, run SQL held in a
+// string, or write log files. `histogram` is also an aggregate, which stays.
 const BLOCKED_DUCKLAKE_FUNCTION_PATTERN =
-    /"function_name":"(?:sqlite_\w+|postgres_(?:scan\w*|attach)|query(?:_table)?|json_execute_serialized_sql)"/i;
+    /"function_name":"(?:sqlite_\w+|postgres_(?:scan\w*|attach)|(?:read|parquet)_\w+|sniff_csv|ducklake_add_data_files|query(?:_table)?|json_(?:execute_serialized_sql|serialize_plan)|enable_(?:logging|profiling)|histogram_values)"|"function":\{[^{}]*"function_name":"histogram"/i;
+
+// DuckDB 1.5 does not resolve `..` in URLs when it checks allowed directories
+const BLOCKED_DUCKLAKE_TABLE_PATTERN =
+    /"(?:catalog|schema|table)_name":"\w+:\/\//i;
 
 const BLOCKED_USER_SQL_FILE_TABLE_PATTERN = /\b(?:from|join)\s+'[^']*'/i;
 
@@ -3359,7 +3363,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
 
         // Before prepare, which already runs some of these functions
         if (this.ducklakeConfig) {
-            await DuckdbWarehouseClient.validateDucklakeFunctions(db, sql);
+            await DuckdbWarehouseClient.validateDucklakeSql(db, sql);
         }
 
         const stmt = await extracted.prepare(0);
@@ -3409,8 +3413,8 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         await this.validateSelectSql(db, sql);
     }
 
-    /** Reads the functions from DuckDB's own parser, so the SQL's spelling does not matter. */
-    private static async validateDucklakeFunctions(
+    /** Checks DuckDB's own parse tree, so the SQL's spelling does not matter. */
+    private static async validateDucklakeSql(
         db: DuckdbConnection,
         sql: string,
     ): Promise<void> {
@@ -3429,6 +3433,11 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         ) {
             throw new Error(
                 'SQL validation error: this query uses a function that is not allowed',
+            );
+        }
+        if (rows.some(({ ast }) => BLOCKED_DUCKLAKE_TABLE_PATTERN.test(ast))) {
+            throw new Error(
+                'SQL validation error: file table paths are not allowed',
             );
         }
     }

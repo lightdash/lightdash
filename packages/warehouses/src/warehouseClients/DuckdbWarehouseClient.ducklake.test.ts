@@ -87,7 +87,7 @@ describe('DuckLake sessions', () => {
                 path.join(directory, 'rows.jsonl'),
                 path.join(directory, '*.jsonl'),
                 `${directory}/data/../rows.jsonl`,
-                `file://${directory}/rows.jsonl`,
+                `file:${directory}/rows.jsonl`,
             ]) {
                 // eslint-disable-next-line no-await-in-loop
                 await expect(
@@ -113,12 +113,23 @@ describe('DuckLake sessions', () => {
             `SELECT *, $a$'$a$ FROM sqlite_scan/**/('${file}', 't')`,
         (file: string) =>
             `SELECT * FROM query/* /* */ */('FROM sqlite' || '_scan(''${file}'', ''t'')')`,
-    ])('rejects catalog functions however they are written', async (toSql) => {
+        (file: string) => `SELECT json_serialize_plan('FROM "${file}"')`,
+        (file: string) => `SELECT * FROM histogram('"${file}"', n)`,
+        (file: string) =>
+            `SELECT * FROM enable_logging(storage = 'file', storage_path = '${file}')`,
+    ])('rejects file functions however they are written', async (toSql) => {
         await expect(
             createClient(DucklakeCatalogType.SQLITE).runQuery(
                 toSql(path.join(directory, 'other.sqlite')),
             ),
         ).rejects.toThrow(/function that is not allowed/);
+    });
+
+    it('allows aggregates that share a name with a file function', async () => {
+        const { rows } = await createClient(
+            DucklakeCatalogType.SQLITE,
+        ).runQuery('SELECT cardinality(histogram(n)) AS n FROM lake.orders');
+        expect(Number(rows[0].n)).toBe(2);
     });
 
     it('takes storage settings from the project, not the path', async () => {
@@ -164,13 +175,29 @@ describe('DuckLake sessions', () => {
         });
         clients.push(client);
         try {
+            // runSql skips the user SQL checks, so this is the session's own limit
             await expect(
-                client.runQuery(
+                client.runSql(
                     `SELECT * FROM "s3://bucket/lake/t.parquet?s3_endpoint=${other.host}"`,
                 ),
             ).rejects.toThrow(/404/);
             expect(requests.own.length).toBeGreaterThan(0);
-            expect(requests.other).toEqual([]);
+
+            requests.own = [];
+            const outside = 's3://bucket/lake/../../elsewhere/t.parquet';
+            for (const sql of [
+                `SELECT * FROM "${outside}"`,
+                `DESCRIBE "${outside}"`,
+                `SELECT * FROM "s3://bucket/lake/."."/../elsewhere/t.parquet"`,
+                `SELECT * FROM read_parquet/* /* */ */('${outside}')`,
+                `SELECT * FROM histogram('"${outside}"', n)`,
+            ]) {
+                // eslint-disable-next-line no-await-in-loop
+                await expect(client.runQuery(sql)).rejects.toThrow(
+                    /not allowed/,
+                );
+            }
+            expect(requests).toEqual({ own: [], other: [] });
         } finally {
             own.server.close();
             other.server.close();
