@@ -1,3 +1,10 @@
+## [3.526.2](https://github.com/lightdash/lightdash/compare/3.526.1...3.526.2) (2026-12-04)
+
+
+### Performance Improvements
+
+* **composer:** run DuckDB queries on local copies of their references ([#34080](https://github.com/lightdash/lightdash/issues/34080)) ([4a7d133](https://github.com/lightdash/lightdash/commit/4a7d133b67aaa76aa79266ac46cf68dfd0f5ab87))
+
 ## [3.526.1](https://github.com/lightdash/lightdash/compare/3.526.0...3.526.1) (2026-12-04)
 
 
