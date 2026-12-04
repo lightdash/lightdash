@@ -17952,12 +17952,13 @@ export class AsyncQueryService extends ProjectService {
         executionStats: WarehouseExecutionStats | null;
         /** What a live source result leaves out; empty for other queries. */
         liveResultNotices: LiveResultNotice[];
+        usedParametersValues: ParametersValuesMap;
     }> {
         const { account, projectUuid } = args;
         const abortSignal = pollingOptions?.abortSignal;
         abortSignal?.throwIfAborted();
 
-        const { queryUuid, cacheMetadata, fields } =
+        const { queryUuid, cacheMetadata, fields, usedParametersValues } =
             await this.executeAsyncMetricQuery(
                 args,
                 ...(reuseQueryUuid ? ([reuseQueryUuid] as const) : []),
@@ -18011,7 +18012,7 @@ export class AsyncQueryService extends ProjectService {
                 intrinsicUserAttributeOverrides:
                     args.intrinsicUserAttributeOverrides,
             });
-            return { queryUuid, ...results };
+            return { queryUuid, ...results, usedParametersValues };
         } catch (error) {
             abortSignal?.throwIfAborted();
             if (

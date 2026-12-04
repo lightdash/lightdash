@@ -33,6 +33,8 @@ export const getAppliedParameters = (
     query: QueryParameterScope,
     provided: ParametersValuesMap | null,
     queryTimezone: string,
+    // Values the executed query reported, which carry looked-up data defaults.
+    used: ParametersValuesMap | null = null,
 ): ToolRunQueryAppliedParameters | null => {
     const definitions = getReferencedParameterDefinitions(
         {
@@ -52,11 +54,15 @@ export const getAppliedParameters = (
     const defaulted = Object.fromEntries(
         referenced.flatMap((name) => {
             if (provided?.[name] !== undefined) return [];
-            const value = resolveParameterDefault(
-                definitions[name],
-                new Date(),
-                queryTimezone,
-            );
+            const value =
+                resolveParameterDefault(
+                    definitions[name],
+                    new Date(),
+                    queryTimezone,
+                ) ??
+                (definitions[name].default_from_dimension !== undefined
+                    ? used?.[name]
+                    : undefined);
             return value !== undefined ? [[name, value] as const] : [];
         }),
     );
@@ -86,22 +92,3 @@ export const renderAppliedParameters = (
         ? ` Parameter values this query ran with — ${parts.join('; ')}.`
         : '';
 };
-
-// The parameter state a query actually ran with — explicit vs
-// default-resolved vs unset-with-no-default — so results never hide it.
-export const summarizeAppliedParameters = (
-    explore: Explore,
-    projectParameterDefinitions: ParameterDefinitions,
-    query: QueryParameterScope,
-    provided: ParametersValuesMap | null,
-    queryTimezone: string,
-): string =>
-    renderAppliedParameters(
-        getAppliedParameters(
-            explore,
-            projectParameterDefinitions,
-            query,
-            provided,
-            queryTimezone,
-        ),
-    );

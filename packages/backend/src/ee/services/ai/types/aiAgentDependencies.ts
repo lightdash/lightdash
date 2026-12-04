@@ -574,6 +574,8 @@ export type RunAsyncQueryFn = (
     executionStats: WarehouseExecutionStats | null;
     /** What a live source result leaves out; absent for other queries. */
     liveResultNotices?: LiveResultNotice[];
+    /** Parameter values the query ran with, including looked-up data defaults. */
+    usedParametersValues?: ParametersValuesMap;
 }>;
 
 export type RunSavedChartQueryFn = (args: {

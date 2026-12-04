@@ -258,9 +258,9 @@ import type { DocumentContentResult } from '../ai/types/aiAgentDependencies';
 import { toAbsoluteHref } from '../ai/utils/absoluteHref';
 import { anchorStructuredFilterDates } from '../ai/utils/anchorStructuredFilterDates';
 import {
+    getAppliedParameters,
     getQueryTimezoneIfNeeded,
     renderAppliedParameters,
-    summarizeAppliedParameters,
 } from '../ai/utils/appliedParameters';
 import {
     formatFilterExpressionError,
@@ -1221,7 +1221,7 @@ export class McpService extends BaseService {
     }): Promise<{
         query: MetricQuery;
         userAttributeOverrides: UserAttributeValueMap | undefined;
-        appliedParametersNote: string;
+        getAppliedParametersNote: (used: ParametersValuesMap) => string;
         agentAvailableTags: string[] | null;
     }> {
         const toolsRuntime = await this.getToolsRuntime(
@@ -1270,6 +1270,11 @@ export class McpService extends BaseService {
                 queryTool.queryConfig.tableCalculations,
             ),
         };
+        const queryTimezone = await getQueryTimezoneIfNeeded(
+            projectParameterDefinitions,
+            [explore],
+            toolsRuntime.getQueryTimezone,
+        );
         return {
             query,
             agentAvailableTags: (
@@ -1277,17 +1282,17 @@ export class McpService extends BaseService {
             ).tags,
             userAttributeOverrides:
                 await this.getUserAttributeOverridesFromContext(ctx),
-            appliedParametersNote: summarizeAppliedParameters(
-                explore,
-                projectParameterDefinitions,
-                query,
-                queryTool.queryConfig.parameters,
-                await getQueryTimezoneIfNeeded(
-                    projectParameterDefinitions,
-                    [explore],
-                    toolsRuntime.getQueryTimezone,
+            getAppliedParametersNote: (used) =>
+                renderAppliedParameters(
+                    getAppliedParameters(
+                        explore,
+                        projectParameterDefinitions,
+                        query,
+                        queryTool.queryConfig.parameters,
+                        queryTimezone,
+                        used,
+                    ),
                 ),
-            ),
         };
     }
 
@@ -4917,7 +4922,7 @@ export class McpService extends BaseService {
                         const {
                             query,
                             userAttributeOverrides,
-                            appliedParametersNote,
+                            getAppliedParametersNote,
                             agentAvailableTags,
                         } = await this.buildMcpMetricQuery({
                             ctx,
@@ -4926,7 +4931,7 @@ export class McpService extends BaseService {
                             queryTool,
                         });
 
-                        const { queryUuid } =
+                        const { queryUuid, usedParametersValues } =
                             await this.asyncQueryService.executeAsyncMetricQuery(
                                 {
                                     account,
@@ -5000,7 +5005,8 @@ export class McpService extends BaseService {
                             rows: results.rows,
                             fields: results.fields,
                             exploreUrl,
-                            appliedParametersNote,
+                            appliedParametersNote:
+                                getAppliedParametersNote(usedParametersValues),
                             liveResultNotices: queryHistory.liveResultNotices,
                         });
                     } catch (e) {

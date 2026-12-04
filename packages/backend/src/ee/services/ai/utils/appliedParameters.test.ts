@@ -156,6 +156,78 @@ describe('getAppliedParameters', () => {
     });
 });
 
+const regionQuery = {
+    dimensions: ['orders_in_region'],
+    metrics: [],
+    filters: {},
+};
+const regionExplore = {
+    ...explore,
+    tables: {
+        orders: {
+            ...explore.tables.orders,
+            dimensions: {
+                ...explore.tables.orders.dimensions,
+                in_region: {
+                    name: 'in_region',
+                    table: 'orders',
+                    parameterReferences: ['region'],
+                },
+            },
+        },
+    },
+} as unknown as Explore;
+
+describe('getAppliedParameters with executed values', () => {
+    it('reports a data default under defaulted with the value the query ran with', () => {
+        expect(
+            getAppliedParameters(
+                regionExplore,
+                {
+                    region: {
+                        label: 'Region',
+                        default_from_dimension: {
+                            model: 'orders',
+                            dimension: 'region',
+                            aggregate: 'max',
+                        },
+                    },
+                },
+                regionQuery,
+                null,
+                'UTC',
+                { region: 'EMEA' },
+            ),
+        ).toEqual({
+            applied: {},
+            defaulted: { region: 'EMEA' },
+            unset: [],
+        });
+    });
+
+    it('leaves parameters without a data default unchanged', () => {
+        const run = (definition: Record<string, unknown>) =>
+            getAppliedParameters(
+                regionExplore,
+                { region: { label: 'Region', ...definition } },
+                regionQuery,
+                null,
+                'UTC',
+                { region: 'APAC' },
+            );
+        expect(run({ default: 'EMEA' })).toEqual({
+            applied: {},
+            defaulted: { region: 'EMEA' },
+            unset: [],
+        });
+        expect(run({})).toEqual({
+            applied: {},
+            defaulted: {},
+            unset: ['region'],
+        });
+    });
+});
+
 describe('getQueryTimezoneIfNeeded', () => {
     it('skips the lookup when no default depends on the date', async () => {
         const lookup = vi.fn().mockResolvedValue('Pacific/Auckland');

@@ -71,7 +71,7 @@ import { AiAgentUnknownFieldsError } from '../utils/AiAgentUnknownFieldsError';
 import { anchorStructuredFilterDates } from '../utils/anchorStructuredFilterDates';
 import {
     getAppliedParameters,
-    summarizeAppliedParameters,
+    renderAppliedParameters,
 } from '../utils/appliedParameters';
 import {
     prepareChartAsCode,
@@ -848,14 +848,6 @@ export const getRunQuery = ({
                         queryTool.queryConfig.tableCalculations,
                     ),
                 };
-                const appliedParameters = getAppliedParameters(
-                    explore,
-                    projectParameterDefinitions,
-                    metricQuery,
-                    queryTool.queryConfig.parameters,
-                    queryTimezone,
-                );
-
                 // Semantic checks advise the model; they must not reject a
                 // valid intermediate query. Overlap them with warehouse work.
                 const [queryResults, intentIssues] = await Promise.all([
@@ -888,6 +880,14 @@ export const getRunQuery = ({
                         : [],
                 ]);
                 const intentNote = queryReviewNote(intentIssues);
+                const appliedParameters = getAppliedParameters(
+                    explore,
+                    projectParameterDefinitions,
+                    metricQuery,
+                    queryTool.queryConfig.parameters,
+                    queryTimezone,
+                    queryResults.usedParametersValues ?? null,
+                );
 
                 if (queryResults.rows.length === 0) {
                     // Diagnosis and optional value lookup share the same wait window.
@@ -923,13 +923,7 @@ export const getRunQuery = ({
                     return {
                         result:
                             emptyResultText +
-                            summarizeAppliedParameters(
-                                explore,
-                                projectParameterDefinitions,
-                                metricQuery,
-                                queryTool.queryConfig.parameters,
-                                queryTimezone,
-                            ) +
+                            renderAppliedParameters(appliedParameters) +
                             getLiveResultNoticesNote(
                                 queryResults.liveResultNotices,
                             ),
@@ -1051,13 +1045,7 @@ export const getRunQuery = ({
                         effectiveLimit,
                         maxLimit,
                     }) +
-                    summarizeAppliedParameters(
-                        explore,
-                        projectParameterDefinitions,
-                        metricQuery,
-                        queryTool.queryConfig.parameters,
-                        queryTimezone,
-                    ) +
+                    renderAppliedParameters(appliedParameters) +
                     getExecutionStatsNote(queryResults.executionStats) +
                     getLiveResultNoticesNote(queryResults.liveResultNotices);
 
