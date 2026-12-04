@@ -15,6 +15,7 @@ import {
     type SchedulerParameterControlValues,
     type ThresholdOptions,
 } from '@lightdash/common'; // pragma: allowlist secret
+import { formatParameterValueText } from '../../../../parameters/utils/parameterDisplayValue';
 
 export type ConditionSummary = {
     field: string;
@@ -107,7 +108,7 @@ export const formatParameterValue = (value: ParameterValue | null): string => {
         (Array.isArray(value) && value.length === 0)
     )
         return 'No value set';
-    return Array.isArray(value) ? value.join(', ') : String(value);
+    return formatParameterValueText(value);
 };
 
 /** Values by control apply only with the dashboard's saved controls (controlNames null without them) */
@@ -119,7 +120,7 @@ export const getSchedulerParameterSummaries = (
     ...Object.entries(parameters ?? {}).map(([key, value]) => ({
         field: friendlyName(key),
         operator: 'is',
-        value: Array.isArray(value) ? value.join(', ') : String(value),
+        value: formatParameterValueText(value),
     })),
     ...(controlNames === null
         ? []

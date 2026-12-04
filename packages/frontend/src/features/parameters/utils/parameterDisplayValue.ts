@@ -65,6 +65,20 @@ const getDateRangeDisplayValue = (
     return `${operator} ${shownValue}${resolved ? ` (${resolved})` : ''}`;
 };
 
+/** A value as plain text: a range as its rule label, with dates only when the timezone is known */
+export const formatParameterValueText = (
+    value: ParameterValue,
+    context: DateRangeDisplayContext = {
+        timezone: undefined,
+        startOfWeek: undefined,
+        getUiString: undefined,
+    },
+): string => {
+    if (isDateRangeParameterValue(value))
+        return getDateRangeDisplayValue(value, context);
+    return Array.isArray(value) ? value.join(', ') : String(value);
+};
+
 const formatValue = (
     parameter: LightdashProjectParameter,
     value: ParameterValue,

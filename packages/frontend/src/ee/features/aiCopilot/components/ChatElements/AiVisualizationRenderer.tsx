@@ -45,6 +45,7 @@ import {
     getVisualizationFiltersCount,
     shouldDisplayMetricsAndDimensions,
     shouldDisplayVisualizationFilters,
+    getReferencedUsedParameters,
 } from '../../../../../features/composerCharts/lineage/AiVisualizationRenderer.utils';
 import ErrorBoundary from '../../../../../features/errorBoundary/ErrorBoundary';
 import { useProjectColorPalette } from '../../../../../hooks/appearance/useProjectColorPalette';
@@ -206,18 +207,17 @@ export const AiVisualizationRenderer: FC<Props> = ({
         : 0;
     // Only parameters the query actually references — usedParametersValues
     // also carries unrelated project-wide defaults.
-    const usedParameters = useMemo(() => {
-        const references = vizQueryData.query.parameterReferences ?? [];
-        if (references.length === 0) return {};
-        return Object.fromEntries(
-            Object.entries(
+    const usedParameters = useMemo(
+        () =>
+            getReferencedUsedParameters(
+                vizQueryData.query.parameterReferences ?? [],
                 vizQueryData.query.usedParametersValues ?? {},
-            ).filter(([name]) => references.includes(name)),
-        );
-    }, [
-        vizQueryData.query.parameterReferences,
-        vizQueryData.query.usedParametersValues,
-    ]);
+            ),
+        [
+            vizQueryData.query.parameterReferences,
+            vizQueryData.query.usedParametersValues,
+        ],
+    );
     const parametersCount = Object.keys(usedParameters).length;
     const displayDetails =
         fieldsCount > 0 || filtersCount > 0 || parametersCount > 0;

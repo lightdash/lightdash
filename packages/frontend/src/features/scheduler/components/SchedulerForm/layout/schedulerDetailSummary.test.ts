@@ -2,6 +2,7 @@ import {
     FilterOperator,
     SchedulerFormat,
     ThresholdOperator,
+    UnitOfTime,
     type SchedulerAndTargets,
 } from '@lightdash/common'; // pragma: allowlist secret
 import { describe, expect, it } from 'vitest';
@@ -186,6 +187,23 @@ describe('getSchedulerParameterSummaries', () => {
                 operator: 'is',
                 value: 'completed, pending',
             },
+        ]);
+    });
+
+    it('shows a range as its rule, not an object', () => {
+        const period = {
+            operator: FilterOperator.IN_THE_PAST,
+            values: [7],
+            settings: { unitOfTime: UnitOfTime.days, completed: false },
+        };
+        const summaries = getSchedulerParameterSummaries(
+            { period },
+            { c1: period },
+            { c1: 'Period' },
+        );
+        expect(summaries.map(({ value }) => value)).toEqual([
+            'in the last 7 days',
+            'in the last 7 days',
         ]);
     });
 

@@ -1,11 +1,9 @@
 import { friendlyName, type ParametersValuesMap } from '@lightdash/common';
 import { Badge, Box, Flex, Text } from '@mantine/core';
 import { type FC } from 'react';
+import { formatParameterValueText } from '../../parameters/utils/parameterDisplayValue';
 import classes from './AgentVisualizationParameters.module.css';
 import chipClasses from './QueryChip.module.css';
-
-const formatParameterValue = (value: ParametersValuesMap[string]): string =>
-    Array.isArray(value) ? value.join(', ') : String(value);
 
 // Parameter names may be model-scoped ("events.event_status") — label by the
 // final segment, the same way fields drop their table prefix.
@@ -36,7 +34,7 @@ const AgentVisualizationParameters: FC<Props> = ({
                             is
                         </Text>{' '}
                         <Text fw={600} span fz="xs">
-                            {formatParameterValue(value)}
+                            {formatParameterValueText(value)}
                         </Text>
                     </Text>
                 );
