@@ -370,7 +370,7 @@ describe('Anthropic gateways without context management', () => {
                 expect(accepted.body.thinking).toEqual(thinking);
                 if (thinking.type === 'adaptive') {
                     expect(accepted.body.output_config).toMatchObject({
-                        effort: 'medium',
+                        effort: 'high',
                     });
                 }
             }

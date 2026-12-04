@@ -95,7 +95,7 @@ export const getBedrockModel = (
     const acceptsEffort =
         preset.supportsReasoning && preset.reasoningStyle === 'adaptive';
     const effort =
-        options?.reasoningEffort ?? (reasoningEnabled ? 'medium' : 'low');
+        options?.reasoningEffort ?? (reasoningEnabled ? 'high' : 'medium');
 
     return {
         model,

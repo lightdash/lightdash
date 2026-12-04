@@ -820,14 +820,14 @@ describe('Opus model lifecycle', () => {
                     ? {
                           anthropic: {
                               thinking: { type: 'adaptive' },
-                              effort: 'medium',
+                              effort: 'high',
                           },
                       }
                     : {
                           bedrock: {
                               reasoningConfig: {
                                   type: 'adaptive',
-                                  maxReasoningEffort: 'medium',
+                                  maxReasoningEffort: 'high',
                               },
                           },
                       },
@@ -882,14 +882,14 @@ describe('Sonnet model lifecycle', () => {
                     ? {
                           anthropic: {
                               thinking: { type: 'adaptive' },
-                              effort: 'medium',
+                              effort: 'high',
                           },
                       }
                     : {
                           bedrock: {
                               reasoningConfig: {
                                   type: 'adaptive',
-                                  maxReasoningEffort: 'medium',
+                                  maxReasoningEffort: 'high',
                               },
                           },
                       },
@@ -933,14 +933,14 @@ describe('Haiku model lifecycle', () => {
                     ? {
                           anthropic: {
                               thinking: { type: 'adaptive' },
-                              effort: 'medium',
+                              effort: 'high',
                           },
                       }
                     : {
                           bedrock: {
                               reasoningConfig: {
                                   type: 'adaptive',
-                                  maxReasoningEffort: 'medium',
+                                  maxReasoningEffort: 'high',
                               },
                           },
                       },
@@ -1010,12 +1010,12 @@ describe('Claude reasoning toggle', () => {
             expect(off).toEqual({
                 thinking: null,
                 budget: null,
-                effort: 'low',
+                effort: 'medium',
             });
             expect(on).toEqual({
                 thinking: 'adaptive',
                 budget: null,
-                effort: 'medium',
+                effort: 'high',
             });
         } else {
             // These models take a thinking budget; some reject an effort.
