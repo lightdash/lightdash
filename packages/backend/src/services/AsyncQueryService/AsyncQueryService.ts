@@ -93,6 +93,7 @@ import {
     isDashboardChartTileType,
     isDashboardSqlChartTile,
     isDateItem,
+    isDateRangeParameterValue,
     isDateZoomRefusedOnExplore,
     isExecuteAsyncChartRequestParams,
     isExploreError,
@@ -11442,6 +11443,15 @@ export class AsyncQueryService extends ProjectService {
             effectiveShowUnderlyingTable = explore.baseTable;
         }
 
+        // A range is only read through its two ends
+        const parameterNames = Object.entries(combinedParameters).flatMap(
+            ([name, value]) => {
+                if (!value) return [];
+                return isDateRangeParameterValue(value)
+                    ? [`${name}.start`, `${name}.end`]
+                    : [name];
+            },
+        );
         const hasMissingParameters = (
             field:
                 | CompiledDimension
@@ -11449,7 +11459,7 @@ export class AsyncQueryService extends ProjectService {
                 | CompiledMetric,
         ) =>
             field.parameterReferences?.some(
-                (paramRef) => !combinedParameters[paramRef],
+                (paramRef) => !parameterNames.includes(paramRef),
             ) ?? false;
 
         // Compile custom sql dimensions early so we can filter dimensions by parameter availability
@@ -11462,7 +11472,7 @@ export class AsyncQueryService extends ProjectService {
                             compiler.compileCustomDimension(
                                 dimension,
                                 explore.tables,
-                                Object.keys(combinedParameters),
+                                parameterNames,
                             );
 
                         if (

@@ -1209,6 +1209,59 @@ describe('underlying data dimension selection', () => {
     );
 });
 
+describe('underlying data range parameters', () => {
+    it('keeps a custom SQL dimension that reads a range end', async () => {
+        const service = getMockedAsyncQueryService(lightdashConfigMock);
+        const customDimension = {
+            id: 'period_start',
+            name: 'Period start',
+            table: 'a',
+            type: CustomDimensionType.SQL as const,
+            sql: '${ld.parameters.period.start}',
+            dimensionType: DimensionType.DATE,
+        };
+        vi.mocked(service.queryHistoryModel.get).mockResolvedValue({
+            queryUuid: 'source-query',
+            metricQuery: {
+                ...metricQueryMock,
+                customDimensions: [customDimension],
+            },
+            fields: {},
+            requestParameters: {},
+            usedParameters: null,
+        } as unknown as QueryHistory);
+        vi.spyOn(
+            service as unknown as {
+                getAvailableParameters: () => Promise<ParameterDefinitions>;
+            },
+            'getAvailableParameters',
+        ).mockResolvedValue({
+            period: { label: 'Period', type: 'date_range' },
+        });
+        vi.spyOn(service, 'combineParameters').mockResolvedValue({
+            period: {
+                operator: 'inThePast',
+                values: [7],
+                settings: { unitOfTime: 'days', completed: true },
+            },
+        });
+        const account = buildAccount();
+        account.user.ability = new Ability<PossibleAbilities>([
+            { action: 'manage', subject: 'all' },
+        ]);
+        const result = await service.executeAsyncUnderlyingDataQuery({
+            account,
+            projectUuid,
+            underlyingDataSourceQueryUuid: 'source-query',
+            context: QueryExecutionContext.VIEW_UNDERLYING_DATA,
+            filters: {},
+        });
+        expect(result.metricQuery.customDimensions).toEqual([
+            expect.objectContaining({ id: 'period_start' }),
+        ]);
+    });
+});
+
 const buildEmbedAccount = () => {
     const account = fromJwt({
         decodedToken: defaultJwtToken,
