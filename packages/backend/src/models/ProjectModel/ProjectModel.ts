@@ -4387,6 +4387,9 @@ export class ProjectModel {
                         "explore->'tables'->COALESCE(explore->>'baseTable', name)->>'dbtPackageName' AS ??",
                         ['packageName'],
                     ),
+                    database.raw("explore->'errors' IS NOT NULL AS ??", [
+                        'isError',
+                    ]),
                 )
                 .where('project_uuid', projectUuid)
                 .whereRaw("NOT (COALESCE(explore->>'type', '') = ANY(?))", [

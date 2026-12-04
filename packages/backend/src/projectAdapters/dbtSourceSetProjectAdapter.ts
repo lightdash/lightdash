@@ -2,6 +2,7 @@ import {
     assertValidDbtManifestIdentifiers,
     getDbtManifestVersion,
     getModelInventoryFromManifest,
+    isExploreError,
     isLightdashYamlModelNode,
     isSupportedDbtAdapter,
     iterateExplores,
@@ -52,6 +53,18 @@ class SourceSetDbtClient implements DbtClient {
         return undefined;
     }
 }
+
+const withErrorSource = (
+    explore: Explore | ExploreError,
+    dbtSourceUuid: string,
+): Explore | ExploreError => {
+    if (!isExploreError(explore)) return explore;
+    const stamped: ExploreError & { dbtSourceUuid: string } = {
+        ...explore,
+        dbtSourceUuid,
+    };
+    return stamped;
+};
 
 type PreparedSource = ValidatedManifestModels & {
     source: SourceManifest;
@@ -259,7 +272,7 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
             prepared.map(({ source }) => {
                 const ownModels = typedModelsBySource.get(source.dbtSourceUuid);
                 if (ownModels === undefined) return null;
-                return iterateExplores(
+                const explores = iterateExplores(
                     ownModels,
                     loadSources,
                     adapterType,
@@ -285,12 +298,18 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
                         ),
                     },
                 );
+                return (async function* exploresWithSource() {
+                    for await (const explore of explores)
+                        yield withErrorSource(explore, source.dbtSourceUuid);
+                })();
             });
         const failedExplores = prepared.flatMap((entry) =>
             DbtBaseProjectAdapter.nameFailedExplores(
                 entry.failedExplores,
                 entry.models,
                 deferExploreNaming,
+            ).map((explore) =>
+                withErrorSource(explore, entry.source.dbtSourceUuid),
             ),
         );
         return (async function* mergedSourceExplores() {

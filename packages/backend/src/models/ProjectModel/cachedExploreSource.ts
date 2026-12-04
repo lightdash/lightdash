@@ -2,6 +2,7 @@ export type CachedExploreSource = {
     name: string;
     sourceUuid: string | null;
     packageName: string | null;
+    isError?: boolean;
 };
 
 export type CachedSourceCatalog = {
@@ -30,21 +31,23 @@ export const cachedExploreSourcesForSources = (
         }
     }
     return new Map(
-        explores.flatMap(({ sourceUuid: stamp, packageName, name }) => {
-            let sourceUuid = stamp;
-            if (!sourceUuid || !currentSources.has(sourceUuid)) {
-                const owners = packageName
-                    ? packageOwners.get(packageName)
-                    : undefined;
-                if (owners?.size === 1) [sourceUuid] = [...owners];
-                else if (!stamp && owners === undefined)
-                    sourceUuid = unstampedSourceUuid;
-                else sourceUuid = null;
-            }
-            return sourceUuid && requestedSources.has(sourceUuid)
-                ? [[name, sourceUuid] as const]
-                : [];
-        }),
+        explores.flatMap(
+            ({ sourceUuid: stamp, packageName, name, isError }) => {
+                let sourceUuid = stamp;
+                if (!sourceUuid || !currentSources.has(sourceUuid)) {
+                    const owners = packageName
+                        ? packageOwners.get(packageName)
+                        : undefined;
+                    if (owners?.size === 1) [sourceUuid] = [...owners];
+                    else if (!stamp && !isError && owners === undefined)
+                        sourceUuid = unstampedSourceUuid;
+                    else sourceUuid = null;
+                }
+                return sourceUuid && requestedSources.has(sourceUuid)
+                    ? [[name, sourceUuid] as const]
+                    : [];
+            },
+        ),
     );
 };
 

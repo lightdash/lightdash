@@ -800,6 +800,12 @@ The removal of the source deletes them. The error tells you to rename the
 source, package or model, then refresh the project. With the flag off, these
 error explores belong to no source and the error tells you to deploy again.
 
+With the flag on, every error explore that a refresh makes carries the source of
+its model, on the single-connection path and the multi-connection path. An
+error explore that was saved with no source belongs to no source. It is not an
+explore of the first source, so a refresh does not keep it for a skipped source
+and does not refuse a model of the same name. The next refresh replaces it.
+
 The "Refresh dbt" and "Test & deploy" compiles read the flag for the requesting
 user and the project's organisation, on the single-connection path and the
 multi-connection path. User and organisation Console overrides apply. A change
