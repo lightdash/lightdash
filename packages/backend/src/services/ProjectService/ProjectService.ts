@@ -20925,9 +20925,24 @@ export class ProjectService
         const configs = Object.fromEntries(
             definitions.map(({ name, config }) => [name, config]),
         );
+        const rawReferences = getParameterReferences(sql);
+        // A range is only read through its two ends, as in explores
+        const bareRanges = [...new Set(rawReferences)].filter(
+            (reference) => configs[reference]?.type === 'date_range',
+        );
+        if (bareRanges.length > 0) {
+            throw new ParameterError(
+                `Virtual view references date range parameters on their own: ${bareRanges
+                    .map(
+                        (name) =>
+                            `"${name}" can't be used on its own — use \${lightdash.parameters.${name}.start} or \${lightdash.parameters.${name}.end}`,
+                    )
+                    .join('; ')}`,
+            );
+        }
         const references = [
             ...new Set(
-                getParameterReferences(sql).map((reference) =>
+                rawReferences.map((reference) =>
                     getReferencedParameterName(reference, configs),
                 ),
             ),

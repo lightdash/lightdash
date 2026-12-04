@@ -6543,6 +6543,18 @@ describe('ProjectService', () => {
             ).resolves.toBeUndefined();
         });
 
+        test('refuses a bare reference to a range, like explores do', async () => {
+            await expect(
+                withPeriod().validateVirtualViewParameterReferences(
+                    projectUuid,
+                    'select * from orders where day <= ${ld.parameters.period}',
+                    { period },
+                ),
+            ).rejects.toThrow(
+                '"period" can\'t be used on its own — use ${lightdash.parameters.period.start} or ${lightdash.parameters.period.end}',
+            );
+        });
+
         test('still refuses a value for a parameter the SQL never reads', async () => {
             await expect(
                 withPeriod().validateVirtualViewParameterReferences(
