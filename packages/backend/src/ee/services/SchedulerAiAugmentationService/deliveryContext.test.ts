@@ -96,7 +96,7 @@ describe('getDashboardRuntimeOverrides', () => {
         });
     });
 
-    it('leaves date range values out of the pinned parameters', () => {
+    it('pins date range values apart from the other parameters', () => {
         const overrides = getDashboardRuntimeOverrides(
             dashboard,
             dashboardScheduler({ parameters: { period: range } }),
@@ -105,6 +105,9 @@ describe('getDashboardRuntimeOverrides', () => {
         expect(overrides.dashboardParameters).toEqual({
             region: 'EMEA',
             currency: 'USD',
+        });
+        expect(overrides.dashboardDateRangeParameters).toEqual({
+            period: range,
         });
         expect(
             getChartRuntimeOverrides({

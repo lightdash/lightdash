@@ -3,6 +3,7 @@ import {
     DateGranularity,
     FilterOperator,
     UnitOfTime,
+    type DateRangeParameterValue,
     type AiDashboardRuntimeOverrides,
     type DashboardFilters,
     type DashboardParameterControl,
@@ -467,6 +468,43 @@ describe('addControlsToDashboardRuntimeOverrides', () => {
                 tileParameterReferences: { 'tile-1': ['region'] },
             })?.tileParameters,
         ).toHaveLength(2);
+    });
+
+    it('sends a picked range control as a dashboard range value', () => {
+        const lastMonth: DateRangeParameterValue = {
+            operator: FilterOperator.IN_THE_PAST,
+            values: [1],
+            settings: { unitOfTime: UnitOfTime.months, completed: true },
+        };
+        const periodControl: DashboardParameterControl = {
+            id: 'control-period',
+            label: null,
+            value: {
+                operator: FilterOperator.IN_THE_PAST,
+                values: [7],
+                settings: { unitOfTime: UnitOfTime.days, completed: false },
+            },
+            valueType: { type: 'date_range', multiple: false },
+            parameters: { period: 'all' },
+        };
+        const parameterControlInputs = getParameterControlInputs(
+            [periodControl],
+            {},
+            ['period'],
+            { 'control-period': lastMonth },
+        );
+        expect(
+            addControlsToDashboardRuntimeOverrides({
+                ...withoutControls,
+                runtimeOverrides: null,
+                parameterControls: [periodControl],
+                parameterControlInputs,
+                tileParameterReferences: {
+                    'tile-1': ['period'],
+                    'tile-2': ['period'],
+                },
+            }),
+        ).toEqual({ dashboardDateRangeParameters: { period: lastMonth } });
     });
 
     it('sends the values each tile runs with after a pick on a scoped control', () => {

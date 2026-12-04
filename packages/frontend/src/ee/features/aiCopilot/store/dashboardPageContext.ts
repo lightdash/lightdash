@@ -15,6 +15,7 @@ import {
     type DashboardTab,
     type DashboardTile,
     type DateGranularity,
+    type DateRangeParameterValue,
     type DateZoom,
     type DateZoomConfig,
     type ParametersValuesMap,
@@ -150,24 +151,48 @@ export const addControlsToDashboardRuntimeOverrides = ({
         runtimeGranularities: controlGranularities,
         tiles: tileRefs,
     });
+    const parametersByTileUuid = getParametersByTileUuid(
+        parameterControlInputs,
+    );
+    const unpickedParametersByTileUuid = getParametersByTileUuid(
+        parameterControlInputs &&
+            parameterControls && {
+                ...parameterControlInputs,
+                controls: parameterControls,
+                overrides: {},
+                tilePicks: {},
+            },
+    );
     const tileParameters = getAiDashboardTileParameters({
         tiles: tileRefs.filter((tile) => queryTileUuids.includes(tile.uuid)),
-        parametersByTileUuid: getParametersByTileUuid(parameterControlInputs),
-        unpickedParametersByTileUuid: getParametersByTileUuid(
-            parameterControlInputs &&
-                parameterControls && {
-                    ...parameterControlInputs,
-                    controls: parameterControls,
-                    overrides: {},
-                    tilePicks: {},
-                },
-        ),
+        parametersByTileUuid,
+        unpickedParametersByTileUuid,
     });
-    if (!dateZoomControls && !tileParameters) return runtimeOverrides;
+    // Range picks on controls reach the agent as dashboard-wide range values
+    const pickedRanges = Object.entries(parametersByTileUuid ?? {}).reduce<
+        Record<string, DateRangeParameterValue>
+    >((acc, [tileUuid, parameters]) => {
+        const unpicked = unpickedParametersByTileUuid?.[tileUuid] ?? {};
+        Object.entries(pickDateRangeParameterValues(parameters)).forEach(
+            ([name, value]) => {
+                if (!isEqual(unpicked[name], value)) acc[name] = value;
+            },
+        );
+        return acc;
+    }, {});
+    const hasPickedRanges = Object.keys(pickedRanges).length > 0;
+    if (!dateZoomControls && !tileParameters && !hasPickedRanges)
+        return runtimeOverrides;
     return {
         ...runtimeOverrides,
         ...(dateZoomControls && { dateZoomControls }),
         ...(tileParameters && { tileParameters }),
+        ...(hasPickedRanges && {
+            dashboardDateRangeParameters: {
+                ...runtimeOverrides?.dashboardDateRangeParameters,
+                ...pickedRanges,
+            },
+        }),
     };
 };
 
