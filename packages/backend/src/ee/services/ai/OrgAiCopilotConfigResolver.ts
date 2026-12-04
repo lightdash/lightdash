@@ -317,8 +317,8 @@ export class OrgAiCopilotConfigResolver {
         }: {
             projectUuid: string | null;
             /**
-             * Explicit credential pin; wins over the project and default
-             * selection. Optional here only because the resolver's own
+             * Explicit credential pin; wins over the organization default, and
+             * must match the project's own credential when it has one. Optional here only because the resolver's own
              * non-agent methods never carry one — the public `AiConfigScope`
              * keeps it required.
              */
@@ -344,6 +344,21 @@ export class OrgAiCopilotConfigResolver {
             pin: 'agent' | 'project' | null;
         }> => {
             if (credentialUuid) {
+                // An agent's credential must not move a project off its own.
+                if (projectUuid && onUnreadable === 'fail-closed') {
+                    const projectCredentialUuid =
+                        await this.aiOrganizationProviderCredentialModel.findProjectCredentialUuid(
+                            projectUuid,
+                        );
+                    if (
+                        projectCredentialUuid &&
+                        projectCredentialUuid !== credentialUuid
+                    ) {
+                        throw new MissingConfigError(
+                            "This agent is set to a different AI provider credential than its project. Clear the agent's credential or change it to the project's; AI features are unavailable for this agent until then.",
+                        );
+                    }
+                }
                 return {
                     resolution:
                         await this.aiOrganizationProviderCredentialModel.findDecrypted(

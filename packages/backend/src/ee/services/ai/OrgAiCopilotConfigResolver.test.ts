@@ -466,11 +466,19 @@ describe('OrgAiCopilotConfigResolver', () => {
                             unreadableExplicitCredential,
                         ),
                     ),
+                findProjectCredentialUuid: vi
+                    .fn()
+                    .mockResolvedValue(
+                        projectCredential?.uuid ??
+                            unreadableProjectCredential?.uuid ??
+                            null,
+                    ),
             } as Pick<
                 AiOrganizationProviderCredentialModel,
                 | 'findDefaultDecrypted'
                 | 'findForProjectDecrypted'
                 | 'findDecrypted'
+                | 'findProjectCredentialUuid'
             > as AiOrganizationProviderCredentialModel,
             aiModelCatalog: {
                 getAccessibleModelIds: vi
@@ -722,18 +730,10 @@ describe('OrgAiCopilotConfigResolver', () => {
         });
 
         describe('agent credential pin', () => {
-            it('wins over the project selection', async () => {
+            it('serves a project whose own credential is the same one', async () => {
                 const result = await makeResolver({
                     orgKeys: null,
-                    projectCredential: credential({
-                        uuid: 'cred-osaka',
-                        label: 'Japan (Osaka)',
-                        config: {
-                            apiKey: 'osaka-key',
-                            region: 'ap-northeast-3',
-                            allowedModels: ['claude-sonnet-4-5'],
-                        },
-                    }),
+                    projectCredential: credential(),
                     explicitCredential: credential(),
                 }).getCopilotConfig({
                     organizationUuid: 'org-uuid',
@@ -743,6 +743,23 @@ describe('OrgAiCopilotConfigResolver', () => {
 
                 expect(result.providers.bedrock?.region).toBe('ap-northeast-1');
                 expect(bedrockApiKey(result)).toBe('cred-bedrock-key');
+            });
+
+            it("fails closed when it differs from the project's own credential", async () => {
+                await expect(
+                    makeResolver({
+                        orgKeys: null,
+                        projectCredential: credential({
+                            uuid: 'cred-osaka',
+                            label: 'Japan (Osaka)',
+                        }),
+                        explicitCredential: credential(),
+                    }).getCopilotConfig({
+                        organizationUuid: 'org-uuid',
+                        projectUuid: 'project-jp',
+                        credentialUuid: 'cred-tokyo',
+                    }),
+                ).rejects.toThrow(/different AI provider credential/);
             });
 
             // A pinned uuid that resolves to nothing is an org mismatch or a

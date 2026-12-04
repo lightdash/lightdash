@@ -6816,6 +6816,7 @@ export class AiAgentService extends BaseService {
                 organizationUuid,
                 body.providerCredentialUuid,
                 body.modelConfig ?? null,
+                body.projectUuid,
             );
         }
 
@@ -8561,14 +8562,17 @@ export class AiAgentService extends BaseService {
             (body.modelConfig !== undefined
                 ? body.modelConfig
                 : agent.modelConfig) ?? null;
+        const nextProjectUuid = body.projectUuid ?? agent.projectUuid;
         const pinOrModelChanged =
             nextProviderCredentialUuid !== agent.providerCredentialUuid ||
+            nextProjectUuid !== agent.projectUuid ||
             !isEqual(nextModelConfig, agent.modelConfig ?? null);
         if (nextProviderCredentialUuid && pinOrModelChanged) {
             await this.aiOrganizationSettingsService.validateAgentProviderCredential(
                 organizationUuid,
                 nextProviderCredentialUuid,
                 nextModelConfig,
+                nextProjectUuid,
             );
         }
 
