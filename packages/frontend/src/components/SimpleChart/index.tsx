@@ -269,12 +269,14 @@ const SimpleChart: FC<SimpleChartProps> = memo(
                 cartesianChartConfig?.dirtyEchartsConfig?.legend?.selected,
                 persistLegendSelection,
             );
-        // Measured canvas width so outside legends can size their labels
+        // Measured canvas size so legends can size their labels and rows
         const [chartWidth, setChartWidth] = useState<number | null>(null);
+        const [chartHeight, setChartHeight] = useState<number | null>(null);
         const baseEChartsOptions = useEchartsCartesianConfig(
             selectedLegends,
             props.isInDashboard,
             chartWidth,
+            chartHeight,
         );
         // Axis titles sort the query when the host can take a sort
         const layout = cartesianChartConfig?.validConfig?.layout;
@@ -383,8 +385,11 @@ const SimpleChart: FC<SimpleChartProps> = memo(
             const observer = new ResizeObserver((entries) => {
                 // A target detached before cleanup reports 0x0
                 if (entries[0] && !entries[0].target.isConnected) return;
-                const width = entries[0]?.contentRect.width;
-                if (width !== undefined) setChartWidth(Math.round(width));
+                const rect = entries[0]?.contentRect;
+                if (rect !== undefined) {
+                    setChartWidth(Math.round(rect.width));
+                    setChartHeight(Math.round(rect.height));
+                }
                 resizeChart();
             });
             observer.observe(dom);
