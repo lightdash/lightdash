@@ -8,6 +8,7 @@ import {
     DeploySessionStatus,
     DimensionType,
     ExploreType,
+    FeatureFlags,
     FieldType,
     getCatalogMissingEntries,
     getDeferredExploreName,
@@ -827,7 +828,12 @@ describe('Multi-connection compile on the real schema', () => {
         },
     );
 
-    describe('entry points', () => {
+    const flagModes = [
+        { flag: 'individual-dbt-source-compile off', enabled: false },
+        { flag: 'individual-dbt-source-compile on', enabled: true },
+    ];
+
+    describe.each(flagModes)('entry points, $flag', (flagMode) => {
         type PrimaryBuild = {
             adapter: DbtManifestProjectAdapter;
             connection: ScopedWarehouseConnection;
@@ -947,9 +953,16 @@ describe('Multi-connection compile on the real schema', () => {
                     database,
                 }),
                 featureFlagModel: {
-                    get: async () => ({
+                    get: async ({
+                        featureFlagId,
+                    }: {
+                        featureFlagId: string;
+                    }) => ({
                         id: 'flag',
-                        enabled: true,
+                        enabled:
+                            featureFlagId !==
+                                FeatureFlags.IndividualDbtSourceCompile ||
+                            flagMode.enabled,
                     }),
                 },
                 catalogModel: {
