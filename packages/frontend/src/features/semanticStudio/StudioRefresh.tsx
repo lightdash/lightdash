@@ -4,6 +4,7 @@ import { IconHistory, IconRefresh } from '@tabler/icons-react';
 import { type FC } from 'react';
 import { Link } from 'react-router';
 import MantineIcon from '../../components/common/MantineIcon';
+import { useModelSourceCompileState } from '../../hooks/useModelSourceCompileState';
 import { useProject } from '../../hooks/useProject';
 import { useRefreshServer } from '../../hooks/useRefreshServer';
 import { useAbilityContext } from '../../providers/Ability/useAbilityContext';
@@ -14,12 +15,14 @@ export const StudioRefreshItems: FC<{ projectUuid: string }> = ({
     projectUuid,
 }) => {
     const { data: project } = useProject(projectUuid);
+    const compileState = useModelSourceCompileState(projectUuid);
     const ability = useAbilityContext();
     const { mutate: refresh, isLoading } = useRefreshServer();
     const { activeJob } = useActiveJob();
     if (
         !project ||
-        project.dbtConnection.type === DbtProjectType.NONE ||
+        (project.dbtConnection.type === DbtProjectType.NONE &&
+            compileState !== 'model_sources') ||
         project.dbtConnection.type === DbtProjectType.MANIFEST ||
         ability.cannot('manage', 'Job') ||
         ability.cannot('manage', 'CompileProject')
@@ -29,10 +32,11 @@ export const StudioRefreshItems: FC<{ projectUuid: string }> = ({
         isLoading ||
         activeJob?.jobStatus === JobStatusType.STARTED ||
         activeJob?.jobStatus === JobStatusType.RUNNING;
-    const isNative =
-        project.dbtConnection.type === DbtProjectType.GITHUB &&
-        project.dbtConnection.semanticLayer === 'lightdash';
-    const label = isNative ? 'Refresh models' : 'Refresh dbt';
+    const refreshesModels =
+        compileState === 'model_sources' ||
+        (project.dbtConnection.type === DbtProjectType.GITHUB &&
+            project.dbtConnection.semanticLayer === 'lightdash');
+    const label = refreshesModels ? 'Refresh models' : 'Refresh dbt';
     return (
         <>
             <Menu.Divider />

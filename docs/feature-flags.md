@@ -1001,6 +1001,12 @@ job tests the warehouse and then compiles those sources. When no source is
 left for Lightdash to compile, the job only tests the warehouse. With the flag
 off, a project with no dbt connection of its own only tests the warehouse.
 
+`lightdash refresh` on a project with no dbt connection of its own reads the
+project's sources. It asks Lightdash to refresh when Lightdash compiles one of
+them. Otherwise it stops with "Lightdash project must be connected to a remote
+repository", as with the flag off. The refresh item in the Semantic Studio
+menu follows the same rule.
+
 While the project has no dbt connection of its own and keeps the record of
 the explore names of its removed first source, the name of that source is
 reserved. The sources API refuses to add a source with that name or to rename a

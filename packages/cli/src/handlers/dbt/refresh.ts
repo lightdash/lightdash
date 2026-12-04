@@ -15,6 +15,7 @@ import { LightdashAnalytics } from '../../analytics/analytics';
 import { getConfig } from '../../config';
 import GlobalState from '../../globalState';
 import * as styles from '../../styles';
+import { getProjectSources, serverRefreshesSources } from '../sourceSelection';
 import { checkLightdashVersion, lightdashApi } from './apiClient';
 
 export const getProject = async (projectUuid: string) =>
@@ -150,7 +151,10 @@ export const refreshHandler = async (options: RefreshHandlerOptions) => {
 
     const project = await getProject(projectUuid);
 
-    if (project.dbtConnection.type === DbtProjectType.NONE) {
+    if (
+        project.dbtConnection.type === DbtProjectType.NONE &&
+        !serverRefreshesSources(await getProjectSources(projectUuid))
+    ) {
         throw new ParameterError(
             'Lightdash project must be connected to a remote repository. eg: GitHub, Gitlab, etc',
         );
