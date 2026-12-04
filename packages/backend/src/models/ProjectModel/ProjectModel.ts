@@ -2101,8 +2101,15 @@ export class ProjectModel {
         projectUuid: string,
         data: UpdateProject,
         actorUserUuid: string | null,
+        removedProjectDbtSourceUuid?: string,
     ): Promise<void> {
-        await this.updateProject(projectUuid, data, null, actorUserUuid);
+        await this.updateProject(
+            projectUuid,
+            data,
+            null,
+            actorUserUuid,
+            removedProjectDbtSourceUuid,
+        );
     }
 
     /** Saves a project and, in the same transaction, rewrites each preview's credentials where `pushToPreview` returns new ones. The project's previous credentials are read under a row lock, so concurrent saves see each other's writes. */
@@ -2111,12 +2118,14 @@ export class ProjectModel {
         data: UpdateProject,
         pushToPreview: PushToPreview,
         actorUserUuid: string | null,
+        removedProjectDbtSourceUuid?: string,
     ): Promise<PreviewCredentialsPush> {
         const push = await this.updateProject(
             projectUuid,
             data,
             pushToPreview,
             actorUserUuid,
+            removedProjectDbtSourceUuid,
         );
         warehouseCredentialsCache?.del(projectUuid);
         if (push.kind === 'pushed') {
@@ -2132,7 +2141,12 @@ export class ProjectModel {
         data: UpdateProject,
         pushToPreview: PushToPreview | null,
         actorUserUuid: string | null,
+        removedProjectDbtSourceUuid: string | undefined,
     ): Promise<PreviewCredentialsPush> {
+        const noDbtConnection =
+            removedProjectDbtSourceUuid === undefined
+                ? null
+                : this.encryptNoDbtConnection();
         let previousConnectionString: string | undefined;
         try {
             previousConnectionString = getMotherduckConnectionString(
@@ -2153,6 +2167,14 @@ export class ProjectModel {
             const previousUpstreamCredentials = pushToPreview
                 ? await this.lockStoredWarehouseCredentials(trx, projectUuid)
                 : null;
+
+            if (removedProjectDbtSourceUuid !== undefined)
+                await ProjectModel.removeDbtSourceInTransaction(
+                    trx,
+                    projectUuid,
+                    removedProjectDbtSourceUuid,
+                    noDbtConnection,
+                );
 
             let encryptedCredentials: Buffer;
             try {
@@ -4399,86 +4421,101 @@ export class ProjectModel {
         source: 'project' | 'additional',
         database: Knex = this.database,
     ): Promise<void> {
-        let noDbtConnection: Buffer | null = null;
-        if (source === 'project') {
-            try {
-                noDbtConnection = this.encryptionUtil.encrypt(
-                    JSON.stringify({ type: DbtProjectType.NONE }),
+        const noDbtConnection =
+            source === 'project' ? this.encryptNoDbtConnection() : null;
+        await ProjectModel.inTransaction(database, (trx) =>
+            ProjectModel.removeDbtSourceInTransaction(
+                trx,
+                projectUuid,
+                dbtSourceUuid,
+                noDbtConnection,
+            ),
+        );
+    }
+
+    private encryptNoDbtConnection(): Buffer {
+        try {
+            return this.encryptionUtil.encrypt(
+                JSON.stringify({ type: DbtProjectType.NONE }),
+            );
+        } catch (e) {
+            throw new UnexpectedServerError('Could not save credentials.');
+        }
+    }
+
+    private static async removeDbtSourceInTransaction(
+        trx: Transaction,
+        projectUuid: string,
+        dbtSourceUuid: string,
+        noDbtConnection: Buffer | null,
+    ): Promise<void> {
+        const compileLock = await trx.raw<{
+            rows: { locked: boolean }[];
+        }>(
+            `SELECT pg_try_advisory_xact_lock(${CACHED_EXPLORES_PG_LOCK_NAMESPACE}, project_id) AS locked FROM ?? WHERE project_uuid = ?`,
+            [ProjectTableName, projectUuid],
+        );
+        if (compileLock.rows[0]?.locked === false) {
+            throw new ConflictError(
+                'A compile of this project is running. Try again when it ends.',
+            );
+        }
+        await ProjectModel.lockAndEnsureCachedExplores(trx, projectUuid);
+        const exploreNames = await ProjectModel.cachedExploreNamesForDbtSources(
+            trx,
+            projectUuid,
+            [dbtSourceUuid],
+        );
+        if (noDbtConnection !== null) {
+            const updated = await trx(ProjectTableName)
+                .where('project_uuid', projectUuid)
+                .update({
+                    dbt_connection_type: DbtProjectType.NONE,
+                    dbt_connection: noDbtConnection,
+                });
+            if (updated === 0) {
+                throw new NotFoundError(
+                    `Cannot find project with id: ${projectUuid}`,
                 );
-            } catch (e) {
-                throw new UnexpectedServerError('Could not save credentials.');
+            }
+            await trx(ProjectDbtSourcesTableName)
+                .where('project_uuid', projectUuid)
+                .where('is_primary', true)
+                .delete();
+        } else {
+            const deleted = await trx(ProjectDbtSourcesTableName)
+                .where('project_uuid', projectUuid)
+                .where('project_dbt_source_uuid', dbtSourceUuid)
+                .where('is_primary', false)
+                .delete();
+            if (deleted === 0) {
+                throw new NotFoundError(
+                    `Cannot find dbt source with id: ${dbtSourceUuid}`,
+                );
             }
         }
-        await ProjectModel.inTransaction(database, async (trx) => {
-            const compileLock = await trx.raw<{
-                rows: { locked: boolean }[];
-            }>(
-                `SELECT pg_try_advisory_xact_lock(${CACHED_EXPLORES_PG_LOCK_NAMESPACE}, project_id) AS locked FROM ?? WHERE project_uuid = ?`,
-                [ProjectTableName, projectUuid],
-            );
-            if (compileLock.rows[0]?.locked === false) {
-                throw new ConflictError(
-                    'A compile of this project is running. Try again when it ends.',
-                );
-            }
-            await ProjectModel.lockAndEnsureCachedExplores(trx, projectUuid);
-            const exploreNames =
-                await ProjectModel.cachedExploreNamesForDbtSources(
-                    trx,
-                    projectUuid,
-                    [dbtSourceUuid],
-                );
-            if (noDbtConnection !== null) {
-                const updated = await trx(ProjectTableName)
-                    .where('project_uuid', projectUuid)
-                    .update({
-                        dbt_connection_type: DbtProjectType.NONE,
-                        dbt_connection: noDbtConnection,
-                    });
-                if (updated === 0) {
-                    throw new NotFoundError(
-                        `Cannot find project with id: ${projectUuid}`,
-                    );
-                }
-                await trx(ProjectDbtSourcesTableName)
-                    .where('project_uuid', projectUuid)
-                    .where('is_primary', true)
-                    .delete();
-            } else {
-                const deleted = await trx(ProjectDbtSourcesTableName)
-                    .where('project_uuid', projectUuid)
-                    .where('project_dbt_source_uuid', dbtSourceUuid)
-                    .where('is_primary', false)
-                    .delete();
-                if (deleted === 0) {
-                    throw new NotFoundError(
-                        `Cannot find dbt source with id: ${dbtSourceUuid}`,
-                    );
-                }
-            }
-            if (exploreNames.length > 0) {
-                await trx(CachedExploreTableName)
-                    .where('project_uuid', projectUuid)
-                    .whereRaw('name = ANY(?)', [exploreNames])
-                    .whereRaw("NOT (COALESCE(explore->>'type', '') = ANY(?))", [
-                        [...USER_MANAGED_EXPLORE_TYPES],
-                    ])
-                    .delete();
-            }
-            if (source === 'additional') {
-                await trx('explore_name_allocations')
-                    .where('project_uuid', projectUuid)
-                    .where('source_key', dbtSourceUuid)
-                    .delete();
-            }
-            await trx(DbtSourceRefCatalogsTableName)
+        if (exploreNames.length > 0) {
+            await trx(CachedExploreTableName)
                 .where('project_uuid', projectUuid)
-                .where('dbt_source_uuid', dbtSourceUuid)
+                .whereRaw('name = ANY(?)', [exploreNames])
+                .whereRaw("NOT (COALESCE(explore->>'type', '') = ANY(?))", [
+                    [...USER_MANAGED_EXPLORE_TYPES],
+                ])
                 .delete();
-            await ProjectMergedManifestsTable(trx)
+        }
+        if (noDbtConnection === null) {
+            await trx('explore_name_allocations')
                 .where('project_uuid', projectUuid)
+                .where('source_key', dbtSourceUuid)
                 .delete();
-        });
+        }
+        await trx(DbtSourceRefCatalogsTableName)
+            .where('project_uuid', projectUuid)
+            .where('dbt_source_uuid', dbtSourceUuid)
+            .delete();
+        await ProjectMergedManifestsTable(trx)
+            .where('project_uuid', projectUuid)
+            .delete();
     }
 
     async saveExploreStreamToCache(

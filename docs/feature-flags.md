@@ -992,7 +992,14 @@ first source counts when it sets the project's own dbt connection to "none".
 
 A project update that sets the dbt connection to "none" removes the first
 source in the same way as the removal endpoint. This does not apply to a
-preview project.
+preview project. The removal and the rest of the update are one save: when
+Lightdash refuses the update, the first source and its explores stay.
+
+"Test & deploy" chooses its steps like a refresh. When the project has no dbt
+connection of its own and Lightdash compiles one of its other sources, the
+job tests the warehouse and then compiles those sources. When no source is
+left for Lightdash to compile, the job only tests the warehouse. With the flag
+off, a project with no dbt connection of its own only tests the warehouse.
 
 While the project has no dbt connection of its own and keeps the record of
 the explore names of its removed first source, the name of that source is

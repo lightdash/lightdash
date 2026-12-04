@@ -2101,6 +2101,7 @@ export class ProjectService
         savedProject,
         updatedProject,
         actorUserUuid,
+        removedProjectDbtSourceUuid,
     }: {
         projectUuid: string;
         savedProject: Pick<
@@ -2109,16 +2110,22 @@ export class ProjectService
         >;
         updatedProject: UpdateProject;
         actorUserUuid: string | null;
+        removedProjectDbtSourceUuid?: string;
     }): Promise<void> {
         const pushToPreview = await this.getSsoPushToPreviews({
             savedProject,
             updatedProject,
         });
+        const removedSource: [] | [string] =
+            removedProjectDbtSourceUuid === undefined
+                ? []
+                : [removedProjectDbtSourceUuid];
         if (!pushToPreview) {
             await this.projectModel.update(
                 projectUuid,
                 updatedProject,
                 actorUserUuid,
+                ...removedSource,
             );
             return;
         }
@@ -2127,6 +2134,7 @@ export class ProjectService
             updatedProject,
             pushToPreview,
             actorUserUuid,
+            ...removedSource,
         );
         switch (push.kind) {
             case 'skipped':
@@ -6951,9 +6959,12 @@ export class ProjectService
             userUuid: account.user.id,
             steps: [
                 { stepType: JobStepType.TESTING_ADAPTOR },
-                ...(savedProject.dbtConnection.type === DbtProjectType.NONE
-                    ? []
-                    : [{ stepType: JobStepType.COMPILING }]),
+                ...((await this.serverCompilesProject(
+                    savedProject,
+                    account.user.id,
+                ))
+                    ? [{ stepType: JobStepType.COMPILING }]
+                    : []),
             ],
         };
         const createProject = await this._resolveWarehouseClientCredentials(
@@ -6982,16 +6993,17 @@ export class ProjectService
             updatedProject.dbtConnection,
         );
 
-        await this.removeProjectDbtSourceWhenDisconnected(
-            account.user.id,
-            savedProject,
-            updatedProject.dbtConnection.type,
-        );
         await this.updateAndPushSsoCredentialsToPreviews({
             projectUuid,
             savedProject,
             updatedProject,
             actorUserUuid: account.user.id,
+            removedProjectDbtSourceUuid:
+                await this.getProjectDbtSourceRemovedByDisconnect(
+                    account.user.id,
+                    savedProject,
+                    updatedProject.dbtConnection.type,
+                ),
         });
         if (
             savedProject.type === ProjectType.PREVIEW &&
@@ -7226,6 +7238,10 @@ export class ProjectService
 
         const updatedProject =
             await this.projectModel.getWithSensitiveFields(projectUuid);
+        const compilesSources = await this.serverCompilesProject(
+            updatedProject,
+            user.userUuid,
+        );
 
         // This job is the job model we use to compile projects
         // This is not the graphile Job id we use on scheduler
@@ -7238,9 +7254,9 @@ export class ProjectService
             userUuid: user.userUuid,
             steps: [
                 { stepType: JobStepType.TESTING_ADAPTOR },
-                ...(updatedProject.dbtConnection.type === DbtProjectType.NONE
-                    ? []
-                    : [{ stepType: JobStepType.COMPILING }]),
+                ...(compilesSources
+                    ? [{ stepType: JobStepType.COMPILING }]
+                    : []),
             ],
         };
 
@@ -7325,7 +7341,7 @@ export class ProjectService
             timings.testAdapter.end = performance.now();
             // Source git clones built only to read manifests for the merge.
             const manifestFetchAdapters: ProjectAdapter[] = [];
-            if (updatedProject.dbtConnection.type !== DbtProjectType.NONE) {
+            if (compilesSources) {
                 const compileResult = await this.jobModel.tryJobStep(
                     job.jobUuid,
                     JobStepType.COMPILING,
@@ -14517,14 +14533,37 @@ export class ProjectService
         );
     }
 
-    private async removeProjectDbtSourceWhenDisconnected(
+    private async serverCompilesProject(
+        project: Pick<
+            Project,
+            'projectUuid' | 'organizationUuid' | 'dbtConnection'
+        >,
+        userUuid: string,
+    ): Promise<boolean> {
+        return (
+            (await loadModelSourceCompileState(
+                {
+                    featureFlagModel: this.featureFlagModel,
+                    projectDbtSourcesModel: this.projectDbtSourcesModel,
+                },
+                {
+                    projectUuid: project.projectUuid,
+                    dbtConnectionType: project.dbtConnection.type,
+                    userUuid,
+                    organizationUuid: project.organizationUuid,
+                },
+            )) !== 'cli_only'
+        );
+    }
+
+    private async getProjectDbtSourceRemovedByDisconnect(
         userUuid: string,
         savedProject: Pick<
             Project,
             'projectUuid' | 'organizationUuid' | 'type' | 'dbtConnection'
         >,
         nextDbtConnectionType: DbtProjectType,
-    ): Promise<void> {
+    ): Promise<string | undefined> {
         if (
             savedProject.type === ProjectType.PREVIEW ||
             savedProject.dbtConnection.type === DbtProjectType.NONE ||
@@ -14534,15 +14573,11 @@ export class ProjectService
                 savedProject.organizationUuid,
             ))
         )
-            return;
+            return undefined;
         const { dbtSourceUuid } = await this.projectModel.getDbtSourceIdentity(
             savedProject.projectUuid,
         );
-        await this.projectModel.removeDbtSourceAndItsExplores(
-            savedProject.projectUuid,
-            dbtSourceUuid,
-            'project',
-        );
+        return dbtSourceUuid;
     }
 
     private async previewCopiesUpstreamExplores(
