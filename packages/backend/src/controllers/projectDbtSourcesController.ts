@@ -1,6 +1,7 @@
 import {
     ApiCreateProjectDbtSource,
     ApiErrorPayload,
+    ApiProjectCliDeployedExploresResponse,
     ApiProjectDbtSourceResponse,
     ApiProjectDbtSourcesResponse,
     ApiProjectDbtSourceWithConnectionResponse,
@@ -55,6 +56,25 @@ export class ProjectDbtSourcesController extends BaseController {
         const results = await this.services
             .getProjectDbtSourcesService()
             .getProjectDbtSources(req.account, projectUuid);
+        return {
+            status: 'ok',
+            results,
+        };
+    }
+
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @SuccessResponse('200', 'Success')
+    @Get('/cli-deployed-explores')
+    @OperationId('GetProjectCliDeployedExplores')
+    async getProjectCliDeployedExplores(
+        @Path() projectUuid: UUID,
+        @Request() req: express.Request,
+    ): Promise<ApiProjectCliDeployedExploresResponse> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        const results = await this.services
+            .getProjectDbtSourcesService()
+            .getCliDeployedExplores(req.account, projectUuid);
         return {
             status: 'ok',
             results,

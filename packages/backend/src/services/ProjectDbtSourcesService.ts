@@ -14,6 +14,7 @@ import {
     getWarehouseLocation,
     normalizeWarehouseLocation,
     ParameterError,
+    ProjectCliDeployedExplores,
     ProjectDbtSource,
     ProjectDbtSourceSummary,
     ProjectDbtSourceWithConnection,
@@ -589,6 +590,34 @@ export class ProjectDbtSourcesService extends BaseService {
             ...ProjectDbtSourcesService.gitIdentity(project.dbtConnection),
         };
         return [primary, ...sources.map(ProjectDbtSourcesService.toSummary)];
+    }
+
+    async getCliDeployedExplores(
+        account: Account,
+        projectUuid: string,
+    ): Promise<ProjectCliDeployedExplores | null> {
+        const organizationUuid = await this.checkProjectAccess(
+            account,
+            projectUuid,
+            'view',
+        );
+        if (
+            !(await this.isIndividualDbtSourceCompileEnabled(
+                account,
+                organizationUuid,
+            ))
+        )
+            return null;
+        const project = await this.projectModel.get(projectUuid);
+        if (project.dbtConnection.type !== DbtProjectType.NONE) return null;
+        const identity =
+            await this.projectModel.getDbtSourceIdentity(projectUuid);
+        const exploreCount =
+            await this.projectModel.countCachedExploresForDbtSource(
+                projectUuid,
+                identity.dbtSourceUuid,
+            );
+        return exploreCount > 0 ? { exploreCount } : null;
     }
 
     async createProjectDbtSource(

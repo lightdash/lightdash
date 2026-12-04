@@ -1001,6 +1001,18 @@ source. With the flag on, the sources list of such a project shows only the
 stored sources, and the name of the removed first source is free unless the
 project keeps the record of its explore names.
 
+With the flag on, the Model sources page of a project with no dbt connection
+of its own shows a row "Deployed with the Lightdash CLI" when the project's own
+source has explores. These are the explores that the CLI deployed to the
+project and not to a CLI source. The row comes before the sources. It gives the
+number of explores and says that they change each time someone runs
+`lightdash deploy`. It has no edit or remove control, and the sources list does
+not include it. A project whose first source was removed has no such explores,
+so it gets no row. `GET /api/v1/projects/{projectUuid}/dbt-sources/cli-deployed-explores`
+gives the number. It gives null with the flag off, for a project with its own
+dbt connection, and when there are no such explores. The row shows no deploy
+time: the compile log does not record which source a deploy wrote.
+
 An uploaded manifest source is not one of these states. A refresh with the flag
 off compiles a manifest source as before, also when the source was added with
 this flag on.

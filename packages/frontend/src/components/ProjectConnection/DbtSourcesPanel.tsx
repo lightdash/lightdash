@@ -47,6 +47,7 @@ import { useIndividualDbtSourceCompileEnabled } from '../../hooks/useIndividualD
 import {
     useCreateProjectDbtSourceMutation,
     useDeleteProjectDbtSourceMutation,
+    useProjectCliDeployedExplores,
     useProjectDbtSource,
     useProjectDbtSources,
     useUpdateProjectDbtSourceMutation,
@@ -64,8 +65,17 @@ import {
     PROJECT_CONNECTION_ID,
     SOURCE_SEARCH_PARAM,
 } from '../Settings/warehouseSettingsPath';
-import { cliSourceConnection, isCliSource } from './cliSource';
-import { CliSourceIcon, CliSourceNote } from './CliSourceNote';
+import {
+    CLI_DEPLOYED_EXPLORES_LABEL,
+    cliDeployedExploresCount,
+    cliSourceConnection,
+    isCliSource,
+} from './cliSource';
+import {
+    CliDeployedExploresNote,
+    CliSourceIcon,
+    CliSourceNote,
+} from './CliSourceNote';
 import { CompileFeedbackContext } from './compileFeedback';
 import { CompileSaveButton } from './CompileSaveButton';
 import { failedSourcesOf } from './compileStatus';
@@ -239,6 +249,7 @@ type BindFailure = {
 };
 
 const NEW_DRAFT_KEY = '__new__';
+const CLI_DEPLOYED_EXPLORES_KEY = '__cli_deployed_explores__';
 
 const removesLastSourceOf = (sources: ProjectDbtSourceSummary[] | undefined) =>
     (sources?.length ?? 0) <= 1;
@@ -1131,6 +1142,10 @@ const DbtSourcesPanel: FC<{
         refetch: refetchSources,
     } = useProjectDbtSources(projectUuid);
     const anySourceRemovable = useIndividualDbtSourceCompileEnabled();
+    const {
+        data: cliDeployedExplores,
+        isInitialLoading: isLoadingCliDeployedExplores,
+    } = useProjectCliDeployedExplores(projectUuid, anySourceRemovable);
     const cliSourceNames = new Set(
         anySourceRemovable
             ? (sources ?? []).filter(isCliSource).map((source) => source.name)
@@ -1511,7 +1526,26 @@ const DbtSourcesPanel: FC<{
         ...(primarySource ? [primarySource] : []),
         ...additionalSources,
     ];
-    const rows = orderedSources.map(rowFor);
+    const cliDeployedExploresRow: SettingsListRow | null =
+        sourcesOnly && cliDeployedExplores
+            ? {
+                  key: CLI_DEPLOYED_EXPLORES_KEY,
+                  label: CLI_DEPLOYED_EXPLORES_LABEL,
+                  icon: <CliSourceIcon size={20} />,
+                  summary: cliDeployedExploresCount(
+                      cliDeployedExplores.exploreCount,
+                  ),
+                  detail: (
+                      <CliDeployedExploresNote
+                          exploreCount={cliDeployedExplores.exploreCount}
+                      />
+                  ),
+              }
+            : null;
+    const rows = [
+        ...(cliDeployedExploresRow ? [cliDeployedExploresRow] : []),
+        ...orderedSources.map(rowFor),
+    ];
     const [selectedKey, select] = useListSelection(
         rows.map((row) => row.key),
         linkedSource ?? undefined,
@@ -1531,7 +1565,10 @@ const DbtSourcesPanel: FC<{
         <CompileFeedbackContext.Provider value={compileFeedback}>
             <Box className={classes.panel}>
                 <Stack gap="md">
-                    {isInitialLoading && <SettingsListSkeleton />}
+                    {(isInitialLoading ||
+                        (isLoadingCliDeployedExplores && !listFailed)) && (
+                        <SettingsListSkeleton />
+                    )}
 
                     {listFailed && (
                         <SettingsList
@@ -1574,6 +1611,7 @@ const DbtSourcesPanel: FC<{
                     ) : null}
 
                     {!isInitialLoading &&
+                        !isLoadingCliDeployedExplores &&
                         !listFailed &&
                         (orderedSources.length > 0 || sourcesOnly) && (
                             <SettingsList

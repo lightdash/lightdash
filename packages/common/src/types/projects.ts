@@ -1387,6 +1387,15 @@ export type ApiProjectDbtSourcesResponse = {
     results: ProjectDbtSourceSummary[];
 };
 
+export type ProjectCliDeployedExplores = {
+    exploreCount: number;
+};
+
+export type ApiProjectCliDeployedExploresResponse = {
+    status: 'ok';
+    results: ProjectCliDeployedExplores | null;
+};
+
 export type ApiProjectDbtSourceResponse = {
     status: 'ok';
     results: ProjectDbtSourceSummary;

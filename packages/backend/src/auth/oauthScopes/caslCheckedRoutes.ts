@@ -514,6 +514,7 @@ export const OAUTH_CASL_CHECKED_ROUTES: readonly string[] = [
     'ProjectDashboardControllerV2.getTileParameterReferences',
     'ProjectDbtSourcesController.createProjectDbtSource',
     'ProjectDbtSourcesController.deleteProjectDbtSource',
+    'ProjectDbtSourcesController.getProjectCliDeployedExplores',
     'ProjectDbtSourcesController.listProjectDbtSources',
     'ProjectDbtSourcesController.updateProjectDbtSource',
     'ProjectDefaultsController.getProjectDefaults',
