@@ -4,6 +4,7 @@ import {
     isDashboardChartTileType,
     isDashboardSqlChartTile,
     omitDateRangeParameterValues,
+    pickDateRangeParameterValues,
     serializeDashboardFiltersForAiContext,
     type AiDashboardRuntimeOverrides,
     type AiPromptContext,
@@ -60,6 +61,10 @@ export const getNonDefaultDashboardRuntimeOverrides = ({
     const parameters = omitDateRangeParameterValues(effectiveParameters);
     if (!isEqual(omitDateRangeParameterValues(defaultParameters), parameters)) {
         overrides.dashboardParameters = parameters;
+    }
+    const ranges = pickDateRangeParameterValues(effectiveParameters);
+    if (!isEqual(pickDateRangeParameterValues(defaultParameters), ranges)) {
+        overrides.dashboardDateRangeParameters = ranges;
     }
     if (!isEqual(defaultDateZoom, effectiveDateZoom)) {
         overrides.dateZoom = effectiveDateZoom;

@@ -13269,6 +13269,7 @@ export class AiAgentService extends BaseService {
                     const savedState = [
                         !overrides.dashboardFilters && 'filters',
                         !overrides.dashboardParameters &&
+                            !overrides.dashboardDateRangeParameters &&
                             !overrides.tileParameters &&
                             'parameter values',
                         overrides.dateZoom === undefined && dateZoomLabel,
@@ -13286,6 +13287,11 @@ export class AiAgentService extends BaseService {
                     if (overrides.dashboardParameters) {
                         overrideLines.push(
                             `  Parameter values: ${JSON.stringify(overrides.dashboardParameters)}`,
+                        );
+                    }
+                    if (overrides.dashboardDateRangeParameters) {
+                        overrideLines.push(
+                            `  Date range parameter values: ${JSON.stringify(overrides.dashboardDateRangeParameters)}`,
                         );
                     }
                     if (overrides.dateZoom !== undefined) {

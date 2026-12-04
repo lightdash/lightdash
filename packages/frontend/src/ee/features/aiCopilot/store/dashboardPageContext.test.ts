@@ -124,7 +124,7 @@ describe('dashboard page context', () => {
         });
     });
 
-    it('leaves date range values out of the pinned parameters', () => {
+    it('carries a picked date range beside the other parameter values', () => {
         expect(
             getNonDefaultDashboardRuntimeOverrides({
                 defaultFilters: emptyFilters,
@@ -144,7 +144,15 @@ describe('dashboard page context', () => {
                 defaultDateZoom: null,
                 effectiveDateZoom: null,
             }),
-        ).toBeNull();
+        ).toEqual({
+            dashboardDateRangeParameters: {
+                period: {
+                    operator: FilterOperator.IN_THE_PAST,
+                    values: [7],
+                    settings: { unitOfTime: UnitOfTime.days, completed: false },
+                },
+            },
+        });
     });
 
     it('captures selecting no date zoom when a saved default exists', () => {

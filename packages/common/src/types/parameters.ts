@@ -68,6 +68,16 @@ export const omitDateRangeParameterValues = (
         ),
     );
 
+export const pickDateRangeParameterValues = (
+    values: ParametersValuesMap,
+): Record<string, DateRangeParameterValue> =>
+    Object.fromEntries(
+        Object.entries(values).filter(
+            (entry): entry is [string, DateRangeParameterValue] =>
+                isDateRangeParameterValue(entry[1]),
+        ),
+    );
+
 type EscapeParameterValueOptions = {
     escapeString?: (value: string) => string;
     allowMixedArrayValues?: false;
