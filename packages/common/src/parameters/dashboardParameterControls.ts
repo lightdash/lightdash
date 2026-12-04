@@ -12,6 +12,7 @@ import {
     type ParameterValue,
 } from '../types/parameters';
 import { type DashboardTileParameterInputs } from './dashboardTileParameters';
+import { isValidDateRangeParameterValue } from './dateRangeParameter';
 import { isReservedParameterName } from './reservedParameters';
 
 const isSystemKey = (key: string, userParameterNames: string[]) =>
@@ -376,9 +377,15 @@ export const getTileParameterInputs = ({
                 userParameterNames,
             );
             if (setter) {
+                // A malformed saved range is no value, like any saved value that doesn't fit
+                const savedValue =
+                    isDateRangeParameterValue(setter.value) &&
+                    !isValidDateRangeParameterValue(setter.value)
+                        ? null
+                        : setter.value;
                 const value = pickedControlIds.includes(setter.id)
-                    ? setter.value
-                    : (overrides[key] ?? setter.value);
+                    ? savedValue
+                    : (overrides[key] ?? savedValue);
                 if (value !== null) acc.dashboardValues[key] = value;
             } else if (!controlledKeys.has(key) && overrides[key] !== undefined)
                 acc.dashboardValues[key] = overrides[key];

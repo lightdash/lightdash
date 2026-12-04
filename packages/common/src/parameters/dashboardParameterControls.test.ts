@@ -67,6 +67,26 @@ describe('parameter control targeting', () => {
             }),
         ).toEqual(['b']);
     });
+    it('treats a malformed saved range like an empty control', () => {
+        const rangeControl = (value: DashboardParameterControl['value']) => ({
+            ...control('range', { period: 'all' }, value),
+            valueType: { type: 'date_range' as const, multiple: false },
+        });
+        const inputs = (value: DashboardParameterControl['value']) =>
+            getTileParameterInputs({
+                controls: [rangeControl(value)],
+                tileUuid: 'a',
+                tileParameterReferences: { a: ['period'] },
+                overrides: {},
+            });
+        const malformed = {
+            operator: 'inThePast',
+            values: [0],
+            settings: { unitOfTime: 'days', completed: false },
+        } as unknown as DashboardParameterControl['value'];
+        expect(inputs(malformed)).toEqual(inputs(null));
+        expect(inputs(malformed).dashboardValues).toEqual({});
+    });
     it('a picked control beats a value by key on its tiles only', () => {
         const resolve = (tileUuid: string) =>
             getTileParameterInputs({
