@@ -38,10 +38,7 @@ import {
     getBarBorderRadius,
     getBarStyle,
 } from './helpers/styles/barChartStyles';
-import {
-    getBarChartGridStyle,
-    getLineChartGridStyle,
-} from './helpers/styles/gridStyles';
+import { getGridStyle } from './helpers/styles/gridStyles';
 import { getLegendStyle } from './helpers/styles/legendStyles';
 import { getTooltipStyle } from './helpers/styles/tooltipStyles';
 import { getValueLabelStyle } from './helpers/styles/valueLabelStyles';
@@ -1098,11 +1095,7 @@ export class CartesianChartDataModel {
         );
         const legendIconType = allSeriesAreLineOrArea ? 'line' : 'square';
 
-        // Determine grid style based on chart type
-        const isBarChart = defaultSeriesType === 'bar';
-        const gridStyle = isBarChart
-            ? getBarChartGridStyle()
-            : getLineChartGridStyle();
+        const gridStyle = getGridStyle();
 
         // Show legend when there are multiple series
         const showLegend = transformedData.valuesColumns.length > 1;
