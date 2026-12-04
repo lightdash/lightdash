@@ -191,7 +191,11 @@ const describeLiveSourceRefresh = (
 };
 
 /** Reads what the integration offers now: new explores and fields, and ones gone. */
-export const useRefreshLiveSourceFields = (params: LiveSourceParams) => {
+export const useRefreshLiveSourceFields = (
+    params: LiveSourceParams,
+    /** Opens what the Refresh changed, from its toast; without it the toast only counts. */
+    onShowChanges?: (summary: LiveSourceRefreshSummary) => void,
+) => {
     const lightdashApi = useLightdashApi();
     const applyFields = useApplyFields(params);
     const { showToastSuccess, showToastApiError } = useToaster();
@@ -207,7 +211,16 @@ export const useRefreshLiveSourceFields = (params: LiveSourceParams) => {
                 title: 'Fields refreshed',
                 subtitle: changes
                     ? `Found ${changes}.`
-                    : 'Nothing changed since the last refresh.',
+                    : summary.changes.length > 0
+                      ? 'Some explores changed.'
+                      : 'Nothing changed since the last refresh.',
+                action:
+                    onShowChanges && summary.changes.length > 0
+                        ? {
+                              children: 'View changes',
+                              onClick: () => onShowChanges(summary),
+                          }
+                        : undefined,
             });
         },
         onError: ({ error }) => {
