@@ -1,3 +1,10 @@
+## [3.521.1](https://github.com/lightdash/lightdash/compare/3.521.0...3.521.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ai-router:** allow tagging admin-only agents in routing instructions ([#34141](https://github.com/lightdash/lightdash/issues/34141)) ([44b2f7e](https://github.com/lightdash/lightdash/commit/44b2f7eee7fb54cb68a938bd0839c1a4dede919b))
+
 # [3.521.0](https://github.com/lightdash/lightdash/compare/3.520.0...3.521.0) (2026-12-04)
 
 
