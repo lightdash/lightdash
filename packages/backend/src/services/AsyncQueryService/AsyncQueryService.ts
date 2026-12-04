@@ -7108,20 +7108,22 @@ export class AsyncQueryService extends ProjectService {
         if (skipParameterDataDefaults) {
             assertNoDataDefaultDependency(unsentFilterReferences);
         }
+        const lookUpDataDefaults = (names: string[]) =>
+            this.resolveParameterDataDefaults({
+                names,
+                definitions: availableParameterDefinitions,
+                account,
+                projectUuid,
+                context,
+                parameters,
+                userAttributeOverrides,
+                intrinsicUserAttributeOverrides,
+                agentAvailableTags,
+                invalidateCache,
+            });
         const filterDefaults =
             hasDataDefaults && !skipParameterDataDefaults
-                ? await this.resolveParameterDataDefaults({
-                      names: unsentFilterReferences,
-                      definitions: availableParameterDefinitions,
-                      account,
-                      projectUuid,
-                      context,
-                      parameters,
-                      userAttributeOverrides,
-                      intrinsicUserAttributeOverrides,
-                      agentAvailableTags,
-                      invalidateCache,
-                  })
+                ? await lookUpDataDefaults(unsentFilterReferences)
                 : {};
         const sentParameters =
             Object.keys(filterDefaults).length > 0
@@ -7137,20 +7139,11 @@ export class AsyncQueryService extends ProjectService {
             return queryComposer;
         }
         // Referenced and not sent: includes Liquid-only references; an explicit empty value is kept
-        const dataDefaults = await this.resolveParameterDataDefaults({
-            names: queryComposer
+        const dataDefaults = await lookUpDataDefaults(
+            queryComposer
                 .getParameterReferences()
                 .filter((name) => sentParameters?.[name] === undefined),
-            definitions: availableParameterDefinitions,
-            account,
-            projectUuid,
-            context,
-            parameters,
-            userAttributeOverrides,
-            intrinsicUserAttributeOverrides,
-            agentAvailableTags,
-            invalidateCache,
-        });
+        );
         return Object.keys(dataDefaults).length > 0
             ? buildComposer({ ...sentParameters, ...dataDefaults })
             : queryComposer;
