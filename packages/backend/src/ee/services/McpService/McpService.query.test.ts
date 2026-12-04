@@ -357,7 +357,7 @@ const makeService = ({
                     },
                     getProjectParameterDefinitions: async () => ({}),
                     getQueryTimezone: async () => 'UTC',
-                    getStartOfWeekByExplore: async () => null,
+                    getStartOfWeekByExplore: async () => ({}),
                     runComposerQueriesUntilDeadline,
                 };
             },

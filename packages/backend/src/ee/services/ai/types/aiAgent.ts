@@ -19,6 +19,7 @@ import {
     type AiDeepResearchWorkerTaskInput,
     type AiSemanticChartArtifactConfig,
     type ApiConnectorType,
+    type Explore,
     type StudioChangeSummary,
 } from '@lightdash/common';
 // eslint-disable-next-line import/extensions
@@ -463,7 +464,9 @@ export type AiAgentDependencies = {
     getExplore: GetExploreFn;
     getProjectParameterDefinitions: GetProjectParameterDefinitionsFn;
     getQueryTimezone: () => Promise<string>;
-    getStartOfWeekByExplore: () => Promise<StartOfWeekByExplore>;
+    getStartOfWeekByExplore: (
+        explores: Explore[],
+    ) => Promise<StartOfWeekByExplore>;
     // The whole cached project_context document.
     getProjectContextDocument: () => Promise<ProjectContextEntry[]>;
     listContent: ListContentFn;

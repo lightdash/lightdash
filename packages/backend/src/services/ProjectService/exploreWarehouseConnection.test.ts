@@ -1,5 +1,6 @@
 import {
     ExploreType,
+    getDefaultStartOfWeek,
     NotFoundError,
     SupportedDbtAdapter,
     WarehouseTypes,
@@ -87,9 +88,40 @@ describe('explore response connection metadata', () => {
 });
 
 describe('getStartOfWeekByExplore', () => {
-    it("reads each explore's connection and never throws without a warehouse", async () => {
+    const events: Explore = { ...explore, name: 'events' };
+    const buildService = ({
+        projectRanges,
+        extraCredentials,
+        originalCredentials = Promise.resolve({
+            type: WarehouseTypes.TRINO,
+            startOfWeek: WeekDay.WEDNESDAY,
+        }),
+    }: {
+        projectRanges: boolean;
+        extraCredentials: Promise<unknown>;
+        originalCredentials?: Promise<unknown>;
+    }) => {
+        const getWarehouseCredentialsForBinding = vi.fn(
+            () => originalCredentials,
+        );
+        const getCredentials = vi.fn(() => extraCredentials);
         const service = new ProjectService({
             lightdashConfig: lightdashConfigMock,
+            projectParametersModel: {
+                find: vi.fn().mockResolvedValue(
+                    projectRanges
+                        ? [
+                              {
+                                  name: 'period',
+                                  config: {
+                                      label: 'Period',
+                                      type: 'date_range',
+                                  },
+                              },
+                          ]
+                        : [],
+                ),
+            },
             projectModel: {
                 findAllExploreWarehouseConnectionUuids: vi
                     .fn()
@@ -107,26 +139,85 @@ describe('getStartOfWeekByExplore', () => {
                                       binding.warehouseConnectionUuid,
                               },
                 ),
-                // A live-source-only project has no warehouse credentials row
-                getWarehouseCredentialsForBinding: vi
-                    .fn()
-                    .mockRejectedValue(
-                        new NotFoundError(
-                            'Cannot find any warehouse credentials for project.',
-                        ),
-                    ),
+                getWarehouseCredentialsForBinding,
             },
             warehouseConnectionModel: {
                 getProject: vi.fn().mockResolvedValue({ projectUuid: 'p' }),
-                getCredentials: vi.fn().mockResolvedValue({
-                    type: WarehouseTypes.TRINO,
-                    startOfWeek: WeekDay.WEDNESDAY,
-                }),
+                getCredentials,
             },
         } as unknown as ConstructorParameters<typeof ProjectService>[0]);
-        await expect(service.getStartOfWeekByExplore('p')).resolves.toEqual({
-            orders: null,
-            events: WeekDay.WEDNESDAY,
+        return { service, getWarehouseCredentialsForBinding, getCredentials };
+    };
+
+    it("reads each explore's connection and never throws without a warehouse", async () => {
+        const { service } = buildService({
+            projectRanges: true,
+            // A live-source-only project has no warehouse credentials row
+            originalCredentials: Promise.reject(
+                new NotFoundError(
+                    'Cannot find any warehouse credentials for project.',
+                ),
+            ),
+            extraCredentials: Promise.resolve({
+                type: WarehouseTypes.TRINO,
+                startOfWeek: WeekDay.WEDNESDAY,
+            }),
         });
+        await expect(
+            service.getStartOfWeekByExplore('p', [explore, events]),
+        ).resolves.toEqual({ orders: null, events: WeekDay.WEDNESDAY });
+    });
+
+    it('falls back to the adapter default when one connection cannot be read', async () => {
+        const { service } = buildService({
+            projectRanges: true,
+            extraCredentials: Promise.reject(
+                new Error('Unable to decrypt the connection credentials'),
+            ),
+        });
+        await expect(
+            service.getStartOfWeekByExplore('p', [explore, events]),
+        ).resolves.toEqual({
+            orders: WeekDay.WEDNESDAY,
+            events: getDefaultStartOfWeek(SupportedDbtAdapter.TRINO),
+        });
+    });
+
+    it('reads no connection when no date range can resolve', async () => {
+        const { service, getWarehouseCredentialsForBinding, getCredentials } =
+            buildService({
+                projectRanges: false,
+                extraCredentials: Promise.reject(new Error('retired')),
+            });
+        await expect(
+            service.getStartOfWeekByExplore('p', [explore, events]),
+        ).resolves.toEqual({});
+        expect(getWarehouseCredentialsForBinding).not.toHaveBeenCalled();
+        expect(getCredentials).not.toHaveBeenCalled();
+    });
+
+    it('reads only the connection of an explore that defines a range', async () => {
+        const { service, getWarehouseCredentialsForBinding } = buildService({
+            projectRanges: false,
+            extraCredentials: Promise.resolve({
+                type: WarehouseTypes.TRINO,
+                startOfWeek: WeekDay.FRIDAY,
+            }),
+        });
+        const rangeEvents: Explore = {
+            ...events,
+            tables: {
+                events: {
+                    parameters: {
+                        period: { label: 'Period', type: 'date_range' },
+                    },
+                } as unknown as Explore['tables'][string],
+            },
+            baseTable: 'events',
+        };
+        await expect(
+            service.getStartOfWeekByExplore('p', [explore, rangeEvents]),
+        ).resolves.toEqual({ events: WeekDay.FRIDAY });
+        expect(getWarehouseCredentialsForBinding).not.toHaveBeenCalled();
     });
 });

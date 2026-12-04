@@ -2875,6 +2875,7 @@ const prepareAgentTurn = async ({
     reportEarlyToolProgress: boolean;
     verifyAnswers: boolean;
 }) => {
+    const exploresRead = dependencies.listExplores();
     const [
         availableExplores,
         projectParameterDefinitions,
@@ -2883,10 +2884,10 @@ const prepareAgentTurn = async ({
         customChartTypeLibrary,
         verifiedFieldUsage,
     ] = await Promise.all([
-        dependencies.listExplores(),
+        exploresRead,
         dependencies.getProjectParameterDefinitions(),
         dependencies.getQueryTimezone(),
-        dependencies.getStartOfWeekByExplore(),
+        exploresRead.then(dependencies.getStartOfWeekByExplore),
         dependencies.listCustomChartTypes(),
         dependencies
             .getVerifiedFieldUsage()

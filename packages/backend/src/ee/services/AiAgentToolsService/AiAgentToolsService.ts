@@ -414,7 +414,10 @@ export type AiAgentToolsRuntime = {
     getProjectParameterDefinitions: () => Promise<ParameterDefinitions>;
     getQueryTimezone: () => Promise<string>;
     // Each explore's connection week start, null when unset or there is no warehouse
-    getStartOfWeekByExplore: () => Promise<StartOfWeekByExplore>;
+    /** Only explores a date range can resolve on get an entry; never throws. */
+    getStartOfWeekByExplore: (
+        explores: Explore[],
+    ) => Promise<StartOfWeekByExplore>;
     getExplore: GetExploreFn;
     findExplores: FindExploresFn;
     listCustomChartTypes: ListCustomChartTypesFn;
@@ -1137,9 +1140,10 @@ export class AiAgentToolsService extends BaseService {
                 this.projectService.getQueryTimezoneForProject(
                     context.projectUuid,
                 ),
-            getStartOfWeekByExplore: () =>
+            getStartOfWeekByExplore: (explores) =>
                 this.projectService.getStartOfWeekByExplore(
                     context.projectUuid,
+                    explores,
                 ),
             getExplore: (args) => this.getExploreForRuntime(context, args),
             findExplores: (args) => this.findExplores(context, args),

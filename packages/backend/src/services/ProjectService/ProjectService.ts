@@ -123,6 +123,7 @@ import {
     getDimensions,
     getEffectiveParameterDefinitions,
     getErrorMessage,
+    getExploreParameterDefinitions,
     getFieldFormatOverrideProps,
     getHandWrittenAdditionalMetrics,
     getHiddenFilterableFieldIds,
@@ -2399,37 +2400,62 @@ export class ProjectService
     }
 
     /** Each explore's connection week start; null when unset or there is no warehouse. */
+    /**
+     * The week start of each of `explores` a date range can resolve on, read
+     * from its own connection. An unreadable connection falls back to the
+     * explore's adapter default instead of failing the caller.
+     */
     async getStartOfWeekByExplore(
         projectUuid: string,
+        explores: Explore[],
     ): Promise<Record<string, WeekDay | null>> {
+        const projectHasRange = (
+            await this.projectParametersModel.find(projectUuid)
+        ).some(({ config }) => config.type === 'date_range');
+        const rangeExplores = explores.filter(
+            (explore) =>
+                projectHasRange ||
+                Object.values(getExploreParameterDefinitions(explore)).some(
+                    ({ type }) => type === 'date_range',
+                ),
+        );
+        if (rangeExplores.length === 0) return {};
         const connectionByExplore =
             await this.projectModel.findAllExploreWarehouseConnectionUuids(
                 projectUuid,
             );
-        const weekStarts = new Map(
-            await Promise.all(
-                uniq(Object.values(connectionByExplore)).map(
-                    async (warehouseConnectionUuid) =>
-                        [
-                            warehouseConnectionUuid,
-                            (
-                                await this.findWarehouseSqlBuilderSettings(
-                                    projectUuid,
-                                    {
-                                        kind: 'connection',
-                                        warehouseConnectionUuid,
-                                    },
-                                )
-                            )?.startOfWeek ?? null,
-                        ] as const,
-                ),
-            ),
-        );
+        const weekStartByConnection = new Map<
+            string | null,
+            Promise<WeekDay | null | 'unreadable'>
+        >();
+        const readWeekStart = (warehouseConnectionUuid: string | null) =>
+            this.findWarehouseSqlBuilderSettings(projectUuid, {
+                kind: 'connection',
+                warehouseConnectionUuid,
+            }).then(
+                (settings) => settings?.startOfWeek ?? null,
+                (error: unknown) => {
+                    this.logger.warn(
+                        `Could not read the week start of connection ${warehouseConnectionUuid ?? 'original'} for date ranges: ${getErrorMessage(error)}`,
+                    );
+                    return 'unreadable' as const;
+                },
+            );
         return Object.fromEntries(
-            Object.entries(connectionByExplore).map(([name, uuid]) => [
-                name,
-                weekStarts.get(uuid) ?? null,
-            ]),
+            await Promise.all(
+                rangeExplores.map(async (explore) => {
+                    const uuid = connectionByExplore[explore.name] ?? null;
+                    if (!weekStartByConnection.has(uuid))
+                        weekStartByConnection.set(uuid, readWeekStart(uuid));
+                    const weekStart = await weekStartByConnection.get(uuid);
+                    return [
+                        explore.name,
+                        weekStart === 'unreadable'
+                            ? getDefaultStartOfWeek(explore.targetDatabase)
+                            : (weekStart ?? null),
+                    ] as const;
+                }),
+            ),
         );
     }
 

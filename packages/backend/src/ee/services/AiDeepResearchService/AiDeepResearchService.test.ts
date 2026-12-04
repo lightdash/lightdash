@@ -426,7 +426,7 @@ const buildService = (
     const projectModel = {
         getSummary: vi.fn().mockResolvedValue({ organizationUuid: 'org-1' }),
         getQueryTimezone: vi.fn().mockResolvedValue('Europe/London'),
-        getStartOfWeekByExplore: vi.fn().mockResolvedValue(null),
+        getStartOfWeekByExplore: vi.fn().mockResolvedValue({}),
         ...overrides.projectModel,
     };
     const schedulerClient = {

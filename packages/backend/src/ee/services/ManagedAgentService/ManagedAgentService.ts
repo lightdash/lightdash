@@ -2117,7 +2117,7 @@ export class ManagedAgentService extends BaseService {
             exploresRead,
             parametersRead,
             runtime.getQueryTimezone(),
-            runtime.getStartOfWeekByExplore(),
+            exploresRead.then(runtime.getStartOfWeekByExplore),
             this.orgAiCopilotConfigResolver.getDecisionClient(
                 organizationUuid,
                 projectUuid,
