@@ -436,6 +436,32 @@ describe('AiAgentReviewClassifierService', () => {
         }
     });
 
+    it('does not rank a turn from a project on its own keys in an org-wide batch', async () => {
+        decisionConfig.apiKey = 'test';
+        // The batch has no project; the candidate's own project has no client.
+        orgAiCopilotConfigResolver.getDecisionClient
+            .mockResolvedValueOnce(resolveAiDecisionClient(decisionConfig))
+            .mockResolvedValueOnce(undefined);
+        const candidate = makeCandidate({
+            supportingEvidence: Array.from({ length: 8 }, (_, index) => ({
+                ...makeWritebackEvidence('Some result'),
+                toolCallId: `tool-${index}`,
+            })),
+        });
+        model.listTurnReviewCandidates.mockResolvedValue([candidate]);
+        const evaluate = vi.spyOn(AiDecisionClient.prototype, 'evaluate');
+        try {
+            const input = await service.captureJudgeReplayInput({
+                organizationUuid: ORGANIZATION_UUID,
+                promptUuid: PROMPT_UUID,
+            });
+            expect(evaluate).not.toHaveBeenCalled();
+            expect(input?.candidate.supportingEvidence).toHaveLength(5);
+        } finally {
+            evaluate.mockRestore();
+        }
+    });
+
     it('loads a bounded larger evidence pool and preserves a successful writeback through semantic ranking', async () => {
         decisionConfig.apiKey = 'test';
         const evidence = Array.from({ length: 8 }, (_, index) => ({
