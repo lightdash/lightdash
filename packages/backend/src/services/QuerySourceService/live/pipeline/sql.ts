@@ -24,6 +24,19 @@ const TABLE = 'live_rows';
 const ORDINAL = '__live_row';
 /** Custom SQL past this long stops, instead of holding the query open. */
 const TIMEOUT_MS = 30_000;
+/**
+ * Each query gets its own database: one thread and a small memory cap keep
+ * custom SQL from taking the whole process. Live rows are capped at the
+ * query's row limit, so this is far more than they need.
+ */
+const INSTANCE_OPTIONS = {
+    threads: '1',
+    memory_limit: '256MB',
+    enable_external_access: 'false',
+    autoinstall_known_extensions: 'false',
+    autoload_known_extensions: 'false',
+    allow_community_extensions: 'false',
+};
 
 /** A column reference in a `LiveSqlColumn`'s SQL. */
 export const toLiveSqlColumnRef = (fieldId: FieldId) =>
@@ -151,19 +164,11 @@ export const addLiveSqlColumns = async (
 ): Promise<LiveRows> => {
     if (added.length === 0) return rows;
     const fieldIds = Object.keys(rows.columns);
-    const instance = await DuckDBInstance.create(':memory:');
+    const instance = await DuckDBInstance.create(':memory:', INSTANCE_OPTIONS);
     try {
         const connection = await instance.connect();
         try {
-            await connection.run(
-                [
-                    'SET allow_community_extensions = false',
-                    'SET autoinstall_known_extensions = false',
-                    'SET autoload_known_extensions = false',
-                    'SET enable_external_access = false',
-                    'SET lock_configuration = true',
-                ].join('; '),
-            );
+            await connection.run('SET lock_configuration = true');
             await connection.run(
                 `CREATE TABLE ${TABLE}_stored (${[
                     `${ORDINAL} DOUBLE`,
