@@ -570,6 +570,8 @@ export const LiveSourceCodeView: FC<{
     const modelFile =
         files?.find((file) => file.exploreName === exploreName) ?? null;
     const content = modelFile?.yaml ?? null;
+    // Clears the picked file, so picking the same file again uploads it again
+    const resetPicked = useRef<() => void>(null);
     const upload = useUploadLiveSourceModel({
         projectUuid,
         connectionUuid,
@@ -625,8 +627,10 @@ export const LiveSourceCodeView: FC<{
                         {slug ? (
                             <FileButton
                                 accept=".yml,.yaml"
+                                resetRef={resetPicked}
                                 onChange={async (picked) => {
                                     if (!picked) return;
+                                    resetPicked.current?.();
                                     upload.mutate({
                                         model: modelFile.model,
                                         yaml: await picked.text(),

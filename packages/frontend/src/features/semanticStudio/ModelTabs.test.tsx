@@ -356,6 +356,17 @@ describe('LiveSourceCodeView', () => {
         expect(
             screen.getByRole('button', { name: 'Download YAML' }),
         ).toBeVisible();
+
+        // Picking the same file again, after editing it, uploads it again
+        await userEvent.upload(
+            document.querySelector<HTMLInputElement>('input[type="file"]')!,
+            new File([edited], 'anything.yml', { type: 'application/yaml' }),
+        );
+        await waitFor(() =>
+            expect(
+                api.mock.calls.filter(([{ url }]) => url === UPLOAD),
+            ).toHaveLength(2),
+        );
     });
 
     it('says an explore that is switched off has no YAML', async () => {

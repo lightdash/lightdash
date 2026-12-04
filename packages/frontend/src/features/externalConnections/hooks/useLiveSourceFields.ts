@@ -96,7 +96,11 @@ export const useUploadLiveSourceModel = ({
             }
             const title = `Uploaded ${model}.yml`;
             if (warnings.length > 0) {
-                showToastWarning({ title, subtitle: warnings.join('\n') });
+                showToastWarning({
+                    title,
+                    // The subtitle renders as Markdown
+                    subtitle: warnings.map((w) => `- ${w}`).join('\n'),
+                });
             } else {
                 showToastSuccess({ title });
             }
