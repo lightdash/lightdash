@@ -1,0 +1,40 @@
+version: 2
+models:
+  - name: addon_orders
+    description: Orders, read by the second dbt project of the xt-11 simulation.
+    meta:
+      joins:
+        - join: customers
+          sql_on: ${addon_orders.customer_id} = ${customers.customer_id}
+    columns:
+      - name: order_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            addon_order_count: { type: count_distinct }
+      - name: customer_id
+        meta: { dimension: { type: number } }
+      - name: order_date
+        meta:
+          dimension: { type: date, time_intervals: ['DAY', 'MONTH'] }
+      - name: status
+        meta: { dimension: { type: string } }
+      - name: amount
+        meta:
+          dimension: { type: number }
+          metrics:
+            addon_total_amount: { type: sum, round: 2 }
+  - name: addon_payments
+    description: Payments, read by the second dbt project of the xt-11 simulation.
+    columns:
+      - name: payment_id
+        meta: { dimension: { type: number } }
+      - name: order_id
+        meta: { dimension: { type: number } }
+      - name: payment_method
+        meta: { dimension: { type: string } }
+      - name: amount
+        meta:
+          dimension: { type: number }
+          metrics:
+            addon_payment_total: { type: sum, round: 2 }

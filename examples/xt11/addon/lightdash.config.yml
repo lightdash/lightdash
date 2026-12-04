@@ -1,0 +1,7 @@
+parameters:
+  addon_region:
+    label: "Addon region"
+    default: "EMEA"
+    options:
+      - "EMEA"
+      - "APAC"
