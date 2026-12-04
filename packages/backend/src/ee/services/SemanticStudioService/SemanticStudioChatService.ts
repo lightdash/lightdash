@@ -27,6 +27,7 @@ export type SemanticStudioChatServiceArguments = {
     ai: Pick<
         AiAgentService,
         | 'getIsCopilotEnabled'
+        | 'assertDemoVisitorThreadAccess'
         | 'getThreadForAuthorized'
         | 'createThreadForAgent'
         | 'createMessageForAuthorized'
@@ -132,6 +133,12 @@ export class SemanticStudioChatService extends BaseService {
             agentUuid,
             threadUuid,
         });
+        // In demo mode every visitor is the same user: only their own session's threads exist for them.
+        await this.ai.assertDemoVisitorThreadAccess(
+            user,
+            agentUuid,
+            threadUuid,
+        );
 
         const { enabled: canUseStudio } = await this.studio.getStatus(
             user,
