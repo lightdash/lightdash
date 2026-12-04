@@ -551,6 +551,10 @@ const BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN =
 const DUCKLAKE_TABLE_FUNCTION_PATTERN =
     /^(?:unnest|range|generate_series|repeat|repeat_row|json_each|json_tree|summary|which_secret|icu_calendar_names|pg_timezone_names|test_\w+|pragma_\w+|duckdb_(?!secrets|settings)\w+|ducklake_(?:snapshots|current_snapshot|last_committed_snapshot|list_files|options|settings|table_\w+))$/i;
 
+// DuckLake's own functions on a catalog that write to its storage
+const DUCKLAKE_WRITE_FUNCTION_PATTERN =
+    /^(?:merge_adjacent_files|set_option|set_commit_message)$/i;
+
 // Names that DuckDB opens as a file when no table has them
 const FILE_TABLE_NAME_PATTERN =
     /\.(?:csv|tsv|json|jsonl|ndjson|parquet|xlsx|db|ddb|duckdb)(?:\.(?:gz|zst))?(?:\?|$)/i;
@@ -3446,13 +3450,23 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         const lake = (catalogAlias ?? 'ducklake').toLowerCase();
         const isInLake = (name: string[]) =>
             name.find(Boolean)?.toLowerCase() === lake;
-        const isAllowedTableFunction = (call: AnyType) =>
-            isInLake([call.catalog, call.schema]) ||
-            DUCKLAKE_TABLE_FUNCTION_PATTERN.test(call.function_name) ||
-            // These take a table name, which could be a file
-            (/^histogram(?:_values)?$/i.test(call.function_name) &&
-                call.children[0]?.alias === '' &&
-                isInLake(call.children[0].column_names ?? []));
+        const isAllowedTableFunction = (call: AnyType) => {
+            if (isInLake([call.catalog, call.schema])) {
+                return !DUCKLAKE_WRITE_FUNCTION_PATTERN.test(
+                    call.function_name,
+                );
+            }
+            if (/^histogram(?:_values)?$/i.test(call.function_name)) {
+                // These take a table name, which could be a file
+                const source =
+                    call.children.find(({ alias }: AnyType) =>
+                        /^source$/i.test(alias),
+                    ) ??
+                    call.children.find(({ alias }: AnyType) => alias === '');
+                return isInLake(source?.column_names ?? []);
+            }
+            return DUCKLAKE_TABLE_FUNCTION_PATTERN.test(call.function_name);
+        };
         // DuckDB writes an infinite number as bare Infinity
         const nodes: AnyType[] = rows.map(({ ast }) =>
             JSON.parse(ast.replace(/("value":)-?Infinity/g, '$1null')),
@@ -3476,6 +3490,11 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                     node.schema_name,
                     node.table_name,
                 ].filter(Boolean);
+                if (!isInLake(name) && /^pg_settings$/i.test(node.table_name)) {
+                    throw new Error(
+                        'SQL validation error: pg_settings is not allowed',
+                    );
+                }
                 if (
                     !isInLake(name) &&
                     FILE_TABLE_NAME_PATTERN.test(name.join('.'))

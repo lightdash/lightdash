@@ -170,6 +170,8 @@ describe('DuckLake sessions', () => {
         (file: string) =>
             `SELECT * FROM read_postgres_binary('${file}', columns = {'a': 'VARCHAR'})`,
         () => 'SELECT * FROM load_aws_credentials()',
+        () => 'SELECT * FROM lake.merge_adjacent_files()',
+        () => 'SELECT * FROM pg_catalog.pg_settings',
         () => "SELECT current_setting/* /* */ */('s3_secret_access_key')",
         () =>
             "SELECT * FROM ducklake_delete_orphaned_files('lake', cleanup_all => true)",
@@ -179,17 +181,24 @@ describe('DuckLake sessions', () => {
         (file: string) => `SELECT * FROM glob/* /* */ */('${file}')`,
         (file: string) =>
             `SELECT * FROM enable_logging(storage = 'file', storage_path = '${file}')`,
-    ])('rejects unsafe functions however they are written', async (toSql) => {
-        await expect(
-            createClient(DucklakeCatalogType.SQLITE).runQuery(
-                toSql(path.join(directory, 'other.sqlite')),
-            ),
-        ).rejects.toThrow(/function that is not allowed/);
-    });
+    ])(
+        'rejects unsafe functions and settings however they are written',
+        async (toSql) => {
+            await expect(
+                createClient(DucklakeCatalogType.SQLITE).runQuery(
+                    toSql(path.join(directory, 'other.sqlite')),
+                ),
+            ).rejects.toThrow(/not allowed/);
+        },
+    );
 
     it.each([
         ['an aggregate', 'SELECT cardinality(histogram(n)) FROM lake.orders'],
         ['a table function', 'FROM histogram(lake.orders, n)'],
+        [
+            'named arguments',
+            'FROM histogram(col_name := n, source := lake.orders)',
+        ],
         ['a macro', 'SELECT lake.parquet_source_metadata(n) FROM lake.orders'],
         ['a table macro', 'FROM lake.read_numbers(2)'],
         [
