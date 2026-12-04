@@ -351,11 +351,11 @@ const Settings: FC = () => {
             )
         ) {
             allowedRoutes.push({
-                path: '/notifications',
+                path: '/organizationNotifications',
                 element: (
                     <SettingsPage
                         title="Notifications"
-                        description="Every notification is listed behind the bell. Choose where else you get it."
+                        description="Every notification is listed behind the bell. Choose where else people get it."
                     >
                         <OrganizationNotificationDefaults
                             organizationName={organization.name}

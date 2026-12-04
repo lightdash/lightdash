@@ -148,30 +148,6 @@ export const useSettingsNavigation = (
             });
         }
 
-        if (
-            ability?.can(
-                'manage',
-                subject('Organization', {
-                    organizationUuid: organization?.organizationUuid,
-                }),
-            )
-        ) {
-            yourSettings.push({
-                label: 'Notifications',
-                to: '/generalSettings/notifications',
-                icon: IconBell,
-                keywords: ['email', 'comments', 'mentions', 'alerts'],
-                pageSections: [
-                    {
-                        title: 'Organization defaults',
-                        keywords: ['everyone', 'email'],
-                    },
-                ],
-                children: [],
-                exact: true,
-            });
-        }
-
         yourSettings.push({
             label: 'My warehouse connections',
             to: '/generalSettings/myWarehouseConnections',
@@ -445,6 +421,30 @@ export const useSettingsNavigation = (
                     exact: true,
                 });
             }
+        }
+
+        if (
+            ability?.can(
+                'manage',
+                subject('Organization', {
+                    organizationUuid: organization?.organizationUuid,
+                }),
+            )
+        ) {
+            organizationItems.push({
+                label: 'Notifications',
+                to: '/generalSettings/organizationNotifications',
+                icon: IconBell,
+                keywords: ['email', 'comments', 'mentions', 'alerts'],
+                pageSections: [
+                    {
+                        title: 'Organization defaults',
+                        keywords: ['everyone', 'email'],
+                    },
+                ],
+                children: [],
+                exact: true,
+            });
         }
 
         if (ability?.can('manage', 'Organization')) {

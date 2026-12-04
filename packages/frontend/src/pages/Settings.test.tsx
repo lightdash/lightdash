@@ -783,7 +783,7 @@ describe('Notifications settings route', () => {
                 },
             ],
             true,
-            '/generalSettings/notifications',
+            '/generalSettings/organizationNotifications',
         );
 
         expect(
@@ -791,7 +791,7 @@ describe('Notifications settings route', () => {
         ).toBeInTheDocument();
         expect(
             screen.getByRole('link', { name: 'Notifications' }),
-        ).toHaveAttribute('href', '/generalSettings/notifications');
+        ).toHaveAttribute('href', '/generalSettings/organizationNotifications');
         expect(
             await screen.findByRole('switch', { name: 'Email for comments' }),
         ).toBeInTheDocument();
@@ -802,7 +802,7 @@ describe('Notifications settings route', () => {
             '',
             [viewProject],
             true,
-            '/generalSettings/notifications',
+            '/generalSettings/organizationNotifications',
         );
 
         expect(
