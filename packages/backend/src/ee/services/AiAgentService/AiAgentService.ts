@@ -817,6 +817,11 @@ import {
 import { getWritebackConnectionSupport } from './writebackConnection';
 
 /** Checks a Slack answer may read a query's results before they are shown. */
+type AiCredentialScope = Pick<
+    AiAgent,
+    'organizationUuid' | 'projectUuid' | 'providerCredentialUuid'
+>;
+
 type SlackResultAuthorizer = (args: {
     queryUuid: string;
     exploreNames: string[];
@@ -1915,7 +1920,7 @@ export class AiAgentService extends BaseService {
                             'Pinned conversations are not available in embedded AI',
                         );
                     }
-                    await this.validateThreadContextAccess(user, item);
+                    await this.validateThreadContextAccess(user, item, agent);
                     return;
                 }
 
@@ -2077,9 +2082,11 @@ export class AiAgentService extends BaseService {
                     ) {
                         throw new NotFoundError('Pipeline node not found');
                     }
-                    await this.validateThreadContextAccess(user, {
-                        threadUuid: artifact.threadUuid,
-                    });
+                    await this.validateThreadContextAccess(
+                        user,
+                        { threadUuid: artifact.threadUuid },
+                        agent,
+                    );
                     return;
                 }
 
@@ -2257,9 +2264,37 @@ export class AiAgentService extends BaseService {
     // A pinned thread may live in another project (e.g. verifying a fix in a
     // preview environment against the original conversation), so access is
     // checked against the source thread's own agent.
+    // Reading a conversation sends it to the reading agent's AI provider.
+    private async assertSameAiCredential(
+        source: AiCredentialScope,
+        reader: AiCredentialScope,
+    ): Promise<void> {
+        if (
+            source.projectUuid === reader.projectUuid &&
+            source.providerCredentialUuid === reader.providerCredentialUuid
+        ) {
+            return;
+        }
+        const [sourceCredential, readerCredential] = await Promise.all(
+            [source, reader].map((agent) =>
+                this.orgAiCopilotConfigResolver.findServingCredentialUuid({
+                    organizationUuid: agent.organizationUuid,
+                    projectUuid: agent.projectUuid,
+                    credentialUuid: agent.providerCredentialUuid,
+                }),
+            ),
+        );
+        if (sourceCredential !== readerCredential) {
+            throw new ForbiddenError(
+                'This conversation runs on a different AI provider credential than this agent, so it cannot be used as context here',
+            );
+        }
+    }
+
     public async validateThreadContextAccess(
         user: SessionUser,
         item: { threadUuid: string },
+        reader: AiCredentialScope,
     ): Promise<void> {
         const { organizationUuid } = user;
         if (!organizationUuid) {
@@ -2290,6 +2325,7 @@ export class AiAgentService extends BaseService {
                 'Insufficient permissions to attach this conversation as context',
             );
         }
+        await this.assertSameAiCredential(threadAgent, reader);
     }
 
     constructor(dependencies: AiAgentServiceDependencies) {
@@ -18817,6 +18853,27 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                                 'This conversation is not attached as context on this thread',
                             );
                         }
+                        // Credentials can change after the pin was saved.
+                        const pinnedThread =
+                            await this.aiAgentModel.findThreadOwnership({
+                                organizationUuid,
+                                threadUuid,
+                            });
+                        const pinnedThreadAgent = pinnedThread?.agentUuid
+                            ? await this.aiAgentModel.getAgent({
+                                  organizationUuid,
+                                  agentUuid: pinnedThread.agentUuid,
+                              })
+                            : undefined;
+                        if (!pinnedThreadAgent) {
+                            throw new NotFoundError(
+                                `Thread not found: ${threadUuid}`,
+                            );
+                        }
+                        await this.assertSameAiCredential(
+                            pinnedThreadAgent,
+                            agentSettings,
+                        );
                         const messages =
                             await this.aiAgentModel.findThreadMessages({
                                 organizationUuid,

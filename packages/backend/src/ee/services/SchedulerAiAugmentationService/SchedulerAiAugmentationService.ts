@@ -230,9 +230,11 @@ export class SchedulerAiAugmentationService
                 );
             }
             if (augmentation.sourceThreadUuid) {
-                await this.aiAgentService.validateThreadContextAccess(user, {
-                    threadUuid: augmentation.sourceThreadUuid,
-                });
+                await this.aiAgentService.validateThreadContextAccess(
+                    user,
+                    { threadUuid: augmentation.sourceThreadUuid },
+                    agent,
+                );
             }
         }
         await this.schedulerAiAugmentationModel.upsert(
