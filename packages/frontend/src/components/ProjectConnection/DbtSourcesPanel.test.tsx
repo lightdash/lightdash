@@ -436,7 +436,7 @@ describe('DbtSourcesPanel', () => {
         ).toHaveLength(0);
         expect(
             screen.queryByRole('tab', {
-                name: 'Deployed with the CLI',
+                name: 'Via CLI',
             }),
         ).not.toBeInTheDocument();
     });

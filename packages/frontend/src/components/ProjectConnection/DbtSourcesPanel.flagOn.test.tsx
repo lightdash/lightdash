@@ -35,7 +35,7 @@ vi.mock('../../hooks/useRefreshServer', () => ({
 const mockApi = sharedLightdashApi as unknown as Mock;
 const sourcesUrl = '/projects/project-uuid/dbt-sources';
 const cliDeployedExploresUrl = `${sourcesUrl}/cli-deployed-explores`;
-const CLI_DEPLOYED_ROW = 'Deployed with the CLI';
+const CLI_DEPLOYED_ROW = 'Via CLI';
 
 const project = {
     projectUuid: 'project-uuid',
