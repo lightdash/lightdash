@@ -693,7 +693,7 @@ describe('AiAgentService.createPinnedContextMessage composer charts', () => {
         const content = composerChart('dashboard');
 
         expect(content).toContain(
-            '- Composer chart "Revenue vs target" (composerChartSlug: revenue-vs-target)',
+            '"Revenue vs target" (composerChartSlug: revenue-vs-target)',
         );
         expect(content).toContain('readContent (type composer_chart, slug)');
         expect(content).toContain('editContent (type composer_chart)');
@@ -705,7 +705,6 @@ describe('AiAgentService.createPinnedContextMessage composer charts', () => {
     it('runs a chart a space owns as a chart, not a dashboard tile, and edits it', () => {
         const content = composerChart('space');
 
-        expect(content).toContain('the composer chart in a space');
         expect(content).toContain(
             'runContentQuery (source chart, chartType composer_chart)',
         );

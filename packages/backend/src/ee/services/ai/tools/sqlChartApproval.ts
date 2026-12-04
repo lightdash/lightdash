@@ -46,7 +46,7 @@ export const SQL_CHART_DISABLED_RESULT =
     'Saving SQL charts needs SQL mode, which is not enabled for this agent. Do not retry; build the chart from an explore instead, or ask an admin to enable SQL mode.';
 
 export const COMPOSER_CHART_SQL_UNASKED_RESULT =
-    'The composer chart edit was not saved: its new SQL could not be checked for approval before running. Try the edit again.';
+    'The fusion query edit was not saved: its new SQL could not be checked for approval before running. Try the edit again.';
 
 export const SQL_CHART_APPROVAL_COPY: SqlApprovalCopy = {
     slackText: 'SQL chart approval',

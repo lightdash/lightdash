@@ -3,7 +3,7 @@
     "agent": "Emulated scenarios agent",
     "composerCharts": "default",
     "decision": null,
-    "title": "Agent reads and runs a space-owned composer chart, answer links it as a chip",
+    "title": "Agent reads and runs a space-owned fusion query, answer links it as a chip",
     "covers": [
       "#33606",
       "content link chips"
@@ -14,7 +14,7 @@
     "expect": [
       "readContent returns the chart as code with dashboardSlug null and an href to /composer-charts/<uuid>",
       "runContentQuery returns rows for payment methods; composerChart names the chart and terminal node payments",
-      "the answer's link renders as a chart chip; clicking it opens the composer chart page, which draws"
+      "the answer's link renders as a chart chip; clicking it opens the fusion query page, which draws"
     ],
     "readBack": [
       "ai_agent_tool_call and ai_agent_tool_result rows for both calls",

@@ -16,7 +16,7 @@
       "readContent succeeds and the answer chip opens the same chart"
     ],
     "readBack": [
-      "the prompt's stored context names the composer chart",
+      "the prompt's stored context names the fusion query",
       "emulator _ai/calls messages"
     ]
   },

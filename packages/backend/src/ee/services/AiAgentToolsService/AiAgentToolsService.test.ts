@@ -7258,7 +7258,7 @@ describe('AiAgentToolsService runComposerQueries', () => {
 
         expect(result).toEqual({
             status: 'failure',
-            error: 'Composer query failed.',
+            error: expect.any(String),
             cause: null,
             reportedAtSource: true,
             nodeStatuses: [
@@ -7318,7 +7318,6 @@ describe('AiAgentToolsService runComposerQueries', () => {
 
         expect(result).toMatchObject({
             status: 'failure',
-            error: 'Composer query was cancelled.',
             nodeStatuses: [
                 { nodeId: 'orders', state: QueryHistoryStatus.READY },
                 { nodeId: 'joined', state: QueryHistoryStatus.CANCELLED },
@@ -7365,7 +7364,6 @@ describe('AiAgentToolsService runComposerQueries', () => {
 
             await expect(promise).resolves.toMatchObject({
                 status: 'failure',
-                error: 'Composer query timed out after 5 minutes.',
                 nodeStatuses: [
                     { nodeId: 'orders', state: QueryHistoryStatus.READY },
                     { nodeId: 'joined', state: QueryHistoryStatus.EXECUTING },

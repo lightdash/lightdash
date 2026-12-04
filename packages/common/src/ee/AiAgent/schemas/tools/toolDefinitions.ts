@@ -801,7 +801,7 @@ export const queryToolDefinition: ToolDefinitionWithMcpOutput<
     typeof mcpQueryStructuredOutputSchema
 > = defineTool({
     name: 'query',
-    title: 'Run composer queries',
+    title: 'Run fusion queries',
     description: ({ runtime }) =>
         runtime === 'mcp'
             ? MCP_TOOL_QUERY_DESCRIPTION
@@ -823,7 +823,7 @@ export const runComposerQueriesToolDefinition: ToolDefinitionWithoutMcpOutput<
     typeof toolComposerQueriesOutputSchema
 > = defineTool({
     name: 'runComposerQueries',
-    title: 'Run composer queries',
+    title: 'Run fusion queries',
     description: TOOL_COMPOSER_QUERIES_DESCRIPTION,
     availability: ['agent'],
     inputSchema: toolComposerQueriesArgsSchema,
