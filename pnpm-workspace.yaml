@@ -12,8 +12,6 @@ overrides:
   linkifyjs: 4.3.2
   axios: 1.20.0
   moment: 2.31.0
-  # snowflake-sdk's own copy would overwrite the time zone data on the shared moment
-  moment-timezone: 0.6.6
   'form-data@2.5.3': 2.5.6
   'form-data@3.0.1': 3.0.5
   'form-data@4.0.0': 4.0.6
@@ -200,6 +198,8 @@ patchedDependencies:
   # These installers still use tar's v7 stream API.
   '@mapbox/node-pre-gyp@2.0.3': patches/@mapbox__node-pre-gyp@2.0.3.patch
   '@modelcontextprotocol/sdk@1.32.0': patches/@modelcontextprotocol__sdk@1.32.0.patch
+  # Time zone rules 2026f; moment-timezone releases with them also change date arithmetic.
+  moment-timezone@0.5.48: patches/moment-timezone@0.5.48.patch
   node-gyp@9.4.1: patches/node-gyp@9.4.1.patch
   scim-patch@0.9.3: patches/scim-patch@0.9.3.patch
   vega-lite@6.4.1: patches/vega-lite@6.4.1.patch
