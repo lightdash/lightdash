@@ -92,6 +92,7 @@ import {
     type CustomSqlDimension,
     type DashboardDAO,
     type DashboardParameterControl,
+    type DateRangeParameterValue,
     type Document,
     type DocumentExploreChartContent,
     type DocumentQueryReference,
@@ -2001,6 +2002,47 @@ describe('AsyncQueryService', () => {
     });
 
     describe('DuckDB SQL date range settings', () => {
+        const period: DateRangeParameterValue = {
+            operator: FilterOperator.IN_THE_PAST,
+            values: [7],
+            settings: { unitOfTime: UnitOfTime.days, completed: false },
+        };
+
+        test('keys cached results on the resolved dates, not the rule', () => {
+            const columns = {
+                mode: 'discover' as const,
+                limit: undefined,
+                parameters: { period, region: 'EU' },
+                dateRangeContext: {
+                    parameterDefinitions: {
+                        period: {
+                            label: 'Period',
+                            type: 'date_range' as const,
+                        },
+                    },
+                    timezone: 'UTC',
+                    startOfWeek: WeekDay.MONDAY,
+                },
+                pivotConfiguration: undefined,
+            };
+            const keyAt = (now: string) => {
+                vi.useFakeTimers().setSystemTime(new Date(now));
+                try {
+                    return AsyncQueryService.getDuckdbCacheParameters(columns);
+                } finally {
+                    vi.useRealTimers();
+                }
+            };
+            expect(keyAt('2026-12-04T10:00:00Z')).toEqual({
+                'period.start': '2026-11-27',
+                'period.end': '2026-12-04',
+                region: 'EU',
+            });
+            expect(keyAt('2026-12-05T10:00:00Z')).not.toEqual(
+                keyAt('2026-12-04T10:00:00Z'),
+            );
+        });
+
         test('resolves in the project timezone, else the instance default, else UTC', async () => {
             const contextFor = async (
                 projectTimezone: string | null,

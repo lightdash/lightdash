@@ -14359,7 +14359,9 @@ export class AsyncQueryService extends ProjectService {
             sql: JSON.stringify({
                 sql: resolved.sql,
                 references: normalizedReferences ?? null,
-                parameters: resolved.parameters,
+                parameters: AsyncQueryService.getDuckdbCacheParameters(
+                    resolved.columns,
+                ),
                 ...AsyncQueryService.getDiscoveredPivotCacheSalt(
                     resolved.columns,
                 ),
@@ -14950,6 +14952,22 @@ export class AsyncQueryService extends ProjectService {
         }).getSql({ columnLimit });
     }
 
+    /**
+     * Parameter values as DuckDB results are cached by: each date range as
+     * its resolved dates, so a new day or timezone runs again. Supplied
+     * columns already carry the values their composer resolved.
+     */
+    static getDuckdbCacheParameters(
+        columns: DuckdbQueryColumns,
+    ): ParametersValuesMap {
+        return columns.mode === 'discover'
+            ? SqlQueryComposer.resolveParameters(
+                  columns.parameters,
+                  columns.dateRangeContext,
+              ).parameters
+            : (columns.usedParameters ?? {});
+    }
+
     /** A discovered pivot is not in the raw SQL, so it keys the results itself. */
     private static getDiscoveredPivotCacheSalt(columns: DuckdbQueryColumns): {
         pivotConfiguration?: PivotConfiguration;
@@ -15419,9 +15437,9 @@ export class AsyncQueryService extends ProjectService {
                               sql,
                               files: bound.resultFileUris,
                               parameters:
-                                  columns.mode === 'discover'
-                                      ? columns.parameters
-                                      : (columns.usedParameters ?? {}),
+                                  AsyncQueryService.getDuckdbCacheParameters(
+                                      columns,
+                                  ),
                               ...AsyncQueryService.getDiscoveredPivotCacheSalt(
                                   columns,
                               ),
