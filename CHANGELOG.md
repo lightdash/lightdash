@@ -1,3 +1,11 @@
+## [3.518.1](https://github.com/lightdash/lightdash/compare/3.518.0...3.518.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ci:** pin Sentry CLI to 3.8.2 in the image build ([#34120](https://github.com/lightdash/lightdash/issues/34120)) ([e80f15e](https://github.com/lightdash/lightdash/commit/e80f15ec582d5051b5e67a28f894a8d0c021a4d8))
+* **mcp:** accept charts without a dashboard in create_content ([#33960](https://github.com/lightdash/lightdash/issues/33960)) ([5aa961d](https://github.com/lightdash/lightdash/commit/5aa961d713143ae61167e4aface4d323d4016c18))
+
 # [3.518.0](https://github.com/lightdash/lightdash/compare/3.517.2...3.518.0) (2026-12-04)
 
 
