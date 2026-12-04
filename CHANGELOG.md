@@ -1,3 +1,16 @@
+# [3.524.0](https://github.com/lightdash/lightdash/compare/3.523.0...3.524.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ai:** make "High reasoning" raise Claude's reasoning effort ([#34032](https://github.com/lightdash/lightdash/issues/34032)) ([f6b6e4f](https://github.com/lightdash/lightdash/commit/f6b6e4ffc9d03c3fd046d518cae1c1084b558ef8))
+
+
+### Features
+
+* **ai:** call composer charts fusion queries in agent and MCP text ([#34136](https://github.com/lightdash/lightdash/issues/34136)) ([0727d1f](https://github.com/lightdash/lightdash/commit/0727d1f7a20ec9b791bb225a62fe85520da37a39))
+* call composer queries fusion queries in user-facing copy ([#34131](https://github.com/lightdash/lightdash/issues/34131)) ([0383952](https://github.com/lightdash/lightdash/commit/038395203569cd12e68ca6f12b76d7aefb770d62))
+
 # [3.523.0](https://github.com/lightdash/lightdash/compare/3.522.0...3.523.0) (2026-12-04)
 
 
