@@ -124,6 +124,12 @@ const buildService = ({
     disabledIntegrations?: ApiConnectorType[];
 } = {}) => {
     let storedModels: LiveSourceStoredModels = {};
+    const modelChanges: {
+        source: string;
+        model: string;
+        contentBefore: string | null;
+        contentAfter: string | null;
+    }[] = [];
     let fieldState: LiveSourceFieldState = {
         scan: null,
         legacy: null,
@@ -278,6 +284,42 @@ const buildService = ({
                         ? { ...others, [model]: stored }
                         : others;
                 },
+            ),
+        recordLiveSourceModelChanges: vi.fn().mockImplementation(
+            async ({
+                source,
+                changes,
+            }: {
+                source: string;
+                changes: {
+                    model: string;
+                    contentBefore: string | null;
+                    contentAfter: string | null;
+                }[];
+            }) => {
+                const written = changes.filter(
+                    ({ contentBefore, contentAfter }) =>
+                        contentBefore !== contentAfter,
+                );
+                modelChanges.push(
+                    ...written.map(
+                        ({ model, contentBefore, contentAfter }) => ({
+                            source,
+                            model,
+                            contentBefore,
+                            contentAfter,
+                        }),
+                    ),
+                );
+                return written.length > 0 ? 'change-set-1' : null;
+            },
+        ),
+        getLiveSourceModelHistory: vi
+            .fn()
+            .mockImplementation(async (_uuid: string, model: string) =>
+                modelChanges
+                    .filter((change) => change.model === model)
+                    .reverse(),
             ),
         updateLiveSourceEdits: vi
             .fn()
@@ -2021,6 +2063,250 @@ describe('ExternalConnectionService live source explores', () => {
             await built.service.create(account, 'proj-1', postHogSource);
             return built;
         };
+
+        describe('Refresh diff', () => {
+            /** The event properties PostHog reports on the next Refresh; person properties stay as created. */
+            const respondWithProperties = (
+                properties: { name: string; property_type: string }[],
+            ) => {
+                mockSecureFetch.mockImplementation(async (url) => ({
+                    status: 200,
+                    contentType: 'application/json',
+                    headers: {},
+                    bodyText: JSON.stringify({
+                        results: String(url).includes('type=event')
+                            ? properties
+                            : [{ name: 'plan', property_type: 'String' }],
+                    }),
+                }));
+            };
+            const refresh = (
+                service: ReturnType<typeof buildService>['service'],
+            ) => service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
+
+            it('says nothing changed when a Refresh finds the same fields', async () => {
+                const { service } = await createScanned();
+                respondWithProperties([
+                    { name: 'plan', property_type: 'String' },
+                ]);
+
+                const summary = await refresh(service);
+
+                expect(summary.changes).toEqual([]);
+                await expect(
+                    service.getLiveSourceModelHistory(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                        'events',
+                    ),
+                ).resolves.toEqual([]);
+            });
+
+            it('shows a redefined field in its file, with the old and new lines, and keeps it in history', async () => {
+                const { service } = await createScanned();
+                respondWithProperties([
+                    { name: 'plan', property_type: 'Numeric' },
+                ]);
+
+                const { changes } = await refresh(service);
+
+                expect(changes).toHaveLength(1);
+                const [change] = changes;
+                expect(change).toMatchObject({
+                    model: 'events',
+                    exploreName: 'product_analytics_events',
+                });
+                const plan = (yaml: string | null) =>
+                    parse(yaml ?? '').dimensions.find(
+                        ({ name }: { name: string }) =>
+                            name === 'properties_plan',
+                    );
+                expect(plan(change.contentBefore)).toMatchObject({
+                    type: 'string',
+                });
+                expect(plan(change.contentAfter)).toMatchObject({
+                    type: 'number',
+                });
+                expect(change.fields).toEqual([
+                    expect.objectContaining({
+                        fieldId: 'product_analytics_events_properties_plan',
+                        kind: 'changed',
+                    }),
+                ]);
+                await expect(
+                    service.getLiveSourceModelHistory(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                        'events',
+                    ),
+                ).resolves.toEqual([
+                    expect.objectContaining({
+                        source: 'refresh',
+                        contentBefore: change.contentBefore,
+                        contentAfter: change.contentAfter,
+                    }),
+                ]);
+            });
+
+            it('removes a field charts use and lists those charts next to it', async () => {
+                const { service, savedChartModel } = await createScanned();
+                savedChartModel.getContentOnExplore.mockImplementation(
+                    async (_project: string, _explore: string, fieldId) =>
+                        fieldId === 'product_analytics_events_properties_plan'
+                            ? {
+                                  charts: [
+                                      {
+                                          uuid: 'chart-1',
+                                          name: 'Plans',
+                                          spaceUuid: 'space-1',
+                                      },
+                                      {
+                                          uuid: 'chart-2',
+                                          name: 'Private plans',
+                                          spaceUuid: 'private-space',
+                                      },
+                                  ],
+                                  dashboards: [],
+                              }
+                            : { charts: [], dashboards: [] },
+                );
+                respondWithProperties([]);
+
+                const { changes, removedFields } = await refresh(service);
+
+                expect(removedFields).toEqual({
+                    product_analytics_events: ['properties_plan'],
+                });
+                expect(changes[0].contentAfter).not.toContain(
+                    '- name: properties_plan',
+                );
+                expect(changes[0].contentBefore).toContain(
+                    '- name: properties_plan',
+                );
+                expect(changes[0].fields).toEqual([
+                    {
+                        fieldId: 'product_analytics_events_properties_plan',
+                        name: 'properties_plan',
+                        label: expect.any(String),
+                        kind: 'removed',
+                        usage: {
+                            charts: [{ uuid: 'chart-1', name: 'Plans' }],
+                            hiddenChartCount: 1,
+                            dashboards: [],
+                            hiddenDashboardCount: 0,
+                        },
+                    },
+                ]);
+            });
+
+            it('keeps saved YAML and lists the field whose column a Refresh no longer finds', async () => {
+                const { service } = await createScanned();
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                await service.saveLiveSourceModelFile(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    generated.model,
+                    stringify({
+                        ...parse(generated.yaml),
+                        label: 'Product events',
+                    }),
+                );
+                respondWithProperties([]);
+
+                const { changes } = await refresh(service);
+
+                expect(changes).toHaveLength(1);
+                expect(changes[0].contentAfter).toBe(changes[0].contentBefore);
+                expect(changes[0].fields).toEqual([
+                    expect.objectContaining({
+                        name: 'properties_plan',
+                        kind: 'missing_upstream',
+                    }),
+                ]);
+                const history = await service.getLiveSourceModelHistory(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    generated.model,
+                );
+                expect(history.map(({ source }) => source)).toEqual(['edit']);
+            });
+
+            it('still refreshes when the diff of its models fails', async () => {
+                const { service, externalConnectionModel, projectModel } =
+                    await createScanned();
+                externalConnectionModel.getLiveSourceStoredModels.mockRejectedValueOnce(
+                    new Error('no YAML'),
+                );
+                respondWithProperties([]);
+                projectModel.replaceApiSourceExplores.mockClear();
+
+                const summary = await refresh(service);
+
+                expect(summary).toMatchObject({
+                    removedFields: {
+                        product_analytics_events: ['properties_plan'],
+                    },
+                    changes: [],
+                });
+                expect(
+                    projectModel.replaceApiSourceExplores,
+                ).toHaveBeenCalled();
+            });
+
+            it('keeps edits and resets in the history, newest first', async () => {
+                const { service } = await createScanned();
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                const edited = stringify({
+                    ...parse(generated.yaml),
+                    label: 'Product events',
+                });
+                await service.saveLiveSourceModelFile(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    generated.model,
+                    edited,
+                );
+                await service.resetLiveSourceModelFile(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    generated.model,
+                );
+
+                await expect(
+                    service.getLiveSourceModelHistory(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                        generated.model,
+                    ),
+                ).resolves.toEqual([
+                    expect.objectContaining({
+                        source: 'reset',
+                        contentBefore: edited,
+                        contentAfter: generated.yaml,
+                    }),
+                    expect.objectContaining({
+                        source: 'edit',
+                        contentBefore: generated.yaml,
+                        contentAfter: edited,
+                    }),
+                ]);
+            });
+        });
 
         it('puts a field in use with its edits and rebuilds the explore', async () => {
             const { service, projectModel } = await createScanned();

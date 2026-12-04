@@ -13,6 +13,7 @@ import {
     type ApiLiveSourceAccessResponse,
     type ApiLiveSourceContentUsageResponse,
     type ApiLiveSourceFieldsResponse,
+    type ApiLiveSourceModelHistoryResponse,
     type ApiLiveSourceModelResponse,
     type ApiLiveSourceModelsResponse,
     type ApiLiveSourceRefreshResponse,
@@ -551,6 +552,35 @@ export class ExternalConnectionController extends BaseController {
                 req.account,
                 projectUuid,
                 connectionUuid,
+            ),
+        };
+    }
+
+    /**
+     * The changes to one explore's model YAML of a live source, newest
+     * first: each Refresh that changed it, and each edit, reset and
+     * upload. Needs the same access as editing the source.
+     * @summary Get the history of a live source explore's model YAML
+     */
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @SuccessResponse('200', 'Success')
+    @Get('external-connections/{connectionUuid}/models/{model}/history')
+    @OperationId('getLiveSourceModelHistory')
+    async getLiveSourceModelHistory(
+        @Request() req: express.Request,
+        @Path() projectUuid: string,
+        @Path() connectionUuid: string,
+        @Path() model: string,
+    ): Promise<ApiLiveSourceModelHistoryResponse> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        return {
+            status: 'ok',
+            results: await this.getService().getLiveSourceModelHistory(
+                req.account,
+                projectUuid,
+                connectionUuid,
+                model,
             ),
         };
     }

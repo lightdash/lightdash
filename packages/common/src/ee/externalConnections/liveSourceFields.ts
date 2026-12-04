@@ -136,6 +136,29 @@ export type ApiLiveSourceContentUsageResponse = {
     results: LiveSourceContentUsage;
 };
 
+/** A field a change removed or redefined, or whose catalog column a Refresh no longer finds. */
+export type LiveSourceTouchedField = {
+    fieldId: string;
+    name: string;
+    label: string;
+    /** `changed` keeps the field with a different definition; `missing_upstream` keeps it in saved YAML, but queries using it refuse. */
+    kind: 'changed' | 'removed' | 'missing_upstream';
+    /** The saved content reading it; null when it wasn't looked up, past the first fields of a very large change. */
+    usage: LiveSourceContentUsage | null;
+};
+
+/** One model file a change wrote: added when there was none before, deleted when there is none after. */
+export type LiveSourceModelFileChange = {
+    model: string;
+    exploreName: string;
+    /** Null when the change added the file. */
+    contentBefore: string | null;
+    /** Null when the change deleted the file. */
+    contentAfter: string | null;
+    /** The same as `contentBefore` for saved YAML a Refresh doesn't rewrite, listed for the fields it no longer finds. */
+    fields: LiveSourceTouchedField[];
+};
+
 /** What a Refresh changed: explores and fields the integration added or removed. */
 export type LiveSourceRefreshSummary = {
     /** Explores found for the first time, by explore name. */
@@ -146,6 +169,37 @@ export type LiveSourceRefreshSummary = {
     addedFields: Record<string, string[]>;
     /** Fields gone from the source's explores, by explore name. */
     removedFields: Record<string, string[]>;
+    /** The model files the Refresh changed, with the saved content each touched field breaks. Empty when nothing changed. */
+    changes: LiveSourceModelFileChange[];
+};
+
+/** What made a change to a live source's model YAML. */
+export type LiveSourceModelChangeSource =
+    | 'refresh'
+    | 'edit'
+    | 'reset'
+    | 'as_code';
+
+/** One change to a live source model's YAML, as Semantic Studio keeps a model's history. */
+export type LiveSourceModelChange = {
+    changeSetUuid: string;
+    source: LiveSourceModelChangeSource;
+    createdAt: Date;
+    /** Null when the change added the model. */
+    contentBefore: string | null;
+    /** Null when the change deleted the model. */
+    contentAfter: string | null;
+    /** The other models the same change wrote. */
+    otherModels: string[];
+    /** Who made the change; null when that person is gone. */
+    by: string | null;
+    byUserUuid: string | null;
+};
+
+export type ApiLiveSourceModelHistoryResponse = {
+    status: 'ok';
+    /** Newest first. */
+    results: LiveSourceModelChange[];
 };
 
 export type ApiLiveSourceRefreshResponse = {
