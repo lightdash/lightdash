@@ -209,7 +209,7 @@ const describeComposerChartHeader = ({
     slug,
     terminalNodeId,
 }: ComposerChartSummary) =>
-    `Composer chart "${name}" (${slug}), rows of its final node "${terminalNodeId}":\n`;
+    `Fusion query "${name}" (${slug}), rows of its final node "${terminalNodeId}":\n`;
 
 /** The CSV and structured rows for results keyed by column name. */
 const buildSqlRowsOutput = (
@@ -498,7 +498,7 @@ export const getRunContentQuery = ({
                 },
             };
         } catch (error) {
-            return toolErrorOutput(error, 'Error running composer chart.');
+            return toolErrorOutput(error, 'Error running Fusion query.');
         }
     };
 

@@ -1822,7 +1822,7 @@ export class McpService extends BaseService {
             : null;
         if (!(await this.isQueryEnabled(user, projectUuid, agent))) {
             throw new ForbiddenError(
-                'Composer queries are not enabled for this project or agent',
+                'Fusion Queries are not enabled for this project or agent',
             );
         }
     }

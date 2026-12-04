@@ -13415,19 +13415,19 @@ export class AiAgentService extends BaseService {
                     const slugText =
                         item.composerChartSlug ?? '(slug unavailable)';
                     if (item.composerChartOwnerType === null) {
-                        return `- Composer chart "${name}" — the composer chart the user asked about; it is no longer available.`;
+                        return `- Fusion query "${name}" — the Fusion query the user asked about; it is no longer available.`;
                     }
                     const ownerWording =
                         item.composerChartOwnerType === 'space'
                             ? {
-                                  label: 'composer chart in a space',
+                                  label: 'Fusion query in a space',
                                   run: 'source chart, chartType composer_chart',
                               }
                             : {
-                                  label: 'dashboard composer chart',
+                                  label: 'dashboard Fusion query',
                                   run: "source dashboardChart, chartType composer_chart, its dashboard's slug",
                               };
-                    return `- Composer chart "${name}" (composerChartSlug: ${slugText}) — the ${ownerWording.label} the user asked about. When the user says "this" or asks for a change without naming content, they mean this chart. Read it with readContent (type composer_chart, slug) before answering or editing, check its rows with runContentQuery (${ownerWording.run}), and save changes with editContent (type composer_chart).`;
+                    return `- Fusion query "${name}" (composerChartSlug: ${slugText}) — the ${ownerWording.label} the user asked about. When the user says "this" or asks for a change without naming content, they mean this chart. Read it with readContent (type composer_chart, slug) before answering or editing, check its rows with runContentQuery (${ownerWording.run}), and save changes with editContent (type composer_chart).`;
                 }
                 case 'sql_chart': {
                     const name = item.displayName ?? '(name unavailable)';

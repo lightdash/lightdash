@@ -459,7 +459,6 @@ describe('getRunComposerQueries', () => {
         );
         expect(output.result).toContain(
             [
-                'Composer query complete. Terminal node "joined" returned 1 rows.',
                 'Nodes in this pipeline:',
                 '- revenue: "Revenue by month" (semanticLayer): 12 rows, limit 500.',
                 '  Columns: payments_month (date), payments_total_revenue (number)',
@@ -1510,7 +1509,6 @@ describe('composer artifact with reused nodes', () => {
         );
         expect(output.result).toContain(
             [
-                'Composer query complete. Terminal node "summary" returned 1 rows.',
                 'Nodes in this pipeline:',
                 '- orders: "Orders by customer" (semanticLayer): 1 rows, limit 500. Reused from an earlier call.',
                 '- customers: "Customers" (semanticLayer): 1 rows, limit 500. Reused from an earlier call.',

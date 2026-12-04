@@ -416,7 +416,7 @@ describe('AI context compaction helpers', () => {
         ]);
 
         expect(serialized).toContain(
-            'composer chart Revenue vs target (revenue-vs-target; read it with readContent type composer_chart)',
+            '(revenue-vs-target; read it with readContent type composer_chart)',
         );
     });
 

@@ -476,7 +476,7 @@ export const getRunComposerQueries = ({
                               review,
                           });
                 const resultSummary = [
-                    `Composer query complete. Terminal node "${resolvedTerminalNodeId}" returned ${terminal.rowCount} rows.${renderOtherUnreadNodesNote(
+                    `Pipeline complete. Terminal node "${resolvedTerminalNodeId}" returned ${terminal.rowCount} rows.${renderOtherUnreadNodesNote(
                         otherUnreadNodeIds,
                     )}`,
                     `Nodes in this pipeline:\n${nodeSummary}`,
@@ -552,7 +552,7 @@ export const getRunComposerQueries = ({
                     }).catch(() => {});
                 }
                 return persistIfResumed(
-                    toolErrorOutput(e, 'Error running composer queries.'),
+                    toolErrorOutput(e, 'Error running the pipeline.'),
                 );
             }
         },
