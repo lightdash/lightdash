@@ -38,6 +38,7 @@ import {
 import { useProjectQueryTimezone } from '../hooks/useProjectQueryTimezone';
 import { getParameterDisplayValue } from '../utils/parameterDisplayValue';
 import ParameterDateInput from './ParameterDateInput';
+import ParameterDateRangeInput from './ParameterDateRangeInput';
 import styles from './ParameterInput.module.css';
 
 type ParameterInputProps = {
@@ -142,7 +143,8 @@ export const ParameterInput: FC<ParameterInputProps> = ({
         forceRefresh,
         {
             refetchOnMount: 'always',
-            enabled: parameter.type !== 'date',
+            enabled:
+                parameter.type !== 'date' && parameter.type !== 'date_range',
         },
         parameterValues,
     );
@@ -602,6 +604,20 @@ export const ParameterInput: FC<ParameterInputProps> = ({
                 paramKey={paramKey}
                 parameter={parameter}
                 currentValue={currentDateValues[0] ?? null}
+                onParameterChange={onParameterChange}
+                size={size}
+                disabled={disabled}
+                isError={isError}
+            />
+        );
+    }
+
+    if (parameter.type === 'date_range') {
+        return (
+            <ParameterDateRangeInput
+                paramKey={paramKey}
+                parameter={parameter}
+                value={value}
                 onParameterChange={onParameterChange}
                 size={size}
                 disabled={disabled}
