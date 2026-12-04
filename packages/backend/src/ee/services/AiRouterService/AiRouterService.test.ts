@@ -469,10 +469,12 @@ describe('AiRouterService', () => {
 
         await expect(
             service.upsertInstruction(account, projectUuid, {
-                instruction: 'Route to a stranger',
+                instruction: 'Route to @[Stranger](agent-from-another-project)',
                 taggedAgentUuids: ['agent-from-another-project'],
             }),
-        ).rejects.toThrow('Tagged agents do not belong to this project');
+        ).rejects.toThrow(
+            'Tagged agents are no longer available in this project: Stranger. Remove the tag and tag the agent again.',
+        );
     });
 
     describe('permission guards', () => {

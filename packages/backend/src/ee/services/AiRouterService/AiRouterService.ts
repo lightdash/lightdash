@@ -396,10 +396,21 @@ export class AiRouterService extends BaseService {
                 (agentUuid) => !projectAgentUuids.has(agentUuid),
             );
             if (invalid.length > 0) {
+                // Tags are stored in the text as `@[Agent Name](agent-uuid)`.
+                const taggedNames = new Map(
+                    [
+                        ...body.instruction.matchAll(
+                            /@\[([^\]]+)\]\(([^)]+)\)/g,
+                        ),
+                    ].map((match) => [match[2], match[1]]),
+                );
                 throw new ParameterError(
-                    `Tagged agents do not belong to this project: ${invalid.join(
-                        ', ',
-                    )}`,
+                    `Tagged agents are no longer available in this project: ${invalid
+                        .map(
+                            (agentUuid) =>
+                                taggedNames.get(agentUuid) ?? agentUuid,
+                        )
+                        .join(', ')}. Remove the tag and tag the agent again.`,
                 );
             }
         }
