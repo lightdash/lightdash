@@ -85,7 +85,7 @@ import {
 } from '../writeback/pierreDiffConfig';
 import { useDevelopmentView } from './developmentView';
 import { DraftMarksContext, type DraftMarks } from './draftMarks';
-import { getSource, type NodeRef, type TreeNode } from './model';
+import { getSource, isLiveNode, type NodeRef, type TreeNode } from './model';
 import {
     countChangedLines,
     DRAFT_PARAM,
@@ -1309,7 +1309,13 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                                     blocker: status.blocker,
                                     isLiveExplore:
                                         isLiveCode ||
-                                        (pane === 'browse' && isLiveModelOpen),
+                                        (pane === 'browse' &&
+                                            (isLiveModelOpen ||
+                                                (view.selected !== null &&
+                                                    isLiveNode(
+                                                        view.project,
+                                                        view.selected,
+                                                    )))),
                                 }) ? (
                                     <BlockedNotice blocker={status.blocker} />
                                 ) : null
