@@ -815,6 +815,13 @@ has `skippedSourcesFailRefresh`. It is true when the flag is on for the
 organisation and at least one source or connection is skipped. With the flag
 off it is false. Both fields are absent when no source is skipped.
 
+The compile log report of that refresh has the same `skippedSources` list. The
+compilation history page shows that refresh with a yellow warning icon and the
+number of skipped sources, and its tooltip lists the message of each one. When
+an explore also has errors, the icon stays the red error icon and the tooltip
+lists the errors first. This applies with the flag on and off. A report with no
+`skippedSources` shows as before.
+
 `lightdash refresh` prints each skipped source with its reason, with the flag
 on and off. When `skippedSourcesFailRefresh` is true, it says that the explores
 of the sources that compiled are saved and exits with code 1. With

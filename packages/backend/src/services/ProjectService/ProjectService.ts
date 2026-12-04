@@ -4954,10 +4954,10 @@ export class ProjectService
             });
         }
 
-        const compilationReport = withConnectionWarnings(
-            summary.report,
-            connectionWarnings,
-        );
+        const compilationReport = {
+            ...withConnectionWarnings(summary.report, connectionWarnings),
+            ...(skippedSources.length > 0 ? { skippedSources } : {}),
+        };
         const project = await this.projectModel.get(projectUuid);
 
         Logger.info('compile.case_sensitive_resolution', {

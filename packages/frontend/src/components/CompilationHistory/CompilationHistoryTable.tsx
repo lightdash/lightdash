@@ -1,7 +1,5 @@
-import { Group, Text, Tooltip } from '@mantine/core';
+import { Group, Text } from '@mantine/core';
 import {
-    IconAlertTriangleFilled,
-    IconCircleCheckFilled,
     IconClock,
     IconHash,
     IconProgress,
@@ -27,6 +25,7 @@ import MantineIcon from '../common/MantineIcon';
 import { CompilationHistoryTopToolbar } from './CompilationHistoryTopToolbar';
 import { CompilationLogDrawer } from './CompilationLogDrawer';
 import { CompilationSourceBadge } from './CompilationSourceBadge';
+import { CompilationStatusCell } from './CompilationStatusCell';
 import { type CompilationSource } from './types';
 
 type CompilationHistoryTableProps = {
@@ -195,39 +194,16 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
                 accessorKey: 'compilationStatus',
                 header: 'Status',
                 enableSorting: false,
-                size: 100,
+                size: 240,
                 Header: ({ column }) => (
                     <Group gap="two" align="flex-start">
                         <MantineIcon icon={IconProgress} color="dimmed" />
                         {column.columnDef.header}
                     </Group>
                 ),
-                Cell: ({ row }) => {
-                    const { report } = row.original;
-                    const { label, color, icon } = report.errorExploresCount
-                        ? {
-                              label: report.exploresWithErrors
-                                  .map(
-                                      (explore) =>
-                                          `${explore.name} (${explore.errors
-                                              .map((e) => e.message)
-                                              .join(', ')})`,
-                                  )
-                                  .join('\n'),
-                              color: 'red.6',
-                              icon: IconAlertTriangleFilled,
-                          }
-                        : {
-                              label: 'Compilation successful',
-                              color: 'green.6',
-                              icon: IconCircleCheckFilled,
-                          };
-                    return (
-                        <Tooltip label={label}>
-                            <MantineIcon icon={icon} color={color} />
-                        </Tooltip>
-                    );
-                },
+                Cell: ({ row }) => (
+                    <CompilationStatusCell report={row.original.report} />
+                ),
             },
         ],
         [],

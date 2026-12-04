@@ -1,5 +1,6 @@
 import type { Explore, ExploreError } from '../types/explore';
 import { isExploreError } from '../types/explore';
+import type { CompileJobSkippedSource } from '../types/job';
 import { getDimensions, getMetrics } from '../utils/fields';
 
 export type CompilationHistoryReport = {
@@ -11,6 +12,7 @@ export type CompilationHistoryReport = {
     exploresWithErrors: ExploreError[];
     baseTableNames: string[];
     connectionWarnings?: string[];
+    skippedSources?: CompileJobSkippedSource[];
 };
 
 export type ExploreWarningSummary = Pick<Explore, 'name'> & {
