@@ -1,0 +1,16 @@
+version: 2
+models:
+  - name: accounts
+    description: Accounts from the CRM.
+    columns:
+      - name: account_id
+        meta:
+          dimension: { type: string }
+          metrics:
+            account_count: { type: count_distinct }
+      - name: industry
+        meta:
+          dimension: { type: string }
+      - name: segment
+        meta:
+          dimension: { type: string }

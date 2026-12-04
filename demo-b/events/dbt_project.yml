@@ -1,0 +1,7 @@
+name: events
+version: '1.0.0'
+config-version: 2
+profile: demo_b
+model-paths: ['models']
+macro-paths: ['macros']
+target-path: target

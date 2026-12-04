@@ -1,0 +1,27 @@
+type: model
+name: payments
+label: Payments
+description: Payments, described in Lightdash YAML.
+sql_from: jaffle.payments
+primary_key: payment_id
+metrics:
+  total_paid:
+    type: sum
+    sql: ${amount}
+    round: 2
+  payment_count:
+    type: count_distinct
+    sql: ${payment_id}
+dimensions:
+  - name: payment_id
+    type: number
+    sql: ${TABLE}.payment_id
+  - name: order_id
+    type: number
+    sql: ${TABLE}.order_id
+  - name: payment_method
+    type: string
+    sql: ${TABLE}.payment_method
+  - name: amount
+    type: number
+    sql: ${TABLE}.amount

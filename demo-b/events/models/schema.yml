@@ -1,0 +1,16 @@
+version: 2
+models:
+  - name: app_events
+    description: Events from the app, deployed from our own machine with the Lightdash CLI.
+    columns:
+      - name: event_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            event_count: { type: count_distinct }
+      - name: date
+        meta:
+          dimension: { type: date }
+      - name: event
+        meta:
+          dimension: { type: string }

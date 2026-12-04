@@ -1,0 +1,52 @@
+version: 2
+models:
+  - name: orders
+    description: Orders of the shop.
+    meta:
+      joins:
+        - join: customers
+          sql_on: ${orders.customer_id} = ${customers.customer_id}
+    columns:
+      - name: order_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            order_count: { type: count_distinct }
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+      - name: order_date
+        meta:
+          dimension: { type: date }
+      - name: status
+        meta:
+          dimension: { type: string }
+      - name: amount
+        meta:
+          dimension: { type: number }
+          metrics:
+            total_amount: { type: sum }
+  - name: customers
+    description: Customers of the shop.
+    columns:
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            customer_count: { type: count_distinct }
+      - name: age
+        meta:
+          dimension: { type: number }
+          metrics:
+            average_age: { type: average }
+      - name: created
+        meta:
+          dimension: { type: timestamp }
+      - name: number_of_orders
+        meta:
+          dimension: { type: number }
+      - name: customer_lifetime_value
+        meta:
+          dimension: { type: number }
+          metrics:
+            total_lifetime_value: { type: sum }
