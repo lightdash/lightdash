@@ -57,6 +57,7 @@ import {
     selectRefreshCounter,
     useDashboardDispatch,
     useDashboardSelector,
+    useReportParameterDataDefaults,
     useTileDashboardParameterInputs,
 } from '../../dashboard/store';
 import {
@@ -182,6 +183,21 @@ const DrawnComposerChartTile: FC<Props> = (props) => {
     const run = runQuery.data;
     useReportComposerTileDateZoom(tile.uuid, run);
     const dispatch = useDashboardDispatch();
+    const usedParameterValues = useMemo(
+        () =>
+            run &&
+            Object.values(run.usedParameterValuesByNodeId).reduce(
+                (acc, values) => ({ ...acc, ...values }),
+                {},
+            ),
+        [run],
+    );
+    useReportParameterDataDefaults(
+        usedParameterValues,
+        parameters,
+        runQuery.error,
+        excludedKeys,
+    );
     const hasReportedSqlColumns = useDashboardSelector(
         (state) => selectSqlChartTilesMetadata(state)[tile.uuid] !== undefined,
     );

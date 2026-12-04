@@ -5,6 +5,7 @@ import {
     isParameterControlLockedInEmbed,
     omitDisallowedParameterValues,
     reconcileDashboardControlOrder,
+    hasParameterDefault,
     isReservedParameterName,
     stripOverridesForLockedFiltersOnTab,
     type DashboardFilters,
@@ -148,6 +149,9 @@ export const selectDashboardParameterDefinitions = createSelector(
             parameterLabelOverrides,
         ),
 );
+
+export const selectParameterDataDefaults = (state: DashboardStoreState) =>
+    state.parameters.parameterDataDefaults;
 
 export const selectDashboardParameterReferences = createSelector(
     [selectTileParameterReferences],
@@ -355,7 +359,7 @@ export const selectMissingParametersByTile = createSelector(
                             isReservedParameterName(key) &&
                             Object.hasOwn(definitions, key) &&
                             overrides[key] === undefined &&
-                            definitions[key]?.default === undefined &&
+                            !hasParameterDefault(definitions[key]) &&
                             virtual[key] === undefined
                         )
                             missing.push(key);

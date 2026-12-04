@@ -18,6 +18,7 @@ import { useProjectUuid } from '../../hooks/useProjectUuid';
 import {
     selectDashboardEffectiveParameterValues,
     selectParameterControlInputs,
+    selectParameterDataDefaults,
     selectSavedParameterControlIds,
     selectTileParameterReferences,
     useDashboardSelector,
@@ -27,6 +28,7 @@ import filterClasses from '../dashboardFilters/ActiveFilters/Filter.module.css';
 import { useFilterTabPlacement } from '../dashboardFilters/ActiveFilters/useFilterTabPlacement';
 import { ShadowedReservedNameWarning } from '../parameters/components/ShadowedReservedNameWarning';
 import { useProjectQueryTimezone } from '../parameters/hooks/useProjectQueryTimezone';
+import { isDataDefaultUnavailable } from '../parameters/utils/parameterDataDefaults';
 import { getParameterDisplayValue } from '../parameters/utils/parameterDisplayValue';
 import { useControlContractClasses } from './controlContractClasses';
 import { ControlEditorPopover } from './ControlEditorPopover';
@@ -221,6 +223,14 @@ const ParameterPill: FC<{
     const hasValue = entry.shownValue !== null;
     const needsValue = !hasValue && isMissing;
     const isNotSet = !hasValue && !isMissing;
+    const isDefaultUnavailable = useDashboardSelector(
+        (state) =>
+            isNotSet &&
+            isDataDefaultUnavailable(
+                input.definition,
+                selectParameterDataDefaults(state)[input.key],
+            ),
+    );
     // As the legacy pill: with no value, the default its keys share
     const defaults = parameters.map(({ definition }) =>
         resolveParameterDefault(definition, new Date(), timezone),
@@ -390,7 +400,11 @@ const ParameterPill: FC<{
                                 </Text>
                             ) : isNotSet && !showsDefault ? (
                                 <Text span c="dimmed">
-                                    {getUiString('controls.parameter.isNotSet')}
+                                    {getUiString(
+                                        isDefaultUnavailable
+                                            ? 'parameters.dataDefaultUnavailable'
+                                            : 'controls.parameter.isNotSet',
+                                    )}
                                 </Text>
                             ) : (
                                 <>

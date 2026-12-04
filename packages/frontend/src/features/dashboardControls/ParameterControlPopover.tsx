@@ -15,10 +15,12 @@ import MantineIcon from '../../components/common/MantineIcon';
 import { useUiStrings } from '../../ee/providers/Embed/useUiStrings';
 import {
     selectControlSections,
+    selectParameterDataDefaults,
     useDashboardSelector,
 } from '../dashboard/store';
 import { ParameterInput } from '../parameters/components/ParameterInput';
 import { ShadowedReservedNameWarning } from '../parameters/components/ShadowedReservedNameWarning';
+import { isDataDefaultUnavailable } from '../parameters/utils/parameterDataDefaults';
 import { getParameterDisplayValue } from '../parameters/utils/parameterDisplayValue';
 import {
     RenamableName,
@@ -145,6 +147,12 @@ export const ParameterControlPopover: FC<Props> = ({
 }) => {
     const getUiString = useUiStrings();
     const sections = useDashboardSelector(selectControlSections);
+    const isDefaultUnavailable = useDashboardSelector((state) =>
+        isDataDefaultUnavailable(
+            input.definition,
+            selectParameterDataDefaults(state)[input.key],
+        ),
+    );
     // As the filter's Settings summary: the section is its whole summary
     const sectionName =
         sections.find(({ id }) => id === control.sectionId)?.name ?? null;
@@ -256,6 +264,7 @@ export const ParameterControlPopover: FC<Props> = ({
                     projectUuid={projectUuid}
                     parameterValues={parameterValues}
                     isError={isMissingRequired}
+                    isDataDefaultUnavailable={isDefaultUnavailable}
                     dashboardControl={{
                         label: name,
                         unavailableOptions: getUiString(

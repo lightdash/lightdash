@@ -16,6 +16,11 @@ import {
 import { IconInfoCircle } from '@tabler/icons-react';
 import { type FC } from 'react';
 import MantineIcon from '../../../components/common/MantineIcon';
+import {
+    isDataDefaultUnavailable,
+    withDataDefault,
+    type ParameterDataDefaults,
+} from '../utils/parameterDataDefaults';
 import { ParameterInput } from './ParameterInput';
 import classes from './ParameterSelection.module.css';
 import { ShadowedReservedNameWarning } from './ShadowedReservedNameWarning';
@@ -35,6 +40,7 @@ type ParameterSelectionProps = {
     loadingMessage?: string;
     disabled?: boolean;
     shadowedReservedNames?: string[];
+    dataDefaults?: ParameterDataDefaults;
 };
 
 export const ParameterSelection: FC<ParameterSelectionProps> = ({
@@ -51,6 +57,7 @@ export const ParameterSelection: FC<ParameterSelectionProps> = ({
     disabled = false,
     missingRequiredParameters,
     shadowedReservedNames = [],
+    dataDefaults = {},
 }) => {
     const parameterKeys = parameters ? Object.keys(parameters) : [];
     const selectedParametersCount = Object.values(parameterValues).filter(
@@ -85,12 +92,16 @@ export const ParameterSelection: FC<ParameterSelectionProps> = ({
         <Stack>
             <SimpleGrid cols={{ base: 1, sm: cols }} spacing="sm">
                 {parameterKeys.map((paramKey) => {
-                    const parameter = parameters?.[paramKey];
-                    if (!parameter) {
+                    const definition = parameters?.[paramKey];
+                    if (!definition) {
                         return (
                             <Text key={paramKey}>Error loading parameter</Text>
                         );
                     }
+                    const parameter = withDataDefault(
+                        definition,
+                        dataDefaults[paramKey],
+                    );
                     return (
                         <Box key={paramKey} miw={0}>
                             <Group align="center" gap="xs" mb="xxs">
@@ -139,6 +150,10 @@ export const ParameterSelection: FC<ParameterSelectionProps> = ({
                                 disabled={disabled}
                                 isError={missingRequiredParameters?.includes(
                                     paramKey,
+                                )}
+                                isDataDefaultUnavailable={isDataDefaultUnavailable(
+                                    definition,
+                                    dataDefaults[paramKey],
                                 )}
                             />
                         </Box>

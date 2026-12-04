@@ -28,6 +28,7 @@ import ChartView from '../components/DataViz/visualizations/ChartView';
 import { Table } from '../components/DataViz/visualizations/Table';
 import type { EChartsInstance } from '../components/EChartsReactWrapper';
 import { Parameters, useParameters } from '../features/parameters';
+import { getParameterDataDefaults } from '../features/parameters/utils/parameterDataDefaults';
 import styles from '../features/sqlRunner/components/ContentPanel.module.css';
 import { ChartDownload } from '../features/sqlRunner/components/Download/ChartDownload';
 import ResultsDownloadButton from '../features/sqlRunner/components/Download/ResultsDownloadButton';
@@ -87,6 +88,15 @@ const ViewSqlChart = () => {
         ...(isUuid ? { savedSqlUuid: slugParam } : { slug: slugParam }),
         parameters: parameterValues,
     });
+    const dataDefaults = useMemo(
+        () =>
+            getParameterDataDefaults(
+                chartResultsData?.usedParametersValues,
+                parameterValues,
+                chartResultsError,
+            ),
+        [chartResultsData, chartResultsError, parameterValues],
+    );
 
     const handleParameterChange = useCallback(
         (key: string, value: ParameterValue | null) => {
@@ -181,6 +191,7 @@ const ViewSqlChart = () => {
                                 onClearAll={clearAllParameters}
                                 isLoading={isProjectParametersLoading}
                                 isError={isProjectParametersError}
+                                dataDefaults={dataDefaults}
                             />
                             {(activeTab === TabOption.RESULTS ||
                                 (activeTab === TabOption.CHART &&

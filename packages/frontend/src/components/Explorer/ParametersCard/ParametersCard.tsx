@@ -15,6 +15,7 @@ import {
     useExplorerSelector,
 } from '../../../features/explorer/store';
 import { ParameterSelection } from '../../../features/parameters';
+import { getParameterDataDefaults } from '../../../features/parameters/utils/parameterDataDefaults';
 import { useExplorerQuery } from '../../../hooks/useExplorerQuery';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
 import { ExplorerSection } from '../../../providers/Explorer/types';
@@ -33,7 +34,16 @@ const ParametersCard = memo(
         const parameterValues = useExplorerSelector(selectParameters);
         const dispatch = useExplorerDispatch();
 
-        const { missingRequiredParameters } = useExplorerQuery();
+        const { missingRequiredParameters, query } = useExplorerQuery();
+        const dataDefaults = useMemo(
+            () =>
+                getParameterDataDefaults(
+                    query.data?.usedParametersValues,
+                    parameterValues ?? {},
+                    query.error,
+                ),
+            [query.data, query.error, parameterValues],
+        );
 
         const toggleExpandedSection = useCallback(
             (section: ExplorerSection) => {
@@ -103,6 +113,7 @@ const ParametersCard = memo(
                         projectUuid={projectUuid}
                         disabled={!isEditMode}
                         shadowedReservedNames={shadowedReservedNames}
+                        dataDefaults={dataDefaults}
                     />
                 </Box>
             </CollapsableCard>

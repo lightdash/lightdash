@@ -149,6 +149,32 @@ describe('parameter selectors', () => {
             );
         });
 
+        it.each(['status', 'date_zoom'])(
+            'counts a data default on %s as a value',
+            (key) => {
+                expect(
+                    selectMissingParametersByTile(
+                        stateWith({
+                            parameterDefinitions: {
+                                [key]: {
+                                    label: 'Status',
+                                    default_from_dimension: {
+                                        model: 'orders',
+                                        dimension: 'status',
+                                        aggregate: 'max',
+                                    },
+                                },
+                            },
+                            tileParameterReferences: { 'tile-1': [key] },
+                            tileQueryParameterReferences: { 'tile-1': [key] },
+                            tileChartSavedParameters: { 'tile-1': {} },
+                            tileVirtualViewSavedParameters: { 'tile-1': {} },
+                        }),
+                    ),
+                ).toEqual({ 'tile-1': [] });
+            },
+        );
+
         it("is satisfied by the tile's virtual-view saved value", () => {
             expect(
                 selectMissingParametersByTile(

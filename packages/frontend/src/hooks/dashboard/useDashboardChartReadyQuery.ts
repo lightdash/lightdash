@@ -28,6 +28,7 @@ import {
     selectTileParameterReferences,
     useDashboardDateZoomConfig,
     useDashboardSelector,
+    useReportParameterDataDefaults,
     useTileDashboardParameterInputs,
 } from '../../features/dashboard/store';
 import { useTileQueryQueue } from '../../features/dashboard/tileQueryQueue/useTileQueryQueue';
@@ -109,8 +110,11 @@ export const useDashboardChartReadyQuery = (
     const refreshCounter = useDashboardSelector(selectRefreshCounter);
     const dashboardFilters = useDashboardFiltersForTile(tileUuid);
     const appliedParameterValues = useDashboardSelector(selectParameterValues);
-    const { dashboardValues: parameterValues, excludedParameterKeys } =
-        useTileDashboardParameterInputs(tileUuid, appliedParameterValues);
+    const {
+        dashboardValues: parameterValues,
+        excludedKeys,
+        excludedParameterKeys,
+    } = useTileDashboardParameterInputs(tileUuid, appliedParameterValues);
     const addParameterReferences = useDashboardContext(
         (c) => c.addParameterReferences,
     );
@@ -487,6 +491,13 @@ export const useDashboardChartReadyQuery = (
         tileUuid,
         setTilesWithDateZoomApplied,
     ]);
+
+    useReportParameterDataDefaults(
+        queryResult.data?.executeQueryResponse.usedParametersValues,
+        parameterValues,
+        queryResult.error,
+        excludedKeys,
+    );
 
     useEffect(() => {
         if (queryResult.data?.executeQueryResponse?.parameterReferences) {

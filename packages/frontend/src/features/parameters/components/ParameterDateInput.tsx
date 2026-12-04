@@ -20,6 +20,7 @@ type Props = {
     size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
     disabled?: boolean;
     isError?: boolean;
+    placeholder?: string;
 };
 
 // Reasonable date range constraints
@@ -34,6 +35,7 @@ const ParameterDateInput: FC<Props> = ({
     size,
     disabled,
     isError,
+    placeholder,
 }) => {
     const currentDate = parseParameterDateValue(currentValue);
     const timezone = useProjectQueryTimezone();
@@ -58,6 +60,7 @@ const ParameterDateInput: FC<Props> = ({
             clearable
             disabled={disabled}
             error={isError}
+            placeholder={placeholder}
             minDate={MIN_PARAMETER_DATE}
             maxDate={MAX_PARAMETER_DATE}
             popoverProps={{

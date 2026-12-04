@@ -29,6 +29,7 @@ import {
     selectParameterValues,
     selectRefreshCounter,
     useDashboardSelector,
+    useReportParameterDataDefaults,
     useTileDashboardParameterInputs,
 } from '../../features/dashboard/store';
 import { useSavedSqlChartResults } from '../../features/sqlRunner/hooks/useSavedSqlChartResults';
@@ -124,8 +125,11 @@ const SqlChartTile: FC<Props> = ({
         (c) => c.updateSqlChartTilesMetadata,
     );
     const appliedParameterValues = useDashboardSelector(selectParameterValues);
-    const { dashboardValues: parameters, excludedParameterKeys } =
-        useTileDashboardParameterInputs(tile.uuid, appliedParameterValues);
+    const {
+        dashboardValues: parameters,
+        excludedKeys,
+        excludedParameterKeys,
+    } = useTileDashboardParameterInputs(tile.uuid, appliedParameterValues);
     const invalidateCache = useDashboardSelector(selectInvalidateCache);
     const refreshCounter = useDashboardSelector(selectRefreshCounter);
     const addParameterReferences = useDashboardContext(
@@ -188,6 +192,12 @@ const SqlChartTile: FC<Props> = ({
                   invalidateCache,
                   refreshCounter,
               },
+    );
+    useReportParameterDataDefaults(
+        chartResultsData?.usedParametersValues,
+        parameters,
+        chartResultsError,
+        excludedKeys,
     );
     const connections = useConnectionBadges(effectiveProjectUuid);
 

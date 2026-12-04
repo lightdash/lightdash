@@ -9,6 +9,7 @@ import {
 import { createAction, type UnknownAction } from '@reduxjs/toolkit';
 import { isEqual, omit } from 'es-toolkit/compat';
 import { reconcileDashboardParameters } from '../../../providers/Dashboard/dashboardParametersUrl';
+import { type ParameterDataDefaults } from '../../parameters/utils/parameterDataDefaults';
 import { dashboardEditActions } from './dashboardEditReducer';
 
 export type DashboardParametersState = {
@@ -49,6 +50,8 @@ export type DashboardParametersState = {
     /** Ids of the controls as last synced from the dashboard: any other is not saved yet */
     savedParameterControlIds: string[];
     haveParameterControlsChanged: boolean;
+    /** Shown by the controls only: never applied, sent or saved */
+    parameterDataDefaults: ParameterDataDefaults;
 };
 
 export const initialDashboardParametersState: DashboardParametersState = {
@@ -76,6 +79,7 @@ export const initialDashboardParametersState: DashboardParametersState = {
     areParameterControlsSaved: false,
     savedParameterControlIds: [],
     haveParameterControlsChanged: false,
+    parameterDataDefaults: {},
 };
 
 export const dashboardParametersActions = {
@@ -144,6 +148,10 @@ export const dashboardParametersActions = {
     /** Each tile's current source: a tile whose source changed drops its parameter state */
     resetChangedTileParameterSources: createAction<Record<string, string>>(
         'dashboardParameters/resetChangedTileParameterSources',
+    ),
+    /** What a tile's query resolved for data defaults */
+    reportParameterDataDefaults: createAction<ParameterDataDefaults>(
+        'dashboardParameters/reportParameterDataDefaults',
     ),
     setTileChartSavedParameters: createAction<{
         tileUuid: string;
@@ -603,6 +611,15 @@ export const dashboardParametersReducer = (
             ),
             tileParameterStateSources: { ...recorded, ...sources },
         };
+    }
+    if (dashboardParametersActions.reportParameterDataDefaults.match(action)) {
+        const parameterDataDefaults = {
+            ...state.parameterDataDefaults,
+            ...action.payload,
+        };
+        return isEqual(parameterDataDefaults, state.parameterDataDefaults)
+            ? state
+            : { ...state, parameterDataDefaults };
     }
     if (dashboardParametersActions.setTileChartSavedParameters.match(action)) {
         const { tileUuid, values } = action.payload;

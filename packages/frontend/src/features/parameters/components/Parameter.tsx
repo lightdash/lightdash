@@ -18,6 +18,7 @@ import { useId } from '@mantine/hooks';
 import { IconX } from '@tabler/icons-react';
 import { useCallback, useMemo, type FC } from 'react';
 import MantineIcon from '../../../components/common/MantineIcon';
+import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
 import { useProjectQueryTimezone } from '../hooks/useProjectQueryTimezone';
 import { getParameterDisplayValue } from '../utils/parameterDisplayValue';
 import styles from './Parameter.module.css';
@@ -33,6 +34,7 @@ type Props = {
     onPopoverClose: () => void;
     onParameterChange: (paramKey: string, value: ParameterValue | null) => void;
     projectUuid?: string;
+    isDataDefaultUnavailable?: boolean;
 };
 
 const Parameter: FC<Props> = ({
@@ -45,7 +47,9 @@ const Parameter: FC<Props> = ({
     onPopoverClose,
     onParameterChange,
     projectUuid,
+    isDataDefaultUnavailable = false,
 }) => {
+    const getUiString = useUiStrings();
     const popoverId = useId();
     const timezone = useProjectQueryTimezone();
 
@@ -63,8 +67,11 @@ const Parameter: FC<Props> = ({
     const isLabel = DEFAULT_UI_STRINGS['parameters.is'];
 
     const displayValue = useMemo(
-        () => getParameterDisplayValue(parameter, value, timezone),
-        [value, parameter, timezone],
+        () =>
+            isDataDefaultUnavailable && value === null
+                ? getUiString('parameters.dataDefaultUnavailable')
+                : getParameterDisplayValue(parameter, value, timezone),
+        [getUiString, isDataDefaultUnavailable, value, parameter, timezone],
     );
 
     const hasValue = value !== null && value !== undefined && value !== '';
@@ -153,6 +160,7 @@ const Parameter: FC<Props> = ({
                     size="xs"
                     projectUuid={projectUuid}
                     parameterValues={parameterValues}
+                    isDataDefaultUnavailable={isDataDefaultUnavailable}
                 />
             </Popover.Dropdown>
         </Popover>

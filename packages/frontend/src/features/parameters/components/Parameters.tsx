@@ -6,6 +6,11 @@ import {
 import { Group, Skeleton } from '@mantine/core';
 import { useCallback, useState, type FC } from 'react';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
+import {
+    isDataDefaultUnavailable,
+    withDataDefault,
+    type ParameterDataDefaults,
+} from '../utils/parameterDataDefaults';
 import Parameter from './Parameter';
 
 type Props = {
@@ -15,6 +20,7 @@ type Props = {
     parameters?: ParameterDefinitions;
     isLoading?: boolean;
     isError?: boolean;
+    dataDefaults?: ParameterDataDefaults;
 };
 
 export const Parameters: FC<Props> = ({
@@ -22,6 +28,7 @@ export const Parameters: FC<Props> = ({
     onParameterChange,
     parameters,
     isLoading,
+    dataDefaults = {},
 }) => {
     const projectUuid = useProjectUuid();
     const [openPopoverId, setOpenPopoverId] = useState<string | undefined>();
@@ -51,7 +58,11 @@ export const Parameters: FC<Props> = ({
         <Parameter
             key={paramKey}
             paramKey={paramKey}
-            parameter={parameter}
+            parameter={withDataDefault(parameter, dataDefaults[paramKey])}
+            isDataDefaultUnavailable={isDataDefaultUnavailable(
+                parameter,
+                dataDefaults[paramKey],
+            )}
             value={parameterValues[paramKey] ?? null}
             parameterValues={parameterValues}
             openPopoverId={openPopoverId}

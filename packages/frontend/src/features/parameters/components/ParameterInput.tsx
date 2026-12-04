@@ -31,6 +31,7 @@ import React, {
 import { formatDisplayValue } from '../../../components/common/Filters/FilterInputs/utils';
 import MantineIcon from '../../../components/common/MantineIcon';
 import { Z_INDEX_FLOATING } from '../../../components/common/Page/constants';
+import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
 import {
     MAX_AUTOCOMPLETE_RESULTS,
     useFieldValuesSafely,
@@ -50,6 +51,7 @@ type ParameterInputProps = {
     parameterValues?: ParametersValuesMap;
     disabled?: boolean;
     isError?: boolean;
+    isDataDefaultUnavailable?: boolean;
     dashboardControl?: {
         label: string;
         unavailableOptions: string;
@@ -80,8 +82,10 @@ export const ParameterInput: FC<ParameterInputProps> = ({
     parameterValues,
     disabled,
     isError,
+    isDataDefaultUnavailable = false,
     dashboardControl,
 }) => {
+    const getUiString = useUiStrings();
     const keepCurrentValue = dashboardControl !== undefined;
     const value = useMemo(
         () =>
@@ -176,6 +180,8 @@ export const ParameterInput: FC<ParameterInputProps> = ({
 
     const timezone = useProjectQueryTimezone();
     const placeholder = useMemo(() => {
+        if (isDataDefaultUnavailable)
+            return getUiString('parameters.dataDefaultUnavailable');
         const resolvedDefault = resolveParameterDefault(
             parameter,
             new Date(),
@@ -187,7 +193,7 @@ export const ParameterInput: FC<ParameterInputProps> = ({
                 ? resolvedDefault
                 : resolvedDefault[0];
         return `${getParameterDisplayValue(parameter, shownDefault, timezone)} (default)`;
-    }, [parameter, timezone]);
+    }, [getUiString, isDataDefaultUnavailable, parameter, timezone]);
 
     const currentStringValues = useMemo((): string[] => {
         if (parameter.type !== 'string' || value == null) return [];
@@ -606,6 +612,7 @@ export const ParameterInput: FC<ParameterInputProps> = ({
                 size={size}
                 disabled={disabled}
                 isError={isError}
+                placeholder={isDataDefaultUnavailable ? placeholder : undefined}
             />
         );
     }

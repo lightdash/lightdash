@@ -37,6 +37,34 @@ describe('dashboardParametersReducer', () => {
         expect(reducer(state, { type: 'unknown' })).toBe(state);
     });
 
+    describe('reportParameterDataDefaults', () => {
+        it('keeps resolved data defaults out of the applied and saved values', () => {
+            const state = stateWith({ savedParameters });
+            const next = reducer(
+                state,
+                actions.reportParameterDataDefaults({
+                    as_of: '2024-05-01',
+                    region: null,
+                }),
+            );
+            expect(next.parameterDataDefaults).toEqual({
+                as_of: '2024-05-01',
+                region: null,
+            });
+            expect(next.parameters).toBe(state.parameters);
+            expect(next.savedParameters).toBe(state.savedParameters);
+            expect(next.parametersHaveChanged).toBe(false);
+            expect(
+                reducer(
+                    next,
+                    actions.reportParameterDataDefaults({
+                        as_of: '2024-05-01',
+                    }),
+                ),
+            ).toBe(next);
+        });
+    });
+
     describe('setSavedParameters', () => {
         it('merges saved values under the current ones in view mode', () => {
             const state = stateWith({

@@ -1,9 +1,10 @@
 import {
     getUnmetFilterRequirements,
+    type ApiError,
     type ExportContentRequest,
     type ParametersValuesMap,
 } from '@lightdash/common';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
     createDispatchHook,
     createSelectorHook,
@@ -20,8 +21,10 @@ import {
     excludeLockedFilterRequirements,
     isLockedDashboardFilterRule,
 } from '../../dashboardFilters/lockedFilters';
+import { getParameterDataDefaults } from '../../parameters/utils/parameterDataDefaults';
 import { DashboardStoreContext } from './context';
 import { selectActiveTabUuid } from './dashboardEditSelectors';
+import { dashboardParametersActions } from './dashboardParametersReducer';
 import {
     selectDashboard,
     selectTemporaryFilterLocks,
@@ -288,4 +291,27 @@ export const useTileDashboardParameterInputs = (
         dashboardValues,
         exportTileParameters,
     ]);
+};
+
+/** Reports what a tile's query resolved for data defaults, for the controls to show */
+export const useReportParameterDataDefaults = (
+    usedValues: ParametersValuesMap | undefined,
+    sentValues: ParametersValuesMap,
+    error: Partial<ApiError> | null | undefined,
+    excludedKeys: string[],
+) => {
+    const dispatch = useDashboardDispatch();
+    useEffect(() => {
+        if (usedValues === undefined && !error) return;
+        dispatch(
+            dashboardParametersActions.reportParameterDataDefaults(
+                getParameterDataDefaults(
+                    usedValues,
+                    sentValues,
+                    error,
+                    excludedKeys,
+                ),
+            ),
+        );
+    }, [dispatch, usedValues, sentValues, error, excludedKeys]);
 };

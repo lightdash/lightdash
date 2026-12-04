@@ -93,6 +93,7 @@ type UseSavedSqlChartResults = {
     fileUrl: string;
     chartUnderlyingData: PivotTableData | undefined;
     originalColumns: ResultColumns;
+    usedParametersValues: ParametersValuesMap;
 };
 
 export const useSavedSqlChartResults = (
@@ -203,7 +204,11 @@ export const useSavedSqlChartResults = (
                         },
                     );
                 }
-                const { originalColumns, ...pivotChartData } = pivotResult;
+                const {
+                    originalColumns,
+                    usedParametersValues,
+                    ...pivotChartData
+                } = pivotResult;
 
                 const vizConfig = isVizTableConfig(chart.config)
                     ? chart.config.columns
@@ -237,6 +242,7 @@ export const useSavedSqlChartResults = (
                     resultsRunner,
                     chartUnderlyingData,
                     originalColumns,
+                    usedParametersValues,
                 };
             } catch (e) {
                 if (isApiError(e)) {

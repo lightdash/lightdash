@@ -20,6 +20,7 @@ import {
     selectEmbedDashboard,
     selectMissingParametersByTile,
     selectParameterControls,
+    selectParameterDataDefaults,
     selectParameterPicks,
     selectParameterControlPicks,
     selectParameterTilePicks,
@@ -27,6 +28,7 @@ import {
     useDashboardSelector,
 } from '../dashboard/store';
 import { getShownParameterControls } from '../dashboard/store/parameterControls';
+import { withDataDefault } from '../parameters/utils/parameterDataDefaults';
 import {
     getControlSectionId,
     getParameterControlBaseName,
@@ -97,6 +99,7 @@ export const useBuildParameterBar = (): ParameterBar => {
     const definitions = useDashboardSelector(
         selectDashboardParameterDefinitions,
     );
+    const dataDefaults = useDashboardSelector(selectParameterDataDefaults);
     const references = useDashboardSelector(selectTileParameterReferences);
     const missingByTile = useDashboardSelector(selectMissingParametersByTile);
     const tiles = useDashboardSelector(selectDashboardTiles);
@@ -117,7 +120,17 @@ export const useBuildParameterBar = (): ParameterBar => {
         const parametersOf = (keys: string[]) =>
             keys.flatMap((key) => {
                 const definition = definitions[key];
-                return definition === undefined ? [] : [{ key, definition }];
+                return definition === undefined
+                    ? []
+                    : [
+                          {
+                              key,
+                              definition: withDataDefault(
+                                  definition,
+                                  dataDefaults[key],
+                              ),
+                          },
+                      ];
             });
         const toEntry = (
             control: DashboardParameterControl,
@@ -325,6 +338,7 @@ export const useBuildParameterBar = (): ParameterBar => {
         controlPicks,
         tilePicks,
         definitions,
+        dataDefaults,
         references,
         missingByTile,
         tiles,
