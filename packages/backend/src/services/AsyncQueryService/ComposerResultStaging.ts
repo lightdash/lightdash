@@ -13,7 +13,7 @@ const DOWNLOAD_TIMEOUT_MS = 30 * 1000;
 export const MAX_STAGED_BYTES = 1024 ** 3;
 let stagedBytes = 0;
 
-/** Hosts can share a temp volume. Hostnames never contain an underscore. */
+/** Hosts can share a temp volume, and their process ids overlap. */
 const HOST_PREFIX = `composer-results-${hostname()}_`;
 
 const isOtherLiveProcess = (pid: number) => {
@@ -28,13 +28,12 @@ const isOtherLiveProcess = (pid: number) => {
 /** A killed process leaves its directories behind. Run before creating any. */
 export const removeAbandonedResults = async () => {
     const names = await readdir(tmpdir());
-    const abandoned = names.filter(
-        (name) =>
-            name.startsWith(HOST_PREFIX) &&
-            !isOtherLiveProcess(
-                Number.parseInt(name.slice(HOST_PREFIX.length), 10),
-            ),
-    );
+    const abandoned = names.filter((name) => {
+        if (!name.startsWith(HOST_PREFIX)) return false;
+        // Anything else after the prefix belongs to a longer hostname
+        const pid = name.slice(HOST_PREFIX.length).match(/^(\d+)-[^-_]+$/)?.[1];
+        return pid !== undefined && !isOtherLiveProcess(Number(pid));
+    });
     await Promise.all(
         abandoned.map((name) =>
             rm(join(tmpdir(), name), { recursive: true, force: true }),

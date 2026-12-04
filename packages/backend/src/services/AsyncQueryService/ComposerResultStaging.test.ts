@@ -81,6 +81,7 @@ describe('stageComposerResults', () => {
         const kept = [
             `${own}${process.ppid}-live`,
             `composer-results-${hostname()}-2_${process.pid}-live`,
+            `composer-results-${hostname()}_99999999_${process.pid}-live`,
             'unrelated',
         ];
         await Promise.all(
