@@ -16,7 +16,7 @@ export const cliSourceConnection: DbtNoneProjectConfig = {
 export const cliDeployCommand = (name: string) =>
     `lightdash deploy --source ${name.trim() || '<name>'}`;
 
-export const CLI_DEPLOYED_EXPLORES_LABEL = 'Deployed with the Lightdash CLI';
+export const CLI_DEPLOYED_EXPLORES_LABEL = 'Deployed with the CLI';
 
 export const cliDeployedExploresCount = (exploreCount: number) =>
     exploreCount === 1 ? '1 explore' : `${exploreCount} explores`;

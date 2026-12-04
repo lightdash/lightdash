@@ -1002,7 +1002,7 @@ stored sources, and the name of the removed first source is free unless the
 project keeps the record of its explore names.
 
 With the flag on, the Model sources page of a project with no dbt connection
-of its own shows a row "Deployed with the Lightdash CLI" when the project's own
+of its own shows a row "Deployed with the CLI" when the project's own
 source has explores. These are the explores that the CLI deployed to the
 project and not to a CLI source. The row comes before the sources. It gives the
 number of explores and says that they change each time someone runs
