@@ -22776,6 +22776,24 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
             };
         }
 
+        // Routing asks a model before any project is known, so it cannot
+        // honor a project's or agent's own AI credential: the user picks.
+        if (
+            availableAgents.some((agent) => agent.providerCredentialUuid) ||
+            (await this.orgAiCopilotConfigResolver.anyProjectHasOwnCredential(
+                availableAgents.map((agent) => agent.projectUuid),
+            ))
+        ) {
+            await this.showAgentSelectionUI({
+                availableAgents,
+                threadTs,
+                promptSlackTs,
+                say,
+                shouldSkipForwardingQuery: false,
+            });
+            return undefined;
+        }
+
         const copilotConfig =
             await this.orgAiCopilotConfigResolver.getCopilotConfig({
                 organizationUuid,

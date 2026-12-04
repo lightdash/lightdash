@@ -814,6 +814,21 @@ export class OrgAiCopilotConfigResolver {
     }
 
     /**
+     * True when any of these projects selected its own AI credential. A call
+     * that runs before a project is known cannot honor that selection.
+     */
+    async anyProjectHasOwnCredential(projectUuids: string[]): Promise<boolean> {
+        const credentialUuids = await Promise.all(
+            [...new Set(projectUuids)].map((projectUuid) =>
+                this.aiOrganizationProviderCredentialModel.findProjectCredentialUuid(
+                    projectUuid,
+                ),
+            ),
+        );
+        return credentialUuids.some((uuid) => uuid !== null);
+    }
+
+    /**
      * Whether review turns may run for an org while honoring BYO isolation.
      * Reviews run on a fast Anthropic model, so an org with its own key can only
      * run them if that key can serve it — never by falling back to the instance
