@@ -298,6 +298,7 @@ import {
     UserWarehouseCredentialsWithSecrets,
     usesAwsWebIdentity,
     usesBigqueryWorkloadIdentity,
+    validateDateRangeParameterValues,
     validateMergeQuery,
     VizAggregationOptions,
     VizColumn,
@@ -20788,6 +20789,7 @@ export class ProjectService
         );
         // Values outside a parameter's fixed options fall through to the next source
         const definitions = getEffectiveParameterDefinitions(fallbackSources);
+        validateDateRangeParameterValues(requestParameters ?? {}, definitions);
         return {
             ...resolveFallbackParameterValues(fallbackSources),
             ...omitDisallowedParameterValues(
@@ -20819,6 +20821,10 @@ export class ProjectService
             [explore],
             preloadedProjectParameters ?? undefined,
         );
+        validateDateRangeParameterValues(
+            dashboardValues,
+            getEffectiveParameterDefinitions(fallbackSources),
+        );
         return resolveDashboardTileParameters({
             fallbackSources,
             dashboardValues,
@@ -20842,8 +20848,10 @@ export class ProjectService
             projectUuid,
             explores,
         );
+        const definitions = getEffectiveParameterDefinitions(definitionSources);
+        validateDateRangeParameterValues(dashboardValues, definitions);
         return getDashboardTileParameterOverrides({
-            definitions: getEffectiveParameterDefinitions(definitionSources),
+            definitions,
             dashboardValues,
             chartSavedValues,
             excludedKeys,
