@@ -309,6 +309,20 @@ it('cuts a long reason', async () => {
     expect(reason.endsWith('…')).toBe(true);
 });
 
+it('does not cut a long reason inside a character', async () => {
+    const { isolation } = setup(0);
+    await isolation.skip(
+        'broken',
+        'Broken',
+        new Error(`dbt error ${'x'.repeat(488)}\u{1F600}${'y'.repeat(100)}`),
+        'manifest',
+    );
+    const [, reason] = isolation.warnings[0].split('\n');
+    expect(reason.endsWith('…')).toBe(true);
+    expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(reason)).toBe(false);
+    expect(JSON.stringify(reason)).not.toContain('\\ud83d');
+});
+
 it('names each source and its reason when every source fails', async () => {
     const { isolation } = setup(2);
     await isolation.skip(
@@ -489,6 +503,49 @@ describe('masks every secret value the server holds for the compile', () => {
         expect(reason).toBe(
             'Database Error: reader@analytics-project.iam.example.com (service_account) cannot read analytics-project.finance.orders as reporting_reader; key ***** ***** *****',
         );
+    });
+
+    it('keeps the public fields of a key file that a BigQuery dbt profile holds', async () => {
+        const secretValues = new CompileSecretValues();
+        secretValues.addDbtTarget({
+            kind: 'target',
+            target: { type: 'bigquery' },
+            environment: {
+                LIGHTDASH_DBT_PROFILE_VAR_TYPE: 'service_account',
+                LIGHTDASH_DBT_PROFILE_VAR_PROJECT_ID: 'analytics-project',
+                LIGHTDASH_DBT_PROFILE_VAR_CLIENT_EMAIL:
+                    'reader@analytics-project.iam.example.com',
+                LIGHTDASH_DBT_PROFILE_VAR_PRIVATE_KEY_ID:
+                    'syntheticPrivateKeyId0123',
+                LIGHTDASH_DBT_PROFILE_VAR_PRIVATE_KEY:
+                    'syntheticPrivateKeyBody0123456789',
+            },
+        });
+        const { reason } = await skipWith(
+            new DbtError(
+                'Access Denied: Table analytics-project:finance.orders: User reader@analytics-project.iam.example.com (service_account) does not have permission; key syntheticPrivateKeyId0123 syntheticPrivateKeyBody0123456789',
+            ),
+            secretValues,
+        );
+        expect(reason).toBe(
+            'Access Denied: Table analytics-project:finance.orders: User reader@analytics-project.iam.example.com (service_account) does not have permission; key ***** *****',
+        );
+    });
+
+    it('masks every profile value of a warehouse that is not BigQuery', async () => {
+        const secretValues = new CompileSecretValues();
+        secretValues.addDbtTarget({
+            kind: 'target',
+            target: { type: 'databricks' },
+            environment: {
+                LIGHTDASH_DBT_PROFILE_VAR_CLIENT_ID: 'syntheticClientId0123',
+            },
+        });
+        const { reason } = await skipWith(
+            new DbtError('Database Error: client syntheticClientId0123'),
+            secretValues,
+        );
+        expect(reason).toBe('Database Error: client *****');
     });
 
     it('masks an environment variable value in a URL path', async () => {
