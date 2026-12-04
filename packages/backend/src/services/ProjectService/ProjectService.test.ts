@@ -14113,14 +14113,49 @@ describe('ProjectService', () => {
                 expect(result.period).toEqual({ ...range, values: [14] });
             });
 
-            test('rejects a wrong-shaped request value', async () => {
+            test('a request value saved before a type change falls back to the default', async () => {
+                mockRangeParameter();
+                const result = await service.combineParameters(
+                    projectUuid,
+                    undefined,
+                    { period: '2026-01-01' },
+                );
+                expect(result.period).toEqual({ ...range, values: [14] });
+            });
+
+            test('ignores a range request value for a parameter of another type', async () => {
+                (
+                    service as unknown as {
+                        projectParametersModel: {
+                            find: import('vitest').Mock;
+                        };
+                    }
+                ).projectParametersModel.find.mockResolvedValueOnce([
+                    {
+                        name: 'period',
+                        config: {
+                            label: 'Period',
+                            type: 'date',
+                            default: '2026-01-01',
+                        },
+                    },
+                ]);
+                const result = await service.combineParameters(
+                    projectUuid,
+                    undefined,
+                    { period: range },
+                );
+                expect(result.period).toBe('2026-01-01');
+            });
+
+            test('rejects a malformed range request value', async () => {
                 mockRangeParameter();
                 await expect(
                     service.combineParameters(projectUuid, undefined, {
-                        period: '2026-01-01',
+                        period: { ...range, values: [0] },
                     }),
                 ).rejects.toThrow(
-                    'Invalid value for date range parameter "period": expected a date range.',
+                    'Invalid value for date range parameter "period"',
                 );
             });
         });

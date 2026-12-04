@@ -20792,11 +20792,12 @@ export class ProjectService
             explore ? [explore] : [],
             preloadedProjectParameters,
         );
-        // Values outside a parameter's fixed options fall through to the next source
+        // Values outside a parameter's fixed options fall through to the next source;
+        // so does one of the wrong kind, e.g. saved before a type change
         const definitions = getEffectiveParameterDefinitions(fallbackSources);
         validateDateRangeParameterValues(
             getDateRangeDefinedValues(requestParameters ?? {}, definitions, {
-                rangesOnly: false,
+                rangesOnly: true,
             }),
             definitions,
         );
