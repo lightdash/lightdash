@@ -1,7 +1,7 @@
 version: 2
 models:
-  - name: f3_events
-    description: f_s3 f3_events (reads jaffle.events)
+  - name: f3_events_v2
+    description: f_s3 f3_events_v2 (reads jaffle.events)
     columns:
       - name: event_id
         meta:

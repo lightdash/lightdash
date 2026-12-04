@@ -11,3 +11,27 @@ models:
       - name: plan_name
         meta:
           dimension: { type: string }
+  - name: orders
+    description: f_s4 orders (reads jaffle.orders)
+    meta:
+      sql_filter: ${TABLE}.status = 'returned'
+    columns:
+      - name: order_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            order_count: { type: count_distinct }
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+      - name: order_date
+        meta:
+          dimension: { type: date }
+      - name: status
+        meta:
+          dimension: { type: string }
+      - name: amount
+        meta:
+          dimension: { type: number }
+          metrics:
+            total_amount: { type: sum }
