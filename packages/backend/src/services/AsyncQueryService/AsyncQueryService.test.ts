@@ -35872,6 +35872,48 @@ describe('parameter data defaults', () => {
             ).resolves.toEqual({ region: '2024-04-01' });
         });
 
+        test('a date parameter takes a day-truncated DATE source as is, even returned as a timestamp', async () => {
+            const { service, results, resolve } = setup();
+            vi.spyOn(service, 'getQueryTimezoneForProject').mockResolvedValue(
+                'America/New_York',
+            );
+            const fromCache = vi
+                .spyOn(service.projectModel, 'getExploreFromCache')
+                .mockResolvedValue({
+                    ...validExplore,
+                    tables: {
+                        ...validExplore.tables,
+                        a: {
+                            ...validExplore.tables.a,
+                            dimensions: {
+                                ...validExplore.tables.a.dimensions,
+                                dim1: {
+                                    ...validExplore.tables.a.dimensions.dim1,
+                                    type: DimensionType.DATE,
+                                },
+                            },
+                        },
+                    },
+                });
+            results.mockResolvedValue(
+                readyLookup(
+                    '2026-12-03T00:00:00.000Z',
+                    DimensionType.TIMESTAMP,
+                ) as AnyType,
+            );
+            try {
+                await expect(
+                    resolve(
+                        sessionAccount,
+                        {},
+                        { region: { ...regionFromData.config, type: 'date' } },
+                    ),
+                ).resolves.toEqual({ region: '2026-12-03' });
+            } finally {
+                fromCache.mockRestore();
+            }
+        });
+
         test('a date parameter takes a DATE as is', async () => {
             const { results, resolve } = setup();
             results.mockResolvedValue(

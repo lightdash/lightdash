@@ -7159,13 +7159,18 @@ export class AsyncQueryService extends ProjectService {
                 };
                 let column: ResultColumns[string] | undefined;
                 let raw: unknown;
+                let sourceType: DimensionType | undefined;
                 try {
+                    const explore = await this.projectModel.getExploreFromCache(
+                        projectUuid,
+                        source.model,
+                    );
+                    sourceType = isExploreError(explore)
+                        ? undefined
+                        : explore.tables[source.model]?.dimensions[
+                              source.dimension
+                          ]?.type;
                     if (agentAvailableTags && agentAvailableTags.length > 0) {
-                        const explore =
-                            await this.projectModel.getExploreFromCache(
-                                projectUuid,
-                                source.model,
-                            );
                         const visible = isExploreError(explore)
                             ? undefined
                             : filterExploreByTags({
@@ -7243,7 +7248,10 @@ export class AsyncQueryService extends ProjectService {
                     await this.toParameterDataDefaultValue(
                         definitions[name],
                         raw,
-                        column?.type,
+                        // A day-truncated DATE dimension can come back as a timestamp; read it as a date
+                        sourceType === DimensionType.DATE
+                            ? DimensionType.DATE
+                            : column?.type,
                         projectUuid,
                     ),
                 ] as const;
