@@ -18,6 +18,7 @@ import {
     type HandleNotificationEventPayload,
     type LightdashUser,
     type NotificationEvent,
+    type NotificationPreference,
     type PossibleAbilities,
     type SessionAccount,
     type SessionUser,
@@ -35,9 +36,10 @@ import { NotificationPreferencesModel } from '../../models/NotificationPreferenc
 import { NotificationsModel } from '../../models/NotificationsModel/NotificationsModel';
 import { createCommentNotificationLoader } from '../CommentService/createCommentNotificationLoader';
 import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
+import { InAppChannel } from './channels/InAppChannel';
 import type {
-    NotificationChannel,
     NotificationContent,
+    SwitchableChannel,
 } from './channels/NotificationChannel';
 import { NotificationsService } from './NotificationsService';
 import { createDashboardTileLoader } from './subjects/createDashboardTileLoader';
@@ -72,7 +74,7 @@ const accountOf = (userUuid: string): SessionAccount =>
         'session-cookie',
     );
 
-const commentEmails = (enabled: boolean) => ({
+const commentEmails = (enabled: boolean): NotificationPreference => ({
     category: NotificationCategory.COMMENTS,
     channel: NotificationChannelId.EMAIL,
     enabled,
@@ -138,7 +140,7 @@ const spacePermissionService = {
     }),
 };
 
-class RecordingChannel implements NotificationChannel {
+class RecordingChannel implements SwitchableChannel {
     available = true;
 
     failsFor: string | null = null;
@@ -263,7 +265,14 @@ beforeEach(async () => {
                     }),
             },
         },
-        channels: { [NotificationChannelId.EMAIL]: channel },
+        channels: {
+            [NotificationChannelId.IN_APP]: new InAppChannel({
+                notificationsModel: new NotificationsModel({
+                    database: transaction,
+                }),
+            }),
+            [NotificationChannelId.EMAIL]: channel,
+        },
     });
 });
 

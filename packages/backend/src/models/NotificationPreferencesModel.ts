@@ -3,6 +3,7 @@ import {
     NotificationChannelId,
     type NotificationPreference,
     type NotificationReason,
+    type SwitchableChannelId,
     type UserNotificationPreference,
     type UUID,
 } from '@lightdash/common';
@@ -32,9 +33,13 @@ const getScopeColumns = (scope: PreferenceScope) => ({
     organization_uuid: scope.organizationUuid,
 });
 
-const IS_CHANNEL_ON_BY_DEFAULT: Record<NotificationChannelId, boolean> = {
+const IS_CHANNEL_ON_BY_DEFAULT: Record<SwitchableChannelId, boolean> = {
     [NotificationChannelId.EMAIL]: false,
 };
+
+const SWITCHABLE_CHANNELS = Object.values(NotificationChannelId).filter(
+    (channel) => channel !== NotificationChannelId.IN_APP,
+);
 
 export class NotificationPreferencesModel {
     private readonly database: Knex;
@@ -76,7 +81,7 @@ export class NotificationPreferencesModel {
             organizationUuid,
         });
         return Object.values(NotificationCategory).flatMap((category) =>
-            Object.values(NotificationChannelId).map((channel) => ({
+            SWITCHABLE_CHANNELS.map((channel) => ({
                 category,
                 channel,
                 enabled:
@@ -144,7 +149,7 @@ export class NotificationPreferencesModel {
     }: UserInOrganization & {
         category: NotificationCategory;
         reason: NotificationReason;
-        channel: NotificationChannelId;
+        channel: SwitchableChannelId;
     }): Promise<boolean> {
         const preferences = await this.getUserPreferences(user);
         return preferences.some(

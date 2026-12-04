@@ -2,14 +2,20 @@ export enum NotificationCategory {
     COMMENTS = 'comments',
 }
 
-/** In-app is missing on purpose: nobody can switch it off. */
 export enum NotificationChannelId {
+    /** Always gets the notification, so it is not a switchable channel. */
+    IN_APP = 'inApp',
     EMAIL = 'email',
 }
 
+export type SwitchableChannelId = Exclude<
+    NotificationChannelId,
+    NotificationChannelId.IN_APP
+>;
+
 export type NotificationPreference = {
     category: NotificationCategory;
-    channel: NotificationChannelId;
+    channel: SwitchableChannelId;
     enabled: boolean;
 };
 

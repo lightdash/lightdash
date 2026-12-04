@@ -1,11 +1,11 @@
 import {
     type NotificationAiCreditAllowance,
     type NotificationAiReview,
-    type NotificationChannelId,
     type NotificationContentReview,
     type NotificationInApp,
     type NotificationReason,
     type NotificationSubjectRef,
+    type SwitchableChannelId,
 } from '@lightdash/common';
 import { Knex } from 'knex';
 
@@ -85,7 +85,7 @@ export type NotificationMessageOutcome =
 
 type DbNotificationMessage = {
     notification_uuid: string;
-    channel: NotificationChannelId;
+    channel: SwitchableChannelId;
     organization_uuid: string;
     user_uuid: string;
     /** Stays `sending` when the job was interrupted: the message may have arrived. */

@@ -22,6 +22,7 @@ import {
     type OrganizationNotificationPreference,
     type RegisteredAccount,
     type SessionUser,
+    type SwitchableChannelId,
     type UserNotificationPreference,
     type UUID,
 } from '@lightdash/common';
@@ -44,7 +45,7 @@ import type { NotificationLoaders } from './NotificationLoaders';
 const HANDLE_EVENT_MAX_ATTEMPTS = 3;
 
 /** Where each reason goes besides in-app, which always gets the notification. */
-const MESSAGE_CHANNELS: Record<NotificationReason, NotificationChannelId[]> = {
+const MESSAGE_CHANNELS: Record<NotificationReason, SwitchableChannelId[]> = {
     mention: [NotificationChannelId.EMAIL],
     participant: [],
 };
@@ -143,32 +144,19 @@ export class NotificationsService extends BaseService {
     }
 
     private async notify(
-        {
-            organizationUuid,
-            category,
-            type,
-            eventKey,
-            subject: eventSubject,
-        }: NotificationEvent,
+        event: NotificationEvent,
         notification: LoadedNotification,
         userUuid: UUID,
         reason: NotificationReason,
     ): Promise<void> {
+        const { organizationUuid, category } = event;
         const recipient = await this.findRecipient(userUuid, organizationUuid);
         if (!recipient || !(await notification.canView(recipient))) return;
 
         const content = notification.getContent(reason);
-        const notificationUuid =
-            await this.notificationsModel.recordNotification({
-                organizationUuid,
-                userUuid,
-                category,
-                type,
-                eventKey,
-                reason,
-                subject: eventSubject,
-                ...NotificationsService.getInAppContent(content),
-            });
+        const notificationUuid = await this.channels[
+            NotificationChannelId.IN_APP
+        ].send(recipient, event, reason, content);
         await Promise.all(
             MESSAGE_CHANNELS[reason].map(async (channel) => {
                 const recipientAndChannel = {
@@ -193,29 +181,6 @@ export class NotificationsService extends BaseService {
                 );
             }),
         );
-    }
-
-    private static getInAppContent({
-        action,
-        link,
-        subject: content,
-    }: NotificationContent) {
-        const { kind } = content;
-        switch (kind) {
-            case 'dashboardTile':
-                return {
-                    title: content.tileName
-                        ? `${action} in ${content.tileName}`
-                        : action,
-                    message: content.dashboardName,
-                    path: link.path,
-                };
-            default:
-                return assertUnreachable(
-                    kind,
-                    'Unknown notification subject kind',
-                );
-        }
     }
 
     private async findRecipient(

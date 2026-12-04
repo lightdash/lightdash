@@ -86,11 +86,16 @@ A medium a notification can arrive through: in-app, email, Slack, mobile
 push.
 _Avoid_: target, integration, provider, "Slack channel" for the medium
 
+**Switchable channel**:
+A channel that admins and users can turn on or off: every channel except
+in-app.
+_Avoid_: optional channel, external channel
+
 **In-app**:
 The channel that lists notifications inside the product, behind the bell in
-the navigation bar. Every notification arrives here; it is the record of the
-notification, which messages on other channels point at, and the one channel
-nobody can switch off.
+the navigation bar. Every notification arrives here first; its item is the
+record of the notification, which messages on other channels point at. It is
+the one channel that is not switchable.
 _Avoid_: bell notification, inbox
 
 **Message**:

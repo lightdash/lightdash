@@ -18,6 +18,7 @@ describe.each([
         [422, { category: 'unknown' }],
         [422, { category: null }],
         [422, { channel: 'unknown' }],
+        [422, { channel: NotificationChannelId.IN_APP }],
         [422, { channel: null }],
     ])('answers %i to %o and changes nothing', async (status, invalid) => {
         const before = await admin.get<{ results: unknown }>(url);

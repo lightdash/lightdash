@@ -4,13 +4,13 @@ import {
     NotificationAiCreditAllowance,
     NotificationAiReview,
     NotificationCategory,
-    NotificationChannelId,
     NotificationContentReview,
     NotificationDashboardComment,
     NotificationInApp,
     type NotificationEventKey,
     type NotificationReason,
     type NotificationSubjectRef,
+    type SwitchableChannelId,
     type UUID,
 } from '@lightdash/common';
 import { Knex } from 'knex';
@@ -50,7 +50,7 @@ export type RecordNotification = {
 
 export type NotificationMessageKey = {
     notificationUuid: UUID;
-    channel: NotificationChannelId;
+    channel: SwitchableChannelId;
 };
 
 export class NotificationsModel {

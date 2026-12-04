@@ -1,10 +1,10 @@
 # Notifications
 
-A feature calls `raise` with an event. A worker job loads the content, writes one
-in-app notification per recipient and sends a message on each other channel.
+A feature calls `raise` with an event. A worker job loads the content and, for each
+recipient, writes to the in-app channel first and then to the channels that are on.
 Vocabulary is in `docs/notifications/CONTEXT.md`; why channels never see the
 category is in `docs/adr/0002-notification-channels-render-by-subject-kind.md`; why
-in-app is not a `NotificationChannelId` is in
+in-app always comes first is in
 `docs/adr/0003-the-in-app-notification-is-the-record.md`.
 
 ## Rules
@@ -20,7 +20,7 @@ in-app is not a `NotificationChannelId` is in
 - **Access is the feature's own rule.** `canView` mirrors the check that guards
   the same content in the product. A recipient must pass both the subject's and
   the category's.
-- **The in-app notification is the record.** It holds the reason and the read state,
+- **The in-app item is the record.** It holds the reason and the read state,
   and messages carry its id. Someone who cannot view the content gets neither.
   `notification_messages.notification_uuid` has no foreign key yet, because the
   release that added the table sent messages without writing a notification.
@@ -69,17 +69,19 @@ only. The compiler forces both.
 1. Add it to `subjectKinds`: `ref` is what an event stores, `loaded` is what
    channels may show.
 2. Write its loader in `subjects/` and register it in `ServiceRepository`.
-3. Add a case to every channel and to `getInAppContent`.
+3. Add a case to every channel.
 
 Done when a test shows that someone who cannot see the content gets nothing. The compiler forces
 all three steps.
 
 ### Channel
 
-Add it to `NotificationChannelId`, implement `NotificationChannel` in `channels/`,
-choose its default in `NotificationPreferencesModel` and register it in
+Add it to `NotificationChannelId`. It is switchable unless `SwitchableChannelId`
+excludes it, as it does in-app. Implement `SwitchableChannel` in `channels/`, choose
+its default in `NotificationPreferencesModel` and register it in
 `ServiceRepository`. Done when its tests show the title, body, link, every subject
-kind and a link to `NOTIFICATION_SETTINGS_PATH`, and that markup typed by a user stays text. The compiler does not
+kind and a link to `NOTIFICATION_SETTINGS_PATH`, and that markup typed by a user
+stays text. The compiler does not
 notice a channel that ignores a content field, so check every channel when you add
 one.
 
