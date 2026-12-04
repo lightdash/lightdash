@@ -121,7 +121,7 @@ export type ComposerChartViewRunContext =
 
 // An agent's run carries its tags, so a parameter default it looks up stays inside them
 type ComposerRunOverrides = UserAccessControlOverrides & {
-    agentAvailableTags?: string[] | null;
+    agentAvailableTags: string[] | null;
 };
 
 export type ComposerBoundRunContext =
@@ -1254,7 +1254,7 @@ export class ComposerChartService extends BaseService {
             invalidateCache: request.invalidateCache,
             context,
             dateZoom: request.dateZoom ?? null,
-            attributeOverrides: {},
+            attributeOverrides: { agentAvailableTags: null },
             dashboardState: {
                 type: 'request',
                 dashboardFilters: request.dashboardFilters,
@@ -1306,7 +1306,7 @@ export class ComposerChartService extends BaseService {
         projectUuid: UUID,
         body: ExecuteComposerChartRequest,
         context: ComposerChartViewRunContext,
-        attributeOverrides: ComposerRunOverrides = {},
+        attributeOverrides: ComposerRunOverrides = { agentAvailableTags: null },
     ): Promise<ComposerChartRunResults> {
         const request = parseExecuteComposerChartRequest(body);
         return this.runBound(account, projectUuid, {

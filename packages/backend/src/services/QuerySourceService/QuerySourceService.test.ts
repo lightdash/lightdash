@@ -80,6 +80,7 @@ const executionContext: SourceQueryExecutionContext & {
     parameters: {},
     userAttributeOverrides: {},
     intrinsicUserAttributeOverrides: null,
+    agentAvailableTags: null,
     invalidateCache: false,
     aiAttribution: null,
     authority: { kind: 'request' },
@@ -604,6 +605,7 @@ describe('QuerySourceService', () => {
                 parameters: {},
                 userAttributeOverrides: {},
                 intrinsicUserAttributeOverrides: null,
+                agentAvailableTags: null,
                 invalidateCache: false,
                 pivotConfiguration: null,
                 plan: null,
@@ -1588,6 +1590,7 @@ describe('composer pipelines return the standard results interface', () => {
             parameters: { region: 'EU' },
             userAttributeOverrides: {},
             intrinsicUserAttributeOverrides: null,
+            agentAvailableTags: null,
             invalidateCache: true,
             aiAttribution: null,
             queries: [duckdbNode],
@@ -1972,6 +1975,7 @@ describe('composer bound run', () => {
                 invalidateCache: false,
                 userAttributeOverrides: {},
                 intrinsicUserAttributeOverrides: null,
+                agentAvailableTags: null,
             }),
         ).rejects.toThrow(ForbiddenError);
         expect(
@@ -1999,6 +2003,7 @@ describe('composer bound run', () => {
                 invalidateCache: false,
                 userAttributeOverrides: {},
                 intrinsicUserAttributeOverrides: null,
+                agentAvailableTags: null,
             }),
         ).rejects.toThrow('Raw SQL');
         expect(
@@ -2020,6 +2025,7 @@ describe('composer bound run', () => {
                 invalidateCache: false,
                 userAttributeOverrides: {},
                 intrinsicUserAttributeOverrides: null,
+                agentAvailableTags: null,
             }),
         ).rejects.toThrow('python queries are not enabled');
         expect(

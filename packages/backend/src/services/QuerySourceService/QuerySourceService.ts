@@ -610,6 +610,7 @@ export class QuerySourceService extends BaseService {
                     parameters,
                     userAttributeOverrides,
                     intrinsicUserAttributeOverrides,
+                    agentAvailableTags,
                     invalidateCache,
                 }),
             ),

@@ -303,6 +303,7 @@ export class QueryController extends BaseController {
                     body.context ??
                     getContextFromHeader(req) ??
                     QueryExecutionContext.API,
+                agentAvailableTags: null,
                 invalidateCache: body.invalidateCache,
                 parameters: body.parameters,
                 mode: body.mode ?? { type: 'interactive' },
@@ -382,6 +383,7 @@ export class QueryController extends BaseController {
                     body.context ??
                     getContextFromHeader(req) ??
                     QueryExecutionContext.API,
+                agentAvailableTags: null,
                 invalidateCache: body.invalidateCache,
                 parameters: body.parameters,
                 mode: body.mode ?? { type: 'interactive' },
@@ -447,6 +449,7 @@ export class QueryController extends BaseController {
                 metricQuery,
                 limit: body.limit,
                 context: context ?? QueryExecutionContext.API,
+                agentAvailableTags: null,
                 dateZoom: body.dateZoom,
                 parameters: body.parameters,
                 pivotConfiguration: body.pivotConfiguration,
@@ -595,6 +598,7 @@ export class QueryController extends BaseController {
                 chartUuid: body.chartUuid,
                 versionUuid: body.versionUuid,
                 context: context ?? QueryExecutionContext.API,
+                agentAvailableTags: null,
                 limit: body.limit,
                 parameters: body.parameters,
                 pivotResults: body.pivotResults,
@@ -650,6 +654,7 @@ export class QueryController extends BaseController {
                 dateZoom: body.dateZoom,
                 limit: body.limit,
                 context: context ?? QueryExecutionContext.API,
+                agentAvailableTags: null,
                 parameters: body.parameters,
                 pivotResults: body.pivotResults,
                 includeUnpublishedDraft: body.includeUnpublishedDraft,
@@ -742,6 +747,7 @@ export class QueryController extends BaseController {
                 invalidateCache: body.invalidateCache ?? false,
                 sql: body.sql,
                 context: context ?? QueryExecutionContext.SQL_RUNNER,
+                agentAvailableTags: null,
                 pivotConfiguration: body.pivotConfiguration,
                 limit: body.limit,
                 parameters: body.parameters,
@@ -882,6 +888,7 @@ export class QueryController extends BaseController {
                 projectUuid,
                 invalidateCache: body.invalidateCache ?? false,
                 context: context ?? QueryExecutionContext.SQL_RUNNER,
+                agentAvailableTags: null,
                 limit: body.limit,
                 parameters: body.parameters,
                 ...(isExecuteAsyncSqlChartByUuidParams(body)
@@ -929,6 +936,7 @@ export class QueryController extends BaseController {
                 dashboardFilters: body.dashboardFilters,
                 dashboardSorts: body.dashboardSorts,
                 context: context ?? QueryExecutionContext.SQL_RUNNER,
+                agentAvailableTags: null,
                 limit: body.limit,
                 parameters: body.parameters,
                 excludedParameterKeys: body.excludedParameterKeys,

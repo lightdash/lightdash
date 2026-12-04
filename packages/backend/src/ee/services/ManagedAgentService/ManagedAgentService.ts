@@ -393,6 +393,7 @@ export class ManagedAgentService extends BaseService {
                         context: QueryExecutionContext.AI,
                         metricQuery: { ...metricQuery, limit: 1 },
                         parameters,
+                        agentAvailableTags: null,
                     },
                     { abortSignal },
                 ),

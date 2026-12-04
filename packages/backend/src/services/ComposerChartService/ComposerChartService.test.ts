@@ -1006,7 +1006,7 @@ describe('ComposerChartService.run', () => {
             projectUuid,
             'chart-uuid',
             { dashboardUuid, tileUuid: 'tile-uuid', invalidateCache: false },
-            {},
+            { agentAvailableTags: null },
         );
         expect(asyncQueryService.getComposerTileContext).toHaveBeenCalledWith(
             expect.objectContaining({

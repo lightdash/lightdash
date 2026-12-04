@@ -7784,6 +7784,7 @@ describe('AsyncQueryService', () => {
                               parameters: {},
                               userAttributeOverrides: {},
                               intrinsicUserAttributeOverrides: null,
+                              agentAvailableTags: null,
                               invalidateCache: false,
                               resolvedReferences: {},
                               submission: [],
@@ -21904,6 +21905,7 @@ describe('executeAsyncMergeQuery on the compose engine', () => {
                 parameters: {},
                 userAttributeOverrides: {},
                 intrinsicUserAttributeOverrides: null,
+                agentAvailableTags: null,
                 invalidateCache: false,
                 plans: {},
                 authority: { kind: 'document', context },
@@ -22223,6 +22225,7 @@ describe('query sources carry the execution context', () => {
         parameters: {},
         userAttributeOverrides: {},
         intrinsicUserAttributeOverrides: null,
+        agentAvailableTags: null,
         invalidateCache: false,
         pivotConfiguration: null,
         plan: null,
@@ -36167,6 +36170,27 @@ describe('parameter data defaults', () => {
                 }
             },
         );
+
+        test('an AI query that carries no tags is refused, so a forgotten call site fails closed', async () => {
+            const { runUnchecked, resolve } = setup();
+
+            await expect(
+                resolve(sessionAccount, { context: QueryExecutionContext.AI }),
+            ).rejects.toThrow("you don't have access to its source");
+            expect(runUnchecked).not.toHaveBeenCalled();
+        });
+
+        test('an AI query with no tag restriction reads the source', async () => {
+            const { runUnchecked, resolve } = setup();
+
+            await expect(
+                resolve(sessionAccount, {
+                    context: QueryExecutionContext.AI,
+                    agentAvailableTags: null,
+                }),
+            ).resolves.toEqual({ region: 'EU' });
+            expect(runUnchecked).toHaveBeenCalledOnce();
+        });
 
         test.each([
             ['has', { region: ['secret'] }, 'resolves'],

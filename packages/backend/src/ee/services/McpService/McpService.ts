@@ -5394,6 +5394,8 @@ export class McpService extends BaseService {
                                 sql: args.sql,
                                 limit: args.limit ?? 500,
                                 context: QueryExecutionContext.MCP_RUN_SQL,
+                                // run_sql takes no agent, so no tags apply
+                                agentAvailableTags: null,
                             });
 
                         const queryHistory =

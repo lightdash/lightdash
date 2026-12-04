@@ -653,6 +653,7 @@ export class SchedulerAiAugmentationService
                         ? scheduler.parameters
                         : undefined,
                     context: QueryExecutionContext.AI,
+                    agentAvailableTags: null,
                 },
                 this.schedulerPollingOptions,
             );
@@ -783,6 +784,7 @@ export class SchedulerAiAugmentationService
                             context: QueryExecutionContext.AI,
                             parameters:
                                 tileParameters?.(tile.uuid) ?? parameters,
+                            agentAvailableTags: null,
                         },
                         this.schedulerPollingOptions,
                     );

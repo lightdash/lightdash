@@ -7225,6 +7225,13 @@ export class AsyncQueryService extends ProjectService {
                 let raw: unknown;
                 let sourceType: DimensionType | undefined;
                 try {
+                    // Fail closed: an agent's query that carries no tags would skip the tag check
+                    if (
+                        agentAvailableTags === undefined &&
+                        isAiAccessQueryContext(context)
+                    ) {
+                        throw new ForbiddenError();
+                    }
                     const explore = await this.projectModel.getExploreFromCache(
                         projectUuid,
                         source.model,
@@ -9329,6 +9336,7 @@ export class AsyncQueryService extends ProjectService {
             parameters: source.requestParameters.parameters ?? {},
             userAttributeOverrides: {},
             intrinsicUserAttributeOverrides: null,
+            agentAvailableTags: null,
             invalidateCache: invalidateCache ?? false,
             plans: { [totalsNodeId]: plan },
             authority: REQUEST_AUTHORITY,
@@ -10270,6 +10278,7 @@ export class AsyncQueryService extends ProjectService {
                 dashboardFilters,
                 userAttributeOverrides,
                 intrinsicUserAttributeOverrides,
+                agentAvailableTags,
             });
             return {
                 ...AsyncQueryService.assertSavedMergeStarted(outcome),
@@ -10728,6 +10737,7 @@ export class AsyncQueryService extends ProjectService {
         dashboardFilters,
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
+        agentAvailableTags,
     }: Pick<
         ExecuteAsyncSavedChartQueryArgs,
         | 'account'
@@ -10742,6 +10752,7 @@ export class AsyncQueryService extends ProjectService {
         | 'dashboardFilters'
         | 'userAttributeOverrides'
         | 'intrinsicUserAttributeOverrides'
+        | 'agentAvailableTags'
     > & {
         savedChart: SavedChartDAO;
         merge: SavedMergeDefinition;
@@ -10796,6 +10807,7 @@ export class AsyncQueryService extends ProjectService {
             parameters: { ...savedChart.parameters, ...parameters },
             userAttributeOverrides,
             intrinsicUserAttributeOverrides,
+            agentAvailableTags,
             mode,
             chart: AsyncQueryService.getSavedMergeChart(
                 savedChart,
@@ -11025,6 +11037,7 @@ export class AsyncQueryService extends ProjectService {
         pivotResults,
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
+        agentAvailableTags,
     }: Pick<
         ExecuteAsyncDashboardChartQueryArgs,
         | 'account'
@@ -11041,6 +11054,7 @@ export class AsyncQueryService extends ProjectService {
         | 'pivotResults'
         | 'userAttributeOverrides'
         | 'intrinsicUserAttributeOverrides'
+        | 'agentAvailableTags'
     > & {
         savedChart: SavedChartDAO;
         merge: SavedMergeDefinition;
@@ -11112,6 +11126,7 @@ export class AsyncQueryService extends ProjectService {
             parameters: tileParameters,
             userAttributeOverrides,
             intrinsicUserAttributeOverrides,
+            agentAvailableTags,
             mode: AsyncQueryService.getSavedMergeExecutionMode(limit),
             chart: AsyncQueryService.getSavedMergeChart(
                 savedChart,
@@ -11338,6 +11353,7 @@ export class AsyncQueryService extends ProjectService {
                 pivotResults,
                 userAttributeOverrides,
                 intrinsicUserAttributeOverrides,
+                agentAvailableTags,
             });
         }
 
@@ -16600,6 +16616,7 @@ export class AsyncQueryService extends ProjectService {
         pivotInput,
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
+        agentAvailableTags,
         authority = REQUEST_AUTHORITY,
     }: ExecuteMergeQueryInternalArgs): Promise<ApiExecuteAsyncMergeQueryResults> {
         assertIsAccountWithOrg(account);
@@ -16670,6 +16687,7 @@ export class AsyncQueryService extends ProjectService {
             userAttributeOverrides,
             intrinsicUserAttributeOverrides:
                 intrinsicUserAttributeOverrides ?? null,
+            agentAvailableTags: agentAvailableTags ?? null,
             pivotConfiguration,
             compiledMerge,
         });
@@ -16700,6 +16718,7 @@ export class AsyncQueryService extends ProjectService {
         parameters,
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
+        agentAvailableTags,
         pivotConfiguration,
         compiledMerge,
         authority,
@@ -16715,6 +16734,7 @@ export class AsyncQueryService extends ProjectService {
         parameters: ParametersValuesMap | undefined;
         userAttributeOverrides: UserAttributeValueMap | undefined;
         intrinsicUserAttributeOverrides: IntrinsicUserAttributes | null;
+        agentAvailableTags: string[] | null;
         pivotConfiguration: PivotConfiguration | undefined;
         compiledMerge: RunnableCompiledMergeQuery;
     }): Promise<ApiExecuteAsyncMetricQueryResults> {
@@ -16807,6 +16827,7 @@ export class AsyncQueryService extends ProjectService {
                     parameters: parameters ?? {},
                     userAttributeOverrides: userAttributeOverrides ?? {},
                     intrinsicUserAttributeOverrides,
+                    agentAvailableTags,
                     invalidateCache: invalidateCache ?? false,
                     plans: { [joinNodeId]: plan },
                     aiAttribution: null,
