@@ -14,6 +14,7 @@ import { hubspotIntegration } from '.';
 import { type LiveTransport } from '../../calls';
 import { compileLiveMetricQuery } from '../../explores/build';
 import {
+    assertLiveQuery,
     buildLiveExplore,
     type LiveExploreDefinition,
 } from '../../explores/definition';
@@ -993,6 +994,7 @@ describe('HubSpot Count', () => {
             sorts: [{ fieldId: field('count'), descending: true }],
         });
 
+        expect(() => assertLiveQuery(DEALS, splitQuery)).not.toThrow();
         expect(plan(splitQuery).compose).toMatchObject({
             kind: 'regroup',
             metrics: [
@@ -1037,27 +1039,25 @@ describe('HubSpot Count', () => {
         ).rejects.toThrow('was cut off');
     });
 
-    it('counts the records when Count alone has a metric filter', () => {
-        expect(
-            plan(
-                query({
-                    dimensions: [],
-                    metrics: [field('count')],
-                    filters: {
-                        metrics: {
-                            id: 'metrics',
-                            and: [
-                                {
-                                    id: 'over',
-                                    target: { fieldId: field('count') },
-                                    operator: FilterOperator.GREATER_THAN,
-                                    values: [10],
-                                },
-                            ],
+    it('plans Count alone with a metric filter as a count of records, not the search total', () => {
+        const filteredCount = query({
+            dimensions: [],
+            metrics: [field('count')],
+            filters: {
+                metrics: {
+                    id: 'metrics',
+                    and: [
+                        {
+                            id: 'over',
+                            target: { fieldId: field('count') },
+                            operator: FilterOperator.GREATER_THAN,
+                            values: [10],
                         },
-                    },
-                }),
-            ).compose.kind,
-        ).toBe('regroup');
+                    ],
+                },
+            },
+        });
+
+        expect(plan(filteredCount).compose.kind).toBe('regroup');
     });
 });
