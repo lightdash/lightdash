@@ -1,7 +1,6 @@
 import { ActionIcon, Divider, Group, Tooltip } from '@mantine/core';
 import {
     IconCirclePlus,
-    IconNotebook,
     IconSettings,
     IconShare2,
     IconWindowMinimize,
@@ -17,7 +16,6 @@ type Props = {
     leftSection?: ReactNode;
     onMinimize?: () => void;
     onShare?: () => void;
-    onOpenMemories?: () => void;
     isSharing?: boolean;
     settingsHref?: string;
     newThreadHref?: string;
@@ -27,7 +25,6 @@ export const AgentPageHeader: FC<Props> = ({
     leftSection,
     onMinimize,
     onShare,
-    onOpenMemories,
     isSharing,
     settingsHref,
     newThreadHref,
@@ -36,13 +33,9 @@ export const AgentPageHeader: FC<Props> = ({
     const isMobile = useAgentMaxWidth(768, {
         getInitialValueInEffect: false,
     });
-    // Memories and minimize are desktop affordances — the mobile header only
-    // has room for the agent selector, sidebar toggle and share.
-    const showMemories = Boolean(onOpenMemories) && !isMobile;
     const showMinimize = Boolean(onMinimize) && !isMobile;
     const showSettings = Boolean(settingsHref) && !isMobile;
     const showNewThread = Boolean(newThreadHref) && !isMobile;
-    const hasAgentActions = showMemories || showSettings;
     const hasThreadActions = showNewThread || Boolean(onShare) || showMinimize;
 
     return (
@@ -56,22 +49,6 @@ export const AgentPageHeader: FC<Props> = ({
                 {!isMobile && leftSection}
             </Group>
             <Group gap={2} wrap="nowrap" className={styles.actions}>
-                {showMemories && (
-                    <Tooltip label="Memories" position="bottom">
-                        <ActionIcon
-                            className={styles.threadAction}
-                            data-tour="memories-header-button"
-                            onClick={onOpenMemories}
-                            aria-label="Memories"
-                        >
-                            <MantineIcon
-                                icon={IconNotebook}
-                                size={16}
-                                stroke={1.8}
-                            />
-                        </ActionIcon>
-                    </Tooltip>
-                )}
                 {showSettings && settingsHref && (
                     <Tooltip label="Agent settings" position="bottom">
                         <ActionIcon
@@ -92,7 +69,7 @@ export const AgentPageHeader: FC<Props> = ({
                         </ActionIcon>
                     </Tooltip>
                 )}
-                {hasAgentActions && hasThreadActions && (
+                {showSettings && hasThreadActions && (
                     <Divider
                         orientation="vertical"
                         className={styles.divider}

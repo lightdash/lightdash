@@ -1,14 +1,11 @@
 import {
     AiAgentAdminEvalFilters,
     AiAgentAdminFilters,
-    AiAgentAdminMemoryFilters,
-    AiAgentAdminMemorySort,
     AiAgentAdminSort,
     AiAgentReviewItemStatus,
     ApiAiAgentAdminConversationsResponse,
     ApiAiAgentAdminEvalPromptsResponse,
     ApiAiAgentAdminEvalsResponse,
-    ApiAiAgentAdminMemoriesResponse,
     ApiAiAgentAdminPromptActivityResponse,
     ApiAiAgentReviewItemActivityResponse,
     ApiAiAgentReviewItemPrDiffResponse,
@@ -83,7 +80,6 @@ import { type AiOrganizationSettingsService } from '../services/AiOrganizationSe
 import { validateDateFilter, validateUuidFilter } from './filterValidation';
 
 const MCP_ACTIVITY_MAX_PAGE_SIZE = 100;
-const AI_AGENT_MEMORIES_MAX_PAGE_SIZE = 100;
 
 @Route('/api/v1/aiAgents/admin')
 @Response<ApiErrorPayload>('default', 'Error')
@@ -492,69 +488,6 @@ export class AiAgentAdminController extends BaseController {
             results: await this.getAiAgentAdminService().listAgents(
                 toSessionUser(req.account),
             ),
-        };
-    }
-
-    /**
-     * Get all AI agent memories for admin
-     * @summary List AI agent memories
-     */
-    @Middlewares([
-        allowApiKeyAuthentication,
-        isAuthenticated,
-        requireOAuthScopeOperation(
-            'AiAgentAdminController.getAllAiAgentMemories',
-        ),
-    ])
-    @SuccessResponse('200', 'Success')
-    @Get('/memories')
-    @OperationId('getAllAiAgentMemories')
-    async getAllAiAgentMemories(
-        @Request() req: express.Request,
-        // Pagination
-        @Query() page?: KnexPaginateArgs['page'],
-        @Query() pageSize?: KnexPaginateArgs['pageSize'],
-        // Filtering
-        @Query() projectUuids?: AiAgentAdminMemoryFilters['projectUuids'],
-        @Query() userUuids?: AiAgentAdminMemoryFilters['userUuids'],
-        @Query() statuses?: AiAgentAdminMemoryFilters['statuses'],
-        @Query() scopes?: AiAgentAdminMemoryFilters['scopes'],
-        @Query() search?: AiAgentAdminMemoryFilters['search'],
-        // Sorting
-        @Query() sortField?: AiAgentAdminMemorySort['field'],
-        @Query() sortDirection?: AiAgentAdminMemorySort['direction'],
-    ): Promise<ApiAiAgentAdminMemoriesResponse> {
-        assertRegisteredAccount(req.account);
-        validateUuidFilter('projectUuids', projectUuids);
-        validateUuidFilter('userUuids', userUuids);
-
-        const filters: AiAgentAdminMemoryFilters = {
-            ...(projectUuids && { projectUuids }),
-            ...(userUuids && { userUuids }),
-            ...(statuses && { statuses }),
-            ...(scopes && { scopes }),
-            ...(search && { search }),
-        };
-
-        const memories = await this.getAiAgentAdminService().getAllMemories(
-            toSessionUser(req.account),
-            {
-                page: page ?? 1,
-                pageSize: Math.min(
-                    pageSize ?? 50,
-                    AI_AGENT_MEMORIES_MAX_PAGE_SIZE,
-                ),
-            },
-            filters,
-            sortField
-                ? { field: sortField, direction: sortDirection ?? 'desc' }
-                : undefined,
-        );
-
-        this.setStatus(200);
-        return {
-            status: 'ok',
-            results: memories,
         };
     }
 

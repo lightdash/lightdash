@@ -37,10 +37,6 @@ import type {
 } from '../decisions/AiDecisionClient';
 import { AiModel, AiProvider } from '../models/types';
 import { AiAgentSkillReference } from '../skills/types';
-import type {
-    MemorySearchEntry,
-    ProjectContextSearchEntry,
-} from '../tools/memoryProjectContext';
 import type { ArtifactChartExportAccess } from '../utils/artifactChartAsCode';
 import {
     AnalyzeFieldImpactFn,
@@ -330,7 +326,6 @@ export type AiAgentArgs = AnyAiModel & {
     projectContext: ProjectContextEntry[];
     // Whether the project_context feature is on for this turn (Control = off).
     projectContextEnabled: boolean;
-    aiAgentMemoryEnabled: boolean;
     mcpServers: AiAgentMcpServer[];
     compactionSummary: string | null;
     messageHistory: ModelMessage[];
@@ -469,10 +464,6 @@ export type AiAgentDependencies = {
     getQueryTimezone: () => Promise<string>;
     // The whole cached project_context document.
     getProjectContextDocument: () => Promise<ProjectContextEntry[]>;
-    getAiAgentMemoryContextEntries: () => Promise<MemorySearchEntry[]>;
-    incrementAiAgentMemoryPulls: (
-        entries: ProjectContextSearchEntry[],
-    ) => Promise<void>;
     listContent: ListContentFn;
     findContent: FindContentFn;
     readContent: ReadContentFn;

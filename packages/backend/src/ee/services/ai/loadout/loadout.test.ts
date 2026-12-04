@@ -95,7 +95,6 @@ const fullInput: LoadoutInput = {
     enablePageTools: false,
     customSkills: [],
     projectContextEnabled: true,
-    aiAgentMemoryEnabled: true,
     requestingUser: {
         name: 'Ada',
         role: null,
@@ -130,7 +129,6 @@ const minimalInput: LoadoutInput = {
     enablePageTools: false,
     customSkills: [],
     projectContextEnabled: false,
-    aiAgentMemoryEnabled: false,
     requestingUser: null,
     mcpToolNames: [],
     attachedMcpServerCount: 0,
@@ -411,7 +409,6 @@ describe('resolveLoadout', () => {
         const off = resolveLoadout({
             ...inputs.semantic_studio,
             projectContextEnabled: false,
-            aiAgentMemoryEnabled: true,
         });
         expect(off.toolNames.has('draftProjectContext')).toBe(false);
         expect(getStudioAbilities(off).canDraftContext).toBe(false);

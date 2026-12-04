@@ -37,36 +37,21 @@ const streamErrors = async (messages: ModelMessage[]): Promise<string[]> => {
     return errors;
 };
 
-describe('compaction and memory block ordering', () => {
-    it('keeps the compaction summary before the memory block for Anthropic', async () => {
+describe('compaction message ordering', () => {
+    it('places the compaction summary before conversation history for Anthropic', async () => {
         const messages = buildAgentMessages({
             systemPrompt,
             compactionSummary: 'earlier summary',
             messageHistory: history,
-            memoryBlock: '## Memories\n- user prefers org-level breakdowns',
         });
 
         expect(messages.map((m) => m.role)).toEqual([
             'system',
             'system',
             'user',
-            'user',
             'assistant',
             'user',
         ]);
-
-        const errors = await streamErrors(messages);
-        expect(errors.join('\n')).toContain(offlineRequestError);
-        expect(errors.join('\n')).not.toMatch(/Multiple system messages/);
-    });
-
-    it('does not throw when memory is disabled', async () => {
-        const messages = buildAgentMessages({
-            systemPrompt,
-            compactionSummary: 'earlier summary',
-            messageHistory: history,
-            memoryBlock: null,
-        });
 
         const errors = await streamErrors(messages);
         expect(errors.join('\n')).toContain(offlineRequestError);

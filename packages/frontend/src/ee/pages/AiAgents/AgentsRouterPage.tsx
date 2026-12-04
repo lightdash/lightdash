@@ -14,11 +14,7 @@ import {
     Title,
     UnstyledButton,
 } from '@mantine/core';
-import {
-    IconChevronRight,
-    IconInfoCircle,
-    IconNotebook,
-} from '@tabler/icons-react';
+import { IconChevronRight, IconInfoCircle } from '@tabler/icons-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { LightdashUserAvatar } from '../../../components/Avatar';
@@ -35,7 +31,6 @@ import {
 } from '../../features/aiCopilot/components/ChatElements/contentMentions';
 import { getPromptContextItemKey } from '../../features/aiCopilot/components/ChatElements/contentReferenceUtils';
 import { ChatElementsUtils } from '../../features/aiCopilot/components/ChatElements/utils';
-import { MyMemoriesModal } from '../../features/aiCopilot/components/MyMemories/MyMemoriesModal';
 import { usePendingPrompt } from '../../features/aiCopilot/components/PendingPromptContext/PendingPromptContext';
 import { PinnedContextCard } from '../../features/aiCopilot/components/PinnedContextCard/PinnedContextCard';
 import { type StartDeepResearchArgs } from '../../features/aiCopilot/deepResearch/types';
@@ -47,7 +42,6 @@ import {
     type CreateThreadForAgent,
 } from '../../features/aiCopilot/hooks/useAiAgentRouterFlow';
 import { useAiAgentSqlModeAvailable } from '../../features/aiCopilot/hooks/useAiAgentSqlModeAvailable';
-import { useAiAgentMemoryEnabled } from '../../features/aiCopilot/hooks/useAiOrganizationSettings';
 import { useStartDeepResearchForThreadMutation } from '../../features/aiCopilot/hooks/useDeepResearch';
 import { useDeepResearchAccess } from '../../features/aiCopilot/hooks/useDeepResearchAccess';
 import { usePinnedContext } from '../../features/aiCopilot/hooks/usePinnedContext';
@@ -77,8 +71,6 @@ const AgentsRouterPage = () => {
     });
 
     const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(true);
-    const [isMemoriesModalOpen, setIsMemoriesModalOpen] = useState(false);
-    const memoryEnabled = useAiAgentMemoryEnabled();
 
     const sqlModeAvailable = useAiAgentSqlModeAvailable(projectUuid);
     const canStartDeepResearch = useDeepResearchAccess(projectUuid);
@@ -344,22 +336,6 @@ const AgentsRouterPage = () => {
         >
             <Box className={classes.routerView}>
                 <Group gap={4} className={classes.routerActions}>
-                    {memoryEnabled && (
-                        <UnstyledButton
-                            type="button"
-                            className={classes.memoriesButton}
-                            onClick={() => setIsMemoriesModalOpen(true)}
-                        >
-                            <Group gap={6} wrap="nowrap" align="center">
-                                <MantineIcon
-                                    icon={IconNotebook}
-                                    size="sm"
-                                    color="dimmed"
-                                />
-                                <Text size="xs">Memories</Text>
-                            </Group>
-                        </UnstyledButton>
-                    )}
                     {canManageAgents && (
                         <AgentSettingsSelector
                             agents={agents ?? []}
@@ -368,12 +344,6 @@ const AgentsRouterPage = () => {
                         />
                     )}
                 </Group>
-
-                <MyMemoriesModal
-                    opened={isMemoriesModalOpen}
-                    onClose={() => setIsMemoriesModalOpen(false)}
-                    projectUuid={projectUuid!}
-                />
 
                 <Center h="100%">
                     <Stack

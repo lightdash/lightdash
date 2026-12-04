@@ -155,8 +155,6 @@ const buildService = ({
     const analytics = { track: vi.fn() };
     const aiAgentReviewClassifier =
         vi.fn<CommercialSchedulerClient['aiAgentReviewClassifier']>();
-    const aiAgentMemoryDistill =
-        vi.fn<CommercialSchedulerClient['aiAgentMemoryDistill']>();
     const getFeatureFlag = vi.fn<FeatureFlagService['get']>(async () => ({
         id: 'ai-copilot',
         enabled: true,
@@ -167,11 +165,9 @@ const buildService = ({
         featureFlagService: { get: getFeatureFlag },
         schedulerClient: {
             aiAgentReviewClassifier,
-            aiAgentMemoryDistill,
         },
         aiOrganizationSettingsService: {
             isAiAgentReviewsEnabled: vi.fn(async () => true),
-            isAiAgentMemoryEnabled: vi.fn(async () => true),
         },
         groupsModel: { findUserInGroups: vi.fn(async () => []) },
         lightdashConfig: { ai: { copilot: {} } },
@@ -197,7 +193,6 @@ const buildService = ({
         aiAgentModel,
         analytics,
         aiAgentReviewClassifier,
-        aiAgentMemoryDistill,
         updateEmbedFeedback,
     };
 };
@@ -220,7 +215,6 @@ describe('AiAgentService updateEmbedHumanScoreForMessage', () => {
             aiAgentModel,
             analytics,
             aiAgentReviewClassifier,
-            aiAgentMemoryDistill,
             updateEmbedFeedback,
         } = buildService();
 
@@ -237,10 +231,6 @@ describe('AiAgentService updateEmbedHumanScoreForMessage', () => {
         await vi.waitFor(() => {
             expect(aiAgentReviewClassifier).toHaveBeenCalledWith(
                 expect.objectContaining({ userUuid: EMBED_ACTOR_UUID }),
-            );
-            expect(aiAgentMemoryDistill).toHaveBeenCalledWith(
-                expect.objectContaining({ userUuid: EMBED_ACTOR_UUID }),
-                expect.any(Date),
             );
         });
     });

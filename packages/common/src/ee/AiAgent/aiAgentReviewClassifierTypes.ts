@@ -911,12 +911,6 @@ export type ReorderAiAgentReviewItems = {
 
 export type ApiAiAgentReviewItemResponse = ApiSuccess<AiAgentReviewItemSummary>;
 
-export type PromoteAiAgentMemory = { reason?: string };
-
-export type ApiPromoteAiAgentMemoryResponse = ApiSuccess<
-    Pick<AiAgentReviewItemSummary, 'uuid' | 'fingerprint' | 'status'>
->;
-
 /**
  * Preview of the file change a writeback PR would make, computed deterministically
  * (no PR opened). Only available for the project_context strategy — semantic_layer

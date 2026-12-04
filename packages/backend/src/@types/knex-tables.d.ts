@@ -644,12 +644,6 @@ import {
     AiAgentDocumentTableName,
 } from '../ee/database/entities/aiAgentDocument';
 import {
-    AiAgentMemoryTable,
-    AiAgentMemoryTableName,
-    AiAgentThreadDistillTable,
-    AiAgentThreadDistillTableName,
-} from '../ee/database/entities/aiAgentMemory';
-import {
     AiAgentReviewClassifierRunTable,
     AiAgentReviewClassifierRunTableName,
     AiAgentReviewItemTable,
@@ -1038,8 +1032,6 @@ declare module 'knex/types/tables' {
         [AiAgentSkillTableName]: AiAgentSkillTable;
         [AiAgentSkillVersionTableName]: AiAgentSkillVersionTable;
         [AiAgentSkillAccessTableName]: AiAgentSkillAccessTable;
-        [AiAgentMemoryTableName]: AiAgentMemoryTable;
-        [AiAgentThreadDistillTableName]: AiAgentThreadDistillTable;
         [AiAgentReviewClassifierRunTableName]: AiAgentReviewClassifierRunTable;
         [AiAgentTurnSignalTableName]: AiAgentTurnSignalTable;
         [AiAgentReviewItemTableName]: AiAgentReviewItemTable;
