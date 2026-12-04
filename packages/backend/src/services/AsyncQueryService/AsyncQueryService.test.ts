@@ -56,7 +56,6 @@ import {
     OrganizationAccessStatus,
     ParameterError,
     parameterRegex,
-    parseDateRangeDefault,
     PersistentDownloadFileAccessMode,
     PersonSignInProvider,
     PossibleAbilities,
@@ -10436,8 +10435,7 @@ describe('AsyncQueryService', () => {
             // THEN: Test completed successfully - all critical behaviors verified
         });
 
-        test('formats rows with the range dates the run resolved', async () => {
-            const period = parseDateRangeDefault('inThePast 7 days')!;
+        test('formats API rows without the run parameter values', async () => {
             const revenue = {
                 fieldType: FieldType.METRIC,
                 type: MetricType.SUM,
@@ -10447,7 +10445,7 @@ describe('AsyncQueryService', () => {
                 tableLabel: 'Orders',
                 sql: '',
                 hidden: false,
-                format: '${ld.parameters.period.end=="2026-12-05"?"$":"€"}0,0',
+                format: '${ld.parameters.currency=="USD"?"$":"€"}0,0',
             };
             const queryHistory: QueryHistory = {
                 createdAt: new Date(),
@@ -10474,7 +10472,7 @@ describe('AsyncQueryService', () => {
                         period: { start: '2026-11-29', end: '2026-12-05' },
                     },
                 },
-                usedParameters: { period },
+                usedParameters: { currency: 'USD' },
                 totalRowCount: 1,
                 warehouseExecutionTimeMs: 5,
                 defaultPageSize: 10,
@@ -10514,7 +10512,7 @@ describe('AsyncQueryService', () => {
             expect(
                 result.status === QueryHistoryStatus.READY &&
                     result.rows[0].orders_revenue.value.formatted,
-            ).toBe('$1,200');
+            ).toBe('1,200');
         });
 
         test('serves DuckDB compose query columns from the persisted row without adding metadata', async () => {
