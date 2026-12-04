@@ -1,7 +1,10 @@
 import { isEqual } from 'es-toolkit/compat';
 import { type DateZoomConfig } from '../../types/dashboard';
 import { type DashboardFilterRule } from '../../types/filter';
-import { type ParametersValuesMap } from '../../types/parameters';
+import {
+    omitDateRangeParameterValues,
+    type ParametersValuesMap,
+} from '../../types/parameters';
 import { type DateGranularity } from '../../types/timeFrames';
 import { getControlActiveGranularity } from '../../utils/dateZoom';
 import {
@@ -97,10 +100,17 @@ export const getAiDashboardTileParameters = ({
         return undefined;
     const entries = tiles.map((tile) => ({
         tile,
-        parameters: parametersByTileUuid[tile.uuid] ?? {},
+        parameters: omitDateRangeParameterValues(
+            parametersByTileUuid[tile.uuid] ?? {},
+        ),
     }));
     return entries.every(({ tile, parameters }) =>
-        isEqual(parameters, unpickedParametersByTileUuid[tile.uuid] ?? {}),
+        isEqual(
+            parameters,
+            omitDateRangeParameterValues(
+                unpickedParametersByTileUuid[tile.uuid] ?? {},
+            ),
+        ),
     )
         ? undefined
         : entries.filter(

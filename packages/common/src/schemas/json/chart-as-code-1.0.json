@@ -3471,7 +3471,24 @@
         "ParameterValue": {
             "anyOf": [
                 {
-                    "$ref": "#/$defs/PrimitiveParameterValue"
+                    "type": "string"
+                },
+                {
+                    "format": "double",
+                    "type": "number"
+                },
+                {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                {
+                    "items": {
+                        "format": "double",
+                        "type": "number"
+                    },
+                    "type": "array"
                 },
                 {
                     "$ref": "#/$defs/DateRangeParameterValue"
@@ -4255,30 +4272,6 @@
             },
             "required": ["value", "field"],
             "type": "object"
-        },
-        "PrimitiveParameterValue": {
-            "anyOf": [
-                {
-                    "type": "string"
-                },
-                {
-                    "format": "double",
-                    "type": "number"
-                },
-                {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array"
-                },
-                {
-                    "items": {
-                        "format": "double",
-                        "type": "number"
-                    },
-                    "type": "array"
-                }
-            ]
         },
         "QueryNodeId": {
             "description": "A name identifying one query within a multi-query submission. Other queries\nreference this query's results by this name, and by default the results are\nexposed to referencing DuckDB SQL as a table of the same name — so node ids\nshare the table-name grammar.",

@@ -33,7 +33,13 @@ export type DateRangeParameterValue =
 
 export type PrimitiveParameterValue = string | number | string[] | number[];
 
-export type ParameterValue = PrimitiveParameterValue | DateRangeParameterValue;
+// Primitives stay inline so the API schema only gains the range alternative
+export type ParameterValue =
+    | string
+    | number
+    | string[]
+    | number[]
+    | DateRangeParameterValue;
 
 /** Whether a value has a range value's shape; its contents are not checked. */
 export const isDateRangeParameterValue = (
@@ -45,6 +51,22 @@ export type EscapedParameterValue = string | number | Array<string | number>;
 
 // Used anywhere we have parameters
 export type ParametersValuesMap = Record<string, ParameterValue>;
+
+/** Values without date ranges: AI pinned context doesn't carry ranges yet. */
+export type PrimitiveParametersValuesMap = Record<
+    string,
+    PrimitiveParameterValue
+>;
+
+export const omitDateRangeParameterValues = (
+    values: ParametersValuesMap,
+): PrimitiveParametersValuesMap =>
+    Object.fromEntries(
+        Object.entries(values).filter(
+            (entry): entry is [string, PrimitiveParameterValue] =>
+                !isDateRangeParameterValue(entry[1]),
+        ),
+    );
 
 type EscapeParameterValueOptions = {
     escapeString?: (value: string) => string;

@@ -1689,7 +1689,24 @@
         "ParameterValue": {
             "anyOf": [
                 {
-                    "$ref": "#/$defs/PrimitiveParameterValue"
+                    "type": "string"
+                },
+                {
+                    "format": "double",
+                    "type": "number"
+                },
+                {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                {
+                    "items": {
+                        "format": "double",
+                        "type": "number"
+                    },
+                    "type": "array"
                 },
                 {
                     "$ref": "#/$defs/DateRangeParameterValue"
@@ -1821,30 +1838,6 @@
             },
             "required": ["chartName"],
             "type": "object"
-        },
-        "PrimitiveParameterValue": {
-            "anyOf": [
-                {
-                    "type": "string"
-                },
-                {
-                    "format": "double",
-                    "type": "number"
-                },
-                {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array"
-                },
-                {
-                    "items": {
-                        "format": "double",
-                        "type": "number"
-                    },
-                    "type": "array"
-                }
-            ]
         },
         "Record_string.DashboardParameterTarget_": {
             "additionalProperties": {

@@ -1,4 +1,10 @@
-import { DateGranularity, FilterOperator, type DashboardFilters } from '../..';
+import {
+    DateGranularity,
+    FilterOperator,
+    UnitOfTime,
+    type DashboardFilters,
+    type DateRangeParameterValue,
+} from '../..';
 import {
     getAiDashboardDateZoomControls,
     getAiDashboardTileParameters,
@@ -174,6 +180,24 @@ describe('getAiDashboardTileParameters', () => {
                 tiles,
                 parametersByTileUuid: scoped,
                 unpickedParametersByTileUuid: scoped,
+            }),
+        ).toBeUndefined();
+    });
+
+    it('leaves date range values out of the pinned tile values', () => {
+        const range: DateRangeParameterValue = {
+            operator: FilterOperator.IN_THE_PAST,
+            values: [7],
+            settings: { unitOfTime: UnitOfTime.days, completed: false },
+        };
+        expect(
+            getAiDashboardTileParameters({
+                tiles,
+                parametersByTileUuid: {
+                    ...unpicked,
+                    'tile-1': { region: 'EU', period: range },
+                },
+                unpickedParametersByTileUuid: unpicked,
             }),
         ).toBeUndefined();
     });

@@ -11,6 +11,7 @@ import {
     isDashboardChartTileType,
     isDashboardScheduler,
     isTileInSelectedTabs,
+    omitDateRangeParameterValues,
     ParameterError,
     QueryExecutionContext,
     SchedulerAiAugmentation,
@@ -738,7 +739,9 @@ export class SchedulerAiAugmentationService
                                 tile.properties.chartName ||
                                 'Untitled chart',
                         },
-                        parameters: tileParameters(tile.uuid),
+                        parameters: omitDateRangeParameterValues(
+                            tileParameters(tile.uuid),
+                        ),
                     }))
                     .filter(
                         ({ parameters }) => Object.keys(parameters).length > 0,
