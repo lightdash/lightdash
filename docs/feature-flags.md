@@ -908,7 +908,18 @@ With the flag on, the primary source is no longer special in three places:
   source. A compile and a binding write the row. Reads of the additional
   sources leave this row out. A connection that the primary source is bound to
   cannot be removed. A CLI deploy to the primary source checks the dbt
-  target against the connection that the primary source is bound to. A binding
+  target against the connection that the primary source is bound to, and
+  saves the explores on that connection. A deploy with no `--source` deploys
+  to the primary source. The check and the save read the binding in the same
+  way, also with the flag off, so a deploy never checks one connection and
+  saves on another. A preview with no dbt connection of its own, such as the
+  one `lightdash preview` makes, cannot keep this binding. When the primary
+  source of the upstream project is bound to a connection that is not the
+  original, the preview is refused before anything is created: "A preview
+  with no dbt connection of its own cannot keep the binding of the upstream
+  project's first source to another warehouse connection. Bind the first
+  source to the original connection in the upstream project settings, then
+  create the preview again." A binding
   of the primary source is refused while a "Refresh dbt" compile of the
   project runs: "A compile of this project is running. Try again when it
   ends." A "Test & deploy" compile does not take the project lock, so a binding
@@ -1053,7 +1064,10 @@ The flag is a one-way switch for a project in one of these states:
 - an additional source is a source that the Lightdash CLI deploys.
 
 With the flag off, a refresh of such a project fails at the start with a
-message that names the flag. Nothing is deleted. With the flag off, a preview
+message that names the flag. Nothing is deleted. With the flag off, a CLI
+deploy to a primary source that is bound to another connection still checks
+the dbt target against that connection and saves the explores there, where
+its explores already are. With the flag off, a preview
 with no dbt connection of its own copies the upstream explores when it has no
 sources, when its sources are in GitHub or Bitbucket or are uploaded manifests
 only, or when the CLI deploys every source. When its sources are in

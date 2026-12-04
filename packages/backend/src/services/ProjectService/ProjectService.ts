@@ -428,6 +428,7 @@ import { OrganizationModel } from '../../models/OrganizationModel';
 import { OrganizationSettingsModel } from '../../models/OrganizationSettingsModel';
 import { ProjectCompileLogModel } from '../../models/ProjectCompileLogModel';
 import {
+    PREVIEW_CANNOT_KEEP_FIRST_SOURCE_BINDING_MESSAGE,
     ProjectDbtSourcesModel,
     type BoundProjectDbtSource,
 } from '../../models/ProjectDbtSourcesModel';
@@ -4491,8 +4492,6 @@ export class ProjectService
                             projectDbtSourcesModel: this.projectDbtSourcesModel,
                             warehouseConnectionModel:
                                 this.warehouseConnectionModel,
-                            isIndividualDbtSourceCompileEnabled:
-                                isDeployIndividualDbtSourceCompileEnabled,
                         },
                         args.projectUuid,
                         { ...cliDeploy, sourceUuid },
@@ -4530,8 +4529,6 @@ export class ProjectService
                           projectDbtSourcesModel: this.projectDbtSourcesModel,
                           warehouseConnectionModel:
                               this.warehouseConnectionModel,
-                          isIndividualDbtSourceCompileEnabled:
-                              isDeployIndividualDbtSourceCompileEnabled,
                       },
                       args.projectUuid,
                       selection,
@@ -5439,6 +5436,18 @@ export class ProjectService
         ProjectService.assertSupportedBigqueryKeyfile(data.warehouseConnection);
 
         ProjectService.assertOrganizationWarehouseCredentialsRemoved(data);
+        if (
+            data.type === ProjectType.PREVIEW &&
+            data.upstreamProjectUuid &&
+            data.dbtConnection.type === DbtProjectType.NONE &&
+            (await this.projectModel.getPrimaryDbtSourceBinding(
+                data.upstreamProjectUuid,
+            )) !== null
+        ) {
+            throw new ParameterError(
+                PREVIEW_CANNOT_KEEP_FIRST_SOURCE_BINDING_MESSAGE,
+            );
+        }
 
         const newProjectData = data;
         ProjectService.validateDbtEnvironmentVariables(

@@ -22,6 +22,9 @@ import { normalizeStoredDbtConnection } from './ProjectModel/normalizeStoredDbtC
 
 const PG_UNIQUE_VIOLATION = '23505';
 
+export const PREVIEW_CANNOT_KEEP_FIRST_SOURCE_BINDING_MESSAGE =
+    "A preview with no dbt connection of its own cannot keep the binding of the upstream project's first source to another warehouse connection. Bind the first source to the original connection in the upstream project settings, then create the preview again.";
+
 export type BoundProjectDbtSource = ProjectDbtSource & {
     warehouseConnectionUuid: string | null;
 };
@@ -521,13 +524,20 @@ export class ProjectDbtSourcesModel {
                 trx,
                 targetProjectUuid,
             );
-            await trx<DbBoundProjectDbtSource>(ProjectDbtSourcesTableName)
+            const updated = await trx<DbBoundProjectDbtSource>(
+                ProjectDbtSourcesTableName,
+            )
                 .where('project_uuid', targetProjectUuid)
                 .where('is_primary', true)
                 .update({
                     warehouse_connection_uuid: previewBinding,
                     updated_at: new Date(),
                 });
+            if (updated === 0) {
+                throw new ParameterError(
+                    PREVIEW_CANNOT_KEEP_FIRST_SOURCE_BINDING_MESSAGE,
+                );
+            }
         });
     }
 }

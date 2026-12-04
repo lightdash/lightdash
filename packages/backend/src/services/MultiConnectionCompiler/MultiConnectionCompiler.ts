@@ -5,7 +5,6 @@ import {
     getModelsFromManifest,
     InlineErrorType,
     isExploreError,
-    NotFoundError,
     ParameterError,
     withUniqueLightdashYamlProjectNames,
     type CompilationHistoryReport,
@@ -67,6 +66,10 @@ import {
     type TrackingParams,
 } from '../../types';
 import { runWithConcurrency } from '../../utils/runWithConcurrency';
+import {
+    getCliDeployDestinations,
+    resolveCliDeployDestination,
+} from '../cliDeploy';
 import { splitCliDeployedSources } from '../cliDeployedSource';
 import { projectMergedManifest } from '../ProjectService/projectMergedManifest';
 import { keepsSourceWithUnreadProjectConfig } from '../unreadSourceProjectConfig';
@@ -1172,25 +1175,19 @@ export class MultiConnectionCompiler {
         sourcesByPackage: ReadonlyMap<string, string>;
         sourceAliases: ReadonlyMap<string, string>;
     }): Promise<MultiConnectionSave> {
-        const identity =
-            await this.projectModel.getDbtSourceIdentity(projectUuid);
-        const sources =
-            await this.projectDbtSourcesModel.getSourcesWithBindings(
-                projectUuid,
-            );
-        const bindings = new Map<string, string | null>([
-            [
-                identity.dbtSourceUuid,
-                await this.projectModel.getPrimaryDbtSourceBinding(projectUuid),
-            ],
-            ...sources.map(
-                (source) =>
-                    [
-                        source.projectDbtSourceUuid,
-                        source.warehouseConnectionUuid,
-                    ] as const,
-            ),
-        ]);
+        const { destinations } = await getCliDeployDestinations(
+            {
+                projectModel: this.projectModel,
+                projectDbtSourcesModel: this.projectDbtSourcesModel,
+            },
+            projectUuid,
+        );
+        const bindings = new Map(
+            [...destinations].map(([sourceUuid, destination]) => [
+                sourceUuid,
+                destination.warehouseConnectionUuid,
+            ]),
+        );
         const sourceOf = (explore: Explore | ExploreError): string => {
             const packageName =
                 explore.tables?.[explore.baseTable ?? explore.name]
@@ -1208,12 +1205,12 @@ export class MultiConnectionCompiler {
         const sourceByName = new Map(
             explores.map((explore) => [explore.name, sourceOf(explore)]),
         );
-        const sourceNames = new Map([
-            [identity.dbtSourceUuid, identity.dbtSourceName],
-            ...sources.map(
-                (source) => [source.projectDbtSourceUuid, source.name] as const,
-            ),
-        ]);
+        const sourceNames = new Map(
+            [...destinations].map(([sourceUuid, destination]) => [
+                sourceUuid,
+                destination.dbtSourceName,
+            ]),
+        );
         const warnings: string[] = [];
         return {
             naming: {
@@ -1291,32 +1288,18 @@ export class MultiConnectionCompiler {
         projectDbtSourceUuid: string | null;
         explores: (Explore | ExploreError)[];
     }): Promise<MultiConnectionSave> {
-        const identity =
-            await this.projectModel.getDbtSourceIdentity(projectUuid);
-        const dbtSourceUuid = projectDbtSourceUuid ?? identity.dbtSourceUuid;
-        let warehouseConnectionUuid: string | null =
-            dbtSourceUuid === identity.dbtSourceUuid
-                ? await this.projectModel.getPrimaryDbtSourceBinding(
-                      projectUuid,
-                  )
-                : null;
-        let { dbtSourceName } = identity;
-        if (dbtSourceUuid !== identity.dbtSourceUuid) {
-            const source = (
-                await this.projectDbtSourcesModel.getSourcesWithBindings(
-                    projectUuid,
-                )
-            ).find(
-                (candidate) => candidate.projectDbtSourceUuid === dbtSourceUuid,
-            );
-            if (!source) {
-                throw new NotFoundError(
-                    `Cannot find dbt source with id: ${dbtSourceUuid}`,
-                );
-            }
-            warehouseConnectionUuid = source.warehouseConnectionUuid;
-            dbtSourceName = source.name;
-        }
+        const {
+            projectDbtSourceUuid: dbtSourceUuid,
+            dbtSourceName,
+            warehouseConnectionUuid,
+        } = await resolveCliDeployDestination(
+            {
+                projectModel: this.projectModel,
+                projectDbtSourcesModel: this.projectDbtSourcesModel,
+            },
+            projectUuid,
+            projectDbtSourceUuid,
+        );
         const withSourceIdentity = (
             explore: Explore | ExploreError,
         ): Explore | ExploreError =>

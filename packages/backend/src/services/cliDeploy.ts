@@ -21,69 +21,87 @@ export const NO_CLI_DEPLOY_SELECTION: CliDeploySelection = {
     target: null,
 };
 
-type CliDeployModels = {
+type CliDeployDestinationModels = {
     projectModel: Pick<
         ProjectModel,
-        | 'getDbtSourceIdentity'
-        | 'getWarehouseCredentialsForBinding'
-        | 'getPrimaryDbtSourceBinding'
+        'getDbtSourceIdentity' | 'getPrimaryDbtSourceBinding'
     >;
     projectDbtSourcesModel: Pick<
         ProjectDbtSourcesModel,
         'getSourcesWithBindings'
     >;
+};
+
+type CliDeployModels = CliDeployDestinationModels & {
+    projectModel: Pick<ProjectModel, 'getWarehouseCredentialsForBinding'>;
     warehouseConnectionModel: Pick<
         WarehouseConnectionModel,
         'getProject' | 'list' | 'getCredentials'
     >;
-    isIndividualDbtSourceCompileEnabled: () => Promise<boolean>;
 };
 
-type DeployDestination = {
-    projectDbtSourceUuid: string | null;
+export type CliDeployDestination = {
+    projectDbtSourceUuid: string;
+    dbtSourceName: string;
     warehouseConnectionUuid: string | null;
     databaseOverride: string | null;
 };
 
-const resolveDestination = async (
-    models: CliDeployModels,
+export const getCliDeployDestinations = async (
+    models: CliDeployDestinationModels,
     projectUuid: string,
-    sourceUuid: string | null,
-): Promise<DeployDestination> => {
-    const original = {
-        projectDbtSourceUuid: null,
-        warehouseConnectionUuid: null,
-        databaseOverride: null,
-    };
-    if (sourceUuid === null) return original;
+): Promise<{
+    firstSourceUuid: string;
+    destinations: ReadonlyMap<string, CliDeployDestination>;
+}> => {
     const identity =
         await models.projectModel.getDbtSourceIdentity(projectUuid);
-    if (sourceUuid === identity.dbtSourceUuid) {
-        const binding =
-            await models.projectModel.getPrimaryDbtSourceBinding(projectUuid);
-        return {
-            ...original,
-            projectDbtSourceUuid: sourceUuid,
-            warehouseConnectionUuid:
-                binding !== null &&
-                (await models.isIndividualDbtSourceCompileEnabled())
-                    ? binding
-                    : null,
-        };
-    }
-    const source = (
-        await models.projectDbtSourcesModel.getSourcesWithBindings(projectUuid)
-    ).find((candidate) => candidate.projectDbtSourceUuid === sourceUuid);
-    if (!source) {
+    const firstSource: CliDeployDestination = {
+        projectDbtSourceUuid: identity.dbtSourceUuid,
+        dbtSourceName: identity.dbtSourceName,
+        warehouseConnectionUuid:
+            await models.projectModel.getPrimaryDbtSourceBinding(projectUuid),
+        databaseOverride: null,
+    };
+    const sources =
+        await models.projectDbtSourcesModel.getSourcesWithBindings(projectUuid);
+    return {
+        firstSourceUuid: identity.dbtSourceUuid,
+        destinations: new Map([
+            [identity.dbtSourceUuid, firstSource],
+            ...sources.map(
+                (source) =>
+                    [
+                        source.projectDbtSourceUuid,
+                        {
+                            projectDbtSourceUuid: source.projectDbtSourceUuid,
+                            dbtSourceName: source.name,
+                            warehouseConnectionUuid:
+                                source.warehouseConnectionUuid,
+                            databaseOverride: source.warehouseLocation.database,
+                        },
+                    ] as const,
+            ),
+        ]),
+    };
+};
+
+export const resolveCliDeployDestination = async (
+    models: CliDeployDestinationModels,
+    projectUuid: string,
+    sourceUuid: string | null,
+): Promise<CliDeployDestination> => {
+    const { firstSourceUuid, destinations } = await getCliDeployDestinations(
+        models,
+        projectUuid,
+    );
+    const destination = destinations.get(sourceUuid ?? firstSourceUuid);
+    if (!destination) {
         throw new ParameterError(
             'The selected dbt source does not belong to this project.',
         );
     }
-    return {
-        projectDbtSourceUuid: source.projectDbtSourceUuid,
-        warehouseConnectionUuid: source.warehouseConnectionUuid,
-        databaseOverride: source.warehouseLocation.database,
-    };
+    return destination;
 };
 
 const connectionCredentials = async (
@@ -150,8 +168,8 @@ export const resolveCliDeploySource = async (
     models: CliDeployModels,
     projectUuid: string,
     selection: CliDeploySelection,
-): Promise<string | null> => {
-    const destination = await resolveDestination(
+): Promise<string> => {
+    const destination = await resolveCliDeployDestination(
         models,
         projectUuid,
         selection.sourceUuid,
