@@ -1,3 +1,5 @@
+import { FilterOperator, UnitOfTime } from '../../types/filter';
+import { type DateRangeParameterValue } from '../../types/parameters';
 import {
     canAddDashboardFiltersInEmbed,
     canEmbedViewerResolveTileParameters,
@@ -521,16 +523,16 @@ describe('embed parameter interactivity', () => {
     });
 
     it('keeps a locked date range over the viewer value', () => {
-        const tokenRange = {
-            operator: 'inThePast',
+        const tokenRange: DateRangeParameterValue = {
+            operator: FilterOperator.IN_THE_PAST,
             values: [14],
-            settings: { unitOfTime: 'days', completed: false },
-        } as const;
-        const viewerRange = {
-            operator: 'inThePast',
+            settings: { unitOfTime: UnitOfTime.days, completed: false },
+        };
+        const viewerRange: DateRangeParameterValue = {
+            operator: FilterOperator.IN_THE_PAST,
             values: [1],
-            settings: { unitOfTime: 'years', completed: false },
-        } as const;
+            settings: { unitOfTime: UnitOfTime.years, completed: false },
+        };
         expect(
             getEmbedParameterValues(
                 {
