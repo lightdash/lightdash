@@ -19,7 +19,7 @@ import {
 } from '../dashboard/store';
 import { ParameterInput } from '../parameters/components/ParameterInput';
 import { ShadowedReservedNameWarning } from '../parameters/components/ShadowedReservedNameWarning';
-import { getParameterDisplayValue } from '../parameters/utils/parameterDisplayValue';
+import { useParameterDisplayValue } from '../parameters/hooks/useParameterDisplayValue';
 import {
     RenamableName,
     DescriptionInfo,
@@ -57,6 +57,7 @@ const getClearedCaption = (
     getUiString: UiStringResolver,
     parameters: ParameterControlParameter[],
     timezone: string | undefined,
+    getParameterDisplayValue: ReturnType<typeof useParameterDisplayValue>,
 ): string | null => {
     const [firstParameter] = parameters;
     if (firstParameter === undefined) return null;
@@ -144,6 +145,7 @@ export const ParameterControlPopover: FC<Props> = ({
     onChooseTiles,
 }) => {
     const getUiString = useUiStrings();
+    const getParameterDisplayValue = useParameterDisplayValue();
     const sections = useDashboardSelector(selectControlSections);
     // As the filter's Settings summary: the section is its whole summary
     const sectionName =
@@ -175,6 +177,7 @@ export const ParameterControlPopover: FC<Props> = ({
                   getUiString,
                   parameters,
                   projectTimezone ?? undefined,
+                  getParameterDisplayValue,
               )
             : null;
 

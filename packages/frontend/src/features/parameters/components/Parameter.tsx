@@ -18,8 +18,7 @@ import { useId } from '@mantine/hooks';
 import { IconX } from '@tabler/icons-react';
 import { useCallback, useMemo, type FC } from 'react';
 import MantineIcon from '../../../components/common/MantineIcon';
-import { useProjectQueryTimezone } from '../hooks/useProjectQueryTimezone';
-import { getParameterDisplayValue } from '../utils/parameterDisplayValue';
+import { useParameterDisplayValue } from '../hooks/useParameterDisplayValue';
 import styles from './Parameter.module.css';
 import { ParameterInput } from './ParameterInput';
 
@@ -47,7 +46,7 @@ const Parameter: FC<Props> = ({
     projectUuid,
 }) => {
     const popoverId = useId();
-    const timezone = useProjectQueryTimezone();
+    const getParameterDisplayValue = useParameterDisplayValue();
 
     // A value outside the parameter's fixed options is treated as unset
     const value = useMemo(
@@ -63,8 +62,8 @@ const Parameter: FC<Props> = ({
     const isLabel = DEFAULT_UI_STRINGS['parameters.is'];
 
     const displayValue = useMemo(
-        () => getParameterDisplayValue(parameter, value, timezone),
-        [value, parameter, timezone],
+        () => getParameterDisplayValue(parameter, value),
+        [value, parameter, getParameterDisplayValue],
     );
 
     const hasValue = value !== null && value !== undefined && value !== '';

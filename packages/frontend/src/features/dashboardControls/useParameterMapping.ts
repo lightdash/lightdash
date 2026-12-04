@@ -19,8 +19,8 @@ import {
     getParameterControlInputs,
     getTileDashboardParameterInputs,
 } from '../dashboard/store/parameterControls';
+import { useParameterDisplayValue } from '../parameters/hooks/useParameterDisplayValue';
 import { useProjectQueryTimezone } from '../parameters/hooks/useProjectQueryTimezone';
-import { getParameterDisplayValue } from '../parameters/utils/parameterDisplayValue';
 import {
     getParameterControlBaseName,
     getParameterModelLabel,
@@ -87,6 +87,7 @@ export const useParameterMappingModel = ({
     const getUiString = useUiStrings();
 
     const timezone = useProjectQueryTimezone();
+    const getParameterDisplayValue = useParameterDisplayValue();
     return useMemo(() => {
         if (!isMapping || draft === null || draftControls === null) return null;
         // Loaded definitions are the user's: a reserved name counts only as one
@@ -216,7 +217,7 @@ export const useParameterMappingModel = ({
                     tileUuid,
                     value === undefined || definition === undefined
                         ? null
-                        : getParameterDisplayValue(definition, value, timezone),
+                        : getParameterDisplayValue(definition, value),
                 ];
             }),
         );
@@ -258,5 +259,6 @@ export const useParameterMappingModel = ({
         allFilterableFields,
         getUiString,
         timezone,
+        getParameterDisplayValue,
     ]);
 };
