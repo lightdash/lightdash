@@ -39,14 +39,22 @@ const ParametersCard = memo(
         // Compare against the values the shown results were run with, not unsent edits
         const dataDefaults = useMemo(
             () =>
-                getParameterDataDefaults(
-                    query.isPreviousData
+                getParameterDataDefaults({
+                    usedValues: query.isPreviousData
                         ? undefined
                         : query.data?.usedParametersValues,
-                    validQueryArgs?.parameters ?? {},
-                    query.error,
-                ),
-            [query.data, query.isPreviousData, query.error, validQueryArgs],
+                    sentValues: validQueryArgs?.parameters ?? {},
+                    excludedKeys: [],
+                    definitions: parameterDefinitions,
+                    error: query.error,
+                }),
+            [
+                query.data,
+                query.isPreviousData,
+                query.error,
+                validQueryArgs,
+                parameterDefinitions,
+            ],
         );
 
         const toggleExpandedSection = useCallback(

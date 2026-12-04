@@ -88,16 +88,6 @@ const ViewSqlChart = () => {
         ...(isUuid ? { savedSqlUuid: slugParam } : { slug: slugParam }),
         parameters: parameterValues,
     });
-    const dataDefaults = useMemo(
-        () =>
-            getParameterDataDefaults(
-                chartResultsData?.usedParametersValues,
-                parameterValues,
-                chartResultsError,
-            ),
-        [chartResultsData, chartResultsError, parameterValues],
-    );
-
     const handleParameterChange = useCallback(
         (key: string, value: ParameterValue | null) => {
             dispatch(updateParameterValue({ key, value }));
@@ -128,6 +118,22 @@ const ViewSqlChart = () => {
         isLoading: isProjectParametersLoading,
         isError: isProjectParametersError,
     } = useParameters(projectUuid, Array.from(parameterReferences ?? []));
+    const dataDefaults = useMemo(
+        () =>
+            getParameterDataDefaults({
+                usedValues: chartResultsData?.usedParametersValues,
+                sentValues: parameterValues,
+                excludedKeys: [],
+                definitions: projectParameters ?? {},
+                error: chartResultsError,
+            }),
+        [
+            chartResultsData,
+            chartResultsError,
+            parameterValues,
+            projectParameters,
+        ],
+    );
 
     if (chartError) {
         return (

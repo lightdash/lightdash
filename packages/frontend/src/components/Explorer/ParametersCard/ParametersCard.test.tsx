@@ -18,7 +18,17 @@ vi.mock('../../../features/explorer/store', async (importOriginal) => {
             selector === actual.selectParameters
                 ? state.parameterValues
                 : selector === actual.selectParameterDefinitions
-                  ? {}
+                  ? {
+                        as_of: {
+                            label: 'As of',
+                            type: 'date',
+                            default_from_dimension: {
+                                model: 'orders',
+                                dimension: 'order_date',
+                                aggregate: 'max',
+                            },
+                        },
+                    }
                   : selector === actual.selectIsParametersExpanded,
     };
 });

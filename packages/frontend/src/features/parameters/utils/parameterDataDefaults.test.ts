@@ -1,4 +1,7 @@
-import { type LightdashProjectParameter } from '@lightdash/common';
+import {
+    type LightdashProjectParameter,
+    type ParameterDefinitions,
+} from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import {
     getParameterDataDefaults,
@@ -17,24 +20,56 @@ const dataDefault: LightdashProjectParameter = {
     },
 };
 
+const definitions: ParameterDefinitions = {
+    as_of: dataDefault,
+    cutoff: dataDefault,
+    status: { label: 'Status', type: 'string' },
+    region: { label: 'Region', type: 'string' },
+    currency: { label: 'Currency', type: 'string', default: 'USD' },
+};
+
 describe('getParameterDataDefaults', () => {
-    it('keeps only what the server resolved: keys it was sent no value for and not excluded', () => {
+    it('keeps only looked-up defaults: data-default keys sent no value and not excluded', () => {
         expect(
-            getParameterDataDefaults(
-                { as_of: '2024-05-01', status: 'Shipped', region: 'EU' },
-                { status: 'Shipped' },
-                null,
-                ['region'],
-            ),
+            getParameterDataDefaults({
+                usedValues: {
+                    as_of: '2024-05-01',
+                    cutoff: '2024-04-01',
+                    status: 'Shipped',
+                },
+                sentValues: { status: 'Shipped' },
+                excludedKeys: ['cutoff'],
+                definitions,
+                error: null,
+            }),
+        ).toEqual({ as_of: '2024-05-01' });
+    });
+
+    it('leaves out a chart-saved or static default value of a parameter without a data default', () => {
+        expect(
+            getParameterDataDefaults({
+                usedValues: {
+                    as_of: '2024-05-01',
+                    region: 'EU',
+                    currency: 'USD',
+                    unknown: 'x',
+                },
+                sentValues: {},
+                excludedKeys: [],
+                definitions,
+                error: null,
+            }),
         ).toEqual({ as_of: '2024-05-01' });
     });
 
     it('marks the parameter of a failed lookup', () => {
         expect(
-            getParameterDataDefaults(
-                undefined,
-                {},
-                {
+            getParameterDataDefaults({
+                usedValues: undefined,
+                sentValues: {},
+                excludedKeys: [],
+                definitions,
+                error: {
                     status: 'error',
                     error: {
                         name: 'ParameterError',
@@ -43,16 +78,18 @@ describe('getParameterDataDefaults', () => {
                         data: { parameter: 'as_of', source: {} },
                     },
                 },
-            ),
+            }),
         ).toEqual({ as_of: null });
     });
 
     it('ignores other errors', () => {
         expect(
-            getParameterDataDefaults(
-                undefined,
-                {},
-                {
+            getParameterDataDefaults({
+                usedValues: undefined,
+                sentValues: {},
+                excludedKeys: [],
+                definitions,
+                error: {
                     status: 'error',
                     error: {
                         name: 'ParameterError',
@@ -61,7 +98,7 @@ describe('getParameterDataDefaults', () => {
                         data: {},
                     },
                 },
-            ),
+            }),
         ).toEqual({});
     });
 });
@@ -96,15 +133,60 @@ describe('isDataDefaultUnavailable', () => {
 });
 
 describe('withoutDataDefaults', () => {
-    it('leaves looked-up values out of what Explore receives and keeps the rest', () => {
+    const tile = {
+        sentValues: {},
+        excludedKeys: [],
+        chartSavedValues: {},
+        definitions,
+    };
+
+    it("leaves the tile's looked-up default out of what Explore receives", () => {
         expect(
-            withoutDataDefaults(
-                { as_of: '2026-03-03', region: 'EU', plain: 'x' },
-                { as_of: '2026-03-03', status: null },
-            ),
-        ).toEqual({ region: 'EU', plain: 'x' });
-        expect(withoutDataDefaults(undefined, { as_of: '2026-03-03' })).toBe(
+            withoutDataDefaults({
+                ...tile,
+                usedValues: { as_of: '2026-03-03', status: 'Shipped' },
+            }),
+        ).toEqual({ status: 'Shipped' });
+        expect(withoutDataDefaults({ ...tile, usedValues: undefined })).toBe(
             undefined,
         );
+    });
+
+    it('keeps the value the viewer picked for a data-default parameter', () => {
+        expect(
+            withoutDataDefaults({
+                ...tile,
+                usedValues: { as_of: '2026-01-15' },
+                sentValues: { as_of: '2026-01-15' },
+            }),
+        ).toEqual({ as_of: '2026-01-15' });
+    });
+
+    it('keeps chart-saved and static default values the dashboard did not send', () => {
+        expect(
+            withoutDataDefaults({
+                ...tile,
+                usedValues: {
+                    as_of: '2026-03-03',
+                    region: 'EU',
+                    currency: 'USD',
+                },
+            }),
+        ).toEqual({ region: 'EU', currency: 'USD' });
+    });
+
+    it('treats an excluded key as looked up unless the chart saved a value for it', () => {
+        const excluded = {
+            ...tile,
+            excludedKeys: ['as_of'],
+            usedValues: { as_of: '2026-03-03' },
+        };
+        expect(withoutDataDefaults(excluded)).toEqual({});
+        expect(
+            withoutDataDefaults({
+                ...excluded,
+                chartSavedValues: { as_of: '2026-03-03' },
+            }),
+        ).toEqual({ as_of: '2026-03-03' });
     });
 });

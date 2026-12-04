@@ -120,7 +120,6 @@ import {
     selectAppliedParameterValues,
     selectDashboardParameterDefinitions,
     selectInvalidateCache,
-    selectParameterDataDefaults,
     selectIsDateZoomAppliedToTile,
     dashboardEditActions,
     useDashboardDispatch,
@@ -640,17 +639,6 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
             chart,
             explore,
         } = dashboardChartReadyQuery;
-        const parameterDataDefaults = useDashboardSelector(
-            selectParameterDataDefaults,
-        );
-        const exploreParameters = useMemo(
-            () =>
-                withoutDataDefaults(
-                    usedParametersValues,
-                    parameterDataDefaults,
-                ),
-            [usedParametersValues, parameterDataDefaults],
-        );
         const savedMerge = chart.merge ?? null;
         const pivotColumnLimitMessage = usePivotColumnLimitMessage(
             resultsData.pivotDetails,
@@ -779,6 +767,25 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
             tileUuid,
             appliedParameterValues,
         );
+        const parameterDefinitions = useDashboardSelector(
+            selectDashboardParameterDefinitions,
+        );
+        const exploreParameters = useMemo(
+            () =>
+                withoutDataDefaults({
+                    usedValues: usedParametersValues,
+                    sentValues: tileParameterInputs.dashboardValues,
+                    excludedKeys: tileParameterInputs.excludedKeys,
+                    chartSavedValues: chart.parameters ?? {},
+                    definitions: parameterDefinitions,
+                }),
+            [
+                usedParametersValues,
+                tileParameterInputs,
+                chart.parameters,
+                parameterDefinitions,
+            ],
+        );
         const { mutate: exportSavedChartImage } = useSavedChartImageExport();
         const canExportSavedDataAppVizImage =
             isSavedDataAppVizDashboardImageExportAvailable({
@@ -808,10 +815,6 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
 
         const isDateZoomApplied = useDashboardSelector((state) =>
             selectIsDateZoomAppliedToTile(state, tileUuid),
-        );
-
-        const parameterDefinitions = useDashboardSelector(
-            selectDashboardParameterDefinitions,
         );
 
         const preAggregateStatuses = useDashboardTileStatusContext(
@@ -1856,12 +1859,31 @@ const DashboardChartTileMinimal: FC<DashboardChartTileMinimalProps> = (
             appliedDashboardFiltersBySourceId,
         },
     } = dashboardChartReadyQuery;
-    const parameterDataDefaults = useDashboardSelector(
-        selectParameterDataDefaults,
+    const appliedParameterValues = useDashboardSelector(
+        selectAppliedParameterValues,
+    );
+    const tileParameterInputs = useTileDashboardParameterInputs(
+        tileUuid,
+        appliedParameterValues,
+    );
+    const parameterDefinitions = useDashboardSelector(
+        selectDashboardParameterDefinitions,
     );
     const exploreParameters = useMemo(
-        () => withoutDataDefaults(usedParametersValues, parameterDataDefaults),
-        [usedParametersValues, parameterDataDefaults],
+        () =>
+            withoutDataDefaults({
+                usedValues: usedParametersValues,
+                sentValues: tileParameterInputs.dashboardValues,
+                excludedKeys: tileParameterInputs.excludedKeys,
+                chartSavedValues: chart.parameters ?? {},
+                definitions: parameterDefinitions,
+            }),
+        [
+            usedParametersValues,
+            tileParameterInputs,
+            chart.parameters,
+            parameterDefinitions,
+        ],
     );
     const pivotColumnLimitMessage = usePivotColumnLimitMessage(
         resultsData.pivotDetails,

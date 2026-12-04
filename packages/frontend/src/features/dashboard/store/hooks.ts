@@ -34,6 +34,7 @@ import {
     combineDashboardFilters,
     getSafeTemporaryFilters,
     selectDashboardFilters,
+    selectDashboardParameterDefinitions,
     selectParameterControlInputs,
     selectRawTemporaryFilters,
     selectTileParameterReferences,
@@ -301,17 +302,21 @@ export const useReportParameterDataDefaults = (
     excludedKeys: string[],
 ) => {
     const dispatch = useDashboardDispatch();
+    const definitions = useDashboardSelector(
+        selectDashboardParameterDefinitions,
+    );
     useEffect(() => {
         if (usedValues === undefined && !error) return;
         dispatch(
             dashboardParametersActions.reportParameterDataDefaults(
-                getParameterDataDefaults(
+                getParameterDataDefaults({
                     usedValues,
                     sentValues,
-                    error,
                     excludedKeys,
-                ),
+                    definitions,
+                    error,
+                }),
             ),
         );
-    }, [dispatch, usedValues, sentValues, error, excludedKeys]);
+    }, [dispatch, usedValues, sentValues, error, excludedKeys, definitions]);
 };
