@@ -134,7 +134,7 @@ describe('live source model YAML save check', () => {
         ).not.toThrow();
     });
 
-    it('refuses a column the table lacks and SQL that reads no column', async () => {
+    it('refuses a column the table lacks, in plain and custom SQL', async () => {
         const { check } = await firstFile('Google Analytics');
         const problem = problemOf(() =>
             check((model) => ({
@@ -149,7 +149,7 @@ describe('live source model YAML save check', () => {
                     {
                         name: 'shouting',
                         type: 'string',
-                        sql: 'UPPER(${TABLE}.city)',
+                        sql: 'UPPER(${TABLE}.nowhere)',
                     },
                 ] as LightdashModel['dimensions'],
             })),
@@ -158,8 +158,90 @@ describe('live source model YAML save check', () => {
             'dimension "made_up" reads "made_up", which table "report" doesn\'t have',
         );
         expect(problem).toContain(
-            'dimension "shouting" must read ${TABLE}.<column>',
+            'dimension "shouting" reads "nowhere", which table "report" doesn\'t have',
         );
+    });
+
+    it('saves custom dimensions and metrics the composer step computes', async () => {
+        const { check } = await firstFile('Google Analytics');
+        expect(() =>
+            check((model) => ({
+                ...model,
+                dimensions: [
+                    ...model.dimensions,
+                    {
+                        name: 'city_upper',
+                        type: 'string',
+                        sql: 'UPPER(${TABLE}.city)',
+                    },
+                    {
+                        name: 'city_initial',
+                        type: 'string',
+                        sql: 'LEFT(${city_upper}, 1)',
+                    },
+                ] as LightdashModel['dimensions'],
+                metrics: {
+                    ...model.metrics,
+                    busiest_day: {
+                        type: 'max',
+                        sql: '${TABLE}.sessions',
+                    },
+                    sessions_per_user: {
+                        type: 'number',
+                        sql: '${sessions} / NULLIF(${total_users}, 0)',
+                    },
+                } as LightdashModel['metrics'],
+            })),
+        ).not.toThrow();
+    });
+
+    it("refuses custom SQL each kind of field can't compute", async () => {
+        const { check } = await firstFile('Google Analytics');
+        const problem = problemOf(() =>
+            check((model) => ({
+                ...model,
+                dimensions: [
+                    ...model.dimensions,
+                    {
+                        name: 'from_metric',
+                        type: 'number',
+                        sql: '${sessions} + 1',
+                    },
+                    { name: 'loop_a', type: 'string', sql: '${loop_b}' },
+                    { name: 'loop_b', type: 'string', sql: '${loop_a}' },
+                ] as LightdashModel['dimensions'],
+                metrics: {
+                    ...model.metrics,
+                    sum_of_metric: { type: 'sum', sql: '${sessions} * 2' },
+                    number_of_column: {
+                        type: 'number',
+                        sql: 'SUM(${TABLE}.sessions)',
+                    },
+                    unknown: { type: 'number', sql: '${nothing}' },
+                    elsewhere: { type: 'number', sql: '${other.sessions}' },
+                    middle: { type: 'median', sql: '${TABLE}.sessions * 2' },
+                } as LightdashModel['metrics'],
+            })),
+        );
+        expect(problem).toContain(
+            'dimension "from_metric" reads a metric, but a dimension reads only columns and dimensions',
+        );
+        expect(problem).toContain(
+            'metric "sum_of_metric" is type sum, so it aggregates columns and dimensions, not metrics',
+        );
+        expect(problem).toContain(
+            'metric "number_of_column" is type number, so it computes from metrics as ${metric}, not from columns',
+        );
+        expect(problem).toContain(
+            'metric "unknown" reads "nothing", which the model doesn\'t have',
+        );
+        expect(problem).toContain(
+            'metric "elsewhere" reads "other.sessions" from another table, which a live source model can\'t',
+        );
+        expect(problem).toContain(
+            'metric "middle" is type median, which a live source can\'t compute',
+        );
+        expect(problem).toContain('dimension "loop_a" reads itself');
     });
 
     it('keeps a column dropped upstream that the saved file read, and flags it', async () => {
@@ -208,7 +290,7 @@ describe('live source model YAML save check', () => {
             );
         });
 
-        it('refuses reading a ratio column directly, and a ratio over a vendor-only metric', async () => {
+        it('refuses reading a ratio column directly, and computes a ratio of other metrics', async () => {
             const { check, current } = await firstFile('Meta Ads');
             expect(current.metrics?.ctr?.sql).toBe(
                 '${clicks} / NULLIF(${impressions}, 0)',
@@ -220,13 +302,9 @@ describe('live source model YAML save check', () => {
             ).toContain(
                 'column "ctr" is a ratio of "clicks" and "impressions", so it allows only type number',
             );
-            expect(
-                problemOf(() =>
-                    check(withMetric('ctr', { sql: '${clicks} / ${reach}' })),
-                ),
-            ).toContain(
-                `metric "ctr" divides by or into "reach", which isn't a sum or count over a column that adds up`,
-            );
+            expect(() =>
+                check(withMetric('ctr', { sql: '${clicks} / ${reach}' })),
+            ).not.toThrow();
         });
     });
 

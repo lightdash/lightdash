@@ -65,6 +65,11 @@ export type LiveRegroup = {
     having?: LiveRowFilter[];
     sorts: SortField[];
     limit: number;
+    /**
+     * The fields the query returns, in order: `groupBy` then `metrics`
+     * when absent. Metrics only another field reads are left out.
+     */
+    output?: FieldId[];
 };
 
 const getExploreMetric = (explore: Explore, name: string): Metric => {
@@ -272,25 +277,21 @@ const combine = (
     }
 };
 
+/** Regrouped rows, before the metric filters, sorts and limit. */
+export type LiveGroupedRows = LiveRows & {
+    /** Bins among the grouped fields, sorted by their place, not label. */
+    binIds: Set<FieldId>;
+};
+
 /**
- * Regroups a fetch's rows by `groupBy`, after filtering and binning: additive metrics sum,
- * ratios recompute from their summed parts and metrics over records run
- * their SQL function on the records' values. Then filters the metrics, sorts (a bin by its
- * place among the bins) and limits the regrouped rows; fields the query
- * didn't ask for are dropped.
+ * Regroups a fetch's rows by `groupBy`, after filtering and binning:
+ * additive metrics sum, ratios recompute from their summed parts and
+ * metrics over records run their SQL function on the records' values.
  */
-export const regroupLiveRows = (
+export const groupLiveRows = (
     { rows, columns }: LiveRows,
-    {
-        groupBy,
-        bins,
-        metrics,
-        where = [],
-        having = [],
-        sorts,
-        limit,
-    }: LiveRegroup,
-): LiveRows => {
+    { groupBy, bins, metrics, where = [] }: LiveRegroup,
+): LiveGroupedRows => {
     const binned = filterLiveRows(rows, where).map((row) => ({
         ...row,
         ...Object.fromEntries(
@@ -319,23 +320,83 @@ export const regroupLiveRows = (
     ) {
         groups.set('[]', []);
     }
-    const binIds = new Set(bins.map(({ id }) => id));
-    const regrouped = [...groups.values()].map((group) =>
-        Object.fromEntries([
-            ...groupBy.map((fieldId) => [fieldId, group[0][fieldId] ?? null]),
-            ...[...binIds].map((id) => [
-                toOrderId(id),
-                group[0][toOrderId(id)],
-            ]),
-            ...metrics.map((metric) => [
-                metric.fieldId,
-                combine(metric, group),
-            ]),
-        ]),
+    // Min and max of a computed column take the type DuckDB gave it
+    const typed = metrics.map((metric) =>
+        metric.combine === 'aggregate' &&
+        (metric.aggregate === 'min' || metric.aggregate === 'max') &&
+        columns[metric.reads]
+            ? { ...metric, type: columns[metric.reads].type }
+            : metric,
     );
-    const outputIds = [...groupBy, ...metrics.map(({ fieldId }) => fieldId)];
+    const binIds = new Set(bins.map(({ id }) => id));
+    return {
+        rows: [...groups.values()].map((group) =>
+            Object.fromEntries([
+                ...groupBy.map((fieldId) => [
+                    fieldId,
+                    group[0]?.[fieldId] ?? null,
+                ]),
+                ...[...binIds].map((id) => [
+                    toOrderId(id),
+                    group[0]?.[toOrderId(id)],
+                ]),
+                ...typed.map((metric) => [
+                    metric.fieldId,
+                    combine(metric, group),
+                ]),
+            ]),
+        ),
+        columns: Object.fromEntries(
+            [...groupBy, ...typed.map(({ fieldId }) => fieldId)].flatMap(
+                (fieldId) => {
+                    if (binIds.has(fieldId)) {
+                        return [
+                            [
+                                fieldId,
+                                {
+                                    reference: fieldId,
+                                    type: DimensionType.STRING,
+                                },
+                            ],
+                        ];
+                    }
+                    const computed = typed.find(
+                        (metric) =>
+                            metric.fieldId === fieldId &&
+                            metric.combine === 'aggregate',
+                    );
+                    if (computed?.combine === 'aggregate') {
+                        return [
+                            [
+                                fieldId,
+                                { reference: fieldId, type: computed.type },
+                            ],
+                        ];
+                    }
+                    return columns[fieldId]
+                        ? [[fieldId, columns[fieldId]]]
+                        : [];
+                },
+            ),
+        ),
+        binIds,
+    };
+};
+
+/**
+ * Filters the regrouped metrics, sorts (a bin by its place among the bins)
+ * and limits the rows; fields the query didn't ask for are dropped.
+ */
+export const finishLiveRows = (
+    { rows, columns, binIds }: LiveGroupedRows,
+    { groupBy, metrics, having = [], sorts, limit, output }: LiveRegroup,
+): LiveRows => {
+    const outputIds = output ?? [
+        ...groupBy,
+        ...metrics.map(({ fieldId }) => fieldId),
+    ];
     const sorted = sortRows(
-        filterLiveRows(regrouped, having),
+        filterLiveRows(rows, having),
         sorts.map((sort) =>
             binIds.has(sort.fieldId)
                 ? { ...sort, fieldId: toOrderId(sort.fieldId) }
@@ -349,27 +410,17 @@ export const regroupLiveRows = (
             ),
         ),
         columns: Object.fromEntries(
-            outputIds.flatMap((fieldId) => {
-                if (binIds.has(fieldId)) {
-                    return [
-                        [
-                            fieldId,
-                            { reference: fieldId, type: DimensionType.STRING },
-                        ],
-                    ];
-                }
-                const computed = metrics.find(
-                    (metric) =>
-                        metric.fieldId === fieldId &&
-                        metric.combine === 'aggregate',
-                );
-                if (computed?.combine === 'aggregate') {
-                    return [
-                        [fieldId, { reference: fieldId, type: computed.type }],
-                    ];
-                }
-                return columns[fieldId] ? [[fieldId, columns[fieldId]]] : [];
-            }),
+            outputIds.flatMap((fieldId) =>
+                columns[fieldId] ? [[fieldId, columns[fieldId]]] : [],
+            ),
         ),
     };
 };
+
+/**
+ * Regroups a fetch's rows by `groupBy`, after filtering and binning, then
+ * filters the metrics, sorts and limits: `groupLiveRows`, then
+ * `finishLiveRows`.
+ */
+export const regroupLiveRows = (rows: LiveRows, regroup: LiveRegroup) =>
+    finishLiveRows(groupLiveRows(rows, regroup), regroup);

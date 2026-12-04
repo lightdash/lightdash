@@ -1,0 +1,464 @@
+import {
+    ApiConnectorType,
+    FilterOperator,
+    getDefaultExplorePrefix,
+    getItemMap,
+    type Explore,
+    type MetricQuery,
+} from '@lightdash/common';
+import { vi } from 'vitest';
+import { buildLiveExplores } from '../explores/build';
+import { assertLiveQuery } from '../explores/definition';
+import {
+    getLiveFieldEditKey,
+    type LiveSourceFieldEdits,
+} from '../explores/fields';
+import { answerBy, LIVE_SOURCES } from '../explores/liveSources.fixtures';
+import { getLiveSourceModels } from '../explores/source';
+import { renderLiveSourceModels } from '../explores/yaml';
+import { stripeIntegration } from '../integrations/stripe';
+import { STRIPE_MAX_ROWS } from '../integrations/stripe/api';
+import { connectLiveSource } from '../liveSource.mock';
+import { getLiveIntegration } from '../registry';
+import { type LiveHttpResponse } from '../types';
+import { runLivePipeline } from './pipeline';
+import { getSingleLiveFetch, planLiveQuery } from './plan';
+
+const CONNECTION_UUID = '5d1b7c4e-2a0f-4b8e-9f3d-6c2e1a7b9d40';
+const NOW = new Date('2026-11-23T12:00:00Z');
+
+/** Adds YAML under a model's `dimensions:` and `metrics:` keys. */
+const addFields = (
+    yaml: string,
+    {
+        dimensions = '',
+        metrics = '',
+    }: { dimensions?: string; metrics?: string },
+) =>
+    yaml
+        .replace(/\ndimensions:\n/, `\ndimensions:\n${dimensions}`)
+        .replace(/\nmetrics:\n/, `\nmetrics:\n${metrics}`);
+
+const plan = (explore: Explore, metricQuery: MetricQuery) =>
+    planLiveQuery({ explore, metricQuery, timezone: 'UTC', now: NOW });
+
+const query = (
+    explore: Explore,
+    overrides: Partial<MetricQuery>,
+): MetricQuery => ({
+    exploreName: explore.name,
+    dimensions: [],
+    metrics: [],
+    filters: {},
+    sorts: [],
+    limit: 100,
+    tableCalculations: [],
+    ...overrides,
+});
+
+describe('custom fields from stored YAML on a Records source', () => {
+    const sourceName = 'stripe';
+    const apiSource = { connector: ApiConnectorType.STRIPE } as const;
+    const state = { scan: null, fields: {}, explores: {}, aiHint: null };
+    const [file] = renderLiveSourceModels({
+        connector: apiSource.connector,
+        sourceName,
+        state,
+    });
+    const [CHARGES] = buildLiveExplores({
+        connectionUuid: CONNECTION_UUID,
+        sourceName,
+        name: 'Stripe',
+        apiSource,
+        state,
+        storedModels: {
+            [file.model]: {
+                lastEdit: null,
+                yaml: addFields(file.yaml, {
+                    dimensions: [
+                        '  - name: amount_band',
+                        '    type: string',
+                        "    sql: CASE WHEN ${TABLE}.amount >= 20 THEN 'large' ELSE 'small' END",
+                        '',
+                    ].join('\n'),
+                    metrics: [
+                        '  charges:',
+                        '    type: count',
+                        '    sql: ${TABLE}.id',
+                        '  doubled_amount:',
+                        '    type: sum',
+                        '    sql: ${TABLE}.amount * 2',
+                        '  average_charge:',
+                        '    type: number',
+                        '    sql: ${doubled_amount} / NULLIF(${charges}, 0) / 2',
+                        '',
+                    ].join('\n'),
+                }),
+            },
+        },
+    });
+    const field = (name: string) => `${CHARGES.name}_${name}`;
+
+    const charge = (id: number, status: string, amount: number) => ({
+        id: `ch_${id}`,
+        object: 'charge',
+        amount,
+        currency: 'usd',
+        status,
+        created: 1795000000 + id,
+    });
+    const CHARGE_LIST: LiveHttpResponse = {
+        status: 200,
+        headers: {},
+        body: {
+            object: 'list',
+            has_more: false,
+            data: [
+                charge(1, 'succeeded', 5000),
+                charge(2, 'succeeded', 2500),
+                charge(3, 'succeeded', 1000),
+                charge(4, 'failed', 700),
+            ],
+        },
+    };
+
+    const run = async (metricQuery: MetricQuery) => {
+        const source = connectLiveSource(
+            stripeIntegration,
+            apiSource,
+            vi.fn().mockResolvedValue(CHARGE_LIST),
+        );
+        assertLiveQuery(CHARGES, metricQuery);
+        const pipeline = plan(CHARGES, metricQuery);
+        const fetch = getSingleLiveFetch(pipeline);
+        const result = await source.run({
+            query: fetch.query.payload.query,
+            limit: fetch.query.limit!,
+        });
+        return {
+            pipeline,
+            rows: await runLivePipeline({
+                pipeline,
+                resultsByNodeId: { [fetch.query.nodeId]: result },
+                runFetch: () => {
+                    throw new Error('No dependent fetch');
+                },
+                fields: getItemMap(CHARGES),
+                label: 'Stripe',
+                maxRows: STRIPE_MAX_ROWS,
+            }),
+        };
+    };
+
+    it('builds the custom fields as composed, reading columns through fields', () => {
+        const rules = CHARGES.apiSource!.fields;
+        expect(rules[field('amount_band')].composed?.sql).toBe(
+            "CASE WHEN ${amount} >= 20 THEN 'large' ELSE 'small' END",
+        );
+        // A Records metric of a SQL function over a column stays the vendor's
+        expect(rules[field('charges')].composed).toBeUndefined();
+        expect(rules[field('average_charge')].composed?.sql).toBe(
+            '${doubled_amount} / NULLIF(${charges}, 0) / 2',
+        );
+    });
+
+    it('groups records by a custom dimension and computes custom metrics', async () => {
+        const { pipeline, rows } = await run(
+            query(CHARGES, {
+                dimensions: [field('amount_band')],
+                metrics: [
+                    field('charges'),
+                    field('doubled_amount'),
+                    field('average_charge'),
+                ],
+                sorts: [{ fieldId: field('doubled_amount'), descending: true }],
+            }),
+        );
+
+        expect(
+            Object.values(
+                getSingleLiveFetch(pipeline).compiled.fieldIdsByColumn,
+            ).sort(),
+        ).toEqual([field('amount'), field('charge_id')].sort());
+        expect(rows.rows).toEqual([
+            {
+                [field('amount_band')]: 'large',
+                [field('charges')]: 2,
+                [field('doubled_amount')]: 150,
+                [field('average_charge')]: 37.5,
+            },
+            {
+                [field('amount_band')]: 'small',
+                [field('charges')]: 2,
+                [field('doubled_amount')]: 34,
+                [field('average_charge')]: 8.5,
+            },
+        ]);
+        expect(rows.columns[field('amount_band')]?.type).toBe('string');
+        expect(rows.columns[field('average_charge')]?.type).toBe('number');
+    });
+
+    it('sorts by a metric computed from other metrics, after computing it', async () => {
+        const { rows } = await run(
+            query(CHARGES, {
+                dimensions: [field('status')],
+                metrics: [field('average_charge')],
+                sorts: [
+                    { fieldId: field('average_charge'), descending: false },
+                ],
+                limit: 1,
+            }),
+        );
+        expect(rows.rows).toEqual([
+            {
+                [field('status')]: 'failed',
+                [field('average_charge')]: 7,
+            },
+        ]);
+    });
+
+    it("refuses the vendor's search total with custom fields", () => {
+        expect(() =>
+            plan(
+                CHARGES,
+                query(CHARGES, {
+                    dimensions: [field('amount_band')],
+                    metrics: [field('count')],
+                }),
+            ),
+        ).toThrow(/Count can't be queried with custom fields/);
+    });
+
+    it('refuses filters on custom fields', () => {
+        expect(() =>
+            assertLiveQuery(
+                CHARGES,
+                query(CHARGES, {
+                    dimensions: [field('amount_band')],
+                    filters: {
+                        dimensions: {
+                            id: 'filters',
+                            and: [
+                                {
+                                    id: 'band',
+                                    target: { fieldId: field('amount_band') },
+                                    operator: FilterOperator.EQUALS,
+                                    values: ['large'],
+                                },
+                            ],
+                        },
+                    },
+                }),
+            ),
+        ).toThrow();
+    });
+});
+
+describe('custom fields from stored YAML on a Reports source', async () => {
+    const source = LIVE_SOURCES.find(({ name }) => name === 'Google Analytics');
+    if (!source) throw new Error('No Google Analytics fixture');
+    const { connector } = source.apiSource;
+    const sourceName = getDefaultExplorePrefix(connector, source.name);
+    const metadata = await connectLiveSource(
+        getLiveIntegration(connector),
+        source.apiSource,
+        answerBy(source.answers),
+    ).scan();
+    const scan = { at: '2026-01-01T00:00:00Z', metadata };
+    const fields: LiveSourceFieldEdits = Object.fromEntries(
+        getLiveSourceModels(connector, { scan }).flatMap(
+            ({ editModel, definition }) =>
+                [...definition.dimensions, ...definition.metrics].map(
+                    (each) => [
+                        getLiveFieldEditKey(editModel, each.name),
+                        { inUse: true, lastEdit: null },
+                    ],
+                ),
+        ),
+    );
+    const state = { scan, fields, explores: {}, aiHint: null };
+    const [file] = renderLiveSourceModels({ connector, sourceName, state });
+    const [REPORT] = buildLiveExplores({
+        connectionUuid: CONNECTION_UUID,
+        sourceName,
+        name: source.name,
+        apiSource: source.apiSource,
+        state,
+        storedModels: {
+            [file.model]: {
+                lastEdit: null,
+                yaml: addFields(file.yaml, {
+                    dimensions: [
+                        '  - name: region',
+                        '    type: string',
+                        "    sql: CASE WHEN ${TABLE}.country IN ('US', 'CA') THEN 'North America' ELSE 'Elsewhere' END",
+                        '',
+                    ].join('\n'),
+                    metrics: [
+                        '  views_per_event:',
+                        '    type: number',
+                        '    sql: ${screen_page_views} / NULLIF(${event_count}, 0)',
+                        '  busiest_row:',
+                        '    type: max',
+                        '    sql: ${TABLE}.event_count',
+                        '',
+                    ].join('\n'),
+                }),
+            },
+        },
+    });
+    const field = (name: string) => `${REPORT.name}_${name}`;
+
+    const VENDOR_ROWS = [
+        { country: 'US', events: 100, views: 50, sessions: 9 },
+        { country: 'CA', events: 20, views: 30, sessions: 4 },
+        { country: 'FR', events: 40, views: 10, sessions: 7 },
+    ];
+
+    const run = (metricQuery: MetricQuery) => {
+        assertLiveQuery(REPORT, metricQuery);
+        const pipeline = plan(REPORT, metricQuery);
+        const fetch = getSingleLiveFetch(pipeline);
+        const byFieldId: Record<string, keyof (typeof VENDOR_ROWS)[number]> = {
+            [field('country')]: 'country',
+            [field('event_count')]: 'events',
+            [field('screen_page_views')]: 'views',
+            [field('sessions')]: 'sessions',
+        };
+        const rows = VENDOR_ROWS.map((row) =>
+            Object.fromEntries(
+                Object.entries(fetch.compiled.fieldIdsByColumn).map(
+                    ([column, fieldId]) => [column, row[byFieldId[fieldId]]],
+                ),
+            ),
+        );
+        return runLivePipeline({
+            pipeline,
+            resultsByNodeId: {
+                [fetch.query.nodeId]: {
+                    columns: [],
+                    rows,
+                    hasMoreRows: false,
+                    bytesRead: null,
+                },
+            },
+            runFetch: () => {
+                throw new Error('No dependent fetch');
+            },
+            fields: getItemMap(REPORT),
+            label: source.name,
+            maxRows: 10_000,
+        });
+    };
+
+    it('fetches at the grain of what custom fields read, and regroups by the custom dimension', async () => {
+        const result = await run(
+            query(REPORT, {
+                dimensions: [field('region')],
+                metrics: [
+                    field('event_count'),
+                    field('views_per_event'),
+                    field('busiest_row'),
+                ],
+                sorts: [{ fieldId: field('event_count'), descending: true }],
+            }),
+        );
+
+        expect(result.rows).toEqual([
+            {
+                [field('region')]: 'North America',
+                [field('event_count')]: 120,
+                [field('views_per_event')]: 80 / 120,
+                [field('busiest_row')]: 100,
+            },
+            {
+                [field('region')]: 'Elsewhere',
+                [field('event_count')]: 40,
+                [field('views_per_event')]: 0.25,
+                [field('busiest_row')]: 40,
+            },
+        ]);
+    });
+
+    it("refuses a metric that can't be combined across what the custom dimension reads", () => {
+        expect(() =>
+            plan(
+                REPORT,
+                query(REPORT, {
+                    dimensions: [field('region')],
+                    metrics: [field('sessions')],
+                }),
+            ),
+        ).toThrow(/Sessions can't be combined across Country/);
+    });
+
+    it('keeps the vendor value when the query groups by every dimension it read', async () => {
+        const result = await run(
+            query(REPORT, {
+                dimensions: [field('country'), field('region')],
+                metrics: [field('sessions')],
+                sorts: [{ fieldId: field('country'), descending: false }],
+            }),
+        );
+        expect(result.rows).toEqual([
+            {
+                [field('country')]: 'CA',
+                [field('region')]: 'North America',
+                [field('sessions')]: 4,
+            },
+            {
+                [field('country')]: 'FR',
+                [field('region')]: 'Elsewhere',
+                [field('sessions')]: 7,
+            },
+            {
+                [field('country')]: 'US',
+                [field('region')]: 'North America',
+                [field('sessions')]: 9,
+            },
+        ]);
+    });
+
+    it('refuses custom SQL DuckDB can not run, naming the field', async () => {
+        const broken: Explore = {
+            ...REPORT,
+            apiSource: {
+                ...REPORT.apiSource!,
+                fields: {
+                    ...REPORT.apiSource!.fields,
+                    [field('region')]: {
+                        ...REPORT.apiSource!.fields[field('region')],
+                        composed: { sql: 'NOT_A_FUNCTION(${country})' },
+                    },
+                },
+            },
+        };
+        const metricQuery = query(broken, {
+            dimensions: [field('region')],
+            metrics: [field('event_count')],
+        });
+        const pipeline = plan(broken, metricQuery);
+        const fetch = getSingleLiveFetch(pipeline);
+        await expect(
+            runLivePipeline({
+                pipeline,
+                resultsByNodeId: {
+                    [fetch.query.nodeId]: {
+                        columns: [],
+                        rows: [],
+                        hasMoreRows: false,
+                        bytesRead: null,
+                    },
+                },
+                runFetch: () => {
+                    throw new Error('No dependent fetch');
+                },
+                fields: getItemMap(broken),
+                label: source.name,
+                maxRows: 10_000,
+            }),
+        ).rejects.toThrow(
+            /Region can't be computed from this live source's rows/,
+        );
+    });
+});

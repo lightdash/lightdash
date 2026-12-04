@@ -1,5 +1,6 @@
 import {
     friendlyName,
+    MetricType,
     type ApiSourceMetricAggregation,
     type DbtColumnLightdashMetric,
     type DimensionType,
@@ -11,6 +12,7 @@ import {
     type LiveCatalogColumn,
     type LiveCatalogTable,
 } from '../catalog/catalog';
+import { type LiveIntegrationKind } from '../spec/types';
 import {
     type LiveDimensionDefinition,
     type LiveExploreDefinition,
@@ -28,8 +30,11 @@ import { getRequiredFieldNames } from './fields';
  *   what the generated one knows the YAML doesn't hold (grain labels);
  *   value labels come from the column's options
  * - a ratio metric, `${a} / ${b}` over two metrics, goes to the vendor when
- *   the catalog has a column that is that ratio. Any other field that isn't
- *   a plain column is left out for now
+ *   the catalog has a column that is that ratio
+ * - any other field, and a second field over a column another field reads,
+ *   is composed: the composer step computes it from the fields it names.
+ *   A column it reads through `${TABLE}` is read through the field over
+ *   it, the generated one, hidden, when the YAML has none
  * - a metric regroups as its column does, never as its `type` says
  * - a field whose column the catalog dropped stays, missing upstream, so
  *   queries using it refuse naming the column
@@ -121,13 +126,253 @@ const compact = <T extends object>(value: T): T =>
         Object.entries(value).filter(([, nested]) => nested !== undefined),
     ) as T;
 
+/** Metric types the composer step aggregates from the rows' values. */
+const AGGREGATE_TYPES: string[] = [
+    MetricType.COUNT,
+    MetricType.COUNT_DISTINCT,
+    MetricType.SUM,
+    MetricType.MIN,
+    MetricType.MAX,
+    MetricType.AVERAGE,
+];
+
+/** Metric types the composer step computes from other metrics' values. */
+const COMPUTED_TYPES: string[] = [
+    MetricType.NUMBER,
+    MetricType.STRING,
+    MetricType.DATE,
+    MetricType.TIMESTAMP,
+    MetricType.BOOLEAN,
+];
+
+const TABLE_REF = /\$\{\s*TABLE\s*\}\.([A-Za-z0-9_]+)/g;
+const FIELD_REF = /\$\{\s*([A-Za-z0-9_]+)\s*\}/g;
+
+/** The field names a composed field's SQL references. */
+export const getComposedReferences = (sql: string): string[] => [
+    ...new Set([...sql.matchAll(FIELD_REF)].map(([, name]) => name)),
+];
+
+/**
+ * The fields of a stored model the composer step computes: fields that
+ * aren't one vendor column, and fields over a column another field reads.
+ * Their SQL reads columns through the vendor fields over them; a field
+ * whose SQL names a field the explore lacks, or a type the composer step
+ * can't compute, is left out (the save check refuses both).
+ */
+const buildComposedFields = ({
+    model,
+    yamlMetrics,
+    columns,
+    generated,
+    vendorDimensions,
+    vendorMetrics,
+}: {
+    model: LightdashModel;
+    yamlMetrics: YamlMetric[];
+    columns: ReadonlyMap<string, LiveCatalogColumn>;
+    generated: LiveExploreDefinition;
+    vendorDimensions: LiveDimensionDefinition[];
+    vendorMetrics: LiveMetricDefinition[];
+}): {
+    dimensions: LiveDimensionDefinition[];
+    metrics: LiveMetricDefinition[];
+} => {
+    const vendorNames = new Set(
+        [...vendorDimensions, ...vendorMetrics].map(({ name }) => name),
+    );
+    const dimensionCandidates = model.dimensions.filter(
+        (dimension) => !vendorNames.has(dimension.name),
+    );
+    const metricCandidates = yamlMetrics.filter(
+        (metric) =>
+            !vendorNames.has(metric.name) &&
+            (AGGREGATE_TYPES.includes(metric.type) ||
+                COMPUTED_TYPES.includes(metric.type)),
+    );
+    const taken = new Set([
+        ...vendorNames,
+        ...dimensionCandidates.map(({ name }) => name),
+        ...metricCandidates.map(({ name }) => name),
+    ]);
+
+    // A column the composed SQL reads, through a field over it: one the
+    // YAML has, or else the generated one, hidden
+    const helpers: (LiveDimensionDefinition | LiveMetricDefinition)[] = [];
+    const helperDimensions: LiveDimensionDefinition[] = [];
+    const helperMetrics: LiveMetricDefinition[] = [];
+    const fieldReading = (
+        key: string,
+    ): { name: string } | { missing: string } | null => {
+        const existing =
+            vendorDimensions.find(
+                ({ column, timeInterval }) => column === key && !timeInterval,
+            ) ??
+            vendorMetrics.find(({ column }) => column === key) ??
+            helpers.find(({ column }) => column === key);
+        if (existing) {
+            return existing.missingUpstream !== undefined
+                ? { missing: key }
+                : { name: existing.name };
+        }
+        if (!columns.has(key)) return { missing: key };
+        const generatedDimension = generated.dimensions.find(
+            ({ column, timeInterval }) => column === key && !timeInterval,
+        );
+        const generatedMetric = generated.metrics.find(
+            ({ column }) => column === key,
+        );
+        const helper = generatedDimension ?? generatedMetric;
+        if (!helper || taken.has(helper.name)) return null;
+        taken.add(helper.name);
+        helpers.push(helper);
+        if (generatedDimension) {
+            helperDimensions.push({ ...generatedDimension, hidden: true });
+        } else if (generatedMetric) {
+            helperMetrics.push({ ...generatedMetric, hidden: true });
+        }
+        return { name: helper.name };
+    };
+    /** The SQL over fields, or why it can't read its columns. */
+    const toFieldSql = (
+        sql: string,
+    ): { sql: string; missingUpstream?: string } | null => {
+        let missingUpstream: string | undefined;
+        let unreadable = false;
+        const rewritten = sql.replace(TABLE_REF, (whole, key: string) => {
+            const reading = fieldReading(key);
+            if (reading === null) {
+                unreadable = true;
+                return whole;
+            }
+            if ('missing' in reading) {
+                missingUpstream = missingUpstream ?? reading.missing;
+                return whole;
+            }
+            return `\${${reading.name}}`;
+        });
+        if (unreadable) return null;
+        return missingUpstream === undefined
+            ? { sql: rewritten }
+            : { sql: rewritten, missingUpstream };
+    };
+    const toComposed = <F extends YamlField>(field: F) => {
+        const fieldSql = toFieldSql(field.sql);
+        if (!fieldSql) return null;
+        return compact({
+            name: field.name,
+            apiName: field.name,
+            label: field.label ?? friendlyName(field.name),
+            description: field.description,
+            filterOperators: [],
+            aiHint: field.aiHint,
+            groups: field.groups,
+            hidden: field.hidden || undefined,
+            missingUpstream: fieldSql.missingUpstream,
+            composed: { sql: fieldSql.sql },
+        });
+    };
+    const dimensions = dimensionCandidates.flatMap(
+        (dimension): LiveDimensionDefinition[] => {
+            const field = toComposed(toYamlDimension(dimension));
+            return field
+                ? [
+                      {
+                          ...field,
+                          type: (dimension.type ?? 'string') as DimensionType,
+                      },
+                  ]
+                : [];
+        },
+    );
+    const metrics = metricCandidates.flatMap(
+        (metric): LiveMetricDefinition[] => {
+            const field = toComposed(metric);
+            return field
+                ? [
+                      compact({
+                          ...field,
+                          type: metric.type,
+                          format: metric.format,
+                      }),
+                  ]
+                : [];
+        },
+    );
+
+    // Leaves out fields naming a field the explore lacks, and the fields
+    // naming those, until every reference resolves
+    const resolve = (
+        kept: (LiveDimensionDefinition | LiveMetricDefinition)[],
+    ): Set<string> => {
+        const names = new Set([
+            ...vendorNames,
+            ...helpers.map(({ name }) => name),
+            ...kept.map(({ name }) => name),
+        ]);
+        const next = kept.filter(({ composed: field }) =>
+            getComposedReferences(field?.sql ?? '').every((name) =>
+                names.has(name),
+            ),
+        );
+        return next.length === kept.length
+            ? new Set(next.map(({ name }) => name))
+            : resolve(next);
+    };
+    const resolved = resolve([...dimensions, ...metrics]);
+    // A composed field over a field missing upstream is missing too
+    const missingOf = new Map<string, string>(
+        [...vendorDimensions, ...vendorMetrics, ...dimensions, ...metrics]
+            .filter(({ missingUpstream }) => missingUpstream !== undefined)
+            .map(({ name, missingUpstream }) => [name, missingUpstream!]),
+    );
+    const withMissing = <
+        F extends LiveDimensionDefinition | LiveMetricDefinition,
+    >(
+        field: F,
+        seen = new Set<string>(),
+    ): string | undefined => {
+        if (missingOf.has(field.name)) return missingOf.get(field.name);
+        if (!field.composed || seen.has(field.name)) return undefined;
+        seen.add(field.name);
+        return getComposedReferences(field.composed.sql)
+            .map((name) => {
+                const referenced = [...dimensions, ...metrics].find(
+                    (each) => each.name === name,
+                );
+                return referenced
+                    ? withMissing(referenced, seen)
+                    : missingOf.get(name);
+            })
+            .find((missing) => missing !== undefined);
+    };
+    const finish = <F extends LiveDimensionDefinition | LiveMetricDefinition>(
+        fields: F[],
+    ): F[] =>
+        fields
+            .filter(({ name }) => resolved.has(name))
+            .map((field) => {
+                const missingUpstream = withMissing(field);
+                return missingUpstream === undefined
+                    ? field
+                    : { ...field, missingUpstream };
+            });
+    return {
+        dimensions: [...helperDimensions, ...finish(dimensions)],
+        metrics: [...helperMetrics, ...finish(metrics)],
+    };
+};
+
 export const buildStoredLiveExploreDefinition = ({
     model,
+    kind,
     table,
     generated,
 }: {
     /** The stored model, already checked against the catalog when saved. */
     model: LightdashModel;
+    /** How the vendor answers: a Records metric is computed from records. */
+    kind: LiveIntegrationKind;
     table: LiveCatalogTable;
     /** The generated definition of the same model, before edits. */
     generated: LiveExploreDefinition;
@@ -338,12 +583,31 @@ export const buildStoredLiveExploreDefinition = ({
         field: LiveDimensionDefinition | LiveMetricDefinition,
     ) => {
         if (isGenerated(field)) return true;
+        // A Records metric of a SQL function reads its column's records,
+        // as the dimension over it does: the composer step aggregates them
+        if (
+            kind === 'records' &&
+            'type' in field &&
+            AGGREGATE_TYPES.includes(field.type)
+        ) {
+            return true;
+        }
         if (claimed.has(field.column)) return false;
         claimed.add(field.column);
         return true;
     };
-    const allDimensions = [...dimensions, ...required].filter(isOwnColumn);
-    const metrics = vendorMetrics.filter(isOwnColumn);
+    const vendorDimensions = [...dimensions, ...required].filter(isOwnColumn);
+    const ownMetrics = vendorMetrics.filter(isOwnColumn);
+    const composed = buildComposedFields({
+        model,
+        yamlMetrics,
+        columns,
+        generated,
+        vendorDimensions,
+        vendorMetrics: ownMetrics,
+    });
+    const allDimensions = [...vendorDimensions, ...composed.dimensions];
+    const metrics = [...ownMetrics, ...composed.metrics];
 
     const fields = [...allDimensions, ...metrics].filter(
         ({ missingUpstream }) => missingUpstream === undefined,

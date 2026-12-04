@@ -326,10 +326,13 @@ const getStoredLiveModel = ({
     const table = catalog?.tables.find(
         ({ name }) => name === model.definition.table,
     );
-    if (!parsed || !table || parsed.sql_from !== table.name) return undefined;
+    if (!parsed || !catalog || !table || parsed.sql_from !== table.name) {
+        return undefined;
+    }
     return {
         definition: buildStoredLiveExploreDefinition({
             model: parsed,
+            kind: catalog.kind,
             table,
             generated: model.definition,
         }),
