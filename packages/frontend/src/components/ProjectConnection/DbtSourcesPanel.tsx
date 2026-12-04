@@ -82,6 +82,7 @@ import { failedSourcesOf } from './compileStatus';
 import { ConnectionChip } from './ConnectionChip';
 import { ConnectionFormSkeleton } from './ConnectionFormSkeleton';
 import { ConnectionPills } from './ConnectionPills';
+import { boundConnectionUuid } from './connectionUsage';
 import { dbtDefaults } from './DbtForms/defaultValues';
 import { dbtFormValidators } from './DbtForms/validators';
 import DbtSettingsForm from './DbtSettingsForm';
@@ -97,9 +98,11 @@ import {
 import { focusFirstControl } from './focusFirstControl';
 import { FormProvider, useForm, type Form } from './formContext';
 import { gitWebLinks } from './gitWebLinks';
+import { HideRefreshButtonSwitch } from './HideRefreshButtonSwitch';
 import { isLightdashYamlSource } from './isLightdashYamlSource';
 import { isNativeDbtConnection } from './isNativeDbtConnection';
 import { joinNames } from './joinNames';
+import { submitOnEnter } from './keepEnterInEditor';
 import { asLightdashYamlSource } from './lightdashYamlSource';
 import { PanelFooter } from './PanelFooter';
 import DbtLogo from './ProjectConnectFlow/Assets/dbt.svg';
@@ -457,6 +460,11 @@ const AddDbtSourceInline: FC<{
                                     placeholder="e.g. marketing_cli"
                                     required
                                     {...form.getInputProps('name')}
+                                    onKeyDown={submitOnEnter(() => {
+                                        if (!createMutation.isLoading) {
+                                            handleSubmit();
+                                        }
+                                    })}
                                 />
                                 <CliSourceNote name={form.values.name} />
                             </Stack>
@@ -887,6 +895,12 @@ const CliSourceEditor: FC<{
                     renameMutation.reset();
                     onNameChange?.(event.currentTarget.value);
                 }}
+                onKeyDown={submitOnEnter(() => {
+                    if (saveDisabled || !renamed || renameMutation.isLoading) {
+                        return;
+                    }
+                    handleSave();
+                })}
             />
             <CliSourceNote name={source.name} />
             {renameError && !isNameTaken(renameError) ? (
@@ -1318,14 +1332,9 @@ const DbtSourcesPanel: FC<{
     const connectionFor = (
         source: ProjectDbtSourceSummary,
     ): { id: string; name: string; type?: WarehouseTypes } | null => {
-        const boundUuid =
-            source.isPrimary || !bindings
-                ? undefined
-                : bindings.sources.find(
-                      (binding) =>
-                          binding.projectDbtSourceUuid ===
-                          source.projectDbtSourceUuid,
-                  )?.warehouseConnectionUuid;
+        const boundUuid = bindings
+            ? boundConnectionUuid(bindings, source, anySourceRemovable)
+            : undefined;
         const bound = boundUuid
             ? bindings?.connections.find(
                   (connection) =>
@@ -1707,6 +1716,15 @@ const DbtSourcesPanel: FC<{
                                 }
                             />
                         )}
+                    {sourcesOnly &&
+                    primaryEditor !== undefined &&
+                    !isInitialLoading &&
+                    !listFailed ? (
+                        <HideRefreshButtonSwitch
+                            projectUuid={projectUuid}
+                            disabled={disabled || readOnly}
+                        />
+                    ) : null}
                 </Stack>
 
                 <MantineModal
