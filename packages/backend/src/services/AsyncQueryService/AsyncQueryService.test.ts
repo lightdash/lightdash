@@ -36106,6 +36106,22 @@ describe('parameter data defaults', () => {
             expect(execute).not.toHaveBeenCalled();
         });
 
+        test('reads the lookup result with the caller overrides', async () => {
+            const { results, resolve } = setup();
+            const overrides = {
+                userAttributeOverrides: { region: ['secret'] },
+                intrinsicUserAttributeOverrides: null,
+            };
+
+            await resolve(sessionAccount, overrides);
+            expect(results).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    queryUuid: 'lookup-uuid',
+                    ...overrides,
+                }),
+            );
+        });
+
         test('an embed is denied a source outside its dashboard', async () => {
             const { scope, runUnchecked, resolve } = setup();
             scope.mockRejectedValue(

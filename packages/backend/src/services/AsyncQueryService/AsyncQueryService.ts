@@ -7321,6 +7321,8 @@ export class AsyncQueryService extends ProjectService {
                         account,
                         projectUuid,
                         queryUuid,
+                        userAttributeOverrides,
+                        intrinsicUserAttributeOverrides,
                     });
                     if (results.status !== QueryHistoryStatus.READY) {
                         throw new Error(`the query ended as ${results.status}`);
