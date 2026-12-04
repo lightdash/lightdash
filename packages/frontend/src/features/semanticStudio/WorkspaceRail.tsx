@@ -499,100 +499,90 @@ const Rail: FC<
                     </Box>
                 </Box>
             ) : null}
+            {/* Sources apart from the warehouse sit above it, so they never hide under its lists */}
+            {!inCode &&
+            !lensAgent &&
+            !otherSources.some(
+                ({ ref }) => ref.type === 'kind' && ref.kind === 'live',
+            ) ? (
+                <Box className={classes.railOthers}>
+                    <LiveSourcesAddEntry view={view} />
+                </Box>
+            ) : null}
+            {otherSources.length > 0 ? (
+                <Box className={classes.railOthers}>
+                    {otherSources.map((node) =>
+                        node.ref.type === 'kind' && node.ref.kind === 'live' ? (
+                            <LiveSourcesRail
+                                key={node.key}
+                                node={node}
+                                view={view}
+                                openExplore={openExplore}
+                                isOpen={(key, byDefault) =>
+                                    toggled[key] ?? (byDefault || query !== '')
+                                }
+                                onToggle={(key, isOpen) =>
+                                    setToggled({ ...toggled, [key]: isOpen })
+                                }
+                                onOpenExplore={openModel}
+                            />
+                        ) : (
+                            <Box key={node.key}>
+                                <button
+                                    type="button"
+                                    className={classes.row}
+                                    data-selected={
+                                        openTable === null &&
+                                        view.selectedKey === node.key
+                                    }
+                                    onClick={() => view.select(node.ref)}
+                                >
+                                    <NodeIcon
+                                        project={view.project}
+                                        nodeRef={node.ref}
+                                        size={14}
+                                    />
+                                    <Text truncate inherit fw={500} flex={1}>
+                                        {node.label}
+                                    </Text>
+                                    <Text fz={11} c="dimmed">
+                                        {node.exploreCount}
+                                    </Text>
+                                </button>
+                            </Box>
+                        ),
+                    )}
+                </Box>
+            ) : null}
+            {/* Pinned, so the warehouse stays in view however long its lists get */}
+            {warehouse && !inCode ? (
+                <Box className={classes.railPinned}>
+                    <button
+                        type="button"
+                        className={classes.row}
+                        data-selected={
+                            openTable === null &&
+                            view.selectedKey === warehouse.key
+                        }
+                        onClick={() => view.select(warehouse.ref)}
+                    >
+                        <NodeIcon
+                            project={view.project}
+                            nodeRef={warehouse.ref}
+                            size={14}
+                        />
+                        <Text truncate inherit fw={500}>
+                            {warehouse.label}
+                        </Text>
+                    </button>
+                </Box>
+            ) : null}
             <Box
                 className={`${railClasses.treeScroll} ${classes.railScroll}`}
                 data-shares={(inCode && repoFiles !== null) || undefined}
                 data-closed={(inCode && !areModelsOpen) || undefined}
             >
                 <>
-                    {/* Sources apart from the warehouse come first; the rail scrolls as one list */}
-                    {!inCode &&
-                    !lensAgent &&
-                    !otherSources.some(
-                        ({ ref }) => ref.type === 'kind' && ref.kind === 'live',
-                    ) ? (
-                        <LiveSourcesAddEntry view={view} />
-                    ) : null}
-                    {otherSources.length > 0 ? (
-                        <Box className={classes.railOthers}>
-                            {otherSources.map((node) =>
-                                node.ref.type === 'kind' &&
-                                node.ref.kind === 'live' ? (
-                                    <LiveSourcesRail
-                                        key={node.key}
-                                        node={node}
-                                        view={view}
-                                        openExplore={openExplore}
-                                        isOpen={(key, byDefault) =>
-                                            toggled[key] ??
-                                            (byDefault || query !== '')
-                                        }
-                                        onToggle={(key, isOpen) =>
-                                            setToggled({
-                                                ...toggled,
-                                                [key]: isOpen,
-                                            })
-                                        }
-                                        onOpenExplore={openModel}
-                                    />
-                                ) : (
-                                    <Box key={node.key}>
-                                        <button
-                                            type="button"
-                                            className={classes.row}
-                                            data-selected={
-                                                openTable === null &&
-                                                view.selectedKey === node.key
-                                            }
-                                            onClick={() =>
-                                                view.select(node.ref)
-                                            }
-                                        >
-                                            <NodeIcon
-                                                project={view.project}
-                                                nodeRef={node.ref}
-                                                size={14}
-                                            />
-                                            <Text
-                                                truncate
-                                                inherit
-                                                fw={500}
-                                                flex={1}
-                                            >
-                                                {node.label}
-                                            </Text>
-                                            <Text fz={11} c="dimmed">
-                                                {node.exploreCount}
-                                            </Text>
-                                        </button>
-                                    </Box>
-                                ),
-                            )}
-                        </Box>
-                    ) : null}
-                    {/* The warehouse heads its own models and tables */}
-                    {warehouse && !inCode ? (
-                        <Box className={classes.railPinned}>
-                            <button
-                                type="button"
-                                className={classes.row}
-                                data-selected={
-                                    openTable === null &&
-                                    view.selectedKey === warehouse.key
-                                }
-                                onClick={() => view.select(warehouse.ref)}
-                            >
-                                <NodeIcon
-                                    project={view.project}
-                                    nodeRef={warehouse.ref}
-                                    size={14}
-                                />
-                                <Text truncate inherit fw={500}>
-                                    {warehouse.label}
-                                </Text>
-                            </button>
-                        </Box>
-                    ) : null}
                     {/* No heading for a list with nothing in it */}
                     {hasModelsSection ? (
                         <SectionHeader
