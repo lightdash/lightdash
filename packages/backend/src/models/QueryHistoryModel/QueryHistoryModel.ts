@@ -571,8 +571,8 @@ export class QueryHistoryModel {
     async updateUnclaimedQueryToError(
         queryUuid: string,
         error: string,
-    ): Promise<number> {
-        return this.database(QueryHistoryTableName)
+    ): Promise<{ context: QueryExecutionContext } | null> {
+        const [updated] = await this.database(QueryHistoryTableName)
             .where('query_uuid', queryUuid)
             .whereIn('status', [
                 QueryHistoryStatus.PENDING,
@@ -591,7 +591,9 @@ export class QueryHistoryModel {
                 status: QueryHistoryStatus.ERROR,
                 error,
                 errored_at: new Date(),
-            });
+            })
+            .returning('context');
+        return updated ?? null;
     }
 
     async updateClaimedQueryToError(

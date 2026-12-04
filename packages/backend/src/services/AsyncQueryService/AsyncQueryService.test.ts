@@ -27625,12 +27625,12 @@ describe('fresh execution producer to result reader', () => {
                         row.status !== QueryHistoryStatus.PENDING &&
                         row.status !== QueryHistoryStatus.QUEUED
                     )
-                        return 0;
+                        return null;
                     Object.assign(row, {
                         status: QueryHistoryStatus.ERROR,
                         error,
                     });
-                    return 1;
+                    return { context: row.context };
                 },
             ),
             updateStatusToExecuting: vi.fn(async (uuid: string) => {

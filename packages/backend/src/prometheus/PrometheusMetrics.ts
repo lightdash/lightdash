@@ -338,6 +338,9 @@ export default class PrometheusMetrics {
     private queryPollingTimeoutCounter: prometheus.Counter<'source'> | null =
         null;
 
+    private queryUnclaimedStatusWriteFailureCounter: prometheus.Counter | null =
+        null;
+
     private queueWaitHistogram: prometheus.Histogram | null = null;
 
     private totalDurationHistogram: prometheus.Histogram | null = null;
@@ -431,6 +434,13 @@ export default class PrometheusMetrics {
                 for (const source of QUERY_POLLING_SOURCES) {
                     this.queryPollingTimeoutCounter.inc({ source }, 0);
                 }
+
+                this.queryUnclaimedStatusWriteFailureCounter =
+                    new prometheus.Counter({
+                        name: 'lightdash_query_unclaimed_status_write_failures_total',
+                        help: 'Failed attempts to mark a query as errored after its job failed before claim',
+                        ...rest,
+                    });
 
                 this.queueWaitHistogram = new prometheus.Histogram({
                     name: 'lightdash_query_queue_wait_duration_seconds',
@@ -1737,6 +1747,10 @@ export default class PrometheusMetrics {
 
     public incrementQueryPollingTimeout(source: QueryPollingSource) {
         this.queryPollingTimeoutCounter?.inc({ source });
+    }
+
+    public incrementQueryUnclaimedStatusWriteFailure() {
+        this.queryUnclaimedStatusWriteFailureCounter?.inc();
     }
 
     public observeQueueWaitDuration(durationMs: number, context: string) {

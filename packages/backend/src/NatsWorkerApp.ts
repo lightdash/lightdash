@@ -70,6 +70,7 @@ const natsWorkerFactory = (context: {
     serviceRepository: ServiceRepository;
     modelRepository: ModelRepository;
     streams: NatsWorkerStream[];
+    prometheusMetrics: PrometheusMetrics;
 }) =>
     new NatsWorker({
         natsClient: context.natsClient,
@@ -80,6 +81,7 @@ const natsWorkerFactory = (context: {
         resolveOrganizationName: createOrganizationNameResolver(
             context.modelRepository.getOrganizationModel(),
         ),
+        prometheusMetrics: context.prometheusMetrics,
     });
 
 /**
@@ -260,6 +262,7 @@ export default class NatsWorkerApp {
             serviceRepository: this.serviceRepository,
             modelRepository: this.modelRepository,
             streams: this.streams,
+            prometheusMetrics: this.prometheusMetrics,
         });
         await worker.run();
         return { worker, natsClient };
