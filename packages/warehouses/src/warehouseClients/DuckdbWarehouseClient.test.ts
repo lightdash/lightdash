@@ -1348,7 +1348,9 @@ describe('DuckdbWarehouseClient', () => {
                     ),
                 ),
                 vi.fn().mockResolvedValue({
-                    getRowObjects: async () => [{ ast: '{"error":false}' }],
+                    getRowObjects: async () => [
+                        { ast: '{"error":false,"statements":[{}]}' },
+                    ],
                 }),
             );
 
@@ -3899,7 +3901,9 @@ describe('DuckdbWarehouseClient', () => {
     describe('DuckLake bootstrap', () => {
         const captureRunMock = () =>
             vi.fn().mockResolvedValue({
-                getRowObjects: async () => [{ ast: '{"error":false}' }],
+                getRowObjects: async () => [
+                    { ast: '{"error":false,"statements":[{}]}' },
+                ],
             });
 
         const collectStatements = (runMock: Mock): string[] =>

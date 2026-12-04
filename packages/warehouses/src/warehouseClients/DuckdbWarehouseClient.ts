@@ -1223,6 +1223,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             'gcs',
             'az',
             'azure',
+            'abfs',
             'abfss',
             'hf',
             'http',
@@ -3442,7 +3443,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             [sql],
         );
         const [row] = await result.getRowObjects();
-        if (!row?.ast.startsWith('{"error":false')) {
+        if (!row?.ast.startsWith('{"error":false,"statements":[{')) {
             throw new Error(
                 'SQL validation error: only SELECT statements are allowed',
             );
@@ -3469,10 +3470,14 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                     call.children.find(({ alias }: AnyType) => alias === '');
                 const text: unknown =
                     source?.column_names?.join('.') ?? source?.value?.value;
-                if (typeof text !== 'string' || text.includes('"'))
-                    return false;
+                if (typeof text !== 'string') return false;
                 const name = text.split('.').filter(Boolean);
-                return !isFile(name) && !isSettingsView(name);
+                return (
+                    isInLake(name) ||
+                    (!text.includes('"') &&
+                        !isFile(name) &&
+                        !isSettingsView(name))
+                );
             }
             return DUCKLAKE_TABLE_FUNCTION_PATTERN.test(call.function_name);
         };

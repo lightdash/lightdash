@@ -204,7 +204,7 @@ describe('DuckLake sessions', () => {
     it.each([
         ['an aggregate', 'SELECT cardinality(histogram(n)) FROM lake.orders'],
         ['a table function', 'FROM histogram(lake.orders, n)'],
-        ['a table name in a string', "FROM histogram('lake.orders', n)"],
+        ['a table name in a string', `FROM histogram('lake."orders"', n)`],
         [
             'named arguments',
             'FROM histogram(col_name := n, source := lake.orders)',
