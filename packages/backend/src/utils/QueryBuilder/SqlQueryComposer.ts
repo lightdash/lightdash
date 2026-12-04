@@ -4,6 +4,7 @@ import {
     createVirtualView,
     expandDateRangeParameters,
     getDashboardFilterRulesForTileAndReferences,
+    getDefaultStartOfWeek,
     getItemMap,
     quoteFieldReference,
     unmarkBraces,
@@ -105,7 +106,10 @@ export class SqlQueryComposer extends QueryComposer {
             definitions: dateRangeContext.parameterDefinitions,
             now: new Date(),
             timezone: dateRangeContext.timezone,
-            startOfWeek: warehouseSqlBuilder.getStartOfWeek(),
+            // Unset, weeks start on the warehouse default, as date filters do
+            startOfWeek:
+                warehouseSqlBuilder.getStartOfWeek() ??
+                getDefaultStartOfWeek(warehouseSqlBuilder.getAdapterType()),
         }).parameters;
     }
 

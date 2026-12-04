@@ -10,7 +10,10 @@ import {
     type DashboardFilters,
     type DateRangeParameterValue,
 } from '@lightdash/common';
-import { warehouseClientMock } from './MetricQueryBuilder.mock';
+import {
+    bigqueryClientMock,
+    warehouseClientMock,
+} from './MetricQueryBuilder.mock';
 import {
     SQL_QUERY_MOCK_EXPLORER_NAME,
     SqlQueryColumn,
@@ -302,6 +305,33 @@ describe('SqlQueryComposer date_range parameters', () => {
             "BETWEEN '2026-11-21' AND '2026-12-05'",
         );
     });
+
+    it.each([
+        [warehouseClientMock, '2026-11-30'],
+        [bigqueryClientMock, '2026-11-29'],
+    ])(
+        'starts an unset week on the warehouse default',
+        (warehouseSqlBuilder, weekStart) => {
+            expect(
+                SqlQueryComposer.resolveParameters(
+                    {
+                        period: {
+                            operator: FilterOperator.IN_THE_CURRENT,
+                            values: [1],
+                            settings: { unitOfTime: UnitOfTime.weeks },
+                        },
+                    },
+                    {
+                        parameterDefinitions: {
+                            period: { label: 'Period', type: 'date_range' },
+                        },
+                        timezone: 'UTC',
+                    },
+                    warehouseSqlBuilder,
+                )['period.start'],
+            ).toBe(weekStart);
+        },
+    );
 
     it('leaves .start/.end missing on paths without a date range context', () => {
         const composer = new SqlQueryComposer({

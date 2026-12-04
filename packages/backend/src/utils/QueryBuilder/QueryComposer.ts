@@ -2,6 +2,7 @@ import {
     collapseDateRangeParameterValues,
     convertVirtualViewTimestampsToUtc,
     expandDateRangeParameters,
+    getDefaultStartOfWeek,
     getFieldFormatOverrideProps,
     getMetricOverridesWithPopInheritance,
     mergeReservedDefinitions,
@@ -59,6 +60,8 @@ export type QueryComposerContext = {
     intrinsicUserAttributes?: IntrinsicUserAttributes;
     userAttributes?: UserAttributeValueMap;
     timezone?: string;
+    /** The project's query timezone, which date ranges resolve "today" in; `timezone` when absent */
+    projectTimezone?: string;
     availableParameterDefinitions?: ParameterDefinitions;
     parameters?: ParametersValuesMap;
     dateZoom?: DateZoom;
@@ -132,6 +135,7 @@ export class QueryComposer {
             intrinsicUserAttributes = {},
             userAttributes = {},
             timezone = '',
+            projectTimezone,
             availableParameterDefinitions = {},
             parameters,
             dateZoom,
@@ -162,8 +166,11 @@ export class QueryComposer {
             parameters: parameters ?? {},
             definitions: availableParameterDefinitions,
             now: new Date(),
-            timezone: timezone || 'UTC',
-            startOfWeek: warehouseSqlBuilder.getStartOfWeek(),
+            timezone: projectTimezone || timezone || 'UTC',
+            // Unset, weeks start on the warehouse default, as date filters do
+            startOfWeek:
+                warehouseSqlBuilder.getStartOfWeek() ??
+                getDefaultStartOfWeek(warehouseSqlBuilder.getAdapterType()),
         });
         const parameterDefinitionsWithReserved: ParameterDefinitions =
             mergeReservedDefinitions(dateRanges.definitions);

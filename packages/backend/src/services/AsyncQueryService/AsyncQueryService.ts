@@ -6448,6 +6448,7 @@ export class AsyncQueryService extends ProjectService {
         preloadedProjectTimezone?: string;
     }): Promise<{
         resolvedTimezone: string;
+        projectTimezone: string;
         displayTimezone: string | null;
         enabled: boolean;
     }> {
@@ -6468,6 +6469,7 @@ export class AsyncQueryService extends ProjectService {
         });
         return {
             resolvedTimezone,
+            projectTimezone,
             displayTimezone: enabled ? resolvedTimezone : null,
             enabled,
         };
@@ -7012,6 +7014,7 @@ export class AsyncQueryService extends ProjectService {
 
         const {
             resolvedTimezone,
+            projectTimezone,
             displayTimezone,
             enabled: useTimezoneAwareDateTrunc,
         } = await this.resolveTimezoneContext({
@@ -7038,6 +7041,7 @@ export class AsyncQueryService extends ProjectService {
                 intrinsicUserAttributes,
                 userAttributes,
                 timezone: resolvedTimezone,
+                projectTimezone,
                 availableParameterDefinitions,
                 // ! TODO: Should validate the parameters to make sure they are valid from the options
                 parameters,

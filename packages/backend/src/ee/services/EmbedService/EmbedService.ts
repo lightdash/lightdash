@@ -1243,6 +1243,7 @@ export class EmbedService extends BaseService {
         queryTags,
         account,
         timezone,
+        projectTimezone,
         dateZoomGranularity,
         combinedParameters,
         useTimezoneAwareDateTrunc,
@@ -1274,6 +1275,7 @@ export class EmbedService extends BaseService {
         };
         account: AnonymousAccount;
         timezone: string;
+        projectTimezone: string;
         dateZoomGranularity?: DateGranularity | string;
         combinedParameters?: ParametersValuesMap;
         useTimezoneAwareDateTrunc: boolean;
@@ -1340,6 +1342,7 @@ export class EmbedService extends BaseService {
                         intrinsicUserAttributes,
                         userAttributes,
                         timezone,
+                        projectTimezone,
                         dateZoom: dateZoomGranularity
                             ? {
                                   granularity: dateZoomGranularity,
@@ -2045,6 +2048,7 @@ export class EmbedService extends BaseService {
             },
             account,
             timezone,
+            projectTimezone,
             dateZoomGranularity,
             combinedParameters,
             useTimezoneAwareDateTrunc: isTimezoneSupportEnabled,
@@ -3108,6 +3112,7 @@ export class EmbedService extends BaseService {
             },
             account,
             timezone,
+            projectTimezone,
             useTimezoneAwareDateTrunc,
             combinedParameters,
         });

@@ -9,6 +9,7 @@ import {
     MetricQuery,
     MetricType,
     PivotConfiguration,
+    renderDateFilterSql,
     SortByDirection,
     SupportedDbtAdapter,
     TableCalculationTotalMode,
@@ -18,6 +19,7 @@ import {
     VizIndexType,
 } from '@lightdash/common';
 import {
+    bigqueryClientMock,
     EXPLORE,
     INTRINSIC_USER_ATTRIBUTES,
     METRIC_QUERY,
@@ -584,6 +586,76 @@ describe('QueryComposer date_range parameters', () => {
         );
         // Liquid dimension
         expect(query).toContain('"table1".dim1 AS "table1_dim1"');
+    });
+
+    it.each([
+        [warehouseClientMock, '2026-11-30'],
+        [bigqueryClientMock, '2026-11-29'],
+    ])(
+        'starts an unset week on the warehouse default, as the date filter does',
+        (warehouseSqlBuilder, weekStart) => {
+            const currentWeek = {
+                operator: FilterOperator.IN_THE_CURRENT,
+                values: [1],
+                settings: { unitOfTime: UnitOfTime.weeks },
+            } as const;
+            const { query } = new QueryComposer(
+                { metricQuery, pivotConfiguration: undefined },
+                {
+                    ...CONTEXT,
+                    explore,
+                    warehouseSqlBuilder,
+                    availableParameterDefinitions: {
+                        period: { label: 'Period', type: 'date_range' },
+                    },
+                    parameters: {
+                        period: { ...currentWeek, values: [1] },
+                    },
+                },
+            ).compile();
+            expect(query).toContain(`.day >= CAST('${weekStart}' AS DATE)`);
+            expect(
+                renderDateFilterSql({
+                    dimensionSql: 'd',
+                    filter: {
+                        id: 'filter',
+                        target: { fieldId: 'd' },
+                        ...currentWeek,
+                        values: [1],
+                    },
+                    adapterType: warehouseSqlBuilder.getAdapterType(),
+                    timezone: 'UTC',
+                    startOfWeek: undefined,
+                }),
+            ).toContain(weekStart);
+        },
+    );
+
+    it('resolves "today" in the project timezone, not the query timezone', () => {
+        // 10:00 UTC on 4 Dec is already 5 Dec in Kiritimati (UTC+14)
+        const { query } = new QueryComposer(
+            { metricQuery, pivotConfiguration: undefined },
+            {
+                ...CONTEXT,
+                explore,
+                timezone: 'Pacific/Kiritimati',
+                projectTimezone: 'UTC',
+                availableParameterDefinitions: {
+                    period: { label: 'Period', type: 'date_range' },
+                },
+                parameters: {
+                    period: {
+                        operator: FilterOperator.IN_THE_PAST,
+                        values: [14],
+                        settings: {
+                            unitOfTime: UnitOfTime.days,
+                            completed: false,
+                        },
+                    },
+                },
+            },
+        ).compile();
+        expect(query).toContain(`.day >= CAST('2026-11-20' AS DATE)`);
     });
 
     it('substitutes a model-scoped range and rejects a bad value for it', () => {
