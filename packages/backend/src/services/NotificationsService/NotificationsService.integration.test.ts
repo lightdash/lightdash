@@ -347,7 +347,7 @@ describe('organization notification preferences', () => {
 });
 
 describe('personal notification preferences', () => {
-    const turnOnForEveryone = (enabled: boolean) =>
+    const setForEveryone = (enabled: boolean) =>
         service.updateOrganizationPreference(admin, commentEmails(enabled));
 
     const statusFor = async (userUuid: string) =>
@@ -356,7 +356,7 @@ describe('personal notification preferences', () => {
         );
 
     it('turn comment emails off and on again for one user only', async () => {
-        await turnOnForEveryone(true);
+        await setForEveryone(true);
 
         await service.updateUserPreference(
             accountOf(EDITOR),
@@ -382,20 +382,20 @@ describe('personal notification preferences', () => {
     });
 
     it('stay off when an admin turns the organization off and on again', async () => {
-        await turnOnForEveryone(true);
+        await setForEveryone(true);
         await service.updateUserPreference(
             accountOf(EDITOR),
             commentEmails(false),
         );
 
-        await turnOnForEveryone(false);
+        await setForEveryone(false);
         expect(await statusFor(EDITOR)).toEqual(['off_for_organization']);
-        await turnOnForEveryone(true);
+        await setForEveryone(true);
         expect(await statusFor(EDITOR)).toEqual(['off']);
     });
 
     it('say when the channel is not available', async () => {
-        await turnOnForEveryone(true);
+        await setForEveryone(true);
         channel.available = false;
 
         expect(await statusFor(EDITOR)).toEqual(['channel_unavailable']);
@@ -406,13 +406,15 @@ describe('personal notification preferences', () => {
             accountOf(EDITOR),
             commentEmails(false),
         );
+        const saved = () =>
+            transaction(NotificationPreferencesTableName).where({
+                scope_uuid: EDITOR,
+            });
+        expect(await saved()).toHaveLength(1);
+
         await transaction(UserTableName).where('user_uuid', EDITOR).delete();
 
-        expect(
-            await transaction(NotificationPreferencesTableName).where({
-                scope_uuid: EDITOR,
-            }),
-        ).toEqual([]);
+        expect(await saved()).toEqual([]);
     });
 });
 

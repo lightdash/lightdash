@@ -367,7 +367,7 @@ const Settings: FC = () => {
                 element: (
                     <SettingsPage
                         title="Notifications"
-                        description={`Notifications always show up in the app. Choose which ones people in ${organization.name} also get by email. People can turn these off for themselves.`}
+                        description={`Notifications always show up in the app. Choose which ones people in ${organization.name} also get by email. People can turn these emails off for themselves.`}
                     >
                         <OrganizationNotificationPreferences
                             organizationName={organization.name}

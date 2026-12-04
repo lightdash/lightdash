@@ -30,8 +30,7 @@ import { rejectNullBoolean } from './rejectNullBoolean';
 @Tags('My Account')
 export class UserNotificationPreferencesController extends BaseController {
     /**
-     * Returns whether you receive notifications for each category on each
-     * channel. Off for the organization means nobody receives them.
+     * Returns whether you receive each notification category on each channel.
      * @summary Get my notification preferences
      */
     @Middlewares([
@@ -55,9 +54,8 @@ export class UserNotificationPreferencesController extends BaseController {
     }
 
     /**
-     * Turns one notification category off, or back on, on one channel for
-     * yourself, in every project. What the organization has off stays off.
-     * Returns every preference.
+     * Turns one notification category on one channel off, or back on, for you in
+     * every project. What the organization has off stays off.
      * @summary Update my notification preference
      */
     @Middlewares([
