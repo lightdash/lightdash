@@ -2111,6 +2111,13 @@ describe('AsyncQueryService', () => {
             );
         });
 
+        const periodDefinition = {
+            label: 'Period',
+            type: 'date_range' as const,
+        };
+        const rangeSql =
+            'SELECT 1 WHERE CURRENT_DATE <= ${ld.parameters.period.end}';
+
         test('resolves in the project timezone, else the instance default, else UTC', async () => {
             const contextFor = async (
                 projectTimezone: string | null,
@@ -2139,12 +2146,21 @@ describe('AsyncQueryService', () => {
                     type: WarehouseTypes.BIGQUERY,
                     startOfWeek: null,
                 } as never);
-                return service['getSqlDateRangeContext']('project-uuid');
+                vi.spyOn(
+                    service.projectParametersModel,
+                    'find',
+                ).mockResolvedValue([
+                    { name: 'period', config: periodDefinition },
+                ] as never);
+                return service['getSqlDateRangeContext'](
+                    'project-uuid',
+                    rangeSql,
+                );
             };
             expect(
                 await contextFor('Asia/Tokyo', 'Pacific/Kiritimati'),
             ).toEqual({
-                parameterDefinitions: {},
+                parameterDefinitions: { period: periodDefinition },
                 timezone: 'Asia/Tokyo',
                 // BigQuery's default, not DuckDB's
                 startOfWeek: WeekDay.SUNDAY,
@@ -2159,9 +2175,43 @@ describe('AsyncQueryService', () => {
             const service = getMockedAsyncQueryService(lightdashConfigMock, {
                 projectModel: noWarehouseProjectModel,
             } as never);
+            vi.spyOn(service.projectParametersModel, 'find').mockResolvedValue([
+                { name: 'period', config: periodDefinition },
+            ] as never);
             await expect(
-                service['getSqlDateRangeContext']('project-uuid'),
+                service['getSqlDateRangeContext']('project-uuid', rangeSql),
             ).resolves.toMatchObject({ startOfWeek: WeekDay.MONDAY });
+        });
+
+        test("uses DuckDB's week when the warehouse can't be read", async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock);
+            vi.spyOn(
+                service,
+                'getWarehouseSqlBuilderSettings',
+            ).mockRejectedValue(new Error('Unable to decrypt credentials'));
+            vi.spyOn(service.projectParametersModel, 'find').mockResolvedValue([
+                { name: 'period', config: periodDefinition },
+            ] as never);
+            await expect(
+                service['getSqlDateRangeContext']('project-uuid', rangeSql),
+            ).resolves.toMatchObject({ startOfWeek: WeekDay.MONDAY });
+        });
+
+        test('reads no warehouse for SQL that reads no range', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock);
+            const settings = vi
+                .spyOn(service, 'getWarehouseSqlBuilderSettings')
+                .mockRejectedValue(new Error('Unable to decrypt credentials'));
+            vi.spyOn(service.projectParametersModel, 'find').mockResolvedValue([
+                { name: 'period', config: periodDefinition },
+            ] as never);
+            await expect(
+                service['getSqlDateRangeContext'](
+                    'project-uuid',
+                    'SELECT * FROM orders',
+                ),
+            ).resolves.toMatchObject({ startOfWeek: WeekDay.MONDAY });
+            expect(settings).not.toHaveBeenCalled();
         });
     });
 

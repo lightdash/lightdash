@@ -123,7 +123,6 @@ import {
     getDimensions,
     getEffectiveParameterDefinitions,
     getErrorMessage,
-    getExploreParameterDefinitions,
     getFieldFormatOverrideProps,
     getHandWrittenAdditionalMetrics,
     getHiddenFilterableFieldIds,
@@ -142,6 +141,7 @@ import {
     getParameterReferences,
     getPersonSignIn,
     getPreAggregateExploreName,
+    getReferencedExploreParameterDefinitions,
     getReferencedParameterName,
     getRequestMethod,
     getTimezoneLabel,
@@ -2401,25 +2401,46 @@ export class ProjectService
         }
     }
 
-    /** Each explore's connection week start; null when unset or there is no warehouse. */
     /**
-     * The week start of each of `explores` a date range can resolve on, read
-     * from its own connection. An unreadable connection falls back to the
-     * explore's adapter default instead of failing the caller.
+     * The week start of each of `explores` that reads a date range, from its
+     * own connection. Any read error falls back to the explore's adapter
+     * default instead of failing the caller.
      */
     async getStartOfWeekByExplore(
         projectUuid: string,
         explores: Explore[],
     ): Promise<Record<string, WeekDay | null>> {
-        const projectHasRange = (
-            await this.projectParametersModel.find(projectUuid)
-        ).some(({ config }) => config.type === 'date_range');
-        const rangeExplores = explores.filter(
-            (explore) =>
-                projectHasRange ||
-                Object.values(getExploreParameterDefinitions(explore)).some(
-                    ({ type }) => type === 'date_range',
+        try {
+            return await this.readStartOfWeekByExplore(projectUuid, explores);
+        } catch (error) {
+            this.logger.warn(
+                `Could not read connection week starts for date ranges: ${getErrorMessage(error)}`,
+            );
+            return Object.fromEntries(
+                explores.map((explore) => [
+                    explore.name,
+                    getDefaultStartOfWeek(explore.targetDatabase),
+                ]),
+            );
+        }
+    }
+
+    private async readStartOfWeekByExplore(
+        projectUuid: string,
+        explores: Explore[],
+    ): Promise<Record<string, WeekDay | null>> {
+        const projectDefinitions = Object.fromEntries(
+            (await this.projectParametersModel.find(projectUuid)).map(
+                ({ name, config }) => [name, config],
+            ),
+        );
+        const rangeExplores = explores.filter((explore) =>
+            Object.values(
+                getReferencedExploreParameterDefinitions(
+                    explore,
+                    projectDefinitions,
                 ),
+            ).some(({ type }) => type === 'date_range'),
         );
         if (rangeExplores.length === 0) return {};
         const connectionByExplore =

@@ -89,9 +89,18 @@ describe('explore response connection metadata', () => {
 
 describe('getStartOfWeekByExplore', () => {
     const events: Explore = { ...explore, name: 'events' };
+    const readsPeriod = (target: Explore): Explore => ({
+        ...target,
+        joinedTables: [
+            {
+                parameterReferences: ['period.end'],
+            } as unknown as Explore['joinedTables'][number],
+        ],
+    });
     const buildService = ({
         projectRanges,
         extraCredentials,
+        connectionMap = Promise.resolve({ orders: null, events: 'extra' }),
         originalCredentials = Promise.resolve({
             type: WarehouseTypes.TRINO,
             startOfWeek: WeekDay.WEDNESDAY,
@@ -100,6 +109,7 @@ describe('getStartOfWeekByExplore', () => {
         projectRanges: boolean;
         extraCredentials: Promise<unknown>;
         originalCredentials?: Promise<unknown>;
+        connectionMap?: Promise<Record<string, string | null>>;
     }) => {
         const getWarehouseCredentialsForBinding = vi.fn(
             () => originalCredentials,
@@ -123,9 +133,9 @@ describe('getStartOfWeekByExplore', () => {
                 ),
             },
             projectModel: {
-                findAllExploreWarehouseConnectionUuids: vi
-                    .fn()
-                    .mockResolvedValue({ orders: null, events: 'extra' }),
+                findAllExploreWarehouseConnectionUuids: vi.fn(
+                    () => connectionMap,
+                ),
                 resolveWarehouseCredentialRead: vi.fn(
                     async (
                         _projectUuid: string,
@@ -164,7 +174,10 @@ describe('getStartOfWeekByExplore', () => {
             }),
         });
         await expect(
-            service.getStartOfWeekByExplore('p', [explore, events]),
+            service.getStartOfWeekByExplore('p', [
+                readsPeriod(explore),
+                readsPeriod(events),
+            ]),
         ).resolves.toEqual({ orders: null, events: WeekDay.WEDNESDAY });
     });
 
@@ -176,7 +189,10 @@ describe('getStartOfWeekByExplore', () => {
             ),
         });
         await expect(
-            service.getStartOfWeekByExplore('p', [explore, events]),
+            service.getStartOfWeekByExplore('p', [
+                readsPeriod(explore),
+                readsPeriod(events),
+            ]),
         ).resolves.toEqual({
             orders: WeekDay.WEDNESDAY,
             events: getDefaultStartOfWeek(SupportedDbtAdapter.TRINO),
@@ -208,9 +224,13 @@ describe('getStartOfWeekByExplore', () => {
             ...events,
             tables: {
                 events: {
+                    name: 'events',
                     parameters: {
                         period: { label: 'Period', type: 'date_range' },
                     },
+                    parameterReferences: ['events.period.start'],
+                    dimensions: {},
+                    metrics: {},
                 } as unknown as Explore['tables'][string],
             },
             baseTable: 'events',
@@ -219,5 +239,34 @@ describe('getStartOfWeekByExplore', () => {
             service.getStartOfWeekByExplore('p', [explore, rangeEvents]),
         ).resolves.toEqual({ events: WeekDay.FRIDAY });
         expect(getWarehouseCredentialsForBinding).not.toHaveBeenCalled();
+    });
+
+    it('reads no connection for explores that do not read the project range', async () => {
+        const { service, getWarehouseCredentialsForBinding, getCredentials } =
+            buildService({
+                projectRanges: true,
+                extraCredentials: Promise.reject(new Error('retired')),
+            });
+        await expect(
+            service.getStartOfWeekByExplore('p', [explore, events]),
+        ).resolves.toEqual({});
+        expect(getWarehouseCredentialsForBinding).not.toHaveBeenCalled();
+        expect(getCredentials).not.toHaveBeenCalled();
+    });
+
+    it('falls back to adapter defaults when the connection map cannot be read', async () => {
+        const { service } = buildService({
+            projectRanges: true,
+            extraCredentials: Promise.resolve({
+                type: WarehouseTypes.TRINO,
+                startOfWeek: WeekDay.FRIDAY,
+            }),
+            connectionMap: Promise.reject(new Error('connection map failed')),
+        });
+        await expect(
+            service.getStartOfWeekByExplore('p', [readsPeriod(events)]),
+        ).resolves.toEqual({
+            events: getDefaultStartOfWeek(SupportedDbtAdapter.TRINO),
+        });
     });
 });

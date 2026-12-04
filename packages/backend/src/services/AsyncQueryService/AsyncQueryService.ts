@@ -78,8 +78,10 @@ import {
     getMetricOverridesWithPopInheritance,
     getMetrics,
     getMetricsWithValidParameters,
+    getParameterReferences,
     getPivotValueColumnName,
     getQueryCostEstimateSettings,
+    getReferencedParameterDefinitions,
     getSubtotalDimensionGroups,
     getTruncatedLiveResultNotice,
     getUserAttributeQueryTags,
@@ -14714,6 +14716,7 @@ export class AsyncQueryService extends ProjectService {
                           dateRangeContext: query.projectUuid
                               ? await this.getSqlDateRangeContext(
                                     query.projectUuid,
+                                    query.compiledSql,
                                 )
                               : null,
                           pivotConfiguration:
@@ -14831,7 +14834,10 @@ export class AsyncQueryService extends ProjectService {
             undefined,
             parameters,
         );
-        const dateRangeContext = await this.getSqlDateRangeContext(projectUuid);
+        const dateRangeContext = await this.getSqlDateRangeContext(
+            projectUuid,
+            sql,
+        );
         const placeholderComposer = new SqlQueryComposer({
             userSql: sql,
             columns: [],
@@ -15179,7 +15185,10 @@ export class AsyncQueryService extends ProjectService {
             query_context: context,
         });
 
-        const dateRangeContext = await this.getSqlDateRangeContext(projectUuid);
+        const dateRangeContext = await this.getSqlDateRangeContext(
+            projectUuid,
+            sql,
+        );
         const placeholderComposer = new SqlQueryComposer({
             userSql: sql,
             columns: [],
@@ -17099,16 +17108,31 @@ export class AsyncQueryService extends ProjectService {
         };
     }
 
-    /** DuckDB SQL weeks follow the project warehouse, else DuckDB's default when there is none. */
+    /**
+     * DuckDB SQL weeks follow the project warehouse, else DuckDB's default when
+     * there is none or it can't be read. Read only when `sql` reads a range.
+     */
     private async getSqlDateRangeContext(
         projectUuid: string,
+        sql: string,
     ): Promise<SqlDateRangeContext> {
-        const [definitions, warehouse] = await Promise.all([
-            this.getSqlDateRangeDefinitions(projectUuid),
-            this.findWarehouseSqlBuilderSettings(projectUuid, {
-                kind: 'original',
-            }),
-        ]);
+        const definitions = await this.getSqlDateRangeDefinitions(projectUuid);
+        const readsRange = Object.values(
+            getReferencedParameterDefinitions(
+                definitions.parameterDefinitions,
+                getParameterReferences(sql),
+            ),
+        ).some(({ type }) => type === 'date_range');
+        const warehouse = readsRange
+            ? await this.findWarehouseSqlBuilderSettings(projectUuid, {
+                  kind: 'original',
+              }).catch((error: unknown) => {
+                  this.logger.warn(
+                      `Could not read the project warehouse week start for date ranges: ${getErrorMessage(error)}`,
+                  );
+                  return null;
+              })
+            : null;
         return {
             ...definitions,
             startOfWeek: getDateRangeStartOfWeek(
