@@ -166,7 +166,11 @@ export class S3CacheClient extends S3BaseClient {
         return entry.Body?.transformToString();
     }
 
-    async getResults(key: string, extension: string = 'json') {
+    async getResults(
+        key: string,
+        extension: string = 'json',
+        abortSignal?: AbortSignal,
+    ) {
         return wrapSentryTransaction('s3.getResults', { key }, async (span) => {
             if (!this.configuration || !this.s3) {
                 throw new MissingConfigError('S3 configuration is not set');
@@ -177,8 +181,9 @@ export class S3CacheClient extends S3BaseClient {
                     Bucket: this.configuration.bucket,
                     Key: `${key}.${extension}`,
                 });
-                return await this.s3.send(command);
+                return await this.s3.send(command, { abortSignal });
             } catch (error) {
+                if (abortSignal?.aborted) throw error;
                 if (error instanceof NoSuchKey || error instanceof NotFound) {
                     Logger.debug(`S3 key not found: ${key}.${extension}`);
                     throw new ResultsExpiredError();

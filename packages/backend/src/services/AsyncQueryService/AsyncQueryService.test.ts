@@ -117,6 +117,7 @@ import knex from 'knex';
 import { getTracker, MockClient } from 'knex-mock-client';
 import { StringCodec, type JsMsg } from 'nats';
 import ExecutionContext from 'node-execution-context';
+import { existsSync } from 'node:fs';
 import { PassThrough, Readable, Writable } from 'stream';
 import type { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
 import { analyticsMock } from '../../analytics/LightdashAnalytics.mock';
@@ -328,6 +329,7 @@ import {
     type PreAggregateExecutionResolution,
     type PreAggregateStrategy,
 } from './PreAggregateStrategy';
+import { QueryCompletionNotifier } from './QueryCompletionNotifier';
 import {
     getSchedulerPollingOptions,
     type DownloadAsyncQueryResultsArgs,
@@ -831,6 +833,7 @@ const getMockedAsyncQueryService = (
             })),
         } as unknown as OrganizationAccessService,
         preAggregateStrategy: new NoOpPreAggregateStrategy(),
+        queryCompletionNotifier: new QueryCompletionNotifier(),
         composeEngineClient: new ComposeEngineClient({
             resolveCaCertFile: () => '/etc/ssl/certs/ca-certificates.crt',
             lightdashConfig,
@@ -20454,6 +20457,113 @@ describe('runDuckdbQuery', () => {
         });
     });
 
+    it.each([
+        { name: 'reads local copies of its references', downloads: true },
+        { name: 'reads storage when the download fails', downloads: false },
+    ])('with fast references on, a query $name', async ({ downloads }) => {
+        const localClient = { ...warehouseClientMock };
+        const createLocalFilesWarehouseClient = vi.fn(
+            (_files: readonly string[]) => localClient,
+        );
+        const update = vi.fn();
+        const service = getMockedAsyncQueryService(lightdashConfigMock, {
+            featureFlagModel: {
+                get: vi.fn(async ({ featureFlagId }) => ({
+                    id: featureFlagId,
+                    enabled:
+                        featureFlagId === FeatureFlags.FastDuckdbReferences,
+                })),
+            } as unknown as FeatureFlagModel,
+            composeEngineClient: {
+                createExecutionWarehouseClient: () => warehouseClientMock,
+                createLocalFilesWarehouseClient,
+            } as unknown as ComposeEngineClient,
+            resultsStorageClient: {
+                isEnabled: true,
+                configuration: { bucket: 'results-bucket' },
+                getDownloadStream: vi.fn(async () => {
+                    if (!downloads) throw new Error('disk is full');
+                    return Readable.from(['{"k":1}\n']);
+                }),
+            } as unknown as S3ResultsFileStorageClient,
+            queryHistoryModel: {
+                getByQueryUuid: vi.fn(async () => undefined),
+                recordCacheOutcome: vi.fn(),
+                update,
+                pollForQueryCompletion: vi.fn(async () => legHistory(1)),
+            } as unknown as QueryHistoryModel,
+        } as never);
+        const runWarehouseQuery = vi
+            .spyOn(service, 'runAsyncWarehouseQuery')
+            .mockImplementation(async () => {
+                createLocalFilesWarehouseClient.mock.calls
+                    .flatMap(([files]) => files)
+                    .forEach((file) => expect(existsSync(file)).toBe(true));
+            });
+
+        await (service as unknown as DuckdbQueryRunner).runDuckdbQuery(
+            baseArgs({
+                engine: { kind: 'scopedToReferencedResults' },
+                sql: 'SELECT * FROM merge_source_0',
+                references: {
+                    kind: 'queries',
+                    references: { merge_source_0: 'leg-uuid' },
+                    guard: null,
+                    labelByTable: {},
+                },
+                columns: {
+                    mode: 'supplied',
+                    fieldsMap: {},
+                    usedParameters: null,
+                    originalColumns: {},
+                    pivotConfiguration: undefined,
+                },
+            }),
+        );
+
+        const s3File = 's3://results-bucket/leg-results.jsonl';
+        const files = createLocalFilesWarehouseClient.mock.calls.flatMap(
+            ([paths]) => paths,
+        );
+        expect(files).toHaveLength(downloads ? 1 : 0);
+        files.forEach((file) => expect(existsSync(file)).toBe(false));
+        const executed = runWarehouseQuery.mock.calls[0][0];
+        expect(executed.query).toContain(files[0] ?? s3File);
+        expect(executed.warehouseClientOverride?.client).toBe(
+            downloads ? localClient : warehouseClientMock,
+        );
+        // The stored SQL never names a worker's local file
+        expect(update.mock.calls[0][2].compiled_sql).toContain(s3File);
+    });
+
+    it('reads a referenced query as soon as its completion is announced', async () => {
+        const notifier = new QueryCompletionNotifier();
+        const ready = legHistory(1);
+        const pollForQueryCompletion = vi
+            .fn()
+            .mockReturnValueOnce(new Promise(() => {}))
+            .mockResolvedValueOnce(ready);
+        const service = getMockedAsyncQueryService(lightdashConfigMock, {
+            queryCompletionNotifier: notifier,
+            queryHistoryModel: {
+                pollForQueryCompletion,
+            } as unknown as QueryHistoryModel,
+        } as never);
+
+        const completed = service['waitForQueryReferences']({
+            projectUuid,
+            references: { orders: 'leg-uuid' },
+            labelByTable: {},
+            startOnCompletion: true,
+        });
+        notifier.notify('leg-uuid');
+
+        await expect(completed).resolves.toEqual({ orders: ready });
+        expect(
+            pollForQueryCompletion.mock.calls[0][0].abortSignal.aborted,
+        ).toBe(true);
+    });
+
     it('bound references attach without waiting on any query and persist the stored SQL', async () => {
         const { run, runWarehouseQuery, pollForQueryCompletion, update } =
             buildService();
@@ -26284,6 +26394,7 @@ describe('fresh stored result read boundary', () => {
             },
             agentIdentity: null,
             authMethod: 'session',
+            fastReferences: false,
             accessControlOverrides: {},
             references: {
                 kind: 'queries',
@@ -26353,6 +26464,7 @@ describe('fresh stored result read boundary', () => {
                 },
                 agentIdentity: null,
                 authMethod: 'session',
+                fastReferences: false,
                 accessControlOverrides,
                 references: {
                     kind: 'queries',

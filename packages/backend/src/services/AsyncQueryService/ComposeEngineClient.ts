@@ -240,6 +240,17 @@ export class ComposeEngineClient {
         }
     }
 
+    /** A session that reads only these local copies of referenced results. */
+    createLocalFilesWarehouseClient(
+        localFiles: readonly string[],
+    ): WarehouseClient {
+        return DuckdbWarehouseClient.createForLocalFiles(localFiles, {
+            resourceLimits:
+                this.sharedResourceLimits ?? SCOPED_SESSION_RESOURCE_LIMITS,
+            logger: Logger,
+        });
+    }
+
     /**
      * A warehouse client on the compose engine for the given session. A
      * session without a scope is the shared warm instance of its storage; a
