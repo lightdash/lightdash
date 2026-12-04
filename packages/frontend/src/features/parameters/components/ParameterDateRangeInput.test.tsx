@@ -85,6 +85,19 @@ describe('date_range ParameterInput', () => {
             />,
         );
         expect(getByDisplayValue('30')).toBeInTheDocument();
+        rerender(
+            <ParameterInput
+                paramKey="period"
+                parameter={{
+                    label: 'Period',
+                    type: 'date_range',
+                    default: 'inThePast 30 days',
+                }}
+                value={past14}
+                onParameterChange={vi.fn()}
+            />,
+        );
+        expect(getByDisplayValue('14')).toBeInTheDocument();
     });
 
     it('offers no clear button without a value', () => {

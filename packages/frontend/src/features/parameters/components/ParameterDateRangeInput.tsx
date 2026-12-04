@@ -61,6 +61,8 @@ const ParameterDateRangeInput: FC<Props> = ({
         rule: DateFilterRule;
         from: ParameterValue | null;
     } | null>(null);
+    // Once the value moves away the edit is gone, even if it comes back
+    if (pending !== null && !isEqual(pending.from, value)) setPending(null);
     const draft =
         pending !== null && isEqual(pending.from, value) ? pending.rule : null;
 
