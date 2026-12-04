@@ -242,6 +242,7 @@ export const OAUTH_CASL_CHECKED_ROUTES: readonly string[] = [
     'ExternalConnectionController.getLiveSourceAccess',
     'ExternalConnectionController.getLiveSourceContentUsage',
     'ExternalConnectionController.getLiveSourceFields',
+    'ExternalConnectionController.getLiveSourceModels',
     'ExternalConnectionController.linkAppExternalConnection',
     'ExternalConnectionController.listAppExternalConnections',
     'ExternalConnectionController.listExternalConnectionLinkedApps',

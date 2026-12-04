@@ -12,7 +12,6 @@ import MantineModal from '../../../components/common/MantineModal';
 import useHealth from '../../../hooks/health/useHealth';
 import { getSemanticStudioSourceUrl } from '../../semanticStudio/urls';
 import { useDeleteExternalConnection } from '../hooks/useDeleteExternalConnection';
-import { useEnabledLiveIntegrations } from '../hooks/useEnabledLiveIntegrations';
 import { useLiveSourceFields } from '../hooks/useLiveSourceFields';
 import { AddLiveSourceModal } from './AddLiveSourceModal';
 import { AmplitudeConnectionModal } from './AmplitudeConnectionModal';
@@ -100,29 +99,6 @@ const RemoveLiveSourceModal: FC<{
     );
 };
 
-/** The add dialog for someone who can't add a live source: it says so. */
-const LockedAddLiveSourceModal: FC<{
-    opened: boolean;
-    onClose: () => void;
-    projectUuid: string;
-    canUseGoogle: boolean;
-    canUseLinkedInAds: boolean;
-    canUseSalesforce: boolean;
-}> = ({ onClose, ...props }) => {
-    const { data: enabledIntegrations, isError: isEnabledIntegrationsError } =
-        useEnabledLiveIntegrations();
-    return (
-        <AddLiveSourceModal
-            {...props}
-            onClose={onClose}
-            canAdd={false}
-            enabledIntegrations={enabledIntegrations}
-            isEnabledIntegrationsError={isEnabledIntegrationsError}
-            onPick={onClose}
-        />
-    );
-};
-
 export const LiveSourceManager: FC<{
     projectUuid: string;
     /** Whether live sources are on here; otherwise a no-op. */
@@ -147,6 +123,7 @@ export const LiveSourceManager: FC<{
     const actions = useMemo(
         (): LiveSourceActions => ({
             add: () => setDialog({ kind: 'pick' }),
+            connect: (connector) => setDialog({ kind: 'create', connector }),
             remove: (connection) => setDialog({ kind: 'remove', connection }),
             getReconnect: (connection) => {
                 const { connector } = connection.apiSource;
@@ -243,13 +220,13 @@ export const LiveSourceManager: FC<{
         return (
             <AddLiveSourceContext.Provider value={actions.add}>
                 {children}
-                <LockedAddLiveSourceModal
+                {/* It tells them who can add one */}
+                <AddLiveSourceModal
                     opened={dialog.kind === 'pick'}
                     onClose={close}
                     projectUuid={projectUuid}
-                    canUseGoogle={canUseGoogle}
-                    canUseLinkedInAds={canUseLinkedInAds}
-                    canUseSalesforce={canUseSalesforce}
+                    canAdd={false}
+                    onPick={close}
                 />
             </AddLiveSourceContext.Provider>
         );
@@ -264,9 +241,6 @@ export const LiveSourceManager: FC<{
                     setDialog={setDialog}
                     close={close}
                     canSignIn={canSignIn}
-                    canUseGoogle={canUseGoogle}
-                    canUseLinkedInAds={canUseLinkedInAds}
-                    canUseSalesforce={canUseSalesforce}
                     onRemoved={onRemoved}
                 />
             </LiveSourceActionsContext.Provider>
@@ -368,24 +342,9 @@ const LiveSourceDialogs: FC<{
     setDialog: (dialog: Dialog) => void;
     close: () => void;
     canSignIn: boolean;
-    canUseGoogle: boolean;
-    canUseLinkedInAds: boolean;
-    canUseSalesforce: boolean;
     onRemoved: () => void;
-}> = ({
-    projectUuid,
-    dialog,
-    setDialog,
-    close,
-    canSignIn,
-    canUseGoogle,
-    canUseLinkedInAds,
-    canUseSalesforce,
-    onRemoved,
-}) => {
+}> = ({ projectUuid, dialog, setDialog, close, canSignIn, onRemoved }) => {
     const navigate = useNavigate();
-    const { data: enabledIntegrations, isError: isEnabledIntegrationsError } =
-        useEnabledLiveIntegrations();
     // A new source opens on its own page, offering to reattach a deleted one
     const openConnected = (connectionUuid: string) => {
         void navigate(getSemanticStudioSourceUrl(projectUuid, connectionUuid));
@@ -411,11 +370,6 @@ const LiveSourceDialogs: FC<{
                 onClose={close}
                 projectUuid={projectUuid}
                 canAdd
-                canUseGoogle={canUseGoogle}
-                canUseLinkedInAds={canUseLinkedInAds}
-                canUseSalesforce={canUseSalesforce}
-                enabledIntegrations={enabledIntegrations}
-                isEnabledIntegrationsError={isEnabledIntegrationsError}
                 onPick={(picked) =>
                     setDialog({ kind: 'create', connector: picked })
                 }

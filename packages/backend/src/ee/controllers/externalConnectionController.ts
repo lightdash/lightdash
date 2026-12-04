@@ -13,6 +13,7 @@ import {
     type ApiLiveSourceAccessResponse,
     type ApiLiveSourceContentUsageResponse,
     type ApiLiveSourceFieldsResponse,
+    type ApiLiveSourceModelsResponse,
     type ApiLiveSourceRefreshResponse,
     type ApiProposeExternalConnectionConfigRequest,
     type ApiProposeExternalConnectionConfigResponse,
@@ -518,6 +519,33 @@ export class ExternalConnectionController extends BaseController {
         return {
             status: 'ok',
             results: await this.getService().getLiveSourceFields(
+                req.account,
+                projectUuid,
+                connectionUuid,
+            ),
+        };
+    }
+
+    /**
+     * The live source's explores in use as Lightdash model YAML, one file
+     * per explore. Read only: the YAML is rendered from the source's
+     * settings. Needs the same access as editing the source.
+     * @summary Get a live source's model YAML
+     */
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @SuccessResponse('200', 'Success')
+    @Get('external-connections/{connectionUuid}/models')
+    @OperationId('getLiveSourceModels')
+    async getLiveSourceModels(
+        @Request() req: express.Request,
+        @Path() projectUuid: string,
+        @Path() connectionUuid: string,
+    ): Promise<ApiLiveSourceModelsResponse> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        return {
+            status: 'ok',
+            results: await this.getService().getLiveSourceModelFiles(
                 req.account,
                 projectUuid,
                 connectionUuid,

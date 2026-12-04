@@ -15,6 +15,7 @@ import {
     type PossibleAbilities,
     type UpdateExternalConnection,
 } from '@lightdash/common';
+import { parse } from 'yaml';
 import { buildAccount } from '../../../auth/account/account.mock';
 import { getLiveSourceDefinitionHashes } from '../../../services/QuerySourceService/live/explores/build';
 import { type LiveSourceFieldEdits } from '../../../services/QuerySourceService/live/explores/fields';
@@ -2330,6 +2331,40 @@ describe('ExternalConnectionService live source explores', () => {
             const { service } = buildService({ canManage: false });
             await expect(
                 service.getLiveSourceFields(account, 'proj-1', 'conn-1'),
+            ).rejects.toThrow(ForbiddenError);
+        });
+
+        it('renders the explores in use as model YAML with their edits', async () => {
+            const { service } = await createScanned();
+            await service.updateLiveSourceFields(account, 'proj-1', 'conn-1', [
+                { name: 'properties_plan', inUse: true, label: 'Plan' },
+            ]);
+            const files = await service.getLiveSourceModelFiles(
+                account,
+                'proj-1',
+                'conn-1',
+            );
+
+            expect(files.map(({ exploreName }) => exploreName)).toEqual([
+                'product_analytics_events',
+            ]);
+            const model = parse(files[0].yaml);
+            expect(model).toMatchObject({
+                type: 'model',
+                name: 'product_analytics_events',
+                live_source: 'product_analytics',
+            });
+            expect(
+                model.dimensions.find(
+                    ({ name }: { name: string }) => name === 'properties_plan',
+                ),
+            ).toMatchObject({ label: 'Plan' });
+        });
+
+        it('shows the model YAML only to people who manage the source', async () => {
+            const { service } = buildService({ canManage: false });
+            await expect(
+                service.getLiveSourceModelFiles(account, 'proj-1', 'conn-1'),
             ).rejects.toThrow(ForbiddenError);
         });
 

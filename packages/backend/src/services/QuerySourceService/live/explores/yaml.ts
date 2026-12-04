@@ -4,6 +4,7 @@ import {
     type DbtModelLightdashMetric,
     type LightdashModel,
     type LightdashModelDimension,
+    type LiveSourceModelFile,
     type TimeFrames,
 } from '@lightdash/common';
 import { stringify } from 'yaml';
@@ -37,14 +38,6 @@ import { getLiveSourceModels, type LiveSourceFieldState } from './source';
  *   in use reads, which stays `hidden`; admin edits to labels,
  *   descriptions, AI hints and groups are applied
  */
-
-/** One rendered model file of a live source. */
-export type LiveSourceModelFile = {
-    /** The model name, which names the file: `<model>.yml`. */
-    model: string;
-    exploreName: string;
-    yaml: string;
-};
 
 /** Leaves out absent and empty values, so the YAML holds only what is set. */
 const compact = <T extends object>(value: T): T =>

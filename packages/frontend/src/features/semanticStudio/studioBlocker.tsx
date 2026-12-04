@@ -58,3 +58,16 @@ export const deploysWithCli = (
             return assertUnreachable(blocker, 'Unknown blocker');
     }
 };
+
+/**
+ * Whether the project's read-only notice applies to the page. A live
+ * source's explore, its model or its YAML, is shaped in the live source's
+ * settings, never in the project's models, so the notice doesn't apply.
+ */
+export const showsBlockedNotice = ({
+    blocker,
+    isLiveExplore,
+}: {
+    blocker: SemanticLayerBlocker | null | undefined;
+    isLiveExplore: boolean;
+}): boolean => Boolean(blocker) && !isLiveExplore;
