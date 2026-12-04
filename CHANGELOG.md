@@ -1,3 +1,10 @@
+# [3.525.0](https://github.com/lightdash/lightdash/compare/3.524.1...3.525.0) (2026-12-04)
+
+
+### Features
+
+* **charts:** expose null gaps for mixed line charts ([#32528](https://github.com/lightdash/lightdash/issues/32528)) ([77ef3b7](https://github.com/lightdash/lightdash/commit/77ef3b7a5554624442184e4f16ee155fae00f7aa))
+
 ## [3.524.1](https://github.com/lightdash/lightdash/compare/3.524.0...3.524.1) (2026-12-04)
 
 
