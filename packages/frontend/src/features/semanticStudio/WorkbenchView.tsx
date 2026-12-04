@@ -102,7 +102,7 @@ import { LiveSourceCodeView, ModelCodeView } from './ModelTabs';
 import { DraftReview, ProjectContextDraftFile } from './SemanticLayerDraft';
 import { chatActions, placeActions } from './store';
 import { useStudioDispatch, useStudioSelector } from './store/hooks';
-import { describeBlocker } from './studioBlocker';
+import { describeBlocker, showsBlockedNotice } from './studioBlocker';
 import { useChatOpen, useStoredStudioThread } from './studioChange';
 import { AddToStudioChatContext, type StudioChatRef } from './studioChatRefs';
 import { stageOfWorkspace, type StudioStage } from './studioStage';
@@ -1303,7 +1303,14 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                         <Box className={classes.workspace}>
                             {!hasChat ? (
                                 // The empty pane says why itself.
-                                status?.blocker && pane !== 'empty' ? (
+                                status?.blocker &&
+                                pane !== 'empty' &&
+                                showsBlockedNotice({
+                                    blocker: status.blocker,
+                                    isLiveExplore:
+                                        isLiveCode ||
+                                        (pane === 'browse' && isLiveModelOpen),
+                                }) ? (
                                     <BlockedNotice blocker={status.blocker} />
                                 ) : null
                             ) : (
