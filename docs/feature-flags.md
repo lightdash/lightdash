@@ -1006,6 +1006,10 @@ connection of that type, and these limits:
   shows only its type.
 - The dbt Cloud job webhook reads only the project's own connection. It does
   not refresh a dbt Cloud additional source.
+- A dbt Cloud source reads the columns of a model from the dbt Cloud catalog,
+  as a project's own dbt Cloud connection does. A column that is in the
+  model's YAML file and not in the catalog is not read, so its dimensions and
+  metrics are not in the explore.
 - Explore write-back on a model of an Azure DevOps, dbt Cloud or local dbt
   source is refused with a message, as for a project's own connection of that
   type.
