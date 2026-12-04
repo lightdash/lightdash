@@ -6,6 +6,7 @@ import {
     assertUnreachable,
     AthenaAuthenticationType,
     BigqueryAuthenticationType,
+    boundExploreName,
     CompiledTable,
     ConflictError,
     convertOrganizationRoleToProjectRole,
@@ -929,6 +930,23 @@ export class ProjectModel {
                 .select('name')
                 .first()) !== undefined
         );
+    }
+
+    async getPlainPrimaryExploreModelNames(
+        projectUuid: string,
+    ): Promise<ReadonlySet<string> | null> {
+        const allocations = await this.database('explore_name_allocations')
+            .where('project_uuid', projectUuid)
+            .select('name', 'source_key', 'model_name', 'is_reserved');
+        const isPlainPrimaryName = allocations.every(
+            (allocation) =>
+                !allocation.is_reserved &&
+                allocation.source_key === 'primary' &&
+                allocation.name === boundExploreName(allocation.model_name),
+        );
+        return isPlainPrimaryName
+            ? new Set(allocations.map(({ model_name }) => model_name))
+            : null;
     }
 
     async hasPrimaryExploreNameAllocations(

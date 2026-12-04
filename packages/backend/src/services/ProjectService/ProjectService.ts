@@ -4415,18 +4415,44 @@ export class ProjectService
                       },
                   )
                 : null;
-        if (
-            connectionRoute !== 'multi' &&
-            hasAdditionalDbtSources !== true &&
-            !(await this.projectModel.hasExploreNameAllocations(
-                args.projectUuid,
-            ))
-        ) {
-            return this.saveExploresToCacheAndIndexCatalogWithRefreshCheck(
-                deploy,
-                false,
-                hasAdditionalDbtSources,
-            );
+        if (connectionRoute !== 'multi' && hasAdditionalDbtSources !== true) {
+            if (
+                !(await this.projectModel.hasExploreNameAllocations(
+                    args.projectUuid,
+                ))
+            ) {
+                return this.saveExploresToCacheAndIndexCatalogWithRefreshCheck(
+                    deploy,
+                    false,
+                    hasAdditionalDbtSources,
+                );
+            }
+            const savedModelNames =
+                args.complete !== true &&
+                (await isDeployIndividualDbtSourceCompileEnabled()) &&
+                !(await this.projectDbtSourcesModel.hasSources(
+                    args.projectUuid,
+                ))
+                    ? await this.projectModel.getPlainPrimaryExploreModelNames(
+                          args.projectUuid,
+                      )
+                    : null;
+            if (
+                savedModelNames &&
+                args.explores.every((explore) =>
+                    savedModelNames.has(
+                        explore.preAggregateSource?.sourceExploreName ??
+                            explore.baseTable ??
+                            explore.name,
+                    ),
+                )
+            ) {
+                return this.saveExploresToCacheAndIndexCatalogWithRefreshCheck(
+                    deploy,
+                    false,
+                    false,
+                );
+            }
         }
         if (args.complete !== true) {
             throw new ParameterError(

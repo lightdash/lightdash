@@ -892,6 +892,19 @@ sources and keeps the explores that have no source or that the CLI deployed. A
 first source of a preview project cannot be removed. With the flag off, the
 first source cannot be removed.
 
+A refresh with more than one source saves the explore names of the project, and
+the names of the project's own models stay after the other sources are removed.
+With the flag on, a project with one warehouse connection and no other source
+then still accepts a CLI deploy that does not send every explore: a deploy with
+`--select`, or a deploy from a CLI version that does not say whether the deploy
+is complete. The deploy saves its explores as before the other source was
+added. Lightdash accepts it only when every saved name is the plain model name
+of the project's own source and the deploy brings no model without a saved
+name. Otherwise the deploy is refused with "A deploy to a project with multiple
+connections must send every explore of its dbt source": deploy every explore
+with a current CLI to add the new model. With the flag off, such a deploy is
+refused in the same way.
+
 A removal is refused while a "Refresh dbt" compile of the project runs. Try
 again when the compile ends. A "Test & deploy" compile does not take the
 project lock, so a removal during it is not refused.
