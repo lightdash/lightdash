@@ -3131,6 +3131,17 @@ describe('feature flag env-var allowlists', () => {
         expect(config.disabledFeatureFlags.has('killed-flag')).toBe(true);
     });
 
+    test('DEMO_PROJECT_PICKER_PROJECT_UUIDS is an ordered list, empty when unset', () => {
+        expect(parseConfig().demo.projectPickerProjectUuids).toEqual([]);
+        process.env.DEMO_PROJECT_PICKER_PROJECT_UUIDS =
+            'project-b, project-a ,,project-c';
+        expect(parseConfig().demo.projectPickerProjectUuids).toEqual([
+            'project-b',
+            'project-a',
+            'project-c',
+        ]);
+    });
+
     test('previewFeatureFlags is off by default and on in PR mode', () => {
         expect(parseConfig().previewFeatureFlags.enabled).toBe(false);
         process.env.LIGHTDASH_MODE = LightdashMode.PR;

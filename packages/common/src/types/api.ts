@@ -761,6 +761,14 @@ export type HealthState = {
         valid: boolean;
     };
     mode: LightdashMode;
+    /** Public demo settings. Empty unless `mode` is `demo`. */
+    demo: {
+        /**
+         * Projects the demo's project picker offers, in display order
+         * (`DEMO_PROJECT_PICKER_PROJECT_UUIDS`). Empty turns the picker off.
+         */
+        projectPickerProjectUuids: string[];
+    };
     version: string;
     mobile: {
         minimumSupportedVersion: {
