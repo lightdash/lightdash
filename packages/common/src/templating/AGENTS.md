@@ -70,7 +70,7 @@ When a query runs:
 2. `renderLiquidSql` checks for `{%` — if absent, returns SQL unchanged (zero overhead)
 3. If present, builds a Liquid context with `ld.parameters` and `lightdash.parameters` namespaces
 4. LiquidJS evaluates the template, resolving if/case/for blocks based on parameter values
-5. The resulting SQL then goes through normal `${ld.parameters.x}` substitution
+5. The resulting SQL then goes through normal `${ld.parameters.x}` substitution, except references that Liquid itself output, which stay plain text
 
 ### Parameter Detection for UI
 

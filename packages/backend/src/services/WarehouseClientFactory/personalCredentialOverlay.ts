@@ -72,6 +72,7 @@ export const personalCredentialFieldClassification = {
         token: 'auth',
         oauthClientId: 'auth',
         oauthClientSecret: 'auth',
+        userOauthClientId: 'connection',
         authenticationType: 'auth',
         requireUserCredentials: 'connection',
     },

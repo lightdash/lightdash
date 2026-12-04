@@ -23,7 +23,6 @@ export type AddOnName =
     | 'mcp'
     | 'mcpInventory'
     | 'projectContext'
-    | 'memories'
     | 'customChartTypes'
     | 'userIdentity'
     | 'askUser'
@@ -121,7 +120,6 @@ export type PromptSection =
     | 'skills'
     | 'mcpTools'
     | 'projectContext'
-    | 'memories'
     | 'availableCustomChartTypes'
     | 'requestingUser'
     // Replaces the whole prompt: a Semantic Studio thread edits models and answers no questions.
@@ -161,7 +159,6 @@ export type LoadoutInput = Pick<
     | 'enablePageTools'
     | 'customSkills'
     | 'projectContextEnabled'
-    | 'aiAgentMemoryEnabled'
     | 'requestingUser'
 > & {
     /** MCP server tools this run may call, after deep research's raw SQL rule. */

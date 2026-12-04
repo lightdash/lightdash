@@ -333,7 +333,7 @@ test.describe('Composer charts in spaces', () => {
                 `/projects/${space.projectUuid}/composer-charts/${owned.chart.uuid}`,
             );
             await expect(
-                page.getByText('Composer chart not found'),
+                page.getByText('Not found', { exact: true }),
             ).toBeVisible();
         } finally {
             await deleteComposerDashboard(api, owned.dashboard.uuid);

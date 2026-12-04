@@ -93,4 +93,82 @@ describe('native model loading and compilation', () => {
             'within the project directory',
         );
     });
+
+    describe('live_source', () => {
+        const liveModelYaml = `type: model
+name: google_analytics_report
+live_source: google_analytics
+sql_from: report
+dimensions:
+  - name: date
+    type: date
+    sql: \${TABLE}.date
+`;
+        const liveSources = { google_analytics: ['report'] };
+
+        it('binds a model to the live source it names', async () => {
+            await writeModel('models/orders.yml');
+            await writeModel('models/ga/report.yml', liveModelYaml);
+            const models = await loadLightdashModels(projectDir, liveSources);
+            expect(
+                models.map(({ name, live_source: liveSource }) => ({
+                    name,
+                    liveSource,
+                })),
+            ).toEqual([
+                {
+                    name: 'google_analytics_report',
+                    liveSource: 'google_analytics',
+                },
+                { name: 'orders', liveSource: undefined },
+            ]);
+        });
+
+        it('never compiles a live source model against the warehouse', async () => {
+            await writeModel('models/orders.yml');
+            await writeModel('models/ga/report.yml', liveModelYaml);
+            await expect(
+                compileLightdashModels({
+                    models: await loadLightdashModels(projectDir, liveSources),
+                    warehouseSqlBuilder: warehouseClientMock,
+                    lightdashProjectConfig: {
+                        spotlight: DEFAULT_SPOTLIGHT_CONFIG,
+                    },
+                }),
+            ).rejects.toThrow(
+                'reads live source "google_analytics", not the warehouse',
+            );
+        });
+
+        it('rejects a live source the project lacks', async () => {
+            await writeModel('models/ga/report.yml', liveModelYaml);
+            await expect(loadLightdashModels(projectDir)).rejects.toThrow(
+                /report\.yml: live source "google_analytics" doesn't exist in this project/,
+            );
+        });
+
+        it('rejects a table the live source lacks', async () => {
+            await writeModel('models/ga/report.yml', liveModelYaml);
+            await expect(
+                loadLightdashModels(projectDir, {
+                    google_analytics: ['events'],
+                }),
+            ).rejects.toThrow(
+                /live source "google_analytics" has no table "report"/,
+            );
+        });
+
+        it('rejects an empty live source name', async () => {
+            await writeModel(
+                'models/ga/report.yml',
+                liveModelYaml.replace(
+                    'live_source: google_analytics',
+                    "live_source: ''",
+                ),
+            );
+            await expect(
+                loadLightdashModels(projectDir, liveSources),
+            ).rejects.toThrow(/live_source/);
+        });
+    });
 });

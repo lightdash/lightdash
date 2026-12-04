@@ -1,8 +1,6 @@
 import {
     AiAgentEditDbtProjectPipelineJobPayload,
     AiAgentEvalRunJobPayload,
-    AiAgentMemoryConsolidatePartitionJobPayload,
-    AiAgentMemoryDistillJobPayload,
     AiAgentReviewClassifierJobPayload,
     AiAgentReviewRemediationCompileJobPayload,
     AiAgentReviewRemediationPreviewJobPayload,
@@ -47,19 +45,6 @@ export const aiAgentReviewRunAt = (
     eventType === 'feedback_changed'
         ? new Date(now.getTime() + FEEDBACK_REVIEW_DEBOUNCE_MS)
         : now;
-
-/**
- * How long to defer an event-driven distill so a burst of activity on the same
- * thread (consecutive turns, rate-then-comment feedback) coalesces into one
- * distill via the shared per-thread jobKey. Long enough that a follow-up turn
- * usually completes (and re-arms the job) before the window expires — a distill
- * that fires while a turn is still in flight misses that turn's answer, since
- * response saves don't advance the thread watermark.
- */
-const MEMORY_DISTILL_EVENT_DEBOUNCE_MS = 180_000;
-
-export const aiAgentMemoryDistillEventRunAt = (now: Date): Date =>
-    new Date(now.getTime() + MEMORY_DISTILL_EVENT_DEBOUNCE_MS);
 
 export class CommercialSchedulerClient extends SchedulerClient {
     async slackAiArtifactImages(payload: SlackPromptJobPayload) {
@@ -146,43 +131,6 @@ export class CommercialSchedulerClient extends SchedulerClient {
                 [`announcement-publish:${announcementUuid}`],
             );
         });
-    }
-
-    async aiAgentMemoryDistill(
-        payload: AiAgentMemoryDistillJobPayload,
-        runAt: Date = new Date(),
-    ) {
-        const graphileClient = await this.graphileUtils;
-        const { id: jobId } = await graphileClient.addJob(
-            EE_SCHEDULER_TASKS.AI_AGENT_MEMORY_DISTILL,
-            payload,
-            {
-                runAt,
-                maxAttempts: 1,
-                jobKey: `ai-agent-memory-distill:${payload.threadUuid}`,
-                queueName: `ai-agent-memory-distill:${payload.projectUuid}`,
-                priority: JobPriority.LOW,
-            },
-        );
-        return { jobId };
-    }
-
-    async aiAgentMemoryConsolidatePartition(
-        payload: AiAgentMemoryConsolidatePartitionJobPayload,
-    ) {
-        const graphileClient = await this.graphileUtils;
-        const { id: jobId } = await graphileClient.addJob(
-            EE_SCHEDULER_TASKS.CONSOLIDATE_AI_AGENT_MEMORY_PARTITION,
-            payload,
-            {
-                runAt: new Date(),
-                maxAttempts: 1,
-                jobKey: `ai-agent-memory-consolidate:${payload.projectUuid}:${payload.ownerUserUuid}`,
-                queueName: `ai-agent-memory-consolidate:${payload.projectUuid}`,
-                priority: JobPriority.LOW,
-            },
-        );
-        return { jobId };
     }
 
     async slackAiPrompt(payload: SlackPromptJobPayload) {

@@ -158,6 +158,7 @@ export const UserBubble: FC<Props> = ({
                     {otherContext.length > 0 && (
                         <Group
                             gap={2}
+                            maw="100%"
                             wrap="wrap"
                             justify="flex-end"
                             className={contentLinkStyles.quietLinks}

@@ -1086,14 +1086,25 @@ export class SchedulerWorker extends SchedulerTask {
 
     protected getFullTaskList(): TypedTaskList {
         return {
+            [SCHEDULER_TASKS.HANDLE_NOTIFICATION_EVENT]: async (payload) => {
+                await this.notificationsService.handleEvent(payload);
+            },
+            [SCHEDULER_TASKS.NOTIFY_SCHEDULER_PAUSE_IN_APP]: async (
+                payload,
+            ) => {
+                await this.schedulerService.deliverSchedulerNotice({
+                    ...payload,
+                    channel: 'inApp',
+                });
+            },
             [SCHEDULER_TASKS.NOTIFY_SHEETS_PAUSE_IN_APP]: async (payload) => {
-                await this.schedulerService.deliverSheetsFailureNotice({
+                await this.schedulerService.deliverSchedulerNotice({
                     ...payload,
                     channel: 'inApp',
                 });
             },
             [SCHEDULER_TASKS.NOTIFY_SHEETS_FAILURE]: async (payload) => {
-                await this.schedulerService.deliverSheetsFailureNotice(payload);
+                await this.schedulerService.deliverSchedulerNotice(payload);
             },
             [SCHEDULER_TASKS.GENERATE_DAILY_JOBS]: async () => {
                 const currentDateStartOfDay = moment()
@@ -1208,6 +1219,7 @@ export class SchedulerWorker extends SchedulerTask {
                                 helpers.job.run_at,
                                 payload,
                                 isFinalAttempt,
+                                helpers.job.created_at,
                             );
                         },
                     ),
@@ -1613,7 +1625,7 @@ export class SchedulerWorker extends SchedulerTask {
                         if (failureAction !== SheetsFailureAction.WARN_ONLY)
                             return;
                         await this.schedulerService
-                            .deliverSheetsFailureNotice({
+                            .deliverSchedulerNotice({
                                 schedulerUuid: payload.schedulerUuid,
                                 channel: 'inApp',
                                 event: {

@@ -11,10 +11,17 @@ const SCROLL_OFFSET = NAVBAR_HEIGHT + 24;
 
 type Props = {
     mode: 'create' | 'edit';
+    readOnly?: boolean;
 };
 
-export const AgentSettingsSectionNav: FC<Props> = ({ mode }) => {
-    const sections = useMemo(() => getAgentSettingsSections(mode), [mode]);
+export const AgentSettingsSectionNav: FC<Props> = ({
+    mode,
+    readOnly = false,
+}) => {
+    const sections = useMemo(
+        () => getAgentSettingsSections(mode, readOnly),
+        [mode, readOnly],
+    );
     const [activeId, setActiveId] = useState<AgentSettingsSectionId | null>(
         null,
     );

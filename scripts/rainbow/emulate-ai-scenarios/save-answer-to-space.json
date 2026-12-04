@@ -3,7 +3,7 @@
     "agent": "Emulated scenarios agent",
     "composerCharts": "default",
     "decision": "approved",
-    "title": "The user saves the agent's composer answer into a space (and, as a twin, onto a dashboard)",
+    "title": "The user saves the agent's fusion query answer into a space (and, as a twin, onto a dashboard)",
     "covers": [
       "#33615"
     ],
@@ -11,7 +11,7 @@
     "startFrom": "the agent's chat page",
     "prompt": "Chart payments of at least 20 by method.",
     "expect": [
-      "the answer shows a composer chart artifact with a Save action",
+      "the answer shows a fusion query artifact with a Save action",
       "Save into Emulator scenarios creates a space-owned chart; its page opens and draws",
       "twin run: Save onto Emulator dashboard adds a tile as before"
     ],

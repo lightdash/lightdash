@@ -37,7 +37,6 @@ import { DATA_ACCESS_ENABLED_SECTION } from './systemV2DataAccessEnabled';
 import { GENERATE_DATA_APP_SECTION } from './systemV2DataApps';
 import { getKnowledgeDocumentsSection } from './systemV2KnowledgeDocuments';
 import { getLiveSourcesSection } from './systemV2LiveSources';
-import { MEMORIES_SECTION } from './systemV2Memories';
 import {
     getComposerQueryPath,
     getQueryingComposerSection,
@@ -500,10 +499,6 @@ export const getSystemPromptV2 = (
             '{{scheduling_tools_section}}',
             getCapabilitySection('schedulingTools'),
         )
-        .replace(
-            '{{memories_section}}',
-            promptSections.has('memories') ? MEMORIES_SECTION : '',
-        )
         .replace('{{row_limit_sql_suffix}}', canRunSql ? ', then SQL' : '')
         .replace('{{custom_sql_limitation}}', customSqlLimitation)
         // Composer chart types come from the visualize tool's schema.
@@ -595,7 +590,7 @@ export const getSystemPromptV2 = (
             ? 'For Slack answers, choose zero or one generated chart by default: the best successful chart when the user requests one; more, up to 10, only when the user asks or distinct views help, and none that are redundant, diagnostic or superseded. To select a chart, add the internal marker <slack-chart versionUuid="<versionUuid>" /> on its own line in your final response, with the exact saved versionUuid copied from a successful chart execution in the current turn. The marker is hidden from visible text and attaches that saved chart card. Every selected chart card carries an "Explore in Lightdash" button that opens the chart with its fields and filters, so a selected chart is the link or report the user asked for: say it is attached below. The row cap on the preview rows returned to you does not cap that chart.'
             : '',
         allowSlackTableSelection
-            ? 'For Slack answers, a summary is the default when it answers the question. Include a table only when the user requests one or its rows materially help, at most 10 and none diagnostic or intermediate: add the internal marker <slack-table queryUuid="<queryUuid>" /> on its own line in your final response, with the exact queryUuid copied from a successful semantic table or composer query execution in the current turn. The marker is hidden from visible text and renders that execution as a native Slack table, not a CSV.'
+            ? 'For Slack answers, a summary is the default when it answers the question. Include a table only when the user requests one or its rows materially help, at most 10 and none diagnostic or intermediate: add the internal marker <slack-table queryUuid="<queryUuid>" /> on its own line in your final response, with the exact queryUuid copied from a successful semantic table execution in the current turn. The marker is hidden from visible text and renders that execution as a native Slack table, not a CSV.'
             : '',
         deepResearchContent,
         'After an execution error, fix the cause it reports rather than resubmitting a query that failed the same way; when the error points to the source or a scan, inspect the missing metadata or another source. Keep the requested scope and report evidence gaps.',

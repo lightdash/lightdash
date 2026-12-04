@@ -9,6 +9,7 @@ export default defineConfig({
             'src/models/ProjectModel/ProjectModel.membershipOrdering.integration.test.ts',
             'src/models/ProjectModel/ProjectModel.defaultUserSpaces.integration.test.ts',
             'src/models/NotificationsModel/NotificationsModel.inApp.integration.test.ts',
+            'src/services/NotificationsService/NotificationsService.integration.test.ts',
             'src/models/SchedulerModel/SchedulerModel.attention.integration.test.ts',
             'src/models/UsageQueryHistoryModel.integration.test.ts',
             'src/models/UserFavoritesModel.integration.test.ts',

@@ -111,6 +111,63 @@ test.describe('Responsive content headers', () => {
         }
     });
 
+    test('runs a dashboard menu item when clicked in the full and narrow header', async ({
+        page,
+        api,
+    }) => {
+        await page.setViewportSize({ width: 1280, height: 800 });
+        const dashboardsResponse = await api.get(
+            `/api/v1/projects/${SEED_PROJECT.project_uuid}/dashboards`,
+        );
+        const dashboards =
+            await json<ApiGetDashboardsResponse['results']>(dashboardsResponse);
+        const dashboard = dashboards.find(
+            ({ name }) => name === 'Jaffle dashboard',
+        );
+        expect(dashboard, 'seeded dashboard').toBeDefined();
+        await page.goto(
+            `/projects/${SEED_PROJECT.project_uuid}/dashboards/${dashboard?.uuid}/view`,
+        );
+        // 640px keeps the desktop layout but narrows the header to its menu-only variant
+        for (const width of [1280, 640]) {
+            await page.setViewportSize({ width, height: 800 });
+            await scrollToTop(page);
+            await page
+                .getByRole('button', { name: 'Dashboard actions' })
+                .click();
+            const menu = page.getByRole('menu', { name: 'Dashboard actions' });
+            await expect(menu).toBeVisible();
+            const item = menu.getByRole('menuitem', { name: 'Edit details' });
+            // Wait out the open transition without Playwright scrolling the page
+            let lastBox = '';
+            await expect
+                .poll(async () => {
+                    const next = JSON.stringify(await item.boundingBox());
+                    const settled = next === lastBox;
+                    lastBox = next;
+                    return settled;
+                })
+                .toBe(true);
+            const box = await item.boundingBox();
+            if (!box) throw new Error('Edit details has no box');
+            await page.mouse.move(
+                box.x + box.width / 2,
+                box.y + box.height / 2,
+            );
+            // A held press, like a person's: an instant click lands before
+            // an outside-click handler can close the menu
+            await page.mouse.down();
+            await page.waitForTimeout(150);
+            await page.mouse.up();
+            const dialog = page.getByRole('dialog', {
+                name: 'Update Dashboard',
+            });
+            await expect(dialog).toBeVisible();
+            await dialog.getByRole('button', { name: 'Cancel' }).click();
+            await expect(dialog).toHaveCount(0);
+        }
+    });
+
     test('keeps the dashboard menu open and preserves an unsaved details draft through resize', async ({
         page,
         api,

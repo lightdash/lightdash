@@ -77,7 +77,7 @@ export const BattleModeSetup: FC<Props> = ({
                                     ? [
                                           {
                                               value: 'queryPath',
-                                              label: 'Classic vs Composer',
+                                              label: 'Classic vs fusion queries',
                                           },
                                       ]
                                     : []),
@@ -116,7 +116,7 @@ export const BattleModeSetup: FC<Props> = ({
                 {battleType === 'speed' &&
                     'Same prompt and model. A uses the complete JEV fast path; B is the baseline. Replies continue both threads side by side.'}
                 {battleType === 'queryPath' &&
-                    'Same prompt and model. A answers with the classic query tools; B answers with composer queries. Replies continue both threads side by side.'}
+                    'Same prompt and model. A answers with the classic query tools; B answers with fusion queries. Replies continue both threads side by side.'}
                 {battleType === 'models' &&
                     'Your prompt is sent to both models in separate threads. Replies continue both sides with timing and token usage.'}
             </Text>

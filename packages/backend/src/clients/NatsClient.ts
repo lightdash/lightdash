@@ -108,6 +108,34 @@ export class NatsClient implements INatsClient {
         return this.getConnection().jetstream();
     }
 
+    publishCore(subject: string): void {
+        try {
+            this.connection?.publish(subject);
+        } catch {
+            // Completion signals are best effort.
+        }
+    }
+
+    subscribeCore(subject: string, onMessage: () => void): (() => void) | null {
+        try {
+            const subscription = this.connection?.subscribe(subject, {
+                callback: (error) => {
+                    if (!error) onMessage();
+                },
+            });
+            if (!subscription) return null;
+            return () => {
+                try {
+                    subscription.unsubscribe();
+                } catch {
+                    // The connection may already be closed.
+                }
+            };
+        } catch {
+            return null;
+        }
+    }
+
     async isHealthy(): Promise<boolean> {
         if (!this.connection) return false;
 

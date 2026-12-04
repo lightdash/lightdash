@@ -30,7 +30,7 @@ type DuckdbQuerySourceArguments = {
 export class DuckdbQuerySource implements QuerySourceClient {
     readonly definition: QuerySourceDefinition = {
         sourceType: QuerySourceType.DUCKDB,
-        label: 'DuckDB compose',
+        label: 'Fusion query engine',
         description:
             'DuckDB SQL over other query results. References expose results as named tables: an array of node ids (each a table named by its node id) or a {tableName: nodeIdOrQueryUuid} map. A referenced result keeps the column names of the query that produced it — field ids for semanticLayer queries, SELECT output names for sql queries. References to still-running queries are waited on. At least one reference is required: the query runs on a session that can reach only the results it references.',
     };
@@ -138,6 +138,8 @@ export class DuckdbQuerySource implements QuerySourceClient {
         pivotConfiguration,
         plan,
         authority,
+        userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
     }: SubmitSourceQueryArgs): Promise<SourceQuerySubmissionResult> {
         const sourceQuery = DuckdbQuerySource.assertSourceQuery(query);
 
@@ -165,6 +167,8 @@ export class DuckdbQuerySource implements QuerySourceClient {
             parameters,
             invalidateCache,
             pivotConfiguration: pivotConfiguration ?? undefined,
+            userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
         };
         const { queryUuid } =
             plan === null

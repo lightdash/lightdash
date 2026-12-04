@@ -152,6 +152,7 @@ import { SearchModel } from '../../models/SearchModel';
 import { SpaceModel } from '../../models/SpaceModel';
 import { SchedulerClient } from '../../scheduler/SchedulerClient';
 import { createDashboardChartTiles } from '../../utils/dashboardTileUtils';
+import { withoutComposerChartTiles } from '../../utils/embedComposerChartTiles';
 import { runWithConcurrency } from '../../utils/runWithConcurrency';
 import { getContentWriteAgentIdentity } from '../AiAccessService/agentExecutionContext';
 import { logAgentContentWrite } from '../AiAccessService/logAgentContentWrite';
@@ -2838,7 +2839,10 @@ export class DashboardService
         account: Account,
         dashboardUuidOrSlug: UuidOrSlug,
         dashboard: UpdateDashboard,
-        options?: { projectUuid?: string },
+        options?: {
+            projectUuid?: string;
+            clientShowsComposerChartTiles?: boolean;
+        },
     ): Promise<Dashboard> {
         const { user, embedWriteActions } = await this.getDashboardWriteContext(
             account,
@@ -2889,7 +2893,34 @@ export class DashboardService
             }
         }
 
-        return this.update(user, dashboardUuidOrSlug, dashboard, options);
+        if (!embedWriteActions || options?.clientShowsComposerChartTiles) {
+            return this.update(user, dashboardUuidOrSlug, dashboard, options);
+        }
+
+        // The client was not shown these tiles: leaving them out is no removal
+        const dashboardToSave = isDashboardVersionedFields(dashboard)
+            ? {
+                  ...dashboard,
+                  tiles: [
+                      ...dashboard.tiles,
+                      ...existingDashboardDao.tiles.filter(
+                          (existingTile) =>
+                              isDashboardComposerChartTile(existingTile) &&
+                              !dashboard.tiles.some(
+                                  (tile) => tile.uuid === existingTile.uuid,
+                              ),
+                      ),
+                  ],
+              }
+            : dashboard;
+        return withoutComposerChartTiles(
+            await this.update(
+                user,
+                existingDashboardDao.uuid,
+                dashboardToSave,
+                options,
+            ),
+        );
     }
 
     private async canManageContentAsCode(

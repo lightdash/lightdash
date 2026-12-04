@@ -8,6 +8,7 @@ import { LiveSourceBetaBadge } from '../externalConnections/liveSources/LiveSour
 import { LiveSourceRefreshAction } from '../externalConnections/liveSources/LiveSourceRefreshAction';
 import { LiveSourceSettings } from '../externalConnections/liveSources/LiveSourceSettings';
 import {
+    EmptyLiveSources,
     LiveSourceSummary,
     LiveSourcesTable,
 } from '../externalConnections/liveSources/LiveSourcesView';
@@ -214,8 +215,12 @@ export const MainPane: FC<{
     // Admins manage live sources here: the list on their kind's page,
     // and each source's usage and controls above its explores and fields.
     const liveActions = useLiveSourceActions();
-    const isLiveSourcesPage =
-        !!liveActions && ref?.type === 'kind' && ref.kind === 'live';
+    const isLiveKindPage = ref?.type === 'kind' && ref.kind === 'live';
+    const isLiveSourcesPage = !!liveActions && isLiveKindPage;
+    // Everyone else sees the integrations there until a source is added
+    const isEmptyLiveSourcesPage =
+        isLiveKindPage &&
+        !view.project.sources.some(({ kind }) => kind === 'live');
     // A source shows its usage and controls on its own page, never on its
     // explores', however many it has
     const isLiveSourcePage = ref?.type !== 'kind' && ref?.type !== 'explore';
@@ -255,7 +260,7 @@ export const MainPane: FC<{
     const isWarehouseHome = isWarehousePage && ref?.type !== 'group';
     const title =
         node?.label ??
-        (isLiveSourcesPage
+        (isLiveKindPage
             ? 'Live sources'
             : isExternalSourcesPage
               ? 'External sources'
@@ -286,7 +291,7 @@ export const MainPane: FC<{
                                 >
                                     {title}
                                 </Title>
-                                {isLiveSourcesPage ? (
+                                {isLiveKindPage ? (
                                     <LiveSourceBetaBadge />
                                 ) : null}
                             </Group>
@@ -354,6 +359,8 @@ export const MainPane: FC<{
                                 })
                             }
                         />
+                    ) : isEmptyLiveSourcesPage ? (
+                        <EmptyLiveSources projectUuid={view.project.id} />
                     ) : isExternalSourcesPage ? (
                         <ExternalSourcesTable
                             projectUuid={view.project.id}

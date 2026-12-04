@@ -22,6 +22,7 @@ import {
 import { type UUID } from './api/uuid';
 import { type SchedulerIndexCatalogJobPayload } from './catalog';
 import { type UploadGsheetPayload } from './gdrive';
+import { type NotificationEvent } from './notificationEvents';
 import { type RenameResourcesPayload } from './rename';
 import {
     type BackfillDefaultUserSpacesPayload,
@@ -157,22 +158,6 @@ export type AiAgentEditDbtProjectPipelineJobPayload = TraceTaskBase & {
     script?: string | null;
 };
 
-export type AiAgentMemoryDistillJobPayload = TraceTaskBase & {
-    threadUuid: UUID;
-    // Sweep/manual watermark. Event jobs derive it from the latest successful
-    // turn.
-    sweptUpdatedAt?: string;
-    // Bypass the watermark skip so an already-distilled thread re-distills:
-    // manual trigger, and feedback events (feedback lands in the transcript
-    // without advancing the thread's activity watermark). Optional because
-    // jobs enqueued before this field existed are still in the queue.
-    force?: boolean;
-};
-
-export type AiAgentMemoryConsolidatePartitionJobPayload = TraceTaskBase & {
-    ownerUserUuid: UUID;
-};
-
 export type MobilePushLiveActivityJobPayload = TraceTaskBase & {
     liveActivityUuid: UUID;
 };
@@ -262,6 +247,11 @@ export const EE_SCHEDULER_TASKS = {
     SWEEP_MOBILE_PUSH_LIVE_ACTIVITIES: 'sweepMobilePushLiveActivities',
 } as const;
 
+export type SchedulerPauseNotice = {
+    schedulerUuid: string;
+    event: { type: 'deliveryPaused'; notificationId: string; reason: string };
+};
+
 export type SheetsFailureNotice = {
     schedulerUuid: string;
     event: { type: 'paused'; scheduledTime: string; reason: string };
@@ -272,7 +262,13 @@ export type SheetsFailureNoticePayload = SheetsFailureNotice &
         channel: 'email' | 'slack';
     };
 
+export type HandleNotificationEventPayload = TraceTaskBase & {
+    event: NotificationEvent;
+};
+
 export const SCHEDULER_TASKS = {
+    HANDLE_NOTIFICATION_EVENT: 'handleNotificationEvent',
+    NOTIFY_SCHEDULER_PAUSE_IN_APP: 'notifySchedulerPauseInApp',
     NOTIFY_SHEETS_FAILURE: 'notifySheetsFailure',
     NOTIFY_SHEETS_PAUSE_IN_APP: 'notifySheetsPauseInApp',
     HANDLE_SCHEDULED_DELIVERY: 'handleScheduledDelivery',
@@ -337,6 +333,7 @@ export interface TaskPayloadMap {
     [SCHEDULER_TASKS.SYNC_ANALYTICS_CONTENT]: SyncAnalyticsContentPayload;
     [SCHEDULER_TASKS.CHECK_SEMANTIC_LAYER_DRAFT_IMPACT]: TraceTaskBase;
     [SCHEDULER_TASKS.COMPILE_SEMANTIC_STUDIO_BRANCH]: CompileSemanticStudioBranchPayload;
+    [SCHEDULER_TASKS.HANDLE_NOTIFICATION_EVENT]: HandleNotificationEventPayload;
     [SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY]: ScheduledDeliveryPayload;
     // Legacy individual notification tasks (deprecated)
     [SCHEDULER_TASKS.SEND_SLACK_NOTIFICATION]: SlackNotificationPayload;
@@ -348,6 +345,8 @@ export interface TaskPayloadMap {
     [SCHEDULER_TASKS.SEND_EMAIL_BATCH_NOTIFICATION]: EmailBatchNotificationPayload;
     [SCHEDULER_TASKS.SEND_MSTEAMS_BATCH_NOTIFICATION]: MsTeamsBatchNotificationPayload;
     [SCHEDULER_TASKS.SEND_GOOGLE_CHAT_BATCH_NOTIFICATION]: GoogleChatBatchNotificationPayload;
+    [SCHEDULER_TASKS.NOTIFY_SCHEDULER_PAUSE_IN_APP]: SchedulerPauseNotice &
+        Partial<TraceTaskBase>;
     [SCHEDULER_TASKS.NOTIFY_SHEETS_FAILURE]: SheetsFailureNoticePayload;
     [SCHEDULER_TASKS.NOTIFY_SHEETS_PAUSE_IN_APP]: SheetsFailureNotice &
         Partial<TraceTaskBase>;
@@ -412,9 +411,9 @@ export interface TaskPayloadMap {
     [SCHEDULER_TASKS.SWEEP_STALE_AI_DEEP_RESEARCH_RUNS]: TraceTaskBase;
     [SCHEDULER_TASKS.SWEEP_STALE_AI_EVAL_RUNS]: TraceTaskBase;
     [SCHEDULER_TASKS.SWEEP_AI_AGENT_MEMORY_THREADS]: TraceTaskBase;
-    [SCHEDULER_TASKS.AI_AGENT_MEMORY_DISTILL]: AiAgentMemoryDistillJobPayload;
+    [SCHEDULER_TASKS.AI_AGENT_MEMORY_DISTILL]: TraceTaskBase;
     [SCHEDULER_TASKS.CONSOLIDATE_AI_AGENT_MEMORIES]: TraceTaskBase;
-    [SCHEDULER_TASKS.CONSOLIDATE_AI_AGENT_MEMORY_PARTITION]: AiAgentMemoryConsolidatePartitionJobPayload;
+    [SCHEDULER_TASKS.CONSOLIDATE_AI_AGENT_MEMORY_PARTITION]: TraceTaskBase;
     [SCHEDULER_TASKS.CLEAN_MCP_TOOL_CALLS]: TraceTaskBase;
     [SCHEDULER_TASKS.SUMMARIZE_QUERY_USAGE]: TraceTaskBase;
     [SCHEDULER_TASKS.CLEAN_RATE_COUNTERS]: TraceTaskBase;
@@ -471,9 +470,9 @@ export interface EETaskPayloadMap {
     [EE_SCHEDULER_TASKS.SWEEP_STALE_AI_DEEP_RESEARCH_RUNS]: TraceTaskBase;
     [EE_SCHEDULER_TASKS.SWEEP_STALE_AI_EVAL_RUNS]: TraceTaskBase;
     [EE_SCHEDULER_TASKS.SWEEP_AI_AGENT_MEMORY_THREADS]: TraceTaskBase;
-    [EE_SCHEDULER_TASKS.AI_AGENT_MEMORY_DISTILL]: AiAgentMemoryDistillJobPayload;
+    [EE_SCHEDULER_TASKS.AI_AGENT_MEMORY_DISTILL]: TraceTaskBase;
     [EE_SCHEDULER_TASKS.CONSOLIDATE_AI_AGENT_MEMORIES]: TraceTaskBase;
-    [EE_SCHEDULER_TASKS.CONSOLIDATE_AI_AGENT_MEMORY_PARTITION]: AiAgentMemoryConsolidatePartitionJobPayload;
+    [EE_SCHEDULER_TASKS.CONSOLIDATE_AI_AGENT_MEMORY_PARTITION]: TraceTaskBase;
     [EE_SCHEDULER_TASKS.CLEAN_MCP_TOOL_CALLS]: TraceTaskBase;
     [EE_SCHEDULER_TASKS.SUMMARIZE_QUERY_USAGE]: TraceTaskBase;
     [EE_SCHEDULER_TASKS.CLEAN_RATE_COUNTERS]: TraceTaskBase;

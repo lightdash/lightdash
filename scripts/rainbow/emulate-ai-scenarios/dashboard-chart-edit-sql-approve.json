@@ -3,7 +3,7 @@
     "agent": "Emulated scenarios agent",
     "composerCharts": "default",
     "decision": "approved",
-    "title": "Twin: agent edits a dashboard-owned composer chart's SQL; the user approves",
+    "title": "Twin: agent edits a dashboard-owned fusion query's SQL; the user approves",
     "covers": [
       "#33612 regression",
       "SQL approval"

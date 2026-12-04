@@ -38,9 +38,9 @@ export const getContentToolsSection = ({
 }) => `
 ## Content tools
 
-- Use the content tools when the user's intent is to create or edit saved content: charts, dashboards, SQL charts and composer charts kept in the project. Answers and ad hoc charts come from ${getQueryTools(viaComposerQueries, canRunQuery)}.
+- Use the content tools when the user's intent is to create or edit saved content: charts, dashboards, SQL charts and fusion queries (a.k.a. composer queries) kept in the project. Answers and ad hoc charts come from ${getQueryTools(viaComposerQueries, canRunQuery)}.
 - For chart and dashboard JSON, follow the developing-in-lightdash skill: it holds their shapes and the chart-type references.${getCustomSqlLines(customSqlPermissions)}
-- Before creating a composer chart, read composer-chart-reference in the developing-in-lightdash skill: it says when to create one.
+- A saved fusion query (type composer_chart) is a pipeline of queries with its chart; call it a fusion query when you write to the user. Before creating one, read composer-chart-reference in the developing-in-lightdash skill: it says when to create one.
 - Before saving each new or changed chart, check it once with runContentQuery.
 - After creating or editing content, link the user to the href the tool returns.`;
 
@@ -75,10 +75,10 @@ export const getDocumentToolsSection = ({
 ${getChartPlacement(viaComposerQueries, customCharts)}
 - Keep an existing ${
     customCharts && !viaComposerQueries
-        ? 'composer chart'
-        : 'composer or custom chart'
+        ? 'fusion query (a.k.a. composer query)'
+        : 'fusion query (a.k.a. composer query) or custom chart'
 } in a Document by its tag. A Document cannot hold a new or changed one, so when the user asks for one in a Document, explain that instead of silently changing the chart.
-- These Document rules do not cover dashboards: charts on a dashboard, composer charts included, follow the developing-in-lightdash skill.`;
+- These Document rules do not cover dashboards: charts on a dashboard, fusion queries included, follow the developing-in-lightdash skill.`;
 
 export const DOCUMENT_OFFER_LINE =
     'Want me to turn this analysis into a Document, a shareable report with these charts and a written summary?';

@@ -10,7 +10,6 @@ import type {
     ApiAiAgentAdminConversationsResponse,
     ApiAiAgentAdminEvalPromptsResponse,
     ApiAiAgentAdminEvalsResponse,
-    ApiAiAgentAdminMemoriesResponse,
     ApiAiAgentAdminPromptActivityResponse,
     ApiAiAgentArtifactResponse,
     ApiAiAgentArtifactVizQueryResponse,
@@ -19,7 +18,6 @@ import type {
     ApiAiAgentEvaluationRunResultsResponse,
     ApiAiAgentEvaluationRunSummaryListResponse,
     ApiAiAgentEvaluationSummaryListResponse,
-    ApiAiAgentMemoryResponse,
     ApiAiAgentNodeCitationPipelineResponse,
     ApiAiAgentProjectThreadSummaryListResponse,
     ApiAiAgentReviewItemActivityResponse,
@@ -42,7 +40,6 @@ import type {
     ApiAiAgentThreadShareResponse,
     ApiAiAgentThreadSummaryListResponse,
     ApiAiAgentThreadWorkstreamsResponse,
-    ApiAiAgentUserMemoriesResponse,
     ApiAiCreditDailyUsageResponse,
     ApiAiCreditUsageResponse,
     ApiAiGenerateChartMetadataResponse,
@@ -95,8 +92,11 @@ import type {
     ApiListDataAppVizsResponse,
     ApiListRegistryChartTypesResponse,
     ApiLiveSourceAccessResponse,
+    ApiLiveSourceAsCodeListResponse,
     ApiLiveSourceContentUsageResponse,
     ApiLiveSourceFieldsResponse,
+    ApiLiveSourceModelResponse,
+    ApiLiveSourceModelsResponse,
     ApiLiveSourceRefreshResponse,
     ApiManagedAgentActionResponse,
     ApiManagedAgentRunResponse,
@@ -112,7 +112,6 @@ import type {
     ApiProjectAiCredentialResponse,
     ApiProjectHomepageOrNullResponse,
     ApiProjectHomepageResponse,
-    ApiPromoteAiAgentMemoryResponse,
     ApiPromoteAppDiffResponse,
     ApiPromoteAppResponse,
     ApiReattachableLiveSourcesResponse,
@@ -841,7 +840,10 @@ export type HealthState = {
             enabled: boolean;
         };
         databricks: {
+            /** An instance-wide OAuth client is configured */
             enabled: boolean;
+            /** Projects may set their own OAuth client for user sign-in */
+            allowProjectOauthClient: boolean;
         };
         mobileLogin?: {
             loginExperienceVersion: 1;
@@ -1762,8 +1764,11 @@ type ApiResults =
     | ApiVirtualViewAsCodeUpsertResponse['results']
     | ApiExternalConnectionAsCodeListResponse['results']
     | ApiExternalConnectionAsCodeUpsertResponse['results']
+    | ApiLiveSourceAsCodeListResponse['results']
     | ApiLiveSourceContentUsageResponse['results']
     | ApiLiveSourceFieldsResponse['results']
+    | ApiLiveSourceModelsResponse['results']
+    | ApiLiveSourceModelResponse['results']
     | ApiLiveSourceRefreshResponse['results']
     | ApiLiveSourceAccessResponse['results']
     | ApiExplorePrefixCheckResponse['results']
@@ -1813,9 +1818,6 @@ type ApiResults =
     | ApiDownloadAsyncQueryResults
     | ApiDownloadAsyncQueryResultsAsXlsx
     | ApiAiAgentThreadResponse['results']
-    | ApiAiAgentMemoryResponse['results']
-    | ApiPromoteAiAgentMemoryResponse['results']
-    | ApiAiAgentUserMemoriesResponse['results']
     | ApiAiAgentThreadMessageVizResponse['results']
     | ApiAiAgentThreadMessageVizQueryResponse['results']
     | ApiAiAgentArtifactVizQueryResponse['results']
@@ -1839,7 +1841,6 @@ type ApiResults =
     | ApiAiAgentThreadDumpResponse['results']
     | ApiAiAgentAdminEvalPromptsResponse['results']
     | ApiAiAgentAdminEvalsResponse['results']
-    | ApiAiAgentAdminMemoriesResponse['results']
     | ApiAiAgentAdminPromptActivityResponse['results']
     | ApiMcpActivityResponse['results']
     | ApiMcpActivityStatsResponse['results']

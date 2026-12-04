@@ -554,7 +554,7 @@ describe('validatePromptContextAccess for composer charts', () => {
         });
 
         await expect(validate([item], ['space-1'])).rejects.toThrow(
-            'Composer charts are not available in embedded AI',
+            ForbiddenError,
         );
     });
 });

@@ -1,4 +1,5 @@
 import moment from 'moment-timezone';
+import { unmarkBraces } from '../templating/liquidSql';
 import { SupportedDbtAdapter } from '../types/dbt';
 import { CompileError } from '../types/errors';
 import {
@@ -249,7 +250,7 @@ const validateAndSanitizeNumber = (value: unknown): number => {
     const num = Number(value);
     if (Number.isNaN(num) || !Number.isFinite(num)) {
         throw new CompileError(
-            `Invalid number value in filter: "${value}". Expected a valid number.`,
+            `Invalid number value in filter: "${unmarkBraces(String(value))}". Expected a valid number.`,
         );
     }
     return num;

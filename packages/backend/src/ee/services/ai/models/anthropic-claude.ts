@@ -71,8 +71,10 @@ export const getAnthropicModel = (
         );
     }
 
-    const reasoningStyle = preset.reasoningStyle ?? 'budget';
-    const effort = options?.reasoningEffort ?? 'medium';
+    const acceptsEffort =
+        preset.supportsReasoning && preset.reasoningStyle === 'adaptive';
+    const effort =
+        options?.reasoningEffort ?? (reasoningEnabled ? 'high' : 'medium');
 
     return {
         model,
@@ -87,6 +89,8 @@ export const getAnthropicModel = (
         },
         providerOptions: {
             [PROVIDER]: {
+                // Omitting the effort would leave it to the model's own default.
+                ...(acceptsEffort && { effort }),
                 ...(preset.providerOptions || {}),
                 ...(contextManagementEnabled && {
                     contextManagement: {
@@ -114,20 +118,14 @@ export const getAnthropicModel = (
                     },
                 }),
                 ...(reasoningEnabled &&
-                    (reasoningStyle === 'adaptive'
+                    (acceptsEffort
                         ? {
-                              // Claude Opus 4.7 (and newer adaptive-thinking
-                              // models) reject `thinking.type: 'enabled'` and
-                              // require `thinking.type: 'adaptive'` paired with
-                              // `output_config.effort`. The `clear_thinking_20251015`
-                              // context-management edit added above also
-                              // requires a `thinking` field on the request, so
-                              // we MUST set adaptive here — sending neither, or
-                              // sending enabled, both produce a 400.
-                              // @ai-sdk/anthropic exposes the adaptive variant
-                              // from 3.0.62+.
-                              effort,
-                              thinking: { type: 'adaptive' as const },
+                              // Claude 4.7+ models reject `enabled`, and the
+                              // clear_thinking edit above needs this field.
+                              thinking: {
+                                  type: 'adaptive' as const,
+                                  display: 'summarized' as const,
+                              },
                           }
                         : {
                               thinking: {

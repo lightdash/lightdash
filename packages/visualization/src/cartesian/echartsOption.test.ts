@@ -26,6 +26,7 @@ import { describe, expect, test } from 'vitest';
 import {
     applyConditionalFormattingToStackedSeries,
     applyLegendPlacementToGrid,
+    applyLegendSpaceToGrid,
     composeLegendConfig,
     filterSeriesWithNoData,
     getAxisDefaultMaxValue,
@@ -35,6 +36,7 @@ import {
     getCartesianLabelPosition,
     getCategoryDateAxisConfig,
     getEchartsSeriesFromPivotedData,
+    getHorizontalLegendLayout,
     getLongestLabelsForAxis,
     getMinAndMaxValues,
     getNiceTickBound,
@@ -2752,6 +2754,121 @@ describe('composeLegendConfig', () => {
         );
         expect(result.tooltip).toEqual({ show: false });
         expect(result.textStyle).toEqual(legendStyle.textStyle);
+    });
+});
+
+describe('getHorizontalLegendLayout', () => {
+    const style = getLegendStyle('square');
+    // 30 chars measure 210px headless, so an item is 229px plus a 16px gap
+    const labels = (count: number) =>
+        Array.from({ length: count }, (_, i) => `series ${i}`.padEnd(30, 'x'));
+    const layout = (
+        legend: Record<string, unknown>,
+        count: number,
+        width: number | null,
+        height = 400,
+    ) =>
+        getHorizontalLegendLayout(
+            { orient: 'horizontal', top: 0, ...legend },
+            style,
+            labels(count),
+            width === null ? null : { width, height },
+        );
+
+    test('a scrolling legend takes one row at the top', () => {
+        expect(layout({ type: 'scroll' }, 30, 500)).toEqual({
+            edge: 'top',
+            size: 22,
+            forceScroll: false,
+        });
+    });
+
+    test('a wrapped legend grows with the rows it wraps to', () => {
+        // 3 items per 750px row
+        expect(layout({ type: 'plain' }, 3, 750)?.size).toBe(22);
+        expect(layout({ type: 'plain' }, 7, 750)).toEqual({
+            edge: 'top',
+            size: 78,
+            forceScroll: false,
+        });
+        // ECharts wraps when the type is unset
+        expect(layout({}, 7, 500, 600)?.size).toBe(106);
+    });
+
+    test('a legend width or side offset narrows the rows', () => {
+        expect(layout({ type: 'plain', width: '300px' }, 3, 750)?.size).toBe(
+            78,
+        );
+        expect(layout({ type: 'plain', left: '50%' }, 3, 750)?.size).toBe(78);
+    });
+
+    test('a wrapped legend over half the height scrolls instead', () => {
+        // An unset type wraps too, with a quarter of the height
+        expect(layout({}, 7, 750, 300)?.forceScroll).toBe(true);
+        expect(layout({ type: 'plain' }, 7, 750, 300)?.forceScroll).toBe(false);
+        expect(layout({ type: 'plain' }, 7, 750, 150)).toEqual({
+            edge: 'top',
+            size: 22,
+            forceScroll: true,
+        });
+    });
+
+    test('a wrapped legend keeps one row when the size is unknown', () => {
+        expect(layout({ type: 'plain' }, 30, null)).toEqual({
+            edge: 'top',
+            size: 22,
+            forceScroll: false,
+        });
+    });
+
+    test('a bottom offset anchors the legend to the bottom edge', () => {
+        expect(
+            layout({ type: 'scroll', top: undefined, bottom: '10px' }, 3, 500),
+        ).toEqual({ edge: 'bottom', size: 32, forceScroll: false });
+    });
+
+    test('vertical and percentage-positioned legends are left alone', () => {
+        expect(layout({ orient: 'vertical' }, 3, 500)).toBeNull();
+        expect(layout({ top: '50%' }, 3, 500)).toBeNull();
+    });
+});
+
+describe('applyLegendSpaceToGrid', () => {
+    const grid = {
+        containLabel: true,
+        left: '25px',
+        right: '25px',
+        top: '30px',
+        bottom: '30px',
+    };
+    const top = (size: number) =>
+        ({ edge: 'top', size, forceScroll: false }) as const;
+
+    test('keeps the fixed top spacing for legends up to two rows', () => {
+        expect(applyLegendSpaceToGrid(grid, null, true).top).toBe('70px');
+        expect(applyLegendSpaceToGrid(grid, top(22), true).top).toBe('70px');
+        expect(applyLegendSpaceToGrid(grid, top(50), true).top).toBe('70px');
+    });
+
+    test('clears a taller top legend', () => {
+        expect(applyLegendSpaceToGrid(grid, top(78), true).top).toBe('94px');
+    });
+
+    test('reserves the bottom instead of the top for a bottom legend', () => {
+        expect(
+            applyLegendSpaceToGrid(
+                grid,
+                { edge: 'bottom', size: 22, forceScroll: false },
+                true,
+            ),
+        ).toEqual({ ...grid, bottom: '60px' });
+    });
+
+    test('leaves the grid alone when hidden or set by the user', () => {
+        expect(applyLegendSpaceToGrid(grid, top(78), false)).toEqual(grid);
+        expect(
+            applyLegendSpaceToGrid(grid, top(78), true, { top: '30px' }),
+        ).toEqual(grid);
     });
 });
 

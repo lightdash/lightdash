@@ -139,7 +139,6 @@ const studioInput = (canRunSql: boolean): LoadoutInput => ({
     enablePageTools: false,
     customSkills: [],
     projectContextEnabled: false,
-    aiAgentMemoryEnabled: false,
     requestingUser: null,
     mcpToolNames: [],
     attachedMcpServerCount: 0,

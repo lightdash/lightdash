@@ -428,6 +428,10 @@
     overflow-y: auto;
     min-height: 0;
     padding: var(--mantine-spacing-xl);
+
+    > * {
+        flex-shrink: 0;
+    }
 }
 
 .listDetailFooter {

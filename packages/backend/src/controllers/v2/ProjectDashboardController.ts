@@ -29,6 +29,7 @@ import {
 import express from 'express';
 import { toSessionUser } from '../../auth/account';
 import { requireOAuthScopeOperation } from '../../auth/oauthScopes/unchecked';
+import { clientShowsComposerChartTiles } from '../../utils/embedComposerChartTiles';
 import {
     allowApiKeyAuthentication,
     isAuthenticated,
@@ -170,6 +171,8 @@ export class ProjectDashboardControllerV2 extends BaseController {
                 .getDashboardService()
                 .updateFromAccount(req.account!, dashboardUuidOrSlug, body, {
                     projectUuid,
+                    clientShowsComposerChartTiles:
+                        clientShowsComposerChartTiles(req),
                 }),
         };
     }

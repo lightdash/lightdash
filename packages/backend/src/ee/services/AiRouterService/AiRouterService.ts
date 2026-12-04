@@ -385,7 +385,8 @@ export class AiRouterService extends BaseService {
             const projectAgents = await this.aiAgentService.getAvailableAgents(
                 organizationUuid,
                 account.user.userUuid,
-                { aiRequireOAuth: false },
+                // Per-user access check, so admin-only agents the editor offers stay taggable.
+                { aiRequireOAuth: true },
                 { projectFilter: { projectUuid } },
             );
             const projectAgentUuids = new Set(
@@ -395,10 +396,21 @@ export class AiRouterService extends BaseService {
                 (agentUuid) => !projectAgentUuids.has(agentUuid),
             );
             if (invalid.length > 0) {
+                // Tags are stored in the text as `@[Agent Name](agent-uuid)`.
+                const taggedNames = new Map(
+                    [
+                        ...body.instruction.matchAll(
+                            /@\[([^\]]+)\]\(([^)]+)\)/g,
+                        ),
+                    ].map((match) => [match[2], match[1]]),
+                );
                 throw new ParameterError(
-                    `Tagged agents do not belong to this project: ${invalid.join(
-                        ', ',
-                    )}`,
+                    `Tagged agents are no longer available in this project: ${invalid
+                        .map(
+                            (agentUuid) =>
+                                taggedNames.get(agentUuid) ?? agentUuid,
+                        )
+                        .join(', ')}. Remove the tag and tag the agent again.`,
                 );
             }
         }

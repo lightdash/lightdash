@@ -514,6 +514,7 @@ import { AWS_WEB_IDENTITY_MESSAGES } from '../../utils/awsWebIdentity/messages';
 import { assertValidPersistedBigquerySsoKeyfile } from '../../utils/bigquerySsoCredentials';
 import { buildCacheHash, getCacheUserUuid } from '../../utils/cacheUtils';
 import { metricQueryWithLimit as applyMetricQueryLimit } from '../../utils/csvLimitUtils';
+import { getProjectDatabricksUserOauthClientId } from '../../utils/databricksUserOAuthClient';
 import { omitDbtEnvironment } from '../../utils/dbtProjectConfig';
 import { isExploreOfDisabledLiveIntegration } from '../../utils/disabledLiveIntegrations';
 import { redactExploreSql, redactFieldSql } from '../../utils/embedCompiledSql';
@@ -569,8 +570,11 @@ import {
 } from '../MultiConnectionCompiler/MultiConnectionCompiler';
 import { resolveOrganizationExportLimits } from '../OrganizationSettingsService/resolveExportLimits';
 import { type PermissionsService } from '../PermissionsService/PermissionsService';
-import { compileLiveMetricQuery } from '../QuerySourceService/live/explores/build';
 import { assertLiveQuery } from '../QuerySourceService/live/explores/definition';
+import {
+    getSingleLiveFetch,
+    planLiveQuery,
+} from '../QuerySourceService/live/pipeline/plan';
 import { getLiveIntegration } from '../QuerySourceService/live/registry';
 import { resolveCliPreviewDeploy } from '../resolveCliPreviewDeploy';
 import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
@@ -5109,8 +5113,7 @@ export class ProjectService
     ): Promise<{
         projectName: string;
         serverHostName: string;
-        oauthClientId?: string;
-        oauthClientSecret?: string;
+        userOauthClientId: string | null;
     }> {
         const project = await this.getProject(projectUuid, account);
         const credentials =
@@ -5128,9 +5131,50 @@ export class ProjectService
         return {
             projectName: project.name,
             serverHostName: credentials.serverHostName,
-            oauthClientId: credentials.oauthClientId,
-            oauthClientSecret: credentials.oauthClientSecret,
+            userOauthClientId:
+                getProjectDatabricksUserOauthClientId(credentials),
         };
+    }
+
+    /**
+     * Signing in with an OAuth client that is not saved on the project is how
+     * an admin tries a client out, so it needs the right to configure one.
+     */
+    async assertCanUseUnsavedDatabricksOauthClient(
+        account: Account,
+        projectUuid: string | undefined,
+    ): Promise<void> {
+        assertIsAccountWithOrg(account);
+        const ability = this.createAuditedAbility(account);
+        if (projectUuid === undefined) {
+            if (
+                ability.cannot(
+                    'create',
+                    subject('Project', {
+                        organizationUuid: account.organization.organizationUuid,
+                        type: ProjectType.DEFAULT,
+                    }),
+                )
+            ) {
+                throw new ForbiddenError();
+            }
+            return;
+        }
+        const project = await this.projectModel.getSummary(projectUuid);
+        if (
+            ability.cannot(
+                'update',
+                subject('Project', {
+                    organizationUuid: project.organizationUuid,
+                    projectUuid: project.projectUuid,
+                    upstreamProjectUuid: project.upstreamProjectUuid,
+                    type: project.type,
+                    createdByUserUuid: project.createdByUserUuid,
+                }),
+            )
+        ) {
+            throw new ForbiddenError();
+        }
     }
 
     private async copyPreviewDbtSources({
@@ -10196,12 +10240,13 @@ export class ProjectService
         assertLiveQuery(explore, metricQuery, {
             isPivoted: !!pivotConfiguration,
         });
-        const { query } = compileLiveMetricQuery({
-            explore,
-            metricQuery,
-            timezone,
-            now: new Date(),
-        });
+        // The vendor's request as the planner sends it: bins become the
+        // dimensions they bin, which the composer step regroups
+        const {
+            compiled: { query },
+        } = getSingleLiveFetch(
+            planLiveQuery({ explore, metricQuery, timezone, now: new Date() }),
+        );
         if (this.cannotViewEmbedCompiledSql(account, projectUuid)) {
             return { query: '', parameterReferences: [] };
         }
@@ -12864,6 +12909,7 @@ export class ProjectService
                 const cteWithLimit = applyLimitToSqlQuery({
                     sqlQuery: sql,
                     limit: maxLimit,
+                    adapterType: warehouseClient.getAdapterType(),
                 });
 
                 const results = await warehouseClient.runQuery(
@@ -12891,8 +12937,6 @@ export class ProjectService
     }> {
         const { organizationUuid } =
             await this.projectModel.getSummary(projectUuid);
-
-        const query = applyLimitToSqlQuery({ sqlQuery: sql, limit });
 
         return this.warehouseClientFactory.withWarehouseClient(
             {
@@ -12933,6 +12977,12 @@ export class ProjectService
                         usingStreaming: true,
                         onboardingFlow: 'new',
                     },
+                });
+
+                const query = applyLimitToSqlQuery({
+                    sqlQuery: sql,
+                    limit,
+                    adapterType: warehouseClient.getAdapterType(),
                 });
 
                 this.logger.debug(`Stream query against warehouse`);
@@ -17474,7 +17524,19 @@ export class ProjectService
         ) {
             throw new ForbiddenError();
         }
-        return this.projectModel.getProjectAccess(projectUuid);
+        const members = await this.projectModel.getProjectAccess(projectUuid);
+        // Emails are only for users who manage project access (the same check
+        // as granting, updating and revoking it). Everyone else who can view
+        // the project still gets the list, without emails.
+        if (
+            auditedAbility.can(
+                'manage',
+                subject('Project', { organizationUuid, projectUuid }),
+            )
+        ) {
+            return members;
+        }
+        return members.map((member) => ({ ...member, email: '' }));
     }
 
     async createProjectAccess(

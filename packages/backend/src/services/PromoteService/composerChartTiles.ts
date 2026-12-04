@@ -49,7 +49,7 @@ const assertCheckedOwner = (
 ) => {
     if (!isEqual(source.owner, sourceOwners.get(source.uuid))) {
         throw new ConflictError(
-            'A composer chart on this dashboard moved during the promotion. Try again.',
+            'A fusion query on this dashboard moved during the promotion. Try again.',
         );
     }
 };
@@ -93,7 +93,7 @@ export const getComposerChartChanges = async (
                 (promoted.spacePath === null ? 'dashboard' : 'space')
         ) {
             throw new AlreadyExistsError(
-                `Composer chart "${source.slug}" already belongs to a ${identity.owner.type} in the upstream project`,
+                `Fusion query "${source.slug}" already belongs to a ${identity.owner.type} in the upstream project`,
             );
         }
         if (!identity || identity.deleted) {
@@ -104,7 +104,7 @@ export const getComposerChartChanges = async (
                 identity.owner.dashboardUuid !== upstream.dashboardUuid
             ) {
                 throw new AlreadyExistsError(
-                    `Composer chart "${source.slug}" already belongs to another dashboard in the upstream project`,
+                    `Fusion query "${source.slug}" already belongs to another dashboard in the upstream project`,
                 );
             }
             const current = await composerChartModel.get(identity.uuid);
@@ -203,7 +203,7 @@ export const upsertComposerCharts = async (
                 );
                 if (current.type !== 'space') {
                     throw new AlreadyExistsError(
-                        `Composer chart "${data.slug}" already belongs to a dashboard in the upstream project`,
+                        `Fusion query "${data.slug}" already belongs to a dashboard in the upstream project`,
                     );
                 }
                 if (current.spaceUuid !== target.spaceUuid) {

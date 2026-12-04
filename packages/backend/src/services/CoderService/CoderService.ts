@@ -3351,7 +3351,7 @@ export class CoderService extends BaseService {
                     );
                 if (!identity || identity.deleted) {
                     throw new NotFoundError(
-                        `Composer chart with slug "${slug}" not found`,
+                        `Fusion query with slug "${slug}" not found`,
                     );
                 }
                 const { versionUuid } = await this.composerChartModel.get(
@@ -3613,7 +3613,7 @@ export class CoderService extends BaseService {
         await this.assertCanDownloadContentAsCode(
             user,
             projectUuid,
-            'You are not allowed to download composer charts',
+            'You are not allowed to download fusion queries',
         );
         return this.findComposerChartsAsCode(
             account,
@@ -3774,7 +3774,7 @@ export class CoderService extends BaseService {
         );
         if (file.contentType !== ContentAsCodeType.COMPOSER_CHART) {
             throw new ParameterError(
-                `Composer chart "${slug}" must have contentType ${ContentAsCodeType.COMPOSER_CHART}`,
+                `Fusion query "${slug}" must have contentType ${ContentAsCodeType.COMPOSER_CHART}`,
             );
         }
 
@@ -3787,7 +3787,7 @@ export class CoderService extends BaseService {
             (await this.composerChartModel.isChartUuid(projectUuid, slug))
         ) {
             throw new ParameterError(
-                `Composer chart slug "${slug}" is another composer chart's uuid, so a link to the chart would open that chart. Use a different slug.`,
+                `Fusion query slug "${slug}" is another fusion query's uuid, so a link with this slug would open that one. Use a different slug.`,
             );
         }
         const dashboardSlug = file.dashboardSlug ?? null;
@@ -3825,7 +3825,7 @@ export class CoderService extends BaseService {
             }))
         ) {
             throw new ForbiddenError(
-                `Composer charts are not enabled for this organization, so composer chart "${slug}" cannot be created or changed`,
+                `Saved fusion queries are not enabled for this organization, so "${slug}" cannot be created or changed`,
                 { featureFlagId: FeatureFlags.ComposerCharts },
             );
         }
@@ -3979,7 +3979,7 @@ export class CoderService extends BaseService {
         const assertUploadSpacePath = async () => {
             if (file.spaceSlug.trim() === '') {
                 throw new ParameterError(
-                    `Composer chart "${slug}" needs a spaceSlug or a dashboardSlug`,
+                    `Fusion query "${slug}" needs a spaceSlug or a dashboardSlug`,
                 );
             }
             const path = getLtreePathFromContentAsCodePath(file.spaceSlug);
@@ -4003,7 +4003,7 @@ export class CoderService extends BaseService {
             }
             if (spaces.length > 1) {
                 throw new ParameterError(
-                    `More than one space has the path "${getContentAsCodePathFromLtreePath(spaces[0].path)}", so composer chart "${slug}" cannot be uploaded to "${file.spaceSlug}". Rename one of those spaces.`,
+                    `More than one space has the path "${getContentAsCodePathFromLtreePath(spaces[0].path)}", so fusion query "${slug}" cannot be uploaded to "${file.spaceSlug}". Rename one of those spaces.`,
                 );
             }
         };
@@ -5022,16 +5022,7 @@ export class CoderService extends BaseService {
             merge,
         };
 
-        // Access block preflight runs before any write; dashboard-owned
-        // chart definitions are not grantable and reject one outright.
-        if (
-            chartAsCode.access !== undefined &&
-            chartAsCode.dashboardSlug !== undefined
-        ) {
-            throw new ParameterError(
-                `Chart ${slug} is saved in a dashboard and cannot carry an access block`,
-            );
-        }
+        // Access block preflight runs before any write
         const directAccessAssignments = await this.prepareDirectAccessReplace({
             user,
             organizationUuid: project.organizationUuid,
@@ -5055,6 +5046,17 @@ export class CoderService extends BaseService {
             );
         }
         const [chart] = existingCharts;
+        // Dashboard-owned charts are not grantable, but an empty block may
+        // still clear the grants a chart kept from before it moved into one.
+        if (
+            chartAsCode.access !== undefined &&
+            (chartAsCode.dashboardSlug ||
+                (chart?.dashboardUuid && directAccessAssignments?.length))
+        ) {
+            throw new ParameterError(
+                `Chart ${slug} is saved in a dashboard and cannot carry an access block`,
+            );
+        }
         const grantAccount =
             options.account?.authentication.type === 'oauth' &&
             options.account.authentication.agentConnectionGrant

@@ -138,13 +138,21 @@ export const LiveSourceAuthCard: FC<{
                                     size="xs"
                                     w={SETTINGS_FIELD_WIDTH}
                                     aria-label={`New ${tokenLabel}`}
-                                    placeholder="Leave empty to keep the saved key"
+                                    placeholder={
+                                        connection.hasSecret
+                                            ? 'Leave empty to keep the saved key'
+                                            : 'Paste the key to connect'
+                                    }
                                     autoComplete="off"
                                     {...form.getInputProps('token')}
                                 />
                             ) : (
                                 // A note that a key exists, not the key: dimmed like "Never"
-                                <SettingsValue isEmpty>Saved</SettingsValue>
+                                <SettingsValue isEmpty>
+                                    {connection.hasSecret
+                                        ? 'Saved'
+                                        : 'Not connected'}
+                                </SettingsValue>
                             )}
                         </SettingsRow>
                     ) : (
@@ -160,6 +168,11 @@ export const LiveSourceAuthCard: FC<{
                                 >
                                     Sign in again
                                 </Button>
+                            ) : !connection.hasSecret ? (
+                                // Uploaded as code: it connects by signing in
+                                <SettingsValue isEmpty>
+                                    Not connected
+                                </SettingsValue>
                             ) : connection.targetLabel ? (
                                 <SettingsValue>
                                     {connection.targetLabel}

@@ -1,6 +1,6 @@
 ---
 name: query-pipelines
-description: Rules and examples for building node pipelines with the `query` tool (`semanticLayer`, `merge`, `duckdb`, `python`, `sql`, `external`), covering node choice, merges, custom metrics, period comparisons, field selection and follow-ups. For sessions that have the `query` tool; read it before the first `query` call.
+description: Rules and examples for building node pipelines with the `query` tool (`semanticLayer`, `merge`, `duckdb`, `python`, `sql`, `external`), covering node choice, merges, custom metrics, period comparisons, field selection, follow-ups and charting a result. For sessions that have the `query` tool; read it before the first `query` call.
 availability: [mcp]
 ---
 
@@ -28,6 +28,11 @@ availability: [mcp]
 - Field `hints` are written for you and override the field description.
 - For date dimensions, pick the granularity the user asked for (`order_date_month` over `order_date` for "by month").
 - When base and joined tables have similar field names, use the one at the node's semantic level.
+
+# Charting a result
+
+- To show a chart, call `render_chart` with `node: { sessionId, nodeId, vizConfig }`: the `sessionId` from the `query` result and any saved node, usually the terminal node.
+- `vizConfig` references the node's result columns as the `query` result lists them: `{ "type": "bar", "x": "orders_status", "y": ["orders_total_revenue"], "groupBy": null, "labels": { "x": "Status", "y": "Revenue" } }`. Types: `table`, `bar`, `line`, `area`, `scatter`, `pie`, `funnel`; `groupBy` splits series and needs explicit `x` and `y`.
 
 # Examples
 

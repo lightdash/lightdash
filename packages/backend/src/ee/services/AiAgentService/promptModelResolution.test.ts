@@ -45,6 +45,7 @@ const buildService = ({
         async (_args: { modelConfig: AiAgentModelConfig | null }) => promptUuid,
     );
     const service = new AiAgentService({
+        lightdashConfig: { mode: 'default' },
         aiAgentModel: {
             getAgent: vi.fn(async () => ({
                 uuid: agentUuid,

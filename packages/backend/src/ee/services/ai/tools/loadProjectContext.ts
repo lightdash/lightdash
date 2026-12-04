@@ -2,12 +2,12 @@ import {
     formatAiProjectContextObjectRef,
     loadProjectContextToolDefinition,
     serializeAiProjectContextObjectRef,
+    type ProjectContextEntry,
     type ToolLoadProjectContextOutput,
     type ToolLoadProjectContextStructuredContent,
 } from '@lightdash/common';
 import { tool } from 'ai';
 import Logger from '../../../../logging/logger';
-import { renderMemoryBlockWithDetails } from '../utils/memoryBlock';
 import type {
     ExecuteStructuredToolResult,
     ExecuteToolErrorResult,
@@ -15,12 +15,6 @@ import type {
 import { toModelOutput } from '../utils/toModelOutput';
 import { toolErrorOutput } from '../utils/toolErrorHandler';
 import { filterProjectContext } from './filterProjectContext';
-import type { ProjectContextSearchEntry } from './memoryProjectContext';
-
-const MEMORY_AWARE_DESCRIPTION =
-    "Load the project's curated business context and memories. Prefer `patterns`, which load only the entries relevant to the question.";
-
-type MemoryEntry = Extract<ProjectContextSearchEntry, { source: 'memory' }>;
 
 type LoadedStructuredContent = Extract<
     ToolLoadProjectContextStructuredContent,
@@ -42,38 +36,13 @@ type LoadProjectContextResult =
       >
     | ExecuteToolErrorResult;
 
-const isMemoryEntry = (
-    entry: ProjectContextSearchEntry,
-): entry is MemoryEntry => entry.source === 'memory';
-
-const renderMemories = (
-    entries: ProjectContextSearchEntry[],
-    getContent: (entry: MemoryEntry) => string,
-) =>
-    renderMemoryBlockWithDetails(
-        entries.filter(isMemoryEntry).map((entry) => ({
-            slug: entry.id,
-            content: getContent(entry),
-            scope: entry.memoryScope,
-            objects: entry.objects,
-            ageDays: entry.memoryAgeDays,
-        })),
-    );
-
 export const renderProjectContextEntries = (
-    entries: ProjectContextSearchEntry[],
+    entries: ProjectContextEntry[],
 ): string => {
     if (entries.length === 0) {
         return 'No project context is configured for this project.';
     }
-    const context = entries
-        .filter(
-            (
-                entry,
-            ): entry is ProjectContextSearchEntry & {
-                source?: 'context';
-            } => entry.source !== 'memory',
-        )
+    return entries
         .map((entry) => {
             const terms =
                 entry.terms.length > 0
@@ -83,97 +52,55 @@ export const renderProjectContextEntries = (
                 entry.objects.length > 0
                     ? ` refs: ${entry.objects.map(formatAiProjectContextObjectRef).join(', ')};`
                     : '';
-            const source = entry.source ? ' source: context;' : '';
-            const prefix = `- id: ${entry.id};${source} kind: ${entry.kind};${terms}${refs}`;
+            const prefix = `- id: ${entry.id}; kind: ${entry.kind};${terms}${refs}`;
             return `${prefix} content: ${entry.content}`;
         })
         .join('\n');
-    const memoryBlock = renderMemories(entries, (entry) => entry.content);
-
-    return [context, memoryBlock.block].filter(Boolean).join('\n');
 };
 
 const toLoadedEntry = (
-    entry: ProjectContextSearchEntry,
-): LoadedStructuredContent['entries'][number] =>
-    isMemoryEntry(entry)
-        ? {
-              id: entry.id,
-              source: 'memory',
-              scope: entry.memoryScope,
-              ageDays: entry.memoryAgeDays,
-              objects: entry.objects,
-              content: entry.content,
-          }
-        : {
-              id: entry.id,
-              source: 'context',
-              kind: entry.kind,
-              terms: entry.terms,
-              objects: entry.objects,
-              content: entry.content,
-          };
+    entry: ProjectContextEntry,
+): LoadedStructuredContent['entries'][number] => ({
+    id: entry.id,
+    source: 'context',
+    kind: entry.kind,
+    terms: entry.terms,
+    objects: entry.objects,
+    content: entry.content,
+});
 
 // When patterns match nothing, list the available entries (id/kind/terms) so
 // the agent can retry with broader patterns or load everything — cheaper than
 // silently dumping the whole context.
-const renderNoMatch = (all: ProjectContextSearchEntry[]) => {
-    const context = all
-        .filter((entry) => entry.source !== 'memory')
+const renderNoMatch = (all: ProjectContextEntry[]) => {
+    const inventory = all
         .map((entry) => {
             const terms =
                 entry.terms.length > 0
                     ? ` terms: ${entry.terms.join(', ')};`
                     : '';
-            const source = entry.source ? ` source: ${entry.source};` : '';
-            return `- id: ${entry.id};${source} kind: ${entry.kind};${terms}`;
+            return `- id: ${entry.id}; kind: ${entry.kind};${terms}`;
         })
         .join('\n');
-    const memoryBlock = renderMemories(all, (entry) =>
-        entry.terms.length > 0
-            ? `Available search terms: ${entry.terms.join(', ')}`
-            : 'No search terms.',
-    );
-    const inventory = [context, memoryBlock.block].filter(Boolean).join('\n');
-
-    return {
-        result: `No context entry matched your patterns. Retry with broader patterns, or call again without patterns to load all ${all.length} entries:\n${inventory}`,
-        renderedMemoryCount: memoryBlock.renderedCount,
-        truncationNote: memoryBlock.truncationNote,
-    };
+    return `No context entry matched your patterns. Retry with broader patterns, or call again without patterns to load all ${all.length} entries:\n${inventory}`;
 };
 
 const toAvailableEntry = (
-    entry: ProjectContextSearchEntry,
-): NoMatchStructuredContent['available'][number] =>
-    isMemoryEntry(entry)
-        ? {
-              id: entry.id,
-              source: 'memory',
-              scope: entry.memoryScope,
-              ageDays: entry.memoryAgeDays,
-              objects: entry.objects,
-              terms: entry.terms,
-          }
-        : {
-              id: entry.id,
-              source: 'context',
-              kind: entry.kind,
-              terms: entry.terms,
-          };
+    entry: ProjectContextEntry,
+): NoMatchStructuredContent['available'][number] => ({
+    id: entry.id,
+    source: 'context',
+    kind: entry.kind,
+    terms: entry.terms,
+});
 
 export const getLoadProjectContext = ({
     getDocument,
-    includeMemories = false,
-    onEntriesLoaded,
 }: {
-    getDocument: () => Promise<ProjectContextSearchEntry[]>;
-    includeMemories?: boolean;
-    onEntriesLoaded?: (entries: ProjectContextSearchEntry[]) => Promise<void>;
+    getDocument: () => Promise<ProjectContextEntry[]>;
 }) =>
     tool({
         ...loadProjectContextToolDefinition.for('agent'),
-        ...(includeMemories ? { description: MEMORY_AWARE_DESCRIPTION } : {}),
         execute: async ({ patterns }): Promise<LoadProjectContextResult> => {
             try {
                 const entries = await getDocument();
@@ -184,17 +111,8 @@ export const getLoadProjectContext = ({
                 // Patterns given but nothing matched: surface the available
                 // entries instead of an empty result.
                 if (patterns?.length && selected.length === 0) {
-                    const rendered = renderNoMatch(entries);
-                    // Mirror the inventory as printed: context entries, then
-                    // the memories the block had room for.
-                    const availableEntries = [
-                        ...entries.filter((entry) => !isMemoryEntry(entry)),
-                        ...entries
-                            .filter(isMemoryEntry)
-                            .slice(0, rendered.renderedMemoryCount),
-                    ];
                     return {
-                        result: rendered.result,
+                        result: renderNoMatch(entries),
                         metadata: {
                             status: 'success',
                             entryIds: [],
@@ -203,19 +121,10 @@ export const getLoadProjectContext = ({
                         structuredContent: {
                             outcome: 'no_match',
                             totalEntries: entries.length,
-                            available: availableEntries.map(toAvailableEntry),
-                            truncationNote: rendered.truncationNote,
+                            available: entries.map(toAvailableEntry),
+                            truncationNote: null,
                         },
                     };
-                }
-
-                try {
-                    await onEntriesLoaded?.(selected);
-                } catch (error) {
-                    Logger.warn(
-                        '[ProjectContext] failed to record loaded entries',
-                        error,
-                    );
                 }
 
                 const approxTokens = Math.ceil(
@@ -228,7 +137,6 @@ export const getLoadProjectContext = ({
                             e.objects
                                 .map(serializeAiProjectContextObjectRef)
                                 .join(' ').length +
-                            (e.source?.length ?? 0) +
                             32,
                         0,
                     ) / 4,
@@ -243,18 +151,6 @@ export const getLoadProjectContext = ({
                     } ids=${entryIds.join(',')}`,
                 );
 
-                // Mirror the entries as printed: context entries, then the
-                // memories the block had room for.
-                const memoryBlock = renderMemories(
-                    selected,
-                    (entry) => entry.content,
-                );
-                const loadedEntries = [
-                    ...selected.filter((entry) => !isMemoryEntry(entry)),
-                    ...selected
-                        .filter(isMemoryEntry)
-                        .slice(0, memoryBlock.renderedCount),
-                ];
                 return {
                     result: renderProjectContextEntries(selected),
                     metadata: {
@@ -264,8 +160,8 @@ export const getLoadProjectContext = ({
                     },
                     structuredContent: {
                         outcome: 'loaded',
-                        entries: loadedEntries.map(toLoadedEntry),
-                        truncationNote: memoryBlock.truncationNote,
+                        entries: selected.map(toLoadedEntry),
+                        truncationNote: null,
                     },
                 };
             } catch (error) {

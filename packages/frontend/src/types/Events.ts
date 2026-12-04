@@ -130,6 +130,8 @@ export enum EventName {
     UPDATE_DASHBOARD_NAME_CLICKED = 'update_dashboard_name.click',
     DOCUMENTATION_BUTTON_CLICKED = 'documentation_button.click',
     TRY_DEMO_CLICKED = 'try_demo.clicked',
+    DEMO_ACTION_REFUSED = 'demo_action.refused',
+    DEMO_BOOK_CALL_CLICKED = 'demo_book_call.clicked',
     CREATE_PROJECT_CLI_BUTTON_CLICKED = 'create_project_cli_button.click',
     CREATE_PROJECT_MANUALLY_BUTTON_CLICKED = 'create_project_manually_click.click',
     CREATE_PROJECT_WAREHOUSE_BUTTON_CLICKED = 'create_project_warehouse_button.click',

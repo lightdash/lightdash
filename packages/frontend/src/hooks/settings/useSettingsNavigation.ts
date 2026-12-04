@@ -1,7 +1,12 @@
 import { subject } from '@casl/ability';
-import { AGENT_IDENTITY_SETTINGS_PATH, LightdashMode } from '@lightdash/common';
+import {
+    AGENT_IDENTITY_SETTINGS_PATH,
+    LightdashMode,
+    NOTIFICATION_SETTINGS_PATH,
+} from '@lightdash/common';
 import {
     IconApps,
+    IconBell,
     IconBolt,
     IconBook2,
     IconBroadcast,
@@ -29,7 +34,6 @@ import {
     IconLock,
     IconMailForward,
     IconMessageCircle,
-    IconNotebook,
     IconPalette,
     IconPlug,
     IconPlugConnected,
@@ -59,6 +63,7 @@ import {
 import { useMemo } from 'react';
 import { DataAppIcon } from '../../components/common/ContentIcons';
 import { AI_ANALYSIS_SETTINGS_PATH } from '../../features/apps/analysis/useDataAppAnalysisAvailability';
+import { isSettingsPageHiddenInDemo } from '../../features/demoMode/demoSettings';
 import { MOBILE_STRINGS } from '../../features/mobile/mobileStrings';
 import {
     getSemanticStudioExternalSourcesUrl,
@@ -125,6 +130,7 @@ export const useSettingsNavigation = (
 
     return useMemo<SettingsNavigationSection[]>(() => {
         const ability = user?.ability;
+        const isDemoMode = health?.mode === LightdashMode.DEMO;
 
         const yourSettings: SettingsNavigationItem[] = [
             {
@@ -147,6 +153,21 @@ export const useSettingsNavigation = (
                 exact: true,
             });
         }
+
+        yourSettings.push({
+            label: 'My notifications',
+            to: NOTIFICATION_SETTINGS_PATH,
+            icon: IconBell,
+            keywords: [
+                'email',
+                'comments',
+                'mentions',
+                'alerts',
+                'unsubscribe',
+            ],
+            children: [],
+            exact: true,
+        });
 
         yourSettings.push({
             label: 'My warehouse connections',
@@ -211,7 +232,7 @@ export const useSettingsNavigation = (
         }
 
         // The public demo is a shared login that must never be handed to a phone.
-        if (health?.mode !== LightdashMode.DEMO) {
+        if (!isDemoMode) {
             yourSettings.push({
                 label: MOBILE_STRINGS.navLabel,
                 to: '/generalSettings/mobile',
@@ -324,7 +345,10 @@ export const useSettingsNavigation = (
             });
         }
 
+        // The public demo lists Appearance for everyone, so a visitor can
+        // see the chart palettes (the page is read-only there).
         if (
+            isDemoMode ||
             ability?.can('update', 'Organization') ||
             ability?.can(
                 'manage',
@@ -418,6 +442,31 @@ export const useSettingsNavigation = (
                     exact: true,
                 });
             }
+        }
+
+        if (
+            ability?.can(
+                'manage',
+                subject('Organization', {
+                    organizationUuid: organization?.organizationUuid,
+                }),
+            )
+        ) {
+            organizationItems.push({
+                label: 'Notifications',
+                to: '/generalSettings/organizationNotifications',
+                icon: IconBell,
+                keywords: [
+                    'organization',
+                    'everyone',
+                    'email',
+                    'comments',
+                    'mentions',
+                    'alerts',
+                ],
+                children: [],
+                exact: true,
+            });
         }
 
         if (ability?.can('manage', 'Organization')) {
@@ -612,15 +661,6 @@ export const useSettingsNavigation = (
                     exact: true,
                 });
             }
-
-            aiChildren.push({
-                label: 'Memories',
-                to: '/generalSettings/ai/memories',
-                icon: IconNotebook,
-                keywords: ['memory', 'memories', 'learned', 'knowledge'],
-                children: [],
-                exact: true,
-            });
 
             if (
                 canAccessDeepResearchSettings({
@@ -863,13 +903,23 @@ export const useSettingsNavigation = (
             });
         }
 
+        // The public demo is one shared login, so pages personal to a real
+        // user are left out, and the heading goes when nothing is left.
+        const visibleYourSettings = isDemoMode
+            ? yourSettings.filter(({ to }) => !isSettingsPageHiddenInDemo(to))
+            : yourSettings;
+
         const sections: SettingsNavigationSection[] = [
-            {
-                id: 'your-settings',
-                title: 'Your settings',
-                subtitle: null,
-                items: yourSettings,
-            },
+            ...(visibleYourSettings.length > 0
+                ? [
+                      {
+                          id: 'your-settings',
+                          title: 'Your settings',
+                          subtitle: null,
+                          items: visibleYourSettings,
+                      },
+                  ]
+                : []),
             {
                 id: 'organization',
                 title: 'Organization settings',

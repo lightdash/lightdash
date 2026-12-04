@@ -3,10 +3,6 @@ import {
     ForbiddenError,
     OrganizationSsoProvider,
 } from '@lightdash/common';
-import {
-    DATABRICKS_DEFAULT_OAUTH_CLIENT_ID,
-    isDatabricksCliOAuthClientId,
-} from '@lightdash/warehouses';
 import express, { type Router } from 'express';
 import passport from 'passport';
 import { requireOAuthScopeOperation } from '../auth/oauthScopes/unchecked';
@@ -33,11 +29,10 @@ import {
     createAzureAdOidcStrategyForConfig,
     isAzureAdPassportStrategyAvailableToUse,
 } from '../controllers/authentication/strategies/azureStrategy';
+import { resolveDatabricksOAuthFlow } from '../controllers/authentication/strategies/databricksOAuthFlow';
 import {
     createDatabricksStrategy,
     databricksPassportStrategy,
-    getDatabricksOidcEndpointsFromHost,
-    getDatabricksStrategyName,
 } from '../controllers/authentication/strategies/databricksStrategy';
 import {
     createGenericOidcStrategyForConfig,
@@ -72,77 +67,46 @@ import { userRouter } from './userRouter';
 
 export const apiV1Router: Router = express.Router();
 
-const resolveDynamicDatabricksOauthConfig = async (req: express.Request) => {
-    const projectUuid =
-        req.session.oauth?.databricks?.projectUuid ||
-        (typeof req.query.projectUuid === 'string'
-            ? req.query.projectUuid
-            : undefined);
-
-    let serverHostName =
-        typeof req.query.serverHostName === 'string'
-            ? req.query.serverHostName
-            : undefined;
-
-    // On the OAuth callback, Databricks sends an `iss` param with the OIDC
-    // issuer URL (e.g. https://dbc-xxx.cloud.databricks.com/oidc).
-    // Extract the host from it as a fallback when serverHostName isn't present.
-    if (!serverHostName && typeof req.query.iss === 'string') {
-        try {
-            serverHostName = new URL(req.query.iss).host;
-        } catch {
-            // ignore invalid iss
-        }
-    }
-    let projectClientId: string | undefined;
-    let projectClientSecret: string | undefined;
-
-    if (projectUuid) {
-        if (!req.account) {
+const resolveDynamicDatabricksOauthConfig = async (
+    req: express.Request,
+    phase: 'login' | 'callback',
+) => {
+    const { account } = req;
+    const requireAccount = () => {
+        if (!account) {
             throw new AuthorizationError('User session not found');
         }
-        const databricksConfig = await req.services
-            .getProjectService()
-            .getDatabricksOAuthConfigForProject(projectUuid, req.account);
-        serverHostName = databricksConfig.serverHostName;
-        projectClientId = databricksConfig.oauthClientId;
-        projectClientSecret = databricksConfig.oauthClientSecret;
-    }
-
-    if (!serverHostName) {
-        return undefined;
-    }
-
-    // Resolve which OAuth client to use. CLI-default client IDs
-    // (databricks-cli, dbt-databricks) only work with CLI redirect URIs,
-    // so for browser flows prefer the server-configured client.
-    let clientId: string;
-    let clientSecret: string | undefined;
-    if (projectClientId && !isDatabricksCliOAuthClientId(projectClientId)) {
-        clientId = projectClientId;
-        clientSecret = projectClientSecret;
-    } else if (lightdashConfig.auth.databricks.clientId) {
-        clientId = lightdashConfig.auth.databricks.clientId;
-        clientSecret = lightdashConfig.auth.databricks.clientSecret;
-    } else {
-        throw new AuthorizationError(
-            'Databricks OAuth client is not configured',
-        );
-    }
-    const oidc = getDatabricksOidcEndpointsFromHost(serverHostName);
-    return {
-        projectUuid,
-        clientId,
-        clientSecret,
-        authorizationURL: oidc.authorizationURL,
-        tokenURL: oidc.tokenURL,
-        issuer: oidc.issuer,
-        strategyName: getDatabricksStrategyName({
-            host: oidc.host,
-            clientId,
-            clientSecret,
-        }),
+        return account;
     };
+    return resolveDatabricksOAuthFlow(
+        phase === 'login'
+            ? { phase, query: req.query }
+            : {
+                  phase,
+                  query: req.query,
+                  session: req.session.oauth?.databricks,
+              },
+        {
+            instance: {
+                clientId: lightdashConfig.auth.databricks.clientId,
+                clientSecret: lightdashConfig.auth.databricks.clientSecret,
+            },
+            getProjectConfig: (projectUuid) =>
+                req.services
+                    .getProjectService()
+                    .getDatabricksOAuthConfigForProject(
+                        projectUuid,
+                        requireAccount(),
+                    ),
+            assertCanUseUnsavedClient: (projectUuid) =>
+                req.services
+                    .getProjectService()
+                    .assertCanUseUnsavedDatabricksOauthClient(
+                        requireAccount(),
+                        projectUuid,
+                    ),
+        },
+    );
 };
 
 // Cache dynamic Databricks strategies to avoid leaking memory by
@@ -376,6 +340,7 @@ const resolveOneLoginStrategyName = async (
 };
 
 const authenticateDatabricks = (
+    phase: 'login' | 'callback',
     getAuthenticateOptions?: (
         req: express.Request,
     ) => passport.AuthenticateOptions,
@@ -387,16 +352,16 @@ const authenticateDatabricks = (
     ) {
         try {
             const options = getAuthenticateOptions?.(req);
-            const dynamicConfig =
-                await resolveDynamicDatabricksOauthConfig(req);
+            const dynamicConfig = await resolveDynamicDatabricksOauthConfig(
+                req,
+                phase,
+            );
 
             let strategyName: string;
             if (dynamicConfig) {
                 strategyName = getOrCreateDatabricksStrategy(dynamicConfig);
                 req.session.oauth = req.session.oauth || {};
-                req.session.oauth.databricks = {
-                    projectUuid: dynamicConfig.projectUuid,
-                };
+                req.session.oauth.databricks = dynamicConfig.session;
             } else {
                 req.session.oauth = req.session.oauth || {};
                 req.session.oauth.databricks = undefined;
@@ -754,6 +719,8 @@ apiV1Router.get(
             const scope = await getBigqueryOAuthScopes(req);
             passport.authenticate('google', {
                 scope,
+                // Pre-selects the user's own Google account instead of whichever one the browser has active.
+                loginHint: getLoginHint(req) ?? req.user?.email,
                 accessType: 'offline',
                 prompt: 'consent',
                 session: false,
@@ -905,13 +872,13 @@ apiV1Router.get(
     lightdashConfig.auth.databricks.loginPath,
     isAuthenticated,
     storeOIDCRedirect,
-    authenticateDatabricks(),
+    authenticateDatabricks('login'),
 );
 
 apiV1Router.get(
     lightdashConfig.auth.databricks.callbackPath,
     isAuthenticated,
-    authenticateDatabricks((req) => ({
+    authenticateDatabricks('callback', (req) => ({
         failureRedirect: getOidcRedirectURL(false)(req),
         successRedirect: getOidcRedirectURL(true)(req),
     })),

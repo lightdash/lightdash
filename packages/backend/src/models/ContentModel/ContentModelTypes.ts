@@ -12,8 +12,8 @@ import { Knex } from 'knex';
 export enum ContentTypePriority {
     SPACE = 1,
     DASHBOARD = 2,
-    CHART = 3,
-    DATA_APP = 4,
+    DATA_APP = 3,
+    CHART = 4,
     DOCUMENT = 5,
 }
 

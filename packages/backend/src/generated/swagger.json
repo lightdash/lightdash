@@ -3080,7 +3080,7 @@
                     },
                     "sql": {
                         "type": "string",
-                        "description": "Legacy SQL expression. Kept required for API/storage compatibility;\nformula calculations store an empty string here and compile `formula`\non the compose engine instead."
+                        "description": "Legacy SQL expression. Kept required for API/storage compatibility;\nformula calculations store an empty string here and compile `formula`\non the fusion query engine instead."
                     },
                     "displayName": {
                         "type": "string"
@@ -8446,7 +8446,7 @@
                 },
                 "required": ["sql", "sourceType"],
                 "type": "object",
-                "description": "A DuckDB compose query as a source query. References expose other queries'\nresults as named tables the SQL can select from; a referenced result's\ncolumn names are those of the upstream query's result (field ids for\nsemanticLayer queries, SELECT output names for sql queries).\n\nReferences that name queries still running are waited on: this query\nexecutes once every referenced result is ready, and fails if any\nreferenced query fails."
+                "description": "DuckDB SQL on the fusion query engine as a source query. References expose other queries'\nresults as named tables the SQL can select from; a referenced result's\ncolumn names are those of the upstream query's result (field ids for\nsemanticLayer queries, SELECT output names for sql queries).\n\nReferences that name queries still running are waited on: this query\nexecutes once every referenced result is ready, and fails if any\nreferenced query fails."
             },
             "StoredNode_DuckdbSourceQuery_": {
                 "allOf": [
@@ -8657,7 +8657,7 @@
                         "$ref": "#/components/schemas/StoredNode_Omit_MergeSourceQuery.pivotConfiguration__"
                     }
                 ],
-                "description": "A node of a stored composer chart pipeline; kinds a dashboard viewer can run."
+                "description": "A node of a stored fusion query pipeline; kinds a dashboard viewer can run."
             },
             "ComposerChartPipeline": {
                 "properties": {
@@ -10445,6 +10445,123 @@
                             "total",
                             "missingSlugs",
                             "externalConnections"
+                        ],
+                        "type": "object"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ContentAsCodeType.LIVE_SOURCE": {
+                "enum": ["live_source"],
+                "type": "string"
+            },
+            "ApiConnectorType": {
+                "description": "The external APIs an api query source can call live.",
+                "enum": [
+                    "posthog",
+                    "search_console",
+                    "ga4",
+                    "meta_ads",
+                    "google_ads",
+                    "youtube_analytics",
+                    "linkedin_ads",
+                    "github",
+                    "pylon",
+                    "attio",
+                    "hubspot",
+                    "salesforce",
+                    "amplitude",
+                    "mixpanel",
+                    "stripe",
+                    "supabase",
+                    "sentry",
+                    "airtable",
+                    "statsig",
+                    "hydra"
+                ],
+                "type": "string"
+            },
+            "LiveSourceAsCode": {
+                "properties": {
+                    "settings": {
+                        "$ref": "#/components/schemas/Record_string.unknown_",
+                        "description": "The integration's own settings, such as the GA4 property."
+                    },
+                    "authType": {
+                        "$ref": "#/components/schemas/ExternalConnectionAuthType",
+                        "description": "How it signs in; the credential itself is added in the app."
+                    },
+                    "origin": {
+                        "type": "string"
+                    },
+                    "integration": {
+                        "$ref": "#/components/schemas/ApiConnectorType"
+                    },
+                    "name": {
+                        "type": "string",
+                        "description": "Mutable display label."
+                    },
+                    "slug": {
+                        "type": "string",
+                        "description": "Immutable project-scoped explore prefix used by downstream content:\nthe app's \"Explore prefix\", and the name model files use in\n`live_source:`."
+                    },
+                    "version": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "contentType": {
+                        "$ref": "#/components/schemas/ContentAsCodeType.LIVE_SOURCE"
+                    }
+                },
+                "required": [
+                    "settings",
+                    "authType",
+                    "origin",
+                    "integration",
+                    "name",
+                    "slug",
+                    "version",
+                    "contentType"
+                ],
+                "type": "object",
+                "description": "Portable document for a live source, stored as\n`lightdash/live-sources/<slug>.yml`. Never carries credentials, tokens\nor OAuth state: an upload that creates the live source leaves it\ndisconnected until someone connects it in the app."
+            },
+            "ApiLiveSourceAsCodeListResponse": {
+                "properties": {
+                    "results": {
+                        "properties": {
+                            "offset": {
+                                "type": "number",
+                                "format": "double"
+                            },
+                            "total": {
+                                "type": "number",
+                                "format": "double"
+                            },
+                            "missingSlugs": {
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array"
+                            },
+                            "liveSources": {
+                                "items": {
+                                    "$ref": "#/components/schemas/LiveSourceAsCode"
+                                },
+                                "type": "array"
+                            }
+                        },
+                        "required": [
+                            "offset",
+                            "total",
+                            "missingSlugs",
+                            "liveSources"
                         ],
                         "type": "object"
                     },
@@ -12874,6 +12991,46 @@
                 "required": ["connection"],
                 "type": "object",
                 "description": "Deliberately a flat wrapper, NOT `ExternalConnectionAsCode & { secret }`:\nTSOA validates intersection bodies in remove-extras mode, which empties\nRecord<string, string> fields (customHeaders). Same workaround as\nApiTestExternalConnectionConfigRequest."
+            },
+            "ApiLiveSourceAsCodeUpsertResponse": {
+                "properties": {
+                    "results": {
+                        "properties": {
+                            "action": {
+                                "anyOf": [
+                                    {
+                                        "$ref": "#/components/schemas/PromotionAction.CREATE"
+                                    },
+                                    {
+                                        "$ref": "#/components/schemas/PromotionAction.UPDATE"
+                                    },
+                                    {
+                                        "$ref": "#/components/schemas/PromotionAction.NO_CHANGES"
+                                    }
+                                ]
+                            }
+                        },
+                        "required": ["action"],
+                        "type": "object"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ApiLiveSourceAsCodeUpsertRequest": {
+                "properties": {
+                    "liveSource": {
+                        "$ref": "#/components/schemas/LiveSourceAsCode"
+                    }
+                },
+                "required": ["liveSource"],
+                "type": "object",
+                "description": "A flat wrapper, for the same TSOA reason as ApiExternalConnectionAsCodeUpsertRequest."
             },
             "Pick_DocumentSummary.name-or-slug-or-description_": {
                 "properties": {
@@ -16660,32 +16817,6 @@
                 ],
                 "type": "object"
             },
-            "ApiConnectorType": {
-                "description": "The external APIs an api query source can call live.",
-                "enum": [
-                    "posthog",
-                    "search_console",
-                    "ga4",
-                    "meta_ads",
-                    "google_ads",
-                    "youtube_analytics",
-                    "linkedin_ads",
-                    "github",
-                    "pylon",
-                    "attio",
-                    "hubspot",
-                    "salesforce",
-                    "amplitude",
-                    "mixpanel",
-                    "stripe",
-                    "supabase",
-                    "sentry",
-                    "airtable",
-                    "statsig",
-                    "hydra"
-                ],
-                "type": "string"
-            },
             "GoogleLiveSourceChoice": {
                 "properties": {
                     "description": {
@@ -18822,6 +18953,97 @@
                     }
                 },
                 "required": ["results", "status"],
+                "type": "object"
+            },
+            "LiveSourceModelFile": {
+                "properties": {
+                    "yaml": {
+                        "type": "string"
+                    },
+                    "exploreName": {
+                        "type": "string",
+                        "description": "The model's name in the YAML, which is the explore's name."
+                    },
+                    "model": {
+                        "type": "string",
+                        "description": "The integration's model name, which names the file: `<model>.yml`."
+                    }
+                },
+                "required": ["yaml", "exploreName", "model"],
+                "type": "object",
+                "description": "One file of a live source's model YAML: one native model per explore in use."
+            },
+            "LiveSourceStoredModelFile": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/LiveSourceModelFile"
+                    },
+                    {
+                        "properties": {
+                            "missingUpstream": {
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "description": "Fields whose catalog column a Refresh no longer finds, by name."
+                            },
+                            "lastEdit": {
+                                "allOf": [
+                                    {
+                                        "$ref": "#/components/schemas/LiveSourceFieldEditor"
+                                    }
+                                ],
+                                "nullable": true
+                            },
+                            "stored": {
+                                "type": "boolean",
+                                "description": "Saved by someone; false, generated from the source's settings."
+                            }
+                        },
+                        "required": ["missingUpstream", "lastEdit", "stored"],
+                        "type": "object"
+                    }
+                ],
+                "description": "A model file as the live source uses it: the saved YAML, or else the generated one."
+            },
+            "ApiLiveSourceModelsResponse": {
+                "properties": {
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveSourceStoredModelFile"
+                        },
+                        "type": "array"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ApiLiveSourceModelResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/LiveSourceStoredModelFile"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ApiSaveLiveSourceModelRequest": {
+                "properties": {
+                    "yaml": {
+                        "type": "string"
+                    }
+                },
+                "required": ["yaml"],
                 "type": "object"
             },
             "LiveSourceContentUsage": {
@@ -36670,219 +36892,6 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
-            "AiProjectContextTypedObjectRef": {
-                "anyOf": [
-                    {
-                        "properties": {
-                            "name": {
-                                "type": "string"
-                            },
-                            "type": {
-                                "type": "string",
-                                "enum": ["explore"],
-                                "nullable": false
-                            }
-                        },
-                        "required": ["name", "type"],
-                        "type": "object"
-                    },
-                    {
-                        "properties": {
-                            "fieldId": {
-                                "type": "string"
-                            },
-                            "explore": {
-                                "type": "string"
-                            },
-                            "type": {
-                                "type": "string",
-                                "enum": ["field"],
-                                "nullable": false
-                            }
-                        },
-                        "required": ["fieldId", "explore", "type"],
-                        "type": "object"
-                    }
-                ]
-            },
-            "AiAgentMemoryStatus": {
-                "type": "string",
-                "enum": ["active", "superseded", "retired", "promoted"]
-            },
-            "AiAgentMemoryScope": {
-                "type": "string",
-                "enum": ["user", "project"],
-                "description": "Never affects which memories are recalled: selection, pull, ranking and\naccess all filter on ownership alone. The label IS rendered into the injected\nfence, so it shapes how the agent treats an entry it already has.\n`project` means \"nominate for review\", never \"safe to broadcast\"."
-            },
-            "AiAgentMemorySource": {
-                "properties": {
-                    "threadSummary": {
-                        "type": "string"
-                    },
-                    "threadTitle": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "threadUuid": {
-                        "type": "string"
-                    },
-                    "agentUuid": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "slug": {
-                        "type": "string"
-                    }
-                },
-                "required": [
-                    "threadSummary",
-                    "threadTitle",
-                    "threadUuid",
-                    "agentUuid",
-                    "slug"
-                ],
-                "type": "object"
-            },
-            "AiAgentReviewItemStatus": {
-                "type": "string",
-                "enum": [
-                    "triage",
-                    "open",
-                    "in_progress",
-                    "resolved",
-                    "dismissed",
-                    "duplicate"
-                ]
-            },
-            "AiAgentMemory": {
-                "properties": {
-                    "promotionReviewItem": {
-                        "properties": {
-                            "blocksNewNomination": {
-                                "type": "boolean"
-                            },
-                            "status": {
-                                "$ref": "#/components/schemas/AiAgentReviewItemStatus"
-                            },
-                            "uuid": {
-                                "type": "string"
-                            }
-                        },
-                        "required": ["blocksNewNomination", "status", "uuid"],
-                        "type": "object",
-                        "nullable": true
-                    },
-                    "replacementSlug": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "provenance": {
-                        "anyOf": [
-                            {
-                                "properties": {
-                                    "source": {
-                                        "$ref": "#/components/schemas/AiAgentMemorySource"
-                                    },
-                                    "type": {
-                                        "type": "string",
-                                        "enum": ["source_thread"],
-                                        "nullable": false
-                                    }
-                                },
-                                "required": ["source", "type"],
-                                "type": "object"
-                            },
-                            {
-                                "properties": {
-                                    "sources": {
-                                        "items": {
-                                            "$ref": "#/components/schemas/AiAgentMemorySource"
-                                        },
-                                        "type": "array"
-                                    },
-                                    "type": {
-                                        "type": "string",
-                                        "enum": ["consolidated"],
-                                        "nullable": false
-                                    }
-                                },
-                                "required": ["sources", "type"],
-                                "type": "object"
-                            }
-                        ]
-                    },
-                    "citedCount": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "generatedAt": {
-                        "type": "string"
-                    },
-                    "scope": {
-                        "$ref": "#/components/schemas/AiAgentMemoryScope"
-                    },
-                    "status": {
-                        "$ref": "#/components/schemas/AiAgentMemoryStatus"
-                    },
-                    "objects": {
-                        "items": {
-                            "$ref": "#/components/schemas/AiProjectContextTypedObjectRef"
-                        },
-                        "type": "array"
-                    },
-                    "terms": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array"
-                    },
-                    "rawMemory": {
-                        "type": "string"
-                    },
-                    "title": {
-                        "type": "string"
-                    },
-                    "slug": {
-                        "type": "string"
-                    },
-                    "uuid": {
-                        "type": "string"
-                    }
-                },
-                "required": [
-                    "promotionReviewItem",
-                    "replacementSlug",
-                    "provenance",
-                    "citedCount",
-                    "generatedAt",
-                    "scope",
-                    "status",
-                    "objects",
-                    "terms",
-                    "rawMemory",
-                    "title",
-                    "slug",
-                    "uuid"
-                ],
-                "type": "object"
-            },
-            "ApiSuccess_AiAgentMemory_": {
-                "properties": {
-                    "results": {
-                        "$ref": "#/components/schemas/AiAgentMemory"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
-            "ApiAiAgentMemoryResponse": {
-                "$ref": "#/components/schemas/ApiSuccess_AiAgentMemory_"
-            },
             "ApiSuccess_AiMcpServer-Array_": {
                 "properties": {
                     "results": {
@@ -37725,6 +37734,41 @@
             "AiAgentReviewItemPrState": {
                 "type": "string",
                 "enum": ["open", "merged", "closed"]
+            },
+            "AiProjectContextTypedObjectRef": {
+                "anyOf": [
+                    {
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            },
+                            "type": {
+                                "type": "string",
+                                "enum": ["explore"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["name", "type"],
+                        "type": "object"
+                    },
+                    {
+                        "properties": {
+                            "fieldId": {
+                                "type": "string"
+                            },
+                            "explore": {
+                                "type": "string"
+                            },
+                            "type": {
+                                "type": "string",
+                                "enum": ["field"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["fieldId", "explore", "type"],
+                        "type": "object"
+                    }
+                ]
             },
             "AiProjectContextObjectRef": {
                 "anyOf": [
@@ -49774,7 +49818,8 @@
                         "type": "boolean"
                     },
                     "aiAgentMemoryEnabled": {
-                        "type": "boolean"
+                        "type": "boolean",
+                        "deprecated": true
                     },
                     "aiAgentsVisible": {
                         "type": "boolean"
@@ -51016,204 +51061,6 @@
             "ApiAiCreditDailyUsageResponse": {
                 "$ref": "#/components/schemas/ApiSuccess_AiCreditDailyUsage_"
             },
-            "AiAgentUserMemoryItem": {
-                "properties": {
-                    "generatedAt": {
-                        "type": "string"
-                    },
-                    "lastPulledAt": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "pulledCount": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "lastCitedAt": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "citedCount": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "sourceThreadUuid": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "agent": {
-                        "properties": {
-                            "imageUrl": {
-                                "type": "string",
-                                "nullable": true
-                            },
-                            "name": {
-                                "type": "string"
-                            },
-                            "uuid": {
-                                "type": "string"
-                            }
-                        },
-                        "required": ["imageUrl", "name", "uuid"],
-                        "type": "object",
-                        "nullable": true
-                    },
-                    "scope": {
-                        "$ref": "#/components/schemas/AiAgentMemoryScope"
-                    },
-                    "status": {
-                        "$ref": "#/components/schemas/AiAgentMemoryStatus"
-                    },
-                    "summary": {
-                        "type": "string"
-                    },
-                    "title": {
-                        "type": "string"
-                    },
-                    "slug": {
-                        "type": "string"
-                    },
-                    "uuid": {
-                        "type": "string"
-                    }
-                },
-                "required": [
-                    "generatedAt",
-                    "lastPulledAt",
-                    "pulledCount",
-                    "lastCitedAt",
-                    "citedCount",
-                    "sourceThreadUuid",
-                    "agent",
-                    "scope",
-                    "status",
-                    "summary",
-                    "title",
-                    "slug",
-                    "uuid"
-                ],
-                "type": "object",
-                "description": "A memory list row as its owner sees it. Not shared with the admin list row."
-            },
-            "AiAgentUserMemoriesSummary": {
-                "properties": {
-                    "memories": {
-                        "items": {
-                            "$ref": "#/components/schemas/AiAgentUserMemoryItem"
-                        },
-                        "type": "array"
-                    }
-                },
-                "required": ["memories"],
-                "type": "object"
-            },
-            "KnexPaginatedData_AiAgentUserMemoriesSummary_": {
-                "properties": {
-                    "pagination": {
-                        "allOf": [
-                            {
-                                "$ref": "#/components/schemas/KnexPaginateArgs"
-                            },
-                            {
-                                "properties": {
-                                    "totalResults": {
-                                        "type": "number",
-                                        "format": "double"
-                                    },
-                                    "totalPageCount": {
-                                        "type": "number",
-                                        "format": "double"
-                                    }
-                                },
-                                "required": ["totalResults", "totalPageCount"],
-                                "type": "object"
-                            }
-                        ]
-                    },
-                    "data": {
-                        "$ref": "#/components/schemas/AiAgentUserMemoriesSummary"
-                    }
-                },
-                "required": ["data"],
-                "type": "object"
-            },
-            "ApiSuccess_KnexPaginatedData_AiAgentUserMemoriesSummary__": {
-                "properties": {
-                    "results": {
-                        "$ref": "#/components/schemas/KnexPaginatedData_AiAgentUserMemoriesSummary_"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
-            "ApiAiAgentUserMemoriesResponse": {
-                "$ref": "#/components/schemas/ApiSuccess_KnexPaginatedData_AiAgentUserMemoriesSummary__"
-            },
-            "Pick_AiAgentReviewItemSummary.uuid-or-fingerprint-or-status_": {
-                "properties": {
-                    "uuid": {
-                        "type": "string"
-                    },
-                    "status": {
-                        "$ref": "#/components/schemas/AiAgentReviewItemStatus"
-                    },
-                    "fingerprint": {
-                        "type": "string"
-                    }
-                },
-                "required": ["uuid", "status", "fingerprint"],
-                "type": "object",
-                "description": "From T, pick a set of properties whose keys are in the union K"
-            },
-            "ApiSuccess_Pick_AiAgentReviewItemSummary.uuid-or-fingerprint-or-status__": {
-                "properties": {
-                    "results": {
-                        "$ref": "#/components/schemas/Pick_AiAgentReviewItemSummary.uuid-or-fingerprint-or-status_"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
-            "ApiPromoteAiAgentMemoryResponse": {
-                "$ref": "#/components/schemas/ApiSuccess_Pick_AiAgentReviewItemSummary.uuid-or-fingerprint-or-status__"
-            },
-            "PromoteAiAgentMemory": {
-                "properties": {
-                    "reason": {
-                        "type": "string"
-                    }
-                },
-                "type": "object"
-            },
-            "ApiUpdateAiAgentMemoryStatusResponse": {
-                "$ref": "#/components/schemas/ApiSuccessEmpty"
-            },
-            "AiAgentMemoryEditableStatus": {
-                "type": "string",
-                "enum": ["active", "retired"]
-            },
-            "ApiUpdateAiAgentMemoryStatusRequest": {
-                "properties": {
-                    "status": {
-                        "$ref": "#/components/schemas/AiAgentMemoryEditableStatus"
-                    }
-                },
-                "required": ["status"],
-                "type": "object"
-            },
-            "ApiTriggerAiAgentMemoryDistillResponse": {
-                "$ref": "#/components/schemas/ApiSuccess__jobId-string__"
-            },
             "Pick_AiAgentThreadSummary_AiAgentUser-and-_slackUserId-string-or-null--email-string-or-null__.user-or-createdAt-or-createdFrom-or-title-or-uuid-or-metadata_": {
                 "properties": {
                     "title": {
@@ -52414,178 +52261,6 @@
             "ApiAiAgentAdminPromptActivityResponse": {
                 "$ref": "#/components/schemas/ApiSuccess_AiAgentAdminPromptActivityPoint-Array_"
             },
-            "AiAgentAdminMemoryItem": {
-                "properties": {
-                    "generatedAt": {
-                        "type": "string"
-                    },
-                    "lastPulledAt": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "pulledCount": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "lastCitedAt": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "citedCount": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "sourceThreadUuid": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "user": {
-                        "properties": {
-                            "email": {
-                                "type": "string",
-                                "nullable": true
-                            },
-                            "name": {
-                                "type": "string"
-                            },
-                            "uuid": {
-                                "type": "string"
-                            }
-                        },
-                        "required": ["email", "name", "uuid"],
-                        "type": "object",
-                        "nullable": true
-                    },
-                    "agent": {
-                        "properties": {
-                            "imageUrl": {
-                                "type": "string",
-                                "nullable": true
-                            },
-                            "name": {
-                                "type": "string"
-                            },
-                            "uuid": {
-                                "type": "string"
-                            }
-                        },
-                        "required": ["imageUrl", "name", "uuid"],
-                        "type": "object",
-                        "nullable": true
-                    },
-                    "project": {
-                        "properties": {
-                            "name": {
-                                "type": "string"
-                            },
-                            "uuid": {
-                                "type": "string"
-                            }
-                        },
-                        "required": ["name", "uuid"],
-                        "type": "object"
-                    },
-                    "scope": {
-                        "$ref": "#/components/schemas/AiAgentMemoryScope"
-                    },
-                    "status": {
-                        "$ref": "#/components/schemas/AiAgentMemoryStatus"
-                    },
-                    "summary": {
-                        "type": "string"
-                    },
-                    "title": {
-                        "type": "string"
-                    },
-                    "slug": {
-                        "type": "string"
-                    },
-                    "uuid": {
-                        "type": "string"
-                    }
-                },
-                "required": [
-                    "generatedAt",
-                    "lastPulledAt",
-                    "pulledCount",
-                    "lastCitedAt",
-                    "citedCount",
-                    "sourceThreadUuid",
-                    "user",
-                    "agent",
-                    "project",
-                    "scope",
-                    "status",
-                    "summary",
-                    "title",
-                    "slug",
-                    "uuid"
-                ],
-                "type": "object"
-            },
-            "AiAgentAdminMemoriesSummary": {
-                "properties": {
-                    "memories": {
-                        "items": {
-                            "$ref": "#/components/schemas/AiAgentAdminMemoryItem"
-                        },
-                        "type": "array"
-                    }
-                },
-                "required": ["memories"],
-                "type": "object"
-            },
-            "KnexPaginatedData_AiAgentAdminMemoriesSummary_": {
-                "properties": {
-                    "pagination": {
-                        "allOf": [
-                            {
-                                "$ref": "#/components/schemas/KnexPaginateArgs"
-                            },
-                            {
-                                "properties": {
-                                    "totalResults": {
-                                        "type": "number",
-                                        "format": "double"
-                                    },
-                                    "totalPageCount": {
-                                        "type": "number",
-                                        "format": "double"
-                                    }
-                                },
-                                "required": ["totalResults", "totalPageCount"],
-                                "type": "object"
-                            }
-                        ]
-                    },
-                    "data": {
-                        "$ref": "#/components/schemas/AiAgentAdminMemoriesSummary"
-                    }
-                },
-                "required": ["data"],
-                "type": "object"
-            },
-            "ApiSuccess_KnexPaginatedData_AiAgentAdminMemoriesSummary__": {
-                "properties": {
-                    "results": {
-                        "$ref": "#/components/schemas/KnexPaginatedData_AiAgentAdminMemoriesSummary_"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
-            "ApiAiAgentAdminMemoriesResponse": {
-                "$ref": "#/components/schemas/ApiSuccess_KnexPaginatedData_AiAgentAdminMemoriesSummary__"
-            },
-            "AiAgentAdminMemorySortField": {
-                "type": "string",
-                "enum": ["generatedAt", "citedCount"]
-            },
             "AiAgentReviewItemSource": {
                 "type": "string",
                 "enum": ["ai_finding", "manual", "memory"]
@@ -52593,6 +52268,17 @@
             "AiAgentReviewItemPriority": {
                 "type": "string",
                 "enum": ["urgent", "high", "medium", "low", "none"]
+            },
+            "AiAgentReviewItemStatus": {
+                "type": "string",
+                "enum": [
+                    "triage",
+                    "open",
+                    "in_progress",
+                    "resolved",
+                    "dismissed",
+                    "duplicate"
+                ]
             },
             "AiAgentReviewItemDismissedReason": {
                 "type": "string",
@@ -55071,7 +54757,8 @@
                         "$ref": "#/components/schemas/AiDeepResearchLimits"
                     },
                     "aiAgentMemoryEnabled": {
-                        "type": "boolean"
+                        "type": "boolean",
+                        "deprecated": true
                     },
                     "aiAgentReviewsEnabled": {
                         "type": "boolean"
@@ -56149,6 +55836,9 @@
                     },
                     "requireUserCredentials": {
                         "type": "boolean"
+                    },
+                    "userOauthClientId": {
+                        "type": "string"
                     },
                     "oauthClientSecret": {
                         "type": "string"
@@ -57421,6 +57111,9 @@
                         "type": "string"
                     },
                     "httpPath": {
+                        "type": "string"
+                    },
+                    "userOauthClientId": {
                         "type": "string"
                     },
                     "compute": {
@@ -59293,6 +58986,87 @@
             },
             "ApiDashboardValidationResponse": {
                 "$ref": "#/components/schemas/ApiSuccess__errors-CreateDashboardValidation-Array__"
+            },
+            "NotificationCategory": {
+                "enum": ["comments"],
+                "type": "string"
+            },
+            "NotificationChannelId": {
+                "description": "In-app is missing on purpose: nobody can switch it off.",
+                "enum": ["email"],
+                "type": "string"
+            },
+            "Pick_NotificationPreference.Exclude_keyofNotificationPreference.enabled__": {
+                "properties": {
+                    "category": {
+                        "$ref": "#/components/schemas/NotificationCategory"
+                    },
+                    "channel": {
+                        "$ref": "#/components/schemas/NotificationChannelId"
+                    }
+                },
+                "required": ["category", "channel"],
+                "type": "object",
+                "description": "From T, pick a set of properties whose keys are in the union K"
+            },
+            "Omit_NotificationPreference.enabled_": {
+                "$ref": "#/components/schemas/Pick_NotificationPreference.Exclude_keyofNotificationPreference.enabled__",
+                "description": "Construct a type with the properties of T except for those in type K."
+            },
+            "UserNotificationPreference": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/Omit_NotificationPreference.enabled_"
+                    },
+                    {
+                        "properties": {
+                            "status": {
+                                "type": "string",
+                                "enum": [
+                                    "on",
+                                    "off",
+                                    "off_for_organization",
+                                    "channel_unavailable"
+                                ]
+                            }
+                        },
+                        "required": ["status"],
+                        "type": "object"
+                    }
+                ],
+                "description": "People can only turn off what their organization has on."
+            },
+            "ApiUserNotificationPreferencesResponse": {
+                "properties": {
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/UserNotificationPreference"
+                        },
+                        "type": "array"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "NotificationPreference": {
+                "properties": {
+                    "enabled": {
+                        "type": "boolean"
+                    },
+                    "channel": {
+                        "$ref": "#/components/schemas/NotificationChannelId"
+                    },
+                    "category": {
+                        "$ref": "#/components/schemas/NotificationCategory"
+                    }
+                },
+                "required": ["enabled", "channel", "category"],
+                "type": "object"
             },
             "UserAvatarGradientId": {
                 "type": "string",
@@ -63256,6 +63030,8 @@
                     "mobilePushLiveActivityStart",
                     "mobilePushLiveActivity",
                     "sweepMobilePushLiveActivities",
+                    "handleNotificationEvent",
+                    "notifySchedulerPauseInApp",
                     "notifySheetsFailure",
                     "notifySheetsPauseInApp",
                     "handleScheduledDelivery",
@@ -69730,6 +69506,40 @@
             },
             "UpdateOrganizationSettings": {
                 "$ref": "#/components/schemas/Partial_OrganizationSettings_"
+            },
+            "OrganizationNotificationPreference": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/NotificationPreference"
+                    },
+                    {
+                        "properties": {
+                            "available": {
+                                "type": "boolean",
+                                "description": "Whether the channel is set up, so turning it on has an effect."
+                            }
+                        },
+                        "required": ["available"],
+                        "type": "object"
+                    }
+                ]
+            },
+            "ApiNotificationPreferencesResponse": {
+                "properties": {
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/OrganizationNotificationPreference"
+                        },
+                        "type": "array"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
             },
             "OrganizationDesignFileKind": {
                 "type": "string",
@@ -83170,7 +82980,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.512.3",
+        "version": "3.527.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
@@ -85025,6 +84835,67 @@
                 ]
             }
         },
+        "/api/v1/projects/{projectUuid}/code/liveSources": {
+            "get": {
+                "operationId": "getCodeLiveSources",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiLiveSourceAsCodeListResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Get live sources in code representation, one per slug (the live\nsource's explore prefix).\nEnterprise only; requires the manage LiveSource permission.\nCredentials, tokens and OAuth state are never included.",
+                "summary": "List live sources as code",
+                "tags": ["Projects"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "slugs",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "offset",
+                        "required": false,
+                        "schema": {
+                            "format": "double",
+                            "type": "number"
+                        }
+                    }
+                ]
+            }
+        },
         "/api/v1/projects/{projectUuid}/code/virtualViews/{slug}": {
             "post": {
                 "operationId": "upsertCodeVirtualView",
@@ -85705,6 +85576,73 @@
                         "application/json": {
                             "schema": {
                                 "$ref": "#/components/schemas/ApiExternalConnectionAsCodeUpsertRequest"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/projects/{projectUuid}/code/liveSources/{slug}": {
+            "post": {
+                "operationId": "upsertCodeLiveSource",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiLiveSourceAsCodeUpsertResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Create a missing live source disconnected, or update the name and\nsettings of the one whose explore prefix is this slug. Enterprise only; requires\nthe manage LiveSource permission. It connects in the app.",
+                "summary": "Upsert live source as code",
+                "tags": ["Projects"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "slug",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "force",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ApiLiveSourceAsCodeUpsertRequest"
                             }
                         }
                     }
@@ -93963,60 +93901,6 @@
                     {
                         "in": "path",
                         "name": "agentUuid",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ]
-            }
-        },
-        "/api/v1/projects/{projectUuid}/aiAgents/{agentUuid}/memories/{slug}": {
-            "get": {
-                "operationId": "getAiAgentMemory",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiAiAgentMemoryResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "agentUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "slug",
                         "required": true,
                         "schema": {
                             "type": "string"
@@ -103391,276 +103275,6 @@
                 "parameters": []
             }
         },
-        "/api/v1/projects/{projectUuid}/aiAgentMemories": {
-            "get": {
-                "operationId": "getMyAiAgentMemories",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiAiAgentUserMemoriesResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Lists the active memories the AI agents saved from the requesting user's\nown threads in this project. The owner is always the session user.",
-                "summary": "List my memories",
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "page",
-                        "required": false,
-                        "schema": {
-                            "format": "double",
-                            "type": "number"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "pageSize",
-                        "required": false,
-                        "schema": {
-                            "format": "double",
-                            "type": "number"
-                        }
-                    }
-                ]
-            }
-        },
-        "/api/v1/projects/{projectUuid}/aiAgentMemories/{slug}": {
-            "get": {
-                "operationId": "getAiAgentMemoryBySlug",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiAiAgentMemoryResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Returns one memory the requesting user can read, without going through an\nagent: memories consolidated across agents have no agent to route by.",
-                "summary": "Get a memory",
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "slug",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ]
-            }
-        },
-        "/api/v1/projects/{projectUuid}/aiAgentMemories/{memoryUuid}/promote": {
-            "post": {
-                "operationId": "promoteAiAgentMemory",
-                "responses": {
-                    "201": {
-                        "description": "Created",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiPromoteAiAgentMemoryResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Nominates a readable memory for project-context review.",
-                "summary": "Promote memory",
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "memoryUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/PromoteAiAgentMemory"
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/v1/projects/{projectUuid}/aiAgentMemories/{memoryUuid}/status": {
-            "patch": {
-                "operationId": "updateAiAgentMemoryStatus",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiUpdateAiAgentMemoryStatusResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Changes whether a memory is available to the AI agent.",
-                "summary": "Update memory status",
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "memoryUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/ApiUpdateAiAgentMemoryStatusRequest"
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/v1/projects/{projectUuid}/aiAgentMemories/threads/{threadUuid}/distill": {
-            "post": {
-                "operationId": "triggerAiAgentMemoryDistill",
-                "responses": {
-                    "202": {
-                        "description": "Accepted",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiTriggerAiAgentMemoryDistillResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Queues distillation for one thread immediately, skipping the event\ndebounce and the backfill sweep. Re-distills a thread that is already up\nto date.\nRequires permission to manage AI agents in the project.",
-                "summary": "Distill thread",
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "threadUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    }
-                ]
-            }
-        },
         "/api/v1/aiAgents/admin/threads": {
             "get": {
                 "operationId": "getAllThreads",
@@ -104363,125 +103977,6 @@
                 "summary": "List AI agents",
                 "security": [],
                 "parameters": []
-            }
-        },
-        "/api/v1/aiAgents/admin/memories": {
-            "get": {
-                "operationId": "getAllAiAgentMemories",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiAiAgentAdminMemoriesResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Get all AI agent memories for admin",
-                "summary": "List AI agent memories",
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "query",
-                        "name": "page",
-                        "required": false,
-                        "schema": {
-                            "format": "double",
-                            "type": "number"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "pageSize",
-                        "required": false,
-                        "schema": {
-                            "format": "double",
-                            "type": "number"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "projectUuids",
-                        "required": false,
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "type": "string"
-                            }
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "userUuids",
-                        "required": false,
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "type": "string"
-                            }
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "statuses",
-                        "required": false,
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/components/schemas/AiAgentMemoryStatus"
-                            }
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "scopes",
-                        "required": false,
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/components/schemas/AiAgentMemoryScope"
-                            }
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "search",
-                        "required": false,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "sortField",
-                        "required": false,
-                        "schema": {
-                            "$ref": "#/components/schemas/AiAgentAdminMemorySortField"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "sortDirection",
-                        "required": false,
-                        "schema": {
-                            "type": "string",
-                            "enum": ["asc", "desc"]
-                        }
-                    }
-                ]
             }
         },
         "/api/v1/aiAgents/admin/review-items": {
@@ -106066,6 +105561,78 @@
                         }
                     }
                 ]
+            }
+        },
+        "/api/v1/user/me/notification-preferences": {
+            "get": {
+                "operationId": "GetMyNotificationPreferences",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiUserNotificationPreferencesResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Returns whether you receive each notification category on each channel.",
+                "summary": "Get my notification preferences",
+                "tags": ["My Account"],
+                "security": [],
+                "parameters": []
+            },
+            "patch": {
+                "operationId": "UpdateMyNotificationPreference",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiUserNotificationPreferencesResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Turns one notification category on one channel off, or back on, for you in\nevery project. What the organization has off stays off.",
+                "summary": "Update my notification preference",
+                "tags": ["My Account"],
+                "security": [],
+                "parameters": [],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NotificationPreference"
+                            }
+                        }
+                    }
+                }
             }
         },
         "/api/v1/user": {
@@ -113174,7 +112741,7 @@
                         }
                     }
                 },
-                "description": "Get access list for a project. This is a list of users that have been explictly granted access to the project.\nThere may be other users that have access to the project via their organization membership.",
+                "description": "Get access list for a project. This is a list of users that have been explictly granted access to the project.\nThere may be other users that have access to the project via their organization membership.\nEmails are only returned to users who can manage the project; for everyone else `email` is an empty string.",
                 "summary": "List project access",
                 "tags": ["Roles & Permissions", "Projects"],
                 "security": [],
@@ -116419,6 +115986,78 @@
                         "application/json": {
                             "schema": {
                                 "$ref": "#/components/schemas/UpdateOrganizationSettings"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/org/notification-preferences": {
+            "get": {
+                "operationId": "GetOrganizationNotificationPreferences",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiNotificationPreferencesResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Returns whether members receive notifications for each category on each\nchannel. Email is off until an admin turns it on.",
+                "summary": "Get notification preferences",
+                "tags": ["Organizations"],
+                "security": [],
+                "parameters": []
+            },
+            "patch": {
+                "operationId": "UpdateOrganizationNotificationPreference",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiNotificationPreferencesResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Turns one notification category on or off on one channel for the whole\norganization. Returns every preference.",
+                "summary": "Update notification preference",
+                "tags": ["Organizations"],
+                "security": [],
+                "parameters": [],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NotificationPreference"
                             }
                         }
                     }

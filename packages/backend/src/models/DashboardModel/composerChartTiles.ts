@@ -145,7 +145,7 @@ export const insertComposerChartTiles = async (
                       );
         if (shown.length !== kept.length) {
             throw new NotFoundError(
-                'Composer chart not found, or owned by another dashboard',
+                'Fusion query not found, or owned by another dashboard',
             );
         }
     }

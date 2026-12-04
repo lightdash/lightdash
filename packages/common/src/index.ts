@@ -202,6 +202,8 @@ export * from './types/metricQuery';
 export * from './types/metricsExplorer';
 export * from './types/mobileAppLink';
 export * from './types/mobileSignIn';
+export * from './types/notificationEvents';
+export * from './types/notificationPreferences';
 export * from './types/notifications';
 export * from './types/oauth';
 export * from './types/openIdIdentity';
@@ -1315,6 +1317,7 @@ export const SPACE_TREE_2: TreeCreateSpace[] = [
 export * from './compiler/compileLightdashModels';
 
 export * from './lightdash/LightdashModelEditor';
+export * from './lightdash/liveSourceModels';
 export * from './lightdash/applyModelFragment';
 export * from './lightdash/diffModelDocuments';
 export * from './lightdash/convertCustomMetricToLightdash';

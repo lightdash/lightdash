@@ -168,7 +168,6 @@ describe('Document runtime access', () => {
                     ai: { copilot: {} },
                 },
                 aiOrganizationSettingsService: {
-                    isAiAgentMemoryEnabled: vi.fn().mockResolvedValue(false),
                     isAiAgentReviewsEnabled: vi.fn().mockResolvedValue(false),
                 },
                 orgAiCopilotConfigResolver: {

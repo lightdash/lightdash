@@ -29,7 +29,7 @@ export const linkedInAdsConnection: LiveConnection<ApiConnectorType.LINKEDIN_ADS
         checkAuth: ({ type, oauthTokenUrl }) => {
             if (
                 type !== 'oauth_authorization_code' ||
-                oauthTokenUrl !== LINKEDIN_ADS_TOKEN_URL
+                (oauthTokenUrl && oauthTokenUrl !== LINKEDIN_ADS_TOKEN_URL)
             ) {
                 throw new ParameterError(
                     'LinkedIn Ads connections authenticate by signing in with LinkedIn',

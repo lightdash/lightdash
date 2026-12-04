@@ -4,16 +4,16 @@ import {
     TimeFrames,
 } from '@lightdash/common';
 import {
-    ALL_PUSHDOWN_REFUSED,
     getIsoDateInTimeZone,
+    REPORTS_PUSHDOWN,
     type LiveQuery,
 } from '../../sdk';
 import { toGoogleApiError } from '../google/errors';
-import { compileYoutubeAnalyticsQuery } from './compile';
 import {
     YOUTUBE_ANALYTICS_DATE_FILTERS,
     YOUTUBE_ANALYTICS_EXACT_FILTERS,
-} from './model';
+} from './catalog';
+import { compileYoutubeAnalyticsQuery } from './compile';
 import {
     runYoutubeAnalyticsQuery,
     YOUTUBE_ANALYTICS_MAX_QUERY_ROWS,
@@ -61,7 +61,7 @@ export const youtubeAnalyticsQuery: LiveQuery<
             grains: [TimeFrames.DAY, TimeFrames.MONTH],
             timezone: 'fixed',
         },
-        pushdown: ALL_PUSHDOWN_REFUSED,
+        pushdown: REPORTS_PUSHDOWN,
     },
     limits: {
         timeoutMs: 30_000,

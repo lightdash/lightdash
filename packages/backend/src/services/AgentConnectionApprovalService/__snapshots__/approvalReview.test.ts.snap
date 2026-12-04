@@ -1024,6 +1024,22 @@ exports[`pins every real admitted contract, base requirement and payload effect 
         "capabilities": [
           "read_discover",
         ],
+        "key": "ProjectCoderController.getLiveSourcesAsCode",
+        "mapped": true,
+      },
+    ],
+    "key": "ProjectCoderController.getLiveSourcesAsCode",
+    "kind": "path_project",
+    "required": [
+      "read_discover",
+    ],
+  },
+  {
+    "candidates": [
+      {
+        "capabilities": [
+          "read_discover",
+        ],
         "key": "ProjectCoderController.getDocumentsAsCode",
         "mapped": true,
       },

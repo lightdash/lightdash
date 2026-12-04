@@ -138,7 +138,7 @@
       "reply": [
         {
           "type": "text",
-          "text": "I couldn't make that change: composer charts have no sparkline type. The chart is unchanged."
+          "text": "I couldn't make that change: fusion queries have no sparkline type. The chart is unchanged."
         }
       ]
     }

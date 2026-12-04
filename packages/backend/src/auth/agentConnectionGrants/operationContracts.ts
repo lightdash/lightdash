@@ -228,6 +228,7 @@ const operationContracts = {
     'ProjectCoderController.getCodeSpaces': pathProject,
     'ProjectCoderController.getAiAgentsAsCode': pathProject,
     'ProjectCoderController.getExternalConnectionsAsCode': pathProject,
+    'ProjectCoderController.getLiveSourcesAsCode': pathProject,
     'ProjectCoderController.getDocumentsAsCode': pathProject,
     'ProjectCoderController.getHomepagesAsCode': pathProject,
     'ProjectCoderController.getContentAsCodeUploadAdvisory': pathProject,

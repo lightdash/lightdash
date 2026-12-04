@@ -72,6 +72,7 @@ function buildService() {
         db: { public: { events: {} } },
     });
     const service = new AiAgentService({
+        lightdashConfig: { mode: 'default' },
         analytics: { track },
         prometheusMetrics: metrics,
         aiAgentModel: { getThread, findThreadMessages },
@@ -135,6 +136,7 @@ describe('AiAgentService getAgentSuggestions', () => {
         const get = vi.fn<SavedChartService['get']>();
         const track = vi.fn();
         const service = new AiAgentService({
+            lightdashConfig: { mode: 'default' },
             analytics: { track },
             savedChartService: { hasAccess, get },
         } as unknown as ConstructorParameters<typeof AiAgentService>[0]);

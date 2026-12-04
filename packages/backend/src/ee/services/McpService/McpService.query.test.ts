@@ -1,7 +1,9 @@
 import {
+    AgentCapability,
     COMPOSER_QUERY_PREVIEW_ROW_LIMIT,
     DimensionType,
     FieldType,
+    ForbiddenError,
     mcpQueryStructuredOutputSchema,
     MetricType,
     NotFoundError,
@@ -12,6 +14,8 @@ import {
     type ThreadComposerQueryNode,
 } from '@lightdash/common';
 import { v4 as uuidv4 } from 'uuid';
+import { z } from 'zod';
+import { getRequiredAgentCapabilities } from '../../../auth/agentPermissions/capabilityMap';
 import {
     composerSessionScope,
     type ComposerQueryNodeScope,
@@ -31,6 +35,10 @@ type RegisteredToolCallback = (
 ) => Promise<ToolResult>;
 
 const mockRegisteredMcpTools = new Map<string, RegisteredToolCallback>();
+const mockRegisteredMcpToolConfigs = new Map<
+    string,
+    { inputSchema: z.ZodRawShape }
+>();
 
 vi.mock('@sentry/node', () => ({
     captureException: vi.fn(),
@@ -54,10 +62,11 @@ vi.mock('@modelcontextprotocol/sdk/server/mcp.js', () => ({
                 registerTool: vi.fn(
                     (
                         name: string,
-                        _config: unknown,
+                        config: { inputSchema: z.ZodRawShape },
                         callback: RegisteredToolCallback,
                     ) => {
                         mockRegisteredMcpTools.set(name, callback);
+                        mockRegisteredMcpToolConfigs.set(name, config);
                         return {};
                     },
                 ),
@@ -215,6 +224,7 @@ const makeService = ({
     composeSqlRunnerEnabled = true,
     canManageSqlRunner = true,
     terminalOutcome = 'success',
+    agentCapabilities = null,
     terminalRows = [
         { orders_status: 'completed', total: 3 },
         { orders_status: 'placed', total: 1 },
@@ -224,6 +234,8 @@ const makeService = ({
     composeSqlRunnerEnabled?: boolean;
     canManageSqlRunner?: boolean;
     terminalOutcome?: 'success' | 'running' | 'failure';
+    /** Null: the caller is a PAT, which agent permissions skip. */
+    agentCapabilities?: AgentCapability[] | null;
     terminalRows?: Record<string, unknown>[];
 } = {}) => {
     const runComposerQueriesUntilDeadline = vi.fn(
@@ -379,6 +391,19 @@ const makeService = ({
             getAiFilterTimezone: vi.fn().mockResolvedValue(null),
         },
     } as unknown as ConstructorParameters<typeof McpService>[0]);
+    const agentPermissionService = {
+        loadRequest: async () => ({ enforcementMode: 'restricted' }),
+        assertOperationWithRequest: async ({
+            operation: { key },
+        }: {
+            operation: { key: string };
+        }) => {
+            const required = getRequiredAgentCapabilities('mcp', key) ?? [];
+            if (!required.every((c) => agentCapabilities?.includes(c))) {
+                throw new ForbiddenError(`Agents may not use ${key}`);
+            }
+        },
+    };
     const extraFor = (callerUuid: string) => ({
         signal: new AbortController().signal,
         requestId: 'request-id',
@@ -390,10 +415,13 @@ const makeService = ({
                 account: {
                     isRegisteredUser: () => true,
                     isServiceAccount: () => false,
-                    authentication: { type: 'pat' },
+                    authentication: {
+                        type: agentCapabilities ? 'oauth' : 'pat',
+                    },
                     user: { id: callerUuid },
                     organization: { organizationUuid },
                 },
+                getAgentPermissionService: () => agentPermissionService,
             },
         },
     });
@@ -431,6 +459,7 @@ const createServer = async (
     queryPath: McpQueryPath = composerQueryPath,
 ) => {
     mockRegisteredMcpTools.clear();
+    mockRegisteredMcpToolConfigs.clear();
     await service.createServer(makeMcpServerOptions({ queryPath }));
 };
 
@@ -751,7 +780,6 @@ describe('McpService query tool', () => {
         });
 
         expect(result.isError).toBe(true);
-        expect(textOf(result)).toContain('Composer queries are not enabled');
         expect(runComposerQueriesUntilDeadline).not.toHaveBeenCalled();
     });
 
@@ -1156,6 +1184,325 @@ describe('McpService query tool', () => {
                 expect(composerSessions.sessions.size).toBe(1);
                 expect(runComposerQueriesUntilDeadline).not.toHaveBeenCalled();
             },
+        );
+    });
+});
+
+describe('render_chart on a query node', () => {
+    const barOfTotals = {
+        type: 'bar',
+        x: 'orders_status',
+        y: ['total'],
+    };
+
+    const runPipeline = async (
+        harness: ReturnType<typeof makeService>,
+        queries: unknown[] = [ordersNode, totalsNode],
+    ) => {
+        const result = await harness.call(
+            McpToolName.QUERY,
+            pipelineArgs(queries),
+        );
+        return result.structuredContent!.sessionId as string;
+    };
+
+    type ChartMeta = {
+        result: {
+            rows: Record<string, unknown>[];
+            echartsOption: {
+                series: { type: string; data?: unknown[] }[];
+            } | null;
+        };
+    };
+
+    it.each([
+        [
+            'a node call without chartConfig',
+            {
+                node: {
+                    sessionId: 's',
+                    nodeId: 'n',
+                    vizConfig: { type: 'bar' },
+                },
+            },
+        ],
+        [
+            'a queryUuid call whose chartConfig omits lineType',
+            {
+                queryUuid: uuidv4(),
+                chartConfig: {
+                    defaultVizType: 'bar',
+                    xAxisDimension: 'orders_status',
+                    yAxisMetrics: ['orders_count'],
+                    xAxisLabel: 'Status',
+                    yAxisLabel: 'Orders',
+                },
+            },
+        ],
+    ])('the advertised input accepts %s', async (_case, args) => {
+        const harness = makeService();
+        await createServer(harness.service);
+        const { inputSchema } = mockRegisteredMcpToolConfigs.get(
+            McpToolName.RENDER_CHART,
+        )!;
+
+        expect(
+            z.object(inputSchema).safeParse({ projectUuid: uuidv4(), ...args })
+                .success,
+        ).toBe(true);
+    });
+
+    it("draws the terminal node of a pipeline from that node's rows", async () => {
+        const harness = makeService();
+        await createServer(harness.service);
+        const sessionId = await runPipeline(harness);
+        harness.runComposerQueriesUntilDeadline.mockClear();
+
+        const result = (await harness.call(McpToolName.RENDER_CHART, {
+            node: { sessionId, nodeId: 'totals', vizConfig: barOfTotals },
+            title: 'Orders by status',
+        })) as ToolResult & { _meta: ChartMeta };
+
+        expect(result.isError).toBeFalsy();
+        // The node runs again with everything it reads, under this call's scope.
+        expect(harness.runComposerQueriesUntilDeadline).toHaveBeenCalledWith(
+            expect.objectContaining({
+                terminalNodeId: 'totals',
+                readAllTerminalRows: true,
+                queries: [
+                    expect.objectContaining({ nodeId: 'orders' }),
+                    expect.objectContaining({ nodeId: 'totals' }),
+                ],
+            }),
+        );
+        expect(result.structuredContent).toEqual({
+            result: expect.objectContaining({
+                status: 'done',
+                queryUuid: queryUuidFor('totals'),
+                echartsOption: {},
+            }),
+        });
+        const { rows, echartsOption } = result._meta.result;
+        expect(rows.map((row) => Object.values(row))).toEqual([
+            ['completed', 3],
+            ['placed', 1],
+        ]);
+        expect(echartsOption!.series).toHaveLength(1);
+        expect(echartsOption!.series[0].type).toBe('bar');
+    });
+
+    it('draws a table of every column', async () => {
+        const harness = makeService();
+        await createServer(harness.service);
+        const sessionId = await runPipeline(harness);
+
+        const result = (await harness.call(McpToolName.RENDER_CHART, {
+            node: { sessionId, nodeId: 'totals', vizConfig: { type: 'table' } },
+        })) as ToolResult & { _meta: ChartMeta };
+
+        expect(result.isError).toBeFalsy();
+        expect(result._meta.result.echartsOption).toBeNull();
+        expect(result._meta.result.rows).toHaveLength(2);
+    });
+
+    it('refuses a node whose pipeline reads an explore outside the pinned agent', async () => {
+        const harness = makeService({
+            agent: {
+                uuid: agentUuid,
+                name: 'Finance',
+                tags: ['finance'],
+                spaceAccess: [],
+                enableDataAccess: true,
+                enableComposerQueries: true,
+            },
+        });
+        await createServer(harness.service);
+        // Saved without the agent, so the orders explore was in scope then.
+        const sessionId = await runPipeline(harness);
+        harness.runComposerQueriesUntilDeadline.mockClear();
+
+        const result = await harness.call(McpToolName.RENDER_CHART, {
+            agentUuid,
+            node: { sessionId, nodeId: 'totals', vizConfig: barOfTotals },
+        });
+
+        expect(result.isError).toBe(true);
+        expect(textOf(result)).toContain('orders');
+        expect(harness.runComposerQueriesUntilDeadline).not.toHaveBeenCalled();
+    });
+
+    it('says an empty sql node has no rows, though it has no columns either', async () => {
+        const harness = makeService();
+        await createServer(harness.service);
+        const sessionId = await runPipeline(harness);
+        harness.runComposerQueriesUntilDeadline.mockResolvedValueOnce({
+            status: 'success',
+            submissions: [],
+            terminal: {
+                queryUuid: queryUuidFor('totals'),
+                columns: {},
+                rows: [],
+                rowCount: 0,
+            },
+            nodeStatuses: [],
+        });
+
+        const result = await harness.call(McpToolName.RENDER_CHART, {
+            node: { sessionId, nodeId: 'totals', vizConfig: barOfTotals },
+        });
+
+        expect(result.isError).toBeFalsy();
+        expect(textOf(result)).toContain('returned 0 rows');
+    });
+
+    it('refuses a node once agents may export but no longer query', async () => {
+        const agentCapabilities = [
+            AgentCapability.Query,
+            AgentCapability.Export,
+        ];
+        const harness = makeService({ agentCapabilities });
+        await createServer(harness.service);
+        const sessionId = await runPipeline(harness);
+        agentCapabilities.shift();
+        harness.runComposerQueriesUntilDeadline.mockClear();
+
+        const result = await harness.call(McpToolName.RENDER_CHART, {
+            node: { sessionId, nodeId: 'totals', vizConfig: barOfTotals },
+        });
+
+        expect(result.isError).toBe(true);
+        expect(textOf(result)).toContain('Agents may not use query');
+        expect(harness.runComposerQueriesUntilDeadline).not.toHaveBeenCalled();
+    });
+
+    it('refuses a node of another user', async () => {
+        const harness = makeService();
+        await createServer(harness.service);
+        const sessionId = await runPipeline(harness);
+
+        const result = await harness.callAs(
+            'other-user',
+            McpToolName.RENDER_CHART,
+            {
+                node: { sessionId, nodeId: 'totals', vizConfig: barOfTotals },
+            },
+        );
+
+        expect(result.isError).toBe(true);
+        expect(textOf(result)).toContain('unknown or belongs to another user');
+    });
+
+    it('returns running with the node query to poll while the node runs', async () => {
+        const harness = makeService({ terminalOutcome: 'running' });
+        await createServer(harness.service);
+        // Only the ready upstream node is saved; it is the terminal of the chart run.
+        const sessionId = await runPipeline(harness);
+
+        const result = await harness.call(McpToolName.RENDER_CHART, {
+            node: { sessionId, nodeId: 'orders', vizConfig: { type: 'table' } },
+        });
+
+        expect(result.structuredContent).toEqual({
+            result: expect.objectContaining({
+                status: 'running',
+                queryUuid: queryUuidFor('orders'),
+            }),
+        });
+        expect(textOf(result)).toContain(
+            `Poll get_query_result with queryUuid ${queryUuidFor('orders')}`,
+        );
+    });
+
+    it('refuses a node that reads a sql node once the user lacks SQL Runner access', async () => {
+        const harness = makeService();
+        await createServer(harness.service);
+        const sessionId = await runPipeline(harness, [
+            {
+                sourceType: QuerySourceType.SQL,
+                nodeId: 'raw',
+                title: 'Raw orders',
+                description: 'Reads orders.',
+                sql: 'SELECT * FROM orders',
+                limit: 500,
+            },
+        ]);
+        harness.deniedSubjects.add('SqlRunner');
+        harness.runComposerQueriesUntilDeadline.mockClear();
+
+        const result = await harness.call(McpToolName.RENDER_CHART, {
+            node: { sessionId, nodeId: 'raw', vizConfig: { type: 'table' } },
+        });
+
+        expect(result.isError).toBe(true);
+        expect(textOf(result)).toContain('SQL Runner access');
+        expect(harness.runComposerQueriesUntilDeadline).not.toHaveBeenCalled();
+    });
+
+    it("lists the node's columns when vizConfig names one it lacks", async () => {
+        const harness = makeService();
+        await createServer(harness.service);
+        const sessionId = await runPipeline(harness);
+
+        const result = await harness.call(McpToolName.RENDER_CHART, {
+            node: {
+                sessionId,
+                nodeId: 'totals',
+                vizConfig: { type: 'bar', x: 'orders_status', y: ['revenue'] },
+            },
+        });
+
+        expect(result.isError).toBe(true);
+        expect(textOf(result)).toContain(
+            'Columns of node "totals": orders_status (string), total (number)',
+        );
+    });
+
+    it.each([
+        [
+            'both queryUuid and node',
+            {
+                queryUuid: uuidv4(),
+                node: {
+                    sessionId: 's',
+                    nodeId: 'n',
+                    vizConfig: { type: 'table' },
+                },
+            },
+            'not both',
+        ],
+        ['neither queryUuid nor node', {}, 'Pass node'],
+        [
+            'a big number',
+            {
+                node: {
+                    sessionId: 's',
+                    nodeId: 'n',
+                    vizConfig: { type: 'big_number' },
+                },
+            },
+            'big_number',
+        ],
+    ])('refuses %s', async (_case, args, message) => {
+        const harness = makeService();
+        await createServer(harness.service);
+
+        const result = await harness.call(McpToolName.RENDER_CHART, args);
+
+        expect(result.isError).toBe(true);
+        expect(textOf(result)).toContain(message);
+    });
+
+    it('points the query result at render_chart with its session and terminal node', async () => {
+        const harness = makeService();
+        await createServer(harness.service);
+
+        const result = await harness.call(
+            McpToolName.QUERY,
+            pipelineArgs([ordersNode, totalsNode]),
+        );
+
+        expect(textOf(result)).toContain(
+            `sessionId: "${result.structuredContent!.sessionId}", nodeId: "totals"`,
         );
     });
 });

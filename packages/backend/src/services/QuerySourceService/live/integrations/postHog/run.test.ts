@@ -14,7 +14,7 @@ import { type LiveExploreDefinition } from '../../explores/definition';
 import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpResponse } from '../../types';
 import { getPostHogPropertyDefinitionsPrefix } from './api';
-import { POSTHOG_EVENTS_EXPLORE } from './model';
+import { POSTHOG_EVENTS_EXPLORE } from './models';
 import { clickHouseTypeToDimensionType, parsePostHogQuery } from './run';
 
 // Trimmed from real PostHog responses; values replaced with neutral ones.
@@ -294,10 +294,11 @@ describe('postHogIntegration run', () => {
 });
 
 /** The dimensions discovery added to the events explore. */
-const addedDimensions = ([events]: LiveExploreDefinition[]) =>
-    events.dimensions
-        .slice(POSTHOG_EVENTS_EXPLORE.dimensions.length)
-        .map(({ name }) => name);
+const addedFields = ([events]: LiveExploreDefinition[]) =>
+    events.dimensions.slice(POSTHOG_EVENTS_EXPLORE.dimensions.length);
+
+const addedDimensions = (explores: LiveExploreDefinition[]) =>
+    addedFields(explores).map(({ name }) => name);
 
 describe('postHogIntegration discover', () => {
     const scanWith = (send: LiveTransport) =>
@@ -320,10 +321,10 @@ describe('postHogIntegration discover', () => {
         );
 
         expect(addedDimensions(await scanWith(send))).toEqual([
-            'property_event_1',
-            'property_event_2',
-            'person_person_1',
-            'person_person_2',
+            'properties_event_1',
+            'properties_event_2',
+            'person_properties_person_1',
+            'person_properties_person_2',
         ]);
         expect(send).toHaveBeenCalledWith({
             method: 'GET',
@@ -331,6 +332,55 @@ describe('postHogIntegration discover', () => {
             query: { type: 'event', limit: '500', offset: '1' },
             body: null,
         });
+    });
+
+    it('hints at person properties and starts system and ad click id properties off', async () => {
+        const names: Record<string, string[]> = {
+            event: ['plan', '$lib', 'gclid'],
+            person: ['plan', 'fbclid'],
+        };
+        const send = vi.fn(async ({ query: params }) =>
+            jsonResponse({
+                next: null,
+                results: names[params.type].map((name) => ({ name })),
+            }),
+        );
+
+        expect(
+            addedFields(await scanWith(send)).map(
+                ({ name, label, aiHint, onByDefault }) => ({
+                    name,
+                    label,
+                    hinted: aiHint !== undefined,
+                    onByDefault,
+                }),
+            ),
+        ).toEqual([
+            { name: 'properties_plan', label: 'plan', hinted: false },
+            {
+                name: 'properties_lib',
+                label: '$lib',
+                hinted: false,
+                onByDefault: false,
+            },
+            {
+                name: 'properties_gclid',
+                label: 'gclid',
+                hinted: false,
+                onByDefault: false,
+            },
+            {
+                name: 'person_properties_plan',
+                label: 'Person plan',
+                hinted: true,
+            },
+            {
+                name: 'person_properties_fbclid',
+                label: 'Person fbclid',
+                hinted: true,
+                onByDefault: false,
+            },
+        ]);
     });
 
     it('reads an unreadable page as no properties', async () => {

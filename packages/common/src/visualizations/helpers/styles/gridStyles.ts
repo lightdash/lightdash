@@ -1,20 +1,7 @@
-import { GRAY_1, GRAY_2 } from './themeColors';
+import { GRAY_2 } from './themeColors';
 
-/**
- * Get grid line styling for line charts
- */
-export const getLineChartGridStyle = () => ({
-    show: true,
-    lineStyle: {
-        color: GRAY_1,
-        type: 'solid' as const,
-    },
-});
-
-/**
- * Get grid line styling for bar charts
- */
-export const getBarChartGridStyle = () => ({
+/** Grid line styling for cartesian charts. */
+export const getGridStyle = () => ({
     show: true,
     lineStyle: {
         color: GRAY_2,

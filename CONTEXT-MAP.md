@@ -15,7 +15,7 @@ collisions with other contexts' or repo-wide meanings.
 - [Pre-aggregates](./docs/pre-aggregates/CONTEXT.md) — user-defined, pre-computed summaries of explores that serve matching queries from materialized files instead of the warehouse
 - [AI agent](./docs/ai-agent/CONTEXT.md) — the in-app conversational agent (Ask AI), what users pin to its prompts, and where it opens from
 - [Agent identity](./docs/agent-identity/CONTEXT.md) — who agents run as on each warehouse, what they may do, and the words every agent screen uses for both
-- [AI agent memory](./docs/ai-agent-memory/CONTEXT.md) — per-user, per-project knowledge the AI agent distills from a user's threads and recalls on their future threads
 - [External sources](./docs/external-sources/CONTEXT.md) — uploaded CSVs and connected Google Sheets ingested to typed parquet and queried as explores on the DuckDB engine
 - [Merge queries](./docs/merge-queries/CONTEXT.md) — joining the results of two or more explore queries on a shared key, executed as a composed query with the join running in DuckDB
-- [Composer queries](./docs/composer-queries/CONTEXT.md) — agent-authored pipelines of queries across sources, joined or transformed in DuckDB, shown as a chart artifact with the pipeline beside the result
+- [Composer queries](./docs/composer-queries/CONTEXT.md) — shown to users as fusion queries: agent-authored pipelines of queries across sources, joined or transformed in DuckDB, shown as a chart artifact with the pipeline beside the result
+- [Notifications](./docs/notifications/CONTEXT.md) — telling people something happened in the product on the channels they agreed to: events, recipients, channels, preferences and digests

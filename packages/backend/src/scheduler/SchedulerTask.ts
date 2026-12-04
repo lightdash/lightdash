@@ -233,6 +233,7 @@ import { EmailWhitelabelService } from '../services/EmailWhitelabelService/Email
 import { ExcelService } from '../services/ExcelService/ExcelService';
 import { WorkbookExportHelper } from '../services/ExcelService/WorkbookExportHelper';
 import { LearnSandboxService } from '../services/LearnSandboxService/LearnSandboxService';
+import type { NotificationsService } from '../services/NotificationsService/NotificationsService';
 import { resolveOrganizationExportLimits } from '../services/OrganizationSettingsService/resolveExportLimits';
 import { PersistentDownloadFileService } from '../services/PersistentDownloadFileService/PersistentDownloadFileService';
 import {
@@ -335,6 +336,7 @@ export type SchedulerTaskArguments = {
     agentConnectionApprovalRequestModel: AgentConnectionApprovalRequestModel;
     aiUsageLedgerModel: AiUsageLedgerModel;
     learnSandboxService: LearnSandboxService;
+    notificationsService: NotificationsService;
 };
 
 /**
@@ -672,6 +674,8 @@ export default class SchedulerTask {
 
     protected readonly learnSandboxService: LearnSandboxService;
 
+    protected readonly notificationsService: NotificationsService;
+
     protected readonly composerChartService: ComposerChartService;
 
     private readonly getAgentConnectionGrantService: SchedulerTaskArguments['getAgentConnectionGrantService'];
@@ -716,6 +720,7 @@ export default class SchedulerTask {
             args.agentConnectionApprovalRequestModel;
         this.aiUsageLedgerModel = args.aiUsageLedgerModel;
         this.learnSandboxService = args.learnSandboxService;
+        this.notificationsService = args.notificationsService;
         this.composerChartService = args.composerChartService;
     }
 
@@ -1976,7 +1981,7 @@ export default class SchedulerTask {
                                 chartName:
                                     tile.properties.title ||
                                     tile.properties.chartName ||
-                                    'Unknown Composer Chart',
+                                    'Unknown fusion query',
                                 type: 'composer_chart' as const,
                             };
                         });
@@ -5778,6 +5783,7 @@ export default class SchedulerTask {
         scheduledTime: Date,
         schedulerPayload: ScheduledDeliveryPayload,
         isFinalAttempt: boolean,
+        jobCreatedAt: Date = scheduledTime,
     ) {
         const schedulerUuid = getSchedulerUuid(schedulerPayload);
         const isInlineScheduler = isCreateScheduler(schedulerPayload);
@@ -5829,33 +5835,33 @@ export default class SchedulerTask {
             targets,
         } = scheduler;
 
-        const sessionUser =
-            await this.userService.getSessionByUserUuid(userUuid);
-        const account = await this.userService.getAccountByUserUuid(userUuid);
-
         // If the scheduler is not a gsheets and has no targets, we skip the delivery
         if (
             scheduler.format !== SchedulerFormat.GSHEETS &&
             targets.length === 0
         ) {
-            Logger.warn(
-                `Scheduler ${schedulerUuid} has no targets, disabling scheduler and skipping scheduled delivery. Formats: ${scheduler.format}`,
-            );
-
-            // Disable scheduler if it has no targets
-            if (schedulerUuid) {
-                const schedulerOwner =
-                    userUuid === schedulerOwnerUuid
-                        ? sessionUser
-                        : await this.userService.getSessionByUserUuid(
-                              schedulerOwnerUuid,
-                          );
-                await this.schedulerService.setSchedulerEnabled(
-                    schedulerOwner,
-                    schedulerUuid,
-                    false,
-                    'The delivery has no recipients or destinations.',
-                );
+            let reportMissingTargets = true;
+            if (!isInlineScheduler) {
+                if (thresholds?.length) {
+                    const owner =
+                        await this.userService.getSessionByUserUuid(
+                            schedulerOwnerUuid,
+                        );
+                    await this.schedulerService.setSchedulerEnabled(
+                        owner,
+                        schedulerPayload.schedulerUuid,
+                        false,
+                        'The delivery has no recipients or destinations.',
+                    );
+                } else {
+                    reportMissingTargets =
+                        await this.schedulerService.schedulerModel.pauseDeliveryWithoutTargets(
+                            schedulerPayload.schedulerUuid,
+                            schedulerPayload.cronScheduledAt
+                                ? new Date(schedulerPayload.cronScheduledAt)
+                                : jobCreatedAt,
+                        );
+                }
             }
 
             await this.schedulerService.logSchedulerJob({
@@ -5866,11 +5872,13 @@ export default class SchedulerTask {
                 scheduledTime,
                 status: SchedulerJobStatus.COMPLETED,
                 details: {
-                    partialFailures: [
-                        {
-                            type: PartialFailureType.MISSING_TARGETS,
-                        },
-                    ],
+                    partialFailures: reportMissingTargets
+                        ? [
+                              {
+                                  type: PartialFailureType.MISSING_TARGETS,
+                              },
+                          ]
+                        : [],
                     projectUuid: schedulerPayload.projectUuid,
                     organizationUuid: schedulerPayload.organizationUuid,
                     createdByUserUuid: schedulerPayload.userUuid,
@@ -5878,6 +5886,10 @@ export default class SchedulerTask {
             });
             return;
         }
+
+        const sessionUser =
+            await this.userService.getSessionByUserUuid(userUuid);
+        const account = await this.userService.getAccountByUserUuid(userUuid);
 
         this.analytics.track({
             event: 'scheduler_job.started',
@@ -7507,7 +7519,7 @@ export default class SchedulerTask {
             .catch((error) => {
                 if (error instanceof FeatureNotEnabledError) {
                     throw new ForbiddenError(
-                        'Not included: composer charts are not enabled for this account',
+                        'Not included: saved fusion queries are not enabled for this account',
                     );
                 }
                 throw error;
@@ -7518,7 +7530,7 @@ export default class SchedulerTask {
         );
         if (!queryUuid) {
             throw new UnexpectedServerError(
-                'The composer chart run returned no result to export',
+                'The fusion query run returned no result to export',
             );
         }
         const { fileUrl, s3FileUrl } =

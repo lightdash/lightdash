@@ -171,5 +171,6 @@ export {
     buildCartesianChartData,
     buildCartesianEchartsOptionFromData,
     buildCartesianLegendState,
+    isWrappingCartesianLegend,
 } from './cartesian/echartsOption';
 export { resolveThemeColors } from './themeColors';

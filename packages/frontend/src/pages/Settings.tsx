@@ -74,6 +74,8 @@ import LimitsPanel from '../components/UserSettings/LimitsPanel';
 import { MyAgentConnectionsPanel } from '../components/UserSettings/MyAgentConnectionsPanel';
 import MyAppsPanel from '../components/UserSettings/MyAppsPanel';
 import { MyWarehouseConnectionsPanel } from '../components/UserSettings/MyWarehouseConnectionsPanel';
+import { MyNotificationPreferences } from '../components/UserSettings/NotificationPreferences/MyNotificationPreferences';
+import { OrganizationNotificationPreferences } from '../components/UserSettings/NotificationPreferences/OrganizationNotificationPreferences';
 import OAuthClientsPanel from '../components/UserSettings/OAuthClientsPanel';
 import OrganizationPanel from '../components/UserSettings/OrganizationPanel';
 import AccountLinkingPanel from '../components/UserSettings/OrganizationSso/AccountLinkingPanel';
@@ -98,7 +100,6 @@ import { AiAgentsSettingsPage } from '../ee/features/aiCopilot/components/Admin/
 import { AiDeepResearchSettingsPage } from '../ee/features/aiCopilot/components/Admin/settings/AiDeepResearchSettingsPage';
 import { AiEvalsSettingsPage } from '../ee/features/aiCopilot/components/Admin/settings/AiEvalsSettingsPage';
 import { AiGeneralSettingsPage } from '../ee/features/aiCopilot/components/Admin/settings/AiGeneralSettingsPage';
-import { AiMemoriesSettingsPage } from '../ee/features/aiCopilot/components/Admin/settings/AiMemoriesSettingsPage';
 import { AiReviewsSettingsPage } from '../ee/features/aiCopilot/components/Admin/settings/AiReviewsSettingsPage';
 import { AiSettingsProviders } from '../ee/features/aiCopilot/components/Admin/settings/AiSettingsProviders';
 import { AiThreadsSettingsPage } from '../ee/features/aiCopilot/components/Admin/settings/AiThreadsSettingsPage';
@@ -122,6 +123,8 @@ import { AI_ANALYSIS_SETTINGS_PATH } from '../features/apps/analysis/useDataAppA
 import { DataAppGeneralSettingsPage } from '../features/apps/settings/DataAppGeneralSettingsPage';
 import { getDataAppsSettingsLanding } from '../features/apps/settings/dataAppsSettingsLanding';
 import { DataAppActivitySettingsPage } from '../features/dataAppActivity/components/DataAppActivitySettingsPage';
+import { isSettingsRouteHiddenInDemo } from '../features/demoMode/demoSettings';
+import { DemoSettingsNotice } from '../features/demoMode/DemoSettingsNotice';
 import { MobileSettingsPage } from '../features/mobile/MobileSettingsPage';
 import DesignListPage from '../features/organizationDesigns/components/DesignListPage';
 import { canAccessDeepResearchSettings } from '../hooks/settings/deepResearchSettingsAccess';
@@ -289,6 +292,17 @@ const Settings: FC = () => {
                 ),
             },
             {
+                path: '/notifications',
+                element: (
+                    <SettingsPage
+                        title="My notifications"
+                        description="Notifications always show up in the app. Choose which ones you also get by email."
+                    >
+                        <MyNotificationPreferences />
+                    </SettingsPage>
+                ),
+            },
+            {
                 path: '*',
                 element: <Navigate to="/generalSettings/profile" />,
             },
@@ -350,6 +364,29 @@ const Settings: FC = () => {
                             project?.type === ProjectType.PREVIEW
                         }
                     />
+                ),
+            });
+        }
+        if (
+            organization &&
+            user?.ability.can(
+                'manage',
+                subject('Organization', {
+                    organizationUuid: organization.organizationUuid,
+                }),
+            )
+        ) {
+            allowedRoutes.push({
+                path: '/organizationNotifications',
+                element: (
+                    <SettingsPage
+                        title="Notifications"
+                        description={`Notifications always show up in the app. Choose which ones people in ${organization.name} also get by email. People can turn these emails off for themselves.`}
+                    >
+                        <OrganizationNotificationPreferences
+                            organizationName={organization.name}
+                        />
+                    </SettingsPage>
                 ),
             });
         }
@@ -907,14 +944,6 @@ const Settings: FC = () => {
                     </AiSettingsProviders>
                 ),
             });
-            allowedRoutes.push({
-                path: '/ai/memories',
-                element: (
-                    <AiSettingsProviders>
-                        <AiMemoriesSettingsPage />
-                    </AiSettingsProviders>
-                ),
-            });
             if (shouldShowAiAgentReviews) {
                 allowedRoutes.push({
                     path: '/ai/issues',
@@ -965,7 +994,29 @@ const Settings: FC = () => {
             });
         }
 
-        return allowedRoutes;
+        if (health?.mode !== LightdashMode.DEMO) return allowedRoutes;
+
+        // The public demo is one shared login: pages personal to a real user
+        // are not routed, and settings open on All projects instead of
+        // Profile. `/organization` is registered above for anyone who can
+        // hold a personal access token, so it is kept for administrators only.
+        const canManageOrganization =
+            user?.ability.can('manage', 'Organization') ?? false;
+        const demoRoutes = allowedRoutes.filter(
+            ({ path }) =>
+                path !== '*' &&
+                !(path && isSettingsRouteHiddenInDemo(path)) &&
+                (path !== '/organization' || canManageOrganization),
+        );
+        const demoLanding = demoRoutes.some(
+            ({ path }) => path === '/projectManagement',
+        )
+            ? '/generalSettings/projectManagement'
+            : '/generalSettings/mcp/connect';
+        return [
+            ...demoRoutes,
+            { path: '*', element: <Navigate to={demoLanding} replace /> },
+        ];
     }, [
         allowPasswordAuthentication,
         showMyAgentConnections,
@@ -1094,10 +1145,6 @@ const Settings: FC = () => {
             ) &&
             !matchPath(
                 { path: '/generalSettings/mcp/analytics' },
-                location.pathname,
-            ) &&
-            !matchPath(
-                { path: '/generalSettings/ai/memories' },
                 location.pathname,
             ) &&
             !matchPath(
@@ -1319,6 +1366,7 @@ const Settings: FC = () => {
                 </Stack>
             }
         >
+            <DemoSettingsNotice />
             {routeElements}
         </Page>
     );
