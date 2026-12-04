@@ -1,3 +1,11 @@
+## [3.518.5](https://github.com/lightdash/lightdash/compare/3.518.4...3.518.5) (2026-12-04)
+
+
+### Bug Fixes
+
+* **semantic-studio:** only offer the Code view where it can open ([#34127](https://github.com/lightdash/lightdash/issues/34127)) ([92f7121](https://github.com/lightdash/lightdash/commit/92f7121c5f71858895f3055aaf48fc61151cd10e))
+* update time zone data to current rules ([#33957](https://github.com/lightdash/lightdash/issues/33957)) ([7f41bd0](https://github.com/lightdash/lightdash/commit/7f41bd033e82ff640c1a2eb62940de7b2b5b6a66))
+
 ## [3.518.4](https://github.com/lightdash/lightdash/compare/3.518.3...3.518.4) (2026-12-04)
 
 
