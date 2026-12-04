@@ -141,6 +141,7 @@ import {
     checkLiveExtension,
     getLiveExtension,
     getLiveRefreshSummary,
+    getLiveSourceCatalog,
     getLiveSourceModels,
     hasLiveRefresh,
     pinBuiltLiveItems,
