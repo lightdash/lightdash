@@ -7067,23 +7067,51 @@ export class AsyncQueryService extends ProjectService {
         const hasDataDefaults = Object.values(
             availableParameterDefinitions,
         ).some((definition) => definition.default_from_dimension);
-        // Filter values take parameters in the first compile, so their defaults are looked up before it
+        // Filter values, including the base model's enforced required filters, take parameters in the first compile
+        const unsentFilterReferences = hasDataDefaults
+            ? [
+                  ...new Set(
+                      [
+                          ...getFilterRules(metricQuery.filters).filter(
+                              (rule) => !rule.disabled,
+                          ),
+                          ...(skipModelRequiredFilters
+                              ? []
+                              : (
+                                    explore.tables[explore.baseTable]
+                                        ?.requiredFilters ?? []
+                                ).filter((rule) => rule.required !== false)),
+                      ].flatMap(({ values }) =>
+                          getParameterReferences(
+                              ...(values ?? []).filter(
+                                  (value): value is string =>
+                                      typeof value === 'string',
+                              ),
+                          ),
+                      ),
+                  ),
+              ].filter((name) => parameters?.[name] === undefined)
+            : [];
+        // A lookup can't resolve another default; Liquid or a filter would otherwise read it as unset
+        const assertNoDataDefaultDependency = (names: string[]) => {
+            const dependency = names.find(
+                (name) =>
+                    parameters?.[name] === undefined &&
+                    availableParameterDefinitions[name]?.default_from_dimension,
+            );
+            if (dependency) {
+                throw new ParameterError(
+                    `its SQL references parameter "${dependency}", which also takes its default from the data`,
+                );
+            }
+        };
+        if (skipParameterDataDefaults) {
+            assertNoDataDefaultDependency(unsentFilterReferences);
+        }
         const filterDefaults =
             hasDataDefaults && !skipParameterDataDefaults
                 ? await this.resolveParameterDataDefaults({
-                      names: [
-                          ...new Set(
-                              getFilterRules(metricQuery.filters).flatMap(
-                                  ({ values }) =>
-                                      getParameterReferences(
-                                          ...(values ?? []).filter(
-                                              (value): value is string =>
-                                                  typeof value === 'string',
-                                          ),
-                                      ),
-                              ),
-                          ),
-                      ].filter((name) => parameters?.[name] === undefined),
+                      names: unsentFilterReferences,
                       definitions: availableParameterDefinitions,
                       account,
                       projectUuid,
@@ -7101,20 +7129,9 @@ export class AsyncQueryService extends ProjectService {
                 : parameters;
         const queryComposer = buildComposer(sentParameters);
         if (skipParameterDataDefaults) {
-            // A lookup can't resolve another default; Liquid would otherwise read it as unset
-            const dependency = queryComposer
-                .getParameterReferences()
-                .find(
-                    (name) =>
-                        parameters?.[name] === undefined &&
-                        availableParameterDefinitions[name]
-                            ?.default_from_dimension,
-                );
-            if (dependency) {
-                throw new ParameterError(
-                    `its SQL references parameter "${dependency}", which also takes its default from the data`,
-                );
-            }
+            assertNoDataDefaultDependency(
+                queryComposer.getParameterReferences(),
+            );
         }
         if (skipParameterDataDefaults || !hasDataDefaults) {
             return queryComposer;

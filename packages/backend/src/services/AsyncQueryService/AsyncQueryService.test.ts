@@ -35770,6 +35770,228 @@ describe('parameter data defaults', () => {
         );
     });
 
+    test('a required filter on the model that references a data default is looked up before the query compiles', async () => {
+        const { service, composerOf, executeAsyncQuery, results } = harness([
+            {
+                name: 'threshold',
+                config: {
+                    label: 'Threshold',
+                    type: 'number',
+                    allow_custom_values: true,
+                    default_from_dimension: source,
+                },
+            },
+        ]);
+        results.mockResolvedValue(
+            readyLookup(42, DimensionType.NUMBER) as AnyType,
+        );
+        const lookupExplore = vi.fn().mockResolvedValue({
+            explore: attributeScopedExplore,
+            userAccessControls: {
+                userAttributes: { region: ['base'] },
+                intrinsicUserAttributes: {},
+            },
+        });
+        service.getExploreWithUserAccessControls = lookupExplore;
+        lookupExplore.mockResolvedValueOnce({
+            explore: {
+                ...attributeScopedExplore,
+                tables: {
+                    ...attributeScopedExplore.tables,
+                    a: {
+                        ...attributeScopedExplore.tables.a,
+                        dimensions: {
+                            ...attributeScopedExplore.tables.a.dimensions,
+                            amount: {
+                                ...attributeScopedExplore.tables.a.dimensions
+                                    .dim1,
+                                name: 'amount',
+                                type: DimensionType.NUMBER,
+                                sql: '${TABLE}.amount',
+                                compiledSql: '"a".amount',
+                            },
+                        },
+                        requiredFilters: [
+                            {
+                                id: 'required',
+                                target: { fieldRef: 'amount' },
+                                operator: FilterOperator.EQUALS,
+                                values: ['${ld.parameters.threshold}'],
+                            },
+                        ],
+                    },
+                },
+            },
+            userAccessControls: {
+                userAttributes: { region: ['base'] },
+                intrinsicUserAttributes: {},
+            },
+        });
+
+        await service.executeAsyncMetricQuery({
+            account: sessionAccount,
+            projectUuid,
+            context: QueryExecutionContext.EXPLORE,
+            parameters: {},
+            metricQuery: {
+                ...metricQueryMock,
+                exploreName: attributeScopedExplore.name,
+                dimensions: ['a_amount'],
+                metrics: [],
+                sorts: [],
+                filters: {},
+            },
+        });
+
+        expect(executeAsyncQuery).toHaveBeenCalledTimes(2);
+        expect(composerOf(1).getSql({ columnLimit: 100 })).toMatch(
+            /\("a"\.amount\)\s*IN\s*\(42\)|"a"\.amount\)?\s*=\s*42/,
+        );
+    });
+
+    test('a required filter whose data default reads the same model fails as circular', async () => {
+        const { service, composerOf, executeAsyncQuery, results } = harness([
+            {
+                name: 'threshold',
+                config: {
+                    label: 'Threshold',
+                    type: 'number',
+                    allow_custom_values: true,
+                    default_from_dimension: source,
+                },
+            },
+        ]);
+        results.mockResolvedValue(
+            readyLookup(42, DimensionType.NUMBER) as AnyType,
+        );
+        service.getExploreWithUserAccessControls = vi.fn().mockResolvedValue({
+            explore: {
+                ...attributeScopedExplore,
+                tables: {
+                    ...attributeScopedExplore.tables,
+                    a: {
+                        ...attributeScopedExplore.tables.a,
+                        dimensions: {
+                            ...attributeScopedExplore.tables.a.dimensions,
+                            amount: {
+                                ...attributeScopedExplore.tables.a.dimensions
+                                    .dim1,
+                                name: 'amount',
+                                type: DimensionType.NUMBER,
+                                sql: '${TABLE}.amount',
+                                compiledSql: '"a".amount',
+                            },
+                        },
+                        requiredFilters: [
+                            {
+                                id: 'required',
+                                target: { fieldRef: 'amount' },
+                                operator: FilterOperator.EQUALS,
+                                values: ['${ld.parameters.threshold}'],
+                            },
+                        ],
+                    },
+                },
+            },
+            userAccessControls: {
+                userAttributes: { region: ['base'] },
+                intrinsicUserAttributes: {},
+            },
+        });
+
+        await expect(
+            service.executeAsyncMetricQuery({
+                account: sessionAccount,
+                projectUuid,
+                context: QueryExecutionContext.EXPLORE,
+                parameters: {},
+                metricQuery: {
+                    ...metricQueryMock,
+                    exploreName: attributeScopedExplore.name,
+                    dimensions: ['a_amount'],
+                    metrics: [],
+                    sorts: [],
+                    filters: {},
+                },
+            }),
+        ).rejects.toThrow(
+            'its SQL references parameter "threshold", which also takes its default from the data',
+        );
+    });
+
+    test('a disabled filter rule looks nothing up', async () => {
+        const { service, composerOf, executeAsyncQuery, results } = harness([
+            {
+                name: 'threshold',
+                config: {
+                    label: 'Threshold',
+                    type: 'number',
+                    allow_custom_values: true,
+                    default_from_dimension: source,
+                },
+            },
+        ]);
+        results.mockResolvedValue(
+            readyLookup(42, DimensionType.NUMBER) as AnyType,
+        );
+        service.getExploreWithUserAccessControls = vi.fn().mockResolvedValue({
+            explore: {
+                ...attributeScopedExplore,
+                tables: {
+                    ...attributeScopedExplore.tables,
+                    a: {
+                        ...attributeScopedExplore.tables.a,
+                        dimensions: {
+                            ...attributeScopedExplore.tables.a.dimensions,
+                            amount: {
+                                ...attributeScopedExplore.tables.a.dimensions
+                                    .dim1,
+                                name: 'amount',
+                                type: DimensionType.NUMBER,
+                                sql: '${TABLE}.amount',
+                                compiledSql: '"a".amount',
+                            },
+                        },
+                    },
+                },
+            },
+            userAccessControls: {
+                userAttributes: { region: ['base'] },
+                intrinsicUserAttributes: {},
+            },
+        });
+
+        await service.executeAsyncMetricQuery({
+            account: sessionAccount,
+            projectUuid,
+            context: QueryExecutionContext.EXPLORE,
+            parameters: {},
+            metricQuery: {
+                ...metricQueryMock,
+                exploreName: attributeScopedExplore.name,
+                dimensions: ['a_amount'],
+                metrics: [],
+                sorts: [],
+                filters: {
+                    dimensions: {
+                        id: 'root',
+                        and: [
+                            {
+                                id: 'rule',
+                                target: { fieldId: 'a_amount' },
+                                operator: FilterOperator.EQUALS,
+                                values: ['${ld.parameters.threshold}'],
+                                disabled: true,
+                            },
+                        ],
+                    },
+                },
+            },
+        });
+
+        expect(executeAsyncQuery).toHaveBeenCalledTimes(1);
+    });
+
     test('a failed lookup fails the query with a ParameterError', async () => {
         const { run, poll } = harness([regionFromData]);
         poll.mockRejectedValue(new Error('Missing parameters: other'));
