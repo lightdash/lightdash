@@ -82,7 +82,13 @@ export type LightdashModel = Omit<
 > & {
     type: 'model' | 'model/v1beta' | 'model/v1';
     name: string;
-    sql_from: string; // SQL query or table reference (e.g., 'schema.table' or 'SELECT ...')
+    sql_from: string; // SQL query or table reference (e.g., 'schema.table' or 'SELECT ...'); with live_source, a catalog table
+    /**
+     * The live source the model reads instead of the warehouse, by its name
+     * in the project, such as `google_analytics`. `sql_from` then names a
+     * table in that live source's catalog.
+     */
+    live_source?: string;
     label?: string;
     description?: string;
     joins?: DbtModelJoin[]; // Reuses DbtModelJoin directly

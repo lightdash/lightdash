@@ -28,7 +28,12 @@
                 },
                 "sql_from": {
                     "type": "string",
-                    "description": "SQL query or table reference to use as the model source (e.g., 'SELECT * FROM schema.table' or 'schema.table')"
+                    "description": "SQL query or table reference to use as the model source (e.g., 'SELECT * FROM schema.table' or 'schema.table'). With live_source, a table in the live source's catalog (e.g., 'report')"
+                },
+                "live_source": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "The live source the model reads instead of the warehouse, by its name in the project (e.g., 'google_analytics'). sql_from then names a table in its catalog"
                 },
                 "label": {
                     "type": "string",
