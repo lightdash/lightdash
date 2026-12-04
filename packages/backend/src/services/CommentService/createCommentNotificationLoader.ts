@@ -14,6 +14,7 @@ const ACTIONS: Record<
     string
 > = {
     mention: 'mentioned you',
+    participant: 'commented',
 };
 
 const getCommentsPath = ({
@@ -45,14 +46,18 @@ export const createCommentNotificationLoader =
                 userModel.getUserDetailsByUuid(event.actorUserUuid),
             ]);
             return {
-                getWords: (reason) => ({
-                    title: `${author.firstName} ${author.lastName} ${ACTIONS[reason]} in "${subject.dashboardName}"`,
-                    body: comment.text,
-                    link: {
-                        label: 'View comment',
-                        path: getCommentsPath(subject),
-                    },
-                }),
+                getWords: (reason) => {
+                    const action = `${author.firstName} ${author.lastName} ${ACTIONS[reason]}`;
+                    return {
+                        action,
+                        title: `${action} in "${subject.dashboardName}"`,
+                        body: comment.text,
+                        link: {
+                            label: 'View comment',
+                            path: getCommentsPath(subject),
+                        },
+                    };
+                },
                 canView: (recipient) =>
                     CommentService.canNonActorViewComments(recipient, subject),
             };

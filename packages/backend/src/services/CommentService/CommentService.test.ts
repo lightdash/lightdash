@@ -15,7 +15,6 @@ import { analyticsMock } from '../../analytics/LightdashAnalytics.mock';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import type { CommentModel } from '../../models/CommentModel/CommentModel';
 import type { DashboardModel } from '../../models/DashboardModel/DashboardModel';
-import type { NotificationsModel } from '../../models/NotificationsModel/NotificationsModel';
 import type { UserModel } from '../../models/UserModel';
 import type { NotificationsService } from '../NotificationsService/NotificationsService';
 import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
@@ -129,11 +128,9 @@ const commentModel = {
         }),
     ),
     findCommentsForDashboard: vi.fn(async () => ({})),
-    findUsersThatCommentedInDashboardTile: vi.fn(async () => []),
-};
-
-const notificationsModel = {
-    createDashboardCommentNotification: vi.fn(async () => undefined),
+    findUsersThatCommentedInDashboardTile: vi.fn<
+        CommentModel['findUsersThatCommentedInDashboardTile']
+    >(async () => []),
 };
 
 const notificationsService = {
@@ -168,8 +165,6 @@ describe('CommentService', () => {
             analytics: analyticsMock,
             dashboardModel: dashboardModel as unknown as DashboardModel,
             commentModel: commentModel as unknown as CommentModel,
-            notificationsModel:
-                notificationsModel as unknown as NotificationsModel,
             notificationsService,
             userModel: userModel as unknown as UserModel,
             spacePermissionService:
@@ -281,15 +276,6 @@ describe('CommentService', () => {
                     await commentModel.createComment.mock.results[0].value;
                 expect(savedComment.mentions).toEqual(['viewer-uuid']);
                 expect(
-                    notificationsModel.createDashboardCommentNotification,
-                ).toHaveBeenCalledExactlyOnceWith(
-                    expect.objectContaining({
-                        usersToNotify: [
-                            { userUuid: 'viewer-uuid', tagged: true },
-                        ],
-                    }),
-                );
-                expect(
                     notificationsService.raise,
                 ).toHaveBeenCalledExactlyOnceWith(
                     expect.objectContaining({
@@ -298,6 +284,36 @@ describe('CommentService', () => {
                 );
             },
         );
+
+        it('notifies earlier commenters of the same dashboard once, as mentioned if they are', async () => {
+            // Both dashboards have the same tile uuid
+            const commenters: Record<string, string[]> = {
+                'dashboard-uuid': ['viewer-uuid', 'participant-uuid'],
+                'duplicate-uuid': ['duplicate-commenter-uuid'],
+            };
+            commentModel.findUsersThatCommentedInDashboardTile.mockImplementationOnce(
+                async (dashboardUuid) => commenters[dashboardUuid],
+            );
+
+            await service.createComment(
+                ownerUser,
+                'dashboard-uuid',
+                'tile-uuid',
+                'Hello',
+                '<p>Hello</p>',
+                null,
+                ['viewer-uuid', 'viewer-uuid'],
+            );
+
+            expect(notificationsService.raise).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({
+                    recipients: {
+                        'viewer-uuid': 'mention',
+                        'participant-uuid': 'participant',
+                    },
+                }),
+            );
+        });
     });
 
     describe('resolveComment', () => {

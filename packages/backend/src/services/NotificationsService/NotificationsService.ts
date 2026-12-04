@@ -43,6 +43,17 @@ import type { NotificationLoaders } from './NotificationLoaders';
 
 const HANDLE_EVENT_MAX_ATTEMPTS = 3;
 
+/** Where each reason goes besides in-app, which always gets the notification. */
+const MESSAGE_CHANNELS: Record<NotificationReason, NotificationChannelId[]> = {
+    mention: [NotificationChannelId.EMAIL],
+    participant: [],
+};
+
+type LoadedNotification = {
+    canView(recipient: SessionUser): Promise<boolean>;
+    getContent(reason: NotificationReason): NotificationContent;
+};
+
 /** An older version may have queued the event, so its shape is not known yet. */
 type QueuedEvent = Omit<HandleNotificationEventPayload, 'event'> & {
     event: unknown;
@@ -85,7 +96,7 @@ export class NotificationsService extends BaseService {
         if (Object.keys(event.recipients).length === 0) return;
         try {
             await this.schedulerClient.scheduleTask(
-                SCHEDULER_TASKS.HANDLE_NOTIFICATION_EVENT,
+                SCHEDULER_TASKS.NOTIFY_RECIPIENTS,
                 {
                     organizationUuid: event.organizationUuid,
                     projectUuid: event.projectUuid,
@@ -120,68 +131,97 @@ export class NotificationsService extends BaseService {
             return;
         }
 
-        const messages = Object.entries(event.recipients)
-            .filter(([userUuid]) => userUuid !== event.actorUserUuid)
-            .flatMap(([userUuid, reason]) =>
-                Object.values(NotificationChannelId).map((channel) => ({
-                    userUuid,
-                    reason,
-                    channel,
-                })),
-            );
-        const isOn = await Promise.all(
-            messages.map((message) =>
-                this.notificationPreferencesModel.isChannelOn({
-                    organizationUuid: event.organizationUuid,
-                    category: event.category,
-                    ...message,
-                }),
-            ),
-        );
-        const wanted = messages.filter((_, index) => isOn[index]);
-        if (wanted.length === 0) return;
-
         const notification = await this.load(event);
+        if (!notification) return;
         await Promise.all(
-            wanted.map(async ({ userUuid, reason, channel }) => {
-                const message = {
-                    organizationUuid: event.organizationUuid,
+            Object.entries(event.recipients)
+                .filter(([userUuid]) => userUuid !== event.actorUserUuid)
+                .map(([userUuid, reason]) =>
+                    this.notify(event, notification, userUuid, reason),
+                ),
+        );
+    }
+
+    private async notify(
+        {
+            organizationUuid,
+            category,
+            type,
+            eventKey,
+            subject: eventSubject,
+        }: NotificationEvent,
+        notification: LoadedNotification,
+        userUuid: UUID,
+        reason: NotificationReason,
+    ): Promise<void> {
+        const recipient = await this.findRecipient(userUuid, organizationUuid);
+        if (!recipient || !(await notification.canView(recipient))) return;
+
+        const content = notification.getContent(reason);
+        const notificationUuid =
+            await this.notificationsModel.recordNotification({
+                organizationUuid,
+                userUuid,
+                category,
+                type,
+                eventKey,
+                reason,
+                subject: eventSubject,
+                ...NotificationsService.getInAppContent(content),
+            });
+        await Promise.all(
+            MESSAGE_CHANNELS[reason].map(async (channel) => {
+                const recipientAndChannel = {
+                    organizationUuid,
                     userUuid,
-                    category: event.category,
-                    type: event.type,
-                    eventKey: event.eventKey,
                     channel,
                 };
-                // Must come before the claim: if it throws, the job retries
-                const recipient = await this.findRecipient(message);
-                if (!recipient) return;
-                const canView = await notification?.canView(recipient);
+                const isOn =
+                    await this.notificationPreferencesModel.isChannelOn({
+                        ...recipientAndChannel,
+                        category,
+                        reason,
+                    });
+                if (!isOn) return;
+                const message = { ...recipientAndChannel, notificationUuid };
                 if (!(await this.notificationsModel.claimMessage(message))) {
                     return;
                 }
                 await this.notificationsModel.recordMessageOutcome(
                     message,
-                    notification && canView
-                        ? await this.send(
-                              message,
-                              recipient,
-                              notification.getContent(reason),
-                          )
-                        : {
-                              status: 'skipped',
-                              reason: notification
-                                  ? 'recipient_cannot_view'
-                                  : 'content_deleted',
-                          },
+                    await this.send(message, recipient, content),
                 );
             }),
         );
     }
 
-    private async findRecipient({
-        userUuid,
-        organizationUuid,
-    }: NotificationMessageKey): Promise<SessionUser | null> {
+    private static getInAppContent({
+        action,
+        link,
+        subject: content,
+    }: NotificationContent) {
+        const { kind } = content;
+        switch (kind) {
+            case 'dashboardTile':
+                return {
+                    title: content.tileName
+                        ? `${action} in ${content.tileName}`
+                        : action,
+                    message: content.dashboardName,
+                    path: link.path,
+                };
+            default:
+                return assertUnreachable(
+                    kind,
+                    'Unknown notification subject kind',
+                );
+        }
+    }
+
+    private async findRecipient(
+        userUuid: UUID,
+        organizationUuid: UUID,
+    ): Promise<SessionUser | null> {
         try {
             return await this.userModel.findSessionUserAndOrgByUuid(
                 userUuid,
@@ -212,7 +252,9 @@ export class NotificationsService extends BaseService {
     }
 
     /** Returns null when the subject, or what happened to it, no longer exists. */
-    private async load(event: NotificationEvent) {
+    private async load(
+        event: NotificationEvent,
+    ): Promise<LoadedNotification | null> {
         const loaded = await this.loadSubject(
             event.subject.kind,
             event.subject,
@@ -225,10 +267,10 @@ export class NotificationsService extends BaseService {
         );
         if (!category) return null;
         return {
-            canView: async (recipient: SessionUser) =>
+            canView: async (recipient) =>
                 category.canView(recipient) &&
                 (await loaded.canView(recipient)),
-            getContent: (reason: NotificationReason): NotificationContent => ({
+            getContent: (reason) => ({
                 ...category.getWords(reason),
                 subject: loaded.subject,
             }),
@@ -236,7 +278,7 @@ export class NotificationsService extends BaseService {
     }
 
     private async send(
-        message: NotificationMessageKey,
+        message: NotificationMessageKey & { organizationUuid: UUID },
         recipient: SessionUser,
         content: NotificationContent,
     ): Promise<NotificationMessageOutcome> {

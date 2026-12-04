@@ -4,6 +4,8 @@ import {
     CreateDashboardMarkdownTile,
     DashboardTileTypes,
     generateSlug,
+    NotificationCategory,
+    notificationEventKeySchema,
     sanitizeHtml,
     SEED_ORG_1_ADMIN,
     SEED_ORG_1_EDITOR,
@@ -14,13 +16,10 @@ import { Knex } from 'knex';
 import { v4 as uuidv4 } from 'uuid';
 import { lightdashConfig } from '../../../config/lightdashConfig';
 import { DashboardModel } from '../../../models/DashboardModel/DashboardModel';
+import { NotificationsModel } from '../../../models/NotificationsModel/NotificationsModel';
 import { SavedChartModel } from '../../../models/SavedChartModel';
 import { SpaceModel } from '../../../models/SpaceModel';
 import { DashboardTileCommentsTableName } from '../../entities/comments';
-import {
-    DbNotificationResourceType,
-    NotificationsTableName,
-} from '../../entities/notifications';
 
 // A dashboard with a thread on every tile, across two tabs, so the
 // dashboard-wide comments panel has something to show: replies, mentions,
@@ -407,6 +406,7 @@ export async function seed(knex: Knex): Promise<void> {
                     comment.html ?? `<p>${comment.text}</p>`,
                 ),
                 dashboard_tile_uuid: tileUuid,
+                dashboard_uuid: dashboard.uuid,
                 reply_to: replyTo,
                 user_uuid: comment.author.user_uuid,
                 saved_chart_uuid: null,
@@ -418,28 +418,32 @@ export async function seed(knex: Knex): Promise<void> {
         return row.comment_id;
     };
 
+    const notificationsModel = new NotificationsModel({ database: knex });
     const notify = async (
         recipientUuid: string,
         author: SeedUser,
         commentId: string,
         tileUuid: string,
         tileTitle: string,
-        tagged: boolean,
+        reason: 'mention' | 'participant',
     ) => {
-        await knex(NotificationsTableName).insert({
-            user_uuid: recipientUuid,
-            resource_uuid: commentId,
-            resource_type: DbNotificationResourceType.DashboardComments,
-            message: `${fullName(author)} ${
-                tagged ? 'tagged you' : 'commented'
-            } in dashboard "${dashboard.name}" in tile "${tileTitle}"`,
-            url: `/dashboards/${dashboard.uuid}`,
-            metadata: JSON.stringify({
-                dashboard_uuid: dashboard.uuid,
-                dashboard_name: dashboard.name,
-                dashboard_tile_uuid: tileUuid,
-                dashboard_tile_name: tileTitle,
-            }),
+        await notificationsModel.recordNotification({
+            organizationUuid: dashboard.organizationUuid,
+            userUuid: recipientUuid,
+            category: NotificationCategory.COMMENTS,
+            type: 'created',
+            eventKey: notificationEventKeySchema.parse(commentId),
+            reason,
+            subject: {
+                kind: 'dashboardTile',
+                dashboardUuid: dashboard.uuid,
+                dashboardTileUuid: tileUuid,
+            },
+            title: `${fullName(author)} ${
+                reason === 'mention' ? 'mentioned you' : 'commented'
+            } in ${tileTitle}`,
+            message: dashboard.name,
+            path: `/projects/${dashboard.projectUuid}/dashboards/${dashboard.uuid}/view?tileUuid=${tileUuid}`,
         });
     };
 
@@ -474,7 +478,7 @@ export async function seed(knex: Knex): Promise<void> {
                     commentId,
                     tileUuid,
                     tileTitle,
-                    true,
+                    'mention',
                 ),
             );
 
@@ -504,7 +508,7 @@ export async function seed(knex: Knex): Promise<void> {
                             replyId,
                             tileUuid,
                             tileTitle,
-                            false,
+                            'participant',
                         ),
                     ),
                 ];

@@ -503,7 +503,6 @@ export class ServiceRepository
                     analytics: this.context.lightdashAnalytics,
                     dashboardModel: this.models.getDashboardModel(),
                     commentModel: this.models.getCommentModel(),
-                    notificationsModel: this.models.getNotificationsModel(),
                     notificationsService: this.getNotificationService(),
                     userModel: this.models.getUserModel(),
                     spacePermissionService: this.getSpacePermissionService(),
