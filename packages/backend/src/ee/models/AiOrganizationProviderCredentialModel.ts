@@ -341,6 +341,27 @@ export class AiOrganizationProviderCredentialModel {
         return row?.ai_organization_provider_credential_uuid ?? null;
     }
 
+    /** Uuid of the credential serving a project: its own, else the organization default. */
+    async findProjectServingCredentialUuid(
+        organizationUuid: string,
+        projectUuid: string,
+        database: Knex = this.database,
+    ): Promise<string | null> {
+        const pinned = await this.findProjectCredentialUuid(
+            projectUuid,
+            database,
+        );
+        if (pinned) return pinned;
+        const row = await database<AiOrganizationProviderCredentialTable>(
+            AiOrganizationProviderCredentialTableName,
+        )
+            .select('ai_organization_provider_credential_uuid')
+            .where('organization_uuid', organizationUuid)
+            .andWhere('is_default', true)
+            .first();
+        return row?.ai_organization_provider_credential_uuid ?? null;
+    }
+
     /**
      * Pin a project to a credential, or clear the pin with null so the project
      * follows the organization default again.

@@ -820,6 +820,28 @@ export class OrgAiCopilotConfigResolver {
     }
 
     /**
+     * Uuid of the credential an agent's content is processed on: its own, else
+     * its project's, else the organization default. Null when none applies.
+     */
+    async findServingCredentialUuid({
+        organizationUuid,
+        projectUuid,
+        credentialUuid,
+    }: {
+        organizationUuid: string;
+        projectUuid: string;
+        credentialUuid: string | null;
+    }): Promise<string | null> {
+        return (
+            credentialUuid ??
+            this.aiOrganizationProviderCredentialModel.findProjectServingCredentialUuid(
+                organizationUuid,
+                projectUuid,
+            )
+        );
+    }
+
+    /**
      * Whether review turns may run for an org while honoring BYO isolation.
      * Reviews run on a fast Anthropic model, so an org with its own key can only
      * run them if that key can serve it — never by falling back to the instance
