@@ -38,6 +38,25 @@
     font-weight: 400;
 }
 
+/* Row numbers sit centred in the gutter the section chevrons use */
+.results:not([data-grouped]) table thead tr th:first-child,
+.results:not([data-grouped]) table tbody tr td:first-child[data-nan],
+.results:not([data-grouped]) table tbody tr td:first-child,
+.results:not([data-grouped]) table tfoot tr th:first-child {
+    box-sizing: border-box;
+    min-width: var(--explorer-gutter, 40px);
+    padding-inline: 4px !important;
+    text-align: center !important;
+}
+
+.results:not([data-grouped]) table thead th:first-child [class*='thContainer'] {
+    justify-content: center;
+}
+
+.results:not([data-grouped]) table tfoot [class*='footerCell'] {
+    font-weight: 600;
+}
+
 .results:not([data-grouped]) [class*='thContainer'] {
     align-items: flex-start;
 }
