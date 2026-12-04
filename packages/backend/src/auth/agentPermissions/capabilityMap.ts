@@ -928,6 +928,9 @@ export const REST_OPERATION_CAPABILITIES = {
     'ExternalConnectionController.getLiveSourceFields': [
         AgentCapability.Administration,
     ],
+    'ExternalConnectionController.getLiveSourceModels': [
+        AgentCapability.Administration,
+    ],
     'ExternalConnectionController.linkAppExternalConnection': [
         AgentCapability.Administration,
     ],
@@ -955,6 +958,9 @@ export const REST_OPERATION_CAPABILITIES = {
     'ExternalConnectionController.reattachLiveSource': [
         AgentCapability.Administration,
     ],
+    'ExternalConnectionController.resetLiveSourceModel': [
+        AgentCapability.Administration,
+    ],
     'ExternalConnectionController.refreshExternalConnectionExplores': [
         AgentCapability.Administration,
     ],
@@ -962,6 +968,9 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.Administration,
     ],
     'ExternalConnectionController.saveExternalConnectionSample': [
+        AgentCapability.Administration,
+    ],
+    'ExternalConnectionController.saveLiveSourceModel': [
         AgentCapability.Administration,
     ],
     'ExternalConnectionController.testExternalConnection': [

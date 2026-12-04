@@ -214,3 +214,7 @@ export const formatChartCount = (count: number) =>
 /** What a source reads: a PostHog project, a Search Console site, a GA4 property and so on. */
 export const getApiSourceTarget = (apiSource: ExternalConnectionApiSource) =>
     getLiveSource(apiSource.connector).getTarget(apiSource);
+
+/** What live sources are, in one line: under the add dialog's title and on the empty Live sources page. */
+export const LIVE_SOURCES_PITCH =
+    'Query the tools you use live, right alongside your warehouse';

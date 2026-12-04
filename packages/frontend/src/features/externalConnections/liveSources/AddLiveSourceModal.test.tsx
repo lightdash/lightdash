@@ -7,9 +7,21 @@ import { renderWithProviders } from '../../../testing/testUtils';
 import { EventName } from '../../../types/Events';
 import { AddLiveSourceModal } from './AddLiveSourceModal';
 
-const { track, resultsCacheStatus } = vi.hoisted(() => ({
-    track: vi.fn(),
-    resultsCacheStatus: vi.fn(),
+const { track, resultsCacheStatus, health, enabledIntegrations } = vi.hoisted(
+    () => ({
+        track: vi.fn(),
+        resultsCacheStatus: vi.fn(),
+        health: vi.fn(),
+        enabledIntegrations: vi.fn(),
+    }),
+);
+
+vi.mock('../../../hooks/health/useHealth', () => ({
+    default: health,
+}));
+
+vi.mock('../hooks/useEnabledLiveIntegrations', () => ({
+    useEnabledLiveIntegrations: enabledIntegrations,
 }));
 
 vi.mock('../../../hooks/useProjectResultsCacheSettings', () => ({
@@ -34,27 +46,34 @@ const renderModal = ({
     canUseSalesforce = true,
     canAdd = true,
     // null stands for still loading, since undefined takes the default
-    enabledIntegrations = Object.values(ApiConnectorType) as
-        | ApiConnectorType[]
-        | null,
+    enabledIntegrations: enabledIntegrations_ = Object.values(
+        ApiConnectorType,
+    ) as ApiConnectorType[] | null,
     isEnabledIntegrationsError = false,
-} = {}) =>
-    renderWithProviders(
+} = {}) => {
+    health.mockReturnValue({
+        data: {
+            hasGoogleLiveSources: true,
+            hasLinkedInAdsOAuth: canUseLinkedInAds,
+            hasSalesforceOAuth: canUseSalesforce,
+        },
+    });
+    enabledIntegrations.mockReturnValue({
+        data: enabledIntegrations_ ?? undefined,
+        isError: isEnabledIntegrationsError,
+    });
+    return renderWithProviders(
         <MemoryRouter>
             <AddLiveSourceModal
                 opened
                 onClose={vi.fn()}
                 projectUuid="project-1"
                 canAdd={canAdd}
-                canUseGoogle
-                canUseLinkedInAds={canUseLinkedInAds}
-                canUseSalesforce={canUseSalesforce}
-                enabledIntegrations={enabledIntegrations ?? undefined}
-                isEnabledIntegrationsError={isEnabledIntegrationsError}
                 onPick={onPick}
             />
         </MemoryRouter>,
     );
+};
 
 const openRequest = () =>
     userEvent.click(
