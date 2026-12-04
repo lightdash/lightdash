@@ -367,6 +367,18 @@ export class AiOrganizationProviderCredentialModel {
      * letting the FK error surface, so an admin is told which projects to
      * repoint rather than seeing a constraint violation.
      */
+    /** True when any of these projects has a credential of its own. */
+    async hasAnyProjectCredential(projectUuids: string[]): Promise<boolean> {
+        const row = await this.database<ProjectAiSettingsTable>(
+            ProjectAiSettingsTableName,
+        )
+            .select('project_uuid')
+            .whereIn('project_uuid', projectUuids)
+            .whereNotNull('ai_organization_provider_credential_uuid')
+            .first();
+        return row !== undefined;
+    }
+
     async findProjectUuidsUsingCredential(
         credentialUuid: string,
         database: Knex = this.database,

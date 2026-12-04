@@ -818,14 +818,9 @@ export class OrgAiCopilotConfigResolver {
      * that runs before a project is known cannot honor that selection.
      */
     async anyProjectHasOwnCredential(projectUuids: string[]): Promise<boolean> {
-        const credentialUuids = await Promise.all(
-            [...new Set(projectUuids)].map((projectUuid) =>
-                this.aiOrganizationProviderCredentialModel.findProjectCredentialUuid(
-                    projectUuid,
-                ),
-            ),
+        return this.aiOrganizationProviderCredentialModel.hasAnyProjectCredential(
+            projectUuids,
         );
-        return credentialUuids.some((uuid) => uuid !== null);
     }
 
     /**
