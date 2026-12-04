@@ -111,9 +111,9 @@ export const ProjectAiRegionPanel: FC<Props> = ({ projectUuid }) => {
                     This covers Ask AI, agent conversations and generated
                     content in this project. It cannot cover Slack agent
                     routing, which asks a model which agent a message belongs to
-                    before any project is known. In a Slack channel shared with
-                    this project's agents, people pick the agent themselves
-                    instead.
+                    before any project is known. When a Slack channel offers
+                    several agents and one of them is in this project, people
+                    pick the agent themselves instead.
                 </Text>
             </Callout>
 
