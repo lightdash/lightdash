@@ -1,0 +1,22 @@
+version: 2
+models:
+  - name: f5_membership
+    description: f_s5 f5_membership (reads jaffle.membership)
+    meta:
+      joins:
+        - join: customers
+          sql_on: ${f5_membership.customer_id} = ${customers.customer_id}
+        - join: f4_plan
+          sql_on: ${f5_membership.plan_id} = ${f4_plan.id}
+    columns:
+      - name: id
+        meta:
+          dimension: { type: number }
+          metrics:
+            membership_count: { type: count_distinct }
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+      - name: plan_id
+        meta:
+          dimension: { type: number }

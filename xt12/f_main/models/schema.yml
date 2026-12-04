@@ -1,0 +1,50 @@
+version: 2
+models:
+  - name: orders
+    description: f_main orders (reads jaffle.orders)
+    meta:
+      joins:
+        - join: customers
+          sql_on: ${orders.customer_id} = ${customers.customer_id}
+    columns:
+      - name: order_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            order_count: { type: count_distinct }
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+      - name: order_date
+        meta:
+          dimension: { type: date }
+      - name: status
+        meta:
+          dimension: { type: string }
+      - name: amount
+        meta:
+          dimension: { type: number }
+          metrics:
+            total_amount: { type: sum }
+  - name: customers
+    description: f_main customers (reads jaffle.customers)
+    meta:
+    columns:
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            customer_count: { type: count_distinct }
+      - name: first_name
+        meta:
+          dimension: { type: string }
+      - name: age
+        meta:
+          dimension: { type: number }
+          metrics:
+            avg_age: { type: average }
+      - name: customer_lifetime_value
+        meta:
+          dimension: { type: number }
+          metrics:
+            total_clv: { type: sum }

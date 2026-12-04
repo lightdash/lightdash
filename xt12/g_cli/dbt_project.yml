@@ -1,0 +1,7 @@
+name: g_cli
+version: '1.0.0'
+config-version: 2
+profile: xt12
+model-paths: ['models']
+macro-paths: ['macros']
+target-path: target

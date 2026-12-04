@@ -1,0 +1,5 @@
+parameters:
+  region_d_extra:
+    label: Region D extra
+    default: LATAM
+    options: [LATAM, NA]

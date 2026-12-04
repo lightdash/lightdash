@@ -1,0 +1,48 @@
+version: 2
+models:
+  - name: customers
+    description: d_extra customers (reads jaffle.customers)
+    meta:
+      sql_filter: ${TABLE}.customer_id <= 50
+    columns:
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            customer_count: { type: count_distinct }
+      - name: first_name
+        meta:
+          dimension: { type: string }
+      - name: age
+        meta:
+          dimension: { type: number }
+          metrics:
+            avg_age: { type: average }
+      - name: customer_lifetime_value
+        meta:
+          dimension: { type: number }
+          metrics:
+            total_clv: { type: sum }
+  - name: payments
+    description: d_extra payments (reads jaffle.payments)
+    meta:
+      joins:
+        - join: orders
+          sql_on: ${payments.order_id} = ${orders.order_id}
+    columns:
+      - name: payment_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            payment_count: { type: count_distinct }
+      - name: order_id
+        meta:
+          dimension: { type: number }
+      - name: payment_method
+        meta:
+          dimension: { type: string }
+      - name: amount
+        meta:
+          dimension: { type: number }
+          metrics:
+            total_paid: { type: sum }

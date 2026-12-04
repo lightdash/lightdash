@@ -1,0 +1,25 @@
+version: 2
+models:
+  - name: customers
+    description: f_s1 customers (reads jaffle.customers)
+    meta:
+      sql_filter: ${TABLE}.customer_id <= 50
+    columns:
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            customer_count: { type: count_distinct }
+      - name: first_name
+        meta:
+          dimension: { type: string }
+      - name: age
+        meta:
+          dimension: { type: number }
+          metrics:
+            avg_age: { type: average }
+      - name: customer_lifetime_value
+        meta:
+          dimension: { type: number }
+          metrics:
+            total_clv: { type: sum }

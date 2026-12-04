@@ -1,0 +1,25 @@
+version: 2
+models:
+  - name: payments
+    description: f_s2 payments (reads jaffle.payments)
+    meta:
+      joins:
+        - join: orders
+          sql_on: ${payments.order_id} = ${orders.order_id}
+    columns:
+      - name: payment_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            payment_count: { type: count_distinct }
+      - name: order_id
+        meta:
+          dimension: { type: number }
+      - name: payment_method
+        meta:
+          dimension: { type: string }
+      - name: amount
+        meta:
+          dimension: { type: number }
+          metrics:
+            total_paid: { type: sum }

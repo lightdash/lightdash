@@ -1,0 +1,17 @@
+version: 2
+models:
+  - name: f3_events
+    description: f_s3 f3_events (reads jaffle.events)
+    meta:
+    columns:
+      - name: event_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            event_count: { type: count_distinct }
+      - name: event
+        meta:
+          dimension: { type: string }
+      - name: date
+        meta:
+          dimension: { type: date }

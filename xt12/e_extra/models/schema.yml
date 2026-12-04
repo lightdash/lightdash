@@ -1,0 +1,49 @@
+version: 2
+models:
+  - name: orders
+    description: e_extra orders (reads jaffle.orders)
+    meta:
+      sql_filter: ${TABLE}.status = 'completed'
+    columns:
+      - name: order_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            order_count: { type: count_distinct }
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+      - name: order_date
+        meta:
+          dimension: { type: date }
+      - name: status
+        meta:
+          dimension: { type: string }
+      - name: amount
+        meta:
+          dimension: { type: number }
+          metrics:
+            total_amount: { type: sum }
+  - name: payments
+    description: e_extra payments (reads jaffle.payments)
+    meta:
+      joins:
+        - join: orders
+          sql_on: ${payments.order_id} = ${orders.order_id}
+    columns:
+      - name: payment_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            payment_count: { type: count_distinct }
+      - name: order_id
+        meta:
+          dimension: { type: number }
+      - name: payment_method
+        meta:
+          dimension: { type: string }
+      - name: amount
+        meta:
+          dimension: { type: number }
+          metrics:
+            total_paid: { type: sum }

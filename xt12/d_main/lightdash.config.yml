@@ -1,0 +1,5 @@
+parameters:
+  region_d_main:
+    label: Region D main
+    default: EMEA
+    options: [EMEA, APAC]
