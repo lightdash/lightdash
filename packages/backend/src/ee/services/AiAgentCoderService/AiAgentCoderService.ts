@@ -915,6 +915,7 @@ export class AiAgentCoderService extends BaseService {
                                 organizationUuid,
                                 pinnedCredentialUuid,
                                 agent.modelConfig,
+                                projectUuid,
                             );
                         } catch (error) {
                             changes.failed = [

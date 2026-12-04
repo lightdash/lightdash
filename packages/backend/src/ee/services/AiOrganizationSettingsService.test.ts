@@ -1385,11 +1385,13 @@ describe('validating an agent credential pin', () => {
     const buildService = ({
         resolution = { status: 'ok' as const, credential },
         customProvidersEnabled = true,
+        projectCredentialUuid = null as string | null,
     } = {}) =>
         new AiOrganizationSettingsService({
             aiOrganizationSettingsModel: {},
             aiOrganizationProviderCredentialModel: {
                 findDecrypted: async () => resolution,
+                findProjectCredentialUuid: async () => projectCredentialUuid,
             },
             organizationModel: {},
             projectModel: {},
@@ -1407,7 +1409,12 @@ describe('validating an agent credential pin', () => {
         await expect(
             buildService({
                 customProvidersEnabled: false,
-            }).validateAgentProviderCredential('org-uuid', 'cred-1', null),
+            }).validateAgentProviderCredential(
+                'org-uuid',
+                'cred-1',
+                null,
+                'project-uuid',
+            ),
         ).rejects.toThrow(/not enabled/);
     });
 
@@ -1417,6 +1424,7 @@ describe('validating an agent credential pin', () => {
                 'org-uuid',
                 'cred-1',
                 null,
+                'project-uuid',
             ),
         ).resolves.toBeUndefined();
     });
@@ -1425,7 +1433,12 @@ describe('validating an agent credential pin', () => {
         await expect(
             buildService({
                 resolution: { status: 'none' } as never,
-            }).validateAgentProviderCredential('org-uuid', 'cred-1', null),
+            }).validateAgentProviderCredential(
+                'org-uuid',
+                'cred-1',
+                null,
+                'project-uuid',
+            ),
         ).rejects.toThrow(/not found/);
     });
 
@@ -1439,9 +1452,36 @@ describe('validating an agent credential pin', () => {
                     uuid: 'cred-1',
                     label: 'Japan (Tokyo)',
                 } as never,
-            }).validateAgentProviderCredential('org-uuid', 'cred-1', null),
+            }).validateAgentProviderCredential(
+                'org-uuid',
+                'cred-1',
+                null,
+                'project-uuid',
+            ),
         ).rejects.toThrow(/cannot be read/);
     });
+
+    it.each([
+        ['another credential', 'cred-2', false],
+        ['the same credential', 'cred-1', true],
+    ])(
+        'when the project runs on %s of its own',
+        async (_case, projectCredentialUuid, accepted) => {
+            const validation = buildService({
+                projectCredentialUuid,
+            }).validateAgentProviderCredential(
+                'org-uuid',
+                'cred-1',
+                null,
+                'project-uuid',
+            );
+            await (accepted
+                ? expect(validation).resolves.toBeUndefined()
+                : expect(validation).rejects.toThrow(
+                      /cannot use a different one/,
+                  ));
+        },
+    );
 
     it("rejects a model from another provider than the credential's", async () => {
         await expect(
@@ -1449,6 +1489,7 @@ describe('validating an agent credential pin', () => {
                 'org-uuid',
                 'cred-1',
                 { modelName: 'gpt-5.4', modelProvider: 'openai' },
+                'project-uuid',
             ),
         ).rejects.toThrow(/bedrock/);
     });
@@ -1459,6 +1500,7 @@ describe('validating an agent credential pin', () => {
                 'org-uuid',
                 'cred-1',
                 { modelName: 'claude-opus-4-8', modelProvider: 'bedrock' },
+                'project-uuid',
             ),
         ).rejects.toThrow(/not in the allowed models/);
     });
@@ -1469,6 +1511,7 @@ describe('validating an agent credential pin', () => {
                 'org-uuid',
                 'cred-1',
                 { modelName: 'claude-sonnet-4-5', modelProvider: 'bedrock' },
+                'project-uuid',
             ),
         ).resolves.toBeUndefined();
     });

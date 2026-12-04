@@ -1609,8 +1609,9 @@ export class AiOrganizationSettingsService extends BaseService {
 
     /**
      * Validates an agent's credential pin at write time: the credential must
-     * belong to the organization and be readable, and a model the agent also
-     * pins must be one the credential can serve. Refused here rather than at
+     * belong to the organization, be readable and match the project's own
+     * credential when it has one, and a model the agent also pins must be one
+     * the credential can serve. Refused here rather than at
      * the agent's first prompt, which would otherwise fail with no obvious
      * cause. Callers hold manage rights on the agent, which is the same gate
      * as reading the credential list.
@@ -1619,6 +1620,7 @@ export class AiOrganizationSettingsService extends BaseService {
         organizationUuid: string,
         credentialUuid: string,
         modelConfig: AiAgentModelConfig | null,
+        projectUuid: string,
     ): Promise<void> {
         // Stored org provider config is inert while the org flag is off, so a
         // pin saved in that state would never take effect — reject it instead.
@@ -1643,6 +1645,15 @@ export class AiOrganizationSettingsService extends BaseService {
         if (resolution.status === 'unreadable') {
             throw new ParameterError(
                 'That credential cannot be read with the current encryption secret. Replace its API key before pinning an agent to it.',
+            );
+        }
+        const projectCredentialUuid =
+            await this.aiOrganizationProviderCredentialModel.findProjectCredentialUuid(
+                projectUuid,
+            );
+        if (projectCredentialUuid && projectCredentialUuid !== credentialUuid) {
+            throw new ParameterError(
+                "This agent's project runs on its own AI provider credential, so the agent cannot use a different one. Clear the agent's credential or pick the project's.",
             );
         }
         if (!modelConfig) return;
