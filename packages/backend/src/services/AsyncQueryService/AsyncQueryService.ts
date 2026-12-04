@@ -17208,6 +17208,7 @@ export class AsyncQueryService extends ProjectService {
                 },
             ),
             userAttributesPromise,
+            dateRangeContextPromise,
         ]);
         return result;
     }

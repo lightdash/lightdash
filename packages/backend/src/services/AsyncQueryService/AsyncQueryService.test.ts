@@ -13890,6 +13890,38 @@ describe('AsyncQueryService', () => {
                 );
             },
         );
+
+        test('a failed parameter lookup is not left unhandled when the warehouse fails first', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock);
+            const warehouseError = new Error('warehouse failed');
+            vi.spyOn(
+                service.warehouseClientFactory,
+                'withWarehouseClient',
+            ).mockRejectedValue(warehouseError);
+            vi.spyOn(service.projectParametersModel, 'find').mockRejectedValue(
+                new Error('parameters failed'),
+            );
+            const unhandled = vi.fn();
+            process.on('unhandledRejection', unhandled);
+            try {
+                await expect(
+                    service['prepareSqlChartAsyncQueryArgs']({
+                        account: sessionAccount,
+                        projectUuid,
+                        organizationUuid:
+                            sessionAccount.organization.organizationUuid!,
+                        sql: 'SELECT 1 AS value',
+                        context: QueryExecutionContext.SQL_RUNNER,
+                    }),
+                ).rejects.toBe(warehouseError);
+                await new Promise((resolve) => {
+                    setImmediate(resolve);
+                });
+                expect(unhandled).not.toHaveBeenCalled();
+            } finally {
+                process.off('unhandledRejection', unhandled);
+            }
+        });
     });
 
     describe('runAsyncWarehouseQuery dry-run estimate gate', () => {
