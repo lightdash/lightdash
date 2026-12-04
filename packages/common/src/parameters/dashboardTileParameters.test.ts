@@ -552,6 +552,22 @@ describe('canUseChartSavedParameterValue', () => {
         ).toBe(false);
     });
 
+    it("keeps the chart's saved range when the range default is unreadable", () => {
+        expect(
+            canUseChartSavedParameterValue({
+                key: 'period',
+                dashboardValues: {},
+                definitions: {
+                    period: {
+                        label: 'Period',
+                        type: 'date_range',
+                        default: 'inTheCurrent day',
+                    },
+                },
+            }),
+        ).toBe(true);
+    });
+
     it('only looks at the given key', () => {
         expect(
             canUseChartSavedParameterValue({

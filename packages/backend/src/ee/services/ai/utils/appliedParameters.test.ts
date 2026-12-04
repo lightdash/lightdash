@@ -294,6 +294,35 @@ describe('getAppliedParameters with date ranges', () => {
                     'UTC',
                     startOfWeekByExplore,
                 )?.defaulted;
+            const unreadable = {
+                ...rangeExplore,
+                tables: {
+                    orders: {
+                        ...rangeExplore.tables.orders,
+                        parameters: {
+                            period: {
+                                label: 'Period',
+                                type: 'date_range',
+                                default: 'inThePast 101 years',
+                            },
+                        },
+                    },
+                },
+            } as Explore;
+            expect(
+                getAppliedParameters(
+                    unreadable,
+                    {},
+                    {
+                        dimensions: ['orders_in_range'],
+                        metrics: [],
+                        filters: {},
+                    },
+                    null,
+                    'UTC',
+                    {},
+                ),
+            ).toEqual({ applied: {}, defaulted: {}, unset: ['orders.period'] });
             expect(defaulted({})).toEqual({
                 'orders.period': '2026-09-13 to 2026-09-19',
             });

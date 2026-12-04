@@ -6555,6 +6555,31 @@ describe('ProjectService', () => {
             );
         });
 
+        test('treats an unreadable range default as no default', async () => {
+            const configured = withPeriod();
+            vi.mocked(
+                configured.projectParametersModel.find,
+            ).mockResolvedValueOnce([
+                {
+                    name: 'period',
+                    config: {
+                        label: 'Period',
+                        type: 'date_range',
+                        default: 'inThePast 101 years',
+                    },
+                },
+            ] as Awaited<ReturnType<ProjectParametersModel['find']>>);
+            await expect(
+                configured.validateVirtualViewParameterReferences(
+                    projectUuid,
+                    sql,
+                    {},
+                ),
+            ).rejects.toThrow(
+                'Virtual view is missing values for required parameters: period',
+            );
+        });
+
         test('still refuses a value for a parameter the SQL never reads', async () => {
             await expect(
                 withPeriod().validateVirtualViewParameterReferences(

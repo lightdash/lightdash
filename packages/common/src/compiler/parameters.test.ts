@@ -507,6 +507,35 @@ describe('getMissingRequiredParameters', () => {
         expect(result).toEqual(['region']);
     });
 
+    it('flags a range whose default is unreadable', () => {
+        expect(
+            getMissingRequiredParameters(
+                ['period.start'],
+                {},
+                {
+                    period: {
+                        label: 'Period',
+                        type: 'date_range',
+                        default: 'inThePast 101 years',
+                    },
+                },
+            ),
+        ).toEqual(['period']);
+        expect(
+            getMissingRequiredParameters(
+                ['period.start'],
+                {},
+                {
+                    period: {
+                        label: 'Period',
+                        type: 'date_range',
+                        default: 'inThePast 7 days',
+                    },
+                },
+            ),
+        ).toEqual([]);
+    });
+
     it('does not flag a parameter that has a value', () => {
         const result = getMissingRequiredParameters(
             ['region'],

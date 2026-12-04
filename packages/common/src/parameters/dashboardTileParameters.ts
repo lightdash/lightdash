@@ -2,7 +2,10 @@ import {
     type ParameterDefinitions,
     type ParametersValuesMap,
 } from '../types/parameters';
-import { getReferencedParameterName } from './dateRangeParameter';
+import {
+    getReferencedParameterName,
+    hasUsableParameterDefault,
+} from './dateRangeParameter';
 import { resolveParameterDefault } from './parameterDefaults';
 import { omitDisallowedParameterValues } from './parameterOptions';
 import { isReservedParameterName } from './reservedParameters';
@@ -80,7 +83,7 @@ export const canUseChartSavedParameterValue = ({
     definitions: ParameterDefinitions;
 }): boolean =>
     dashboardValues[key] === undefined &&
-    definitions[key]?.default === undefined;
+    !hasUsableParameterDefault(definitions[key]);
 
 // Targeted key: dashboard value, else chart-saved only when the definition has no default.
 // Excluded key: chart-saved value only.
@@ -206,7 +209,7 @@ const getKeysResolvedPerTile = ({
                 acc.set(key, [
                     ...(acc.get(key) ?? []),
                     overrides[key] !== undefined ||
-                        definitions[key]?.default !== undefined ||
+                        hasUsableParameterDefault(definitions[key]) ||
                         virtualViewValues[key] !== undefined,
                 ]);
             });

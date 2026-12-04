@@ -8,6 +8,7 @@ import AjvErrors from 'ajv-errors';
 import {
     expandDateRangeParameterDefinitions,
     getReferencedParameterName,
+    hasUsableParameterDefault,
 } from '../parameters/dateRangeParameter';
 import {
     isReservedParameterName,
@@ -193,9 +194,9 @@ export const hasReservedParameterReference = (
 ): boolean => parameterReferences.some(isReservedParameterName);
 
 /**
- * Which referenced parameters still need a value (no value and no default). Both checks
- * use key presence, so an explicit falsy value or default (`0`, `''`, `[]`) counts as
- * supplied, matching the backend's `default !== undefined`. Reserved params never count.
+ * Which referenced parameters still need a value (no value and no usable default). An
+ * explicit falsy value or default (`0`, `''`, `[]`) counts as supplied, matching the
+ * backend's `default !== undefined`. Reserved params never count.
  */
 export const getMissingRequiredParameters = (
     parameterReferences: string[],
@@ -212,9 +213,10 @@ export const getMissingRequiredParameters = (
         ),
     ].filter((name) => {
         const hasValue = name in (parameterValues ?? {});
-        const definition = parameterDefinitions?.[name];
-        const hasDefault = definition !== undefined && 'default' in definition;
-        return !hasValue && !hasDefault;
+        return (
+            !hasValue &&
+            !hasUsableParameterDefault(parameterDefinitions?.[name])
+        );
     });
 
 /**

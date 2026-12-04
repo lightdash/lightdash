@@ -174,6 +174,15 @@ export const parseDateRangeDefault = (
     return value && getDateRangeValueError(value) === null ? value : null;
 };
 
+/** Whether the definition has a default queries can use; an unreadable range default counts as none. */
+export const hasUsableParameterDefault = (
+    definition: LightdashProjectParameter | undefined,
+): boolean =>
+    definition?.default !== undefined &&
+    (definition.type !== 'date_range' ||
+        (typeof definition.default === 'string' &&
+            parseDateRangeDefault(definition.default) !== null));
+
 /**
  * The first and last day a range value covers, both included, as
  * `YYYY-MM-DD`. Relative ranges count from today in `timezone`, with the same
