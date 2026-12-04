@@ -6,6 +6,7 @@ import {
     getLiveSourceFeatureFlag,
     NotFoundError,
     ParameterError,
+    PromotionAction,
     QueryExecutionContext,
     TimeoutError,
     type CreateExternalConnection,
@@ -2882,6 +2883,142 @@ describe('ExternalConnectionService live source explores', () => {
                     'events',
                 ),
             ).rejects.toThrow(ForbiddenError);
+        });
+
+        describe('model YAML as code', () => {
+            const upload = (
+                service: ReturnType<typeof buildService>['service'],
+                yaml: string,
+                force?: boolean,
+            ) =>
+                service.upsertLiveSourceModelAsCode(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    'events',
+                    yaml,
+                    force,
+                );
+
+            it('changes nothing when the downloaded YAML comes back unedited', async () => {
+                const { service } = await createScanned();
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+
+                await expect(
+                    upload(service, `${generated.yaml}\n`),
+                ).resolves.toEqual({
+                    action: PromotionAction.NO_CHANGES,
+                    warnings: [],
+                });
+                const [after] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                expect(after).toMatchObject({ stored: false });
+                await expect(
+                    service.getLiveSourceModelHistory(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                        'events',
+                    ),
+                ).resolves.toEqual([]);
+            });
+
+            it('stores edited YAML as code and warns about the charts a removed field breaks', async () => {
+                const { service, savedChartModel } = await createScanned();
+                savedChartModel.getContentOnExplore.mockImplementation(
+                    async (_project: string, _explore: string, fieldId) =>
+                        fieldId === 'product_analytics_events_properties_plan'
+                            ? {
+                                  charts: [
+                                      {
+                                          uuid: 'chart-1',
+                                          name: 'Plans',
+                                          spaceUuid: 'space-1',
+                                      },
+                                      {
+                                          uuid: 'chart-2',
+                                          name: 'Private plans',
+                                          spaceUuid: 'private-space',
+                                      },
+                                  ],
+                                  dashboards: [],
+                              }
+                            : { charts: [], dashboards: [] },
+                );
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                const model = parse(generated.yaml);
+                const yaml = stringify({
+                    ...model,
+                    dimensions: model.dimensions.filter(
+                        ({ name }: { name: string }) =>
+                            name !== 'properties_plan',
+                    ),
+                });
+
+                await expect(upload(service, yaml)).resolves.toEqual({
+                    action: PromotionAction.UPDATE,
+                    warnings: [
+                        'events.yml: "properties_plan" is removed, and 2 saved charts use it',
+                    ],
+                });
+                const [stored] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                expect(stored).toMatchObject({ yaml, stored: true });
+                await expect(
+                    service.getLiveSourceModelHistory(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                        'events',
+                    ),
+                ).resolves.toEqual([
+                    expect.objectContaining({
+                        source: 'as_code',
+                        contentBefore: generated.yaml,
+                        contentAfter: yaml,
+                    }),
+                ]);
+                await expect(upload(service, yaml)).resolves.toMatchObject({
+                    action: PromotionAction.NO_CHANGES,
+                });
+            });
+
+            it('checks uploaded YAML against the catalog as a save does', async () => {
+                const { service } = await createScanned();
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+
+                await expect(
+                    upload(
+                        service,
+                        stringify({ ...parse(generated.yaml), name: 'events' }),
+                    ),
+                ).rejects.toThrow(/it must stay "product_analytics_events"/);
+            });
+
+            it('uploads model YAML only for people who manage the source', async () => {
+                const { service } = buildService({ canManage: false });
+                await expect(upload(service, 'type: model')).rejects.toThrow(
+                    ForbiddenError,
+                );
+            });
         });
 
         it('lists the first explore under `explores` too, for integrations scanning one explore', async () => {

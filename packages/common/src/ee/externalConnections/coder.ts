@@ -135,3 +135,36 @@ export type ApiLiveSourceAsCodeUpsertResponse = {
             | PromotionAction.NO_CHANGES;
     };
 };
+
+/**
+ * One explore's model file of a live source: the YAML saved for it, or the
+ * generated YAML while nothing is saved.
+ */
+export type LiveSourceModelAsCode = {
+    /** The model's name, which names its file. */
+    model: string;
+    exploreName: string;
+    yaml: string;
+    /** Whether someone saved this YAML, rather than it being generated. */
+    stored: boolean;
+};
+
+export type ApiLiveSourceModelsAsCodeResponse = {
+    status: 'ok';
+    results: {
+        models: LiveSourceModelAsCode[];
+    };
+};
+
+export type ApiLiveSourceModelAsCodeUpsertRequest = {
+    yaml: string;
+};
+
+export type ApiLiveSourceModelAsCodeUpsertResponse = {
+    status: 'ok';
+    results: {
+        action: PromotionAction.UPDATE | PromotionAction.NO_CHANGES;
+        /** Fields saved charts use that the upload removed or redefined, and fields whose column is missing upstream. */
+        warnings: string[];
+    };
+};

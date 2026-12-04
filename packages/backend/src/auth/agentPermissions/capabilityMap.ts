@@ -1559,6 +1559,9 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.ReadDiscover,
     ],
     'ProjectCoderController.getHomepagesAsCode': [AgentCapability.ReadDiscover],
+    'ProjectCoderController.getLiveSourceModelsAsCode': [
+        AgentCapability.ReadDiscover,
+    ],
     'ProjectCoderController.getLiveSourcesAsCode': [
         AgentCapability.ReadDiscover,
     ],
@@ -1676,6 +1679,9 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.ContentWrite,
     ],
     'ProjectCoderController.upsertLiveSourceAsCode': [
+        AgentCapability.Administration,
+    ],
+    'ProjectCoderController.upsertLiveSourceModelAsCode': [
         AgentCapability.Administration,
     ],
     'ProjectCoderController.upsertScheduledDeliveryAsCode': [

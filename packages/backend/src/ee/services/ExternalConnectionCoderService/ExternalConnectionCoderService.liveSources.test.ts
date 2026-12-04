@@ -3,6 +3,7 @@ import {
     ApiConnectorType,
     ContentAsCodeType,
     ForbiddenError,
+    NotFoundError,
     ParameterError,
     PromotionAction,
     type ExternalConnection,
@@ -99,6 +100,20 @@ const buildService = (connections: ExternalConnection[] = [postHogSource]) => {
     const externalConnectionService = {
         createDisconnectedLiveSource: vi.fn(async () => postHogSource),
         update: vi.fn(async () => postHogSource),
+        getLiveSourceModelFiles: vi.fn(async () => [
+            {
+                model: 'events',
+                exploreName: 'posthog_eu_events',
+                yaml: 'type: model\nname: posthog_eu_events\n',
+                stored: false,
+                lastEdit: null,
+                missingUpstream: [],
+            },
+        ]),
+        upsertLiveSourceModelAsCode: vi.fn(async () => ({
+            action: PromotionAction.NO_CHANGES,
+            warnings: [],
+        })),
     };
     const service = new ExternalConnectionCoderService({
         externalConnectionModel: externalConnectionModel as never,
@@ -388,5 +403,88 @@ describe('ExternalConnectionCoderService live source uploads', () => {
         expect(
             externalConnectionService.createDisconnectedLiveSource,
         ).not.toHaveBeenCalled();
+    });
+});
+
+describe('ExternalConnectionCoderService live source model files', () => {
+    it('downloads the model files of the source with this explore prefix', async () => {
+        const { service, externalConnectionService } = buildService();
+
+        await expect(
+            service.downloadLiveSourceModels(
+                account,
+                projectUuid,
+                'posthog_eu',
+            ),
+        ).resolves.toEqual({
+            models: [
+                {
+                    model: 'events',
+                    exploreName: 'posthog_eu_events',
+                    yaml: 'type: model\nname: posthog_eu_events\n',
+                    stored: false,
+                },
+            ],
+        });
+        expect(
+            externalConnectionService.getLiveSourceModelFiles,
+        ).toHaveBeenCalledWith(account, projectUuid, 'conn-uuid-1');
+    });
+
+    it('uploads a model file to the source with this explore prefix', async () => {
+        const { service, externalConnectionService } = buildService();
+
+        await service.upsertLiveSourceModel(
+            account,
+            projectUuid,
+            'posthog_eu',
+            'events',
+            'type: model',
+            true,
+        );
+
+        expect(
+            externalConnectionService.upsertLiveSourceModelAsCode,
+        ).toHaveBeenCalledWith(
+            account,
+            projectUuid,
+            'conn-uuid-1',
+            'events',
+            'type: model',
+            true,
+        );
+    });
+
+    it('refuses a prefix no live source has, and an empty file', async () => {
+        const { service } = buildService();
+
+        await expect(
+            service.downloadLiveSourceModels(account, projectUuid, 'stripe'),
+        ).rejects.toThrow(NotFoundError);
+        await expect(
+            service.upsertLiveSourceModel(
+                account,
+                projectUuid,
+                'posthog_eu',
+                'events',
+                '  ',
+            ),
+        ).rejects.toThrow(ParameterError);
+    });
+
+    it('needs manage:LiveSource', async () => {
+        const { service } = buildService();
+        vi.spyOn(
+            service as unknown as { createAuditedAbility: () => unknown },
+            'createAuditedAbility',
+        ).mockReturnValue(externalConnectionOnlyAbility);
+
+        await expect(
+            service.downloadLiveSourceModels(
+                account,
+                projectUuid,
+                'posthog_eu',
+            ),
+        ).rejects.toThrow(ForbiddenError);
     });
 });
