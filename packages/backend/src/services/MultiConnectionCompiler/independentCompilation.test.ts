@@ -1597,6 +1597,7 @@ describe('generation-local source availability', () => {
                 'analytics-uuid',
             ]);
             expect(compilation.warnings).toEqual([]);
+            expect(compilation.naming).not.toHaveProperty('failedSources');
             expect(onSourceWarning).not.toHaveBeenCalled();
             const calendar = explores.find(
                 (explore) =>
@@ -2441,4 +2442,177 @@ describe('project config when sources compile individually on several connection
             ).toEqual({ label: 'Deployed', color: 'blue' });
         },
     );
+});
+
+describe('explores that join a source that failed', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const timings = { gitRefreshMs: null, depsMs: null, manifestMs: 0 };
+    const calendarJoiningPrimary = () => {
+        const joining = manifest(
+            'shared_dimensions',
+            'calendar',
+            SupportedDbtAdapter.POSTGRES,
+        );
+        (
+            joining.nodes['model.shared_dimensions.calendar'] as DbtRawModelNode
+        ).meta = {
+            joins: [
+                {
+                    join: 'primary_orders',
+                    sql_on: '${calendar.id} = ${primary_orders.id}',
+                },
+            ],
+        };
+        return joining;
+    };
+    const failingPrimaryInput = (h: ReturnType<typeof harness>) => {
+        const { input } = compileInputWithPrimarySource(h);
+        h.projectModel.getPlainExploreNameOwners.mockResolvedValue(
+            new Map([
+                [
+                    'primary_orders',
+                    { sourceUuid: 'primary-uuid', sourceName: 'primary' },
+                ],
+            ]),
+        );
+        h.fetchSourceManifest.mockImplementation(async (dbtSource) => {
+            if (dbtSource.name === 'primary')
+                throw new DbtError('The primary repository is broken');
+            if (dbtSource.name === 'shared')
+                return { manifest: calendarJoiningPrimary(), timings };
+            return {
+                manifest: manifest(
+                    'analytics_project',
+                    'orders',
+                    SupportedDbtAdapter.POSTGRES,
+                ),
+                timings,
+            };
+        });
+        return input;
+    };
+
+    it('names each source that failed in the naming of the save', async () => {
+        const h = harness({ extraCredentials: postgres });
+        const input = failingPrimaryInput(h);
+
+        const compilation = await h.compiler.compile(input);
+        const explores = await collect(compilation.exploreStream);
+        const calendar = explores.find(
+            (explore) =>
+                explore.dbtModelIdentity?.uniqueId ===
+                'model.shared_dimensions.calendar',
+        ) as Explore;
+
+        expect(calendar.joinedTables).toEqual([]);
+        expect(calendar.warnings?.map(({ message }) => message)).toEqual([
+            'Join "primary_orders" to table "primary_orders" was skipped because source "primary" inventory is unavailable.',
+        ]);
+        expect(compilation.naming?.failedSources).toEqual([
+            { sourceUuid: 'primary-uuid', sourceName: 'primary' },
+        ]);
+
+        await h.compiler.save('project', compilation);
+        expect(h.saveMultiConnectionExplores).toHaveBeenCalledWith(
+            'project',
+            expect.anything(),
+            compilation.carry,
+            undefined,
+            expect.objectContaining({
+                failedSources: [
+                    { sourceUuid: 'primary-uuid', sourceName: 'primary' },
+                ],
+            }),
+        );
+    });
+
+    it('names the sources of a connection that failed', async () => {
+        const h = harness({ extraCredentials: postgres });
+        const input = failingPrimaryInput(h);
+        h.fetchSourceManifest.mockImplementation(async (dbtSource) => {
+            if (dbtSource.name === 'shared')
+                return { manifest: calendarJoiningPrimary(), timings };
+            return {
+                manifest: manifest(
+                    'primary_project',
+                    'primary_orders',
+                    SupportedDbtAdapter.POSTGRES,
+                ),
+                timings,
+            };
+        });
+        const compilation = await h.compiler.compile({
+            ...input,
+            loadExtraCredentials: vi
+                .fn()
+                .mockRejectedValue(new Error('credentials unavailable')),
+        });
+        await collect(compilation.exploreStream);
+
+        expect(compilation.carry).toMatchObject({
+            warehouseConnectionUuids: ['extra'],
+        });
+        expect(compilation.naming?.failedSources).toEqual([
+            { sourceUuid: 'analytics-uuid', sourceName: 'analytics' },
+        ]);
+    });
+
+    it('names no source when every source compiles', async () => {
+        const h = harness({ extraCredentials: postgres });
+        const input = failingPrimaryInput(h);
+        h.fetchSourceManifest.mockImplementation(async (dbtSource) => ({
+            manifest:
+                dbtSource.name === 'shared'
+                    ? calendarJoiningPrimary()
+                    : manifest(
+                          dbtSource.name === 'primary'
+                              ? 'primary_project'
+                              : 'analytics_project',
+                          dbtSource.name === 'primary'
+                              ? 'primary_orders'
+                              : 'orders',
+                          SupportedDbtAdapter.POSTGRES,
+                      ),
+            timings,
+        }));
+
+        const compilation = await h.compiler.compile(input);
+        await collect(compilation.exploreStream);
+
+        expect(compilation.naming).not.toHaveProperty('failedSources');
+    });
+
+    it('names no source when sources do not compile individually', async () => {
+        const h = harness({ extraCredentials: postgres });
+        const offline = source('offline', 3);
+        h.plans[0].sources.push(offline);
+        h.fetchSourceManifest.mockImplementation(async (dbtSource) => {
+            if (dbtSource.name === 'offline')
+                throw new DbtError('Synthetic manifest failure');
+            return {
+                manifest:
+                    dbtSource.name === 'shared'
+                        ? manifest(
+                              'shared_dimensions',
+                              'calendar',
+                              SupportedDbtAdapter.POSTGRES,
+                          )
+                        : manifest(
+                              'analytics_project',
+                              'orders',
+                              SupportedDbtAdapter.POSTGRES,
+                          ),
+                timings,
+            };
+        });
+
+        const compilation = await h.compiler.compile(h.input);
+        await collect(compilation.exploreStream);
+
+        expect(compilation.carry).toMatchObject({
+            dbtSourceUuids: ['offline-uuid'],
+        });
+        expect(compilation.naming).not.toHaveProperty('failedSources');
+    });
 });

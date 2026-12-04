@@ -13591,6 +13591,93 @@ describe('ProjectService', () => {
         });
     });
 
+    describe('warnings that the save of a refresh adds', () => {
+        const keptWarning =
+            'Explore "payments" is kept from the last successful refresh. Join "orders" needs source "dbt_project", which failed in this refresh.';
+
+        it.each(['one connection', 'several connections'] as const)(
+            'puts a warning of the save in the refresh result (%s)',
+            async (route) => {
+                projectModel.saveMultiConnectionExplores.mockImplementationOnce(
+                    async (
+                        _projectUuid,
+                        stream,
+                        _carry,
+                        _beforeWrite,
+                        naming,
+                    ) => {
+                        for await (const bound of stream)
+                            expect(bound.explore.name).toBeDefined();
+                        naming?.warnings.push(keptWarning);
+                        naming?.onPublished?.([]);
+                        return { cachedExploreUuids: [] };
+                    },
+                );
+                projectCompileLogModel.insert.mockClear();
+                const naming = {
+                    mode: 'refresh' as const,
+                    compileSourcesIndividually: true,
+                    models: [],
+                    refreshedSourceUuids: ['source-b-uuid'],
+                    failedSources: [
+                        {
+                            sourceUuid: 'primary-source-uuid',
+                            sourceName: 'dbt_project',
+                        },
+                    ],
+                    warnings: [],
+                };
+                const exploreStream = (async function* refreshedExplores() {
+                    yield validExplore;
+                })();
+                const internals = service as unknown as {
+                    saveExploreStreamToCacheAndIndexCatalog(
+                        args: Record<string, unknown>,
+                    ): Promise<{ connectionWarnings?: string[] }>;
+                };
+
+                const result =
+                    await internals.saveExploreStreamToCacheAndIndexCatalog({
+                        userUuid: user.userUuid,
+                        projectUuid,
+                        compilationSource: 'refresh_dbt',
+                        exploreStream,
+                        ...(route === 'one connection'
+                            ? {
+                                  multiConnection: null,
+                                  exploreNaming: naming,
+                                  failedDbtSourceUuids: ['primary-source-uuid'],
+                              }
+                            : {
+                                  multiConnection: {
+                                      exploreStream,
+                                      bindingOf: () => null,
+                                      carry: {
+                                          kind: 'connections',
+                                          warehouseConnectionUuids: [],
+                                          dbtSourceUuids: [
+                                              'primary-source-uuid',
+                                          ],
+                                      },
+                                      naming,
+                                      warnings: naming.warnings,
+                                      persistArtifacts: async () => {},
+                                  },
+                              }),
+                    });
+
+                expect(result.connectionWarnings).toEqual([keptWarning]);
+                expect(projectCompileLogModel.insert).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        report: expect.objectContaining({
+                            connectionWarnings: [keptWarning],
+                        }),
+                    }),
+                );
+            },
+        );
+    });
+
     describe('pre-aggregate refreshes', () => {
         const adminUser: SessionUser = {
             ...user,
@@ -17252,6 +17339,7 @@ type ResolvedCompileAdapter = {
     exploreNaming?: {
         refreshedSourceUuids: string[];
         compileSourcesIndividually?: boolean;
+        failedSources?: { sourceUuid: string; sourceName: string }[];
         models: DbtExploreIdentity[];
     };
 };
@@ -18396,6 +18484,141 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                         expect.objectContaining({ name: 'source-c' }),
                     ],
                 );
+            },
+        );
+
+        it.each([true, false])(
+            'names a failed first source for the save of an explore that joins it only when sources compile individually: %s',
+            async (individual) => {
+                const projectService = buildService(2);
+                vi.spyOn(
+                    projectService.featureFlagModel,
+                    'get',
+                ).mockImplementation(async (args) => {
+                    const { featureFlagId } = args as { featureFlagId: string };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            individual &&
+                            featureFlagId ===
+                                FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                });
+                projectModel.getPlainExploreNameOwners.mockResolvedValueOnce(
+                    new Map([
+                        [
+                            'customers',
+                            {
+                                sourceUuid: 'primary-source-uuid',
+                                sourceName: 'dbt_project',
+                            },
+                        ],
+                    ]),
+                );
+                projectModel.saveMultiConnectionExplores.mockClear();
+                projectModel.saveExploreStreamToCache.mockClear();
+                const joiningManifest = buildManifest([
+                    {
+                        uniqueId: 'model.pkg_b.orders',
+                        name: 'orders',
+                        packageName: 'pkg_b',
+                    },
+                ]);
+                (
+                    joiningManifest.nodes[
+                        'model.pkg_b.orders'
+                    ] as DbtRawModelNode
+                ).meta = {
+                    joins: [
+                        {
+                            join: 'customers',
+                            sql_on: '${orders.id} = ${customers.id}',
+                        },
+                    ],
+                };
+                vi.spyOn(
+                    projectService,
+                    'buildSourceAdapter',
+                ).mockResolvedValue(buildAdapterWithManifest(joiningManifest));
+                const failingPrimary = {
+                    ...buildAdapterWithManifest(
+                        buildManifest([
+                            {
+                                uniqueId: 'model.pkg_a.customers',
+                                name: 'customers',
+                                packageName: 'pkg_a',
+                            },
+                        ]),
+                    ),
+                    getDbtManifest: vi.fn(async () => {
+                        throw new DbtError('The primary repository is broken');
+                    }),
+                } as unknown as ProjectAdapter;
+
+                const build = projectService.buildMergedManifestAdapter({
+                    ...baseArgs,
+                    primary: {
+                        ...primary,
+                        cachedWarehouse: {
+                            warehouseCatalog: {},
+                            warehouseTables: {},
+                            onWarehouseCatalogChange: vi.fn(),
+                        },
+                        adapter: failingPrimary,
+                        connection: {
+                            ...primary.connection,
+                            deriveClient: () => ({
+                                ...warehouseClientMock,
+                                getCatalog: vi.fn(async () => ({
+                                    analytics: {
+                                        public: {
+                                            orders: {
+                                                id: DimensionType.NUMBER,
+                                            },
+                                            customers: {
+                                                id: DimensionType.NUMBER,
+                                            },
+                                        },
+                                    },
+                                })),
+                            }),
+                        },
+                    },
+                    sources: [buildSource('source-b')],
+                });
+
+                if (!individual) {
+                    await expect(build).rejects.toThrow(
+                        'The primary repository is broken',
+                    );
+                    expect(
+                        projectModel.saveMultiConnectionExplores,
+                    ).not.toHaveBeenCalled();
+                    expect(
+                        projectModel.saveExploreStreamToCache,
+                    ).not.toHaveBeenCalled();
+                    return;
+                }
+                const { adapter, exploreNaming } = await build;
+                const explores = await (
+                    adapter as DbtBaseProjectAdapter
+                ).compileAllExplores(undefined, false, true, true);
+                const orders = explores.find(
+                    (explore) =>
+                        explore.dbtModelIdentity?.uniqueId ===
+                        'model.pkg_b.orders',
+                ) as Explore;
+
+                expect(orders.joinedTables).toEqual([]);
+                expect(orders.warnings?.map(({ message }) => message)).toEqual([
+                    'Join "customers" to table "customers" was skipped because source "dbt_project" inventory is unavailable.',
+                ]);
+                expect(exploreNaming?.failedSources).toEqual([
+                    {
+                        sourceUuid: 'primary-source-uuid',
+                        sourceName: 'dbt_project',
+                    },
+                ]);
             },
         );
 
