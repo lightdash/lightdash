@@ -343,30 +343,69 @@ export const getReferencedParameterName = (
         : reference;
 };
 
+/** Throws on a value that doesn't fit a `date_range` parameter one of `references` reads. */
+export const validateReferencedDateRangeParameterValues = (
+    values: ParametersValuesMap,
+    definitions: ParameterDefinitions,
+    references: Iterable<string>,
+): void => {
+    const referenced = new Set(
+        [...references].map((reference) =>
+            getReferencedParameterName(reference, definitions),
+        ),
+    );
+    validateDateRangeParameterValues(
+        Object.fromEntries(
+            Object.entries(
+                getDateRangeDefinedValues(values, definitions, {
+                    rangesOnly: false,
+                }),
+            ).filter(([name]) => referenced.has(name)),
+        ),
+        definitions,
+    );
+};
+
+/** Range-shaped values a range parameter can't take; only a query that reads one refuses it. */
+export const getMalformedDateRangeValues = (
+    values: ParametersValuesMap,
+    definitions: ParameterDefinitions,
+): ParametersValuesMap =>
+    Object.fromEntries(
+        Object.entries(
+            getDateRangeDefinedValues(values, definitions, {
+                rangesOnly: true,
+            }),
+        ).filter(([, value]) => !isValidDateRangeParameterValue(value)),
+    );
+
 /**
  * Values and definitions as SQL reads them: each range value replaced by its
  * `.start` and `.end` dates, resolved now in `timezone`. Throws on a value
- * that doesn't fit its defined parameter. The parts come first so a parameter named like a
- * part's short name (`start`) keeps its value in Liquid.
+ * that doesn't fit a parameter the query references; one it doesn't reference is
+ * ignored. The parts come first so a parameter named like a part's short name
+ * (`start`) keeps its value in Liquid.
  */
 export const expandDateRangeParameters = ({
     parameters,
     definitions,
+    references,
     now,
     timezone,
     startOfWeek,
 }: {
     parameters: ParametersValuesMap;
     definitions: ParameterDefinitions;
+    /** What the query's SQL reads, e.g. `period.start` */
+    references: string[];
     now: Date;
     timezone: string;
     startOfWeek: WeekDay | null | undefined;
 }): { parameters: ParametersValuesMap; definitions: ParameterDefinitions } => {
-    validateDateRangeParameterValues(
-        getDateRangeDefinedValues(parameters, definitions, {
-            rangesOnly: false,
-        }),
+    validateReferencedDateRangeParameterValues(
+        parameters,
         definitions,
+        references,
     );
     const parts: ParametersValuesMap = {};
     const others: ParametersValuesMap = {};
@@ -375,7 +414,11 @@ export const expandDateRangeParameters = ({
             others[name] = value;
             return;
         }
-        if (definitions[name]?.type !== 'date_range') return;
+        if (
+            definitions[name]?.type !== 'date_range' ||
+            !isValidDateRangeParameterValue(value)
+        )
+            return;
         const { start, end } = resolveDateRange(value, {
             now,
             timezone,

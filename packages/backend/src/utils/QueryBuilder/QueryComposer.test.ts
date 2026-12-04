@@ -797,6 +797,27 @@ describe('QueryComposer date_range parameters', () => {
         expect(query).toContain(`"table1".day >= CAST('2026-12-04' AS DATE)`);
     });
 
+    it('ignores a malformed range the query does not read', () => {
+        const range = { label: 'Range', type: 'date_range' as const };
+        expect(
+            compile(
+                {
+                    period: {
+                        operator: FilterOperator.IN_BETWEEN,
+                        values: ['2026-01-01', '2026-01-31'],
+                        settings: null,
+                    },
+                    other_period: {
+                        operator: FilterOperator.IN_THE_CURRENT,
+                        values: [1],
+                        settings: { unitOfTime: UnitOfTime.days },
+                    },
+                },
+                { period: range, other_period: range },
+            ).query,
+        ).toContain("CAST('2026-01-31' AS DATE)");
+    });
+
     it('rejects a wrong-shaped range value', () => {
         expect(() =>
             compile(

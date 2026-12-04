@@ -15297,6 +15297,64 @@ describe('AsyncQueryService', () => {
             });
         });
 
+        it('ignores a malformed range the SQL does not read, and refuses one it does', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                projectParametersModel: {
+                    find: vi.fn(async () => [
+                        {
+                            name: 'period',
+                            config: { label: 'Period', type: 'date_range' },
+                        },
+                    ]),
+                } as unknown as ProjectParametersModel,
+            } as never);
+            vi.spyOn(service, 'runAsyncWarehouseQuery').mockResolvedValue(
+                undefined,
+            );
+            service.getUserAttributes = vi.fn(async () => ({
+                userAttributes: {},
+                intrinsicUserAttributes: {},
+            }));
+            service.warehouseClientFactory.acquireUnscoped = vi.fn(
+                async () => ({
+                    warehouseClient: {
+                        ...warehouseClientMock,
+                        streamQuery: vi.fn(async (_sql, callback) => {
+                            await callback({
+                                fields: {
+                                    unaffected: { type: DimensionType.NUMBER },
+                                },
+                                rows: [],
+                            });
+                        }),
+                    },
+                    sshTunnel: mockSshTunnel,
+                    tunnelConnectMs: null,
+                }),
+            );
+            const run = (sql: string) =>
+                service.executeAsyncSqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    sql,
+                    context: QueryExecutionContext.SQL_RUNNER,
+                    parameters: {
+                        period: {
+                            operator: FilterOperator.IN_THE_CURRENT,
+                            values: [1],
+                            settings: { unitOfTime: UnitOfTime.days },
+                        } as DateRangeParameterValue,
+                    },
+                });
+
+            await expect(run('SELECT 7 AS unaffected')).resolves.toBeDefined();
+            await expect(
+                run('SELECT ${ld.parameters.period.start} AS d'),
+            ).rejects.toThrow(
+                'Invalid value for date range parameter "period"',
+            );
+        });
+
         it("resolves range weeks on the bound connection, not the project's original", async () => {
             vi.useFakeTimers({
                 now: new Date('2026-12-03T12:00:00Z'),

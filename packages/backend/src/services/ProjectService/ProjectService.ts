@@ -115,7 +115,6 @@ import {
     getDashboardFilterableFieldKey,
     getDashboardFiltersForExplore,
     getDashboardTileParameterOverrides,
-    getDateRangeDefinedValues,
     getDbtEnvironmentVariableKeyError,
     getDefaultStartOfWeek,
     getDeployRefusalActor,
@@ -131,6 +130,7 @@ import {
     getItemId,
     getItemMap,
     getLiveIntegrationCatalogEntry,
+    getMalformedDateRangeValues,
     getMergeSourceTableLabels,
     getMetricOverridesWithPopInheritance,
     getMetrics,
@@ -301,7 +301,6 @@ import {
     UserWarehouseCredentialsWithSecrets,
     usesAwsWebIdentity,
     usesBigqueryWorkloadIdentity,
-    validateDateRangeParameterValues,
     validateMergeQuery,
     VizAggregationOptions,
     VizColumn,
@@ -351,7 +350,7 @@ import {
 } from '@lightdash/warehouses';
 import * as Sentry from '@sentry/node';
 import { createHmac, timingSafeEqual } from 'crypto';
-import { isEqual, uniq, uniqBy } from 'es-toolkit/compat';
+import { isEqual, omit, uniq, uniqBy } from 'es-toolkit/compat';
 import * as fs from 'fs';
 import { GoogleAuth } from 'google-auth-library';
 import * as yaml from 'js-yaml';
@@ -20847,12 +20846,6 @@ export class ProjectService
         // Values outside a parameter's fixed options fall through to the next source;
         // so does one of the wrong kind, e.g. saved before a type change
         const definitions = getEffectiveParameterDefinitions(fallbackSources);
-        validateDateRangeParameterValues(
-            getDateRangeDefinedValues(requestParameters ?? {}, definitions, {
-                rangesOnly: true,
-            }),
-            definitions,
-        );
         return {
             ...resolveFallbackParameterValues(fallbackSources),
             ...omitDisallowedParameterValues(
@@ -20861,6 +20854,11 @@ export class ProjectService
             ),
             ...omitDisallowedParameterValues(
                 requestParameters || {},
+                definitions,
+            ),
+            // Refused only by a query that reads it
+            ...getMalformedDateRangeValues(
+                requestParameters ?? {},
                 definitions,
             ),
         };
@@ -20885,18 +20883,19 @@ export class ProjectService
             preloadedProjectParameters ?? undefined,
         );
         const definitions = getEffectiveParameterDefinitions(fallbackSources);
-        validateDateRangeParameterValues(
-            getDateRangeDefinedValues(dashboardValues, definitions, {
-                rangesOnly: true,
+        return {
+            ...resolveDashboardTileParameters({
+                fallbackSources,
+                dashboardValues,
+                chartSavedValues,
+                excludedKeys,
             }),
-            definitions,
-        );
-        return resolveDashboardTileParameters({
-            fallbackSources,
-            dashboardValues,
-            chartSavedValues,
-            excludedKeys,
-        });
+            // Refused only by a query that reads it
+            ...omit(
+                getMalformedDateRangeValues(dashboardValues, definitions),
+                excludedKeys,
+            ),
+        };
     }
 
     // Tile overrides only, for queries that apply the fallback chain themselves (merge sources)
@@ -20915,18 +20914,19 @@ export class ProjectService
             explores,
         );
         const definitions = getEffectiveParameterDefinitions(definitionSources);
-        validateDateRangeParameterValues(
-            getDateRangeDefinedValues(dashboardValues, definitions, {
-                rangesOnly: true,
+        return {
+            ...getDashboardTileParameterOverrides({
+                definitions,
+                dashboardValues,
+                chartSavedValues,
+                excludedKeys,
             }),
-            definitions,
-        );
-        return getDashboardTileParameterOverrides({
-            definitions,
-            dashboardValues,
-            chartSavedValues,
-            excludedKeys,
-        });
+            // Refused only by a query that reads it
+            ...omit(
+                getMalformedDateRangeValues(dashboardValues, definitions),
+                excludedKeys,
+            ),
+        };
     }
 
     /**

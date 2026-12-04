@@ -347,6 +347,7 @@ describe('SqlQueryComposer date_range parameters', () => {
                         timezone: 'UTC',
                         startOfWeek,
                     },
+                    'SELECT ${ld.parameters.period.start}',
                 ).parameters['period.start'],
             ).toBe(weekStart);
         },

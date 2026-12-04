@@ -5,6 +5,7 @@ import {
     expandDateRangeParameters,
     getDashboardFilterRulesForTileAndReferences,
     getItemMap,
+    getParameterReferences,
     quoteFieldReference,
     unmarkBraces,
     type DashboardFilters,
@@ -96,11 +97,14 @@ export class SqlQueryComposer extends QueryComposer {
     static resolveParameters(
         parameters: ParametersValuesMap,
         dateRangeContext: SqlDateRangeContext | null,
+        /** Only ranges this SQL reads are checked */
+        sql: string,
     ): { parameters: ParametersValuesMap; dateKeys: string[] } {
         if (!dateRangeContext) return { parameters, dateKeys: [] };
         const expanded = expandDateRangeParameters({
             parameters,
             definitions: dateRangeContext.parameterDefinitions,
+            references: getParameterReferences(sql),
             now: new Date(),
             // The SQL may run on DuckDB, so weeks follow the project warehouse
             timezone: dateRangeContext.timezone,
@@ -233,7 +237,11 @@ export class SqlQueryComposer extends QueryComposer {
 
         const resolvedParameters =
             parameters &&
-            SqlQueryComposer.resolveParameters(parameters, dateRangeContext);
+            SqlQueryComposer.resolveParameters(
+                parameters,
+                dateRangeContext,
+                userSql,
+            );
         const sqlQueryBuilder = new SqlQueryBuilder(
             {
                 referenceMap,

@@ -352,6 +352,7 @@ describe('expandDateRangeParameters', () => {
                 as_of: parseDateRangeDefault('inThePast 7 days')!,
             },
             definitions: { as_of: { label: 'As of', type: 'date' } },
+            references: ['as_of'],
             now: new Date('2026-12-04T10:00:00Z'),
             timezone: 'UTC',
             startOfWeek: null,
@@ -370,6 +371,7 @@ describe('expandDateRangeParameters', () => {
                 start: { label: 'Start' },
                 period: { label: 'Period', type: 'date_range' },
             },
+            references: ['period.start', 'start'],
             now: new Date('2026-12-04T10:00:00Z'),
             timezone: 'UTC',
             startOfWeek: null,
@@ -384,6 +386,33 @@ describe('expandDateRangeParameters', () => {
             'period.start': { label: 'Period', type: 'date' },
             'period.end': { label: 'Period', type: 'date' },
         });
+    });
+});
+
+describe('expandDateRangeParameters references', () => {
+    const malformed = {
+        operator: FilterOperator.IN_THE_CURRENT,
+        values: [1],
+        settings: { unitOfTime: UnitOfTime.days },
+    } as DateRangeParameterValue;
+    const expand = (references: string[]) =>
+        expandDateRangeParameters({
+            parameters: { period: malformed, region: 'EU' },
+            definitions: { period: { label: 'Period', type: 'date_range' } },
+            references,
+            now: new Date('2026-12-04T10:00:00Z'),
+            timezone: 'UTC',
+            startOfWeek: null,
+        });
+
+    it('ignores a malformed range the query does not read', () => {
+        expect(expand(['region']).parameters).toEqual({ region: 'EU' });
+    });
+
+    it('refuses a malformed range the query reads', () => {
+        expect(() => expand(['period.end'])).toThrow(
+            'Invalid value for date range parameter "period"',
+        );
     });
 });
 

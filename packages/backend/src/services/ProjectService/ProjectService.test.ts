@@ -14185,15 +14185,15 @@ describe('ProjectService', () => {
                 expect(result.period).toBe('2026-01-01');
             });
 
-            test('rejects a malformed range request value', async () => {
+            test('keeps a malformed range request value for the query to judge', async () => {
                 mockRangeParameter();
                 await expect(
                     service.combineParameters(projectUuid, undefined, {
                         period: { ...range, values: [0] },
                     }),
-                ).rejects.toThrow(
-                    'Invalid value for date range parameter "period"',
-                );
+                ).resolves.toMatchObject({
+                    period: { ...range, values: [0] },
+                });
             });
         });
 
@@ -14515,6 +14515,46 @@ describe('ProjectService', () => {
                     dashboardValues: { period: range },
                     chartSavedValues: {},
                     excludedKeys: [],
+                }),
+            ).resolves.toEqual({});
+        });
+
+        test('a malformed saved range is left for the query to judge, unless excluded', async () => {
+            const malformed = {
+                operator: FilterOperator.IN_THE_CURRENT,
+                values: [1],
+                settings: { unitOfTime: UnitOfTime.days },
+            } as DateRangeParameterValue;
+            const { find } = (
+                service as unknown as {
+                    projectParametersModel: { find: import('vitest').Mock };
+                }
+            ).projectParametersModel;
+            const definitions = [
+                {
+                    name: 'period',
+                    config: { label: 'Period', type: 'date_range' },
+                },
+            ];
+            find.mockResolvedValueOnce(definitions);
+            await expect(
+                service.resolveDashboardTileParameters({
+                    projectUuid,
+                    explore: statusExplore(false),
+                    dashboardValues: { period: malformed },
+                    chartSavedValues: {},
+                    excludedKeys: [],
+                    preloadedProjectParameters: null,
+                }),
+            ).resolves.toEqual({ period: malformed });
+            find.mockResolvedValueOnce(definitions);
+            await expect(
+                service.getDashboardTileParameterOverrides({
+                    projectUuid,
+                    explores: [statusExplore(false)],
+                    dashboardValues: { period: malformed },
+                    chartSavedValues: {},
+                    excludedKeys: ['period'],
                 }),
             ).resolves.toEqual({});
         });

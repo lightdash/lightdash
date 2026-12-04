@@ -7,6 +7,7 @@ import {
     mergeReservedDefinitions,
     mergeReservedValues,
     resolveReservedParameterValues,
+    validateReferencedDateRangeParameterValues,
     type DateZoom,
     type Explore,
     type IntrinsicUserAttributes,
@@ -170,6 +171,8 @@ export class QueryComposer {
         const dateRanges = expandDateRangeParameters({
             parameters: parameters ?? {},
             definitions: availableParameterDefinitions,
+            // compile() refuses a malformed range once the SQL shows it reads it
+            references: [],
             now: new Date(),
             ...this.getDateRangeSettings(),
         });
@@ -386,6 +389,11 @@ export class QueryComposer {
             return this.compiledQuery;
         }
         const compiled = this.computeCompiled();
+        validateReferencedDateRangeParameterValues(
+            this.context.parameters ?? {},
+            this.context.availableParameterDefinitions ?? {},
+            compiled.parameterReferences,
+        );
         this.compiledQuery = {
             ...compiled,
             usedParameters: collapseDateRangeParameterValues(

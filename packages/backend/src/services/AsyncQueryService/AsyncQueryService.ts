@@ -14974,6 +14974,8 @@ export class AsyncQueryService extends ProjectService {
             ? SqlQueryComposer.resolveParameters(
                   columns.parameters,
                   columns.dateRangeContext,
+                  // Submit has already refused a malformed range the SQL reads
+                  '',
               ).parameters
             : (columns.usedParameters ?? {});
     }
@@ -16104,6 +16106,7 @@ export class AsyncQueryService extends ProjectService {
         const resolved = SqlQueryComposer.resolveParameters(
             parameters,
             dateRangeContext,
+            sql,
         );
         const { replacedSql: sqlWithParameters, missingReferences } =
             safeReplaceParametersWithSqlBuilder(
@@ -17164,6 +17167,7 @@ export class AsyncQueryService extends ProjectService {
                         SqlQueryComposer.resolveParameters(
                             parameters ?? {},
                             dateRangeContext,
+                            sqlWithUserAttributes,
                         );
                     const {
                         replacedSql: columnDiscoverySql,
