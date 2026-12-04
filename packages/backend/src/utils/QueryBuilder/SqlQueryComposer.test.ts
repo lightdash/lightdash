@@ -282,13 +282,31 @@ describe('SqlQueryComposer date_range parameters', () => {
             },
         });
         expect(composer.getSql({ columnLimit: 100 })).toContain(
-            "day BETWEEN '2026-11-20' AND '2026-12-04' AND region = 'EU'",
+            "day BETWEEN CAST('2026-11-20' AS DATE) AND CAST('2026-12-04' AS DATE) AND region = 'EU'",
         );
         expect(composer.getMissingParameterReferences()).toEqual([]);
         expect(composer.getUsedParameters()).toEqual({
             period,
             region: 'EU',
         });
+    });
+
+    it('keeps an existing date parameter a quoted string', () => {
+        const composer = new SqlQueryComposer({
+            ...baseArgs,
+            userSql: 'SELECT * FROM sales WHERE day >= ${ld.parameters.as_of}',
+            pivotConfiguration: undefined,
+            parameters: { as_of: '2026-01-01' },
+            dateRangeContext: {
+                parameterDefinitions: {
+                    as_of: { label: 'As of', type: 'date' },
+                },
+                timezone: 'UTC',
+            },
+        });
+        expect(composer.getSql({ columnLimit: 100 })).toContain(
+            "day >= '2026-01-01'",
+        );
     });
 
     it('resolves against the given timezone', () => {
@@ -302,7 +320,7 @@ describe('SqlQueryComposer date_range parameters', () => {
             },
         });
         expect(composer.getSql({ columnLimit: 100 })).toContain(
-            "BETWEEN '2026-11-21' AND '2026-12-05'",
+            "BETWEEN CAST('2026-11-21' AS DATE) AND CAST('2026-12-05' AS DATE)",
         );
     });
 
@@ -328,7 +346,7 @@ describe('SqlQueryComposer date_range parameters', () => {
                         timezone: 'UTC',
                     },
                     warehouseSqlBuilder,
-                )['period.start'],
+                ).parameters['period.start'],
             ).toBe(weekStart);
         },
     );

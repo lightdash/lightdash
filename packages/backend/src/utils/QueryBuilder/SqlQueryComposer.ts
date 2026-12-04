@@ -99,9 +99,9 @@ export class SqlQueryComposer extends QueryComposer {
         parameters: ParametersValuesMap,
         dateRangeContext: SqlDateRangeContext | null,
         warehouseSqlBuilder: WarehouseSqlBuilder,
-    ): ParametersValuesMap {
-        if (!dateRangeContext) return parameters;
-        return expandDateRangeParameters({
+    ): { parameters: ParametersValuesMap; dateKeys: string[] } {
+        if (!dateRangeContext) return { parameters, dateKeys: [] };
+        const expanded = expandDateRangeParameters({
             parameters,
             definitions: dateRangeContext.parameterDefinitions,
             now: new Date(),
@@ -111,6 +111,13 @@ export class SqlQueryComposer extends QueryComposer {
                 warehouseSqlBuilder.getStartOfWeek() ??
                 getDefaultStartOfWeek(warehouseSqlBuilder.getAdapterType()),
         }).parameters;
+        // Range ends are DATE values, as in modeled SQL
+        return {
+            parameters: expanded,
+            dateKeys: Object.keys(expanded).filter(
+                (key) => !(key in parameters),
+            ),
+        };
     }
 
     /** Shape the wrapped user SQL into a CompiledQuery. */
@@ -229,6 +236,13 @@ export class SqlQueryComposer extends QueryComposer {
             };
         }
 
+        const resolvedParameters =
+            parameters &&
+            SqlQueryComposer.resolveParameters(
+                parameters,
+                dateRangeContext,
+                warehouseClient,
+            );
         const sqlQueryBuilder = new SqlQueryBuilder(
             {
                 referenceMap,
@@ -240,13 +254,8 @@ export class SqlQueryComposer extends QueryComposer {
                           and: appliedDashboardFilters.dimensions,
                       }
                     : undefined,
-                parameters:
-                    parameters &&
-                    SqlQueryComposer.resolveParameters(
-                        parameters,
-                        dateRangeContext,
-                        warehouseClient,
-                    ),
+                parameters: resolvedParameters?.parameters,
+                dateParameterKeys: resolvedParameters?.dateKeys,
                 limit,
             },
             {

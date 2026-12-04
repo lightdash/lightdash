@@ -17075,17 +17075,20 @@ export class AsyncQueryService extends ProjectService {
                         );
 
                     // Then replace parameters in SQL before running column discovery query
+                    const resolvedParameters =
+                        SqlQueryComposer.resolveParameters(
+                            parameters ?? {},
+                            dateRangeContext,
+                            warehouseSqlBuilder,
+                        );
                     const {
                         replacedSql: columnDiscoverySql,
                         missingReferences: columnDiscoveryMissingParameters,
                     } = safeReplaceParametersWithSqlBuilder(
                         sqlWithUserAttributes,
-                        SqlQueryComposer.resolveParameters(
-                            parameters ?? {},
-                            dateRangeContext,
-                            warehouseSqlBuilder,
-                        ),
+                        resolvedParameters.parameters,
                         warehouseSqlBuilder,
+                        resolvedParameters.dateKeys,
                     );
 
                     if (columnDiscoveryMissingParameters.size > 0) {
