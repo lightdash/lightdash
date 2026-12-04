@@ -2291,6 +2291,39 @@ export class AiAgentService extends BaseService {
         }
     }
 
+    // A conversation belongs to the project it ran in, wherever its agent is now.
+    private async getThreadContextSource(
+        organizationUuid: string,
+        threadUuid: string,
+    ): Promise<{
+        agent: AiAgent;
+        ownerUserUuid: string | null;
+        credentialScope: AiCredentialScope;
+    }> {
+        const ownership = await this.aiAgentModel.findThreadOwnership({
+            organizationUuid,
+            threadUuid,
+        });
+        const agent = ownership?.agentUuid
+            ? await this.aiAgentModel.getAgent({
+                  organizationUuid,
+                  agentUuid: ownership.agentUuid,
+              })
+            : undefined;
+        if (!ownership || !agent) {
+            throw new NotFoundError(`Thread not found: ${threadUuid}`);
+        }
+        return {
+            agent,
+            ownerUserUuid: ownership.ownerUserUuid,
+            credentialScope: {
+                organizationUuid,
+                projectUuid: ownership.projectUuid,
+                providerCredentialUuid: agent.providerCredentialUuid,
+            },
+        };
+    }
+
     public async validateThreadContextAccess(
         user: SessionUser,
         item: { threadUuid: string },
@@ -2300,24 +2333,14 @@ export class AiAgentService extends BaseService {
         if (!organizationUuid) {
             throw new ForbiddenError('Organization not found');
         }
-        const ownership = await this.aiAgentModel.findThreadOwnership({
+        const source = await this.getThreadContextSource(
             organizationUuid,
-            threadUuid: item.threadUuid,
-        });
-        if (!ownership || !ownership.agentUuid) {
-            throw new NotFoundError(`Thread not found: ${item.threadUuid}`);
-        }
-        const threadAgent = await this.aiAgentModel.getAgent({
-            organizationUuid,
-            agentUuid: ownership.agentUuid,
-        });
-        if (!threadAgent) {
-            throw new NotFoundError(`Thread not found: ${item.threadUuid}`);
-        }
+            item.threadUuid,
+        );
         const hasAccess = await this.checkAgentThreadAccess(
             user,
-            threadAgent,
-            ownership.ownerUserUuid ?? '',
+            source.agent,
+            source.ownerUserUuid ?? '',
             item.threadUuid,
         );
         if (!hasAccess) {
@@ -2325,7 +2348,7 @@ export class AiAgentService extends BaseService {
                 'Insufficient permissions to attach this conversation as context',
             );
         }
-        await this.assertSameAiCredential(threadAgent, reader);
+        await this.assertSameAiCredential(source.credentialScope, reader);
     }
 
     constructor(dependencies: AiAgentServiceDependencies) {
@@ -13344,8 +13367,8 @@ export class AiAgentService extends BaseService {
                         : headline;
                 }
                 case 'thread': {
-                    const name = item.displayName ?? '(name unavailable)';
-                    return `- Conversation "${name}" (threadUuid: ${item.threadUuid}${
+                    // Unnamed: an untitled conversation's name is its first prompt.
+                    return `- A conversation (threadUuid: ${item.threadUuid}${
                         item.promptUuid
                             ? `, the referenced turn is promptUuid: ${item.promptUuid}`
                             : ''
@@ -18854,24 +18877,12 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                             );
                         }
                         // Credentials can change after the pin was saved.
-                        const pinnedThread =
-                            await this.aiAgentModel.findThreadOwnership({
-                                organizationUuid,
-                                threadUuid,
-                            });
-                        const pinnedThreadAgent = pinnedThread?.agentUuid
-                            ? await this.aiAgentModel.getAgent({
-                                  organizationUuid,
-                                  agentUuid: pinnedThread.agentUuid,
-                              })
-                            : undefined;
-                        if (!pinnedThreadAgent) {
-                            throw new NotFoundError(
-                                `Thread not found: ${threadUuid}`,
-                            );
-                        }
+                        const source = await this.getThreadContextSource(
+                            organizationUuid,
+                            threadUuid,
+                        );
                         await this.assertSameAiCredential(
-                            pinnedThreadAgent,
+                            source.credentialScope,
                             agentSettings,
                         );
                         const messages =

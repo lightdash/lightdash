@@ -341,16 +341,19 @@ export class AiOrganizationProviderCredentialModel {
         return row?.ai_organization_provider_credential_uuid ?? null;
     }
 
-    /** Uuid of the credential serving a project: its own, else the organization default. */
-    async findProjectServingCredentialUuid(
+    /**
+     * Uuid of the credential an agent's content belongs on: its project's own,
+     * else the agent's, else the organization default.
+     */
+    async findServingCredentialUuid(
         organizationUuid: string,
         projectUuid: string,
+        agentCredentialUuid: string | null,
         database: Knex = this.database,
     ): Promise<string | null> {
-        const pinned = await this.findProjectCredentialUuid(
-            projectUuid,
-            database,
-        );
+        const pinned =
+            (await this.findProjectCredentialUuid(projectUuid, database)) ??
+            agentCredentialUuid;
         if (pinned) return pinned;
         const row = await database<AiOrganizationProviderCredentialTable>(
             AiOrganizationProviderCredentialTableName,
