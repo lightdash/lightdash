@@ -801,13 +801,23 @@ With the flag on, the primary source is no longer special in three places:
   least one source is skipped, the compile reads the config that the project
   saved last (spotlight categories, parameters, table groups and defaults) and
   uses each key that no source of this compile defines. A source of this
-  compile always wins over a saved key. When no source is skipped, the saved
+  compile always wins over a saved key. The compile also reads the saved
+  config in the same way when it keeps a source whose config it cannot read:
+  the project's own source when the project has no dbt connection of its
+  own, a CLI source, or a first source that is an uploaded manifest. The CLI
+  deploy wrote the settings of such a source, so they stay, and the sources
+  of the compile add their own. The saved config does not record which
+  source a key came from, so in such a project the config of a removed
+  source also stays until the next deploy replaces it. When no source is
+  skipped and the compile reads the config of every source, the saved
   config is not read, so a key that a source removes from its file goes away,
   and the config of a removed source goes away. The warning for the skipped
   source or connection says that its project config from the last successful
-  refresh is still in use. The project does not save custom granularities,
-  so a skipped source's custom granularities are not kept. With the flag off,
-  the config comes from the primary source only.
+  refresh is still in use. A kept CLI or manifest source gets no warning. The
+  project does not save custom granularities, so a skipped or kept source's
+  custom granularities are not kept. The project context is not kept either:
+  the refresh replaces it with the project context of the sources of the
+  compile. With the flag off, the config comes from the primary source only.
 - **Failure.** A primary source that fails to load is skipped like any other
   source and keeps its explores from the last successful refresh. The compile
   fails only when no source compiles. With the flag off, a failure of the
@@ -1113,7 +1123,10 @@ CLI sources have these limits:
 - A pulled model cannot join a model of a CLI source. The server has the
   explores of a CLI source, not its models.
 - A deploy still replaces the project-wide settings: tags, parameters,
-  defaults, table groups and project context. The last writer wins.
+  defaults, table groups and project context. The last writer wins. A deploy
+  always removes the spotlight categories of the pulled sources. It removes
+  their parameters, defaults and table groups when the deployed config has
+  that section. The next refresh adds them again.
 - A deploy to a pulled source is still accepted. The next refresh replaces
   those explores.
 - A preview of a project that also has pulled sources has the CLI source and

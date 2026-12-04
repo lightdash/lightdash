@@ -67,6 +67,7 @@ import {
 import { runWithConcurrency } from '../../utils/runWithConcurrency';
 import { splitCliDeployedSources } from '../cliDeployedSource';
 import { projectMergedManifest } from '../ProjectService/projectMergedManifest';
+import { keepsSourceWithUnreadProjectConfig } from '../unreadSourceProjectConfig';
 import { type ConnectionContext } from '../WarehouseClientFactory/ConnectionContext';
 import {
     type ScopedWarehouseConnection,
@@ -887,12 +888,16 @@ export class MultiConnectionCompiler {
             }
         }, Promise.resolve());
         let lastSavedConfigKept = false;
+        const keepsUnreadSourceConfig = keepsSourceWithUnreadProjectConfig(
+            listedDbtSources ?? [],
+        );
         const keepLastSavedConfigOfSkippedSources = async () => {
             if (
                 lastSavedConfigKept ||
                 !loadLastSavedProjectConfig ||
                 (isolation.failedSourceUuids.length === 0 &&
-                    failedConnectionUuids.length === 0)
+                    failedConnectionUuids.length === 0 &&
+                    !keepsUnreadSourceConfig)
             )
                 return;
             lastSavedConfigKept = true;

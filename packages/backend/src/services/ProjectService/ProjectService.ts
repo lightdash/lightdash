@@ -596,6 +596,7 @@ import {
 import { getLiveIntegration } from '../QuerySourceService/live/registry';
 import { resolveCliPreviewDeploy } from '../resolveCliPreviewDeploy';
 import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
+import { keepsSourceWithUnreadProjectConfig } from '../unreadSourceProjectConfig';
 import {
     auditAndFilterExplore,
     auditMetricQueryAttributeAccess,
@@ -9717,7 +9718,8 @@ export class ProjectService
                       projectFiles: result.projectFiles,
                   })),
                   lastSavedProjectConfig:
-                      isolation.failedSourceUuids.length > 0
+                      isolation.failedSourceUuids.length > 0 ||
+                      keepsSourceWithUnreadProjectConfig(dbtSources ?? [])
                           ? await this.getLastSavedLightdashProjectConfig(
                                 projectUuid,
                             )
