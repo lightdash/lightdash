@@ -74,7 +74,10 @@ function createQueryString(params: Record<string, any>): string {
     }
     return query.toString();
 }
-const getContent = async (lightdashApi: LightdashApi, args: ContentArgs) => {
+export const getContent = async (
+    lightdashApi: LightdashApi,
+    args: ContentArgs,
+) => {
     const params = createQueryString(args);
     return lightdashApi<ApiContentResponse['results']>({
         version: 'v2',

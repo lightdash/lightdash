@@ -161,6 +161,9 @@ export const lightdashConfigMock: LightdashConfig = {
     headway: {
         enabled: false,
     },
+    demo: {
+        projectPickerProjectUuids: [],
+    },
     carto: {
         apiKey: null,
     },
