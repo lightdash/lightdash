@@ -1,7 +1,32 @@
 import { CompileError } from './errors';
+import { type FilterOperator, type UnitOfTime } from './filter';
 import type { LightdashProjectParameter } from './lightdashProjectConfig';
 
-// Base type for parameter values - can be extended later for new types (dates, booleans, etc.)
+export type DateRangeUnit =
+    | UnitOfTime.days
+    | UnitOfTime.weeks
+    | UnitOfTime.months
+    | UnitOfTime.quarters
+    | UnitOfTime.years;
+
+/** A `date_range` parameter's value: one date filter rule, without its target. */
+export type DateRangeParameterValue =
+    | {
+          operator: FilterOperator.IN_THE_PAST | FilterOperator.IN_THE_NEXT;
+          values: [number];
+          settings: { unitOfTime: DateRangeUnit; completed: boolean };
+      }
+    | {
+          operator: FilterOperator.IN_THE_CURRENT;
+          values: [1];
+          settings: { unitOfTime: DateRangeUnit };
+      }
+    | {
+          operator: FilterOperator.IN_BETWEEN;
+          values: [string, string];
+          settings: null;
+      };
+
 export type ParameterValue = string | number | string[] | number[];
 export type EscapedParameterValue = string | number | Array<string | number>;
 

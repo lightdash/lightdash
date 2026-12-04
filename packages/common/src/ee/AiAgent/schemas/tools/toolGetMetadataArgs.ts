@@ -90,7 +90,7 @@ const getMetadataParameterSchema = z.object({
     name: z.string(),
     label: z.string(),
     description: z.string().nullable(),
-    type: z.enum(['string', 'number', 'date']),
+    type: z.enum(['string', 'number', 'date', 'date_range']),
     default: parameterValueSchema.nullable(),
     multiple: z.boolean(),
     allowCustomValues: z.boolean(),
