@@ -1,3 +1,10 @@
+## [3.521.2](https://github.com/lightdash/lightdash/compare/3.521.1...3.521.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **dashboards:** keep the actions menu open across header collapse ([#34143](https://github.com/lightdash/lightdash/issues/34143)) ([017195a](https://github.com/lightdash/lightdash/commit/017195a69c696b357fd85f66b715e90a32870c92))
+
 ## [3.521.1](https://github.com/lightdash/lightdash/compare/3.521.0...3.521.1) (2026-12-04)
 
 
