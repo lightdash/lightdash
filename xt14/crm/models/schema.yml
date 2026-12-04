@@ -1,0 +1,27 @@
+version: 2
+models:
+  - name: customers
+    description: crm customers (reads jaffle.customers)
+    columns:
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            crm_customer_count: { type: count_distinct }
+      - name: first_name
+        meta:
+          dimension: { type: string, label: CRM first name }
+      - name: last_name
+        meta:
+          dimension: { type: string }
+  - name: crm_accounts
+    description: crm accounts (reads jaffle.customers)
+    columns:
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            crm_account_count: { type: count_distinct }
+      - name: account_name
+        meta:
+          dimension: { type: string }

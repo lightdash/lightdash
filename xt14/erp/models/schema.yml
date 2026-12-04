@@ -1,0 +1,16 @@
+version: 2
+models:
+  - name: customers
+    description: erp customers (reads jaffle.customers)
+    columns:
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            erp_customer_count: { type: count_distinct }
+      - name: first_name
+        meta:
+          dimension: { type: string, label: ERP first name }
+      - name: age
+        meta:
+          dimension: { type: number }

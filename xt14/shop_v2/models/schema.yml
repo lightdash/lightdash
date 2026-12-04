@@ -1,0 +1,20 @@
+version: 2
+models:
+  - name: shop_orders
+    description: shop orders that join crm_accounts (reads jaffle.orders)
+    meta:
+      joins:
+        - join: crm_accounts
+          sql_on: ${shop_orders.customer_id} = ${crm_accounts.customer_id}
+    columns:
+      - name: order_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            shop_order_count: { type: count_distinct }
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+      - name: status
+        meta:
+          dimension: { type: string }

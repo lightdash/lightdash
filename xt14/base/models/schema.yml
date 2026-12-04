@@ -1,0 +1,19 @@
+version: 2
+models:
+  - name: base_orders
+    description: base orders (reads jaffle.orders)
+    columns:
+      - name: order_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            base_order_count: { type: count_distinct }
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+      - name: order_date
+        meta:
+          dimension: { type: date }
+      - name: status
+        meta:
+          dimension: { type: string }
