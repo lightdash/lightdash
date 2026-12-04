@@ -89,7 +89,8 @@ describe('DuckLake sessions', () => {
             'CREATE TABLE lake.orders AS SELECT * FROM (VALUES (1), (2)) t(n)',
             'CREATE SCHEMA lake.raw',
             'CREATE TABLE lake.raw.json AS SELECT 1 AS n',
-            'CREATE MACRO lake.postgres_cents_to_usd(x) AS x / 100',
+            'CREATE MACRO lake.parquet_source_metadata(x) AS x + 1',
+            'CREATE MACRO lake.read_numbers(x) AS TABLE SELECT x AS n',
             'DETACH lake',
         ];
         await write([
@@ -166,11 +167,19 @@ describe('DuckLake sessions', () => {
         (file: string) =>
             `SELECT * FROM query/* /* */ */('FROM sqlite' || '_scan(''${file}'', ''t'')')`,
         (file: string) => `SELECT json_serialize_plan('FROM "${file}"')`,
+        (file: string) =>
+            `SELECT * FROM read_postgres_binary('${file}', columns = {'a': 'VARCHAR'})`,
+        () => 'SELECT * FROM load_aws_credentials()',
+        () => "SELECT current_setting/* /* */ */('s3_secret_access_key')",
+        () =>
+            "SELECT * FROM ducklake_delete_orphaned_files('lake', cleanup_all => true)",
+        (file: string) =>
+            `SELECT * FROM histogram(col_name := lake.n, source := '"${file}"')`,
         (file: string) => `SELECT * FROM histogram('"${file}"', n)`,
         (file: string) => `SELECT * FROM glob/* /* */ */('${file}')`,
         (file: string) =>
             `SELECT * FROM enable_logging(storage = 'file', storage_path = '${file}')`,
-    ])('rejects file functions however they are written', async (toSql) => {
+    ])('rejects unsafe functions however they are written', async (toSql) => {
         await expect(
             createClient(DucklakeCatalogType.SQLITE).runQuery(
                 toSql(path.join(directory, 'other.sqlite')),
@@ -180,13 +189,16 @@ describe('DuckLake sessions', () => {
 
     it.each([
         ['an aggregate', 'SELECT cardinality(histogram(n)) FROM lake.orders'],
-        ['a macro', 'SELECT lake.postgres_cents_to_usd(n) FROM lake.orders'],
+        ['a table function', 'FROM histogram(lake.orders, n)'],
+        ['a macro', 'SELECT lake.parquet_source_metadata(n) FROM lake.orders'],
+        ['a table macro', 'FROM lake.read_numbers(2)'],
         [
             'a CTE',
             'WITH "orders.json-new" AS (FROM lake.orders) FROM "orders.json-new"',
         ],
         ['a table', 'SELECT * FROM lake.raw.json'],
-    ])('allows %s with a name that looks like a file', async (_kind, sql) => {
+        ['an infinite number', 'SELECT -1e400, 1e400'],
+    ])('allows %s', async (_kind, sql) => {
         const { rows } = await createClient(
             DucklakeCatalogType.SQLITE,
         ).runQuery(sql);

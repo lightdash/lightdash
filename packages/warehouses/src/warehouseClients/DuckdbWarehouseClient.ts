@@ -546,18 +546,14 @@ const BLOCKED_FUNCTION_PATTERN =
 const BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN =
     /\b(read\s*_\s*(?:blob|csv(?:\s*_\s*auto)?|json(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|ndjson(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|parquet|text|xlsx|duckdb)|parquet\s*_\s*(?:scan|metadata|schema|file\s*_\s*metadata|full\s*_\s*metadata|kv\s*_\s*metadata|bloom\s*_\s*probe)|sniff\s*_\s*csv|csv\s*_\s*sniffer|glob|sqlite\s*_\s*scan|postgres\s*_\s*scan|mysql\s*_\s*scan)\s*"?\s*\(/i;
 
-// Matched against DuckDB's parse tree. These open paths, run SQL held in a
-// string, or write log files. `histogram` is also an aggregate, which stays.
-const BLOCKED_DUCKLAKE_FUNCTION_PATTERN =
-    /"function_name":"(?:sqlite_(?:scan|query|attach)|postgres_(?:scan(?:_pushdown)?|query|execute|attach|configure_pool)|read_(?:blob|csv(?:_auto)?|duckdb|(?:nd)?json(?:_auto|_objects(?:_auto)?)?|parquet|text)|parquet_(?:scan|schema|bloom_probe|\w*metadata)|sniff_csv|glob|ducklake_add_data_files|query(?:_table)?|json_(?:execute_serialized_sql|serialize_plan)|enable_(?:logging|profiling)|histogram_values)"|"function":\{[^{}]*"function_name":"histogram"/i;
-
-// Schema, name and catalog of each table in DuckDB's parse tree
-const PARSED_TABLE_PATTERN =
-    /"schema_name":"((?:[^"\\]|\\.)*)","table_name":"((?:[^"\\]|\\.)*)","column_name_alias":\[.*?\],"catalog_name":"((?:[^"\\]|\\.)*)"/gs;
+// Built-in table functions that only read their arguments or the catalog. The
+// others open files or servers, run SQL held in a string, or change settings.
+const DUCKLAKE_TABLE_FUNCTION_PATTERN =
+    /^(?:unnest|range|generate_series|repeat|repeat_row|json_each|json_tree|summary|which_secret|icu_calendar_names|pg_timezone_names|test_\w+|pragma_\w+|duckdb_(?!secrets|settings)\w+|ducklake_(?:snapshots|current_snapshot|last_committed_snapshot|list_files|options|settings|table_\w+))$/i;
 
 // Names that DuckDB opens as a file when no table has them
 const FILE_TABLE_NAME_PATTERN =
-    /^(?:\w+:)?\/|\.(?:csv|tsv|json|jsonl|ndjson|parquet|xlsx|db|ddb|duckdb)(?:\.(?:gz|zst))?(?:\?|$)/i;
+    /\.(?:csv|tsv|json|jsonl|ndjson|parquet|xlsx|db|ddb|duckdb)(?:\.(?:gz|zst))?(?:\?|$)/i;
 
 const BLOCKED_USER_SQL_FILE_TABLE_PATTERN = /\b(?:from|join)\s+'[^']*'/i;
 
@@ -3447,29 +3443,51 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 'SQL validation error: only SELECT statements are allowed',
             );
         }
-        if (
-            rows.some(({ ast }) => BLOCKED_DUCKLAKE_FUNCTION_PATTERN.test(ast))
-        ) {
-            throw new Error(
-                'SQL validation error: this query uses a function that is not allowed',
-            );
-        }
         const lake = (catalogAlias ?? 'ducklake').toLowerCase();
-        const namesFile = ([, schema, table, catalog]: RegExpMatchArray) => {
-            const name = [catalog, schema, table].filter(Boolean);
-            return (
-                name[0]?.toLowerCase() !== lake &&
-                FILE_TABLE_NAME_PATTERN.test(name.join('.'))
-            );
-        };
-        if (
-            rows.some(({ ast }) =>
-                [...ast.matchAll(PARSED_TABLE_PATTERN)].some(namesFile),
-            )
-        ) {
-            throw new Error(
-                'SQL validation error: file table paths are not allowed',
-            );
+        const isInLake = (name: string[]) =>
+            name.find(Boolean)?.toLowerCase() === lake;
+        const isAllowedTableFunction = (call: AnyType) =>
+            isInLake([call.catalog, call.schema]) ||
+            DUCKLAKE_TABLE_FUNCTION_PATTERN.test(call.function_name) ||
+            // These take a table name, which could be a file
+            (/^histogram(?:_values)?$/i.test(call.function_name) &&
+                call.children[0]?.alias === '' &&
+                isInLake(call.children[0].column_names ?? []));
+        // DuckDB writes an infinite number as bare Infinity
+        const nodes: AnyType[] = rows.map(({ ast }) =>
+            JSON.parse(ast.replace(/("value":)-?Infinity/g, '$1null')),
+        );
+        // eslint-disable-next-line no-restricted-syntax
+        for (const node of nodes) {
+            if (
+                (node.type === 'TABLE_FUNCTION' &&
+                    !isAllowedTableFunction(node.function)) ||
+                /^(?:current_setting|json_serialize_plan)$/i.test(
+                    node.function_name,
+                )
+            ) {
+                throw new Error(
+                    'SQL validation error: this query uses a function that is not allowed',
+                );
+            }
+            if (node.type === 'BASE_TABLE') {
+                const name = [
+                    node.catalog_name,
+                    node.schema_name,
+                    node.table_name,
+                ].filter(Boolean);
+                if (
+                    !isInLake(name) &&
+                    FILE_TABLE_NAME_PATTERN.test(name.join('.'))
+                ) {
+                    throw new Error(
+                        'SQL validation error: file table paths are not allowed',
+                    );
+                }
+            }
+            Object.values(node).forEach((child) => {
+                if (child && typeof child === 'object') nodes.push(child);
+            });
         }
     }
 
