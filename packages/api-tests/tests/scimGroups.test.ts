@@ -130,7 +130,11 @@ describe('SCIM Groups API', () => {
         const responses = await Promise.all(
             toRemove.map((userId) =>
                 patchGroup(groupId, [
-                    { op: 'remove', path: `members[value eq "${userId}"]` },
+                    {
+                        op: 'Remove',
+                        path: 'members',
+                        value: [{ value: userId }],
+                    },
                 ]),
             ),
         );

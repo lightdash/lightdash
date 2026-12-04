@@ -93,6 +93,31 @@ const normalizeScimPatchPath = (path: string): string =>
         'roles[primary eq true]',
     );
 
+// Entra removes members with a value list rather than a path filter. The patch
+// library only removes exact copies of stored members, so match on id here.
+const applyGroupPatch = (
+    group: ScimGroup,
+    operations: ScimPatch['Operations'],
+): ScimGroup =>
+    operations.reduce<ScimGroup>((patchedGroup, operation) => {
+        if (
+            operation.op.toLowerCase() === 'remove' &&
+            operation.path === 'members' &&
+            Array.isArray(operation.value)
+        ) {
+            const removedIds = new Set(
+                operation.value.map((member) => member?.value),
+            );
+            return {
+                ...patchedGroup,
+                members: (patchedGroup.members ?? []).filter(
+                    (member) => !removedIds.has(member.value),
+                ),
+            };
+        }
+        return scimPatch(patchedGroup, [operation]) as ScimGroup;
+    }, group);
+
 export class ScimService extends BaseService {
     private readonly lightdashConfig: LightdashConfig;
 
@@ -1841,10 +1866,10 @@ export class ScimService extends BaseService {
                     updatedByUserUuid: null,
                     groupUuid,
                     buildUpdate: (currentGroup) => {
-                        const patchedScimGroup = scimPatch(
+                        const patchedScimGroup = applyGroupPatch(
                             this.convertLightdashGroupToScimGroup(currentGroup),
                             patchOp.Operations,
-                        ) as ScimGroup;
+                        );
                         this.logger.info(
                             'SCIM: Applied patch operations to group',
                             {
