@@ -38,6 +38,7 @@ vi.mock('../../../hooks/useProjectUuid', () => ({
 const sourceState = vi.hoisted(() => ({
     flagOn: false,
     ownerUuid: undefined as string | undefined,
+    joinedTables: {} as Record<string, { dbtSourceUuid?: string }>,
     sources: [] as Record<string, unknown>[],
 }));
 vi.mock('../../../hooks/useIndividualDbtSourceCompileEnabled', () => ({
@@ -57,6 +58,7 @@ vi.mock('../../../hooks/useExplore', () => ({
                   baseTable: exploreName,
                   tables: {
                       [exploreName]: { dbtSourceUuid: sourceState.ownerUuid },
+                      ...sourceState.joinedTables,
                   },
               }
             : undefined,
@@ -101,6 +103,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     sourceState.flagOn = false;
     sourceState.ownerUuid = undefined;
+    sourceState.joinedTables = {};
     sourceState.sources = [];
     project.type = DbtProjectType.GITHUB;
     project.host_domain = undefined;
@@ -360,6 +363,128 @@ describe('custom field writeback modal for a source that owns the explore', () =
         expect(
             screen.getByText(/your project's git repository/),
         ).toBeInTheDocument();
+    });
+
+    describe('a field on a table that another source owns', () => {
+        const manifestOrders = {
+            ...pgOrders,
+            projectDbtSourceUuid: 'manifest-orders-uuid',
+            name: 'manifest_orders',
+            type: DbtProjectType.MANIFEST,
+            repository: null,
+        };
+        const crmCustomers = {
+            ...pgOrders,
+            projectDbtSourceUuid: 'crm-customers-uuid',
+            name: 'crm_customers',
+            repository: 'acme/crm',
+        };
+        const customersMetric: AdditionalMetric = {
+            ...metric,
+            name: 'customer_count',
+            label: 'Customer count',
+            table: 'customers',
+        };
+
+        const renderMany = (items: AdditionalMetric[]) => {
+            const store = createExplorerStore();
+            store.dispatch(explorerActions.setTableName('orders'));
+            store.dispatch(explorerActions.toggleWriteBackModal({ items }));
+            renderWithProviders(
+                <QueryClientProvider client={new QueryClient()}>
+                    <Provider store={store}>
+                        <WriteBackModal />
+                    </Provider>
+                </QueryClientProvider>,
+            );
+        };
+
+        it('opens a pull request in the repository of the source that owns the field table', () => {
+            sourceState.sources = [pgOrders, crmCustomers];
+            sourceState.joinedTables = {
+                customers: {
+                    dbtSourceUuid: crmCustomers.projectDbtSourceUuid,
+                },
+            };
+            renderModal(customersMetric, 'orders');
+
+            expect(
+                screen.getByText(/source "crm_customers" \(acme\/crm\)/),
+            ).toBeInTheDocument();
+            expect(
+                screen.queryByText(/source "pg_orders"/),
+            ).not.toBeInTheDocument();
+        });
+
+        it('allows a pull request when only the explore base table is in a source with no write-back', () => {
+            sourceState.ownerUuid = manifestOrders.projectDbtSourceUuid;
+            sourceState.sources = [manifestOrders, crmCustomers];
+            sourceState.joinedTables = {
+                customers: {
+                    dbtSourceUuid: crmCustomers.projectDbtSourceUuid,
+                },
+            };
+            renderModal(customersMetric, 'orders');
+
+            expect(
+                screen.getByRole('button', { name: 'Open Pull Request' }),
+            ).toBeEnabled();
+        });
+
+        it('disables the pull request when the field table is in a source with no write-back', () => {
+            sourceState.sources = [pgOrders, manifestOrders];
+            sourceState.joinedTables = {
+                customers: {
+                    dbtSourceUuid: manifestOrders.projectDbtSourceUuid,
+                },
+            };
+            renderModal(customersMetric, 'orders');
+
+            expect(
+                screen.getByRole('button', { name: 'Open Pull Request' }),
+            ).toBeDisabled();
+        });
+
+        it('disables the pull request and says why when the selected fields come from two sources', async () => {
+            sourceState.sources = [pgOrders, crmCustomers];
+            sourceState.joinedTables = {
+                customers: {
+                    dbtSourceUuid: crmCustomers.projectDbtSourceUuid,
+                },
+            };
+            renderMany([metric, customersMetric]);
+            fireEvent.click(screen.getByText('Total amount'));
+            fireEvent.click(screen.getByText('Customer count'));
+
+            const button = screen.getByRole('button', {
+                name: 'Open Pull Request',
+            });
+            expect(button).toBeDisabled();
+            fireEvent.mouseEnter(button.parentElement!);
+            expect(
+                await screen.findByText(
+                    'Fields from more than one source cannot go in one pull request. Select the fields of one source.',
+                ),
+            ).toBeInTheDocument();
+        });
+
+        it('names the repository of the selected fields', () => {
+            sourceState.sources = [pgOrders, crmCustomers];
+            sourceState.joinedTables = {
+                customers: {
+                    dbtSourceUuid: crmCustomers.projectDbtSourceUuid,
+                },
+            };
+            renderMany([metric, customersMetric]);
+            fireEvent.click(screen.getByText('Customer count'));
+
+            expect(
+                screen.getByRole('button', { name: 'Open Pull Request' }),
+            ).toBeEnabled();
+            expect(
+                screen.getByText(/source "crm_customers" \(acme\/crm\)/),
+            ).toBeInTheDocument();
+        });
     });
 
     it('opens a pull request for several metrics in a git source', () => {
