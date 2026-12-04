@@ -52,6 +52,9 @@ export type EscapedParameterValue = string | number | Array<string | number>;
 // Used anywhere we have parameters
 export type ParametersValuesMap = Record<string, ParameterValue>;
 
+/** The inclusive `YYYY-MM-DD` dates each date range parameter resolved to when a query ran, by parameter name. */
+export type ResolvedDateRanges = Record<string, { start: string; end: string }>;
+
 /** Values without date ranges: AI pinned context doesn't carry ranges yet. */
 export type PrimitiveParametersValuesMap = Record<
     string,

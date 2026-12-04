@@ -4,6 +4,7 @@ import {
     createVirtualView,
     expandDateRangeParameters,
     getDashboardFilterRulesForTileAndReferences,
+    getDateRangePartKeys,
     getItemMap,
     getParameterReferences,
     quoteFieldReference,
@@ -15,6 +16,7 @@ import {
     type ParameterDefinitions,
     type ParametersValuesMap,
     type PivotConfiguration,
+    type ResolvedDateRanges,
     type SemanticQueryUsage,
     type SortField,
     type UserAccessControls,
@@ -91,6 +93,7 @@ export class SqlQueryComposer extends QueryComposer {
         );
         this.sqlQueryBuilder = built.sqlQueryBuilder;
         this.appliedDashboardFilters = built.appliedDashboardFilters;
+        this.resolvedDateRanges = built.resolvedDateRanges;
     }
 
     /** Parameter values as the SQL reads them, each date range as its `.start` and `.end` dates. */
@@ -99,8 +102,13 @@ export class SqlQueryComposer extends QueryComposer {
         dateRangeContext: SqlDateRangeContext | null,
         /** Only ranges this SQL reads are checked */
         sql: string,
-    ): { parameters: ParametersValuesMap; dateKeys: string[] } {
-        if (!dateRangeContext) return { parameters, dateKeys: [] };
+    ): {
+        parameters: ParametersValuesMap;
+        dateKeys: string[];
+        resolvedDateRanges: ResolvedDateRanges;
+    } {
+        if (!dateRangeContext)
+            return { parameters, dateKeys: [], resolvedDateRanges: {} };
         const expanded = expandDateRangeParameters({
             parameters,
             definitions: dateRangeContext.parameterDefinitions,
@@ -109,13 +117,12 @@ export class SqlQueryComposer extends QueryComposer {
             // The SQL may run on DuckDB, so weeks follow the project warehouse
             timezone: dateRangeContext.timezone,
             startOfWeek: dateRangeContext.startOfWeek,
-        }).parameters;
+        });
         // Range ends are DATE values, as in modeled SQL
         return {
-            parameters: expanded,
-            dateKeys: Object.keys(expanded).filter(
-                (key) => !(key in parameters),
-            ),
+            parameters: expanded.parameters,
+            dateKeys: getDateRangePartKeys(expanded.resolvedDateRanges),
+            resolvedDateRanges: expanded.resolvedDateRanges,
         };
     }
 
@@ -149,6 +156,7 @@ export class SqlQueryComposer extends QueryComposer {
         metricQuery: MetricQuery;
         sqlQueryBuilder: SqlQueryBuilder;
         appliedDashboardFilters: DashboardFilters | undefined;
+        resolvedDateRanges: ResolvedDateRanges;
     } {
         const {
             userSql,
@@ -274,6 +282,7 @@ export class SqlQueryComposer extends QueryComposer {
             metricQuery,
             sqlQueryBuilder,
             appliedDashboardFilters,
+            resolvedDateRanges: resolvedParameters?.resolvedDateRanges ?? {},
         };
     }
 }

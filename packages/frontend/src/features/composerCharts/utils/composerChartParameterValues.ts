@@ -1,5 +1,4 @@
 import {
-    omitDateRangePartValues,
     type ComposerChartPipelineNode,
     type ParametersValuesMap,
 } from '@lightdash/common';
@@ -23,9 +22,7 @@ export const getComposerChartParameterValues = ({
     const used = nodes.reduceRight<ParametersValuesMap>(
         (acc, node) => ({
             ...acc,
-            ...omitDateRangePartValues(
-                usedParameterValuesByNodeId?.[node.nodeId] ?? {},
-            ),
+            ...usedParameterValuesByNodeId?.[node.nodeId],
         }),
         {},
     );

@@ -97,8 +97,6 @@ describe('getReferencedUsedParameters', () => {
         };
         expect(
             getReferencedUsedParameters(['period.start', 'region'], {
-                'period.start': '2026-11-27',
-                'period.end': '2026-12-04',
                 period,
                 region: 'EU',
                 unused: 'x',

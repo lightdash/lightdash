@@ -35,7 +35,6 @@ import {
     type SavedChart,
     type Series,
     type Explore,
-    omitDateRangePartValues,
 } from '@lightdash/common';
 import {
     Box,
@@ -71,6 +70,7 @@ import React, {
 import { v4 as uuid4 } from 'uuid';
 import { useProjectColorPalette } from '../../hooks/appearance/useProjectColorPalette';
 import { useContentAuthoringEnabled } from '../../hooks/useContentAuthoringEnabled';
+import { useFormatParameterValues } from '../../hooks/useFormatParameterValues';
 import { type EChartsReact } from '../EChartsReactWrapper';
 import {
     getAppliedTileDateZoom,
@@ -335,6 +335,11 @@ const ValidDashboardChartTile: FC<{
             );
         }, [resultsData, chart, validPivotDimensions, fields]);
 
+        const formatParameterValues = useFormatParameterValues(
+            dashboardChartReadyQuery.executeQueryResponse.usedParametersValues,
+            resultsData.resolvedDateRanges,
+        );
+
         const resultsDataWithQueryData = useMemo(
             () => ({
                 ...resultsData,
@@ -395,10 +400,7 @@ const ValidDashboardChartTile: FC<{
                 colorPalette={colorPalette}
                 setEchartsRef={setEchartsRef}
                 computedSeries={computedSeries}
-                parameters={
-                    dashboardChartReadyQuery.executeQueryResponse
-                        .usedParametersValues
-                }
+                parameters={formatParameterValues}
                 containerWidth={containerWidth}
                 containerHeight={containerHeight}
                 isDashboard
@@ -488,6 +490,11 @@ const ValidDashboardChartTileMinimal: FC<{
         dashboardChartReadyQuery.executeQueryResponse?.fields,
     ]);
 
+    const formatParameterValues = useFormatParameterValues(
+        dashboardChartReadyQuery.executeQueryResponse.usedParametersValues,
+        resultsData.resolvedDateRanges,
+    );
+
     const resultsDataWithQueryData = useMemo(
         () => ({
             ...resultsData,
@@ -547,10 +554,7 @@ const ValidDashboardChartTileMinimal: FC<{
             colorPalette={colorPalette}
             setEchartsRef={setEchartsRef}
             computedSeries={computedSeries}
-            parameters={
-                dashboardChartReadyQuery.executeQueryResponse
-                    .usedParametersValues
-            }
+            parameters={formatParameterValues}
             containerWidth={containerWidth}
             containerHeight={containerHeight}
             isDashboard
@@ -634,16 +638,11 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
                 cacheMetadata,
                 metricQuery,
                 resolvedTimezone,
-                usedParametersValues: ranParameterValues,
+                usedParametersValues,
             },
             chart,
             explore,
         } = dashboardChartReadyQuery;
-        // One value per parameter; the range dates beside a rule only feed formats
-        const usedParametersValues = useMemo(
-            () => omitDateRangePartValues(ranParameterValues ?? {}),
-            [ranParameterValues],
-        );
         const savedMerge = chart.merge ?? null;
         const pivotColumnLimitMessage = usePivotColumnLimitMessage(
             resultsData.pivotDetails,
@@ -1845,14 +1844,10 @@ const DashboardChartTileMinimal: FC<DashboardChartTileMinimalProps> = (
         explore,
         executeQueryResponse: {
             metricQuery,
-            usedParametersValues: ranParameterValues,
+            usedParametersValues,
             appliedDashboardFiltersBySourceId,
         },
     } = dashboardChartReadyQuery;
-    const usedParametersValues = useMemo(
-        () => omitDateRangePartValues(ranParameterValues ?? {}),
-        [ranParameterValues],
-    );
     const pivotColumnLimitMessage = usePivotColumnLimitMessage(
         resultsData.pivotDetails,
         chart.chartConfig,

@@ -691,9 +691,10 @@ describe('QueryComposer date_range parameters', () => {
             `"table1".day BETWEEN CAST('2026-01-01' AS DATE) AND CAST('2026-01-31' AS DATE)`,
         );
         expect(composer.getUsedParameters()).toEqual({
-            'table1.period.start': '2026-01-01',
-            'table1.period.end': '2026-01-31',
             'table1.period': period,
+        });
+        expect(composer.getResolvedDateRanges()).toEqual({
+            'table1.period': { start: '2026-01-01', end: '2026-01-31' },
         });
         expect(() =>
             new QueryComposer(
@@ -751,12 +752,42 @@ describe('QueryComposer date_range parameters', () => {
         expect(query).toContain('"table1".dim1 AS "table1_dim1"');
     });
 
-    it('reports the range beside the dates it resolved to', () => {
+    it('reports the range as its rule and both resolved ends apart', () => {
         const period: DateRangeParameterValue = {
-            operator: FilterOperator.IN_THE_CURRENT,
-            values: [1],
-            settings: { unitOfTime: UnitOfTime.months },
+            operator: FilterOperator.IN_THE_PAST,
+            values: [14],
+            settings: { unitOfTime: UnitOfTime.days, completed: false },
         };
+        const startOnly = {
+            ...EXPLORE,
+            tables: {
+                ...EXPLORE.tables,
+                table1: {
+                    ...table1,
+                    sqlWhere: '"table1".day >= ${ld.parameters.period.start}',
+                },
+            },
+        };
+        const composer = new QueryComposer(
+            { metricQuery: METRIC_QUERY, pivotConfiguration: undefined },
+            {
+                ...CONTEXT,
+                explore: startOnly,
+                availableParameterDefinitions: {
+                    period: { label: 'Period', type: 'date_range' },
+                    unread: { label: 'Unread', type: 'date_range' },
+                },
+                parameters: { period, unread: period },
+            },
+        );
+        expect(composer.getUsedParameters()).toEqual({ period });
+        expect(composer.compile().usedParameters).toEqual({ period });
+        expect(composer.getResolvedDateRanges()).toEqual({
+            period: { start: '2026-11-20', end: '2026-12-04' },
+        });
+    });
+
+    it('resolves the rule again when a response echoes its range ends', () => {
         const composer = new QueryComposer(
             { metricQuery, pivotConfiguration: undefined },
             {
@@ -765,16 +796,25 @@ describe('QueryComposer date_range parameters', () => {
                 availableParameterDefinitions: {
                     period: { label: 'Period', type: 'date_range' },
                 },
-                parameters: { period },
+                parameters: {
+                    period: {
+                        operator: FilterOperator.IN_THE_PAST,
+                        values: [14],
+                        settings: {
+                            unitOfTime: UnitOfTime.days,
+                            completed: false,
+                        },
+                    },
+                    'period.start': '2000-01-01',
+                    'period.end': '2000-01-02',
+                },
             },
         );
-        const used = {
-            period,
-            'period.start': expect.stringMatching(/^\d{4}-\d{2}-01$/),
-            'period.end': expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
-        };
-        expect(composer.getUsedParameters()).toEqual(used);
-        expect(composer.compile().usedParameters).toEqual(used);
+        const { query } = composer.compile();
+        expect(query).toContain(`"table1".day >= CAST('2026-11-20' AS DATE)`);
+        expect(query).toContain('"table1".dim1 AS "table1_dim1"');
+        expect(query).not.toContain('2000-01-01');
+        expect(Object.keys(composer.getUsedParameters())).toEqual(['period']);
     });
 
     it('resolves a relative range in the project timezone', () => {

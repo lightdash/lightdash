@@ -36,6 +36,7 @@ import {
     type QuerySourceTableName,
     type QuerySurface,
     type QueryUsageMetadata,
+    type ResolvedDateRanges,
     type ResultColumns,
     type ResultsPaginationArgs,
     type RunQueryTags,
@@ -450,6 +451,8 @@ export type RunAsyncWarehouseQueryArgs = {
     /** Resolved parameter values for this execution — interpolates parameter
      *  placeholders in column format expressions at column-build time. */
     usedParameters: ParametersValuesMap | null;
+    /** Dates each range the SQL reads resolved to, for the same format expressions; absent when none. */
+    resolvedDateRanges?: ResolvedDateRanges | null;
     cacheKey: string;
     warehouseCredentialsOverrides?: {
         snowflakeVirtualWarehouse?: string;
@@ -481,6 +484,7 @@ export type SuppliedDuckdbQueryColumns = {
     mode: 'supplied';
     fieldsMap: ItemsMap;
     usedParameters: ParametersValuesMap | null;
+    resolvedDateRanges?: ResolvedDateRanges | null;
     originalColumns: ResultColumns;
     pivotConfiguration: PivotConfiguration | undefined;
 };

@@ -82,6 +82,7 @@ import {
 import classes from './useColumns.module.css';
 import { useExplore } from './useExplore';
 import { useExplorerQuery } from './useExplorerQuery';
+import { useFormatParameterValues } from './useFormatParameterValues';
 
 export { getJsonCellValue, getJsonLikeString };
 
@@ -547,7 +548,10 @@ export const useColumns = (): TableColumn[] => {
         mergeResults?.metricQuery ?? query.data?.metricQuery;
     const resultsFields = mergeResults?.fields ?? query.data?.fields;
 
-    const parameters = useExplorerSelector(selectParameters);
+    const parameters = useFormatParameterValues(
+        useExplorerSelector(selectParameters),
+        (mergeResults?.results ?? queryResults).resolvedDateRanges,
+    );
     // Format temporal cells in the flag-gated resolved timezone (null when
     // timezone support is off), never the chart's unresolved state timezone.
     const timezone = query.data?.resolvedTimezone ?? undefined;

@@ -33,6 +33,7 @@ import {
     SQL_LANGUAGE_REQUEST_PARAMETER_KEYS,
     type AgentConnectionGrantRef,
     type LiveResultNotice,
+    type ResolvedDateRanges,
 } from '@lightdash/common';
 import crypto from 'crypto';
 import { Knex } from 'knex';
@@ -465,6 +466,33 @@ export class QueryHistoryModel {
                 this.database.raw(
                     "jsonb_set(request_parameters, '{aiSignInCredentialUuid}', to_jsonb(?::text), true)",
                     [aiSignInCredentialUuid],
+                ),
+            );
+    }
+
+    /** Records the dates a run's SQL read, which may differ from those resolved at submit. */
+    async recordResolvedDateRanges(
+        queryUuid: string,
+        projectUuid: string,
+        account: Pick<Account, 'isRegisteredUser'> & {
+            user: Pick<Account['user'], 'id'>;
+        },
+        resolvedDateRanges: ResolvedDateRanges,
+    ) {
+        await this.database(QueryHistoryTableName)
+            .where('query_uuid', queryUuid)
+            .andWhere('project_uuid', projectUuid)
+            .andWhere(
+                account.isRegisteredUser()
+                    ? 'created_by_user_uuid'
+                    : 'created_by_account',
+                account.user.id,
+            )
+            .update(
+                'request_parameters',
+                this.database.raw(
+                    "jsonb_set(request_parameters, '{resolvedDateRanges}', ?::jsonb, true)",
+                    [JSON.stringify(resolvedDateRanges)],
                 ),
             );
     }

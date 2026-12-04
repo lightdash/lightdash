@@ -7,12 +7,13 @@ import { WeekDay } from '../utils/timeFrames';
 import {
     expandDateRangeParameters,
     getDateRangeDefinedValues,
+    getDateRangePartKeys,
+    getFormatParameterValues,
     getReferencedParameterName,
-    omitDateRangePartValues,
     parseDateRangeDefault,
     resolveDateRange,
+    splitUsedDateRangeParameterValues,
     validateDateRangeParameterValues,
-    withDateRangeRuleValues,
 } from './dateRangeParameter';
 
 const resolve = (
@@ -409,6 +410,9 @@ describe('expandDateRangeParameters', () => {
             'period.start': { label: 'Period', type: 'date' },
             'period.end': { label: 'Period', type: 'date' },
         });
+        expect(result.resolvedDateRanges).toEqual({
+            period: { start: '2026-11-27', end: '2026-12-04' },
+        });
     });
 });
 
@@ -513,40 +517,54 @@ describe('getReferencedParameterName', () => {
     });
 });
 
-describe('withDateRangeRuleValues', () => {
-    it('keeps the resolved dates and adds the range rule beside them', () => {
+describe('splitUsedDateRangeParameterValues', () => {
+    it('reports a range once as its rule and keeps both resolved ends apart', () => {
         const period = parseDateRangeDefault('inThePast 7 days')!;
         expect(
-            withDateRangeRuleValues(
+            splitUsedDateRangeParameterValues(
                 {
                     'period.start': '2026-11-27',
-                    'period.end': '2026-12-04',
                     'orders.start': 'x',
                     region: 'EU',
                 },
                 { period, 'orders.start': 'x', region: 'EU' },
+                {
+                    period: { start: '2026-11-27', end: '2026-12-04' },
+                    unread: { start: '2026-01-01', end: '2026-01-02' },
+                },
             ),
         ).toEqual({
-            'period.start': '2026-11-27',
-            'period.end': '2026-12-04',
-            period,
-            'orders.start': 'x',
-            region: 'EU',
+            usedParameters: { period, 'orders.start': 'x', region: 'EU' },
+            resolvedDateRanges: {
+                period: { start: '2026-11-27', end: '2026-12-04' },
+            },
         });
     });
 });
 
-describe('omitDateRangePartValues', () => {
-    it('lists each parameter once, dropping the dates beside a range rule', () => {
+describe('getFormatParameterValues', () => {
+    it('adds each resolved range end beside the values', () => {
         const period = parseDateRangeDefault('inThePast 7 days')!;
         expect(
-            omitDateRangePartValues({
-                'period.start': '2026-11-27',
-                'period.end': '2026-12-04',
-                period,
-                'orders.start': 'x',
-                region: 'EU',
+            getFormatParameterValues(
+                { period, region: 'EU' },
+                { period: { start: '2026-11-27', end: '2026-12-04' } },
+            ),
+        ).toEqual({
+            period,
+            region: 'EU',
+            'period.start': '2026-11-27',
+            'period.end': '2026-12-04',
+        });
+    });
+});
+
+describe('getDateRangePartKeys', () => {
+    it('lists the keys SQL reads for each resolved range', () => {
+        expect(
+            getDateRangePartKeys({
+                'orders.period': { start: '2026-11-27', end: '2026-12-04' },
             }),
-        ).toEqual({ period, 'orders.start': 'x', region: 'EU' });
+        ).toEqual(['orders.period.start', 'orders.period.end']);
     });
 });

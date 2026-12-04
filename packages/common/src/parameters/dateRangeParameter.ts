@@ -10,6 +10,7 @@ import {
     type DateRangeUnit,
     type ParameterDefinitions,
     type ParametersValuesMap,
+    type ResolvedDateRanges,
 } from '../types/parameters';
 import assertUnreachable from '../utils/assertUnreachable';
 import { getMomentDateWithCustomStartOfWeek } from '../utils/time';
@@ -388,14 +389,13 @@ export const getMalformedDateRangeValues = (
         ).filter(([, value]) => !isValidDateRangeParameterValue(value)),
     );
 
-const dateRangePartPattern = /^(.+)\.(?:start|end)$/;
-
 /**
  * Values and definitions as SQL reads them: each range value replaced by its
  * `.start` and `.end` dates, resolved now in `timezone`. Throws on a value
  * that doesn't fit a parameter the query references; one it doesn't reference is
  * ignored. The parts come first so a parameter named like a part's short name
- * (`start`) keeps its value in Liquid.
+ * (`start`) keeps its value in Liquid. `resolvedDateRanges` holds every range
+ * resolved, by name.
  */
 export const expandDateRangeParameters = ({
     parameters,
@@ -412,7 +412,11 @@ export const expandDateRangeParameters = ({
     now: Date;
     timezone: string;
     startOfWeek: WeekDay | null | undefined;
-}): { parameters: ParametersValuesMap; definitions: ParameterDefinitions } => {
+}): {
+    parameters: ParametersValuesMap;
+    definitions: ParameterDefinitions;
+    resolvedDateRanges: ResolvedDateRanges;
+} => {
     validateReferencedDateRangeParameterValues(
         parameters,
         definitions,
@@ -420,8 +424,9 @@ export const expandDateRangeParameters = ({
     );
     const parts: ParametersValuesMap = {};
     const others: ParametersValuesMap = {};
+    const resolvedDateRanges: ResolvedDateRanges = {};
     Object.entries(parameters).forEach(([name, value]) => {
-        const partOf = dateRangePartPattern.exec(name)?.[1];
+        const partOf = /^(.+)\.(?:start|end)$/.exec(name)?.[1];
         // Dates sent back from an earlier run never stand in for the rule
         if (partOf !== undefined && definitions[partOf]?.type === 'date_range')
             return;
@@ -434,46 +439,68 @@ export const expandDateRangeParameters = ({
             !isValidDateRangeParameterValue(value)
         )
             return;
-        const { start, end } = resolveDateRange(value, {
-            now,
-            timezone,
-            startOfWeek,
-        });
+        const range = resolveDateRange(value, { now, timezone, startOfWeek });
         const [startName, endName] = dateRangePartNames(name);
-        parts[startName] = start;
-        parts[endName] = end;
+        parts[startName] = range.start;
+        parts[endName] = range.end;
+        resolvedDateRanges[name] = range;
     });
     return {
         parameters: { ...parts, ...others },
         definitions: expandDateRangeParameterDefinitions(definitions),
+        resolvedDateRanges,
     };
 };
 
-/** Used values with each range's rule stored beside the resolved `.start`/`.end` dates the query read. */
-export const withDateRangeRuleValues = (
+/** The `.start`/`.end` keys SQL reads for each resolved range. */
+export const getDateRangePartKeys = (
+    resolvedDateRanges: ResolvedDateRanges,
+): string[] => Object.keys(resolvedDateRanges).flatMap(dateRangePartNames);
+
+/**
+ * Splits values a query used into what clients see, each range once as the
+ * rule `parameters` gave it, and the resolved dates of the ranges it read,
+ * always both ends.
+ */
+export const splitUsedDateRangeParameterValues = (
     usedParameters: ParametersValuesMap,
     parameters: ParametersValuesMap,
-): ParametersValuesMap =>
-    Object.entries(usedParameters).reduce<ParametersValuesMap>(
+    resolvedDateRanges: ResolvedDateRanges,
+): {
+    usedParameters: ParametersValuesMap;
+    resolvedDateRanges: ResolvedDateRanges;
+} =>
+    Object.entries(usedParameters).reduce<{
+        usedParameters: ParametersValuesMap;
+        resolvedDateRanges: ResolvedDateRanges;
+    }>(
         (acc, [key, value]) => {
-            const name = dateRangePartPattern.exec(key)?.[1];
+            const name = /^(.+)\.(?:start|end)$/.exec(key)?.[1];
             const range = name === undefined ? undefined : parameters[name];
-            return name !== undefined && isDateRangeParameterValue(range)
-                ? { ...acc, [key]: value, [name]: range }
-                : { ...acc, [key]: value };
+            if (name === undefined || !isDateRangeParameterValue(range)) {
+                acc.usedParameters[key] = value;
+                return acc;
+            }
+            acc.usedParameters[name] = range;
+            if (resolvedDateRanges[name])
+                acc.resolvedDateRanges[name] = resolvedDateRanges[name];
+            return acc;
         },
-        {},
+        { usedParameters: {}, resolvedDateRanges: {} },
     );
 
-/** One value per parameter: drops the resolved dates stored beside a range rule. */
-export const omitDateRangePartValues = (
-    values: ParametersValuesMap,
-): ParametersValuesMap =>
-    Object.fromEntries(
-        Object.entries(values).filter(([key]) => {
-            const name = dateRangePartPattern.exec(key)?.[1];
-            return (
-                name === undefined || !isDateRangeParameterValue(values[name])
-            );
-        }),
-    );
+/** Parameter values as format expressions read them: the query's values plus each resolved range's `.start` and `.end`. */
+export const getFormatParameterValues = (
+    parameters: ParametersValuesMap | undefined,
+    resolvedDateRanges: ResolvedDateRanges | undefined,
+): ParametersValuesMap => ({
+    ...parameters,
+    ...Object.fromEntries(
+        Object.entries(resolvedDateRanges ?? {}).flatMap(
+            ([name, { start, end }]) => [
+                [`${name}.start`, start],
+                [`${name}.end`, end],
+            ],
+        ),
+    ),
+});

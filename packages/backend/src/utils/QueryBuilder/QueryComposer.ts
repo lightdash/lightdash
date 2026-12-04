@@ -1,13 +1,14 @@
 import {
     convertVirtualViewTimestampsToUtc,
     expandDateRangeParameters,
+    getDateRangePartKeys,
     getFieldFormatOverrideProps,
     getMetricOverridesWithPopInheritance,
     mergeReservedDefinitions,
     mergeReservedValues,
     resolveReservedParameterValues,
+    splitUsedDateRangeParameterValues,
     validateReferencedDateRangeParameterValues,
-    withDateRangeRuleValues,
     type DateZoom,
     type Explore,
     type IntrinsicUserAttributes,
@@ -18,6 +19,7 @@ import {
     type PivotConfiguration,
     type QueryExecutionContext,
     type QueryWarning,
+    type ResolvedDateRanges,
     type SemanticQueryUsage,
     type UserAccessControls,
     type UserAttributeValueMap,
@@ -113,6 +115,11 @@ export class QueryComposer {
 
     protected compiledQuery: CompiledQuery | undefined;
 
+    /** Every range the parameters resolved to; compile() keeps those the SQL read. */
+    protected resolvedDateRanges: ResolvedDateRanges = {};
+
+    private usedResolvedDateRanges: ResolvedDateRanges = {};
+
     private queryBuilder: MetricQueryBuilder | undefined;
 
     constructor(
@@ -176,6 +183,7 @@ export class QueryComposer {
             now: new Date(),
             ...this.getDateRangeSettings(),
         });
+        this.resolvedDateRanges = dateRanges.resolvedDateRanges;
         const parameterDefinitionsWithReserved: ParameterDefinitions =
             mergeReservedDefinitions(dateRanges.definitions);
         const availableParameters = Object.keys(
@@ -227,8 +235,8 @@ export class QueryComposer {
             timezone,
             parameters: parametersWithReserved,
             parameterDefinitions: parameterDefinitionsWithReserved,
-            dateRangePartKeys: Object.keys(dateRanges.parameters).filter(
-                (key) => !(key in (parameters ?? {})),
+            dateRangePartKeys: getDateRangePartKeys(
+                dateRanges.resolvedDateRanges,
             ),
             pivotConfiguration,
             pivotDimensions,
@@ -394,14 +402,23 @@ export class QueryComposer {
             this.context.availableParameterDefinitions ?? {},
             compiled.parameterReferences,
         );
+        const used = splitUsedDateRangeParameterValues(
+            compiled.usedParameters,
+            this.context.parameters ?? {},
+            this.resolvedDateRanges,
+        );
+        this.usedResolvedDateRanges = used.resolvedDateRanges;
         this.compiledQuery = {
             ...compiled,
-            usedParameters: withDateRangeRuleValues(
-                compiled.usedParameters,
-                this.context.parameters ?? {},
-            ),
+            usedParameters: used.usedParameters,
         };
         return this.compiledQuery;
+    }
+
+    /** The dates each range the query reads resolved to, both ends; only formats read them. */
+    getResolvedDateRanges(): ResolvedDateRanges {
+        this.compile();
+        return this.usedResolvedDateRanges;
     }
 
     /**

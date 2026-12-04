@@ -70,6 +70,7 @@ import {
     getErrorMessage,
     getFieldFormatOverrideProps,
     getFieldsFromMetricQuery,
+    getFormatParameterValues,
     getItemId,
     getItemMap,
     getLiveSourceErrorOrigin,
@@ -218,6 +219,7 @@ import {
     type QueryUsageMetadata,
     type ReadyQueryResultsPage,
     type RegisteredAccount,
+    type ResolvedDateRanges,
     type ResultColumns,
     type ResultsCacheInvalidation,
     type ResultsCacheStats,
@@ -668,6 +670,7 @@ type DuckdbQueryExecution = {
     query: string;
     fieldsMap: ItemsMap;
     usedParameters: ParametersValuesMap | null;
+    resolvedDateRanges: ResolvedDateRanges | null;
     originalColumns: ResultColumns;
     pivotConfiguration: PivotConfiguration | undefined;
 };
@@ -3120,6 +3123,8 @@ export class AsyncQueryService extends ProjectService {
             // Display timezone the SQL was built with; mirrors the
             // execute response's resolvedTimezone.
             resolvedTimezone: displayTimezone,
+            resolvedDateRanges:
+                queryHistory.requestParameters.resolvedDateRanges ?? {},
             totalPageCount: pageCount,
             totalResults: totalRowCount ?? 0,
             queryUuid: queryHistory.queryUuid,
@@ -4894,6 +4899,7 @@ export class AsyncQueryService extends ProjectService {
         queryTags,
         fieldsMap,
         usedParameters,
+        resolvedDateRanges,
         cacheKey,
         warehouseCredentialsOverrides,
         pivotConfiguration,
@@ -4937,6 +4943,7 @@ export class AsyncQueryService extends ProjectService {
                 query: preAggregateQuery,
                 fieldsMap,
                 usedParameters,
+                resolvedDateRanges,
                 cacheKey,
                 warehouseCredentialsOverrides,
                 pivotConfiguration,
@@ -5076,6 +5083,7 @@ export class AsyncQueryService extends ProjectService {
                 query: warehouseQuery,
                 fieldsMap,
                 usedParameters,
+                resolvedDateRanges,
                 cacheKey,
                 warehouseCredentialsOverrides,
                 pivotConfiguration,
@@ -5619,6 +5627,7 @@ export class AsyncQueryService extends ProjectService {
         query,
         fieldsMap,
         usedParameters,
+        resolvedDateRanges,
         queryTags,
         warehouseCredentialsOverrides,
         queryUuid,
@@ -6011,7 +6020,12 @@ export class AsyncQueryService extends ProjectService {
                                     : undefined,
                                 pivotConfiguration,
                                 itemsMap: fieldsMap,
-                                usedParameters,
+                                usedParameters: resolvedDateRanges
+                                    ? getFormatParameterValues(
+                                          usedParameters ?? {},
+                                          resolvedDateRanges,
+                                      )
+                                    : usedParameters,
                                 dataTimezone: resolvedDataTimezone,
                                 displayTimezone,
                                 recoverStalledQuery,
@@ -6511,6 +6525,8 @@ export class AsyncQueryService extends ProjectService {
             queryTags,
             fieldsMap: query.fields,
             usedParameters: query.usedParameters,
+            resolvedDateRanges:
+                query.requestParameters.resolvedDateRanges ?? null,
             cacheKey: query.cacheKey,
             warehouseCredentialsOverrides,
             pivotConfiguration: query.pivotConfiguration ?? undefined,
@@ -6573,6 +6589,8 @@ export class AsyncQueryService extends ProjectService {
             queryTags,
             fieldsMap: query.fields,
             usedParameters: query.usedParameters,
+            resolvedDateRanges:
+                query.requestParameters.resolvedDateRanges ?? null,
             cacheKey: query.cacheKey,
             warehouseCredentialsOverrides,
             pivotConfiguration: query.pivotConfiguration ?? undefined,
@@ -7494,6 +7512,8 @@ export class AsyncQueryService extends ProjectService {
                                     resultsCache.cacheHit && identityEnabled
                                         ? resultsCache.queryUuid
                                         : undefined,
+                                resolvedDateRanges:
+                                    queryComposer.getResolvedDateRanges(),
                             },
                         );
                     const historyCreateMs = Date.now() - historyCreateStart;
@@ -7835,6 +7855,8 @@ export class AsyncQueryService extends ProjectService {
                         query: executionPlan.warehouseQuery,
                         fieldsMap,
                         usedParameters: queryComposer.getUsedParameters(),
+                        resolvedDateRanges:
+                            queryComposer.getResolvedDateRanges(),
                         queryTags,
                         warehouseCredentialsOverrides,
                         queryUuid: queryHistoryUuid,
@@ -14408,6 +14430,7 @@ export class AsyncQueryService extends ProjectService {
             {
                 resultEntitlementFingerprint,
                 composerChartSource: getComposerChartSource(authority),
+                resolvedDateRanges: resolved.resolvedDateRanges,
             },
         );
         await this.queryHistoryModel.recordResultProducer(
@@ -14692,6 +14715,9 @@ export class AsyncQueryService extends ProjectService {
                           mode: 'supplied',
                           fieldsMap: query.fields,
                           usedParameters: query.usedParameters ?? null,
+                          resolvedDateRanges:
+                              query.requestParameters.resolvedDateRanges ??
+                              null,
                           originalColumns: query.originalColumns ?? {},
                           pivotConfiguration:
                               query.pivotConfiguration ?? undefined,
@@ -14751,6 +14777,7 @@ export class AsyncQueryService extends ProjectService {
         parameters: ParametersValuesMap;
         fields: ItemsMap;
         usedParameters: ParametersValuesMap;
+        resolvedDateRanges: ResolvedDateRanges;
         metricQuery: MetricQuery;
         pivotConfiguration: PivotConfiguration | null;
         originalColumns: ResultColumns;
@@ -14763,6 +14790,7 @@ export class AsyncQueryService extends ProjectService {
             });
             const fieldsMap = composer.getFields();
             const usedParameters = composer.getUsedParameters();
+            const resolvedDateRanges = composer.getResolvedDateRanges();
             return {
                 sql: composer.getSql({
                     columnLimit: this.lightdashConfig.pivotTable.maxColumnLimit,
@@ -14771,12 +14799,14 @@ export class AsyncQueryService extends ProjectService {
                     mode: 'supplied',
                     fieldsMap,
                     usedParameters,
+                    resolvedDateRanges,
                     originalColumns: plan.columns.originalColumns,
                     pivotConfiguration,
                 },
                 parameters: usedParameters,
                 fields: fieldsMap,
                 usedParameters,
+                resolvedDateRanges,
                 metricQuery: composer.getMetricQuery(),
                 pivotConfiguration: pivotConfiguration ?? null,
                 originalColumns: plan.columns.originalColumns,
@@ -14841,6 +14871,7 @@ export class AsyncQueryService extends ProjectService {
             parameters: combinedParameters,
             fields: {},
             usedParameters: placeholderComposer.getUsedParameters(),
+            resolvedDateRanges: placeholderComposer.getResolvedDateRanges(),
             metricQuery: placeholderComposer.getMetricQuery(),
             pivotConfiguration: pivotConfiguration ?? null,
             originalColumns: {},
@@ -15569,6 +15600,18 @@ export class AsyncQueryService extends ProjectService {
                 },
                 account,
             );
+            // Discovered SQL resolves its ranges now, maybe a day after submit
+            const ranDateRanges =
+                columns.mode === 'discover'
+                    ? execution.resolvedDateRanges
+                    : null;
+            if (ranDateRanges && Object.keys(ranDateRanges).length > 0)
+                await this.queryHistoryModel.recordResolvedDateRanges(
+                    queryUuid,
+                    projectUuid,
+                    account,
+                    ranDateRanges,
+                );
 
             // Always with the DuckDB client override, never through the NATS
             // pre-aggregate consumer, which falls back to the project
@@ -15586,6 +15629,7 @@ export class AsyncQueryService extends ProjectService {
                 query: execution.query,
                 fieldsMap: execution.fieldsMap,
                 usedParameters: execution.usedParameters,
+                resolvedDateRanges: execution.resolvedDateRanges,
                 cacheKey: resultsKey,
                 pivotConfiguration: execution.pivotConfiguration,
                 originalColumns: execution.originalColumns,
@@ -16065,6 +16109,7 @@ export class AsyncQueryService extends ProjectService {
                     ),
                     fieldsMap: columns.fieldsMap,
                     usedParameters: columns.usedParameters,
+                    resolvedDateRanges: columns.resolvedDateRanges ?? null,
                     originalColumns: columns.originalColumns,
                     pivotConfiguration: columns.pivotConfiguration,
                 };
@@ -16237,6 +16282,7 @@ export class AsyncQueryService extends ProjectService {
             ),
             fieldsMap: composer.getFields(),
             usedParameters: composer.getUsedParameters(),
+            resolvedDateRanges: composer.getResolvedDateRanges(),
             originalColumns,
             pivotConfiguration,
         };

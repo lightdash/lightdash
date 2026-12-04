@@ -72,6 +72,7 @@ export type TrustedQueryResultParameters = Pick<
     | 'externalSourceReferences'
     | 'analyticsActivityWindow'
     | 'composerChartSource'
+    | 'resolvedDateRanges'
 >;
 
 export const getQueryResultRequestParameters = (
@@ -92,6 +93,7 @@ export const getQueryResultRequestParameters = (
     externalSourceReferences: undefined,
     analyticsActivityWindow: undefined,
     composerChartSource: undefined,
+    resolvedDateRanges: undefined,
     ...trusted,
     agentConnectionExecution:
         agentExecutionContext.getStore()?.agentConnectionExecution ?? undefined,

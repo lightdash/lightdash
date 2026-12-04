@@ -1,6 +1,5 @@
 import {
     getDashboardTileParameterSource,
-    omitDateRangePartValues,
     type DashboardTileParameterInputs,
     type DashboardTileParameterSource,
     type ParameterDefinitions,
@@ -29,16 +28,14 @@ export const getTileParameterItems = ({
     inputs: DashboardTileParameterInputs;
     sourceLabel: string | null;
 }): TileParameterItem[] =>
-    Object.entries(omitDateRangePartValues(usedParameterValues)).map(
-        ([key, value]) => ({
+    Object.entries(usedParameterValues).map(([key, value]) => ({
+        key,
+        label: definitions[key]?.label || key,
+        value,
+        source: getDashboardTileParameterSource({
             key,
-            label: definitions[key]?.label || key,
-            value,
-            source: getDashboardTileParameterSource({
-                key,
-                definitions,
-                ...inputs,
-            }),
-            sourceLabel,
+            definitions,
+            ...inputs,
         }),
-    );
+        sourceLabel,
+    }));

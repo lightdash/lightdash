@@ -467,6 +467,7 @@ const createQueryComposerMock = ({
         getParameterReferences: () => [],
         getWarnings: () => [],
         getUsedParameters: () => ({}),
+        getResolvedDateRanges: () => ({}),
         getParameters: () => undefined,
         getDateZoom: () => undefined,
         getTimezone: () => timezone,
@@ -4087,6 +4088,7 @@ describe('AsyncQueryService', () => {
                         getSql: () => 'SELECT pivoted FROM orders',
                         getFields: () => ({}),
                         getUsedParameters: () => ({}),
+                        getResolvedDateRanges: () => ({}),
                         getMetricQuery: () => ({ exploreName: 'merge' }),
                     }) as unknown as QueryComposer,
             );
@@ -4199,6 +4201,7 @@ describe('AsyncQueryService', () => {
                 getSql: vi.fn(() => 'SELECT * FROM orders ORDER BY 1'),
                 getFields: () => fieldsMap,
                 getUsedParameters: () => ({ region: 'EU' }),
+                getResolvedDateRanges: () => ({}),
                 getMetricQuery: () => metricQuery,
             } as unknown as QueryComposer;
             const compose = vi.fn(() => composer);
@@ -10287,7 +10290,12 @@ describe('AsyncQueryService', () => {
                 warehouseQueryId: 'test-warehouse-query-id',
                 warehouseQueryMetadata: null,
                 warehouseExecutionStats: null,
-                requestParameters: {} as ExecuteAsyncQueryRequestParams,
+                requestParameters: {
+                    ...({} as ExecuteAsyncQueryRequestParams),
+                    resolvedDateRanges: {
+                        period: { start: '2026-11-28', end: '2026-12-05' },
+                    },
+                },
                 usedParameters: null,
                 totalRowCount: 10,
                 warehouseExecutionTimeMs: 1500,
@@ -10338,6 +10346,9 @@ describe('AsyncQueryService', () => {
                 queryUuid: 'test-query-uuid',
                 rows: expect.any(Array),
                 resolvedTimezone: metricQueryMock.timezone ?? null,
+                resolvedDateRanges: {
+                    period: { start: '2026-11-28', end: '2026-12-05' },
+                },
             });
 
             // THEN: Includes execution metadata
@@ -13591,6 +13602,60 @@ describe('AsyncQueryService', () => {
                     expect.any(Object), // session account
                 );
             });
+        });
+
+        test('formats columns with the range dates the query read', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                projectModel: {
+                    ...projectModel,
+                    ...singleRouteProjectModelMethods,
+                    getWarehouseCredentialsForProject: vi.fn(() =>
+                        Promise.resolve(warehouseClientMock.credentials),
+                    ),
+                    getWarehouseClientFromCredentials: vi.fn(() => ({
+                        ...warehouseClientMock,
+                        runQuery: vi.fn(async () => resultsWith1Row),
+                    })),
+                } as unknown as ProjectModel,
+            });
+            Object.assign(service.resultsStorageClient, {
+                createUploadStream: vi.fn(() => ({
+                    write: vi.fn(),
+                    close: vi.fn(),
+                })),
+            });
+            service.queryHistoryModel.update = vi.fn();
+            const transform = vi.spyOn(
+                AsyncQueryService,
+                'runQueryAndTransformRows',
+            );
+            await service.runAsyncWarehouseQuery({
+                userUuid: sessionAccount.user.id,
+                organizationUuid: sessionAccount.organization.organizationUuid!,
+                isPreviewProject: false,
+                isRegisteredUser: true,
+                projectUuid,
+                query: 'SELECT 1',
+                fieldsMap: {},
+                usedParameters: { region: 'EU' },
+                resolvedDateRanges: {
+                    period: { start: '2026-11-28', end: '2026-12-05' },
+                },
+                queryTags: { query_context: QueryExecutionContext.EXPLORE },
+                queryUuid: 'test-query-uuid',
+                cacheKey: 'test-cache-key',
+                queryCreatedAt: new Date(),
+                displayTimezone: null,
+            });
+            expect(transform).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    usedParameters: {
+                        region: 'EU',
+                        'period.start': '2026-11-28',
+                        'period.end': '2026-12-05',
+                    },
+                }),
+            );
         });
 
         test('Query Execution and Storage - Complete Flow', async () => {
@@ -20489,6 +20554,7 @@ describe('runDuckdbQuery', () => {
                 getByQueryUuid: vi.fn(async () => undefined),
                 recordAiSignInCredential: vi.fn(),
                 recordResultProducer: vi.fn(),
+                recordResolvedDateRanges: vi.fn(),
                 update: vi.fn(),
                 pollForQueryCompletion,
                 recordDuckdbRefusal,
@@ -20656,6 +20722,73 @@ describe('runDuckdbQuery', () => {
             'duckdb.total',
             'duckdb.execute',
         ]);
+    });
+
+    it('records the range dates the run read, not those of its submission', async () => {
+        const { warehouseClient } = probingClient({
+            one: { type: DimensionType.NUMBER },
+        });
+        const { service, run, runWarehouseQuery, update } = buildService();
+        const recordResolvedDateRanges = vi.mocked(
+            service.queryHistoryModel.recordResolvedDateRanges,
+        );
+        vi.useFakeTimers({ toFake: ['Date'] });
+        // Submitted just before midnight, run just after it
+        vi.setSystemTime(new Date('2026-12-05T00:01:00Z'));
+        try {
+            await run(
+                baseArgs({
+                    sql: 'SELECT 1 AS one WHERE CURRENT_DATE <= ${ld.parameters.period.end}',
+                    engine: { kind: 'client', warehouseClient },
+                    columns: {
+                        mode: 'discover',
+                        limit: undefined,
+                        parameters: {
+                            period: {
+                                operator: FilterOperator.IN_THE_PAST,
+                                values: [7],
+                                settings: {
+                                    unitOfTime: UnitOfTime.days,
+                                    completed: false,
+                                },
+                            },
+                        },
+                        dateRangeContext: {
+                            parameterDefinitions: {
+                                period: { label: 'Period', type: 'date_range' },
+                            },
+                            timezone: 'UTC',
+                            startOfWeek: WeekDay.MONDAY,
+                        },
+                        pivotConfiguration: undefined,
+                    },
+                }),
+            );
+        } finally {
+            vi.useRealTimers();
+        }
+        const resolvedDateRanges = {
+            period: { start: '2026-11-28', end: '2026-12-05' },
+        };
+        expect(update).toHaveBeenCalledWith(
+            'duckdb-query-uuid',
+            projectUuid,
+            expect.objectContaining({
+                compiled_sql: expect.stringContaining(
+                    "CAST('2026-12-05' AS DATE)",
+                ),
+            }),
+            expect.anything(),
+        );
+        expect(recordResolvedDateRanges).toHaveBeenCalledWith(
+            'duckdb-query-uuid',
+            projectUuid,
+            expect.anything(),
+            resolvedDateRanges,
+        );
+        expect(runWarehouseQuery.mock.calls[0][0]).toEqual(
+            expect.objectContaining({ resolvedDateRanges }),
+        );
     });
 
     // A results file name may contain '--'; the limit's comment stripper
@@ -23268,6 +23401,7 @@ describe('DuckDB source queries on the worker', () => {
                     getSql: () => 'SELECT * FROM merge_source_0',
                     getFields: () => ({}),
                     getUsedParameters: () => ({}),
+                    getResolvedDateRanges: () => ({}),
                     getMetricQuery: () => ({ exploreName: 'merge' }),
                 }) as unknown as QueryComposer,
             originalColumns: {},

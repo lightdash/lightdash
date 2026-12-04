@@ -268,7 +268,7 @@ describe('SqlQueryComposer date_range parameters', () => {
         parameters: { period, region: 'EU' },
     };
 
-    it('substitutes the resolved dates and reports them beside the range', () => {
+    it('substitutes the resolved dates and reports the range as its rule', () => {
         const composer = new SqlQueryComposer({
             ...rangeArgs,
             dateRangeContext: {
@@ -285,11 +285,35 @@ describe('SqlQueryComposer date_range parameters', () => {
         );
         expect(composer.getMissingParameterReferences()).toEqual([]);
         expect(composer.getUsedParameters()).toEqual({
-            'period.start': '2026-11-20',
-            'period.end': '2026-12-04',
             period,
             region: 'EU',
         });
+        expect(composer.getResolvedDateRanges()).toEqual({
+            period: { start: '2026-11-20', end: '2026-12-04' },
+        });
+    });
+
+    it('casts range ends to DATE when a response echoes them back', () => {
+        const composer = new SqlQueryComposer({
+            ...rangeArgs,
+            parameters: {
+                period,
+                region: 'EU',
+                'period.start': '2000-01-01',
+                'period.end': '2000-01-02',
+            },
+            dateRangeContext: {
+                parameterDefinitions: {
+                    period: { label: 'Period', type: 'date_range' },
+                    region: { label: 'Region' },
+                },
+                timezone: 'UTC',
+                startOfWeek: WeekDay.MONDAY,
+            },
+        });
+        expect(composer.getSql({ columnLimit: 100 })).toContain(
+            "day BETWEEN CAST('2026-11-20' AS DATE) AND CAST('2026-12-04' AS DATE)",
+        );
     });
 
     it('keeps an existing date parameter a quoted string', () => {
