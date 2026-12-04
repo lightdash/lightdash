@@ -292,9 +292,7 @@ describe('CommentService', () => {
                     notificationsService.raise,
                 ).toHaveBeenCalledExactlyOnceWith(
                     expect.objectContaining({
-                        recipients: [
-                            { userUuid: 'viewer-uuid', reason: 'mention' },
-                        ],
+                        recipients: { 'viewer-uuid': 'mention' },
                     }),
                 );
             },

@@ -23,8 +23,8 @@ export async function up(knex: Knex): Promise<void> {
             .inTable('organizations')
             .onDelete('CASCADE')
             .index();
-        // NULL means every category, or every reason.
-        table.text('category').nullable();
+        table.text('category').notNullable();
+        // NULL means every reason.
         table.text('reason').nullable();
         table.text('channel').notNullable();
         table.boolean('enabled').notNullable();
@@ -41,7 +41,7 @@ export async function up(knex: Knex): Promise<void> {
     await knex.raw(`
         CREATE UNIQUE INDEX notification_preferences_scope_unique
         ON ${NotificationPreferencesTableName}
-        (scope_type, scope_uuid, channel, COALESCE(category, ''), COALESCE(reason, ''))
+        (scope_type, scope_uuid, category, channel, COALESCE(reason, ''))
     `);
 }
 

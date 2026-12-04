@@ -45,7 +45,10 @@ const item: NotificationContent = {
     title: 'Ada Lovelace mentioned you in "Weekly revenue"',
     body: 'Is this right?',
     subject: {
-        type: 'dashboardTile',
+        kind: 'dashboardTile',
+        dashboardUuid: 'dashboard',
+        dashboardTileUuid: 'tile',
+        tabUuid: null,
         dashboardName: 'Weekly revenue',
         tileName: 'Orders',
     },
@@ -60,7 +63,7 @@ const channel = new EmailChannel({
 });
 
 const sendAndOpen = async (content: NotificationContent) => {
-    await expect(channel.send(recipient, [content])).resolves.toEqual({
+    await expect(channel.send(recipient, content)).resolves.toEqual({
         status: 'sent',
     });
     const [email] = outbox;
@@ -151,7 +154,7 @@ describe('EmailChannel', () => {
         ['inactive', { isActive: false }],
     ])('skips a recipient who is %s', async (_, change) => {
         await expect(
-            channel.send({ ...recipient, ...change }, [item]),
+            channel.send({ ...recipient, ...change }, item),
         ).resolves.toMatchObject({ status: 'skipped' });
         expect(outbox).toEqual([]);
     });

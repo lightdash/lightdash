@@ -3,8 +3,11 @@ import {
     Comment,
     DashboardDAO,
     ForbiddenError,
+    InvalidUser,
     NotificationCategory,
+    notificationEventKeySchema,
     SessionUser,
+    type UUID,
 } from '@lightdash/common';
 import * as Sentry from '@sentry/node';
 import { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
@@ -15,8 +18,9 @@ import { NotificationsModel } from '../../models/NotificationsModel/Notification
 import { UserModel } from '../../models/UserModel';
 import { BaseService } from '../BaseService';
 import type { NotificationsService } from '../NotificationsService/NotificationsService';
+import { canRecipientViewSpace } from '../SpaceService/canRecipientViewSpace';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
-import { findCommentViewer } from './findCommentViewer';
+import { canRecipientViewComments } from './canRecipientViewComments';
 
 type CommentServiceArguments = {
     lightdashConfig: LightdashConfig;
@@ -81,6 +85,27 @@ export class CommentService extends BaseService {
             Sentry.captureException(e);
             console.error(e);
             return false;
+        }
+    }
+
+    private async canReadComments(
+        userUuid: UUID,
+        dashboard: DashboardDAO,
+    ): Promise<boolean> {
+        try {
+            const user = await this.userModel.findSessionUserAndOrgByUuid(
+                userUuid,
+                dashboard.organizationUuid,
+            );
+            const canViewSpace = await canRecipientViewSpace(
+                this.spacePermissionService,
+                user,
+                dashboard.spaceUuid,
+            );
+            return canRecipientViewComments(user, dashboard) && canViewSpace;
+        } catch (error) {
+            if (error instanceof InvalidUser) return false;
+            throw error;
         }
     }
 
@@ -175,12 +200,12 @@ export class CommentService extends BaseService {
             );
         }
 
-        const mentionedViewers = await Promise.all(
+        const mentionAccess = await Promise.all(
             mentions.map((userUuid) =>
-                findCommentViewer(this, userUuid, dashboard),
+                this.canReadComments(userUuid, dashboard),
             ),
         );
-        const allowedMentions = mentions.filter((_, i) => mentionedViewers[i]);
+        const allowedMentions = mentions.filter((_, i) => mentionAccess[i]);
 
         this.analytics.track({
             event: 'comment.created',
@@ -216,19 +241,22 @@ export class CommentService extends BaseService {
 
         await this.notificationsService.raise({
             category: NotificationCategory.COMMENTS,
-            eventKey: `comment:${comment.commentId}`,
+            type: 'created',
+            eventKey: notificationEventKeySchema.parse(
+                `comment:${comment.commentId}`,
+            ),
             organizationUuid: dashboard.organizationUuid,
             projectUuid: dashboard.projectUuid,
             actorUserUuid: user.userUuid,
-            source: {
-                commentUuid: comment.commentId,
+            subject: {
+                kind: 'dashboardTile',
                 dashboardUuid: dashboard.uuid,
                 dashboardTileUuid,
             },
-            recipients: comment.mentions.map((userUuid) => ({
-                userUuid,
-                reason: 'mention',
-            })),
+            source: { commentUuid: comment.commentId },
+            recipients: Object.fromEntries(
+                comment.mentions.map((userUuid) => [userUuid, 'mention']),
+            ),
         });
 
         return comment.commentId;

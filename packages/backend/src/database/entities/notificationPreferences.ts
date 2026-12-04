@@ -1,6 +1,7 @@
 import type {
     NotificationCategory,
     NotificationChannelId,
+    NotificationReason,
 } from '@lightdash/common';
 import { Knex } from 'knex';
 
@@ -11,10 +12,9 @@ export type DbNotificationPreference = {
     scope_type: 'organization';
     scope_uuid: string;
     organization_uuid: string;
-    /** null means every category. */
-    category: NotificationCategory | null;
+    category: NotificationCategory;
     /** null means every reason. */
-    reason: string | null;
+    reason: NotificationReason | null;
     channel: NotificationChannelId;
     enabled: boolean;
     created_at: Date;

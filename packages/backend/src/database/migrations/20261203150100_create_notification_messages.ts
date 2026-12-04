@@ -15,8 +15,13 @@ export async function up(knex: Knex): Promise<void> {
             .inTable('organizations')
             .onDelete('CASCADE')
             .index();
-        // No foreign key: the recipient may be deleted before the job runs.
-        table.uuid('user_uuid').notNullable();
+        table
+            .uuid('user_uuid')
+            .notNullable()
+            .references('user_uuid')
+            .inTable('users')
+            .onDelete('CASCADE')
+            .index();
         table.text('status').notNullable();
         table.text('status_reason').nullable();
         table

@@ -1,26 +1,14 @@
 import {
     NotFoundError,
-    type DashboardDAO,
-    type DashboardTile,
     type NotificationCategory,
     type NotificationReason,
+    type NotificationSubject,
+    type UUID,
 } from '@lightdash/common';
 import type { CommentModel } from '../../models/CommentModel/CommentModel';
-import type { DashboardModel } from '../../models/DashboardModel/DashboardModel';
 import type { UserModel } from '../../models/UserModel';
-import type { NotificationLoader } from '../NotificationsService/NotificationLoader';
-import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
-import { findCommentViewer } from './findCommentViewer';
-
-type Dependencies = {
-    commentModel: Pick<CommentModel, 'getComment'>;
-    dashboardModel: Pick<DashboardModel, 'getByIdOrSlug'>;
-    userModel: Pick<
-        UserModel,
-        'getUserDetailsByUuid' | 'findSessionUserAndOrgByUuid'
-    >;
-    spacePermissionService: Pick<SpacePermissionService, 'resolveAccess'>;
-};
+import type { NotificationCategoryLoader } from '../NotificationsService/NotificationLoaders';
+import { canRecipientViewComments } from './canRecipientViewComments';
 
 const ACTIONS: Record<
     NotificationReason<NotificationCategory.COMMENTS>,
@@ -29,53 +17,47 @@ const ACTIONS: Record<
     mention: 'mentioned you',
 };
 
-const getTileName = ({ properties }: DashboardTile): string | null =>
-    properties.title ||
-    ('chartName' in properties && properties.chartName) ||
-    null;
-
-const getCommentsPath = (dashboard: DashboardDAO, tile: DashboardTile) => {
+const getCommentsPath = (
+    projectUuid: UUID,
+    {
+        dashboardUuid,
+        dashboardTileUuid,
+        tabUuid,
+    }: NotificationSubject<'dashboardTile'>,
+) => {
     // Comments only open when the tile's own tab is showing
-    const tab = tile.tabUuid ? `/tabs/${tile.tabUuid}` : '';
-    return `/projects/${dashboard.projectUuid}/dashboards/${dashboard.uuid}/view${tab}?tileUuid=${tile.uuid}`;
+    const tab = tabUuid ? `/tabs/${tabUuid}` : '';
+    return `/projects/${projectUuid}/dashboards/${dashboardUuid}/view${tab}?tileUuid=${dashboardTileUuid}`;
 };
 
 export const createCommentNotificationLoader =
-    (
-        dependencies: Dependencies,
-    ): NotificationLoader<NotificationCategory.COMMENTS> =>
-    async ({ actorUserUuid, source }) => {
-        const { commentModel, dashboardModel, userModel } = dependencies;
+    ({
+        commentModel,
+        userModel,
+    }: {
+        commentModel: Pick<CommentModel, 'getComment'>;
+        userModel: Pick<UserModel, 'getUserDetailsByUuid'>;
+    }): NotificationCategoryLoader<NotificationCategory.COMMENTS> =>
+    async (event, subject) => {
         try {
-            const [dashboard, comment, author] = await Promise.all([
-                dashboardModel.getByIdOrSlug(source.dashboardUuid),
+            const [comment, author] = await Promise.all([
                 commentModel.getComment(
-                    source.dashboardUuid,
-                    source.commentUuid,
+                    subject.dashboardUuid,
+                    event.source.commentUuid,
                 ),
-                userModel.getUserDetailsByUuid(actorUserUuid),
+                userModel.getUserDetailsByUuid(event.actorUserUuid),
             ]);
-            const tile = dashboard.tiles.find(
-                ({ uuid }) => uuid === source.dashboardTileUuid,
-            );
-            if (!tile) return null;
-
             return {
-                getContent: (reason) => ({
-                    title: `${author.firstName} ${author.lastName} ${ACTIONS[reason]} in "${dashboard.name}"`,
+                getWords: (reason) => ({
+                    title: `${author.firstName} ${author.lastName} ${ACTIONS[reason]} in "${subject.dashboardName}"`,
                     body: comment.text,
-                    subject: {
-                        type: 'dashboardTile',
-                        dashboardName: dashboard.name,
-                        tileName: getTileName(tile),
-                    },
                     link: {
                         label: 'View comment',
-                        path: getCommentsPath(dashboard, tile),
+                        path: getCommentsPath(event.projectUuid, subject),
                     },
                 }),
-                findViewer: (userUuid) =>
-                    findCommentViewer(dependencies, userUuid, dashboard),
+                canView: (recipient) =>
+                    canRecipientViewComments(recipient, event),
             };
         } catch (error) {
             if (error instanceof NotFoundError) return null;

@@ -26,9 +26,15 @@ produce many notifications.
 _Avoid_: event (unqualified, collides with analytics events), trigger, activity
 
 **Category**:
-The kind of notification event, and the unit that admins and users switch on
-or off: comments, content reviews, role changes.
+An area of things that happen, and the unit that admins and users switch on or
+off: comments, content reviews, role changes. Content is never a category: a
+dashboard is a subject.
 _Avoid_: type, resource type, topic, workflow
+
+**Event type**:
+What exactly happened within a category: a comment was created. Admins and
+users never choose by event type.
+_Avoid_: action, subcategory
 
 **Recipient**:
 A user a notification event is addressed to. Always a person, never a shared
@@ -58,10 +64,13 @@ Replies reach the owner only once they join the thread.
 _Avoid_: creator, author, admin
 
 **Subject**:
-The piece of content a notification is about: a dashboard, a tile, a chart.
-A notification has at most one subject, and every channel knows how to show
-each kind.
+The piece of content a notification is about, such as one dashboard tile.
 _Avoid_: attachment (email files own that word), resource, object, reference
+
+**Subject kind**:
+What sort of content a subject is: a dashboard tile, a chart. Every channel
+knows how to show each kind, whatever category it appears in.
+_Avoid_: subject type, resource type, content type
 
 **Notification**:
 What one recipient gets for one notification event. It carries the reason and

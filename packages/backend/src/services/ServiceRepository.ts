@@ -85,6 +85,7 @@ import { MobileAppService } from './MobileAppService/MobileAppService';
 import { MobileSignInService } from './MobileSignInService/MobileSignInService';
 import { EmailChannel } from './NotificationsService/channels/EmailChannel';
 import { NotificationsService } from './NotificationsService/NotificationsService';
+import { createDashboardTileLoader } from './NotificationsService/subjects/createDashboardTileLoader';
 import { ManagedSignInService } from './OAuthService/managedSignIn/ManagedSignInService';
 import { OAuthService } from './OAuthService/OAuthService';
 import { OrganizationAccessService } from './OrganizationAccessService/OrganizationAccessService';
@@ -788,16 +789,23 @@ export class ServiceRepository
                     notificationsModel: this.models.getNotificationsModel(),
                     notificationPreferencesModel:
                         this.models.getNotificationPreferencesModel(),
+                    userModel: this.models.getUserModel(),
                     schedulerClient: this.clients.getSchedulerClient(),
                     loaders: {
-                        [NotificationCategory.COMMENTS]:
-                            createCommentNotificationLoader({
-                                commentModel: this.models.getCommentModel(),
+                        subjects: {
+                            dashboardTile: createDashboardTileLoader({
                                 dashboardModel: this.models.getDashboardModel(),
-                                userModel: this.models.getUserModel(),
                                 spacePermissionService:
                                     this.getSpacePermissionService(),
                             }),
+                        },
+                        categories: {
+                            [NotificationCategory.COMMENTS]:
+                                createCommentNotificationLoader({
+                                    commentModel: this.models.getCommentModel(),
+                                    userModel: this.models.getUserModel(),
+                                }),
+                        },
                     },
                     channels: {
                         [NotificationChannelId.EMAIL]: new EmailChannel({

@@ -11,6 +11,7 @@ import {
     NotificationContentReview,
     NotificationDashboardComment,
     NotificationInApp,
+    type NotificationEventKey,
     type UUID,
 } from '@lightdash/common';
 import { Knex } from 'knex';
@@ -21,6 +22,7 @@ import {
     NotificationMessagesTableName,
     NotificationsTableName,
     type DbInAppNotificationMetadata,
+    type NotificationMessageOutcome,
 } from '../../database/entities/notifications';
 
 type NotificationsModelArguments = {
@@ -35,20 +37,19 @@ export type CreateInAppNotification = DbInAppNotificationMetadata & {
 export type NotificationMessageKey = {
     organizationUuid: UUID;
     userUuid: UUID;
-    eventKey: string;
+    eventKey: NotificationEventKey;
     channel: NotificationChannelId;
 };
-
-export type NotificationMessageOutcome =
-    | { status: 'sent' }
-    | { status: 'skipped' | 'failed'; reason: string };
 
 const getNotificationUuid = ({
     organizationUuid,
     userUuid,
     eventKey,
-}: Omit<NotificationMessageKey, 'channel'>): string =>
-    uuidV5(JSON.stringify([userUuid, eventKey]), organizationUuid);
+}: {
+    organizationUuid: UUID;
+    userUuid: UUID;
+    eventKey: string;
+}): string => uuidV5(JSON.stringify([userUuid, eventKey]), organizationUuid);
 
 export class NotificationsModel {
     private readonly database: Knex;
@@ -254,8 +255,8 @@ export class NotificationsModel {
                 channel: message.channel,
                 organization_uuid: message.organizationUuid,
                 user_uuid: message.userUuid,
-                status: 'failed',
-                status_reason: 'Interrupted before the send finished',
+                status: 'sending',
+                status_reason: null,
             })
             .onConflict(['notification_uuid', 'channel'])
             .ignore()

@@ -1,34 +1,29 @@
 import type {
     NotificationChannelId,
+    NotificationSubject,
     SessionUser,
     UUID,
 } from '@lightdash/common';
+import type { NotificationMessageOutcome } from '../../../database/entities/notifications';
 
-type NotificationSubject = {
-    type: 'dashboardTile';
-    dashboardName: string;
-    tileName: string | null;
-};
-
-export type NotificationContent = {
+/** Written by the category. Plain text: each channel escapes it for its own format. */
+export type NotificationWords = {
     title: string;
-    /** Plain text: each channel escapes it for its own format. */
     body: string;
-    subject: NotificationSubject;
     link: { label: string; path: string };
 };
 
-export type SendOutcome =
-    | { status: 'sent' }
-    | { status: 'skipped'; reason: string };
+export type NotificationContent = NotificationWords & {
+    subject: NotificationSubject;
+};
 
 export interface NotificationChannel {
     isAvailable(organizationUuid: UUID): Promise<boolean>;
     /** Throwing means the message failed. */
     send(
         recipient: SessionUser,
-        items: NotificationContent[],
-    ): Promise<SendOutcome>;
+        content: NotificationContent,
+    ): Promise<Exclude<NotificationMessageOutcome, { status: 'failed' }>>;
 }
 
 export type NotificationChannels = Record<

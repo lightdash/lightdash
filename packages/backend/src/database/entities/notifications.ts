@@ -66,12 +66,25 @@ export type NotificationsTable = Knex.CompositeTableType<
 
 export const NotificationMessagesTableName = 'notification_messages';
 
+export type NotificationSkipReason =
+    | 'content_deleted'
+    | 'recipient_cannot_view'
+    | 'recipient_inactive'
+    | 'recipient_email_not_verified'
+    | 'channel_unavailable';
+
+export type NotificationMessageOutcome =
+    | { status: 'sent' }
+    | { status: 'skipped'; reason: NotificationSkipReason }
+    | { status: 'failed'; reason: string };
+
 type DbNotificationMessage = {
     notification_uuid: string;
     channel: NotificationChannelId;
     organization_uuid: string;
     user_uuid: string;
-    status: 'sent' | 'skipped' | 'failed';
+    /** Stays `sending` when the job was interrupted: the message may have arrived. */
+    status: 'sending' | NotificationMessageOutcome['status'];
     status_reason: string | null;
     created_at: Date;
 };

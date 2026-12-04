@@ -1,21 +1,30 @@
-import type { SessionUser } from '@lightdash/common';
+import {
+    assertUnreachable,
+    type NotificationSubject,
+    type SessionUser,
+} from '@lightdash/common';
 import { escape } from 'es-toolkit/compat';
 import type EmailClient from '../../../clients/EmailClient/EmailClient';
 import type {
     NotificationChannel,
     NotificationContent,
-    SendOutcome,
 } from './NotificationChannel';
 
 // The email body is rendered as markdown. Text inside an HTML block is left
 // alone until the next blank line, so line breaks must not survive.
 const toHtml = (text: string) => escape(text).replace(/\r\n|\r|\n/g, '<br>');
 
-const getLocation = ({
-    dashboardName,
-    tileName,
-}: NotificationContent['subject']) =>
-    [dashboardName, tileName].filter(Boolean).join(' › ');
+const getLocation = (subject: NotificationSubject): string => {
+    const { kind } = subject;
+    switch (kind) {
+        case 'dashboardTile':
+            return [subject.dashboardName, subject.tileName]
+                .filter(Boolean)
+                .join(' › ');
+        default:
+            return assertUnreachable(kind, 'Unknown notification subject kind');
+    }
+};
 
 export class EmailChannel implements NotificationChannel {
     private readonly emailClient: Pick<
@@ -42,26 +51,25 @@ export class EmailChannel implements NotificationChannel {
 
     async send(
         recipient: SessionUser,
-        items: NotificationContent[],
-    ): Promise<SendOutcome> {
-        if (
-            !recipient.isActive ||
-            !recipient.email ||
-            !recipient.isEmailVerified
-        ) {
+        content: NotificationContent,
+    ): ReturnType<NotificationChannel['send']> {
+        if (!recipient.isActive) {
+            return { status: 'skipped', reason: 'recipient_inactive' };
+        }
+        if (!recipient.email || !recipient.isEmailVerified) {
             return {
                 status: 'skipped',
-                reason: 'Recipient has no active account with a verified email',
+                reason: 'recipient_email_not_verified',
             };
         }
-        const [{ title }] = items;
+        const { title } = content;
         await this.emailClient.sendGenericNotificationEmail(
             [recipient.email],
             title,
             title,
-            items.map((item) => this.renderHtml(item)).join('\n\n'),
+            this.renderHtml(content),
             [],
-            [title, ...items.map((item) => this.renderText(item))].join('\n\n'),
+            this.renderText(content),
         );
         return { status: 'sent' };
     }
@@ -74,8 +82,14 @@ export class EmailChannel implements NotificationChannel {
         ].join('\n\n');
     }
 
-    private renderText({ subject, body, link }: NotificationContent): string {
+    private renderText({
+        title,
+        subject,
+        body,
+        link,
+    }: NotificationContent): string {
         return [
+            title,
             getLocation(subject),
             body,
             `${link.label}: ${this.siteUrl}${link.path}`,

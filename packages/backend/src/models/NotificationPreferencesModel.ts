@@ -2,13 +2,22 @@ import {
     NotificationCategory,
     NotificationChannelId,
     type NotificationPreference,
+    type NotificationReason,
     type UUID,
 } from '@lightdash/common';
 import { Knex } from 'knex';
 import { NotificationPreferencesTableName } from '../database/entities/notificationPreferences';
 
 const UNIQUE_INDEX_COLUMNS =
-    "(scope_type, scope_uuid, channel, COALESCE(category, ''), COALESCE(reason, ''))";
+    "(scope_type, scope_uuid, category, channel, COALESCE(reason, ''))";
+
+type PreferenceScope = { type: 'organization'; organizationUuid: UUID };
+
+const getScopeColumns = ({ type, organizationUuid }: PreferenceScope) => ({
+    scope_type: type,
+    scope_uuid: organizationUuid,
+    organization_uuid: organizationUuid,
+});
 
 const IS_CHANNEL_ON_BY_DEFAULT: Record<NotificationChannelId, boolean> = {
     [NotificationChannelId.EMAIL]: false,
@@ -28,8 +37,7 @@ export class NotificationPreferencesModel {
         const saved = await this.database(NotificationPreferencesTableName)
             .select('category', 'channel', 'enabled')
             .where({
-                scope_type: 'organization',
-                scope_uuid: organizationUuid,
+                ...getScopeColumns({ type: 'organization', organizationUuid }),
                 reason: null,
             });
         return Object.values(NotificationCategory).flatMap((category) =>
@@ -52,9 +60,7 @@ export class NotificationPreferencesModel {
     ): Promise<void> {
         await this.database(NotificationPreferencesTableName)
             .insert({
-                scope_type: 'organization',
-                scope_uuid: organizationUuid,
-                organization_uuid: organizationUuid,
+                ...getScopeColumns({ type: 'organization', organizationUuid }),
                 category,
                 reason: null,
                 channel,
@@ -73,7 +79,7 @@ export class NotificationPreferencesModel {
         organizationUuid: UUID;
         userUuid: UUID;
         category: NotificationCategory;
-        reason: string;
+        reason: NotificationReason;
         channel: NotificationChannelId;
     }): Promise<boolean> {
         const preferences =

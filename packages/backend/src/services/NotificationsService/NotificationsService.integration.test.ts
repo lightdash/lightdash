@@ -6,6 +6,7 @@ import {
     NotFoundError,
     NotificationCategory,
     NotificationChannelId,
+    notificationEventKeySchema,
     SEED_ORG_1,
     SEED_ORG_1_ADMIN,
     SEED_ORG_1_EDITOR,
@@ -33,6 +34,7 @@ import type {
     NotificationContent,
 } from './channels/NotificationChannel';
 import { NotificationsService } from './NotificationsService';
+import { createDashboardTileLoader } from './subjects/createDashboardTileLoader';
 
 const ORGANIZATION = SEED_ORG_1.organization_uuid;
 const AUTHOR = SEED_ORG_1_ADMIN.user_uuid;
@@ -68,16 +70,20 @@ const commentMentioning = (
     ...userUuids: string[]
 ): NotificationEvent<NotificationCategory.COMMENTS> => ({
     category: NotificationCategory.COMMENTS,
-    eventKey: 'comment:comment',
+    type: 'created',
+    eventKey: notificationEventKeySchema.parse('comment:comment'),
     organizationUuid: ORGANIZATION,
     projectUuid: 'project',
     actorUserUuid: AUTHOR,
-    source: {
-        commentUuid: 'comment',
+    subject: {
+        kind: 'dashboardTile',
         dashboardUuid: 'dashboard',
         dashboardTileUuid: 'tile',
     },
-    recipients: userUuids.map((userUuid) => ({ userUuid, reason: 'mention' })),
+    source: { commentUuid: 'comment' },
+    recipients: Object.fromEntries(
+        userUuids.map((userUuid) => [userUuid, 'mention']),
+    ),
 });
 
 const createDashboard = (tabUuid: string | undefined) =>
@@ -110,15 +116,15 @@ class RecordingChannel implements NotificationChannel {
 
     failsFor: string | null = null;
 
-    sent: { userUuid: string; items: NotificationContent[] }[] = [];
+    sent: { userUuid: string; content: NotificationContent }[] = [];
 
     async isAvailable() {
         return this.available;
     }
 
-    async send({ userUuid }: SessionUser, items: NotificationContent[]) {
+    async send({ userUuid }: SessionUser, content: NotificationContent) {
         if (userUuid === this.failsFor) throw new Error('Mailbox is full');
-        this.sent.push({ userUuid, items });
+        this.sent.push({ userUuid, content });
         return { status: 'sent' as const };
     }
 }
@@ -127,11 +133,11 @@ let database: Knex;
 let transaction: Knex.Transaction;
 let service: NotificationsService;
 let channel: RecordingChannel;
-let queuedEvents: NotificationEvent[];
+let queuedJobs: HandleNotificationEventPayload[];
 let queueIsDown: boolean;
 let dashboard: DashboardDAO;
 let deleted: { comment: boolean; dashboard: boolean };
-let withoutAccess: Set<string>;
+let withoutAccess: Map<string, 'Space' | 'DashboardComments'>;
 
 beforeAll(() => {
     if (!process.env.PGDATABASE && !process.env.PGCONNECTIONURI) {
@@ -153,11 +159,11 @@ beforeAll(() => {
 beforeEach(async () => {
     transaction = await database.transaction();
     channel = new RecordingChannel();
-    queuedEvents = [];
+    queuedJobs = [];
     queueIsDown = false;
     dashboard = createDashboard('tab');
     deleted = { comment: false, dashboard: false };
-    withoutAccess = new Set();
+    withoutAccess = new Map();
     service = new NotificationsService({
         notificationsModel: new NotificationsModel({ database: transaction }),
         notificationPreferencesModel: new NotificationPreferencesModel({
@@ -166,72 +172,77 @@ beforeEach(async () => {
         schedulerClient: {
             scheduleTask: async (_task, payload) => {
                 if (queueIsDown) throw new Error('Queue is down');
-                queuedEvents.push(
-                    (payload as HandleNotificationEventPayload).event,
-                );
+                queuedJobs.push(payload as HandleNotificationEventPayload);
                 return { jobId: 'job' };
             },
         },
+        userModel: {
+            findSessionUserAndOrgByUuid: async (userUuid) => {
+                const user = await transaction(UserTableName)
+                    .where('user_uuid', userUuid)
+                    .first();
+                if (!user) throw new InvalidUser('Deleted');
+                return {
+                    ...defaultSessionUser,
+                    userUuid,
+                    ability: new Ability<PossibleAbilities>(
+                        (['Space', 'DashboardComments'] as const)
+                            .filter(
+                                (subject) =>
+                                    withoutAccess.get(userUuid) !== subject,
+                            )
+                            .map((subject) => ({ subject, action: 'view' })),
+                    ),
+                };
+            },
+        },
         loaders: {
-            [NotificationCategory.COMMENTS]: createCommentNotificationLoader({
-                commentModel: {
-                    getComment: async () => {
-                        if (deleted.comment) throw new NotFoundError('Deleted');
-                        return {
-                            userUuid: AUTHOR,
-                            dashboardTileUuid: 'tile',
-                            replyTo: null,
-                            mentions: [],
-                            text: 'Is this right?',
-                        };
+            subjects: {
+                dashboardTile: createDashboardTileLoader({
+                    dashboardModel: {
+                        getByIdOrSlug: async () => {
+                            if (deleted.dashboard)
+                                throw new NotFoundError('Deleted');
+                            return dashboard;
+                        },
                     },
-                },
-                dashboardModel: {
-                    getByIdOrSlug: async () => {
-                        if (deleted.dashboard)
-                            throw new NotFoundError('Deleted');
-                        return dashboard;
+                    spacePermissionService: {
+                        resolveAccess: async () => ({
+                            organizationUuid: ORGANIZATION,
+                            projectUuid: 'project',
+                            inheritsFromOrgOrProject: true,
+                            access: [],
+                            admins: [],
+                            directOnly: false,
+                        }),
                     },
-                },
-                userModel: {
-                    getUserDetailsByUuid: async () =>
-                        ({
-                            firstName: 'Ada',
-                            lastName: 'Lovelace',
-                        }) as LightdashUser,
-                    findSessionUserAndOrgByUuid: async (userUuid) => {
-                        const user = await transaction(UserTableName)
-                            .where('user_uuid', userUuid)
-                            .first();
-                        if (!user) throw new InvalidUser('Deleted');
-                        return {
-                            ...defaultSessionUser,
-                            userUuid,
-                            ability: new Ability<PossibleAbilities>(
-                                withoutAccess.has(userUuid)
-                                    ? [{ subject: 'Space', action: 'view' }]
-                                    : [
-                                          { subject: 'Space', action: 'view' },
-                                          {
-                                              subject: 'DashboardComments',
-                                              action: 'view',
-                                          },
-                                      ],
-                            ),
-                        };
-                    },
-                },
-                spacePermissionService: {
-                    resolveAccess: async () => ({
-                        organizationUuid: ORGANIZATION,
-                        projectUuid: 'project',
-                        inheritsFromOrgOrProject: true,
-                        access: [],
-                        admins: [],
-                        directOnly: false,
+                }),
+            },
+            categories: {
+                [NotificationCategory.COMMENTS]:
+                    createCommentNotificationLoader({
+                        commentModel: {
+                            getComment: async () => {
+                                if (deleted.comment)
+                                    throw new NotFoundError('Deleted');
+                                return {
+                                    userUuid: AUTHOR,
+                                    dashboardTileUuid: 'tile',
+                                    replyTo: null,
+                                    mentions: [],
+                                    text: 'Is this right?',
+                                };
+                            },
+                        },
+                        userModel: {
+                            getUserDetailsByUuid: async () =>
+                                ({
+                                    firstName: 'Ada',
+                                    lastName: 'Lovelace',
+                                }) as LightdashUser,
+                        },
                     }),
-                },
-            }),
+            },
         },
         channels: { [NotificationChannelId.EMAIL]: channel },
     });
@@ -284,14 +295,13 @@ describe('organization notification preferences', () => {
     });
 
     it.each([
-        { category: null, reason: null },
-        { category: null, reason: 'mention' },
-        { category: NotificationCategory.COMMENTS, reason: null },
-        { category: NotificationCategory.COMMENTS, reason: 'mention' },
-    ])('cannot be stored twice for %o', async (row) => {
+        { scope: 'every reason', reason: null },
+        { scope: 'one reason', reason: 'mention' as const },
+    ])('cannot be stored twice for $scope', async ({ reason }) => {
         const insert = () =>
             transaction(NotificationPreferencesTableName).insert({
-                ...row,
+                category: NotificationCategory.COMMENTS,
+                reason,
                 scope_type: 'organization',
                 scope_uuid: ORGANIZATION,
                 organization_uuid: ORGANIZATION,
@@ -331,7 +341,7 @@ describe('comment notifications', () => {
         service.updateOrganizationPreference(admin, commentEmails(true));
 
     const runQueuedJobs = () =>
-        Promise.all(queuedEvents.map((event) => service.handleEvent(event)));
+        Promise.all(queuedJobs.map((job) => service.handleEvent(job)));
 
     const sentTo = () => channel.sent.map(({ userUuid }) => userUuid).sort();
 
@@ -354,25 +364,26 @@ describe('comment notifications', () => {
 
     it('sends one message to each mentioned user', async () => {
         await turnOnCommentEmails();
-        await service.raise(commentMentioning(EDITOR, VIEWER, VIEWER));
+        await service.raise(commentMentioning(EDITOR, VIEWER));
         await runQueuedJobs();
 
         expect(sentTo()).toEqual([EDITOR, VIEWER].sort());
-        expect(channel.sent[0].items).toEqual([
-            {
-                title: 'Ada Lovelace mentioned you in "Weekly revenue"',
-                body: 'Is this right?',
-                subject: {
-                    type: 'dashboardTile',
-                    dashboardName: 'Weekly revenue',
-                    tileName: 'Orders',
-                },
-                link: {
-                    label: 'View comment',
-                    path: '/projects/project/dashboards/dashboard/view/tabs/tab?tileUuid=tile',
-                },
+        expect(channel.sent[0].content).toEqual({
+            title: 'Ada Lovelace mentioned you in "Weekly revenue"',
+            body: 'Is this right?',
+            subject: {
+                kind: 'dashboardTile',
+                dashboardUuid: 'dashboard',
+                dashboardTileUuid: 'tile',
+                dashboardName: 'Weekly revenue',
+                tileName: 'Orders',
+                tabUuid: 'tab',
             },
-        ]);
+            link: {
+                label: 'View comment',
+                path: '/projects/project/dashboards/dashboard/view/tabs/tab?tileUuid=tile',
+            },
+        });
         expect(await storedStatuses()).toEqual({
             [EDITOR]: 'sent',
             [VIEWER]: 'sent',
@@ -385,7 +396,7 @@ describe('comment notifications', () => {
         await service.raise(commentMentioning(EDITOR));
         await runQueuedJobs();
 
-        expect(channel.sent[0].items[0].link.path).toBe(
+        expect(channel.sent[0].content.link.path).toBe(
             '/projects/project/dashboards/dashboard/view?tileUuid=tile',
         );
     });
@@ -413,7 +424,13 @@ describe('comment notifications', () => {
         [
             'the recipient lost access to comments',
             () => {
-                withoutAccess.add(EDITOR);
+                withoutAccess.set(EDITOR, 'DashboardComments');
+            },
+        ],
+        [
+            "the recipient lost access to the dashboard's space",
+            () => {
+                withoutAccess.set(EDITOR, 'Space');
             },
         ],
         [
@@ -463,17 +480,32 @@ describe('comment notifications', () => {
         });
     });
 
-    it('skips a recipient whose account was deleted before the job runs', async () => {
+    it('leaves no trace of a recipient deleted before the job runs', async () => {
         await turnOnCommentEmails();
         await service.raise(commentMentioning(EDITOR, VIEWER));
         await transaction(UserTableName).where('user_uuid', EDITOR).delete();
         await runQueuedJobs();
 
         expect(sentTo()).toEqual([VIEWER]);
-        expect(await storedStatuses()).toEqual({
-            [EDITOR]: 'skipped',
-            [VIEWER]: 'sent',
-        });
+        expect(await storedStatuses()).toEqual({ [VIEWER]: 'sent' });
+    });
+
+    it('drops an event queued by a version that shaped it differently', async () => {
+        await turnOnCommentEmails();
+        await service.raise(commentMentioning(EDITOR));
+        const [{ event, ...job }] = queuedJobs;
+
+        await expect(
+            service.handleEvent({
+                ...job,
+                event: {
+                    ...event,
+                    recipients: [{ userUuid: EDITOR, reason: 'mention' }],
+                },
+            }),
+        ).resolves.toBeUndefined();
+        expect(sentTo()).toEqual([]);
+        expect(await storedStatuses()).toEqual({});
     });
 
     it('does not fail the caller when the queue is down', async () => {
