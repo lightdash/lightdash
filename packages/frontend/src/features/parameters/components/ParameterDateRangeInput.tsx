@@ -11,6 +11,7 @@ import {
 } from '@lightdash/common';
 import { ActionIcon, Group, Select, Stack, Text } from '@mantine/core';
 import { IconX } from '@tabler/icons-react';
+import { isEqual } from 'es-toolkit/compat';
 import { useState, type FC } from 'react';
 import DateFilterInputs from '../../../components/common/Filters/FilterInputs/DateFilterInputs';
 import FilterUnitOfTimeAutoComplete from '../../../components/common/Filters/FilterInputs/FilterUnitOfTimeAutoComplete';
@@ -54,8 +55,14 @@ const ParameterDateRangeInput: FC<Props> = ({
     const getUiString = useUiStrings();
     const timezone = useProjectQueryTimezone();
     const startOfWeek = useProjectStartOfWeek();
-    // While an edit is incomplete (an empty count) there is no value to save
-    const [draft, setDraft] = useState<DateFilterRule | null>(null);
+    // While an edit is incomplete (an empty count) there is no value to save;
+    // it only stands while the value it started from does
+    const [pending, setPending] = useState<{
+        rule: DateFilterRule;
+        from: ParameterValue | null;
+    } | null>(null);
+    const draft =
+        pending !== null && isEqual(pending.from, value) ? pending.rule : null;
 
     const resolvedDefault = resolveParameterDefault(
         parameter,
@@ -71,7 +78,7 @@ const ParameterDateRangeInput: FC<Props> = ({
 
     const handleRuleChange = (next: DateFilterRule) => {
         const nextValue = getDateRangeValueFromRule(next);
-        setDraft(nextValue === null ? next : null);
+        setPending(nextValue === null ? { rule: next, from: value } : null);
         if (nextValue !== null) onParameterChange(paramKey, nextValue);
     };
 
@@ -121,7 +128,7 @@ const ParameterDateRangeInput: FC<Props> = ({
                             size={size}
                             aria-label={getUiString('parameters.clear')}
                             onClick={() => {
-                                setDraft(null);
+                                setPending(null);
                                 onParameterChange(paramKey, null);
                             }}
                         >

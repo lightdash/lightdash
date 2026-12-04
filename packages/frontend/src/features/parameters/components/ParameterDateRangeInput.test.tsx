@@ -67,6 +67,26 @@ describe('date_range ParameterInput', () => {
         expect(onParameterChange).toHaveBeenCalledWith('period', null);
     });
 
+    it('drops an incomplete edit when the value is reset from outside', async () => {
+        const { getByDisplayValue, rerender, queryByDisplayValue } =
+            renderRange(past14);
+        await userEvent.clear(getByDisplayValue('14'));
+        expect(queryByDisplayValue('14')).not.toBeInTheDocument();
+        rerender(
+            <ParameterInput
+                paramKey="period"
+                parameter={{
+                    label: 'Period',
+                    type: 'date_range',
+                    default: 'inThePast 30 days',
+                }}
+                value={null}
+                onParameterChange={vi.fn()}
+            />,
+        );
+        expect(getByDisplayValue('30')).toBeInTheDocument();
+    });
+
     it('offers no clear button without a value', () => {
         const { queryByRole } = renderRange(null);
         expect(
