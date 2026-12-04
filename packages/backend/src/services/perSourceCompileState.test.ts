@@ -1,6 +1,7 @@
 import { DbtProjectType, ParameterError } from '@lightdash/common';
 import {
     assertFlagOffCompileSupported,
+    assertFlagOffPreviewCopySupported,
     getPerSourceCompileState,
     type PerSourceCompileStateSource,
 } from './perSourceCompileState';
@@ -24,6 +25,33 @@ const source = (
     warehouseConnectionUuid: null,
     ...overrides,
 });
+
+const bitbucketYamlConnection = {
+    type: DbtProjectType.BITBUCKET,
+    username: 'someone',
+    personal_access_token: 'token',
+    repository: 'team/repo',
+    branch: 'main',
+    project_sub_path: '/',
+    semanticLayer: 'lightdash',
+} as PerSourceCompileStateSource['dbtConnection'];
+
+const lightdashYamlSources: Array<[string, PerSourceCompileStateSource[]]> = [
+    [
+        'GitHub',
+        [
+            source({ isPrimary: true }),
+            source({ dbtConnection: githubConnection('lightdash') }),
+        ],
+    ],
+    [
+        'Bitbucket',
+        [
+            source({ isPrimary: true }),
+            source({ dbtConnection: bitbucketYamlConnection }),
+        ],
+    ],
+];
 
 const placedConnections: Array<
     [string, NonNullable<PerSourceCompileStateSource['dbtConnection']>]
@@ -76,11 +104,6 @@ describe('getPerSourceCompileState', () => {
             ],
             expected: 'firstSourceOnAnotherConnection',
         },
-        {
-            name: 'a Lightdash YAML additional source',
-            sources: [source({ dbtConnection: githubConnection('lightdash') })],
-            expected: 'lightdashYamlSource',
-        },
         ...placedConnections.map(([place, dbtConnection]) => ({
             name: `an additional source in ${place}`,
             sources: [source(), source({ dbtConnection })],
@@ -127,6 +150,10 @@ describe('getPerSourceCompileState', () => {
         ...placedConnections.map(([place, dbtConnection]) => ({
             name: `a first source in ${place}`,
             sources: [source({ isPrimary: true, dbtConnection }), source()],
+        })),
+        ...lightdashYamlSources.map(([place, sources]) => ({
+            name: `a Lightdash YAML additional source in ${place}`,
+            sources,
         })),
     ])('finds nothing for $name', ({ sources }) => {
         expect(getPerSourceCompileState({ sources })).toBeNull();
@@ -203,6 +230,15 @@ describe('assertFlagOffCompileSupported', () => {
         );
     });
 
+    test.each(lightdashYamlSources)(
+        'leaves a Lightdash YAML additional source in %s to the compile, which skips it',
+        (_place, sources) => {
+            expect(() =>
+                assertFlagOffCompileSupported({ sources }),
+            ).not.toThrow();
+        },
+    );
+
     test('accepts a project in none of the states', () => {
         expect(() =>
             assertFlagOffCompileSupported({
@@ -210,4 +246,15 @@ describe('assertFlagOffCompileSupported', () => {
             }),
         ).not.toThrow();
     });
+});
+
+describe('assertFlagOffPreviewCopySupported', () => {
+    test.each(lightdashYamlSources)(
+        'copies a preview with a Lightdash YAML additional source in %s',
+        (_place, sources) => {
+            expect(() =>
+                assertFlagOffPreviewCopySupported(sources),
+            ).not.toThrow();
+        },
+    );
 });

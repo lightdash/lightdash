@@ -239,6 +239,7 @@ import {
 } from '../../projectAdapters/dbtNoneCredentialsProjectAdapter';
 import { DbtSourceSetProjectAdapter } from '../../projectAdapters/dbtSourceSetProjectAdapter';
 import { GITHUB_APP_NOT_INSTALLED_MESSAGE } from '../../projectAdapters/githubAuthorization';
+import { NativeGitProjectAdapter } from '../../projectAdapters/nativeGitProjectAdapter';
 import * as projectAdapterModule from '../../projectAdapters/projectAdapter';
 import { CompileSecretValues } from '../../projectAdapters/sourceFailureIsolation';
 import {
@@ -20853,6 +20854,97 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
         );
     });
 
+    it.each([DbtProjectType.GITHUB, DbtProjectType.BITBUCKET])(
+        'skips a Lightdash YAML additional source in %s with the flag off and compiles the dbt source',
+        async (type) => {
+            jobModel.appendJobStepWarning.mockClear();
+            const projectService = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+            ) as unknown as ProjectServiceInternals;
+            vi.spyOn(projectService.featureFlagModel, 'get').mockImplementation(
+                async (args) => ({
+                    id: (args as { featureFlagId: string }).featureFlagId,
+                    enabled: false,
+                }),
+            );
+            const lightdashYamlAdapter = Object.assign(
+                Object.create(NativeGitProjectAdapter.prototype),
+                {
+                    prepareDbtSource: vi.fn(async () => ({
+                        projectDir: null,
+                        timings: { gitRefreshMs: null, depsMs: null },
+                    })),
+                    releaseDisk: vi.fn(async () => undefined),
+                    destroy: vi.fn(async () => undefined),
+                },
+            ) as ProjectAdapter;
+            vi.spyOn(
+                projectAdapterModule,
+                'projectAdapterFromConfig',
+            ).mockResolvedValueOnce(lightdashYamlAdapter);
+            const lightdashYamlConnection =
+                type === DbtProjectType.GITHUB
+                    ? {
+                          ...buildSource('finance_yaml').dbtConnection,
+                          semanticLayer: 'lightdash',
+                      }
+                    : {
+                          type: DbtProjectType.BITBUCKET,
+                          username: 'analytics-bot',
+                          personal_access_token: 'token',
+                          repository: 'acme/finance_yaml',
+                          branch: 'main',
+                          project_sub_path: '/',
+                          semanticLayer: 'lightdash',
+                      };
+
+            const { stagedMergedManifest, failedDbtSourceUuids } =
+                await projectService.buildMergedManifestAdapter({
+                    jobUuid: 'job-uuid',
+                    userUuid: 'user-uuid',
+                    projectUuid: 'project-uuid',
+                    organizationUuid: 'org-uuid',
+                    primary: {
+                        ...primary,
+                        adapter: buildAdapterWithManifest(
+                            buildManifest([
+                                {
+                                    uniqueId: 'model.pkg_a.orders',
+                                    name: 'orders',
+                                    packageName: 'pkg_a',
+                                },
+                            ]),
+                        ),
+                    },
+                    sources: [
+                        {
+                            ...buildSource('finance_yaml'),
+                            dbtConnection:
+                                lightdashYamlConnection as ProjectDbtSource['dbtConnection'],
+                        },
+                    ],
+                    manifestFetchAdapters: [],
+                });
+
+            expect(failedDbtSourceUuids).toEqual(['finance_yaml-uuid']);
+            expect(jobModel.appendJobStepWarning).toHaveBeenCalledWith(
+                'job-uuid',
+                JobStepType.COMPILING,
+                expect.stringContaining('Source "finance_yaml" failed'),
+            );
+            if (!stagedMergedManifest) {
+                throw new Error('Expected a staged merged manifest');
+            }
+            const merged = JSON.parse(
+                gunzipSync(stagedMergedManifest).toString('utf8'),
+            ) as DbtManifest;
+            expect(Object.keys(merged.nodes).sort()).toEqual([
+                'model.pkg_a.orders',
+                'seed.pkg_a.country_codes',
+            ]);
+        },
+    );
+
     describe('a source in GitLab, Azure DevOps, dbt Cloud or a local dbt folder', () => {
         const placedConnections: Array<
             [
@@ -29938,11 +30030,6 @@ describe('per-source compile state', () => {
                     }),
                 ],
             },
-            {
-                name: 'it has a Lightdash YAML source',
-                dbtConnectionType: DbtProjectType.GITHUB,
-                sources: [boundSource({ semanticLayer: 'lightdash' })],
-            },
         ])(
             'fails at the start when $name',
             async ({ name, dbtConnectionType, sources }) => {
@@ -29960,6 +30047,19 @@ describe('per-source compile state', () => {
                 expect(withCompileAdapter).not.toHaveBeenCalled();
             },
         );
+
+        test('compiles a project with a Lightdash YAML additional source as before', async () => {
+            const { result, withCompileAdapter } = await refresh({
+                enabled: false,
+                sources: [
+                    boundSource({ isPrimary: true }),
+                    boundSource({ semanticLayer: 'lightdash' }),
+                ],
+            });
+
+            await expect(result).rejects.toBe(compileStarted);
+            expect(withCompileAdapter).toHaveBeenCalled();
+        });
 
         test('compiles a project in none of the states as before', async () => {
             const { result, withCompileAdapter } = await refresh({
@@ -30259,6 +30359,10 @@ describe('per-source compile state', () => {
                 sources: [githubSource, bitbucketSource, manifestSource],
             },
             { kind: 'only CLI sources', sources: [cliSource] },
+            {
+                kind: 'a Lightdash YAML source',
+                sources: [lightdashYamlSource],
+            },
         ])(
             'copies the upstream explores of a preview with $kind',
             async ({ sources }) => {
@@ -30275,10 +30379,6 @@ describe('per-source compile state', () => {
             {
                 reason: 'it has a source in GitLab',
                 sources: [gitlabSource],
-            },
-            {
-                reason: 'it has a Lightdash YAML source',
-                sources: [lightdashYamlSource],
             },
             {
                 reason: 'it has a source that the Lightdash CLI deploys',
