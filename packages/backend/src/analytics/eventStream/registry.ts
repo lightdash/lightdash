@@ -6,7 +6,9 @@ import type {
     AiAgentToolCallCompletedEvent,
     DownloadCsv,
     McpToolCallEvent,
+    ProjectSearchEvent,
     QueryCompletedEvent,
+    SearchResultOpenedEvent,
 } from '../LightdashAnalytics';
 import {
     agentRequestEventsColumns,
@@ -44,6 +46,10 @@ import {
     queryEventsCompactedColumns,
     queryEventsProjections,
 } from './queryEventsStream';
+import {
+    searchEventsColumns,
+    searchEventsProjections,
+} from './searchEventsStream';
 import type { CompactedStreamColumn } from './types';
 
 /**
@@ -61,7 +67,9 @@ export type ProjectedEvent =
     | AiAgentToolCallCompletedEvent
     | DataAppStreamEvent
     | DownloadCsv
-    | McpToolCallEvent;
+    | McpToolCallEvent
+    | ProjectSearchEvent
+    | SearchResultOpenedEvent;
 
 export type EventStreamRegistry = {
     [E in ProjectedEvent as E['event']]: (
@@ -86,6 +94,7 @@ export const eventStreamRegistry: EventStreamRegistry = {
     ...dataAppEventsProjections,
     ...exportEventsProjections,
     ...mcpToolCallsProjections,
+    ...searchEventsProjections,
 };
 
 /**
@@ -106,6 +115,7 @@ export const compactedStreamSchemas: Record<
     data_app_events: dataAppEventsCompactedColumns,
     export_events: exportEventsCompactedColumns,
     mcp_tool_calls: mcpToolCallsColumns,
+    search_events: searchEventsColumns,
 };
 
 export const getCompactedStreamColumns = (

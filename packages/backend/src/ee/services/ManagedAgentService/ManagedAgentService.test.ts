@@ -174,6 +174,7 @@ const buildService = ({
         upsertSettings: vi.fn().mockResolvedValue(settings),
         withReadDeadline: vi.fn(),
         getUserQuestions: vi.fn().mockResolvedValue([]),
+        getAbandonedSearches: vi.fn().mockResolvedValue([]),
         getSlowQueries: vi.fn().mockResolvedValue([]),
         getProjectMemberRoles: vi
             .fn()
@@ -613,6 +614,7 @@ describe('ManagedAgentService read time-box', () => {
     it.each([
         ['get_recent_actions', ['getRecentActions']],
         ['get_user_questions', ['getUserQuestions']],
+        ['get_abandoned_searches', ['getAbandonedSearches']],
         ['get_slow_queries', ['getSlowQueries']],
         ['get_inactive_users', ['getProjectMemberRoles', 'getInactiveUsers']],
         ['get_orphaned_content', ['getOrphanedContent']],

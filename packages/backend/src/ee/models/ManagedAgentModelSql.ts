@@ -1,3 +1,4 @@
+import { AnalyticsSearchSessionsTableName } from '../../database/entities/analytics';
 import { DashboardsTableName } from '../../database/entities/dashboards';
 import { queryHistoryExploreNameSql } from '../../database/entities/queryHistory';
 import { SavedChartsTableName } from '../../database/entities/savedCharts';
@@ -520,4 +521,37 @@ WHERE s.project_uuid = ?
   AND s.date >= params.window_start
 GROUP BY s.explore_name, s.miss_reason
 ORDER BY s.explore_name, SUM(s.miss_count) DESC;
+`;
+
+/**
+ * Searches in this project that ended without opening a result, grouped by
+ * normalized query so Autopilot sees recurring unanswered terms alongside
+ * repeated AI questions.
+ *
+ * Parameters: window_days, project_uuid, limit
+ */
+export const abandonedSearchesSql = () => `
+WITH params AS (
+  SELECT now() - make_interval(days => ?) AS window_start
+)
+SELECT
+  s.normalized_query,
+  COUNT(*) FILTER (WHERE s.result_opened = false) AS abandoned_count,
+  COUNT(*) AS total_searches,
+  COUNT(*) FILTER (WHERE s.result_opened = false AND s.result_count = 0) AS zero_result_count,
+  ROUND(AVG(s.result_count)::numeric, 1) AS avg_result_count,
+  COUNT(DISTINCT s.user_uuid) FILTER (WHERE s.result_opened = false) AS distinct_searchers,
+  MAX(s.searched_at) FILTER (WHERE s.result_opened = false) AS last_searched_at
+FROM ${AnalyticsSearchSessionsTableName} s
+  CROSS JOIN params
+WHERE s.project_uuid = ?
+  AND s.searched_at >= params.window_start
+GROUP BY s.normalized_query
+HAVING COUNT(*) FILTER (WHERE s.result_opened = false) > 0
+ORDER BY
+  abandoned_count DESC,
+  distinct_searchers DESC,
+  zero_result_count DESC,
+  last_searched_at DESC
+LIMIT ?;
 `;

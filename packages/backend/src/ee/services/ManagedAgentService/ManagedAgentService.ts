@@ -207,6 +207,7 @@ const FRIENDLY_TOOL_LABELS: Record<string, string> = {
     fix_broken_chart: 'Fixing a broken chart',
     create_content_from_code: 'Creating chart suggestion',
     get_user_questions: 'Reviewing user questions',
+    get_abandoned_searches: 'Reviewing unanswered searches',
     get_slow_queries: 'Checking slow queries',
     reverse_own_action: 'Reverting earlier change',
     write_slack_summary: 'Writing Slack summary',
@@ -2686,6 +2687,12 @@ export class ManagedAgentService extends BaseService {
                     projectUuid,
                     call.input,
                 );
+            case 'get_abandoned_searches':
+                return this.handleGetAbandonedSearches(
+                    reads,
+                    projectUuid,
+                    call.input,
+                );
             case 'get_slow_queries':
                 return this.handleGetSlowQueries(
                     reads,
@@ -4378,6 +4385,31 @@ chartConfig:
                 question: q.prompt,
                 asked_by: q.userName,
                 asked_at: q.createdAt,
+            })),
+        );
+    }
+
+    private async handleGetAbandonedSearches(
+        reads: AutopilotReads,
+        projectUuid: string,
+        input: AutopilotToolInput<'get_abandoned_searches'>,
+    ): Promise<string> {
+        const limit = getManagedAgentToolResultLimit(input.limit, 30);
+        const days = input.days ?? 30;
+
+        const searches = await reads((model) =>
+            model.getAbandonedSearches(projectUuid, days, limit),
+        );
+
+        return formatManagedAgentToolListResult(
+            searches.map((s) => ({
+                normalized_query: s.normalizedQuery,
+                abandoned_count: s.abandonedCount,
+                total_searches: s.totalSearches,
+                zero_result_count: s.zeroResultCount,
+                avg_result_count: s.avgResultCount,
+                distinct_searchers: s.distinctSearchers,
+                last_searched_at: s.lastSearchedAt,
             })),
         );
     }

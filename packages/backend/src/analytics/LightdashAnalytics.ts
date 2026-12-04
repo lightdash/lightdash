@@ -44,6 +44,7 @@ import {
     RequestMethod,
     SchedulerFormat,
     SchedulerResourceType,
+    SearchItemType,
     TableSelectionType,
     ValidateProjectPayload,
     WarehouseTypes,
@@ -86,6 +87,7 @@ import {
     type PlaygroundProjectTrigger,
     type PullRequestProvider,
     type ResultsCacheStatsDays,
+    type SearchSource,
     type SemanticLayerApplyMode,
     type SemanticQueryUsage,
     type SqlApprovalToolName,
@@ -1856,7 +1858,16 @@ type SpaceRestored = BaseTrack & {
     };
 };
 
-type ProjectSearch = BaseTrack & {
+export type UsageSearchMetadata = {
+    organizationId: string;
+    searchSessionId: string;
+    normalizedQuery: string;
+    resultCount: number;
+    resultType?: SearchItemType;
+    resultId?: string;
+};
+
+export type ProjectSearchEvent = BaseTrack & {
     event: 'project.search';
     userId?: string;
     properties: {
@@ -1868,9 +1879,23 @@ type ProjectSearch = BaseTrack & {
         tablesResultsCount: number;
         fieldsResultsCount: number;
         dashboardTabsResultsCount: number;
-        source: 'omnibar' | 'ai_search_box';
+        dataAppsResultsCount?: number;
+        source: SearchSource;
         verifiedOnly: boolean;
         typeFilter: string | null;
+        usageSearch?: UsageSearchMetadata;
+    };
+};
+
+export type SearchResultOpenedEvent = BaseTrack & {
+    event: 'search.result_opened';
+    userId?: string;
+    properties: {
+        projectId: string;
+        source: SearchSource;
+        resultType: SearchItemType;
+        resultId: string;
+        usageSearch: UsageSearchMetadata;
     };
 };
 type DashboardUpdateMultiple = BaseTrack & {
@@ -5211,7 +5236,8 @@ type TypedEvent =
     | PersonalAccessTokenEvent
     | DuplicatedChartCreatedEvent
     | DuplicatedDashboardCreatedEvent
-    | ProjectSearch
+    | ProjectSearchEvent
+    | SearchResultOpenedEvent
     | SpaceEvent
     | SpaceDeleted
     | SpaceRestored
@@ -5487,6 +5513,11 @@ export class LightdashAnalytics extends Analytics {
 
         if (payload.properties && 'embeddedUsage' in payload.properties) {
             const { embeddedUsage, ...properties } = payload.properties;
+            payload = { ...payload, properties } as typeof payload;
+        }
+
+        if (payload.properties && 'usageSearch' in payload.properties) {
+            const { usageSearch, ...properties } = payload.properties;
             payload = { ...payload, properties } as typeof payload;
         }
 

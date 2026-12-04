@@ -33,6 +33,7 @@ import {
 } from '../database/entities/managedAgent';
 import { ManagedAgentQueryUsageSummarizedDaysTableName } from '../database/entities/managedAgentQueryUsage';
 import {
+    abandonedSearchesSql,
     inactiveUsersSql,
     orphanedContentSql,
     preAggCandidateExploresSql,
@@ -548,6 +549,44 @@ export class ManagedAgentModel {
                 createdAt: r.created_at,
             }),
         );
+    }
+
+    async getAbandonedSearches(
+        projectUuid: string,
+        days: number = 30,
+        limit: number = 30,
+    ): Promise<
+        Array<{
+            normalizedQuery: string;
+            abandonedCount: number;
+            totalSearches: number;
+            zeroResultCount: number;
+            avgResultCount: number;
+            distinctSearchers: number;
+            lastSearchedAt: Date;
+        }>
+    > {
+        const rows = await this.database.raw<{
+            rows: Array<{
+                normalized_query: string;
+                abandoned_count: string;
+                total_searches: string;
+                zero_result_count: string;
+                avg_result_count: string;
+                distinct_searchers: string;
+                last_searched_at: Date;
+            }>;
+        }>(abandonedSearchesSql(), [days, projectUuid, limit]);
+
+        return rows.rows.map((r) => ({
+            normalizedQuery: r.normalized_query,
+            abandonedCount: Number(r.abandoned_count),
+            totalSearches: Number(r.total_searches),
+            zeroResultCount: Number(r.zero_result_count),
+            avgResultCount: Number(r.avg_result_count),
+            distinctSearchers: Number(r.distinct_searchers),
+            lastSearchedAt: r.last_searched_at,
+        }));
     }
 
     async isContentVerified(

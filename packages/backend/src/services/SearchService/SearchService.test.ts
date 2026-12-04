@@ -1,6 +1,9 @@
 import {
     defineUserAbility,
+    ForbiddenError,
     OrganizationMemberRole,
+    ParameterError,
+    SearchItemType,
     type SessionUser,
 } from '@lightdash/common';
 import { SearchService } from './SearchService';
@@ -313,5 +316,175 @@ describe('SearchService resource-aware access', () => {
         expect(filtered.dashboards).toHaveLength(1);
         expect(filtered.savedCharts).toHaveLength(1);
         expect(filtered.sqlCharts).toHaveLength(0);
+    });
+});
+
+describe('SearchService search session tracking', () => {
+    it('logs normalized search execution to analytics and analyticsModel', async () => {
+        const analytics = { track: vi.fn() };
+        const analyticsModel = {
+            recordSearchExecution: vi.fn().mockResolvedValue(undefined),
+            markSearchResultOpened: vi.fn().mockResolvedValue(undefined),
+        };
+        const service = new SearchService({
+            documentService: {
+                filterViewableUuids: vi.fn().mockResolvedValue([]),
+            } as never,
+            analytics: analytics as never,
+            analyticsModel,
+            searchModel: {
+                search: vi.fn().mockResolvedValue({
+                    spaces: [],
+                    dashboards: [],
+                    savedCharts: [],
+                    sqlCharts: [],
+                    tables: [],
+                    fields: [],
+                    pages: [],
+                    dashboardTabs: [],
+                    dataApps: [],
+                    documents: [],
+                    composerCharts: [],
+                }),
+            } as never,
+            projectModel: {
+                getSummary: vi.fn().mockResolvedValue({
+                    organizationUuid,
+                    name: 'Project',
+                }),
+            } as never,
+            spaceModel: {} as never,
+            featureFlagModel: {
+                get: vi.fn().mockResolvedValue({ enabled: false }),
+                getDisabledLiveIntegrations: vi
+                    .fn()
+                    .mockResolvedValue(new Set()),
+            },
+            userAttributesModel: {} as never,
+            spacePermissionService: {
+                getAccessibleSpaceUuids: vi.fn().mockResolvedValue([]),
+                resolveAccessBatch: vi.fn().mockResolvedValue([]),
+            } as never,
+        });
+
+        const sessionId = '11111111-1111-4111-8111-111111111111';
+        await service.getSearchResults(
+            user,
+            projectUuid,
+            '  Revenue   Growth  ',
+            'omnibar',
+            undefined,
+            sessionId,
+        );
+
+        expect(analytics.track).toHaveBeenCalledWith(
+            expect.objectContaining({
+                event: 'project.search',
+                userId: 'user-uuid',
+                properties: expect.objectContaining({
+                    projectId: projectUuid,
+                    source: 'omnibar',
+                    usageSearch: {
+                        organizationId: organizationUuid,
+                        searchSessionId: sessionId,
+                        normalizedQuery: 'revenue growth',
+                        resultCount: 0,
+                    },
+                }),
+            }),
+        );
+        expect(analyticsModel.recordSearchExecution).toHaveBeenCalledWith({
+            projectUuid,
+            userUuid: 'user-uuid',
+            searchSessionUuid: sessionId,
+            source: 'omnibar',
+            normalizedQuery: 'revenue growth',
+            resultCount: 0,
+        });
+    });
+
+    it('marks search result opened and validates session UUID and permissions', async () => {
+        const analytics = { track: vi.fn() };
+        const analyticsModel = {
+            recordSearchExecution: vi.fn().mockResolvedValue(undefined),
+            markSearchResultOpened: vi.fn().mockResolvedValue(undefined),
+        };
+        const service = new SearchService({
+            documentService: {
+                filterViewableUuids: vi.fn().mockResolvedValue([]),
+            } as never,
+            analytics: analytics as never,
+            analyticsModel,
+            searchModel: {} as never,
+            projectModel: {
+                getSummary: vi.fn().mockResolvedValue({
+                    organizationUuid,
+                    name: 'Project',
+                }),
+            } as never,
+            spaceModel: {} as never,
+            featureFlagModel: {
+                get: vi.fn().mockResolvedValue({ enabled: false }),
+                getDisabledLiveIntegrations: vi
+                    .fn()
+                    .mockResolvedValue(new Set()),
+            },
+            userAttributesModel: {} as never,
+            spacePermissionService: {} as never,
+        });
+
+        await expect(
+            service.trackSearchResultOpened(user, projectUuid, {
+                searchSessionId: 'not-a-uuid',
+                resultType: SearchItemType.CHART,
+                resultId: 'chart-1',
+            }),
+        ).rejects.toThrow(ParameterError);
+
+        const sessionId = '22222222-2222-4222-8222-222222222222';
+        await service.trackSearchResultOpened(user, projectUuid, {
+            searchSessionId: sessionId,
+            query: '  ARR  ',
+            source: 'omnibar',
+            resultType: SearchItemType.CHART,
+            resultId: 'chart-1',
+        });
+
+        expect(analyticsModel.markSearchResultOpened).toHaveBeenCalledWith({
+            projectUuid,
+            userUuid: 'user-uuid',
+            searchSessionUuid: sessionId,
+            source: 'omnibar',
+            normalizedQuery: 'arr',
+            resultType: SearchItemType.CHART,
+            resultId: 'chart-1',
+        });
+        expect(analytics.track).toHaveBeenCalledWith(
+            expect.objectContaining({
+                event: 'search.result_opened',
+                userId: 'user-uuid',
+                properties: expect.objectContaining({
+                    projectId: projectUuid,
+                    resultType: SearchItemType.CHART,
+                    resultId: 'chart-1',
+                    usageSearch: expect.objectContaining({
+                        organizationId: organizationUuid,
+                        searchSessionId: sessionId,
+                        normalizedQuery: 'arr',
+                    }),
+                }),
+            }),
+        );
+
+        Object.assign(service, {
+            createAuditedAbility: () => ({ cannot: () => true }),
+        });
+        await expect(
+            service.trackSearchResultOpened(user, projectUuid, {
+                searchSessionId: sessionId,
+                resultType: SearchItemType.CHART,
+                resultId: 'chart-1',
+            }),
+        ).rejects.toThrow(ForbiddenError);
     });
 });

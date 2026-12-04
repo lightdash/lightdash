@@ -6,7 +6,13 @@ import {
 } from '@lightdash/common';
 import { caution, positive, waiting } from './analyticsChartPresentation';
 import { ownerStatusColors } from './analyticsColorPalette';
-import { card, numberCard, ranking, stackedByDay } from './chartBuilders';
+import {
+    card,
+    numberCard,
+    ranking,
+    seriesByDay,
+    stackedByDay,
+} from './chartBuilders';
 import type { UsageChartSpec, UsageDashboardSpec } from './usageDashboardTypes';
 
 const day = 'content_reach_event_ts_day';
@@ -568,6 +574,81 @@ export const contentChartSpecs: UsageChartSpec[] = [
             content_health_total_observed_views: 'Views',
         },
     },
+    card({
+        key: 'search-sessions-total',
+        name: 'Searches',
+        description:
+            'Global search sessions with a recorded query in the selected period.',
+        explore: 'search_sessions',
+        day: 'search_sessions_event_ts_day',
+        metric: 'search_sessions_total_searches',
+    }),
+    card({
+        key: 'search-sessions-abandoned',
+        name: 'Abandoned searches',
+        description:
+            'Search sessions in the selected period that ended without opening any result.',
+        explore: 'search_sessions',
+        day: 'search_sessions_event_ts_day',
+        metric: 'search_sessions_abandoned_searches',
+    }),
+    card({
+        key: 'search-sessions-zero-results',
+        name: 'Zero-result abandoned searches',
+        description:
+            'Search sessions that returned zero results and ended without opening anything.',
+        explore: 'search_sessions',
+        day: 'search_sessions_event_ts_day',
+        metric: 'search_sessions_zero_result_abandoned_searches',
+    }),
+    seriesByDay({
+        key: 'search-outcomes-by-day',
+        name: 'Search outcomes by day',
+        description:
+            'Daily search sessions split by whether a result was opened in the same session.',
+        explore: 'search_sessions',
+        day: 'search_sessions_event_ts_day',
+        yName: 'Searches',
+        stacked: true,
+        wholeNumbers: true,
+        series: [
+            {
+                metric: 'search_sessions_opened_searches',
+                name: 'Opened a result',
+                color: positive,
+            },
+            {
+                metric: 'search_sessions_abandoned_searches',
+                name: 'Ended without opening',
+                color: caution,
+            },
+        ],
+    }),
+    ranking({
+        key: 'top-unanswered-search-terms',
+        name: 'Top unanswered search terms',
+        description:
+            'Normalized search queries that ended without opening anything, grouped by query and project.',
+        explore: 'search_sessions',
+        by: 'search_sessions_normalized_query',
+        then: 'search_sessions_project_name',
+        dimensions: [
+            'search_sessions_normalized_query',
+            'search_sessions_project_name',
+            'search_sessions_project_id',
+        ],
+        metrics: [
+            'search_sessions_abandoned_searches',
+            'search_sessions_zero_result_abandoned_searches',
+            'search_sessions_distinct_abandoned_searchers',
+        ],
+        extraMetrics: ['search_sessions_avg_result_count'],
+        filters: [{ field: 'search_sessions_is_abandoned', values: [true] }],
+        limit: 100,
+        expanded: true,
+        libraryDescription:
+            'Top unanswered search queries per project, ranked by abandoned search sessions.',
+    }),
 ];
 
 export const contentDashboardSpec: UsageDashboardSpec = {
@@ -681,6 +762,40 @@ export const contentDashboardSpec: UsageDashboardSpec = {
                     layout: 'row',
                     // About eight rows with no blank band under them, more by scrolling
                     rowHeight: 6,
+                },
+            ],
+        },
+        {
+            key: 'search-gaps',
+            name: 'Search & content gaps',
+            sections: [
+                {
+                    title: 'Searches without a result opened',
+                    description:
+                        'Global searches where someone looked at the results (or found none) and left without opening anything.',
+                    charts: [
+                        'search-sessions-total',
+                        'search-sessions-abandoned',
+                        'search-sessions-zero-results',
+                    ],
+                    layout: 'row',
+                    rowHeight: 4,
+                },
+                {
+                    title: 'Search outcomes over time',
+                    description: '',
+                    note: false,
+                    charts: ['search-outcomes-by-day'],
+                    layout: 'row',
+                    rowHeight: 7,
+                },
+                {
+                    title: 'Top unanswered terms by project',
+                    description: '',
+                    note: false,
+                    charts: ['top-unanswered-search-terms'],
+                    layout: 'row',
+                    rowHeight: 9,
                 },
             ],
         },
