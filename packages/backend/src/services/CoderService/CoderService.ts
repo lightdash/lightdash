@@ -3825,7 +3825,7 @@ export class CoderService extends BaseService {
             }))
         ) {
             throw new ForbiddenError(
-                `Fusion Queries are not enabled for this organization, so Fusion query "${slug}" cannot be created or changed`,
+                `Saved Fusion queries are not enabled for this organization, so "${slug}" cannot be created or changed`,
                 { featureFlagId: FeatureFlags.ComposerCharts },
             );
         }

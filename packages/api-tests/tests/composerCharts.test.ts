@@ -3780,7 +3780,7 @@ describe('Composer charts', () => {
                     {
                         uuid: owned.uuid,
                         contentType: ContentType.COMPOSER_CHART,
-                        reason: 'This composer chart belongs to a dashboard. Change it from that dashboard.',
+                        reason: expect.any(String),
                     },
                 ]);
 

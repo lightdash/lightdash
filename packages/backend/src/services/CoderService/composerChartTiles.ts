@@ -86,7 +86,7 @@ export const resolveComposerChartTiles = (
             const left = keepable.get(chartUuid) ?? 0;
             if (left === 0) {
                 throw new ForbiddenError(
-                    `Fusion Queries are not enabled for this organization, so ${chartSlug === null ? 'a tile whose Fusion query was deleted' : `Fusion query tile "${chartSlug}"`} cannot be added`,
+                    `Saved Fusion queries are not enabled for this organization, so ${chartSlug === null ? 'a tile whose Fusion query was deleted' : `Fusion query tile "${chartSlug}"`} cannot be added`,
                     { featureFlagId: FeatureFlags.ComposerCharts },
                 );
             }

@@ -7507,7 +7507,7 @@ export default class SchedulerTask {
             .catch((error) => {
                 if (error instanceof FeatureNotEnabledError) {
                     throw new ForbiddenError(
-                        'Not included: Fusion Queries are not enabled for this account',
+                        'Not included: saved Fusion queries are not enabled for this account',
                     );
                 }
                 throw error;
