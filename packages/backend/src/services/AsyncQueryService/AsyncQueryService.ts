@@ -12263,10 +12263,12 @@ export class AsyncQueryService extends ProjectService {
         projectUuid,
         references,
         labelByTable,
+        startOnCompletion = false,
     }: {
         projectUuid: string;
         references: Record<string, string>;
         labelByTable: Record<string, string>;
+        startOnCompletion?: boolean;
     }): Promise<Record<string, QueryHistory>> {
         const queries = new Map<string, Promise<QueryHistory>>();
         const completed = await Promise.all(
@@ -12274,10 +12276,15 @@ export class AsyncQueryService extends ProjectService {
                 try {
                     let pending = queries.get(queryUuid);
                     if (!pending) {
-                        pending = this.waitForReferencedQuery(
-                            queryUuid,
-                            projectUuid,
-                        );
+                        pending = startOnCompletion
+                            ? this.waitForAnnouncedQuery(queryUuid, projectUuid)
+                            : this.queryHistoryModel.pollForQueryCompletion({
+                                  queryUuid,
+                                  account: null,
+                                  projectUuid,
+                                  timeoutMs:
+                                      AsyncQueryService.REFERENCE_WAIT_TIMEOUT_MS,
+                              });
                         queries.set(queryUuid, pending);
                     }
                     const queryHistory = await pending;
@@ -12323,7 +12330,7 @@ export class AsyncQueryService extends ProjectService {
     }
 
     /** Polls as usual, and reads the row early once its completion is announced. */
-    private async waitForReferencedQuery(
+    private async waitForAnnouncedQuery(
         queryUuid: string,
         projectUuid: string,
     ): Promise<QueryHistory> {
@@ -15314,6 +15321,14 @@ export class AsyncQueryService extends ProjectService {
         try {
             let resolvedIdentityEnabled: boolean | null =
                 requestedIdentityEnabled;
+            const fastReferences =
+                references.kind === 'queries' &&
+                (
+                    await this.featureFlagModel.get({
+                        user: { organizationUuid },
+                        featureFlagId: FeatureFlags.FastDuckdbReferences,
+                    })
+                ).enabled;
             const bound = await this.bindDuckdbQueryReferences({
                 projectUuid,
                 references,
@@ -15321,6 +15336,7 @@ export class AsyncQueryService extends ProjectService {
                 actor,
                 agentIdentity,
                 authMethod,
+                fastReferences,
                 onIdentityResolved: (enabled) => {
                     resolvedIdentityEnabled = enabled;
                 },
@@ -15460,11 +15476,8 @@ export class AsyncQueryService extends ProjectService {
                 );
             }
             localResults =
-                engine.kind === 'scopedToReferencedResults'
-                    ? await this.downloadReferencedResults(
-                          bound.resultFiles,
-                          organizationUuid,
-                      )
+                fastReferences && engine.kind === 'scopedToReferencedResults'
+                    ? await this.downloadReferencedResults(bound.resultFiles)
                     : null;
             const queryClient =
                 localResults?.warehouseClient ?? warehouseClient;
@@ -15807,7 +15820,6 @@ export class AsyncQueryService extends ProjectService {
      */
     private async downloadReferencedResults(
         files: BoundDuckdbQueryReferences['resultFiles'],
-        organizationUuid: string,
     ): Promise<{
         warehouseClient: WarehouseClient;
         referenceCtes: string[];
@@ -15818,11 +15830,6 @@ export class AsyncQueryService extends ProjectService {
         );
         if (!storageClient || others.length > 0) return null;
         try {
-            const { enabled } = await this.featureFlagModel.get({
-                user: { organizationUuid },
-                featureFlagId: FeatureFlags.ComposerLocalResults,
-            });
-            if (!enabled) return null;
             const staged = await this.traceComposerQueryStage(
                 'duckdb',
                 'download_references',
@@ -15836,7 +15843,7 @@ export class AsyncQueryService extends ProjectService {
             return {
                 warehouseClient:
                     this.composeEngineClient.createLocalFilesWarehouseClient(
-                        staged.stagedFiles,
+                        Object.values(staged.localPathByKey),
                     ),
                 referenceCtes: files.map(({ tableName, key, columns }) => {
                     const select = getJsonlReferenceSelect(
@@ -15867,6 +15874,7 @@ export class AsyncQueryService extends ProjectService {
         actor,
         agentIdentity,
         authMethod,
+        fastReferences,
         onIdentityResolved,
     }: {
         projectUuid: string;
@@ -15875,6 +15883,7 @@ export class AsyncQueryService extends ProjectService {
         actor: QueryHistoryActor;
         agentIdentity: AgentIdentityClaim | null;
         authMethod: QueryResultProducer['authMethod'];
+        fastReferences: boolean;
         onIdentityResolved?: (enabled: boolean) => void;
     }): Promise<BoundDuckdbQueryReferences> {
         switch (references.kind) {
@@ -15902,6 +15911,7 @@ export class AsyncQueryService extends ProjectService {
                             projectUuid,
                             references: references.references,
                             labelByTable: references.labelByTable,
+                            startOnCompletion: fastReferences,
                         }),
                 );
                 return this.traceComposerQueryStage(

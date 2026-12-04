@@ -291,10 +291,10 @@ export enum FeatureFlags {
      */
     LiveSourceHydra = 'live-source-hydra',
     /**
-     * Org-scoped, off by default: Composer DuckDB queries read local copies of
-     * the results they reference instead of reading them from object storage.
+     * Org-scoped, off by default: DuckDB queries over other queries' results
+     * (Composer and merges) start as soon as those finish and read local copies.
      */
-    ComposerLocalResults = 'composer-local-results',
+    FastDuckdbReferences = 'fast-duckdb-references',
 }
 
 export type FeatureFlag = {

@@ -2788,7 +2788,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 );
             }
 
-            if (this.hasResourceLimits()) {
+            if (this.localFiles || this.hasResourceLimits()) {
                 return await this.withIsolatedSession(callback, onPhaseTiming);
             }
 

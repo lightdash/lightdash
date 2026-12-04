@@ -20406,7 +20406,7 @@ describe('runDuckdbQuery', () => {
     it.each([
         { name: 'reads local copies of its references', downloads: true },
         { name: 'reads storage when the download fails', downloads: false },
-    ])('with local results on, a query $name', async ({ downloads }) => {
+    ])('with fast references on, a query $name', async ({ downloads }) => {
         const localClient = { ...warehouseClientMock };
         const createLocalFilesWarehouseClient = vi.fn(
             (_files: readonly string[]) => localClient,
@@ -20417,7 +20417,7 @@ describe('runDuckdbQuery', () => {
                 get: vi.fn(async ({ featureFlagId }) => ({
                     id: featureFlagId,
                     enabled:
-                        featureFlagId === FeatureFlags.ComposerLocalResults,
+                        featureFlagId === FeatureFlags.FastDuckdbReferences,
                 })),
             } as unknown as FeatureFlagModel,
             composeEngineClient: {
@@ -20500,6 +20500,7 @@ describe('runDuckdbQuery', () => {
             projectUuid,
             references: { orders: 'leg-uuid' },
             labelByTable: {},
+            startOnCompletion: true,
         });
         notifier.notify('leg-uuid');
 
@@ -26293,6 +26294,7 @@ describe('fresh stored result read boundary', () => {
             },
             agentIdentity: null,
             authMethod: 'session',
+            fastReferences: false,
             references: {
                 kind: 'queries',
                 references: Object.fromEntries(

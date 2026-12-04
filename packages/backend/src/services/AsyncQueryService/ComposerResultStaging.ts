@@ -6,75 +6,72 @@ import { pipeline } from 'node:stream/promises';
 import type { S3ResultsFileStorageClient } from '../../clients/ResultsFileStorageClients/S3ResultsFileStorageClient';
 import Logger from '../../logging/logger';
 
-const stagingTimeoutMs = 30 * 1000;
+const DOWNLOAD_TIMEOUT_MS = 30 * 1000;
 
-type ResultsStorage = Pick<S3ResultsFileStorageClient, 'getDownloadStream'>;
+/** Shared by every query in the process. */
+export const MAX_STAGED_BYTES = 1024 ** 3;
+let stagedBytes = 0;
 
 export async function stageComposerResults(
-    storage: ResultsStorage,
+    storage: Pick<S3ResultsFileStorageClient, 'getDownloadStream'>,
     keys: readonly string[],
-) {
-    const started = performance.now();
-    const tempDir = await mkdtemp(join(tmpdir(), 'composer-results-'));
-    const cleanup = () =>
-        rm(tempDir, { recursive: true, force: true, maxRetries: 3 });
-    const fileNameByKey = Object.fromEntries(
-        keys.map((key) => [key, key.replace(/\.jsonl$/, '')]),
-    );
-    const localPathByFileName = Object.fromEntries(
-        [...new Set(Object.values(fileNameByKey))].map((fileName, index) => [
-            fileName,
-            join(tempDir, `${index}.jsonl`),
+): Promise<{
+    localPathByKey: Record<string, string>;
+    cleanup: () => Promise<void>;
+}> {
+    const directory = await mkdtemp(join(tmpdir(), 'composer-results-'));
+    let ownBytes = 0;
+    const cleanup = async () => {
+        stagedBytes -= ownBytes;
+        ownBytes = 0;
+        await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+    };
+    const withinBudget = async function* withinBudget(
+        source: AsyncIterable<Buffer>,
+    ) {
+        for await (const chunk of source) {
+            ownBytes += chunk.length;
+            stagedBytes += chunk.length;
+            if (stagedBytes > MAX_STAGED_BYTES)
+                throw new Error('Local query results are over their size cap');
+            yield chunk;
+        }
+    };
+    const localPathByKey = Object.fromEntries(
+        [...new Set(keys)].map((key, index) => [
+            key,
+            join(directory, `${index}`),
         ]),
     );
-    const abort = new AbortController();
-    const { signal } = abort;
-    const timeout = AbortSignal.timeout(stagingTimeoutMs);
-    const timedOut = new Promise<never>((_resolve, reject) => {
-        timeout.addEventListener('abort', () => reject(timeout.reason), {
-            once: true,
-        });
-    });
-    let downloadedBytes = 0;
-
+    const failed = new AbortController();
+    const signal = AbortSignal.any([
+        failed.signal,
+        AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+    ]);
+    const downloads = Object.entries(localPathByKey).map(
+        async ([key, path]) => {
+            const download = await storage.getDownloadStream(
+                key.replace(/\.jsonl$/, ''),
+                'jsonl',
+                signal,
+            );
+            await pipeline(
+                download,
+                withinBudget,
+                createWriteStream(path, { mode: 0o600, flags: 'wx' }),
+                { signal },
+            );
+        },
+    );
     try {
-        const downloads = Promise.all(
-            Object.entries(localPathByFileName).map(
-                async ([fileName, path]) => {
-                    const download = await storage.getDownloadStream(fileName);
-                    if (signal.aborted) {
-                        download.destroy();
-                        signal.throwIfAborted();
-                    }
-
-                    const file = createWriteStream(path, {
-                        mode: 0o600,
-                        flags: 'wx',
-                    });
-                    await pipeline(download, file, { signal });
-                    downloadedBytes += file.bytesWritten;
-                },
-            ),
-        );
-        await Promise.race([downloads, timedOut]);
+        await Promise.all(downloads);
     } catch (error) {
-        abort.abort();
+        failed.abort();
+        await Promise.allSettled(downloads);
         await cleanup().catch((cleanupError: unknown) => {
-            Logger.warn('Failed to remove staged query results', cleanupError);
+            Logger.warn('Failed to remove local query results', cleanupError);
         });
         throw error;
     }
-
-    return {
-        tempDir,
-        localPathByKey: Object.fromEntries(
-            Object.entries(fileNameByKey).map(([key, fileName]) => [
-                key,
-                localPathByFileName[fileName],
-            ]),
-        ),
-        stagedFiles: Object.values(localPathByFileName),
-        stats: { downloadedBytes, stagingMs: performance.now() - started },
-        cleanup,
-    };
+    return { localPathByKey, cleanup };
 }
