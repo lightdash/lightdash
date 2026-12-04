@@ -304,6 +304,7 @@ export const MetricExploreModal: FC<Props> = (props) => {
         effectiveDateRange,
         chartConfig,
         resultsData,
+        parameters,
         columnOrder,
         computedSeries,
         unsavedChartVersion,
@@ -708,6 +709,7 @@ export const MetricExploreModal: FC<Props> = (props) => {
                                             isLoading={isLoading}
                                             onSeriesContextMenu={undefined}
                                             computedSeries={computedSeries}
+                                            parameters={parameters}
                                         >
                                             <LightdashVisualization />
                                         </VisualizationProvider>

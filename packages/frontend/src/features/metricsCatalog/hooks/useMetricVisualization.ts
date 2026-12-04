@@ -254,6 +254,8 @@ export type MetricVisualizationResult = {
 
     chartConfig: VisualizationProviderProps['chartConfig'];
     resultsData: VisualizationProviderProps['resultsData'];
+    /** The run's parameter values, for formats that read them. */
+    parameters: VisualizationProviderProps['parameters'];
     columnOrder: VisualizationProviderProps['columnOrder'];
     /**
      * Pre-computed series for VisualizationProvider.
@@ -584,6 +586,7 @@ export function useMetricVisualization({
             effectiveDateRange,
             chartConfig,
             resultsData,
+            parameters: createQuery.data?.usedParametersValues,
             columnOrder,
             computedSeries,
             unsavedChartVersion,
@@ -599,6 +602,7 @@ export function useMetricVisualization({
         effectiveDateRange,
         chartConfig,
         resultsData,
+        createQuery.data?.usedParametersValues,
         columnOrder,
         computedSeries,
         unsavedChartVersion,
