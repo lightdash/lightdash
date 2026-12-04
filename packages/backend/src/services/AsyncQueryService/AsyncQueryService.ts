@@ -7094,6 +7094,7 @@ export class AsyncQueryService extends ProjectService {
                     userAttributeOverrides,
                     intrinsicUserAttributeOverrides,
                     invalidateCache,
+                    materializationRole,
                 })),
             };
         };
@@ -7154,6 +7155,7 @@ export class AsyncQueryService extends ProjectService {
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
         invalidateCache,
+        materializationRole,
     }: Pick<
         ExecuteAsyncMetricQueryArgs,
         | 'account'
@@ -7162,6 +7164,7 @@ export class AsyncQueryService extends ProjectService {
         | 'userAttributeOverrides'
         | 'intrinsicUserAttributeOverrides'
         | 'invalidateCache'
+        | 'materializationRole'
     > & {
         names: string[];
         definitions: ParameterDefinitions;
@@ -7199,6 +7202,7 @@ export class AsyncQueryService extends ProjectService {
                     intrinsicUserAttributeOverrides,
                     skipParameterDataDefaults: true,
                     invalidateCache,
+                    materializationRole,
                     metricQuery: {
                         exploreName: source.model,
                         dimensions: [],
@@ -7230,7 +7234,9 @@ export class AsyncQueryService extends ProjectService {
                             source.dimension
                         ]
                     ) {
+                        // Same attributes as the outer query, which a materialization runs under its role
                         const { userAttributes } =
+                            materializationRole ??
                             applyUserAccessControlOverrides(
                                 await this.getUserAttributes({ account }),
                                 {

@@ -35694,6 +35694,36 @@ describe('parameter data defaults', () => {
         expect(composerOf(0).getUsedParameters()).toEqual({ region: 'APAC' });
     });
 
+    test('a materialization looks its default up under the materialization role', async () => {
+        const { service, executeAsyncQuery } = harness([regionFromData]);
+        vi.spyOn(projectModel, 'getExploreFromCache').mockResolvedValueOnce(
+            attributeScopedExplore,
+        );
+        const materializationRole = {
+            userAttributes: { region: ['base'] },
+            intrinsicUserAttributes: { email: 'materialize@acme.com' },
+        };
+
+        await service.executeAsyncMetricQuery({
+            account: sessionAccount,
+            projectUuid,
+            context: QueryExecutionContext.PRE_AGGREGATE_MATERIALIZATION,
+            parameters: {},
+            materializationRole,
+            metricQuery: {
+                ...metricQueryMock,
+                exploreName: attributeScopedExplore.name,
+                dimensions: ['a_region_param'],
+                metrics: [],
+                sorts: [],
+            },
+        });
+
+        expect(
+            executeAsyncQuery.mock.calls[0][0].queryComposer.getUserAccessControls(),
+        ).toEqual(materializationRole);
+    });
+
     test('a refresh that skips the cache also looks the default up fresh', async () => {
         const { service, executeAsyncQuery } = harness([regionFromData]);
 
@@ -36503,6 +36533,51 @@ describe('parameter data defaults', () => {
                 }
             },
         );
+
+        test('a materialization checks the source with the materialization role, not the caller', async () => {
+            const { service, runUnchecked, resolve } = setup();
+            const fromCache = vi
+                .spyOn(service.projectModel, 'getExploreFromCache')
+                .mockResolvedValue({
+                    ...validExplore,
+                    tables: {
+                        ...validExplore.tables,
+                        a: {
+                            ...validExplore.tables.a,
+                            dimensions: {
+                                ...validExplore.tables.a.dimensions,
+                                dim1: {
+                                    ...validExplore.tables.a.dimensions.dim1,
+                                    requiredAttributes: { region: 'secret' },
+                                },
+                            },
+                        },
+                    },
+                });
+            vi.spyOn(service, 'getUserAttributes').mockResolvedValue({
+                userAttributes: {},
+                intrinsicUserAttributes: {},
+            } as AnyType);
+            const materializationRole = {
+                userAttributes: { region: ['secret'] },
+                intrinsicUserAttributes: {},
+            };
+            try {
+                await expect(
+                    resolve(sessionAccount, {
+                        context:
+                            QueryExecutionContext.PRE_AGGREGATE_MATERIALIZATION,
+                        materializationRole,
+                    }),
+                ).resolves.toEqual({ region: 'EU' });
+                expect(runUnchecked).toHaveBeenCalledWith(
+                    expect.objectContaining({ materializationRole }),
+                    projectSummary.organizationUuid,
+                );
+            } finally {
+                fromCache.mockRestore();
+            }
+        });
 
         const accountWith = (
             rules: { subject: string; action: string[] }[],
