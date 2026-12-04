@@ -7,9 +7,10 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { type ApiClient } from '../helpers/api-client';
 import { login } from '../helpers/auth';
 
-const url = '/api/v1/org/notification-preferences';
-
-describe('Organization notification preferences', () => {
+describe.each([
+    '/api/v1/org/notification-preferences',
+    '/api/v1/user/me/notification-preferences',
+])('%s', (url) => {
     let admin: ApiClient;
 
     beforeAll(async () => {

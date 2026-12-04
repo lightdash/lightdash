@@ -30,8 +30,13 @@
 }
 
 .list > * + *,
-.footer {
+.footer,
+.settings {
     border-top: 1px solid var(--mantine-color-default-border);
+}
+
+.settings {
+    border-radius: 0;
 }
 
 .footer {

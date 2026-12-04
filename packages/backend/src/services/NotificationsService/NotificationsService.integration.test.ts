@@ -61,6 +61,12 @@ const accountIn = (
 
 const admin = accountIn(ORGANIZATION, { canManage: true });
 
+const accountOf = (userUuid: string): SessionAccount =>
+    fromSession(
+        { ...defaultSessionUser, organizationUuid: ORGANIZATION, userUuid },
+        'session-cookie',
+    );
+
 const commentEmails = (enabled: boolean) => ({
     category: NotificationCategory.COMMENTS,
     channel: NotificationChannelId.EMAIL,
@@ -340,6 +346,76 @@ describe('organization notification preferences', () => {
     });
 });
 
+describe('personal notification preferences', () => {
+    const turnOnForEveryone = (enabled: boolean) =>
+        service.updateOrganizationPreference(admin, commentEmails(enabled));
+
+    const statusFor = async (userUuid: string) =>
+        (await service.getUserPreferences(accountOf(userUuid))).map(
+            ({ status }) => status,
+        );
+
+    it('turn comment emails off and on again for one user only', async () => {
+        await turnOnForEveryone(true);
+
+        await service.updateUserPreference(
+            accountOf(EDITOR),
+            commentEmails(false),
+        );
+        expect(await statusFor(EDITOR)).toEqual(['off']);
+        expect(await statusFor(VIEWER)).toEqual(['on']);
+
+        await service.updateUserPreference(
+            accountOf(EDITOR),
+            commentEmails(true),
+        );
+        expect(await statusFor(EDITOR)).toEqual(['on']);
+    });
+
+    it('cannot turn on what the organization has off', async () => {
+        await service.updateUserPreference(
+            accountOf(EDITOR),
+            commentEmails(true),
+        );
+
+        expect(await statusFor(EDITOR)).toEqual(['off_for_organization']);
+    });
+
+    it('stay off when an admin turns the organization off and on again', async () => {
+        await turnOnForEveryone(true);
+        await service.updateUserPreference(
+            accountOf(EDITOR),
+            commentEmails(false),
+        );
+
+        await turnOnForEveryone(false);
+        expect(await statusFor(EDITOR)).toEqual(['off_for_organization']);
+        await turnOnForEveryone(true);
+        expect(await statusFor(EDITOR)).toEqual(['off']);
+    });
+
+    it('say when the channel is not available', async () => {
+        await turnOnForEveryone(true);
+        channel.available = false;
+
+        expect(await statusFor(EDITOR)).toEqual(['channel_unavailable']);
+    });
+
+    it('are deleted with the user', async () => {
+        await service.updateUserPreference(
+            accountOf(EDITOR),
+            commentEmails(false),
+        );
+        await transaction(UserTableName).where('user_uuid', EDITOR).delete();
+
+        expect(
+            await transaction(NotificationPreferencesTableName).where({
+                scope_uuid: EDITOR,
+            }),
+        ).toEqual([]);
+    });
+});
+
 describe('comment notifications', () => {
     const turnOnCommentEmails = () =>
         service.updateOrganizationPreference(admin, commentEmails(true));
@@ -364,6 +440,19 @@ describe('comment notifications', () => {
 
         expect(sentTo()).toEqual([]);
         expect(await storedStatuses()).toEqual({});
+    });
+
+    it('sends nothing to someone who turned it off for themselves', async () => {
+        await turnOnCommentEmails();
+        await service.updateUserPreference(
+            accountOf(EDITOR),
+            commentEmails(false),
+        );
+        await service.raise(commentMentioning(EDITOR, VIEWER));
+        await runQueuedJobs();
+
+        expect(sentTo()).toEqual([VIEWER]);
+        expect(await storedStatuses()).toEqual({ [VIEWER]: 'sent' });
     });
 
     it('sends one message to each mentioned user', async () => {

@@ -93,12 +93,21 @@ describe('EmailChannel', () => {
         expect(document.querySelector('blockquote')?.textContent).toBe(
             'Is this right?',
         );
-        const link = [...document.querySelectorAll('a')].find(
-            ({ textContent }) => textContent === 'View comment',
-        );
-        expect(link?.href).toBe(
-            'https://analytics.example.com/projects/project?tileUuid=tile',
-        );
+        expect(
+            [...document.querySelectorAll('a')].map((link) => [
+                link.textContent,
+                link.href,
+            ]),
+        ).toEqual([
+            [
+                'View comment',
+                'https://analytics.example.com/projects/project?tileUuid=tile',
+            ],
+            [
+                'Manage notifications',
+                'https://analytics.example.com/generalSettings/notifications',
+            ],
+        ]);
     });
 
     it('says the same in plain text, without markup', async () => {
@@ -113,6 +122,7 @@ describe('EmailChannel', () => {
                 'Weekly revenue › Orders',
                 'Is 1 < 2 & "right"?\nThanks',
                 'View comment: https://analytics.example.com/projects/project?tileUuid=tile',
+                'Manage notifications: https://analytics.example.com/generalSettings/notifications',
             ].join('\n\n'),
         );
     });

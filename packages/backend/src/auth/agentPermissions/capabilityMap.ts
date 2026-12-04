@@ -2228,6 +2228,12 @@ export const REST_OPERATION_CAPABILITIES = {
     'UserController.updateWarehouseCredentials': [
         AgentCapability.Administration,
     ],
+    'UserNotificationPreferencesController.getPreferences': [
+        AgentCapability.ReadDiscover,
+    ],
+    'UserNotificationPreferencesController.updatePreference': [
+        AgentCapability.Administration,
+    ],
     'UserService.verifyEmail': [AgentCapability.Administration],
     'UsersAvatarController.getUserAvatar': [AgentCapability.ReadDiscover],
     'ValidationController.dismiss': [AgentCapability.Administration],

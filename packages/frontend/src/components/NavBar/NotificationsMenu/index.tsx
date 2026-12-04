@@ -1,14 +1,17 @@
 import { subject } from '@casl/ability';
 import {
     assertUnreachable,
+    LightdashMode,
+    NOTIFICATION_SETTINGS_PATH,
     type Notification,
     NotificationResourceType,
     ValidationErrorType,
     type ValidationResponse,
 } from '@lightdash/common';
 import { getDefaultZIndex, Menu } from '@mantine/core';
-import { IconBell } from '@tabler/icons-react';
+import { IconBell, IconSettings } from '@tabler/icons-react';
 import { type FC, useMemo } from 'react';
+import { Link } from 'react-router';
 import { useAiAgentOrgPermission } from '../../../ee/features/aiCopilot/hooks/useAiAgentPermission';
 import { useContentReviewAvailability } from '../../../ee/features/contentReview/hooks/useContentReviewAvailability';
 import { useDashboardCommentsCheck } from '../../../features/comments';
@@ -51,7 +54,7 @@ export const NotificationsMenu: FC<{
     const menuProps = useNavBarMenuProps();
     const triggerMenuProps = useNavTriggerMenuProps();
     const { Trigger } = useNavLayout();
-    const { user } = useApp();
+    const { health, user } = useApp();
 
     // Validator notifications
     const { data: validationData } = useValidation(projectUuid, user, false);
@@ -230,6 +233,16 @@ export const NotificationsMenu: FC<{
                     markingRead={markAllRead.isLoading}
                     markReadFailed={markAllRead.isError}
                 />
+                {health.data?.mode !== LightdashMode.DEMO && (
+                    <Menu.Item
+                        component={Link}
+                        to={NOTIFICATION_SETTINGS_PATH}
+                        className={classes.settings}
+                        leftSection={<MantineIcon icon={IconSettings} />}
+                    >
+                        Manage notifications
+                    </Menu.Item>
+                )}
             </Menu.Dropdown>
         </Menu>
     ) : null;

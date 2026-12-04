@@ -1,5 +1,6 @@
 import {
     assertUnreachable,
+    NOTIFICATION_SETTINGS_PATH,
     type NotificationSubject,
     type SessionUser,
 } from '@lightdash/common';
@@ -79,6 +80,7 @@ export class EmailChannel implements NotificationChannel {
             `<p><strong>${toHtml(getLocation(subject))}</strong></p>`,
             `<blockquote>${toHtml(body)}</blockquote>`,
             `[${link.label}](${this.siteUrl}${link.path})`,
+            `<small>[Manage notifications](${this.siteUrl}${NOTIFICATION_SETTINGS_PATH})</small>`,
         ].join('\n\n');
     }
 
@@ -93,6 +95,7 @@ export class EmailChannel implements NotificationChannel {
             getLocation(subject),
             body,
             `${link.label}: ${this.siteUrl}${link.path}`,
+            `Manage notifications: ${this.siteUrl}${NOTIFICATION_SETTINGS_PATH}`,
         ].join('\n\n');
     }
 }

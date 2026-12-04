@@ -273,6 +273,8 @@ export const OAUTH_UNCHECKED_OPERATIONS = {
     'UserController.deleteWarehouseCredentials': 'write',
     'UserAvatarController.updateMyAvatar': 'write',
     'UserAvatarController.deleteMyAvatar': 'write',
+    'UserNotificationPreferencesController.getPreferences': 'read',
+    'UserNotificationPreferencesController.updatePreference': 'write',
     'UsersAvatarController.getUserAvatar': 'read',
     'GoogleDriveController.get': 'read',
     'DeployController.addDeployBatch': 'write',

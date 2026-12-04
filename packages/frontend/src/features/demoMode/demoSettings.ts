@@ -8,6 +8,7 @@ const SETTINGS_BASE = '/generalSettings';
 const DEMO_HIDDEN_SETTINGS_ROUTES = [
     '/profile',
     '/password',
+    '/notifications',
     '/myWarehouseConnections',
     '/myAgentConnections',
     '/personalAccessTokens',
