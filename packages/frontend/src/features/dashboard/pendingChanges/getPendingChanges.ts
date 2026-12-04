@@ -88,7 +88,7 @@ const tileTypeName = (type: DashboardTileTypes): string => {
         case DashboardTileTypes.DATA_APP:
             return 'Data app';
         case DashboardTileTypes.COMPOSER_CHART:
-            return 'Composer chart';
+            return 'Fusion query';
         default:
             return assertUnreachable(type, `Unknown tile type ${type}`);
     }

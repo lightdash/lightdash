@@ -1981,7 +1981,7 @@ export default class SchedulerTask {
                                 chartName:
                                     tile.properties.title ||
                                     tile.properties.chartName ||
-                                    'Unknown Composer Chart',
+                                    'Unknown fusion query',
                                 type: 'composer_chart' as const,
                             };
                         });
@@ -7512,7 +7512,7 @@ export default class SchedulerTask {
             .catch((error) => {
                 if (error instanceof FeatureNotEnabledError) {
                     throw new ForbiddenError(
-                        'Not included: composer charts are not enabled for this account',
+                        'Not included: saved fusion queries are not enabled for this account',
                     );
                 }
                 throw error;
@@ -7523,7 +7523,7 @@ export default class SchedulerTask {
         );
         if (!queryUuid) {
             throw new UnexpectedServerError(
-                'The composer chart run returned no result to export',
+                'The fusion query run returned no result to export',
             );
         }
         const { fileUrl, s3FileUrl } =

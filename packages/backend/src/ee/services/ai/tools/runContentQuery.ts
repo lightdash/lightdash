@@ -453,7 +453,7 @@ export const getRunContentQuery = ({
         args: ComposerChartRunRef,
     ): Promise<RunContentQueryResult> => {
         try {
-            await updateProgress('Running composer chart...');
+            await updateProgress('Running fusion query...');
 
             if (!enableDataAccess) {
                 const composerChart = await getComposerChart(args);

@@ -304,7 +304,7 @@ export const getRunComposerQueries = ({
                     await renderState({ kind: 'running', sql: approvalSql });
                 }
 
-                await updateProgress('Running composer queries...');
+                await updateProgress('Running fusion queries...');
 
                 const [run, review] = await Promise.all([
                     runComposerQueries({
@@ -403,7 +403,7 @@ export const getRunComposerQueries = ({
                     });
                 }
 
-                const artifactTitle = title ?? 'Composer query results';
+                const artifactTitle = title ?? 'Fusion query results';
                 const metadata: ToolComposerQueriesSuccessMetadata = {
                     status: 'success',
                     queryUuid: terminal.queryUuid,

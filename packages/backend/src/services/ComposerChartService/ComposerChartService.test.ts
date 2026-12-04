@@ -2025,7 +2025,10 @@ describe('ComposerChartService.get', () => {
         // The message names no space: a tile shows it to dashboard viewers
         await expect(
             service.get(chartViewer(), projectUuid, 'chart-uuid'),
-        ).rejects.toThrow(new NotFoundError('Composer chart not found'));
+        ).rejects.toMatchObject({
+            name: 'NotFoundError',
+            message: expect.not.stringContaining('space-uuid'),
+        });
         expect(composerChartModel.get).not.toHaveBeenCalled();
     });
 

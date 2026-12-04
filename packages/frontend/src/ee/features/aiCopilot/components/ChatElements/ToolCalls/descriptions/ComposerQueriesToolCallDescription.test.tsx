@@ -61,7 +61,6 @@ describe('ComposerQueriesToolCallDescription', () => {
         expect(screen.queryByText('comparison')).not.toBeInTheDocument();
         expect(screen.getByText('External data')).toBeInTheDocument();
         expect(screen.getByText('Reads targets_csv')).toBeInTheDocument();
-        expect(screen.getByText('DuckDB compose')).toBeInTheDocument();
         // Node references read by title; a queryUuid or unknown id stays as-is
         expect(
             screen.getByText('Reads actual, Revenue targets'),

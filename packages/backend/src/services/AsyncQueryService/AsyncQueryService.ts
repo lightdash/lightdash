@@ -12451,7 +12451,7 @@ export class AsyncQueryService extends ProjectService {
             account,
             projectUuid,
             authority,
-            'Compose SQL queries are not enabled',
+            'Fusion queries are not enabled',
         );
 
         // User SQL runs on a session whose credentials reach only the results
@@ -12459,7 +12459,7 @@ export class AsyncQueryService extends ProjectService {
         // run on: it is refused rather than given the whole bucket
         if (references === undefined || Object.keys(references).length === 0) {
             throw new ParameterError(
-                'A compose SQL query must reference at least one query result. Run SQL against the warehouse in the SQL runner instead.',
+                'SQL on the fusion query engine must reference at least one query result. Run SQL against the warehouse in the SQL runner instead.',
             );
         }
 
@@ -14947,7 +14947,7 @@ export class AsyncQueryService extends ProjectService {
             featureFlagId: FeatureFlags.ComposeSqlRunner,
         });
         if (!composeSqlFlag.enabled) {
-            throw new ForbiddenError('Compose SQL queries are not enabled');
+            throw new ForbiddenError('Fusion queries are not enabled');
         }
 
         const projectSummary = await this.projectModel.getSummary(projectUuid);
