@@ -940,7 +940,7 @@ const getContentTypeConfig = (
         case 'composerCharts':
             return {
                 endpoint: `/api/v1/projects/${projectId}/code/composerCharts`,
-                displayName: 'Fusion queries',
+                displayName: 'fusion queries',
                 supportsLanguageMap: false,
             };
         default:
