@@ -35771,6 +35771,77 @@ describe('parameter data defaults', () => {
         );
     });
 
+    test('a data default read only by a filter value is reported as used', async () => {
+        const { service, composerOf } = harness([regionFromData]);
+
+        await service.executeAsyncMetricQuery({
+            account: sessionAccount,
+            projectUuid,
+            context: QueryExecutionContext.EXPLORE,
+            parameters: {},
+            metricQuery: {
+                ...metricQueryMock,
+                exploreName: attributeScopedExplore.name,
+                dimensions: ['a_dim1'],
+                metrics: [],
+                sorts: [],
+                filters: {
+                    dimensions: {
+                        id: 'root',
+                        and: [
+                            {
+                                id: 'rule',
+                                target: { fieldId: 'a_dim1' },
+                                operator: FilterOperator.EQUALS,
+                                values: ['${ld.parameters.region}'],
+                            },
+                        ],
+                    },
+                },
+            },
+        });
+
+        expect(composerOf(1).getSql({ columnLimit: 100 })).toContain("'EU'");
+        expect(composerOf(1).getUsedParameters()).toEqual({ region: 'EU' });
+        expect(composerOf(1).getParameterReferences()).toEqual(['region']);
+    });
+
+    test('a static default read only by a filter value is still not reported', async () => {
+        const { service, composerOf } = harness([
+            { name: 'region', config: { label: 'Region', default: 'US' } },
+        ]);
+
+        await service.executeAsyncMetricQuery({
+            account: sessionAccount,
+            projectUuid,
+            context: QueryExecutionContext.EXPLORE,
+            parameters: { region: 'US' },
+            metricQuery: {
+                ...metricQueryMock,
+                exploreName: attributeScopedExplore.name,
+                dimensions: ['a_dim1'],
+                metrics: [],
+                sorts: [],
+                filters: {
+                    dimensions: {
+                        id: 'root',
+                        and: [
+                            {
+                                id: 'rule',
+                                target: { fieldId: 'a_dim1' },
+                                operator: FilterOperator.EQUALS,
+                                values: ['${ld.parameters.region}'],
+                            },
+                        ],
+                    },
+                },
+            },
+        });
+
+        expect(composerOf(0).getUsedParameters()).toEqual({});
+        expect(composerOf(0).getParameterReferences()).toEqual([]);
+    });
+
     test('a required filter on the model that references a data default is looked up before the query compiles', async () => {
         const { service, composerOf, executeAsyncQuery, results } = harness([
             {

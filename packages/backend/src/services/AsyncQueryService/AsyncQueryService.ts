@@ -7033,6 +7033,7 @@ export class AsyncQueryService extends ProjectService {
             preloadedProjectTimezone,
         });
 
+        const dataDefaultParameters: string[] = [];
         const buildComposer = (
             composerParameters: ParametersValuesMap | undefined,
         ) =>
@@ -7059,6 +7060,7 @@ export class AsyncQueryService extends ProjectService {
                     underlyingDataMetricId,
                     displayTimezone,
                     queryExecutionContext: context,
+                    dataDefaultParameters: [...dataDefaultParameters],
                 },
             );
         // Fills in the named parameters that were not sent and default from the data; an explicit empty value counts as sent
@@ -7079,6 +7081,7 @@ export class AsyncQueryService extends ProjectService {
                     `its SQL references parameter "${pending[0]}", which also takes its default from the data`,
                 );
             }
+            dataDefaultParameters.push(...pending);
             return {
                 ...values,
                 ...(await this.resolveParameterDataDefaults({

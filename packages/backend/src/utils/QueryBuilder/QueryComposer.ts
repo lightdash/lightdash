@@ -84,6 +84,8 @@ export type QueryComposerContext = {
      * Not a compile input — `timezone` drives SQL. SQL charts set it to null.
      */
     displayTimezone?: string | null;
+    /** Parameters filled from their data defaults; reported even when only a filter value reads them. */
+    dataDefaultParameters?: string[];
 };
 
 /**
@@ -333,11 +335,26 @@ export class QueryComposer {
     }
 
     getUsedParameters(): ParametersValuesMap {
-        return this.compile().usedParameters;
+        const { parameters, dataDefaultParameters = [] } = this.context;
+        return {
+            ...Object.fromEntries(
+                dataDefaultParameters.flatMap((name) =>
+                    parameters?.[name] === undefined
+                        ? []
+                        : [[name, parameters[name]]],
+                ),
+            ),
+            ...this.compile().usedParameters,
+        };
     }
 
     getParameterReferences(): string[] {
-        return Array.from(this.compile().parameterReferences);
+        return Array.from(
+            new Set([
+                ...this.compile().parameterReferences,
+                ...(this.context.dataDefaultParameters ?? []),
+            ]),
+        );
     }
 
     getMissingParameterReferences(): string[] {
