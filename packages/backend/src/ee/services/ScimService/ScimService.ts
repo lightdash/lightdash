@@ -115,7 +115,11 @@ const applyGroupPatch = (
                 ),
             };
         }
-        return scimPatch(patchedGroup, [operation]) as ScimGroup;
+        // The patch library drops members once nobody is left
+        return {
+            members: [],
+            ...(scimPatch(patchedGroup, [operation]) as ScimGroup),
+        };
     }, group);
 
 export class ScimService extends BaseService {
