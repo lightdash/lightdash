@@ -2627,14 +2627,13 @@ describe('AsyncQueryService', () => {
             expect(JSON.parse(submitted.cacheKeySql).connectionUuid).toBe(
                 CONNECTION_UUID,
             );
-            expect(
-                submitted.toResult({
-                    rows: [
-                        { sessionDefaultChannelGroup: 'Direct', sessions: 5 },
-                    ],
-                    columns: [],
-                }).rows,
-            ).toEqual([{ [channel]: 'Direct', [sessions]: 5 }]);
+            const shaped = await submitted.toResult({
+                rows: [{ sessionDefaultChannelGroup: 'Direct', sessions: 5 }],
+                columns: [],
+            });
+            expect(shaped.rows).toEqual([
+                { [channel]: 'Direct', [sessions]: 5 },
+            ]);
         });
 
         test('passes the live explore so its results are fingerprinted like the read check', async () => {
