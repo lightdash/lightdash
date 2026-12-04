@@ -1,6 +1,7 @@
 import { subject } from '@casl/ability';
 import {
     ForbiddenError,
+    getReferencedParameterName,
     KnexPaginateArgs,
     type Account,
 } from '@lightdash/common';
@@ -56,7 +57,23 @@ export class ProjectParametersService extends BaseService {
             throw new ForbiddenError();
         }
 
-        return this.projectParametersModel.find(projectUuid, names);
+        if (!names) return this.projectParametersModel.find(projectUuid);
+        // `period.start` is read from the `period` date_range parameter
+        const rows = await this.projectParametersModel.find(projectUuid, [
+            ...new Set(
+                names.flatMap((name) => [
+                    name,
+                    name.replace(/\.(start|end)$/, ''),
+                ]),
+            ),
+        ]);
+        const definitions = Object.fromEntries(
+            rows.map(({ name, config }) => [name, config]),
+        );
+        const wanted = new Set(
+            names.map((name) => getReferencedParameterName(name, definitions)),
+        );
+        return rows.filter(({ name }) => wanted.has(name));
     }
 
     async findProjectParametersPaginated(
