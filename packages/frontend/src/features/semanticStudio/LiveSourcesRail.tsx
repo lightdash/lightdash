@@ -3,7 +3,6 @@ import { IconChevronRight } from '@tabler/icons-react';
 import { type FC } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
 import TruncatedText from '../../components/common/TruncatedText';
-import { AddSourceButton } from './AddSourceButton';
 import { nodeKey, type Explore, type TreeNode } from './model';
 import { KindIcon, NodeIcon } from './shared';
 import { useAddSource } from './useAddSource';
@@ -132,17 +131,22 @@ export const LiveSourcesRail: FC<{
     );
 };
 
-/** With no live source yet, the entry offers to add one where its count would be. */
+/** With no live source yet, the entry opens their page, which offers the integrations. */
 export const LiveSourcesAddEntry: FC<{ view: ViewModel }> = ({ view }) => {
     const { options } = useAddSource(view, 'live');
     if (options.length === 0) return null;
+    const ref = { type: 'kind' as const, kind: 'live' as const };
     return (
-        <Box className={classes.row} data-static>
+        <button
+            type="button"
+            className={classes.row}
+            data-selected={view.selectedKey === nodeKey(ref)}
+            onClick={() => view.select(ref)}
+        >
             <KindIcon kind="live" size={14} />
             <Text truncate inherit fw={500} flex={1}>
                 Live sources
             </Text>
-            <AddSourceButton view={view} kind="live" />
-        </Box>
+        </button>
     );
 };
