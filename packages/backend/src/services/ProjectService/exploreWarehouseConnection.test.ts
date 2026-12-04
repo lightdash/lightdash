@@ -241,18 +241,41 @@ describe('getStartOfWeekByExplore', () => {
         expect(getWarehouseCredentialsForBinding).not.toHaveBeenCalled();
     });
 
-    it('reads no connection for explores that do not read the project range', async () => {
-        const { service, getWarehouseCredentialsForBinding, getCredentials } =
-            buildService({
+    it.each([
+        {
+            readsRangeIn: 'its sql_from',
+            target: {
+                ...events,
+                baseTable: 'events',
+                tables: {
+                    events: {
+                        name: 'events',
+                        sqlTable:
+                            '(SELECT * FROM events WHERE day <= ${ld.parameters.period.end})',
+                        parameterReferences: [],
+                        dimensions: {},
+                        metrics: {},
+                    } as unknown as Explore['tables'][string],
+                },
+            },
+        },
+        // A table calculation lives in the query, not the explore
+        { readsRangeIn: 'a table calculation', target: events },
+    ])(
+        'reads the connection of an explore whose range is read in $readsRangeIn',
+        async ({ target }) => {
+            const { service } = buildService({
                 projectRanges: true,
-                extraCredentials: Promise.reject(new Error('retired')),
+                extraCredentials: Promise.resolve({
+                    type: WarehouseTypes.TRINO,
+                    startOfWeek: WeekDay.FRIDAY,
+                }),
             });
-        await expect(
-            service.getStartOfWeekByExplore('p', [explore, events]),
-        ).resolves.toEqual({});
-        expect(getWarehouseCredentialsForBinding).not.toHaveBeenCalled();
-        expect(getCredentials).not.toHaveBeenCalled();
-    });
+            await expect(
+                service.getStartOfWeekByExplore('p', [target]),
+            ).resolves.toEqual({ events: WeekDay.FRIDAY });
+        },
+    );
 
     it('falls back to adapter defaults when the connection map cannot be read', async () => {
         const { service } = buildService({

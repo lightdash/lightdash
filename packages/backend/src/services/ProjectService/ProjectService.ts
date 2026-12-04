@@ -123,6 +123,7 @@ import {
     getDimensions,
     getEffectiveParameterDefinitions,
     getErrorMessage,
+    getExploreParameterDefinitions,
     getFieldFormatOverrideProps,
     getHandWrittenAdditionalMetrics,
     getHiddenFilterableFieldIds,
@@ -141,7 +142,6 @@ import {
     getParameterReferences,
     getPersonSignIn,
     getPreAggregateExploreName,
-    getReferencedExploreParameterDefinitions,
     getReferencedParameterName,
     getRequestMethod,
     getTimezoneLabel,
@@ -2402,8 +2402,8 @@ export class ProjectService
     }
 
     /**
-     * The week start of each of `explores` that reads a date range, from its
-     * own connection. Any read error falls back to the explore's adapter
+     * The week start of each of `explores` a date range can resolve on, from
+     * its own connection. Any read error falls back to the explore's adapter
      * default instead of failing the caller.
      */
     async getStartOfWeekByExplore(
@@ -2429,18 +2429,17 @@ export class ProjectService
         projectUuid: string,
         explores: Explore[],
     ): Promise<Record<string, WeekDay | null>> {
-        const projectDefinitions = Object.fromEntries(
-            (await this.projectParametersModel.find(projectUuid)).map(
-                ({ name, config }) => [name, config],
-            ),
-        );
-        const rangeExplores = explores.filter((explore) =>
-            Object.values(
-                getReferencedExploreParameterDefinitions(
-                    explore,
-                    projectDefinitions,
+        // SQL, custom fields and table calculations can read a project range
+        // from any explore, so a project range reads every explore's week
+        const projectHasRange = (
+            await this.projectParametersModel.find(projectUuid)
+        ).some(({ config }) => config.type === 'date_range');
+        const rangeExplores = explores.filter(
+            (explore) =>
+                projectHasRange ||
+                Object.values(getExploreParameterDefinitions(explore)).some(
+                    ({ type }) => type === 'date_range',
                 ),
-            ).some(({ type }) => type === 'date_range'),
         );
         if (rangeExplores.length === 0) return {};
         const connectionByExplore =
