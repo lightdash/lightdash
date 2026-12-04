@@ -34,37 +34,21 @@ export const resolveReviewJudgeModel = async ({
     orgAiCopilotConfigResolver: ReviewJudgeConfigResolver;
     instanceCopilotConfig: LightdashConfig['ai']['copilot'];
 }) => {
-    if (credentialUuid) {
-        // Pins are Bedrock-only, so the pinned credential's overlay replaces
-        // the provider set with Bedrock alone; a judge model the credential
-        // cannot serve fails closed rather than falling back out of region.
+    // Pins are Bedrock-only, so their overlay replaces the provider set with
+    // Bedrock alone; an unreadable credential, or a judge model it cannot
+    // serve, fails closed rather than falling back out of region.
+    if (
+        credentialUuid ||
+        (await orgAiCopilotConfigResolver.isOrgBedrockRouted(
+            organizationUuid,
+            projectUuid,
+        ))
+    ) {
         const copilotConfig = await orgAiCopilotConfigResolver.getCopilotConfig(
-            {
-                organizationUuid,
-                projectUuid: null,
-                credentialUuid,
-            },
+            { organizationUuid, projectUuid, credentialUuid },
         );
         const model = getModel(copilotConfig, {
             provider: copilotConfig.defaultProvider,
-            useFastModel: true,
-        });
-        return { copilotConfig, model };
-    }
-
-    // Fails closed on an unreadable project credential instead of judging on
-    // the organization default or the instance provider.
-    if (
-        await orgAiCopilotConfigResolver.isOrgBedrockRouted(
-            organizationUuid,
-            projectUuid,
-        )
-    ) {
-        const copilotConfig = await orgAiCopilotConfigResolver.getCopilotConfig(
-            { organizationUuid, projectUuid, credentialUuid: null },
-        );
-        const model = getModel(copilotConfig, {
-            provider: 'bedrock',
             useFastModel: true,
         });
         return { copilotConfig, model };

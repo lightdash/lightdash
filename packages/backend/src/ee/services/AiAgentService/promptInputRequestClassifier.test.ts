@@ -203,7 +203,7 @@ describe('prompt input request classifier', () => {
             orgAiCopilotConfigResolver.getCopilotConfig,
         ).toHaveBeenCalledWith({
             organizationUuid: context.organizationUuid,
-            projectUuid: null,
+            projectUuid: context.projectUuid,
             credentialUuid: 'cred-tokyo',
         });
         expect(getModelMock).toHaveBeenCalledWith(
