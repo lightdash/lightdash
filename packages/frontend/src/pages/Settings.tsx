@@ -355,7 +355,7 @@ const Settings: FC = () => {
                 element: (
                     <SettingsPage
                         title="Notifications"
-                        description="Every notification is listed behind the bell. Choose where else people get it."
+                        description={`Notifications always show up in the app. Choose which ones are also emailed to everyone in ${organization.name}.`}
                     >
                         <OrganizationNotificationDefaults
                             organizationName={organization.name}

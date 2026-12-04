@@ -1,7 +1,6 @@
 import { NotificationCategory, NotificationChannelId } from '@lightdash/common';
 import {
     Anchor,
-    Badge,
     Group,
     Loader,
     Switch,
@@ -9,19 +8,15 @@ import {
     Text,
     Title,
 } from '@mantine/core';
-import { IconUsers } from '@tabler/icons-react';
 import { type FC } from 'react';
 import {
     useOrganizationNotificationPreferences,
     useUpdateOrganizationNotificationPreference,
 } from '../../../hooks/organization/useOrganizationNotificationPreferences';
 import InlineErrorState from '../../common/InlineErrorState';
-import MantineIcon from '../../common/MantineIcon';
-import { SettingsSection } from '../../common/Settings/SettingLayout';
 import { SettingsCard } from '../../common/Settings/SettingsCard';
-import TruncatedText from '../../common/TruncatedText';
 
-const CommentEmails: FC<{ organizationName: string }> = ({
+const OrganizationNotificationDefaults: FC<{ organizationName: string }> = ({
     organizationName,
 }) => {
     const preferences = useOrganizationNotificationPreferences();
@@ -36,7 +31,7 @@ const CommentEmails: FC<{ organizationName: string }> = ({
     if (!commentEmails) {
         return preferences.isError ? (
             <InlineErrorState
-                message="Couldn't load the organization defaults."
+                message="Couldn't load the notification settings."
                 onRetry={() => preferences.refetch()}
             />
         ) : (
@@ -83,7 +78,7 @@ const CommentEmails: FC<{ organizationName: string }> = ({
                         <Table.Td>
                             <Title order={6}>Comments</Title>
                             <Text c="dimmed" fz="xs">
-                                Someone is mentioned in a comment
+                                When someone is mentioned in a dashboard comment
                             </Text>
                         </Table.Td>
                         <Table.Td>
@@ -113,27 +108,5 @@ const CommentEmails: FC<{ organizationName: string }> = ({
         </SettingsCard>
     );
 };
-
-const OrganizationNotificationDefaults: FC<{ organizationName: string }> = ({
-    organizationName,
-}) => (
-    <SettingsSection
-        label="Organization defaults"
-        description="Turn a channel on for everyone."
-        titleAddon={
-            <Badge size="lg" leftSection={<MantineIcon icon={IconUsers} />}>
-                <TruncatedText
-                    maxWidth="100%"
-                    tooltipMaxWidth={300}
-                    fz="inherit"
-                >
-                    {`Everyone in ${organizationName}`}
-                </TruncatedText>
-            </Badge>
-        }
-    >
-        <CommentEmails organizationName={organizationName} />
-    </SettingsSection>
-);
 
 export default OrganizationNotificationDefaults;

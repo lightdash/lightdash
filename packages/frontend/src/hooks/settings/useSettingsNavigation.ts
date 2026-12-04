@@ -435,12 +435,13 @@ export const useSettingsNavigation = (
                 label: 'Notifications',
                 to: '/generalSettings/organizationNotifications',
                 icon: IconBell,
-                keywords: ['email', 'comments', 'mentions', 'alerts'],
-                pageSections: [
-                    {
-                        title: 'Organization defaults',
-                        keywords: ['everyone', 'email'],
-                    },
+                keywords: [
+                    'organization',
+                    'everyone',
+                    'email',
+                    'comments',
+                    'mentions',
+                    'alerts',
                 ],
                 children: [],
                 exact: true,
