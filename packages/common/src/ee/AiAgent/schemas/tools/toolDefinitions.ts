@@ -343,6 +343,7 @@ import {
     toolReadPinnedThreadOutputSchema,
 } from './toolReadPinnedThreadArgs';
 import {
+    mcpRenderChartComposerStructuredOutputSchema,
     TOOL_RENDER_CHART_COMPOSER_DESCRIPTION,
     toolRenderChartComposerArgsSchema,
     toolRenderChartComposerArgsSchemaTransformed,
@@ -886,7 +887,7 @@ export const renderChartComposerToolDefinition: ToolDefinitionWithMcpOutput<
     typeof toolRenderChartComposerArgsSchema,
     typeof toolRenderChartComposerArgsSchemaTransformed,
     undefined,
-    typeof mcpRenderChartStructuredOutputSchema
+    typeof mcpRenderChartComposerStructuredOutputSchema
 > = defineTool({
     name: 'renderChart',
     title: 'Render chart',
@@ -896,7 +897,7 @@ export const renderChartComposerToolDefinition: ToolDefinitionWithMcpOutput<
     inputSchemaTransformed: toolRenderChartComposerArgsSchemaTransformed,
     mcp: {
         annotations: readOnlyAnnotations,
-        structuredContentSchema: mcpRenderChartStructuredOutputSchema,
+        structuredContentSchema: mcpRenderChartComposerStructuredOutputSchema,
     },
 });
 

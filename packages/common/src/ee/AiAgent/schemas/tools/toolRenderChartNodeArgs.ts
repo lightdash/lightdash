@@ -2,6 +2,11 @@ import { z } from 'zod';
 import { composerBuiltinChartVizConfigSchemaV1 } from './composerChartVizConfigSchema';
 import { MCP_ARTIFACT_INTEGRATION_NOTE } from './toolMcpQueryResultDescription';
 import {
+    createMcpStructuredOutputSchema,
+    mcpRenderChartResultSchema,
+    mcpRenderChartRunningResultSchema,
+} from './toolQueryResultSchemas';
+import {
     toolRenderChartArgsSchema,
     toolRenderChartArgsSchemaTransformed,
     type ToolRenderChartArgsTransformed,
@@ -46,6 +51,29 @@ export const toolRenderChartComposerArgsSchema =
         queryUuid: toolRenderChartArgsSchema.shape.queryUuid.optional(),
         node: toolRenderChartNodeSchema.optional(),
     });
+
+const { shape: runningShape } = mcpRenderChartRunningResultSchema;
+
+/** The classic output, with a running node's next step described too. */
+export const mcpRenderChartComposerStructuredOutputSchema =
+    createMcpStructuredOutputSchema(
+        z.union([
+            mcpRenderChartResultSchema,
+            mcpRenderChartRunningResultSchema
+                .extend({
+                    status: runningShape.status.describe(
+                        'The chart is not drawn yet. For a queryUuid call, call render_chart again with the same arguments. For a node, poll get_query_result with the queryUuid below.',
+                    ),
+                    queryUuid: runningShape.queryUuid.describe(
+                        "The queryUuid render_chart was called with, or the node's running query.",
+                    ),
+                    nextPollAfterMs: runningShape.nextPollAfterMs.describe(
+                        'Suggested delay before that next call.',
+                    ),
+                })
+                .describe('The chart is not drawn yet: its query is running.'),
+        ]),
+    );
 
 /** What one composer-path render_chart call draws: a run_metric_query result or a query node. */
 export type ToolRenderChartTarget =

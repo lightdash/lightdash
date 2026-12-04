@@ -632,27 +632,27 @@ A custom chart type is chosen the same way: by its own description first, then a
             },
             {
               "additionalProperties": false,
-              "description": "The chart is not drawn yet because its grouped query is running.",
+              "description": "The chart is not drawn yet: its query is running.",
               "properties": {
                 "heartbeatAt": {
                   "description": "ISO timestamp for when Lightdash last checked this async query and confirmed it is still running.",
                   "type": "string",
                 },
                 "nextPollAfterMs": {
-                  "description": "Suggested delay before calling render_chart again.",
+                  "description": "Suggested delay before that next call.",
                   "exclusiveMinimum": 0,
                   "maximum": 9007199254740991,
                   "type": "integer",
                 },
                 "queryUuid": {
-                  "description": "The queryUuid render_chart was called with.",
+                  "description": "The queryUuid render_chart was called with, or the node's running query.",
                   "format": "uuid",
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                   "type": "string",
                 },
                 "status": {
                   "const": "running",
-                  "description": "Present while the grouped query for the chart is still running. Call render_chart again with the same arguments.",
+                  "description": "The chart is not drawn yet. For a queryUuid call, call render_chart again with the same arguments. For a node, poll get_query_result with the queryUuid below.",
                   "type": "string",
                 },
               },
