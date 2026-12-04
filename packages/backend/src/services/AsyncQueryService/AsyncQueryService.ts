@@ -3017,12 +3017,20 @@ export class AsyncQueryService extends ProjectService {
             totalRowCount,
         });
 
+        const formatParameters =
+            queryHistory.usedParameters ||
+            queryHistory.requestParameters.resolvedDateRanges
+                ? getFormatParameterValues(
+                      queryHistory.usedParameters ?? undefined,
+                      queryHistory.requestParameters.resolvedDateRanges,
+                  )
+                : undefined;
         const formatter = (row: Record<string, unknown>) =>
             formatRow(
                 row,
                 queryHistory.fields,
                 queryHistory.pivotValuesColumns,
-                undefined,
+                formatParameters,
                 displayTimezone ?? undefined,
             );
 

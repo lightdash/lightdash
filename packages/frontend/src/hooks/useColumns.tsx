@@ -25,6 +25,7 @@ import {
     type Metric,
     type ParametersValuesMap,
     type RawResultRow,
+    type ResolvedDateRanges,
     type ResultRow,
     type ResultValue,
     type TableCalculation,
@@ -83,6 +84,7 @@ import classes from './useColumns.module.css';
 import { useExplore } from './useExplore';
 import { useExplorerQuery } from './useExplorerQuery';
 import { useFormatParameterValues } from './useFormatParameterValues';
+import { type InfiniteQueryResults } from './useQueryResults';
 
 export { getJsonCellValue, getJsonLikeString };
 
@@ -491,6 +493,30 @@ export const getJsonValueCell = (
     parameters?: ParametersValuesMap,
 ) => getValueCell(info, parameters, { enableJsonViewer: true });
 
+type RunDateRanges = Pick<InfiniteQueryResults, 'resolvedDateRanges'>;
+
+/** Dates of the run whose rows the results table shows: the unpivoted run when the chart run is pivoted. */
+export const getTableRowsResolvedDateRanges = ({
+    mergeResults,
+    unpivotedEnabled,
+    unpivotedQueryResults,
+    queryResults,
+}: {
+    mergeResults: {
+        results: RunDateRanges;
+        unpivotedResults: RunDateRanges | null;
+    } | null;
+    unpivotedEnabled: boolean;
+    unpivotedQueryResults: RunDateRanges;
+    queryResults: RunDateRanges;
+}): ResolvedDateRanges | undefined => {
+    if (mergeResults)
+        return (mergeResults.unpivotedResults ?? mergeResults.results)
+            .resolvedDateRanges;
+    return (unpivotedEnabled ? unpivotedQueryResults : queryResults)
+        .resolvedDateRanges;
+};
+
 export const useColumns = (): TableColumn[] => {
     const tableName = useExplorerSelector(selectTableName);
     const tableCalculations = useExplorerSelector(selectTableCalculations);
@@ -550,7 +576,12 @@ export const useColumns = (): TableColumn[] => {
 
     const parameters = useFormatParameterValues(
         useExplorerSelector(selectParameters),
-        (mergeResults?.results ?? queryResults).resolvedDateRanges,
+        getTableRowsResolvedDateRanges({
+            mergeResults,
+            unpivotedEnabled,
+            unpivotedQueryResults,
+            queryResults,
+        }),
     );
     // Format temporal cells in the flag-gated resolved timezone (null when
     // timezone support is off), never the chart's unresolved state timezone.

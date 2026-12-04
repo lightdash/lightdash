@@ -56,6 +56,7 @@ import {
     OrganizationAccessStatus,
     ParameterError,
     parameterRegex,
+    parseDateRangeDefault,
     PersistentDownloadFileAccessMode,
     PersonSignInProvider,
     PossibleAbilities,
@@ -10383,6 +10384,87 @@ describe('AsyncQueryService', () => {
             );
 
             // THEN: Test completed successfully - all critical behaviors verified
+        });
+
+        test('formats rows with the range dates the run resolved', async () => {
+            const period = parseDateRangeDefault('inThePast 7 days')!;
+            const revenue = {
+                fieldType: FieldType.METRIC,
+                type: MetricType.SUM,
+                name: 'revenue',
+                label: 'Revenue',
+                table: 'orders',
+                tableLabel: 'Orders',
+                sql: '',
+                hidden: false,
+                format: '${ld.parameters.period.end=="2026-12-05"?"$":"€"}0,0',
+            };
+            const queryHistory: QueryHistory = {
+                createdAt: new Date(),
+                organizationUuid: sessionAccount.organization.organizationUuid!,
+                createdByUserUuid: sessionAccount.user.id,
+                createdBy: sessionAccount.user.id,
+                createdByAccount: null,
+                createdByActorType: 'session',
+                queryUuid: 'range-query-uuid',
+                projectUuid,
+                status: QueryHistoryStatus.READY,
+                error: null,
+                erroredAt: null,
+                metricQuery: { ...metricQueryMock, timezone: undefined },
+                context: QueryExecutionContext.API,
+                fields: { orders_revenue: revenue },
+                compiledSql: 'SELECT 1',
+                warehouseQueryId: null,
+                warehouseQueryMetadata: null,
+                warehouseExecutionStats: null,
+                requestParameters: {
+                    ...({} as ExecuteAsyncQueryRequestParams),
+                    resolvedDateRanges: {
+                        period: { start: '2026-11-29', end: '2026-12-05' },
+                    },
+                },
+                usedParameters: { period },
+                totalRowCount: 1,
+                warehouseExecutionTimeMs: 5,
+                defaultPageSize: 10,
+                cacheKey: 'range-cache-key',
+                pivotConfiguration: null,
+                pivotTotalColumnCount: null,
+                pivotValuesColumns: null,
+                resultsFileName: 'range-results.jsonl',
+                resultsCreatedAt: new Date(),
+                resultsUpdatedAt: new Date(),
+                resultsExpiresAt: new Date(Date.now() + 60_000),
+                columns: {},
+                originalColumns: {},
+                preAggregateCompiledSql: null,
+                preAggregateExecution: null,
+                preAggregateFallbackReason: null,
+                processingStartedAt: null,
+                agentIdentity: null,
+            };
+            serviceWithCache.queryHistoryModel.get = vi
+                .fn()
+                .mockResolvedValue(queryHistory);
+            (serviceWithCache as AnyType).getResultsPageFromS3 = vi
+                .fn()
+                .mockImplementation(async (...args: AnyType[]) => ({
+                    rows: [args[5]({ orders_revenue: 1200 })],
+                }));
+
+            const result = await serviceWithCache.getAsyncQueryResults({
+                account: sessionAccount,
+                projectUuid,
+                queryUuid: 'range-query-uuid',
+                page: 1,
+                pageSize: 10,
+            });
+
+            expect(
+                result.status === QueryHistoryStatus.READY &&
+                    result.rows[0].orders_revenue.value.formatted,
+            ).toBe('$1,200');
         });
 
         test('serves DuckDB compose query columns from the persisted row without adding metadata', async () => {
