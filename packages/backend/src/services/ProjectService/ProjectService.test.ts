@@ -30669,6 +30669,174 @@ describe('per-source compile state', () => {
         });
     });
 
+    describe('Test & deploy with the flag off', () => {
+        const compileStarted = new Error('compile started');
+        const testAndDeploy = async ({
+            enabled,
+            sources,
+        }: {
+            enabled: boolean;
+            sources: ReturnType<typeof boundSource>[];
+        }) => {
+            const getAllSourcesWithBindings = vi.fn(async () => sources);
+            const getConnectionRoute = vi.fn(async () => {
+                throw compileStarted;
+            });
+            const tryJobStep = vi.fn(
+                async <T>(
+                    _jobUuid: string,
+                    _stepType: JobStepType,
+                    callback: () => Promise<T>,
+                ) => callback(),
+            );
+            const service = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+                {
+                    featureFlagModel: flagModel(enabled),
+                    jobModel: {
+                        ...jobModel,
+                        update: vi.fn(async () => undefined),
+                        tryJobStep,
+                    } as unknown as JobModel,
+                    projectModel: {
+                        ...projectModel,
+                        getWithSensitiveFields: vi.fn(async () => ({
+                            ...projectWithSensitiveFields,
+                            warehouseConnection:
+                                warehouseClientMock.credentials,
+                        })),
+                        getConnectionRoute,
+                    } as unknown as ProjectModel,
+                    projectDbtSourcesModel: {
+                        getAllSourcesWithBindings,
+                    } as unknown as ProjectDbtSourcesModel,
+                },
+            );
+            vi.spyOn(
+                service as unknown as {
+                    testProjectAdapter: () => Promise<unknown>;
+                },
+                'testProjectAdapter',
+            ).mockResolvedValue({
+                adapter: { destroy: vi.fn(async () => undefined) },
+                lease: { release: vi.fn(async () => undefined) },
+                warehouseCredentials: warehouseClientMock.credentials,
+                cachedWarehouse: {
+                    warehouseCatalog: undefined,
+                    onWarehouseCatalogChange: vi.fn(),
+                },
+                dbtVersionOption: DefaultSupportedDbtVersion,
+            });
+            const error = await service
+                .testAndCompileProject(
+                    {
+                        ...user,
+                        organizationUuid: 'organizationUuid',
+                        organizationName: 'Organization',
+                        organizationCreatedAt: new Date(),
+                    },
+                    projectWithSensitiveFields.projectUuid,
+                    RequestMethod.WEB_APP,
+                    'test-and-deploy-job',
+                    'project_connection_form',
+                )
+                .then(
+                    () => undefined,
+                    (thrown: unknown) => thrown,
+                );
+            return {
+                error,
+                tryJobStep,
+                getConnectionRoute,
+                getAllSourcesWithBindings,
+            };
+        };
+
+        test.each([
+            {
+                reason: 'its first source runs on another warehouse connection',
+                sources: [
+                    boundSource({
+                        isPrimary: true,
+                        warehouseConnectionUuid: 'replica',
+                    }),
+                ],
+            },
+            {
+                reason: 'it has a source that the Lightdash CLI deploys',
+                sources: [
+                    boundSource({ isPrimary: true }),
+                    {
+                        ...boundSource(),
+                        dbtConnection: { type: DbtProjectType.NONE },
+                    } as unknown as ReturnType<typeof boundSource>,
+                ],
+            },
+            {
+                reason: 'it has a source in GitLab',
+                sources: [
+                    boundSource({ isPrimary: true }),
+                    {
+                        ...boundSource(),
+                        dbtConnection: {
+                            type: DbtProjectType.GITLAB,
+                            personal_access_token: 'token',
+                            repository: 'team/repo',
+                            branch: 'main',
+                            project_sub_path: '/',
+                        },
+                    } as unknown as ReturnType<typeof boundSource>,
+                ],
+            },
+        ])(
+            'fails the compile step with the refresh text when $reason',
+            async ({ reason, sources }) => {
+                const { error, tryJobStep, getConnectionRoute } =
+                    await testAndDeploy({ enabled: false, sources });
+
+                expect(error).toEqual(
+                    new ParameterError(
+                        `This project uses per-source compile because ${reason}. Turn on the feature flag "individual-dbt-source-compile" to refresh it.`,
+                    ),
+                );
+                expect(tryJobStep).toHaveBeenCalledWith(
+                    'test-and-deploy-job',
+                    JobStepType.COMPILING,
+                    expect.any(Function),
+                );
+                expect(getConnectionRoute).not.toHaveBeenCalled();
+            },
+        );
+
+        test('compiles a project in none of the states as before', async () => {
+            const { error, getConnectionRoute } = await testAndDeploy({
+                enabled: false,
+                sources: [
+                    boundSource({ isPrimary: true }),
+                    boundSource({ semanticLayer: 'lightdash' }),
+                ],
+            });
+
+            expect(error).toBe(compileStarted);
+            expect(getConnectionRoute).toHaveBeenCalled();
+        });
+
+        test('does not check the sources when the flag is on', async () => {
+            const { error, getAllSourcesWithBindings } = await testAndDeploy({
+                enabled: true,
+                sources: [
+                    boundSource({
+                        isPrimary: true,
+                        warehouseConnectionUuid: 'replica',
+                    }),
+                ],
+            });
+
+            expect(error).toBe(compileStarted);
+            expect(getAllSourcesWithBindings).not.toHaveBeenCalled();
+        });
+    });
+
     describe('preview refresh with the flag off', () => {
         const compileStarted = new Error('compile started');
         const previewUuid = 'preview-project-uuid';

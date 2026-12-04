@@ -176,7 +176,7 @@ describe('native GitHub server compilation', () => {
         adapters.push(adapter);
 
         await expect(adapter.getDbtManifest()).rejects.toThrow(
-            'Lightdash YAML sources next to other sources need the feature flag "individual-dbt-source-compile".',
+            'Native YAML projects cannot be combined with additional dbt sources.',
         );
         expect(clone).not.toHaveBeenCalled();
     });
