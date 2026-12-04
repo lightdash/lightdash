@@ -55,6 +55,12 @@ export type BaseJob = {
     steps: JobStep[];
 };
 
+export type CompileJobSkippedSource = {
+    kind: 'source' | 'connection';
+    name: string;
+    message: string;
+};
+
 type CompileJob = BaseJob & {
     jobType: JobType.COMPILE_PROJECT;
     jobResults?: {
@@ -62,6 +68,8 @@ type CompileJob = BaseJob & {
         errorCount?: number;
         total?: number;
         connectionWarnings?: string[];
+        skippedSources?: CompileJobSkippedSource[];
+        skippedSourcesFailRefresh?: boolean;
     };
 };
 

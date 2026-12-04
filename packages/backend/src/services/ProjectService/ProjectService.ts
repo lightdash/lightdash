@@ -41,6 +41,7 @@ import {
     combineManifestSources,
     CompilationSource,
     CompiledDimension,
+    CompileJobSkippedSource,
     ComposerAvailableFilterSource,
     ConflictError,
     ContentType,
@@ -924,6 +925,7 @@ type ResolvedCompileAdapter = {
     stagedMergedManifest?: Buffer;
     connectionWarnings?: string[];
     failedDbtSourceUuids?: string[];
+    skippedSources?: CompileJobSkippedSource[];
     exploreNaming?: PendingExploreNaming;
 };
 /** Explore naming whose models are null until the compile reports the models it compiled. */
@@ -949,6 +951,7 @@ type SaveCompiledExploresArgs = {
     dbtModelNames?: string[];
     connectionWarnings?: string[];
     failedDbtSourceUuids?: string[];
+    skippedSources?: CompileJobSkippedSource[];
 };
 
 const connectionCheckedExploreStreams = new WeakSet<
@@ -962,12 +965,16 @@ type PreparedExploreStream = {
     stagedMergedManifest?: Buffer;
     connectionWarnings?: string[];
     failedDbtSourceUuids?: string[];
+    skippedSources?: CompileJobSkippedSource[];
     onCompiled?: (summary: ExploreCompilationSummary) => void;
     exploreNaming?: ExploreNaming;
     multiConnection: PreparedMultiConnectionSave | null;
 };
 
-type PreparedMultiConnectionSave = MultiConnectionSave & { warnings: string[] };
+type PreparedMultiConnectionSave = MultiConnectionSave & {
+    warnings: string[];
+    skippedSources?: CompileJobSkippedSource[];
+};
 
 type WarehouseTableFields = {
     fields: WarehouseTableSchema;
@@ -4695,6 +4702,7 @@ export class ProjectService
             exploreNaming,
             connectionWarnings = [],
             failedDbtSourceUuids = [],
+            skippedSources = [],
             ...metadata
         } = args;
         const multiConnection =
@@ -4730,6 +4738,10 @@ export class ProjectService
             ...metadata,
             complete: true,
             connectionWarnings: publishedWarnings,
+            skippedSources: [
+                ...skippedSources,
+                ...(multiConnection?.skippedSources ?? []),
+            ],
             saveExplores: async (summary) => {
                 async function* observedExplores() {
                     for await (const explore of exploreStream) {
@@ -4826,6 +4838,7 @@ export class ProjectService
             cliVersion,
             complete,
             readSavedExploreNames = false,
+            skippedSources = [],
         } = args;
         const summary = new ExploreCompilationSummary();
         const prevCatalogItemsWithTags =
@@ -5005,6 +5018,16 @@ export class ProjectService
             errorCount: summary.report.errorExploresCount,
             total: summary.report.totalExploresCount,
             ...(connectionWarnings.length > 0 ? { connectionWarnings } : {}),
+            ...(skippedSources.length > 0
+                ? {
+                      skippedSources,
+                      skippedSourcesFailRefresh:
+                          await this.isIndividualDbtSourceCompileEnabled(
+                              userUuid,
+                              organizationUuid,
+                          ),
+                  }
+                : {}),
         };
     }
 
@@ -7314,6 +7337,9 @@ export class ProjectService
                         let stagedMergedManifest: Buffer | undefined;
                         let connectionWarnings: string[] | undefined;
                         let failedDbtSourceUuids: string[] | undefined;
+                        let skippedSources:
+                            | CompileJobSkippedSource[]
+                            | undefined;
                         let pendingNaming: PendingExploreNaming | undefined;
                         let multiConnection: MultiConnectionCompilation | null =
                             null;
@@ -7360,6 +7386,7 @@ export class ProjectService
                                     stagedMergedManifest,
                                     connectionWarnings,
                                     failedDbtSourceUuids,
+                                    skippedSources,
                                     exploreNaming: pendingNaming,
                                 } = await this.resolveCompileAdapter({
                                     projectUuid,
@@ -7464,6 +7491,7 @@ export class ProjectService
                                         multiConnection,
                                         connectionWarnings,
                                         failedDbtSourceUuids,
+                                        skippedSources,
                                         exploreNaming,
                                         compilationSource,
                                         jobUuid: job.jobUuid,
@@ -9790,6 +9818,7 @@ export class ProjectService
                 ...isolation.failedSourceUuids,
                 ...carriedDbtSourceUuids,
             ],
+            skippedSources: isolation.skippedSources,
             exploreNaming: {
                 mode: 'refresh',
                 compileSourcesIndividually,
@@ -14650,6 +14679,9 @@ export class ProjectService
                         let stagedMergedManifest: Buffer | undefined;
                         let connectionWarnings: string[] | undefined;
                         let failedDbtSourceUuids: string[] | undefined;
+                        let skippedSources:
+                            | CompileJobSkippedSource[]
+                            | undefined;
                         let pendingNaming: PendingExploreNaming | undefined;
                         const trackingParams = {
                             projectUuid,
@@ -14691,6 +14723,7 @@ export class ProjectService
                                 stagedMergedManifest,
                                 connectionWarnings,
                                 failedDbtSourceUuids,
+                                skippedSources,
                                 exploreNaming: pendingNaming,
                             } = await this.resolveCompileAdapter({
                                 projectUuid,
@@ -14768,6 +14801,7 @@ export class ProjectService
                             stagedMergedManifest,
                             connectionWarnings,
                             failedDbtSourceUuids,
+                            skippedSources,
                             exploreNaming,
                             onCompiled,
                             multiConnection,
@@ -15272,6 +15306,7 @@ export class ProjectService
                                 stagedMergedManifest,
                                 connectionWarnings,
                                 failedDbtSourceUuids,
+                                skippedSources,
                                 exploreNaming,
                                 onCompiled,
                                 multiConnection,
@@ -15373,6 +15408,7 @@ export class ProjectService
                                             multiConnection,
                                             connectionWarnings,
                                             failedDbtSourceUuids,
+                                            skippedSources,
                                             exploreNaming,
                                             compilationSource: 'refresh_dbt',
                                             jobUuid: job.jobUuid,

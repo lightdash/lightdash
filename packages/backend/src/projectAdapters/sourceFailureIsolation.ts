@@ -9,6 +9,7 @@ import {
     isSupportedDbtAdapter,
     sensitiveCredentialsFieldNames,
     sensitiveDbtCredentialsFieldNames,
+    type CompileJobSkippedSource,
     type CreateWarehouseCredentials,
     type DbtLog,
     type DbtManifest,
@@ -252,6 +253,8 @@ export class SourceFailureIsolation {
 
     readonly warnings: string[] = [];
 
+    readonly skippedSources: CompileJobSkippedSource[] = [];
+
     firstError: unknown = undefined;
 
     constructor(
@@ -320,6 +323,11 @@ export class SourceFailureIsolation {
         if (this.failedSourceUuids.length === 0) this.firstError = error;
         this.failedSourceUuids.push(sourceUuid);
         this.warnings.push(warning);
+        this.skippedSources.push({
+            kind: 'source',
+            name: sourceName,
+            message: warning,
+        });
         Logger.warn(
             `dbt.compile.sourceSkipped projectUuid=${this.projectUuid} sourceUuid=${sourceUuid} reasonClass=${phase}: ${reason}`,
             {

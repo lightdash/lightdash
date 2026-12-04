@@ -9,6 +9,7 @@ import {
     ParameterError,
     withUniqueLightdashYamlProjectNames,
     type CompilationHistoryReport,
+    type CompileJobSkippedSource,
     type CreateWarehouseCredentials,
     type DbtManifest,
     type Explore,
@@ -119,6 +120,7 @@ export type MultiConnectionSave = {
 export type MultiConnectionCompilation = MultiConnectionSave & {
     originalAdapter: DbtBaseProjectAdapter;
     warnings: string[];
+    skippedSources: CompileJobSkippedSource[];
 };
 
 type CompiledExtraGroup = {
@@ -759,6 +761,7 @@ export class MultiConnectionCompiler {
 
         const compiledExtraGroups: CompiledExtraGroup[] = [];
         const failedConnectionUuids: string[] = [];
+        const skippedConnections: CompileJobSkippedSource[] = [];
         const keepPreviousExplores = async (
             extraPlan: CompileGroupPlan & { warehouseConnectionUuid: string },
             error: unknown,
@@ -831,6 +834,11 @@ export class MultiConnectionCompiler {
                     : ''
             }: ${secretValues.mask(getErrorMessage(error))}`;
             warnings.push(warning);
+            skippedConnections.push({
+                kind: 'connection',
+                name: extraPlan.connectionName,
+                message: warning,
+            });
             Logger.warn(
                 `dbt.compile.connectionCarriedForward projectUuid=${projectUuid} warehouseConnectionUuid=${extraPlan.warehouseConnectionUuid}: ${warning}`,
             );
@@ -1027,6 +1035,10 @@ export class MultiConnectionCompiler {
                     : {}),
             },
             warnings,
+            skippedSources: [
+                ...isolation.skippedSources,
+                ...skippedConnections,
+            ],
             naming: {
                 mode: 'refresh',
                 compileSourcesIndividually,
