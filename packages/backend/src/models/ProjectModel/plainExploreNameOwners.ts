@@ -4,6 +4,8 @@ import {
     isUserManagedExplore,
     type PlainExploreNameOwner,
     type PlainExploreNameOwners,
+    type PrefixedExploreName,
+    type PrefixedExploreNames,
 } from '@lightdash/common';
 
 export type PlainExploreNameAllocation = {
@@ -75,4 +77,36 @@ export const planPlainExploreNameOwners = ({
         );
     });
     return owners;
+};
+
+export const planPrefixedExploreNames = ({
+    primarySourceUuid,
+    sources,
+    allocations,
+}: {
+    primarySourceUuid: string;
+    sources: readonly { projectDbtSourceUuid: string; name: string }[];
+    allocations: readonly PlainExploreNameAllocation[];
+}): PrefixedExploreNames => {
+    const sourceUuids = new Set(
+        sources.map((source) => source.projectDbtSourceUuid),
+    );
+    const prefixed = new Map<string, PrefixedExploreName[]>();
+    allocations.forEach((allocation) => {
+        if (
+            allocation.is_reserved ||
+            allocation.name === boundExploreName(allocation.model_name)
+        )
+            return;
+        const sourceUuid =
+            allocation.source_key === 'primary'
+                ? primarySourceUuid
+                : allocation.source_key;
+        if (!sourceUuids.has(sourceUuid)) return;
+        prefixed.set(allocation.model_name, [
+            ...(prefixed.get(allocation.model_name) ?? []),
+            { sourceUuid, exploreName: allocation.name },
+        ]);
+    });
+    return prefixed;
 };

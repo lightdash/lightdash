@@ -16,6 +16,7 @@ import {
     type ExploreError,
     type LightdashProjectConfig,
     type PlainExploreNameOwners,
+    type PrefixedExploreNames,
     type ProjectContextEntry,
     type SupportedDbtVersions,
 } from '@lightdash/common';
@@ -62,6 +63,7 @@ type DbtSourceSetProjectAdapterArgs = {
     sources: SourceManifest[];
     joinAvailability?: DbtJoinAvailability;
     plainExploreNameOwners?: PlainExploreNameOwners;
+    prefixedExploreNames?: PrefixedExploreNames;
     warehouseClient: WarehouseClient;
     cachedWarehouse: CachedWarehouse;
     dbtVersion: SupportedDbtVersions;
@@ -80,10 +82,13 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
 
     private readonly plainExploreNameOwners: PlainExploreNameOwners;
 
+    private readonly prefixedExploreNames: PrefixedExploreNames;
+
     constructor({
         sources,
         joinAvailability,
         plainExploreNameOwners = new Map(),
+        prefixedExploreNames = new Map(),
         warehouseClient,
         cachedWarehouse,
         dbtVersion,
@@ -116,6 +121,7 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
         if (lastSavedProjectConfig)
             this.projectFiles.keepLastSavedConfig(lastSavedProjectConfig);
         this.plainExploreNameOwners = plainExploreNameOwners;
+        this.prefixedExploreNames = prefixedExploreNames;
     }
 
     public async getLightdashProjectConfig(
@@ -238,8 +244,12 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
         const unavailableModels = Object.freeze(
             prepared.flatMap((entry) => entry.unavailableModels),
         );
-        const { warehouseClient, joinAvailability, plainExploreNameOwners } =
-            this;
+        const {
+            warehouseClient,
+            joinAvailability,
+            plainExploreNameOwners,
+            prefixedExploreNames,
+        } = this;
 
         const readProjectConfig = () =>
             this.getLightdashProjectConfig(trackingParams);
@@ -263,6 +273,7 @@ export class DbtSourceSetProjectAdapter extends DbtBaseProjectAdapter {
                         modelInventory,
                         joinAvailability,
                         plainExploreNameOwners,
+                        prefixedExploreNames,
                         unavailableModels,
                         allowCrossSourceJoinFallback:
                             source.manifest

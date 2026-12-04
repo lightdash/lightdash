@@ -741,6 +741,16 @@ unavailable". When the source that has the plain name still compiles but no
 longer has the model, the join is skipped with "the model is not available in
 this project". The join never moves to another model with the same name.
 
+That refresh also deletes the saved plain name, and so does the removal of the
+source. After that, no model has the plain name. A bare name never reaches a
+model of another source whose saved explore name has a source name. When a
+model with that name has such a saved name, the join is skipped. The warning
+lists the names to use, such as `erp__customers`. A model always keeps its
+saved name, so it does not get the plain name later, also when it is the only
+model with that name. The bare join stays skipped until you change it to a name
+in the list. A model with no saved name yet and a model in the source of the
+joining model are found as before. With the flag off, nothing changes.
+
 When a join is skipped because the source of the joined model failed in this
 refresh, and the project has a saved explore of the same name that has that
 join, the refresh keeps the saved explore, whole, instead of the new one. This

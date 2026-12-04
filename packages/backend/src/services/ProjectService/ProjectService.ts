@@ -9775,6 +9775,12 @@ export class ProjectService
                           identity.dbtSourceUuid,
                           dbtSources ?? [],
                       ),
+                  prefixedExploreNames:
+                      await this.projectModel.getPrefixedExploreNames(
+                          projectUuid,
+                          identity.dbtSourceUuid,
+                          dbtSources ?? [],
+                      ),
                   warehouseClient: compileWarehouseClient,
                   cachedWarehouse: shared.cachedWarehouse,
                   dbtVersion: resolveDbtVersion(shared.dbtVersionOption),

@@ -1629,9 +1629,20 @@ export type PlainExploreNameOwner = Readonly<{
 
 export type PlainExploreNameOwners = ReadonlyMap<string, PlainExploreNameOwner>;
 
+export type PrefixedExploreName = Readonly<{
+    sourceUuid: string;
+    exploreName: string;
+}>;
+
+export type PrefixedExploreNames = ReadonlyMap<
+    string,
+    readonly PrefixedExploreName[]
+>;
+
 export type ConvertExploresOptions = {
     joinAvailability?: DbtJoinAvailability;
     plainExploreNameOwners?: PlainExploreNameOwners;
+    prefixedExploreNames?: PrefixedExploreNames;
     unavailableModels?: readonly ModelInventoryEntry[];
     disableTimestampConversion?: boolean;
     allowPartialCompilation?: boolean;
@@ -1675,6 +1686,7 @@ export async function* iterateExplores(
         allowCrossSourceJoinFallback = true,
         joinAvailability,
         plainExploreNameOwners,
+        prefixedExploreNames,
         unavailableModels = [],
         joinOnlyModels = [],
     } = options ?? {};
@@ -1884,6 +1896,46 @@ export async function* iterateExplores(
             return `the bare model name can also match a model in these sources, whose models Lightdash cannot read: ${unreadableSourceList}. Use one of: ${readableCandidates.join(', ')}`;
         return `no source that Lightdash can read has the model, and Lightdash cannot read the models of these sources: ${unreadableSourceList}`;
     };
+    const describePrefixedPlainNameCandidates = (
+        joinName: string,
+        joiningSourceUuid: string | undefined,
+    ): string | undefined => {
+        const prefixedNames = (
+            prefixedExploreNames?.get(joinName) ?? []
+        ).filter(({ sourceUuid }) => sourceUuid !== joiningSourceUuid);
+        if (prefixedNames.length === 0) return undefined;
+        const candidates = allJoinTargets
+            .map(({ representative }) => representative)
+            .filter(
+                (candidate) =>
+                    candidate.name === joinName &&
+                    !(
+                        'lightdash_source_uuid' in candidate &&
+                        candidate.lightdash_source_uuid === joiningSourceUuid
+                    ),
+            );
+        const candidateNames = candidates.map((candidate) => {
+            const savedName =
+                'lightdash_source_uuid' in candidate
+                    ? prefixedNames.find(
+                          ({ sourceUuid }) =>
+                              sourceUuid === candidate.lightdash_source_uuid,
+                      )?.exploreName
+                    : undefined;
+            return {
+                name:
+                    savedName ??
+                    `${candidate.lightdash_source_name ?? candidate.package_name}__${candidate.name}`,
+                isSavedWithPrefix: savedName !== undefined,
+            };
+        });
+        if (!candidateNames.some(({ isSavedWithPrefix }) => isSavedWithPrefix))
+            return undefined;
+        const names = [
+            ...new Set(candidateNames.map(({ name }) => name)),
+        ].sort();
+        return `a model with this name has an explore name with a source prefix and is reached only by that name. Use one of: ${names.join(', ')}`;
+    };
     const resolveJoins = (
         model: DbtModelNode,
         joins: DbtModelNode['meta']['joins'],
@@ -2000,6 +2052,14 @@ export async function* iterateExplores(
                     joinResolutionErrors.set(join, reason);
                     if (reason !== MISSING_JOIN_MODEL_REASON)
                         recordSkippedJoin(join, join.join, unavailableSiblings);
+                    return join;
+                }
+                const prefixedReason = describePrefixedPlainNameCandidates(
+                    join.join,
+                    model.lightdash_source_uuid,
+                );
+                if (prefixedReason !== undefined) {
+                    joinResolutionErrors.set(join, prefixedReason);
                     return join;
                 }
                 joinedModel = modelsByPlainName.get(join.join) ?? undefined;

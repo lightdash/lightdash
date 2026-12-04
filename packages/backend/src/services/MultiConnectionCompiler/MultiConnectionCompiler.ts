@@ -16,6 +16,7 @@ import {
     type ExploreError,
     type LightdashProjectConfig,
     type PlainExploreNameOwners,
+    type PrefixedExploreNames,
     type SupportedDbtVersions,
     type WarehouseCatalog,
 } from '@lightdash/common';
@@ -388,12 +389,14 @@ export class MultiConnectionCompiler {
         compileSourcesIndividually,
         projectFiles,
         plainExploreNameOwners,
+        prefixedExploreNames,
         cliDeployedSources,
     }: {
         projectUuid: string;
         context: ConnectionContext;
         projectFiles: SourceProjectFilesRegistry;
         plainExploreNameOwners?: PlainExploreNameOwners;
+        prefixedExploreNames?: PrefixedExploreNames;
         cliDeployedSources: readonly BoundProjectDbtSource[];
         plan: CompileGroupPlan & { warehouseConnectionUuid: string };
         dbtVersion: SupportedDbtVersions;
@@ -477,6 +480,7 @@ export class MultiConnectionCompiler {
                           sources: sourceManifests,
                           projectFiles,
                           plainExploreNameOwners,
+                          prefixedExploreNames,
                           nameSingleSource: true,
                       })
                     : new DbtManifestProjectAdapter({
@@ -694,14 +698,21 @@ export class MultiConnectionCompiler {
         );
         const lifecycle = { isolation, releaseSourceDisk };
         const projectFiles = new SourceProjectFilesRegistry();
+        const namedSources =
+            listedDbtSources ??
+            [originalPlan, ...extraPlans].flatMap((plan) => plan.sources);
         const plainExploreNameOwners = compileSourcesIndividually
             ? await this.projectModel.getPlainExploreNameOwners(
                   projectUuid,
                   identity.dbtSourceUuid,
-                  listedDbtSources ??
-                      [originalPlan, ...extraPlans].flatMap(
-                          (plan) => plan.sources,
-                      ),
+                  namedSources,
+              )
+            : undefined;
+        const prefixedExploreNames = compileSourcesIndividually
+            ? await this.projectModel.getPrefixedExploreNames(
+                  projectUuid,
+                  identity.dbtSourceUuid,
+                  namedSources,
               )
             : undefined;
         const originalSources =
@@ -760,6 +771,7 @@ export class MultiConnectionCompiler {
                   projectFiles,
                   allowNoSources: true,
                   plainExploreNameOwners,
+                  prefixedExploreNames,
                   nameSingleSource: true,
               })
             : new DbtManifestProjectAdapter({
@@ -890,6 +902,7 @@ export class MultiConnectionCompiler {
                     compileSourcesIndividually,
                     projectFiles,
                     plainExploreNameOwners,
+                    prefixedExploreNames,
                     cliDeployedSources,
                 });
                 if (preparedGroup)

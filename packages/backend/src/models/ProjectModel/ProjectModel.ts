@@ -84,6 +84,7 @@ import {
     type CreateBigqueryCredentials,
     type PersonSignIn,
     type PlainExploreNameOwners,
+    type PrefixedExploreNames,
     type SignInSubject,
     type StoredSignInSubject,
     type SummaryExplore,
@@ -289,7 +290,10 @@ import {
 import { validateExplorePublication } from './explorePublication';
 import { keepExploresJoiningFailedSources } from './exploresJoiningFailedSources';
 import { normalizeStoredDbtConnection } from './normalizeStoredDbtConnection';
-import { planPlainExploreNameOwners } from './plainExploreNameOwners';
+import {
+    planPlainExploreNameOwners,
+    planPrefixedExploreNames,
+} from './plainExploreNameOwners';
 import { omitProjectUuid, replaceProjectUuid } from './previewContent';
 import Transaction = Knex.Transaction;
 
@@ -970,6 +974,22 @@ export class ProjectModel {
                 .select('name')
                 .first()) !== undefined
         );
+    }
+
+    async getPrefixedExploreNames(
+        projectUuid: string,
+        primarySourceUuid: string,
+        sources: readonly { projectDbtSourceUuid: string; name: string }[],
+    ): Promise<PrefixedExploreNames> {
+        const allocations = await this.database('explore_name_allocations')
+            .where('project_uuid', projectUuid)
+            .where('is_reserved', false)
+            .select('name', 'source_key', 'model_name', 'is_reserved');
+        return planPrefixedExploreNames({
+            primarySourceUuid,
+            sources,
+            allocations,
+        });
     }
 
     async getPlainExploreNameOwners(
