@@ -981,6 +981,9 @@ time, with the flag on or off. A second request waits for the first to end,
 then checks the names and the order of the sources again. Two sources added at
 the same time get different precedences. A request that waits does not wait
 for a compile: adding and renaming a source during a compile work as before.
+Each request holds one database connection while it waits or runs. The request
+that runs does all its reads and writes on that connection, so it never waits
+for a second connection while other requests wait for it.
 
 When a source is removed while a CLI deploy to that source runs, the deploy
 is not saved: "The source of this deploy was removed while the deploy ran. The

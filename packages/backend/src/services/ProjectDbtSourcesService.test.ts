@@ -65,6 +65,8 @@ const primaryDbtConnection = {
     installation_id: '456',
 } as const;
 
+const sourceWriteTransaction = { isTransaction: true } as const;
+
 const projectModel = {
     getSummary: vi.fn(async (uuid: string) => ({
         organizationUuid: 'org-uuid',
@@ -84,9 +86,15 @@ const projectModel = {
     removeDbtSourceAndItsExplores: vi.fn(async () => undefined),
     hasPrimaryExploreNameAllocations: vi.fn(async () => false),
     countCachedExploresForDbtSource: vi.fn(async () => 0),
+    getDbtConnectionType: vi.fn(
+        async (uuid: string) =>
+            (await projectModel.get(uuid)).dbtConnection.type,
+    ),
     runInDbtSourceWriteLock: vi.fn(
-        async (_projectUuid: string, writes: () => Promise<unknown>) =>
-            writes(),
+        async (
+            _projectUuid: string,
+            writes: (trx: typeof sourceWriteTransaction) => Promise<unknown>,
+        ) => writes(sourceWriteTransaction),
     ),
 };
 
@@ -455,6 +463,7 @@ describe('ProjectDbtSourcesService', () => {
             expect(projectDbtSourcesModel.createSource).toHaveBeenCalledWith(
                 projectUuid,
                 expect.objectContaining({ isPrimary: false, precedence: 4 }),
+                sourceWriteTransaction,
             );
             expect(created.precedence).toBe(4);
             expect(created.name).toBe('Analytics_2');
@@ -483,7 +492,7 @@ describe('ProjectDbtSourcesService', () => {
 
             expect(
                 githubAppInstallationsModel.findInstallationId,
-            ).toHaveBeenCalledWith('org-uuid');
+            ).toHaveBeenCalledWith('org-uuid', undefined);
             expect(projectDbtSourcesModel.createSource).toHaveBeenCalledWith(
                 projectUuid,
                 expect.objectContaining({
@@ -491,6 +500,7 @@ describe('ProjectDbtSourcesService', () => {
                         installation_id: '999',
                     }),
                 }),
+                sourceWriteTransaction,
             );
         });
 
@@ -536,6 +546,7 @@ describe('ProjectDbtSourcesService', () => {
                         installation_id: '999',
                     }),
                 }),
+                sourceWriteTransaction,
             );
         });
 
@@ -568,6 +579,7 @@ describe('ProjectDbtSourcesService', () => {
             expect(projectDbtSourcesModel.createSource).toHaveBeenCalledWith(
                 projectUuid,
                 expect.objectContaining({ dbtConnection: patConnection }),
+                sourceWriteTransaction,
             );
         });
 
@@ -602,6 +614,7 @@ describe('ProjectDbtSourcesService', () => {
                         schema: 'source_dataset',
                     },
                 }),
+                sourceWriteTransaction,
             );
         });
 
@@ -626,6 +639,7 @@ describe('ProjectDbtSourcesService', () => {
                 expect.objectContaining({
                     warehouseLocation: EMPTY_WAREHOUSE_LOCATION,
                 }),
+                sourceWriteTransaction,
             );
         });
 
@@ -651,6 +665,7 @@ describe('ProjectDbtSourcesService', () => {
                 expect.objectContaining({
                     warehouseLocation: EMPTY_WAREHOUSE_LOCATION,
                 }),
+                sourceWriteTransaction,
             );
         });
 
@@ -716,6 +731,7 @@ describe('ProjectDbtSourcesService', () => {
             expect(projectModel.updateDbtSourceName).toHaveBeenCalledWith(
                 projectUuid,
                 'core_analytics',
+                sourceWriteTransaction,
             );
             expect(projectDbtSourcesModel.getSource).not.toHaveBeenCalled();
         });
@@ -875,6 +891,7 @@ describe('ProjectDbtSourcesService', () => {
                         schema: 'source_dataset',
                     },
                 }),
+                sourceWriteTransaction,
             );
         });
 
@@ -1019,6 +1036,7 @@ describe('ProjectDbtSourcesService', () => {
                         installation_id: '999',
                     }),
                 }),
+                sourceWriteTransaction,
             );
             // The stored PAT is not carried into the OAuth connection.
             expect(projectDbtSourcesModel.updateSource).toHaveBeenCalledWith(
@@ -1028,6 +1046,7 @@ describe('ProjectDbtSourcesService', () => {
                         personal_access_token: expect.anything(),
                     }),
                 }),
+                sourceWriteTransaction,
             );
         });
 
@@ -1077,6 +1096,7 @@ describe('ProjectDbtSourcesService', () => {
                         personal_access_token: '',
                     }),
                 }),
+                sourceWriteTransaction,
             );
         });
 
@@ -1258,6 +1278,7 @@ describe('ProjectDbtSourcesService', () => {
                     precedence: 1,
                     dbtConnection: bitbucketConnection,
                 }),
+                sourceWriteTransaction,
             );
             expect(
                 githubAppInstallationsModel.findInstallationId,
@@ -1365,6 +1386,7 @@ describe('ProjectDbtSourcesService', () => {
                         branch: 'release',
                     },
                 }),
+                sourceWriteTransaction,
             );
         });
 
@@ -1416,6 +1438,7 @@ describe('ProjectDbtSourcesService', () => {
             expect(projectDbtSourcesModel.updateSource).toHaveBeenCalledWith(
                 sourceUuid,
                 expect.objectContaining({ dbtConnection: moved }),
+                sourceWriteTransaction,
             );
         });
 
@@ -1441,6 +1464,7 @@ describe('ProjectDbtSourcesService', () => {
                 expect.objectContaining({
                     dbtConnection: bitbucketConnection,
                 }),
+                sourceWriteTransaction,
             );
         });
     });
@@ -1479,6 +1503,7 @@ describe('ProjectDbtSourcesService', () => {
 
             expect(projectDbtSourcesModel.deleteSource).toHaveBeenCalledWith(
                 sourceUuid,
+                sourceWriteTransaction,
             );
         });
 
@@ -1551,6 +1576,7 @@ describe('ProjectDbtSourcesService', () => {
                     projectUuid,
                     primarySourceUuid,
                     'project',
+                    sourceWriteTransaction,
                 );
                 expect(projectDbtSourcesModel.getSource).not.toHaveBeenCalled();
                 expect(
@@ -1587,7 +1613,12 @@ describe('ProjectDbtSourcesService', () => {
 
                 expect(
                     projectModel.removeDbtSourceAndItsExplores,
-                ).toHaveBeenCalledWith(projectUuid, sourceUuid, 'additional');
+                ).toHaveBeenCalledWith(
+                    projectUuid,
+                    sourceUuid,
+                    'additional',
+                    sourceWriteTransaction,
+                );
                 expect(
                     projectDbtSourcesModel.deleteSource,
                 ).not.toHaveBeenCalled();
@@ -1617,6 +1648,7 @@ describe('ProjectDbtSourcesService', () => {
                     projectUuid,
                     primarySourceUuid,
                     'project',
+                    sourceWriteTransaction,
                 );
                 expect(removedCount()).toBe(0);
             });
@@ -1639,7 +1671,12 @@ describe('ProjectDbtSourcesService', () => {
 
                 expect(
                     projectModel.removeDbtSourceAndItsExplores,
-                ).toHaveBeenCalledWith(projectUuid, sourceUuid, 'additional');
+                ).toHaveBeenCalledWith(
+                    projectUuid,
+                    sourceUuid,
+                    'additional',
+                    sourceWriteTransaction,
+                );
                 expect(removedCount()).toBe(0);
             });
 
@@ -1845,7 +1882,11 @@ describe('ProjectDbtSourcesService', () => {
 
                     expect(
                         projectModel.updateDbtSourceName,
-                    ).toHaveBeenCalledWith(projectUuid, 'renamed');
+                    ).toHaveBeenCalledWith(
+                        projectUuid,
+                        'renamed',
+                        sourceWriteTransaction,
+                    );
                 });
             });
 
@@ -1892,6 +1933,7 @@ describe('ProjectDbtSourcesService', () => {
                         isPrimary: false,
                         precedence: 1,
                     }),
+                    sourceWriteTransaction,
                 );
                 expect(
                     analytics.track.mock.calls.find(
@@ -1955,11 +1997,15 @@ describe('ProjectDbtSourcesService', () => {
 
                 expect(
                     projectDbtSourcesModel.updateSource,
-                ).toHaveBeenCalledWith(sourceUuid, {
-                    name: 'dbt_project',
-                    dbtConnection: undefined,
-                    warehouseLocation: undefined,
-                });
+                ).toHaveBeenCalledWith(
+                    sourceUuid,
+                    {
+                        name: 'dbt_project',
+                        dbtConnection: undefined,
+                        warehouseLocation: undefined,
+                    },
+                    sourceWriteTransaction,
+                );
             });
 
             describe('when the project keeps the record of its removed first source', () => {
@@ -1993,7 +2039,7 @@ describe('ProjectDbtSourcesService', () => {
                     await expect(create).rejects.toThrow(reservedNameMessage);
                     expect(
                         projectModel.hasPrimaryExploreNameAllocations,
-                    ).toHaveBeenCalledWith(projectUuid);
+                    ).toHaveBeenCalledWith(projectUuid, sourceWriteTransaction);
                     expect(
                         projectDbtSourcesModel.createSource,
                     ).not.toHaveBeenCalled();
@@ -2054,6 +2100,7 @@ describe('ProjectDbtSourcesService', () => {
                     ).toHaveBeenCalledWith(
                         projectUuid,
                         expect.objectContaining({ name: 'dbt_project_copy' }),
+                        sourceWriteTransaction,
                     );
                 });
 
@@ -2073,11 +2120,15 @@ describe('ProjectDbtSourcesService', () => {
 
                     expect(
                         projectDbtSourcesModel.updateSource,
-                    ).toHaveBeenCalledWith(sourceUuid, {
-                        name: 'dbt_project',
-                        dbtConnection: undefined,
-                        warehouseLocation: undefined,
-                    });
+                    ).toHaveBeenCalledWith(
+                        sourceUuid,
+                        {
+                            name: 'dbt_project',
+                            dbtConnection: undefined,
+                            warehouseLocation: undefined,
+                        },
+                        sourceWriteTransaction,
+                    );
                 });
             });
         });
@@ -2214,6 +2265,7 @@ describe('ProjectDbtSourcesService', () => {
                     ).toHaveBeenCalledWith(
                         projectUuid,
                         expect.objectContaining({ dbtConnection }),
+                        sourceWriteTransaction,
                     );
                     expect(created.type).toBe(dbtConnection.type);
                     expect(JSON.stringify(created)).not.toMatch(/synthetic/);
@@ -2237,6 +2289,7 @@ describe('ProjectDbtSourcesService', () => {
                     ).toHaveBeenCalledWith(
                         sourceUuid,
                         expect.objectContaining({ dbtConnection }),
+                        sourceWriteTransaction,
                     );
                 },
             );
@@ -2422,6 +2475,7 @@ describe('ProjectDbtSourcesService', () => {
                         expect.objectContaining({
                             dbtConnection: { ...dbtConnection, ...change },
                         }),
+                        sourceWriteTransaction,
                     );
                 },
             );
@@ -2508,6 +2562,7 @@ describe('ProjectDbtSourcesService', () => {
                 ).toHaveBeenCalledWith(
                     sourceUuid,
                     expect.objectContaining({ dbtConnection: moved }),
+                    sourceWriteTransaction,
                 );
             });
 
@@ -2531,6 +2586,7 @@ describe('ProjectDbtSourcesService', () => {
                 ).toHaveBeenCalledWith(
                     sourceUuid,
                     expect.objectContaining({ dbtConnection: moved }),
+                    sourceWriteTransaction,
                 );
             });
 
@@ -2708,6 +2764,7 @@ describe('ProjectDbtSourcesService', () => {
                         name: 'marketing_cli',
                         dbtConnection: { type: DbtProjectType.NONE },
                     }),
+                    sourceWriteTransaction,
                 );
                 expect(created.type).toBe(DbtProjectType.NONE);
             });
@@ -2740,6 +2797,7 @@ describe('ProjectDbtSourcesService', () => {
                     expect.objectContaining({
                         dbtConnection: { type: DbtProjectType.NONE },
                     }),
+                    sourceWriteTransaction,
                 );
             });
 
@@ -2786,7 +2844,12 @@ describe('ProjectDbtSourcesService', () => {
 
                 expect(
                     projectModel.removeDbtSourceAndItsExplores,
-                ).toHaveBeenCalledWith(projectUuid, sourceUuid, 'additional');
+                ).toHaveBeenCalledWith(
+                    projectUuid,
+                    sourceUuid,
+                    'additional',
+                    sourceWriteTransaction,
+                );
             });
 
             it('reads a CLI source with its type', async () => {
@@ -2909,6 +2972,7 @@ describe('ProjectDbtSourcesService', () => {
                         name: 'uploaded_models',
                         dbtConnection: manifestConnection,
                     }),
+                    sourceWriteTransaction,
                 );
                 expect(created).toEqual(
                     expect.objectContaining({
@@ -3044,6 +3108,7 @@ describe('ProjectDbtSourcesService', () => {
                             hideRefreshButton: true,
                         },
                     }),
+                    sourceWriteTransaction,
                 );
                 expect(JSON.stringify(updated)).not.toContain('2026-12-01');
             });
@@ -3071,6 +3136,7 @@ describe('ProjectDbtSourcesService', () => {
                             manifest: newManifestJson,
                         },
                     }),
+                    sourceWriteTransaction,
                 );
             });
 

@@ -616,16 +616,24 @@ export class ProjectModel {
         });
     }
 
+    private static async inTransaction<T>(
+        database: Knex,
+        work: (trx: Knex.Transaction) => Promise<T>,
+    ): Promise<T> {
+        if (database.isTransaction) return work(database as Knex.Transaction);
+        return database.transaction(work);
+    }
+
     async runInDbtSourceWriteLock<T>(
         projectUuid: string,
-        callback: () => Promise<T>,
+        callback: (trx: Knex.Transaction) => Promise<T>,
     ): Promise<T> {
         return this.database.transaction(async (trx) => {
             await trx.raw(
                 `SELECT pg_advisory_xact_lock(${DBT_SOURCE_WRITES_PG_LOCK_NAMESPACE}, project_id) FROM ?? WHERE project_uuid = ?`,
                 [ProjectTableName, projectUuid],
             );
-            return callback();
+            return callback(trx);
         });
     }
 
@@ -952,9 +960,10 @@ export class ProjectModel {
 
     async hasPrimaryExploreNameAllocations(
         projectUuid: string,
+        database: Knex = this.database,
     ): Promise<boolean> {
         return (
-            (await this.database('explore_name_allocations')
+            (await database('explore_name_allocations')
                 .where('project_uuid', projectUuid)
                 .where('source_key', 'primary')
                 .where('is_reserved', false)
@@ -1013,11 +1022,14 @@ export class ProjectModel {
         });
     }
 
-    async getDbtSourceIdentity(projectUuid: string): Promise<{
+    async getDbtSourceIdentity(
+        projectUuid: string,
+        database: Knex = this.database,
+    ): Promise<{
         dbtSourceUuid: string;
         dbtSourceName: string;
     }> {
-        const [project] = await this.database(ProjectTableName)
+        const [project] = await database(ProjectTableName)
             .select('project_uuid', 'dbt_source_uuid', 'dbt_source_name')
             .where('project_uuid', projectUuid);
 
@@ -1031,6 +1043,22 @@ export class ProjectModel {
             dbtSourceUuid: project.dbt_source_uuid ?? project.project_uuid,
             dbtSourceName: project.dbt_source_name,
         };
+    }
+
+    async getDbtConnectionType(
+        projectUuid: string,
+        database: Knex = this.database,
+    ): Promise<DbtProjectType | null> {
+        const project = await database(ProjectTableName)
+            .select('dbt_connection_type')
+            .where('project_uuid', projectUuid)
+            .first();
+        if (!project) {
+            throw new NotFoundError(
+                `Cannot find project with id: ${projectUuid}`,
+            );
+        }
+        return project.dbt_connection_type;
     }
 
     async getPrimaryDbtSourceBinding(
@@ -1059,8 +1087,9 @@ export class ProjectModel {
     async updateDbtSourceName(
         projectUuid: string,
         dbtSourceName: string,
+        database: Knex = this.database,
     ): Promise<void> {
-        await this.database.transaction(async (trx) => {
+        await ProjectModel.inTransaction(database, async (trx) => {
             const updatedProjects = await trx(ProjectTableName)
                 .where('project_uuid', projectUuid)
                 .update({ dbt_source_name: dbtSourceName })
@@ -4368,6 +4397,7 @@ export class ProjectModel {
         projectUuid: string,
         dbtSourceUuid: string,
         source: 'project' | 'additional',
+        database: Knex = this.database,
     ): Promise<void> {
         let noDbtConnection: Buffer | null = null;
         if (source === 'project') {
@@ -4379,7 +4409,7 @@ export class ProjectModel {
                 throw new UnexpectedServerError('Could not save credentials.');
             }
         }
-        await this.database.transaction(async (trx) => {
+        await ProjectModel.inTransaction(database, async (trx) => {
             const compileLock = await trx.raw<{
                 rows: { locked: boolean }[];
             }>(

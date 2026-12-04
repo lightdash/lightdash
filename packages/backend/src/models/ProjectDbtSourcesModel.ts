@@ -123,8 +123,11 @@ export class ProjectDbtSourcesModel {
      * All additional sources for a project, ordered by precedence then name
      * (the same order the merge fold uses). Empty when the project has none.
      */
-    async getSources(projectUuid: string): Promise<ProjectDbtSource[]> {
-        const rows = await this.database(ProjectDbtSourcesTableName)
+    async getSources(
+        projectUuid: string,
+        database: Knex = this.database,
+    ): Promise<ProjectDbtSource[]> {
+        const rows = await database(ProjectDbtSourcesTableName)
             .where('project_uuid', projectUuid)
             .where('is_primary', false)
             .orderBy('precedence', 'asc')
@@ -191,8 +194,11 @@ export class ProjectDbtSourcesModel {
         );
     }
 
-    async getSource(projectDbtSourceUuid: string): Promise<ProjectDbtSource> {
-        const row = await this.database(ProjectDbtSourcesTableName)
+    async getSource(
+        projectDbtSourceUuid: string,
+        database: Knex = this.database,
+    ): Promise<ProjectDbtSource> {
+        const row = await database(ProjectDbtSourcesTableName)
             .where('project_dbt_source_uuid', projectDbtSourceUuid)
             .where('is_primary', false)
             .first();
@@ -207,9 +213,10 @@ export class ProjectDbtSourcesModel {
     async createSource(
         projectUuid: string,
         data: CreateProjectDbtSource,
+        database: Knex = this.database,
     ): Promise<ProjectDbtSource> {
         try {
-            const [row] = await this.database(ProjectDbtSourcesTableName)
+            const [row] = await database(ProjectDbtSourcesTableName)
                 .insert({
                     project_uuid: projectUuid,
                     name: data.name,
@@ -238,10 +245,11 @@ export class ProjectDbtSourcesModel {
     async updateSource(
         projectDbtSourceUuid: string,
         data: UpdateProjectDbtSource,
+        database: Knex = this.database,
     ): Promise<ProjectDbtSource> {
         let row: DbProjectDbtSource | undefined;
         try {
-            [row] = await this.database(ProjectDbtSourcesTableName)
+            [row] = await database(ProjectDbtSourcesTableName)
                 .where('project_dbt_source_uuid', projectDbtSourceUuid)
                 .where('is_primary', false)
                 .update({
@@ -288,8 +296,11 @@ export class ProjectDbtSourcesModel {
         return this.convertRow(row);
     }
 
-    async deleteSource(projectDbtSourceUuid: string): Promise<void> {
-        const row = await this.database(ProjectDbtSourcesTableName)
+    async deleteSource(
+        projectDbtSourceUuid: string,
+        database: Knex = this.database,
+    ): Promise<void> {
+        const row = await database(ProjectDbtSourcesTableName)
             .select('is_primary')
             .where('project_dbt_source_uuid', projectDbtSourceUuid)
             .first();
@@ -303,7 +314,7 @@ export class ProjectDbtSourcesModel {
                 'Cannot delete the primary dbt source of a project',
             );
         }
-        await this.database(ProjectDbtSourcesTableName)
+        await database(ProjectDbtSourcesTableName)
             .where('project_dbt_source_uuid', projectDbtSourceUuid)
             .where('is_primary', false)
             .delete();

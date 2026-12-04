@@ -25,9 +25,11 @@ import {
     validateWarehouseLocation,
     type Account,
     type DbtManifest,
+    type Project,
     type WarehouseLocation,
 } from '@lightdash/common';
 import { isEqual } from 'es-toolkit/compat';
+import { type Knex } from 'knex';
 import { LightdashAnalytics } from '../analytics/LightdashAnalytics';
 import { isLocalDbtEnabled } from '../config/localDbtAvailability';
 import { LightdashConfig } from '../config/parseConfig';
@@ -50,6 +52,30 @@ type ProjectDbtSourcesServiceArguments = {
     projectDbtSourcesModel: ProjectDbtSourcesModel;
     githubAppInstallationsModel: GithubAppInstallationsModel;
     featureFlagService: Pick<FeatureFlagService, 'get'>;
+};
+
+type SourceWriteContext = {
+    trx: Knex;
+    individualDbtSourceCompile: boolean;
+};
+
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+
+const settle = <T>(run: Promise<T>): Promise<Settled<T>> =>
+    run.then(
+        (value): Settled<T> => ({ ok: true, value }),
+        (error: unknown): Settled<T> => ({ ok: false, error }),
+    );
+
+const settledValue = <T>(settled: Settled<T>): T => {
+    if (!settled.ok) throw settled.error;
+    return settled.value;
+};
+
+type SourceUpdateChecks = {
+    project: Project;
+    sourceType: Settled<void> | null;
+    warehouseLocation: Settled<WarehouseLocation | undefined>;
 };
 
 const assertProjectDbtSourceName = (name: string): void => {
@@ -451,6 +477,7 @@ export class ProjectDbtSourcesService extends BaseService {
     private async resolveGithubInstallationForSave(
         dbtConnection: DbtProjectConfig,
         organizationUuid: string,
+        database?: Knex,
     ): Promise<DbtProjectConfig> {
         if (
             dbtConnection.type !== DbtProjectType.GITHUB ||
@@ -462,6 +489,7 @@ export class ProjectDbtSourcesService extends BaseService {
             dbtConnection,
             await this.githubAppInstallationsModel.findInstallationId(
                 organizationUuid,
+                database,
             ),
         );
         assertGithubInstallationResolved(resolved);
@@ -491,36 +519,28 @@ export class ProjectDbtSourcesService extends BaseService {
     }
 
     private async hasNoProjectDbtSource(
-        account: Account,
-        organizationUuid: string,
         projectUuid: string,
+        { trx, individualDbtSourceCompile }: SourceWriteContext,
     ): Promise<boolean> {
-        const project = await this.projectModel.get(projectUuid);
-        if (project.dbtConnection.type !== DbtProjectType.NONE) return false;
-        return this.isIndividualDbtSourceCompileEnabled(
-            account,
-            organizationUuid,
+        if (!individualDbtSourceCompile) return false;
+        return (
+            (await this.projectModel.getDbtConnectionType(projectUuid, trx)) ===
+            DbtProjectType.NONE
         );
     }
 
     private async assertNotRemovedFirstSourceName(
-        account: Account,
-        organizationUuid: string,
         projectUuid: string,
         name: string,
         removedFirstSourceName: string,
+        { trx, individualDbtSourceCompile }: SourceWriteContext,
     ): Promise<void> {
         if (name !== removedFirstSourceName) return;
-        if (
-            !(await this.isIndividualDbtSourceCompileEnabled(
-                account,
-                organizationUuid,
-            ))
-        )
-            return;
+        if (!individualDbtSourceCompile) return;
         if (
             !(await this.projectModel.hasPrimaryExploreNameAllocations(
                 projectUuid,
+                trx,
             ))
         )
             return;
@@ -664,7 +684,12 @@ export class ProjectDbtSourcesService extends BaseService {
             data.warehouseLocation,
             null,
         );
-        return this.projectModel.runInDbtSourceWriteLock(projectUuid, () =>
+        const individualDbtSourceCompile =
+            await this.isIndividualDbtSourceCompileEnabled(
+                account,
+                organizationUuid,
+            );
+        return this.projectModel.runInDbtSourceWriteLock(projectUuid, (trx) =>
             this.addSourceInWriteOrder(
                 account,
                 organizationUuid,
@@ -672,6 +697,7 @@ export class ProjectDbtSourcesService extends BaseService {
                 data.name,
                 dbtConnection,
                 warehouseLocation,
+                { trx, individualDbtSourceCompile },
             ),
         );
     }
@@ -683,14 +709,16 @@ export class ProjectDbtSourcesService extends BaseService {
         name: string,
         dbtConnection: DbtProjectConfig,
         warehouseLocation: WarehouseLocation | undefined,
+        writeContext: SourceWriteContext,
     ): Promise<ProjectDbtSourceSummary> {
         const hasNoProjectDbtSource = await this.hasNoProjectDbtSource(
-            account,
-            organizationUuid,
             projectUuid,
+            writeContext,
         );
-        const identity =
-            await this.projectModel.getDbtSourceIdentity(projectUuid);
+        const identity = await this.projectModel.getDbtSourceIdentity(
+            projectUuid,
+            writeContext.trx,
+        );
         if (!hasNoProjectDbtSource && name === identity.dbtSourceName) {
             throw new AlreadyExistsError(
                 `A dbt source named "${identity.dbtSourceName}" already exists on this project`,
@@ -698,14 +726,15 @@ export class ProjectDbtSourcesService extends BaseService {
         }
         if (hasNoProjectDbtSource)
             await this.assertNotRemovedFirstSourceName(
-                account,
-                organizationUuid,
                 projectUuid,
                 name,
                 identity.dbtSourceName,
+                writeContext,
             );
-        const existing =
-            await this.projectDbtSourcesModel.getSources(projectUuid);
+        const existing = await this.projectDbtSourcesModel.getSources(
+            projectUuid,
+            writeContext.trx,
+        );
         // Append after the highest existing precedence (primary is 0).
         const precedence =
             existing.reduce(
@@ -722,6 +751,7 @@ export class ProjectDbtSourcesService extends BaseService {
                 warehouseLocation:
                     warehouseLocation ?? EMPTY_WAREHOUSE_LOCATION,
             },
+            writeContext.trx,
         );
         this.analytics.track({
             event: 'dbt_source_added',
@@ -797,30 +827,80 @@ export class ProjectDbtSourcesService extends BaseService {
             projectUuid,
             'manage',
         );
-        return this.projectModel.runInDbtSourceWriteLock(projectUuid, () =>
-            this.updateSourceInWriteOrder(
+        const individualDbtSourceCompile =
+            await this.isIndividualDbtSourceCompileEnabled(
                 account,
+                organizationUuid,
+            );
+        const checks: SourceUpdateChecks = {
+            project: await this.projectModel.get(projectUuid),
+            sourceType: data.dbtConnection
+                ? await settle(
+                      this.assertSupportedSourceType(
+                          account,
+                          organizationUuid,
+                          data.dbtConnection.type,
+                      ),
+                  )
+                : null,
+            warehouseLocation: await settle(
+                this.resolveUpdatedWarehouseLocation(
+                    projectUuid,
+                    projectDbtSourceUuid,
+                    data.warehouseLocation,
+                ),
+            ),
+        };
+        return this.projectModel.runInDbtSourceWriteLock(projectUuid, (trx) =>
+            this.updateSourceInWriteOrder(
                 organizationUuid,
                 projectUuid,
                 projectDbtSourceUuid,
                 data,
+                checks,
+                { trx, individualDbtSourceCompile },
             ),
         );
     }
 
+    private async resolveUpdatedWarehouseLocation(
+        projectUuid: string,
+        projectDbtSourceUuid: string,
+        warehouseLocation: WarehouseLocation | undefined,
+    ): Promise<WarehouseLocation | undefined> {
+        const boundSource = warehouseLocation
+            ? (
+                  await this.projectDbtSourcesModel.getSourcesWithBindings(
+                      projectUuid,
+                  )
+              ).find(
+                  (source) =>
+                      source.projectDbtSourceUuid === projectDbtSourceUuid,
+              )
+            : null;
+        return this.resolveWarehouseLocation(
+            projectUuid,
+            warehouseLocation,
+            boundSource?.warehouseConnectionUuid ?? null,
+        );
+    }
+
     private async updateSourceInWriteOrder(
-        account: Account,
         organizationUuid: string,
         projectUuid: string,
         projectDbtSourceUuid: string,
         data: ApiUpdateProjectDbtSource,
+        checks: SourceUpdateChecks,
+        writeContext: SourceWriteContext,
     ): Promise<ProjectDbtSourceSummary> {
-        const identity =
-            await this.projectModel.getDbtSourceIdentity(projectUuid);
-        const hasNoProjectDbtSource = await this.hasNoProjectDbtSource(
-            account,
-            organizationUuid,
+        const { trx } = writeContext;
+        const identity = await this.projectModel.getDbtSourceIdentity(
             projectUuid,
+            trx,
+        );
+        const hasNoProjectDbtSource = await this.hasNoProjectDbtSource(
+            projectUuid,
+            writeContext,
         );
         if (
             !hasNoProjectDbtSource &&
@@ -836,16 +916,19 @@ export class ProjectDbtSourcesService extends BaseService {
                 );
             }
             assertProjectDbtSourceName(data.name);
-            const [project, additionalSources] = await Promise.all([
-                this.projectModel.get(projectUuid),
-                this.projectDbtSourcesModel.getSources(projectUuid),
-            ]);
+            const { project } = checks;
+            const additionalSources =
+                await this.projectDbtSourcesModel.getSources(projectUuid, trx);
             if (additionalSources.some((source) => source.name === data.name)) {
                 throw new AlreadyExistsError(
                     `A dbt source named "${data.name}" already exists on this project`,
                 );
             }
-            await this.projectModel.updateDbtSourceName(projectUuid, data.name);
+            await this.projectModel.updateDbtSourceName(
+                projectUuid,
+                data.name,
+                trx,
+            );
             return {
                 projectDbtSourceUuid: identity.dbtSourceUuid,
                 name: data.name,
@@ -859,8 +942,10 @@ export class ProjectDbtSourcesService extends BaseService {
                 ...ProjectDbtSourcesService.gitIdentity(project.dbtConnection),
             };
         }
-        const existing =
-            await this.projectDbtSourcesModel.getSource(projectDbtSourceUuid);
+        const existing = await this.projectDbtSourcesModel.getSource(
+            projectDbtSourceUuid,
+            trx,
+        );
         if (existing.projectUuid !== projectUuid) {
             throw new ForbiddenError(
                 'This dbt source does not belong to the project',
@@ -878,26 +963,16 @@ export class ProjectDbtSourcesService extends BaseService {
             }
             if (hasNoProjectDbtSource && data.name !== existing.name)
                 await this.assertNotRemovedFirstSourceName(
-                    account,
-                    organizationUuid,
                     projectUuid,
                     data.name,
                     identity.dbtSourceName,
+                    writeContext,
                 );
         }
-        if (data.dbtConnection) {
-            await this.assertSupportedSourceType(
-                account,
-                organizationUuid,
-                data.dbtConnection.type,
-            );
-        }
+        if (checks.sourceType) settledValue(checks.sourceType);
         const isManifestSourceUnderIndividualCompile =
-            await this.isManifestSourceUnderIndividualCompile(
-                account,
-                organizationUuid,
-                data.dbtConnection,
-            );
+            data.dbtConnection?.type === DbtProjectType.MANIFEST &&
+            writeContext.individualDbtSourceCompile;
         if (
             data.dbtConnection &&
             isManifestSourceUnderIndividualCompile &&
@@ -916,21 +991,7 @@ export class ProjectDbtSourcesService extends BaseService {
                 data.dbtConnection,
             );
         }
-        const boundSource = data.warehouseLocation
-            ? (
-                  await this.projectDbtSourcesModel.getSourcesWithBindings(
-                      projectUuid,
-                  )
-              ).find(
-                  (source) =>
-                      source.projectDbtSourceUuid === projectDbtSourceUuid,
-              )
-            : null;
-        const warehouseLocation = await this.resolveWarehouseLocation(
-            projectUuid,
-            data.warehouseLocation,
-            boundSource?.warehouseConnectionUuid ?? null,
-        );
+        const warehouseLocation = settledValue(checks.warehouseLocation);
         // The edit form receives the connection with secrets stripped; restore
         // any the user did not re-enter from the stored connection.
         const mergedSecretsConnection =
@@ -955,6 +1016,7 @@ export class ProjectDbtSourcesService extends BaseService {
                       mergedDbtConnection,
                   ),
                   organizationUuid,
+                  trx,
               )
             : undefined;
         const updated = await this.projectDbtSourcesModel.updateSource(
@@ -964,6 +1026,7 @@ export class ProjectDbtSourcesService extends BaseService {
                 dbtConnection,
                 warehouseLocation,
             },
+            trx,
         );
         return ProjectDbtSourcesService.toSummary(updated);
     }
@@ -978,12 +1041,33 @@ export class ProjectDbtSourcesService extends BaseService {
             projectUuid,
             'manage',
         );
-        await this.projectModel.runInDbtSourceWriteLock(projectUuid, () =>
+        if (
+            await this.isIndividualDbtSourceCompileEnabled(
+                account,
+                organizationUuid,
+            )
+        ) {
+            const project = await this.projectModel.get(projectUuid);
+            await this.projectModel.runInDbtSourceWriteLock(
+                projectUuid,
+                (trx) =>
+                    this.removeDbtSource(
+                        account,
+                        organizationUuid,
+                        project,
+                        projectDbtSourceUuid,
+                        trx,
+                    ),
+            );
+            return;
+        }
+        await this.projectModel.runInDbtSourceWriteLock(projectUuid, (trx) =>
             this.deleteSourceInWriteOrder(
                 account,
                 organizationUuid,
                 projectUuid,
                 projectDbtSourceUuid,
+                trx,
             ),
         );
     }
@@ -993,31 +1077,25 @@ export class ProjectDbtSourcesService extends BaseService {
         organizationUuid: string,
         projectUuid: string,
         projectDbtSourceUuid: string,
+        trx: Knex,
     ): Promise<void> {
-        if (
-            await this.isIndividualDbtSourceCompileEnabled(
-                account,
-                organizationUuid,
-            )
-        ) {
-            await this.removeDbtSource(
-                account,
-                organizationUuid,
-                projectUuid,
-                projectDbtSourceUuid,
-            );
-            return;
-        }
-        const source =
-            await this.projectDbtSourcesModel.getSource(projectDbtSourceUuid);
+        const source = await this.projectDbtSourcesModel.getSource(
+            projectDbtSourceUuid,
+            trx,
+        );
         if (source.projectUuid !== projectUuid) {
             throw new ForbiddenError(
                 'This dbt source does not belong to the project',
             );
         }
-        const sources =
-            await this.projectDbtSourcesModel.getSources(projectUuid);
-        await this.projectDbtSourcesModel.deleteSource(projectDbtSourceUuid);
+        const sources = await this.projectDbtSourcesModel.getSources(
+            projectUuid,
+            trx,
+        );
+        await this.projectDbtSourcesModel.deleteSource(
+            projectDbtSourceUuid,
+            trx,
+        );
         this.analytics.track({
             event: 'dbt_source_removed',
             userId: account.user?.id,
@@ -1034,16 +1112,24 @@ export class ProjectDbtSourcesService extends BaseService {
     private async removeDbtSource(
         account: Account,
         organizationUuid: string,
-        projectUuid: string,
+        project: Project,
         projectDbtSourceUuid: string,
+        trx: Knex,
     ): Promise<void> {
-        const [project, identity, sources] = await Promise.all([
-            this.projectModel.get(projectUuid),
-            this.projectModel.getDbtSourceIdentity(projectUuid),
-            this.projectDbtSourcesModel.getSources(projectUuid),
-        ]);
-        const hasProjectDbtSource =
-            project.dbtConnection.type !== DbtProjectType.NONE;
+        const { projectUuid } = project;
+        const dbtConnectionType = await this.projectModel.getDbtConnectionType(
+            projectUuid,
+            trx,
+        );
+        const identity = await this.projectModel.getDbtSourceIdentity(
+            projectUuid,
+            trx,
+        );
+        const sources = await this.projectDbtSourcesModel.getSources(
+            projectUuid,
+            trx,
+        );
+        const hasProjectDbtSource = dbtConnectionType !== DbtProjectType.NONE;
         const isProjectDbtSource =
             hasProjectDbtSource &&
             projectDbtSourceUuid === identity.dbtSourceUuid;
@@ -1054,10 +1140,10 @@ export class ProjectDbtSourcesService extends BaseService {
                 );
             }
         } else {
-            const source =
-                await this.projectDbtSourcesModel.getSource(
-                    projectDbtSourceUuid,
-                );
+            const source = await this.projectDbtSourcesModel.getSource(
+                projectDbtSourceUuid,
+                trx,
+            );
             if (source.projectUuid !== projectUuid) {
                 throw new ForbiddenError(
                     'This dbt source does not belong to the project',
@@ -1068,6 +1154,7 @@ export class ProjectDbtSourcesService extends BaseService {
             projectUuid,
             projectDbtSourceUuid,
             isProjectDbtSource ? 'project' : 'additional',
+            trx,
         );
         this.analytics.track({
             event: 'dbt_source_removed',

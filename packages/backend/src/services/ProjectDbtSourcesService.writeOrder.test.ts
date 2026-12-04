@@ -131,6 +131,7 @@ const createProject = ({
                 upstreamProjectUuid: undefined,
                 warehouseConnection: undefined,
             })),
+        getDbtConnectionType: () => read(() => state.dbtConnection.type),
         getDbtSourceIdentity: () =>
             read(() => ({
                 dbtSourceUuid: primarySourceUuid,
