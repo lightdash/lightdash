@@ -13873,6 +13873,48 @@ describe('ProjectService', () => {
         });
     });
 
+    describe('validateVirtualViewParameterReferences', () => {
+        const mockParameters = (config: Record<string, unknown>) =>
+            (
+                service as unknown as {
+                    projectParametersModel: {
+                        find: import('vitest').Mock;
+                    };
+                }
+            ).projectParametersModel.find.mockResolvedValueOnce([
+                { name: 'as_of', config: { label: 'As of', ...config } },
+            ]);
+        const sql = 'select * from t where d <= ${ld.parameters.as_of}';
+
+        test('accepts a parameter whose default comes from the data', async () => {
+            mockParameters({
+                default_from_dimension: {
+                    model: 'orders',
+                    dimension: 'order_date',
+                    aggregate: 'max',
+                },
+            });
+
+            await expect(
+                service.validateVirtualViewParameterReferences(
+                    projectUuid,
+                    sql,
+                ),
+            ).resolves.toBeUndefined();
+        });
+
+        test('still rejects a parameter with no default', async () => {
+            mockParameters({});
+
+            await expect(
+                service.validateVirtualViewParameterReferences(
+                    projectUuid,
+                    sql,
+                ),
+            ).rejects.toThrow('missing values for required parameters: as_of');
+        });
+    });
+
     describe('combineParameters', () => {
         test('should include savedParameterValues from explore', async () => {
             const explore = {
