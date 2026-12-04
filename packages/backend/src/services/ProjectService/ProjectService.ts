@@ -21060,6 +21060,11 @@ export class ProjectService
                     .join('; ')}`,
             );
         }
+        validateReferencedDateRangeParameterValues(
+            parameterValues ?? {},
+            configs,
+            rawReferences,
+        );
         const references = [
             ...new Set(
                 rawReferences.map((reference) =>

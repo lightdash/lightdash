@@ -6634,6 +6634,29 @@ describe('ProjectService', () => {
             );
         });
 
+        test.each([
+            [
+                'reversed',
+                {
+                    operator: FilterOperator.IN_BETWEEN,
+                    values: ['2026-12-31', '2026-01-01'],
+                    settings: null,
+                },
+            ],
+            ['malformed', { operator: FilterOperator.IN_BETWEEN }],
+        ])(
+            'refuses a %s range the SQL reads, as the editor does',
+            async (_label, value) => {
+                await expect(
+                    withPeriod().validateVirtualViewParameterReferences(
+                        projectUuid,
+                        sql,
+                        { period: value } as unknown as ParametersValuesMap,
+                    ),
+                ).rejects.toThrow(ParameterError);
+            },
+        );
+
         test('still refuses a value for a parameter the SQL never reads', async () => {
             await expect(
                 withPeriod().validateVirtualViewParameterReferences(
