@@ -39,10 +39,7 @@ import { hasSameDbtCredentialDestination } from '../utils/credentialDestination'
 import { omitDbtEnvironment } from '../utils/dbtProjectConfig';
 import { BaseService } from './BaseService';
 import { type FeatureFlagService } from './FeatureFlag/FeatureFlagService';
-import {
-    isFirstSourceRemoved,
-    isPerSourceCompileSourceType,
-} from './perSourceCompileState';
+import { isPerSourceCompileSourceType } from './perSourceCompileState';
 import { applyCurrentGithubInstallationId } from './ProjectService/resolveGithubInstallationId';
 
 type ProjectDbtSourcesServiceArguments = {
@@ -499,14 +496,6 @@ export class ProjectDbtSourcesService extends BaseService {
     ): Promise<boolean> {
         const project = await this.projectModel.get(projectUuid);
         if (project.dbtConnection.type !== DbtProjectType.NONE) return false;
-        if (
-            isFirstSourceRemoved({
-                dbtConnectionType: project.dbtConnection.type,
-                hasSources:
-                    await this.projectDbtSourcesModel.hasSources(projectUuid),
-            })
-        )
-            return true;
         return this.isIndividualDbtSourceCompileEnabled(
             account,
             organizationUuid,
@@ -578,14 +567,10 @@ export class ProjectDbtSourcesService extends BaseService {
         ]);
         if (
             project.dbtConnection.type === DbtProjectType.NONE &&
-            (isFirstSourceRemoved({
-                dbtConnectionType: project.dbtConnection.type,
-                hasSources: sources.length > 0,
-            }) ||
-                (await this.isIndividualDbtSourceCompileEnabled(
-                    account,
-                    organizationUuid,
-                )))
+            (await this.isIndividualDbtSourceCompileEnabled(
+                account,
+                organizationUuid,
+            ))
         ) {
             return sources.map(ProjectDbtSourcesService.toSummary);
         }

@@ -14412,7 +14412,6 @@ export class ProjectService
         userUuid: string,
         organizationUuid: string,
         projectUuid: string,
-        dbtConnectionType: DbtProjectType,
     ): Promise<void> {
         if (
             await this.isIndividualDbtSourceCompileEnabled(
@@ -14422,7 +14421,6 @@ export class ProjectService
         )
             return;
         assertFlagOffCompileSupported({
-            dbtConnectionType,
             sources:
                 await this.projectDbtSourcesModel.getAllSourcesWithBindings(
                     projectUuid,
@@ -14594,7 +14592,6 @@ export class ProjectService
             user.userUuid,
             project.organizationUuid,
             projectUuid,
-            project.dbtConnection.type,
         );
 
         // Force refresh adapter (refetch git repos, check for changed credentials, etc.)

@@ -8,7 +8,6 @@ import { type BoundProjectDbtSource } from '../models/ProjectDbtSourcesModel';
 import { isCliDeployedSource } from './cliDeployedSource';
 
 export type PerSourceCompileState =
-    | 'firstSourceRemoved'
     | 'firstSourceOnAnotherConnection'
     | 'lightdashYamlSource'
     | 'cliDeployedSource'
@@ -46,14 +45,6 @@ const isLightdashYamlConnection = (connection: DbtProjectConfig | null) =>
     'semanticLayer' in connection &&
     connection.semanticLayer === 'lightdash';
 
-export const isFirstSourceRemoved = ({
-    dbtConnectionType,
-    hasSources,
-}: {
-    dbtConnectionType: DbtProjectType;
-    hasSources: boolean;
-}): boolean => dbtConnectionType === DbtProjectType.NONE && hasSources;
-
 const getStoredSourcesState = (
     sources: PerSourceCompileStateSource[],
 ): PerSourceCompileState | null => {
@@ -79,24 +70,15 @@ const getStoredSourcesState = (
 };
 
 export const getPerSourceCompileState = ({
-    dbtConnectionType,
     sources,
 }: {
-    dbtConnectionType: DbtProjectType;
     sources: PerSourceCompileStateSource[];
-}): PerSourceCompileState | null =>
-    isFirstSourceRemoved({
-        dbtConnectionType,
-        hasSources: sources.length > 0,
-    })
-        ? 'firstSourceRemoved'
-        : getStoredSourcesState(sources);
+}): PerSourceCompileState | null => getStoredSourcesState(sources);
 
 const stateReasons: Record<
     PerSourceCompileState,
     (sources: PerSourceCompileStateSource[]) => string
 > = {
-    firstSourceRemoved: () => 'its first source was removed',
     firstSourceOnAnotherConnection: () =>
         'its first source runs on another warehouse connection',
     lightdashYamlSource: () => 'it has a Lightdash YAML source',

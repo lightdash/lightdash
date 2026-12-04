@@ -929,7 +929,6 @@ project keeps no record of the explore names of its first source.
 
 The flag is a one-way switch for a project in one of these states:
 
-- the project has no dbt connection of its own and has sources;
 - the first source is bound to a connection that is not the original;
 - an additional source is a Lightdash YAML source;
 - an additional source is in GitLab, Azure DevOps, dbt Cloud or a local dbt
@@ -937,16 +936,23 @@ The flag is a one-way switch for a project in one of these states:
 - an additional source is a source that the Lightdash CLI deploys.
 
 With the flag off, a refresh of such a project fails at the start with a
-message that names the flag. Nothing is deleted. A preview with no dbt
-connection of its own is an exception to the first state: with the flag off,
-it copies the upstream explores when it has no sources, when its sources are
-dbt sources in GitHub or Bitbucket and uploaded manifests only, or when the
-CLI deploys every source. When its
-sources are in one of the other states, its refresh fails at the start with
-the same message and copies nothing. The sources list of a project
-with no dbt connection of its own and with sources shows only the stored
-sources, so the name of the removed first source is free. With the flag off,
-the sources API does not reserve that name.
+message that names the flag. Nothing is deleted. With the flag off, a preview
+with no dbt connection of its own copies the upstream explores when it has no
+sources, when its sources are dbt sources in GitHub or Bitbucket and uploaded
+manifests only, or when the CLI deploys every source. When its sources are in
+one of the other states, its refresh fails at the start with the same message
+and copies nothing.
+
+A project with no dbt connection of its own and with sources is not one of
+these states. The stored data cannot tell a project whose first source was
+removed from a project that the CLI created and that got a source later. With
+the flag off, both behave as before: a refresh fails with "Cannot read a dbt
+manifest as this project was created via CLI and has no dbt connection
+configured." and changes nothing. The sources list shows the project's own
+source of type "none" first, and the sources API refuses its name for another
+source. With the flag on, the sources list of such a project shows only the
+stored sources, and the name of the removed first source is free unless the
+project keeps the record of its explore names.
 
 An uploaded manifest source is not one of these states. A refresh with the flag
 off compiles a manifest source as before, also when the source was added with
