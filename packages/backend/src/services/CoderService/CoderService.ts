@@ -3787,7 +3787,7 @@ export class CoderService extends BaseService {
             (await this.composerChartModel.isChartUuid(projectUuid, slug))
         ) {
             throw new ParameterError(
-                `Fusion query slug "${slug}" is another Fusion query's uuid, so a link to the chart would open that chart. Use a different slug.`,
+                `Fusion query slug "${slug}" is another Fusion query's uuid, so a link with this slug would open that one. Use a different slug.`,
             );
         }
         const dashboardSlug = file.dashboardSlug ?? null;

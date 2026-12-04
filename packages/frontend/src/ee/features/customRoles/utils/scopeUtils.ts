@@ -22,7 +22,7 @@ const GROUP_DISPLAY_NAMES: Record<ScopeGroup, string> = {
 // Scopes whose name differs from the feature's product name
 const SCOPE_LABELS: Partial<Record<string, string>> = {
     'manage:ComposerChart': 'Manage Fusion Query',
-};
+} satisfies Partial<Record<ScopeName, string>>;
 
 export type GroupedScopes = {
     group: ScopeGroup;

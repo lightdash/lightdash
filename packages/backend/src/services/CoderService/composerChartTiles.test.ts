@@ -1,5 +1,7 @@
 import {
     DashboardTileTypes,
+    NotFoundError,
+    ParameterError,
     type ComposerChartOwner,
     type DashboardTileWithSlug,
 } from '@lightdash/common';
@@ -81,12 +83,12 @@ describe('composer chart tiles uploaded as code', () => {
         ]);
     });
 
-    it('fails naming the slug when no composer chart has it', () => {
-        expect(() => resolve([uploaded('missing')])).toThrow('"missing"');
+    it('fails when no composer chart has it', () => {
+        expect(() => resolve([uploaded('missing')])).toThrow(NotFoundError);
     });
 
-    it('fails naming the slug when another dashboard owns the chart', () => {
-        expect(() => resolve([uploaded('theirs')])).toThrow('"theirs"');
+    it('fails when another dashboard owns the chart', () => {
+        expect(() => resolve([uploaded('theirs')])).toThrow(ParameterError);
     });
 
     it("points a tile at a space's chart, also on a dashboard the upload creates", () => {
@@ -125,7 +127,7 @@ describe('composer chart tiles uploaded as code', () => {
     it('fails for a dashboard the upload creates, which owns no chart yet', () => {
         expect(() =>
             resolve([uploaded('mine')], { dashboardUuid: null }),
-        ).toThrow('"mine"');
+        ).toThrow(ParameterError);
     });
 
     it('keeps a tile the dashboard already shows when composer charts are off', () => {

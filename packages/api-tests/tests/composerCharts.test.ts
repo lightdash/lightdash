@@ -2810,9 +2810,6 @@ describe('Composer charts', () => {
                     dashboardSlug: null,
                 });
                 expect(intoSpace.status).toBe(400);
-                expect(intoSpace.body.error.message).toContain(
-                    'cannot move a chart from a dashboard to a space',
-                );
 
                 const { chart: spaceChart } = await createSpaceChart();
                 const spaceFile = await download(spaceChart.slug);

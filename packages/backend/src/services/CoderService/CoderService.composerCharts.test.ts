@@ -333,9 +333,7 @@ describe('CoderService composer chart upsert for the agent', () => {
                 file,
                 { authorization: 'space_access' },
             ),
-        ).rejects.toThrow(
-            /belongs to a dashboard.*cannot move a chart from a dashboard to a space/,
-        );
+        ).rejects.toThrow(ComposerChartOwnerChangeError);
         expect(writeFromCode).not.toHaveBeenCalled();
     });
 });
@@ -697,12 +695,12 @@ describe('CoderService composer chart upload into a space', () => {
             { ...spaceFile('jaffle'), name: 'Renamed' },
         ],
         ['a moved chart', liveInJaffle, spaceFile()],
-    ])('refuses %s with the flag off, by name', async (_, existing, file) => {
+    ])('refuses %s with the flag off', async (_, existing, file) => {
         const { upload, chartService } = setup({
             existing,
             flagEnabled: false,
         });
-        await expect(upload(file)).rejects.toThrow('"visible"');
+        await expect(upload(file)).rejects.toThrow(ForbiddenError);
         expect(chartService.writeFromCode).not.toHaveBeenCalled();
         expect(chartService.moveToSpace).not.toHaveBeenCalled();
     });

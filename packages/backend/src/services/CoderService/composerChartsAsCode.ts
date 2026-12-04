@@ -135,7 +135,7 @@ export const assertComposerChartOwnerTypeKept = (
         case 'dashboard':
             if (fileDashboardSlug !== null) return;
             throw new ComposerChartOwnerChangeError(
-                `Fusion query "${slug}" belongs to a dashboard. An upload cannot move a chart from a dashboard to a space, so the file must keep its dashboardSlug.`,
+                `Fusion query "${slug}" belongs to a dashboard. An upload cannot move it to a space, so the file must keep its dashboardSlug.`,
             );
         case 'space':
             if (fileDashboardSlug === null) return;
