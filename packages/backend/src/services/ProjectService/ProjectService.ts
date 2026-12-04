@@ -7356,6 +7356,11 @@ export class ProjectService
                     job.jobUuid,
                     JobStepType.COMPILING,
                     async () => {
+                        await this.assertProjectCompilesWithFlagOff(
+                            user.userUuid,
+                            user.organizationUuid,
+                            projectUuid,
+                        );
                         // Merge additional dbt sources (flag-gated, N=0
                         // short-circuit) so "Test & deploy" yields the same
                         // combined explore set as "Refresh dbt".

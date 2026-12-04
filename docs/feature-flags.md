@@ -943,8 +943,8 @@ Lightdash YAML source gives its models to the compile without dbt and without a
 warehouse type lookup, and its models can join to dbt models and be joined from
 them on the same warehouse connection. With the flag off, a Lightdash YAML
 source still cannot be combined with dbt sources. A Lightdash YAML primary
-source fails the compile with "Lightdash YAML sources next to other sources
-need the feature flag "individual-dbt-source-compile"". A Lightdash YAML
+source fails the compile with "Native YAML projects cannot be combined with
+additional dbt sources.", the same text as before the flag. A Lightdash YAML
 additional source is skipped with a warning that gives the same reason, and
 its explores from the last successful refresh are kept. The other sources still
 refresh, as before. The API without the flag accepts a Lightdash YAML source in
@@ -1064,10 +1064,11 @@ The flag is a one-way switch for a project in one of these states:
 - an additional source is a source that the Lightdash CLI deploys.
 
 With the flag off, a refresh of such a project fails at the start with a
-message that names the flag. Nothing is deleted. With the flag off, a CLI
-deploy to a primary source that is bound to another connection still checks
-the dbt target against that connection and saves the explores there, where
-its explores already are. With the flag off, a preview
+message that names the flag. The compile step of "Test & deploy" fails with the
+same message, after the connection test. Nothing is deleted. With the flag off,
+a CLI deploy to a primary source that is bound to another connection still
+checks the dbt target against that connection and saves the explores there,
+where its explores already are. With the flag off, a preview
 with no dbt connection of its own copies the upstream explores when it has no
 sources, when its sources are in GitHub or Bitbucket or are uploaded manifests
 only, or when the CLI deploys every source. When its sources are in
