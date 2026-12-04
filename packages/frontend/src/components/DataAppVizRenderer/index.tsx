@@ -178,9 +178,20 @@ const DataAppVizRenderer: FC<Props> = ({
         resolvedTimezone,
         isEditMode,
         isLoading,
+        embeddedDashboardInteractivity,
     } = useVisualizationInputs();
     const { embedToken } = useEmbed();
-    const { canViewUnderlyingData, canDrillInto } = useContextMenuPermissions();
+    // Like built-in embed charts, don't depend on the project fetch in embeds
+    const { canViewUnderlyingData, canDrillInto } = useContextMenuPermissions(
+        embedToken ? { projectUuid } : undefined,
+    );
+    // Embedded dashboards render tiles minimal; their token's interactivity decides instead
+    const isInteractiveSurface = embedToken
+        ? !!embeddedDashboardInteractivity
+        : !minimal;
+    const canDrill = embedToken
+        ? !!embeddedDashboardInteractivity?.canDrillDown
+        : canDrillInto;
     const previewOrigin = usePreviewOrigin();
     const { user, health } = useApp();
     const [loadedIframeNavigationKey, setLoadedIframeNavigationKey] = useState<
@@ -351,8 +362,7 @@ const DataAppVizRenderer: FC<Props> = ({
         !!metricQuery &&
         canViewUnderlyingData &&
         !hasCustomBinDimension(metricQuery) &&
-        !embedToken &&
-        !minimal &&
+        isInteractiveSurface &&
         !pivotDetails;
 
     const { data: explore } = useExplore(metricQuery?.exploreName, {
@@ -427,10 +437,9 @@ const DataAppVizRenderer: FC<Props> = ({
         enableContextMenu &&
         !!sourceQueryUuid &&
         !!metricQuery &&
-        canDrillInto &&
+        canDrill &&
         !hasCustomBinDimension(metricQuery) &&
-        !embedToken &&
-        !minimal &&
+        isInteractiveSurface &&
         !pivotDetails &&
         !!openDrillDownModal &&
         !!reconciledFieldMapping;
@@ -575,14 +584,19 @@ const DataAppVizRenderer: FC<Props> = ({
     const [pointMenuState, setPointMenuState] =
         useState<VizPointMenuState | null>(null);
     const isDashboardSurface = useLocation().pathname.includes('/dashboards');
+    const showDashboardFilters = embedToken
+        ? !!embeddedDashboardInteractivity?.canCrossFilter
+        : isDashboardSurface;
 
-    // Any single action available ⇒ the menu is worth offering.
+    // Any single action available ⇒ the menu is worth offering. Embeds, like
+    // their built-in charts, need a granted action beyond copying the value.
     const pointMenuEnabled =
         enableContextMenu &&
         !!reconciledFieldMapping &&
-        !embedToken &&
-        !minimal &&
-        (underlyingDataOpenEnabled || drillDownEnabled || !!sourceQueryUuid);
+        isInteractiveSurface &&
+        (underlyingDataOpenEnabled ||
+            drillDownEnabled ||
+            (embedToken ? showDashboardFilters : !!sourceQueryUuid));
 
     const onVizPointMenuIntent = useMemo(() => {
         if (!pointMenuEnabled || !reconciledFieldMapping) return undefined;
@@ -598,11 +612,13 @@ const DataAppVizRenderer: FC<Props> = ({
                 underlyingDataEnabled: underlyingDataOpenEnabled,
                 dateZoom,
             });
+            // Built-in embed menus offer no Copy value
+            if (embedToken) state.copyValue = undefined;
             const hasAction =
                 state.copyValue !== undefined ||
                 state.underlyingDataConfig !== undefined ||
                 state.drillConfig !== undefined ||
-                (isDashboardSurface && state.filters.length > 0);
+                (showDashboardFilters && state.filters.length > 0);
             if (!hasAction) return { shown: false };
             setPointMenuState(state);
             return { shown: true };
@@ -614,7 +630,8 @@ const DataAppVizRenderer: FC<Props> = ({
         drillDownEnabled,
         underlyingDataOpenEnabled,
         dateZoom,
-        isDashboardSurface,
+        showDashboardFilters,
+        embedToken,
     ]);
 
     const dataAppVizContext = useMemo<DataAppVizContext | undefined>(() => {
@@ -999,7 +1016,7 @@ const DataAppVizRenderer: FC<Props> = ({
                             );
                         }
                     }}
-                    showFilters={isDashboardSurface}
+                    showFilters={showDashboardFilters}
                     trackingData={{
                         organizationId: user?.data?.organizationUuid,
                         userId: user?.data?.userUuid,
