@@ -1616,12 +1616,17 @@ export class AiOrganizationSettingsService extends BaseService {
      * cause. Callers hold manage rights on the agent, which is the same gate
      * as reading the credential list.
      */
-    async validateAgentProviderCredential(
-        organizationUuid: string,
-        credentialUuid: string,
-        modelConfig: AiAgentModelConfig | null,
-        projectUuid: string,
-    ): Promise<void> {
+    async validateAgentProviderCredential({
+        organizationUuid,
+        projectUuid,
+        credentialUuid,
+        modelConfig,
+    }: {
+        organizationUuid: string;
+        projectUuid: string;
+        credentialUuid: string;
+        modelConfig: AiAgentModelConfig | null;
+    }): Promise<void> {
         // Stored org provider config is inert while the org flag is off, so a
         // pin saved in that state would never take effect — reject it instead.
         const { enabled: customProvidersEnabled } =

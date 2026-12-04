@@ -1409,23 +1409,23 @@ describe('validating an agent credential pin', () => {
         await expect(
             buildService({
                 customProvidersEnabled: false,
-            }).validateAgentProviderCredential(
-                'org-uuid',
-                'cred-1',
-                null,
-                'project-uuid',
-            ),
+            }).validateAgentProviderCredential({
+                organizationUuid: 'org-uuid',
+                projectUuid: 'project-uuid',
+                credentialUuid: 'cred-1',
+                modelConfig: null,
+            }),
         ).rejects.toThrow(/not enabled/);
     });
 
     it('accepts a readable credential when the agent pins no model', async () => {
         await expect(
-            buildService().validateAgentProviderCredential(
-                'org-uuid',
-                'cred-1',
-                null,
-                'project-uuid',
-            ),
+            buildService().validateAgentProviderCredential({
+                organizationUuid: 'org-uuid',
+                projectUuid: 'project-uuid',
+                credentialUuid: 'cred-1',
+                modelConfig: null,
+            }),
         ).resolves.toBeUndefined();
     });
 
@@ -1433,12 +1433,12 @@ describe('validating an agent credential pin', () => {
         await expect(
             buildService({
                 resolution: { status: 'none' } as never,
-            }).validateAgentProviderCredential(
-                'org-uuid',
-                'cred-1',
-                null,
-                'project-uuid',
-            ),
+            }).validateAgentProviderCredential({
+                organizationUuid: 'org-uuid',
+                projectUuid: 'project-uuid',
+                credentialUuid: 'cred-1',
+                modelConfig: null,
+            }),
         ).rejects.toThrow(/not found/);
     });
 
@@ -1452,12 +1452,12 @@ describe('validating an agent credential pin', () => {
                     uuid: 'cred-1',
                     label: 'Japan (Tokyo)',
                 } as never,
-            }).validateAgentProviderCredential(
-                'org-uuid',
-                'cred-1',
-                null,
-                'project-uuid',
-            ),
+            }).validateAgentProviderCredential({
+                organizationUuid: 'org-uuid',
+                projectUuid: 'project-uuid',
+                credentialUuid: 'cred-1',
+                modelConfig: null,
+            }),
         ).rejects.toThrow(/cannot be read/);
     });
 
@@ -1469,12 +1469,12 @@ describe('validating an agent credential pin', () => {
         async (_case, projectCredentialUuid, accepted) => {
             const validation = buildService({
                 projectCredentialUuid,
-            }).validateAgentProviderCredential(
-                'org-uuid',
-                'cred-1',
-                null,
-                'project-uuid',
-            );
+            }).validateAgentProviderCredential({
+                organizationUuid: 'org-uuid',
+                projectUuid: 'project-uuid',
+                credentialUuid: 'cred-1',
+                modelConfig: null,
+            });
             await (accepted
                 ? expect(validation).resolves.toBeUndefined()
                 : expect(validation).rejects.toThrow(
@@ -1485,34 +1485,40 @@ describe('validating an agent credential pin', () => {
 
     it("rejects a model from another provider than the credential's", async () => {
         await expect(
-            buildService().validateAgentProviderCredential(
-                'org-uuid',
-                'cred-1',
-                { modelName: 'gpt-5.4', modelProvider: 'openai' },
-                'project-uuid',
-            ),
+            buildService().validateAgentProviderCredential({
+                organizationUuid: 'org-uuid',
+                projectUuid: 'project-uuid',
+                credentialUuid: 'cred-1',
+                modelConfig: { modelName: 'gpt-5.4', modelProvider: 'openai' },
+            }),
         ).rejects.toThrow(/bedrock/);
     });
 
     it("rejects a model outside the credential's allowed models", async () => {
         await expect(
-            buildService().validateAgentProviderCredential(
-                'org-uuid',
-                'cred-1',
-                { modelName: 'claude-opus-4-8', modelProvider: 'bedrock' },
-                'project-uuid',
-            ),
+            buildService().validateAgentProviderCredential({
+                organizationUuid: 'org-uuid',
+                projectUuid: 'project-uuid',
+                credentialUuid: 'cred-1',
+                modelConfig: {
+                    modelName: 'claude-opus-4-8',
+                    modelProvider: 'bedrock',
+                },
+            }),
         ).rejects.toThrow(/not in the allowed models/);
     });
 
     it('accepts a model the credential can serve', async () => {
         await expect(
-            buildService().validateAgentProviderCredential(
-                'org-uuid',
-                'cred-1',
-                { modelName: 'claude-sonnet-4-5', modelProvider: 'bedrock' },
-                'project-uuid',
-            ),
+            buildService().validateAgentProviderCredential({
+                organizationUuid: 'org-uuid',
+                projectUuid: 'project-uuid',
+                credentialUuid: 'cred-1',
+                modelConfig: {
+                    modelName: 'claude-sonnet-4-5',
+                    modelProvider: 'bedrock',
+                },
+            }),
         ).resolves.toBeUndefined();
     });
 });
