@@ -820,14 +820,14 @@ describe('Opus model lifecycle', () => {
                     ? {
                           anthropic: {
                               thinking: { type: 'adaptive' },
-                              effort: 'medium',
+                              effort: 'high',
                           },
                       }
                     : {
                           bedrock: {
                               reasoningConfig: {
                                   type: 'adaptive',
-                                  maxReasoningEffort: 'medium',
+                                  maxReasoningEffort: 'high',
                               },
                           },
                       },
@@ -882,14 +882,14 @@ describe('Sonnet model lifecycle', () => {
                     ? {
                           anthropic: {
                               thinking: { type: 'adaptive' },
-                              effort: 'medium',
+                              effort: 'high',
                           },
                       }
                     : {
                           bedrock: {
                               reasoningConfig: {
                                   type: 'adaptive',
-                                  maxReasoningEffort: 'medium',
+                                  maxReasoningEffort: 'high',
                               },
                           },
                       },
@@ -933,20 +933,104 @@ describe('Haiku model lifecycle', () => {
                     ? {
                           anthropic: {
                               thinking: { type: 'adaptive' },
-                              effort: 'medium',
+                              effort: 'high',
                           },
                       }
                     : {
                           bedrock: {
                               reasoningConfig: {
                                   type: 'adaptive',
-                                  maxReasoningEffort: 'medium',
+                                  maxReasoningEffort: 'high',
                               },
                           },
                       },
             );
         },
     );
+});
+
+describe('Claude reasoning toggle', () => {
+    const config = {
+        ...baseCopilotConfig,
+        providers: {
+            anthropic: {
+                apiKey: 'test',
+                modelName: 'claude-sonnet-5-5',
+                customHeaders: {},
+                supportsStreaming: true,
+                supportsContextManagement: true,
+            },
+            bedrock: {
+                apiKey: 'test',
+                region: 'us-east-1',
+                modelName: 'claude-sonnet-5-5',
+                customHeaders: {},
+                supportsStreaming: true,
+            },
+        },
+    };
+    const requestSchema = z.object({
+        thinking: z
+            .object({ type: z.string(), budget_tokens: z.number().optional() })
+            .optional(),
+        output_config: z.object({ effort: z.string() }).optional(),
+    });
+
+    const captureReasoning = async (
+        { provider, name }: { provider: 'anthropic' | 'bedrock'; name: string },
+        enableReasoning: boolean,
+    ) => {
+        const { model, providerOptions } = getModel(config, {
+            provider,
+            modelName: name,
+            enableReasoning,
+        });
+        const { body } = await captureModelRequest(model, providerOptions);
+        const { thinking, output_config: outputConfig } = requestSchema.parse(
+            provider === 'bedrock'
+                ? (body.additionalModelRequestFields ?? {})
+                : body,
+        );
+        return {
+            thinking: thinking?.type ?? null,
+            budget: thinking?.budget_tokens ?? null,
+            effort: outputConfig?.effort ?? null,
+        };
+    };
+
+    it.each(
+        [...MODEL_PRESETS.anthropic, ...MODEL_PRESETS.bedrock].filter(
+            (preset) => preset.supportsReasoning,
+        ),
+    )('reasons more when on than when off: $provider $name', async (preset) => {
+        const off = await captureReasoning(preset, false);
+        const on = await captureReasoning(preset, true);
+
+        if (preset.reasoningStyle === 'adaptive') {
+            expect(off).toEqual({
+                thinking: null,
+                budget: null,
+                effort: 'medium',
+            });
+            expect(on).toEqual({
+                thinking: 'adaptive',
+                budget: null,
+                effort: 'high',
+            });
+        } else {
+            // These models take a thinking budget; some reject an effort.
+            expect(off).toEqual({
+                thinking: null,
+                budget: null,
+                effort: null,
+            });
+            expect(on).toEqual({
+                thinking: 'enabled',
+                budget: 2048,
+                effort: null,
+            });
+        }
+    });
 });
 
 describe('OpenRouter model options', () => {
