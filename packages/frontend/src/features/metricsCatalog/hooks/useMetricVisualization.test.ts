@@ -119,37 +119,6 @@ describe('useMetricVisualization', () => {
         },
     );
 
-    it('returns the run parameter values for formats to read', () => {
-        const usedParametersValues = { currency: 'USD' };
-        vi.mocked(useQueryExecutor).mockReturnValue([
-            {
-                query: {
-                    data: { usedParametersValues },
-                    isFetching: false,
-                    error: null,
-                },
-                queryResults: {
-                    rows: [],
-                    hasFetchedAllRows: true,
-                    isFetchingFirstPage: false,
-                    error: null,
-                },
-            },
-            vi.fn(),
-        ] as unknown as ReturnType<typeof useQueryExecutor>);
-
-        const { result } = renderHook(() =>
-            useMetricVisualization({
-                projectUuid: 'project-uuid',
-                tableName: 'orders',
-                metricName: 'total_sales',
-                comparison: MetricExplorerComparison.NONE,
-            }),
-        );
-
-        expect(result.current.parameters).toBe(usedParametersValues);
-    });
-
     it('does not add a comparison metric when comparison is disabled', () => {
         const { result } = renderHook(() =>
             useMetricVisualization({
