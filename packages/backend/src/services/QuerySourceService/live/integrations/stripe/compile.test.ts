@@ -23,7 +23,7 @@ import {
     STRIPE_CUSTOMERS_EXPLORE,
     STRIPE_INVOICES_EXPLORE,
     STRIPE_REFUNDS_EXPLORE,
-} from './model';
+} from './models';
 
 const build = (definition: LiveExploreDefinition) =>
     buildLiveExplore({

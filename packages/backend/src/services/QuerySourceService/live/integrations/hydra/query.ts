@@ -1,12 +1,12 @@
 import { ApiConnectorType, UnexpectedServerError } from '@lightdash/common';
 import {
-    ALL_PUSHDOWN_REFUSED,
     getIsoDateInTimeZone,
+    REPORTS_PUSHDOWN,
     type LiveLimits,
     type LiveQuery,
 } from '../../sdk';
+import { HYDRA_DATE_FILTERS, HYDRA_STRING_FILTERS } from './catalog';
 import { compileHydraQuery } from './compile';
-import { HYDRA_DATE_FILTERS, HYDRA_STRING_FILTERS } from './model';
 import { parseHydraRequest, type HydraRequest } from './report';
 import { HYDRA_MAX_QUERY_ROWS, runHydraQuery } from './run';
 
@@ -50,7 +50,7 @@ export const hydraQuery: LiveQuery<ApiConnectorType.HYDRA, HydraRequest> = {
             grains: [],
             timezone: 'fixed',
         },
-        pushdown: ALL_PUSHDOWN_REFUSED,
+        pushdown: REPORTS_PUSHDOWN,
     },
     limits: LIMITS,
 };

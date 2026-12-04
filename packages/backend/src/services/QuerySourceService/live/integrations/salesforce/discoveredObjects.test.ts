@@ -1,6 +1,7 @@
 import {
     ApiConnectorType,
     getSalesforceDescribePath,
+    MetricType,
     SALESFORCE_LIMITS_PATH,
     SALESFORCE_SOBJECTS_PATH,
     TooManyRequestsError,
@@ -20,9 +21,9 @@ import {
 import { type LiveHttpResponse } from '../../types';
 import {
     pickSalesforceDiscoveredObjects,
-    SALESFORCE_EXPLORES,
     SALESFORCE_MAX_DISCOVERED_OBJECTS,
-} from './model';
+} from './catalog';
+import { SALESFORCE_EXPLORES } from './models';
 import {
     CASE_DESCRIBE,
     INVOICE_DESCRIBE,
@@ -141,7 +142,7 @@ describe('Salesforce discovered objects', () => {
             label: 'Invoices',
             onByDefault: false,
             description:
-                'Invoices in Salesforce (a custom object), one row per record, with their fields.',
+                'Invoices in Salesforce, one row per record, with their fields.',
         });
         expect(
             invoices.dimensions.map(({ name, onByDefault }) => [
@@ -150,18 +151,25 @@ describe('Salesforce discovered objects', () => {
             ]),
         ).toEqual(
             expect.arrayContaining([
-                ['record_id', true],
+                ['id', true],
+                ['created_date', true],
                 ['name', true],
                 ['status__c', true],
                 ['account__c', true],
-                ['account__r__name', true],
+                ['account__r_name', true],
                 // System fields start hidden
-                ['systemmodstamp', false],
+                ['day_only_system_modstamp', false],
             ]),
         );
         expect(invoices.metrics.map(({ name }) => name)).toEqual(
-            expect.arrayContaining(['count', 'amount__c__sum']),
+            expect.arrayContaining(['count_id', 'sum_amount__c']),
         );
+        expect(
+            invoices.dimensions.find(({ name }) => name === 'id'),
+        ).toMatchObject({ label: 'Record ID' });
+        expect(
+            invoices.metrics.find(({ name }) => name === 'count_id'),
+        ).toMatchObject({ label: 'Count', type: MetricType.COUNT });
     });
 
     it('leaves the objects off until an admin turns one on', async () => {
@@ -197,7 +205,7 @@ describe('Salesforce discovered objects', () => {
         const metricQuery: MetricQuery = {
             exploreName: invoices.name,
             dimensions: ['crm_invoice__c_status__c'],
-            metrics: ['crm_invoice__c_count'],
+            metrics: ['crm_invoice__c_count_id'],
             filters: {},
             sorts: [],
             limit: 100,
@@ -327,7 +335,7 @@ describe('Salesforce discovered objects', () => {
 });
 
 describe('Salesforce stored describes', () => {
-    it('stores the picklist values a description lists, and reads them back the same', async () => {
+    it('stores the first active picklist values, and reads them back the same', async () => {
         const values = Array.from({ length: 30 }, (_, index) => ({
             value: `V${index}`,
             label: `V${index}`,
@@ -355,16 +363,17 @@ describe('Salesforce stored describes', () => {
                 ],
             }),
         });
-        const describeOf = (
-            explores: {
-                name: string;
-                dimensions: { name: string; description?: string }[];
-            }[],
-        ) =>
-            explores
-                .find(({ name }) => name === 'invoice__c')!
-                .dimensions.find(({ name }) => name === 'status__c')!
-                .description;
+        const valuesOf = (metadata: unknown) =>
+            Object.keys(
+                getLiveExtension(
+                    ApiConnectorType.SALESFORCE,
+                    getRefreshedLiveState(metadata),
+                )
+                    .explores.find(({ name }) => name === 'invoice__c')!
+                    .dimensions.find(({ name }) => name === 'status__c')!
+                    .valueLabels ?? {},
+            );
+        const listed = values.slice(0, 25).map(({ value }) => value);
 
         const metadata = (await source.scan()) as {
             objects: Record<
@@ -375,27 +384,13 @@ describe('Salesforce stored describes', () => {
         const stored = metadata.objects.Invoice__c.fields.find(
             ({ name }) => name === 'Status__c',
         )!;
-        const extend = () =>
-            getLiveExtension(
-                ApiConnectorType.SALESFORCE,
-                getRefreshedLiveState(metadata),
-            ).explores;
 
         expect(stored.picklistValues).toHaveLength(25);
-        expect(describeOf(extend())).toMatch(/V24 and 5 more\.$/);
-        expect(describeOf(extend())).not.toContain('Retired');
+        expect(valuesOf(metadata)).toEqual(listed);
         // A Refresh short of calls keeps the stored, trimmed describe as is
         const { source: lowOnCalls } = connect({
             [SALESFORCE_LIMITS_PATH]: LOW_ON_CALLS,
         });
-        const kept = await lowOnCalls.scan(metadata);
-        expect(
-            describeOf(
-                getLiveExtension(
-                    ApiConnectorType.SALESFORCE,
-                    getRefreshedLiveState(kept),
-                ).explores,
-            ),
-        ).toMatch(/V24 and 5 more\.$/);
+        expect(valuesOf(await lowOnCalls.scan(metadata))).toEqual(listed);
     });
 });

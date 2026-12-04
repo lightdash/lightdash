@@ -9,14 +9,14 @@ import {
     SALESFORCE_MAX_RECORD_ROWS,
     toSalesforceError,
 } from './api';
-import { compileSalesforceQuery } from './compile';
 import {
     SALESFORCE_BOOLEAN_FILTERS,
     SALESFORCE_DATE_FILTERS,
     SALESFORCE_METRIC_FILTERS,
     SALESFORCE_NUMBER_FILTERS,
     SALESFORCE_TEXT_FILTERS,
-} from './model';
+} from './catalog';
+import { compileSalesforceQuery } from './compile';
 import { runSalesforceQuery } from './run';
 import { salesforceRequestSchema, type SalesforceRequest } from './soql';
 

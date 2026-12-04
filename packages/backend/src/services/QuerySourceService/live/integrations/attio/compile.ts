@@ -26,7 +26,7 @@ import {
     isAttioChoiceProperty,
     parseAttioApiName,
     toAttioObject,
-} from './model';
+} from './catalog';
 import { type AttioRequest, type AttioSort } from './run';
 
 type AttioCondition = Record<string, unknown>;

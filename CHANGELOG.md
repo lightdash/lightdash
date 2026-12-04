@@ -1,3 +1,55 @@
+# [3.516.0](https://github.com/lightdash/lightdash/compare/3.515.0...3.516.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **live-sources:** read a Reports integration's kind from its catalog in the capabilities test ([#34114](https://github.com/lightdash/lightdash/issues/34114)) ([1a7f6ca](https://github.com/lightdash/lightdash/commit/1a7f6caa78da7711d57c5b3d5413e98b5c8e4b2a))
+
+
+### Features
+
+* **search:** record search index calls from content writes ([#34108](https://github.com/lightdash/lightdash/issues/34108)) ([cda445e](https://github.com/lightdash/lightdash/commit/cda445ef236b61be44e65f69c21ebe3872050434))
+
+# [3.515.0](https://github.com/lightdash/lightdash/compare/3.514.0...3.515.0) (2026-12-03)
+
+
+### Features
+
+* **live-sources:** add the catalog type, with Hydra and HubSpot declaring catalogs ([#34071](https://github.com/lightdash/lightdash/issues/34071)) ([2ed3219](https://github.com/lightdash/lightdash/commit/2ed321983e3d4dcdaa9d1a709960af73a35d517d))
+* **live-sources:** declare catalogs for every Records integration ([#34095](https://github.com/lightdash/lightdash/issues/34095)) ([40c6f20](https://github.com/lightdash/lightdash/commit/40c6f20130b57486a757cbc119a02ee209162a7c))
+* **live-sources:** declare catalogs for every Reports integration ([#34096](https://github.com/lightdash/lightdash/issues/34096)) ([b114971](https://github.com/lightdash/lightdash/commit/b114971349dd1c8842861f1a870fdf480259312a))
+* **live-sources:** PostHog declares its catalog, and every model has one ([#34097](https://github.com/lightdash/lightdash/issues/34097)) ([df46c4d](https://github.com/lightdash/lightdash/commit/df46c4d712ca1e37de2928a4cc2c06a62206bc1d))
+
+# [3.514.0](https://github.com/lightdash/lightdash/compare/3.513.0...3.514.0) (2026-12-03)
+
+
+### Features
+
+* **live-sources:** composer step regroups rows by metric additivity ([#34099](https://github.com/lightdash/lightdash/issues/34099)) ([aa35789](https://github.com/lightdash/lightdash/commit/aa35789250528dc489afc7f149f5e670b7cf5da6))
+* **live-sources:** integration queries run through a pass-through planner ([#34073](https://github.com/lightdash/lightdash/issues/34073)) ([53296bc](https://github.com/lightdash/lightdash/commit/53296bcdf1c64e5358d4512b2cbff520f81aefad))
+* **live-sources:** live pipelines of api fetch nodes and a composer step ([#34072](https://github.com/lightdash/lightdash/issues/34072)) ([2b54ccf](https://github.com/lightdash/lightdash/commit/2b54ccf6ed923f404d846594044b529b0787cb6b))
+* **live-sources:** refuse a planned query when a fetch it combines is cut short ([#34088](https://github.com/lightdash/lightdash/issues/34088)) ([886b486](https://github.com/lightdash/lightdash/commit/886b486c35e8349f37289ccf3661de93c2b51f09))
+* **live-sources:** Reports sources bin custom dimensions over the vendor's rows ([#34100](https://github.com/lightdash/lightdash/issues/34100)) ([918c66b](https://github.com/lightdash/lightdash/commit/918c66be5aeaacc21e7091c5149797c1cdb22935))
+
+# [3.513.0](https://github.com/lightdash/lightdash/compare/3.512.4...3.513.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* allow metric reads and hide recent-thread chips in demo mode ([#34029](https://github.com/lightdash/lightdash/issues/34029)) ([6201d16](https://github.com/lightdash/lightdash/commit/6201d163e7bf2bb08225f560d58f928aa27e92f9))
+
+
+### Features
+
+* track refused actions and book-a-call clicks in demo mode ([#33989](https://github.com/lightdash/lightdash/issues/33989)) ([2b7cb40](https://github.com/lightdash/lightdash/commit/2b7cb40720c38037fb37b92a6ab0418c6ac54080))
+
+## [3.512.4](https://github.com/lightdash/lightdash/compare/3.512.3...3.512.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* let charts with unselected custom metrics hit pre-aggregates ([#34036](https://github.com/lightdash/lightdash/issues/34036)) ([c2e9f67](https://github.com/lightdash/lightdash/commit/c2e9f6781104dbd77f7d8707f8371ea1bc8e8837))
+
 ## [3.512.3](https://github.com/lightdash/lightdash/compare/3.512.2...3.512.3) (2026-12-03)
 
 

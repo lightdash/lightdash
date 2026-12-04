@@ -61,6 +61,7 @@ import {
 import { SpaceTableName } from '../database/entities/spaces';
 import { UserTableName } from '../database/entities/users';
 import KnexPaginate from '../database/pagination';
+import { BoltSearchService } from '../services/BoltSearchService/BoltSearchService';
 import {
     acquireProjectSlugLock,
     generateUniqueSlugScopedToProject,
@@ -73,6 +74,7 @@ type AppModelArguments = {
     database: Knex;
     // Coding agent stamped on new threads; deployment-wide setting.
     dataAppCodingAgent?: DataAppCodingAgent;
+    boltSearchService?: BoltSearchService;
 };
 
 export type CreateAppThreadArgs = {
@@ -167,9 +169,13 @@ export class AppModel {
 
     private readonly dataAppCodingAgent: DataAppCodingAgent;
 
-    constructor({ database, dataAppCodingAgent }: AppModelArguments) {
-        this.database = database;
-        this.dataAppCodingAgent = dataAppCodingAgent ?? 'claude';
+    private readonly boltSearchService: BoltSearchService;
+
+    constructor(args: AppModelArguments) {
+        this.database = args.database;
+        this.dataAppCodingAgent = args.dataAppCodingAgent ?? 'claude';
+        this.boltSearchService =
+            args.boltSearchService ?? new BoltSearchService();
     }
 
     async createWithVersion(
@@ -315,6 +321,14 @@ export class AppModel {
                 versionRow.app_version_id,
                 appRow.app_id,
             );
+
+            await this.boltSearchService.index({
+                projectUuid: appRow.project_uuid,
+                items: [{ kind: 'data_app', uuid: appRow.app_id }],
+                source: 'AppModel.createWithVersion',
+                trx,
+            });
+
             return { app: appRow, version: versionRow, thread };
         });
     }
@@ -1019,9 +1033,17 @@ export class AppModel {
         };
 
         if (transaction) {
-            return rename(transaction);
+            await rename(transaction);
+        } else {
+            await this.database.transaction(rename);
         }
-        return this.database.transaction(rename);
+
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [{ kind: 'data_app', uuid: appUuid }],
+            source: 'AppModel.renameSlug',
+            trx: transaction,
+        });
     }
 
     async getAppByUuidOrSlug(
@@ -1527,6 +1549,13 @@ export class AppModel {
         if (!row) {
             throw new NotFoundError(`App not found: ${appId}`);
         }
+
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [{ kind: 'data_app', uuid: appId }],
+            source: 'AppModel.updateApp',
+        });
+
         return row;
     }
 
@@ -2059,6 +2088,13 @@ export class AppModel {
         if (!row) {
             throw new NotFoundError(`App not found: ${appId}`);
         }
+
+        await this.boltSearchService.index({
+            projectUuid: row.project_uuid,
+            items: [{ kind: 'data_app', uuid: appId }],
+            source: 'AppModel.syncPromotedApp',
+        });
+
         return row;
     }
 
@@ -2120,6 +2156,14 @@ export class AppModel {
             if (!row) {
                 throw new NotFoundError(`App not found: ${appId}`);
             }
+
+            await this.boltSearchService.index({
+                projectUuid,
+                items: [{ kind: 'data_app', uuid: appId }],
+                source: 'AppModel.setMetadataIfUnset',
+                trx,
+            });
+
             return row;
         });
     }
@@ -2158,6 +2202,13 @@ export class AppModel {
         if (updated === 0) {
             throw new NotFoundError(`App not found: ${appId}`);
         }
+
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [{ kind: 'data_app', uuid: appId }],
+            source: 'AppModel.moveToSpace',
+            trx: tx,
+        });
     }
 
     async listMyApps(
@@ -2429,6 +2480,12 @@ export class AppModel {
         if (deleted === 0) {
             throw new NotFoundError(`App not found: ${appId}`);
         }
+
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [{ kind: 'data_app', uuid: appId }],
+            source: 'AppModel.permanentDelete',
+        });
     }
 
     /**

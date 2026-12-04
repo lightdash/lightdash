@@ -12,14 +12,13 @@ import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { supabaseIntegration } from '.';
 import { buildLiveExplore } from '../../explores/definition';
 import { parseLiveRequest } from '../../integration';
-import { compileSupabaseQuery } from './compile';
 import {
     readSupabaseColumns,
     SUPABASE_STRUCTURED_FILTERS,
-    toSupabaseDimensions,
-    toSupabaseTableExplore,
-} from './model';
-import { ORDERS_TABLE } from './supabase.fixtures';
+    toSupabaseTable,
+} from './catalog';
+import { compileSupabaseQuery } from './compile';
+import { ORDERS_TABLE, toSupabaseTableExplore } from './supabase.fixtures';
 
 const DEFINITION = {
     ...toSupabaseTableExplore('orders', ORDERS_TABLE),
@@ -126,7 +125,7 @@ describe('Supabase columns', () => {
                 name: 'customer_name',
                 apiName: 'Customer Name',
                 type: 'string',
-                label: 'Customer Name',
+                label: 'Customer name',
             },
         ]);
     });
@@ -137,16 +136,17 @@ describe('Supabase columns', () => {
         );
         expect(byName.id.description).toBe('This is a Primary Key.');
         expect(byName.status.description).toBe('Order state');
-        expect(byName.amount.description).toBe('amount (numeric)');
+        expect(byName.amount.description).toBeUndefined();
     });
 
     it('gives clashing names a suffix and reads an unknown shape as no columns', () => {
-        const dimensions = toSupabaseDimensions(
+        const { columns } = toSupabaseTable(
+            'table',
             readSupabaseColumns({
                 properties: { 'a-b': {}, a_b: {}, 'A B': {} },
             }),
         );
-        expect(dimensions.map(({ name }) => name)).toEqual([
+        expect(columns.map(({ key }) => key)).toEqual([
             'a_b',
             'a_b_2',
             'a_b_3',
@@ -155,7 +155,8 @@ describe('Supabase columns', () => {
     });
 
     it('only checks geometry and XML columns for being empty', () => {
-        const dimensions = toSupabaseDimensions(
+        const { columns } = toSupabaseTable(
+            'table',
             readSupabaseColumns({
                 properties: {
                     location: { type: 'string', format: 'point' },
@@ -163,9 +164,10 @@ describe('Supabase columns', () => {
                 },
             }),
         );
-        expect(
-            dimensions.map(({ filterOperators }) => filterOperators),
-        ).toEqual([SUPABASE_STRUCTURED_FILTERS, SUPABASE_STRUCTURED_FILTERS]);
+        expect(columns.map(({ filterOperators }) => filterOperators)).toEqual([
+            SUPABASE_STRUCTURED_FILTERS,
+            SUPABASE_STRUCTURED_FILTERS,
+        ]);
     });
 });
 

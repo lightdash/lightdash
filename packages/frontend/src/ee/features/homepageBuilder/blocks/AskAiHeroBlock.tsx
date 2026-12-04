@@ -8,6 +8,7 @@ import {
     Text,
 } from '@mantine/core';
 import { useState, type FC } from 'react';
+import { useIsDemoMode } from '../../../../features/demoMode/useIsDemoMode';
 import useApp from '../../../../providers/App/useApp';
 import { DayOneAskInput } from '../DayOneAskInput';
 import { DEFAULT_GREETING_SUBTITLE, getGreeting } from '../greeting';
@@ -41,6 +42,8 @@ export const AskAiHero: FC<{
     preview = false,
 }) => {
     const { user } = useApp();
+    // Demo visitors share one user, so recent-thread chips would leak other visitors' threads.
+    const isDemoMode = useIsDemoMode();
     const actions = useRecommendedActions(projectUuid);
     // The greeting's wording comes from the same statuses the setup guide
     // holds on, so neither reveals before the other. The composer holds its own slot from the first
@@ -65,6 +68,7 @@ export const AskAiHero: FC<{
                 <DayOneAskInput
                     projectUuid={projectUuid}
                     preview={preview}
+                    hideRecentThreadChips={isDemoMode}
                     prefillRequest={prefillRequest}
                 />
             </Box>

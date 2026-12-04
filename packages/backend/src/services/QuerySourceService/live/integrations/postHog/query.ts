@@ -6,12 +6,12 @@ import {
 import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { ALL_PUSHDOWN_REFUSED, type LiveQuery } from '../../sdk';
 import { toPostHogError } from './api';
-import { compilePostHogQuery } from './compile';
 import {
     POSTHOG_DATE_FILTERS,
     POSTHOG_FILTERS_BY_TYPE,
     POSTHOG_METRIC_FILTERS,
-} from './model';
+} from './catalog';
+import { compilePostHogQuery } from './compile';
 import {
     parsePostHogQuery,
     POSTHOG_MAX_QUERY_ROWS,
