@@ -11,11 +11,12 @@ import {
     type Explore,
     type ItemsMap,
     type MetricQuery,
+    type SentryApiSource,
 } from '@lightdash/common';
-import { HYDRA_USERS_EXPLORE } from '../integrations/hydra/models';
 import { compileSearchConsoleQuery } from '../integrations/searchConsole/compile';
 import { SEARCH_CONSOLE_PERFORMANCE_EXPLORE } from '../integrations/searchConsole/models';
 import { SEARCH_CONSOLE_MAX_QUERY_ROWS } from '../integrations/searchConsole/run';
+import { SENTRY_ISSUES_EXPLORE } from '../integrations/sentry/models';
 import { getRefreshedLiveState } from '../liveSource.mock';
 import { getLiveIntegration } from '../registry';
 import {
@@ -35,6 +36,11 @@ import { assertLiveQuery, getLiveDefinitionName } from './definition';
 import { type LiveSourceExploreEdits } from './fields';
 
 const CONNECTION_UUID = '03386598-7a51-45b2-b1f9-5ef55bd09016';
+const SENTRY_SOURCE: SentryApiSource = {
+    connector: ApiConnectorType.SENTRY,
+    organizationSlug: 'acme',
+    projectSlugs: ['web'],
+};
 
 const buildOne = (
     apiSource: Parameters<typeof buildLiveExplores>[0]['apiSource'],
@@ -213,95 +219,96 @@ describe('buildLiveExplores', () => {
 });
 
 describe('switching explores off and editing them', () => {
-    const hydra = (exploreEdits: LiveSourceExploreEdits) =>
+    const sentry = (exploreEdits: LiveSourceExploreEdits) =>
         buildLiveExplores({
             connectionUuid: CONNECTION_UUID,
-            sourceName: 'hydra',
-            name: 'Hydra',
-            apiSource: { connector: ApiConnectorType.HYDRA },
-            state: getRefreshedLiveState(
-                { objects: [] },
-                { explores: exploreEdits },
-            ),
-            aiHint: ['Hydra target', 'Source hint'],
+            sourceName: 'sentry',
+            name: 'Sentry',
+            apiSource: SENTRY_SOURCE,
+            state: getRefreshedLiveState(null, { explores: exploreEdits }),
+            aiHint: ['Sentry target', 'Source hint'],
         });
 
     it('builds every explore unless it is switched off', () => {
-        expect(hydra({}).map(({ name }) => name)).toEqual([
-            'hydra_events',
-            'hydra_users',
+        expect(sentry({}).map(({ name }) => name)).toEqual([
+            'sentry_errors',
+            'sentry_issues',
+            'sentry_sessions',
         ]);
         expect(
-            hydra({ events: { inUse: false } }).map(({ name }) => name),
-        ).toEqual(['hydra_users']);
+            sentry({ errors: { inUse: false } }).map(({ name }) => name),
+        ).toEqual(['sentry_issues', 'sentry_sessions']);
         expect(
-            hydra({ events: { inUse: false }, users: { inUse: false } }),
+            sentry({
+                errors: { inUse: false },
+                issues: { inUse: false },
+                sessions: { inUse: false },
+            }),
         ).toEqual([]);
     });
 
     it('adds the declared explore hint after the source hints', () => {
-        const [, users] = hydra({});
-        expect(users.aiHint).toEqual([
-            'Hydra target',
+        const [, issues] = sentry({});
+        expect(issues.aiHint).toEqual([
+            'Sentry target',
             'Source hint',
-            HYDRA_USERS_EXPLORE.aiHint,
+            SENTRY_ISSUES_EXPLORE.aiHint,
         ]);
     });
 
     it("applies label and description overrides, and replaces the declared hint with the admin's", () => {
-        const [, users] = hydra({
-            users: {
-                label: 'Customers',
-                description: 'Paying users',
-                aiHint: 'Seats are per workspace',
+        const [, issues] = sentry({
+            issues: {
+                label: 'Problems',
+                description: 'Open problems',
+                aiHint: 'Filter by unresolved first',
             },
         });
-        expect(users.label).toBe('Customers');
-        expect(users.tables[users.baseTable].description).toBe('Paying users');
-        expect(users.aiHint).toEqual([
-            'Hydra target',
+        expect(issues.label).toBe('Problems');
+        expect(issues.tables[issues.baseTable].description).toBe(
+            'Open problems',
+        );
+        expect(issues.aiHint).toEqual([
+            'Sentry target',
             'Source hint',
-            'Seats are per workspace',
+            'Filter by unresolved first',
         ]);
-        expect(users.apiSource?.definitionHash).toBe(
-            hydra({}).at(1)?.apiSource?.definitionHash,
+        expect(issues.apiSource?.definitionHash).toBe(
+            sentry({}).at(1)?.apiSource?.definitionHash,
         );
     });
 });
 
 describe('findSwitchedOffLiveExplore', () => {
     const source = (exploreEdits: LiveSourceExploreEdits) => ({
-        name: 'Product Hydra',
-        sourceName: 'hydra',
-        connector: ApiConnectorType.HYDRA,
-        state: getRefreshedLiveState(
-            { objects: [] },
-            { explores: exploreEdits },
-        ),
+        name: 'Product Sentry',
+        sourceName: 'sentry',
+        connector: ApiConnectorType.SENTRY,
+        state: getRefreshedLiveState(null, { explores: exploreEdits }),
     });
 
     it('names the source and explore of a switched-off explore', () => {
         expect(
             findSwitchedOffLiveExplore(
-                [source({ events: { inUse: false } })],
-                'hydra_events',
+                [source({ errors: { inUse: false } })],
+                'sentry_errors',
             ),
-        ).toEqual({ sourceName: 'Product Hydra', exploreLabel: 'Events' });
+        ).toEqual({ sourceName: 'Product Sentry', exploreLabel: 'Errors' });
         expect(
             findSwitchedOffLiveExplore(
-                [source({ events: { inUse: false, label: 'Activity' } })],
-                'hydra_events',
+                [source({ errors: { inUse: false, label: 'Crashes' } })],
+                'sentry_errors',
             ),
-        ).toEqual({ sourceName: 'Product Hydra', exploreLabel: 'Activity' });
+        ).toEqual({ sourceName: 'Product Sentry', exploreLabel: 'Crashes' });
     });
 
     it('finds nothing for an explore that is on, or not a live explore', () => {
-        const sources = [source({ events: { inUse: false } })];
-        expect(findSwitchedOffLiveExplore(sources, 'hydra_users')).toBe(
+        const sources = [source({ errors: { inUse: false } })];
+        expect(findSwitchedOffLiveExplore(sources, 'sentry_issues')).toBe(
             undefined,
         );
         expect(findSwitchedOffLiveExplore(sources, 'orders')).toBe(undefined);
-        expect(findSwitchedOffLiveExplore([source({})], 'hydra_events')).toBe(
+        expect(findSwitchedOffLiveExplore([source({})], 'sentry_errors')).toBe(
             undefined,
         );
     });
@@ -669,14 +676,17 @@ describe('definition hashes', () => {
 
     it('changes the hash when a declared explore hint changes', () => {
         const hashOf = () =>
-            getLiveDefinitionHash(ApiConnectorType.HYDRA, HYDRA_USERS_EXPLORE);
-        const { aiHint } = HYDRA_USERS_EXPLORE;
+            getLiveDefinitionHash(
+                ApiConnectorType.SENTRY,
+                SENTRY_ISSUES_EXPLORE,
+            );
+        const { aiHint } = SENTRY_ISSUES_EXPLORE;
         const before = hashOf();
         try {
-            HYDRA_USERS_EXPLORE.aiHint = `${aiHint} Count seats per workspace.`;
+            SENTRY_ISSUES_EXPLORE.aiHint = `${aiHint} Filter by unresolved first.`;
             expect(hashOf()).not.toBe(before);
         } finally {
-            HYDRA_USERS_EXPLORE.aiHint = aiHint;
+            SENTRY_ISSUES_EXPLORE.aiHint = aiHint;
         }
     });
 

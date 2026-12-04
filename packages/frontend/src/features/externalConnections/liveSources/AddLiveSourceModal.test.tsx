@@ -120,12 +120,12 @@ describe('AddLiveSourceModal', () => {
         expect(screen.queryByText('PostHog')).not.toBeInTheDocument();
     });
 
-    it('offers Hydra like any integration the organization has on', async () => {
+    it('picks an integration the organization has on', async () => {
         renderModal();
 
-        await userEvent.click(screen.getByText('Hydra'));
+        await userEvent.click(screen.getByText('Statsig'));
 
-        expect(onPick).toHaveBeenCalledWith('hydra');
+        expect(onPick).toHaveBeenCalledWith('statsig');
     });
 
     it('asks for a source name only after Request a live source is clicked', async () => {

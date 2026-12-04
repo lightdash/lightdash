@@ -83,8 +83,6 @@ export enum ApiConnectorType {
     SENTRY = 'sentry',
     AIRTABLE = 'airtable',
     STATSIG = 'statsig',
-    /** A test integration the tests control; registered only when turned on. */
-    HYDRA = 'hydra',
 }
 
 /** The source name of sources built before names were stored, from their id. */

@@ -428,13 +428,13 @@ describe('validateExternalConnectionConfig', () => {
             ).toThrow(ParameterError);
         });
 
-        it('accepts no methods on a live source, whose integration may call nothing', () => {
+        it('accepts no methods on a live source, whose access rules the server fixes', () => {
             expect(() =>
                 validateExternalConnectionConfig(
                     {
                         ...base,
                         allowedMethods: [],
-                        apiSource: { connector: 'hydra' },
+                        apiSource: { connector: 'statsig' },
                     },
                     false,
                 ),

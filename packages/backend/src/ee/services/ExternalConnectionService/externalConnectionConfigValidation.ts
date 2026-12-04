@@ -177,7 +177,7 @@ export function validateExternalConnectionConfig(
 
     // Browser images are loaded directly, so an image-only connection does not
     // need to allow any methods through the external-fetch proxy. Nor does a
-    // live source whose integration calls nothing: it has no rules.
+    // live source: the server fixes its access rules.
     if (
         config.allowedMethods.length === 0 &&
         !config.allowBrowserImages &&

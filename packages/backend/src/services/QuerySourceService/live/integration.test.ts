@@ -69,7 +69,7 @@ describe('buildLiveModel', () => {
             }),
         ),
     });
-    const catalog = defineLiveCatalog<ApiConnectorType.HYDRA, string[]>({
+    const catalog = defineLiveCatalog<ApiConnectorType.AIRTABLE, string[]>({
         kind: 'records',
         tables: [toTable('deals', ['id'])],
         scan: async () => [],
@@ -146,7 +146,7 @@ describe('buildLiveModel', () => {
 
     it('leaves out an added column keyed like a declared one', () => {
         const model = buildLiveModel(
-            defineLiveCatalog<ApiConnectorType.HYDRA, string[]>({
+            defineLiveCatalog<ApiConnectorType.AIRTABLE, string[]>({
                 kind: 'records',
                 tables: [toTable('deals', ['id'])],
                 scan: async () => [],

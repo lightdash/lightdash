@@ -16,9 +16,8 @@ import {
     type ApiSourceOf,
     type ExternalConnectionApiSource,
 } from '../ee/externalConnections/types';
-import { FeatureFlags } from '../types/featureFlags';
+import { type FeatureFlags } from '../types/featureFlags';
 import { ApiConnectorType } from '../types/querySources';
-import { HYDRA_SETTINGS_SCHEMA } from './hydraLiveSource';
 
 /** How an admin connects a source, which decides the dialog it opens. */
 export type LiveSourceSetupKind =
@@ -396,18 +395,6 @@ export const LIVE_INTEGRATION_CATALOG: {
             connector: z.literal(ApiConnectorType.STATSIG),
         }),
         getTarget: () => 'Statsig project',
-    },
-    [ApiConnectorType.HYDRA]: {
-        id: 'hydra',
-        label: 'Hydra',
-        defaultName: 'Hydra',
-        messageLabel: 'Hydra',
-        agentLabel: 'Hydra',
-        description: 'Test integration with seeded events and users',
-        setup: 'token',
-        featureFlag: FeatureFlags.LiveSourceHydra,
-        settings: HYDRA_SETTINGS_SCHEMA,
-        getTarget: () => 'Hydra test data',
     },
 };
 

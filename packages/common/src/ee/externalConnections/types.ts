@@ -229,40 +229,6 @@ export type MixpanelApiSource = {
     projectId: string;
 };
 
-/**
- * Hydra, an integration with seeded data and no vendor behind it: it
- * answers from rows it makes itself, so it calls nothing. Every setting is
- * optional; one left out takes its default (`HYDRA_DEFAULT_SETTINGS`).
- */
-export type HydraApiSource = {
-    connector: ApiConnectorType.HYDRA;
-    /** Events seeded, over the last 90 days. */
-    rowCount?: number;
-    /** Objects the workspace made; each becomes an explore, as a CRM's own objects do. */
-    objects?: HydraObject[];
-};
-
-/** One object a Hydra workspace made. */
-export type HydraObject = {
-    /** The vendor id, e.g. `Invoice__c`; letters, digits and underscores. */
-    id: string;
-    label: string;
-    /** Records seeded. */
-    recordCount?: number;
-    fields: HydraObjectField[];
-};
-
-export type HydraObjectField = {
-    id: string;
-    label: string;
-    type: 'string' | 'number' | 'date' | 'boolean';
-    /** A field the vendor keeps for itself, such as a sync timestamp. */
-    system?: boolean;
-};
-
-/** A Hydra source's settings with every default filled in. */
-export type HydraSettings = Required<Omit<HydraApiSource, 'connector'>>;
-
 /** Connector settings of a live source; the server fixes its access rules. */
 export type ExternalConnectionApiSource =
     | PostHogApiSource
@@ -283,8 +249,7 @@ export type ExternalConnectionApiSource =
     | SupabaseApiSource
     | SentryApiSource
     | AirtableApiSource
-    | StatsigApiSource
-    | HydraApiSource;
+    | StatsigApiSource;
 
 /** The settings of one integration's sources. */
 export type ApiSourceOf<C extends ApiConnectorType> = Extract<
@@ -512,9 +477,6 @@ export const getStatsigGateRulePulseResultsPath = (
     gateId: string,
     ruleId: string,
 ) => `${getStatsigGateRulesPath(gateId)}/${ruleId}/pulse_results`;
-
-/** Never resolves: Hydra answers from seeded data, so nothing is sent to it. */
-export const HYDRA_ORIGIN = 'https://hydra.invalid';
 
 export const ATTIO_ORIGIN = 'https://api.attio.com';
 /** Owner names; reading them needs the user_management:read scope. */
