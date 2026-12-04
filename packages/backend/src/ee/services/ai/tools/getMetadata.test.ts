@@ -6,6 +6,7 @@ import {
     SupportedDbtAdapter,
     TimeFrames,
     toolGetMetadataOutputSchema,
+    WeekDay,
     type Explore,
     type ModelRequiredFilterRule,
 } from '@lightdash/common';
@@ -80,6 +81,7 @@ const executeWith = async (
         availableExplores,
         projectParameterDefinitions: {},
         queryTimezone: 'UTC',
+        warehouseStartOfWeek: null,
     });
     if (!tool.execute) throw new Error('getMetadata tool has no execute');
     const output = await tool.execute({ requests }, toolCallOptions);
@@ -371,6 +373,7 @@ describe('getMetadata default time dimensions', () => {
                 availableExplores: [explore],
                 projectParameterDefinitions: {},
                 queryTimezone: 'UTC',
+                warehouseStartOfWeek: null,
             },
         );
         expect(structured.structuredContent.fields[0]).toMatchObject({
@@ -428,6 +431,7 @@ describe('getMetadata parameters', () => {
                     availableExplores: [explore],
                     projectParameterDefinitions: {},
                     queryTimezone: 'Pacific/Auckland',
+                    warehouseStartOfWeek: null,
                 },
             );
             expect(structured.structuredContent.explores[0]).toMatchObject({
@@ -458,6 +462,7 @@ describe('getMetadata parameters', () => {
                         },
                     },
                     queryTimezone: 'Pacific/Auckland',
+                    warehouseStartOfWeek: null,
                 },
             );
             expect(structured.structuredContent.explores[0]).toMatchObject({
@@ -465,7 +470,16 @@ describe('getMetadata parameters', () => {
                     {
                         name: 'period',
                         type: 'date_range',
-                        default: '2026-09-11 to 2026-09-18',
+                        // The rule, as a query sends it back, with its dates
+                        default: {
+                            operator: 'inThePast',
+                            values: [7],
+                            settings: { unitOfTime: 'days', completed: false },
+                        },
+                        defaultDates: {
+                            start: '2026-09-11',
+                            end: '2026-09-18',
+                        },
                     },
                 ],
             });
@@ -473,6 +487,47 @@ describe('getMetadata parameters', () => {
             vi.useRealTimers();
         }
     });
+
+    it.each([
+        [SupportedDbtAdapter.POSTGRES, null, '2026-09-14'],
+        [SupportedDbtAdapter.BIGQUERY, null, '2026-09-13'],
+        [SupportedDbtAdapter.BIGQUERY, WeekDay.WEDNESDAY, '2026-09-16'],
+    ])(
+        'starts a default week on the %s warehouse week (configured: %s)',
+        (targetDatabase, warehouseStartOfWeek, weekStart) => {
+            vi.useFakeTimers({ now: new Date('2026-09-17T12:00:00Z') });
+            try {
+                const explore = {
+                    ...makeParameterizedExplore(),
+                    targetDatabase,
+                };
+                explore.tables.orders.dimensions.selected_metric.parameterReferences =
+                    ['period.start'];
+                const structured = executeGetMetadata(
+                    { requests: [{ type: 'explore', exploreIds: ['sales'] }] },
+                    {
+                        availableExplores: [explore],
+                        projectParameterDefinitions: {
+                            period: {
+                                label: 'Period',
+                                type: 'date_range',
+                                default: 'inTheCurrent week',
+                            },
+                        },
+                        queryTimezone: 'UTC',
+                        warehouseStartOfWeek,
+                    },
+                );
+                const explored = structured.structuredContent.explores[0];
+                if (explored.status !== 'found') throw new Error('not found');
+                expect(explored.parameters[0].defaultDates?.start).toBe(
+                    weekStart,
+                );
+            } finally {
+                vi.useRealTimers();
+            }
+        },
+    );
 
     it('omits only field inventories for internal preload while preserving rules and parameters', () => {
         const explore = makeParameterizedExplore();
@@ -484,6 +539,7 @@ describe('getMetadata parameters', () => {
             availableExplores: [explore],
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
+            warehouseStartOfWeek: null,
         };
         const full = executeGetMetadata(args, dependencies);
         const compact = executeGetMetadata(args, dependencies, {
@@ -529,6 +585,7 @@ describe('getMetadata parameters', () => {
             {
                 availableExplores: [explore],
                 queryTimezone: 'UTC',
+                warehouseStartOfWeek: null,
                 projectParameterDefinitions: {
                     region: {
                         label: 'Region',
@@ -584,6 +641,7 @@ describe('getMetadata parameters', () => {
                 availableExplores: [explore],
                 projectParameterDefinitions: {},
                 queryTimezone: 'UTC',
+                warehouseStartOfWeek: null,
             },
         );
         expect(structured.structuredContent.fields[0]).toMatchObject({
@@ -612,6 +670,7 @@ describe('fast source details', () => {
             availableExplores: [explore],
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
+            warehouseStartOfWeek: null,
         };
         const legacy = executeGetMetadata(args, dependencies);
         const fast = executeGetMetadata(args, {

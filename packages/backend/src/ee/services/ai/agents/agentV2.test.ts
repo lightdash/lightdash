@@ -89,6 +89,7 @@ const buildAgentDependencies = (updatePrompt: ReturnType<typeof vi.fn>) =>
             getVerifiedFieldUsage: vi.fn().mockResolvedValue(new Map()),
             getProjectParameterDefinitions: vi.fn().mockResolvedValue({}),
             getQueryTimezone: vi.fn().mockResolvedValue('UTC'),
+            getWarehouseStartOfWeek: vi.fn().mockResolvedValue(null),
             listCustomChartTypes: vi
                 .fn()
                 .mockResolvedValue({ types: [], totalCount: 0 }),

@@ -13,6 +13,7 @@ import {
     type SourceQuery,
     type ToolComposerQueriesStructuredContent,
     type ToolComposerQueriesSuccessMetadata,
+    type WeekDay,
 } from '@lightdash/common';
 import { tool } from 'ai';
 import { markAlreadyReported } from '../../../../sentry/aiAgentErrors';
@@ -96,6 +97,7 @@ type Dependencies = {
     // Model-level definitions come from the explore.
     projectParameterDefinitions: ParameterDefinitions;
     queryTimezone: string;
+    warehouseStartOfWeek: WeekDay | null;
     // Zone for bare dates on timestamp fields; null reads them in UTC.
     filterTimezone: string | null;
 };
@@ -195,6 +197,7 @@ export const getRunComposerQueries = ({
     useSlackStreamCard = false,
     projectParameterDefinitions,
     queryTimezone,
+    warehouseStartOfWeek,
     filterTimezone,
 }: Dependencies) => {
     const approvalGate = createSqlApprovalGate(
@@ -263,6 +266,7 @@ export const getRunComposerQueries = ({
                     explores: agentContext.getAvailableExplores(),
                     projectParameterDefinitions,
                     queryTimezone,
+                    warehouseStartOfWeek,
                     reusableNodes: threadNodes,
                     enablePythonNodes,
                     canRunSql,

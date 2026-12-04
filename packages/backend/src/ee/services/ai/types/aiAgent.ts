@@ -20,6 +20,7 @@ import {
     type AiSemanticChartArtifactConfig,
     type ApiConnectorType,
     type StudioChangeSummary,
+    type WeekDay,
 } from '@lightdash/common';
 // eslint-disable-next-line import/extensions
 import { type OAuthClientProvider } from '@modelcontextprotocol/sdk/client/auth.js';
@@ -462,6 +463,7 @@ export type AiAgentDependencies = {
     getExplore: GetExploreFn;
     getProjectParameterDefinitions: GetProjectParameterDefinitionsFn;
     getQueryTimezone: () => Promise<string>;
+    getWarehouseStartOfWeek: () => Promise<WeekDay | null>;
     // The whole cached project_context document.
     getProjectContextDocument: () => Promise<ProjectContextEntry[]>;
     listContent: ListContentFn;

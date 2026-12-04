@@ -24953,12 +24953,164 @@ Use a metric's default time dimension unless the user asks for a different one.
                                           },
                                           "type": "array",
                                         },
+                                        {
+                                          "anyOf": [
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "operator": {
+                                                  "enum": [
+                                                    "inThePast",
+                                                    "inTheNext",
+                                                  ],
+                                                  "type": "string",
+                                                },
+                                                "settings": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "completed": {
+                                                      "description": "true: whole periods only, excluding the current one.",
+                                                      "type": "boolean",
+                                                    },
+                                                    "unitOfTime": {
+                                                      "enum": [
+                                                        "days",
+                                                        "weeks",
+                                                        "months",
+                                                        "quarters",
+                                                        "years",
+                                                      ],
+                                                      "type": "string",
+                                                    },
+                                                  },
+                                                  "required": [
+                                                    "unitOfTime",
+                                                    "completed",
+                                                  ],
+                                                  "type": "object",
+                                                },
+                                                "values": {
+                                                  "description": "Number of periods.",
+                                                  "items": {
+                                                    "exclusiveMinimum": 0,
+                                                    "maximum": 9007199254740991,
+                                                    "type": "integer",
+                                                  },
+                                                  "maxItems": 1,
+                                                  "minItems": 1,
+                                                  "type": "array",
+                                                },
+                                              },
+                                              "required": [
+                                                "operator",
+                                                "values",
+                                                "settings",
+                                              ],
+                                              "type": "object",
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "operator": {
+                                                  "const": "inTheCurrent",
+                                                  "type": "string",
+                                                },
+                                                "settings": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "unitOfTime": {
+                                                      "enum": [
+                                                        "days",
+                                                        "weeks",
+                                                        "months",
+                                                        "quarters",
+                                                        "years",
+                                                      ],
+                                                      "type": "string",
+                                                    },
+                                                  },
+                                                  "required": [
+                                                    "unitOfTime",
+                                                  ],
+                                                  "type": "object",
+                                                },
+                                                "values": {
+                                                  "description": "Always [1].",
+                                                  "items": {
+                                                    "type": "number",
+                                                  },
+                                                  "maxItems": 1,
+                                                  "minItems": 1,
+                                                  "type": "array",
+                                                },
+                                              },
+                                              "required": [
+                                                "operator",
+                                                "values",
+                                                "settings",
+                                              ],
+                                              "type": "object",
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "operator": {
+                                                  "const": "inBetween",
+                                                  "type": "string",
+                                                },
+                                                "settings": {
+                                                  "type": "null",
+                                                },
+                                                "values": {
+                                                  "description": "Inclusive start and end, YYYY-MM-DD.",
+                                                  "items": {
+                                                    "type": "string",
+                                                  },
+                                                  "maxItems": 2,
+                                                  "minItems": 2,
+                                                  "type": "array",
+                                                },
+                                              },
+                                              "required": [
+                                                "operator",
+                                                "values",
+                                                "settings",
+                                              ],
+                                              "type": "object",
+                                            },
+                                          ],
+                                          "description": "A date_range value, e.g. {"operator":"inThePast","values":[14],"settings":{"unitOfTime":"days","completed":false}}.",
+                                        },
                                       ],
                                     },
                                     {
                                       "type": "null",
                                     },
                                   ],
+                                },
+                                "defaultDates": {
+                                  "anyOf": [
+                                    {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "end": {
+                                          "type": "string",
+                                        },
+                                        "start": {
+                                          "type": "string",
+                                        },
+                                      },
+                                      "required": [
+                                        "start",
+                                        "end",
+                                      ],
+                                      "type": "object",
+                                    },
+                                    {
+                                      "type": "null",
+                                    },
+                                  ],
+                                  "description": "A date_range default resolved to its inclusive dates.",
                                 },
                                 "description": {
                                   "type": [
@@ -25030,6 +25182,7 @@ Use a metric's default time dimension unless the user asks for a different one.
                                 "description",
                                 "type",
                                 "default",
+                                "defaultDates",
                                 "multiple",
                                 "allowCustomValues",
                                 "options",

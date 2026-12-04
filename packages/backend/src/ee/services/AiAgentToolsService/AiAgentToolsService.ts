@@ -116,6 +116,7 @@ import {
     type SqlChartAsCode,
     type ToolComposerChartAsCodeContent,
     type ToolComposerChartFromNode,
+    type WeekDay,
 } from '@lightdash/common';
 import { randomUUID } from 'crypto';
 import { isEqual } from 'es-toolkit/compat';
@@ -412,6 +413,8 @@ export type AiAgentToolsRuntime = {
     listExplores: ListExploresFn;
     getProjectParameterDefinitions: () => Promise<ParameterDefinitions>;
     getQueryTimezone: () => Promise<string>;
+    // The project warehouse's configured week start, null when unset
+    getWarehouseStartOfWeek: () => Promise<WeekDay | null>;
     getExplore: GetExploreFn;
     findExplores: FindExploresFn;
     listCustomChartTypes: ListCustomChartTypesFn;
@@ -467,6 +470,7 @@ const AGENT_RUNTIME_TOOL_NAMES = {
     listExplores: 'findExplores',
     getProjectParameterDefinitions: 'getProjectInfo',
     getQueryTimezone: 'getProjectInfo',
+    getWarehouseStartOfWeek: 'getProjectInfo',
     getExplore: 'findExplores',
     findExplores: 'findExplores',
     listCustomChartTypes: 'findCustomChartTypes',
@@ -1133,6 +1137,13 @@ export class AiAgentToolsService extends BaseService {
                 this.projectService.getQueryTimezoneForProject(
                     context.projectUuid,
                 ),
+            getWarehouseStartOfWeek: async () =>
+                (
+                    await this.projectService.getWarehouseSqlBuilderSettings(
+                        context.projectUuid,
+                        { kind: 'original' },
+                    )
+                ).startOfWeek,
             getExplore: (args) => this.getExploreForRuntime(context, args),
             findExplores: (args) => this.findExplores(context, args),
             listCustomChartTypes: () => this.listCustomChartTypes(context),

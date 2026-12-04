@@ -11,6 +11,7 @@ import {
     type AiDeepResearchExecutionContextSnapshot,
     type CustomChartTypeLibrary,
     type ParameterDefinitions,
+    type WeekDay,
 } from '@lightdash/common';
 import { trace } from '@opentelemetry/api';
 import * as Sentry from '@sentry/node';
@@ -866,6 +867,7 @@ const prepareCandidateSeed = async (
     verifiedFieldUsage: Map<string, number>,
     projectParameterDefinitions: ParameterDefinitions,
     queryTimezone: string,
+    warehouseStartOfWeek: WeekDay | null,
 ): Promise<string | undefined> => {
     if (!args.decisions || args.execution.mode !== 'standard') return undefined;
     const query = getAgentQuestion(args);
@@ -898,6 +900,7 @@ const prepareCandidateSeed = async (
         queryTimezone,
         ranked.fieldRanks,
         ranked.exploreRanks,
+        warehouseStartOfWeek,
     );
     let carriedFieldContext: string | null = null;
     if (args.chartMutationContext) {
@@ -1851,6 +1854,7 @@ export const getAgentTools = (
     projectParameterDefinitions: ParameterDefinitions,
     queryTimezone: string,
     agentContext: AgentContext,
+    warehouseStartOfWeek: WeekDay | null = null,
 ): ToolSet => {
     const queryDependencies = withAnswerEvidence(
         dependencies,
@@ -1962,6 +1966,7 @@ export const getAgentTools = (
                 conversation: decisionContext,
                 projectParameterDefinitions,
                 queryTimezone,
+                warehouseStartOfWeek,
                 findExplores: dependencies.findExplores,
                 verifiedFieldUsage,
             }),
@@ -1973,6 +1978,7 @@ export const getAgentTools = (
                 availableExplores,
                 projectParameterDefinitions,
                 queryTimezone,
+                warehouseStartOfWeek,
             }),
         analyzeFieldImpact: () =>
             getAnalyzeFieldImpact({
@@ -2128,6 +2134,7 @@ export const getAgentTools = (
                 enableDataAccess: args.enableDataAccess,
                 projectParameterDefinitions,
                 queryTimezone,
+                warehouseStartOfWeek,
                 slackLinksOnly: args.slackLinksOnly,
                 enableFilterExpressions: args.enableFilterExpressions,
                 filterTimezone: args.filterTimezone,
@@ -2160,6 +2167,7 @@ export const getAgentTools = (
                 enableDataAccess: true,
                 projectParameterDefinitions,
                 queryTimezone,
+                warehouseStartOfWeek,
                 slackLinksOnly: args.slackLinksOnly,
                 enableFilterExpressions: args.enableFilterExpressions,
                 filterTimezone: args.filterTimezone,
@@ -2357,6 +2365,7 @@ export const getAgentTools = (
                 useSlackStreamCard: args.useSlackStreamCard,
                 projectParameterDefinitions,
                 queryTimezone,
+                warehouseStartOfWeek,
                 filterTimezone: args.filterTimezone,
             }),
         visualize: () =>
@@ -2870,12 +2879,14 @@ const prepareAgentTurn = async ({
         availableExplores,
         projectParameterDefinitions,
         queryTimezone,
+        warehouseStartOfWeek,
         customChartTypeLibrary,
         verifiedFieldUsage,
     ] = await Promise.all([
         dependencies.listExplores(),
         dependencies.getProjectParameterDefinitions(),
         dependencies.getQueryTimezone(),
+        dependencies.getWarehouseStartOfWeek(),
         dependencies.listCustomChartTypes(),
         dependencies
             .getVerifiedFieldUsage()
@@ -2931,6 +2942,7 @@ const prepareAgentTurn = async ({
         projectParameterDefinitions,
         queryTimezone,
         agentContext,
+        warehouseStartOfWeek,
     );
     await persistDeepResearchExecutionContext(
         args,
@@ -2954,6 +2966,7 @@ const prepareAgentTurn = async ({
                   verifiedFieldUsage,
                   projectParameterDefinitions,
                   queryTimezone,
+                  warehouseStartOfWeek,
               ),
         fastDataAnswerContext
             ? Promise.resolve(fastDataAnswerContext)

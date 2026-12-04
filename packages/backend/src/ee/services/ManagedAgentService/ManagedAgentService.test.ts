@@ -208,6 +208,7 @@ const buildService = ({
         listExplores: vi.fn().mockResolvedValue([]),
         getProjectParameterDefinitions: vi.fn().mockResolvedValue([]),
         getQueryTimezone: vi.fn().mockResolvedValue('UTC'),
+        getWarehouseStartOfWeek: vi.fn().mockResolvedValue(null),
         getVerifiedFieldUsage: vi.fn().mockResolvedValue(new Map()),
         findContent: vi.fn().mockResolvedValue({ content: [] }),
         getDashboardCharts: vi.fn(),

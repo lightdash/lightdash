@@ -1,4 +1,5 @@
 import {
+    getDefaultStartOfWeek,
     getExploreParameterDefinitions,
     getQueryParameterReferences,
     getReferencedParameterDefinitions,
@@ -9,7 +10,15 @@ import {
     type ParametersValuesMap,
     type QueryParameterScope,
     type ToolRunQueryAppliedParameters,
+    type WeekDay,
 } from '@lightdash/common';
+
+/** The configured warehouse week start, else the explore warehouse's default, as date filters do. */
+export const getExploreStartOfWeek = (
+    explore: Pick<Explore, 'targetDatabase'>,
+    warehouseStartOfWeek: WeekDay | null,
+): WeekDay =>
+    warehouseStartOfWeek ?? getDefaultStartOfWeek(explore.targetDatabase);
 
 // Defaults other than `today` or relative ones ignore the timezone, so skip the lookup for them.
 export const getQueryTimezoneIfNeeded = async (
@@ -32,6 +41,7 @@ export const getAppliedParameters = (
     query: QueryParameterScope,
     provided: ParametersValuesMap | null,
     queryTimezone: string,
+    warehouseStartOfWeek: WeekDay | null,
 ): ToolRunQueryAppliedParameters | null => {
     const definitions = getReferencedParameterDefinitions(
         {
@@ -51,12 +61,11 @@ export const getAppliedParameters = (
     const defaulted = Object.fromEntries(
         referenced.flatMap((name) => {
             if (provided?.[name] !== undefined) return [];
-            // shortcut: weeks start on the locale default here, pass the warehouse start of week if week ranges look off
             const value = resolveParameterDefaultAsPrimitive(
                 definitions[name],
                 new Date(),
                 queryTimezone,
-                null,
+                getExploreStartOfWeek(explore, warehouseStartOfWeek),
             );
             return value !== undefined ? [[name, value] as const] : [];
         }),
@@ -96,6 +105,7 @@ export const summarizeAppliedParameters = (
     query: QueryParameterScope,
     provided: ParametersValuesMap | null,
     queryTimezone: string,
+    warehouseStartOfWeek: WeekDay | null,
 ): string =>
     renderAppliedParameters(
         getAppliedParameters(
@@ -104,5 +114,6 @@ export const summarizeAppliedParameters = (
             query,
             provided,
             queryTimezone,
+            warehouseStartOfWeek,
         ),
     );

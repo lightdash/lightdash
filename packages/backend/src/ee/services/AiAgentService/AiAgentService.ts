@@ -15837,6 +15837,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
             getProjectParameterDefinitions:
                 toolsRuntime.getProjectParameterDefinitions,
             getQueryTimezone: toolsRuntime.getQueryTimezone,
+            getWarehouseStartOfWeek: toolsRuntime.getWarehouseStartOfWeek,
             getProjectContextDocument,
             listContent: toolsRuntime.listContent,
             findContent: toolsRuntime.findContent,
@@ -18256,6 +18257,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     getExplore,
                     getProjectParameterDefinitions,
                     getQueryTimezone,
+                    getWarehouseStartOfWeek,
                     getProjectContextDocument,
                     listContent,
                     findContent,
@@ -18768,6 +18770,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     getExplore,
                     getProjectParameterDefinitions,
                     getQueryTimezone,
+                    getWarehouseStartOfWeek,
                     getProjectContextDocument,
                     listContent,
                     findContent,

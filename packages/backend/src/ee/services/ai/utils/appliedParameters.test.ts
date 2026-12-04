@@ -1,6 +1,8 @@
 import {
     FilterOperator,
     MetricType,
+    SupportedDbtAdapter,
+    WeekDay,
     type AdditionalMetric,
     type DateRangeParameterValue,
     type Explore,
@@ -49,6 +51,7 @@ describe('getAppliedParameters', () => {
                 },
                 null,
                 'UTC',
+                null,
             ),
         ).toBeNull();
     });
@@ -77,6 +80,7 @@ describe('getAppliedParameters', () => {
                 },
                 null,
                 'UTC',
+                null,
             ),
         ).toEqual({
             applied: {},
@@ -106,6 +110,7 @@ describe('getAppliedParameters', () => {
                 { ...query, metrics: [] },
                 null,
                 'UTC',
+                null,
             ),
         ).toBeNull();
         expect(
@@ -115,6 +120,7 @@ describe('getAppliedParameters', () => {
                 { ...query, metrics: ['orders_in_range_count'] },
                 null,
                 'UTC',
+                null,
             )?.defaulted,
         ).toEqual({ 'orders.date_range': 'last 7 days' });
     });
@@ -149,6 +155,7 @@ describe('getAppliedParameters', () => {
                     },
                     null,
                     'Pacific/Auckland',
+                    null,
                 )?.defaulted,
             ).toEqual({ 'orders.date_range': '2026-09-11' });
         } finally {
@@ -238,11 +245,62 @@ describe('getAppliedParameters with date ranges', () => {
                 { dimensions: ['orders_in_range'], metrics: [], filters: {} },
                 { 'orders.period': range },
                 'UTC',
+                null,
             ),
         ).toEqual({
             applied: { 'orders.period': range },
             defaulted: {},
             unset: [],
         });
+    });
+
+    it('labels a default range with the explore warehouse week', () => {
+        vi.useFakeTimers({ now: new Date('2026-09-17T12:00:00Z') });
+        try {
+            const rangeExplore = {
+                ...explore,
+                targetDatabase: SupportedDbtAdapter.BIGQUERY,
+                tables: {
+                    orders: {
+                        ...explore.tables.orders,
+                        parameters: {
+                            period: {
+                                label: 'Period',
+                                type: 'date_range',
+                                default: 'inTheCurrent week',
+                            },
+                        },
+                        dimensions: {
+                            in_range: {
+                                name: 'in_range',
+                                table: 'orders',
+                                parameterReferences: ['orders.period.start'],
+                            },
+                        },
+                    },
+                },
+            } as unknown as Explore;
+            const defaulted = (startOfWeek: WeekDay | null) =>
+                getAppliedParameters(
+                    rangeExplore,
+                    {},
+                    {
+                        dimensions: ['orders_in_range'],
+                        metrics: [],
+                        filters: {},
+                    },
+                    null,
+                    'UTC',
+                    startOfWeek,
+                )?.defaulted;
+            expect(defaulted(null)).toEqual({
+                'orders.period': '2026-09-13 to 2026-09-19',
+            });
+            expect(defaulted(WeekDay.WEDNESDAY)).toEqual({
+                'orders.period': '2026-09-16 to 2026-09-22',
+            });
+        } finally {
+            vi.useRealTimers();
+        }
     });
 });

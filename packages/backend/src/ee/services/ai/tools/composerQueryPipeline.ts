@@ -23,6 +23,7 @@ import {
     type ToolComposerQueriesArgs,
     type ToolComposerQueriesStructuredContent,
     type ToolRunQueryAppliedParameters,
+    type WeekDay,
 } from '@lightdash/common';
 import { stringify } from 'csv-stringify/sync';
 import type { ComposerNodeStatus } from '../types/aiAgentDependencies';
@@ -98,6 +99,7 @@ export const buildComposerQueryPipeline = ({
     explores,
     projectParameterDefinitions,
     queryTimezone,
+    warehouseStartOfWeek,
     reusableNodes,
     scopeName = 'thread',
     enablePythonNodes,
@@ -109,6 +111,7 @@ export const buildComposerQueryPipeline = ({
     explores: Explore[];
     projectParameterDefinitions: ParameterDefinitions;
     queryTimezone: string;
+    warehouseStartOfWeek: WeekDay | null;
     reusableNodes: ThreadComposerQueryNode[];
     scopeName?: ComposerNodeScopeName;
     enablePythonNodes: boolean;
@@ -167,6 +170,7 @@ export const buildComposerQueryPipeline = ({
                   node,
                   node.parameters ?? null,
                   queryTimezone,
+                  warehouseStartOfWeek,
               )
             : null;
         return applied ? [{ nodeId: node.nodeId, ...applied }] : [];

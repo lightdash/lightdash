@@ -34,6 +34,7 @@ import {
     type ToolRunQueryExpressionRuntimeArgs,
     type ToolRunQueryOutput,
     type ToolRunQueryStructuredContent,
+    type WeekDay,
 } from '@lightdash/common';
 import { tool, type Schema } from 'ai';
 import Logger from '../../../../logging/logger';
@@ -214,6 +215,8 @@ type Dependencies = {
     // Project-level parameter definitions; model-level ones come from the explore.
     projectParameterDefinitions: ParameterDefinitions;
     queryTimezone: string;
+    // The warehouse's configured week start; null takes the explore warehouse's default.
+    warehouseStartOfWeek: WeekDay | null;
     enableFilterExpressions: boolean;
     // Zone for bare dates on timestamp fields; null reads them in UTC.
     filterTimezone: string | null;
@@ -500,6 +503,7 @@ export const getRunQuery = ({
     slackLinksOnly,
     projectParameterDefinitions,
     queryTimezone,
+    warehouseStartOfWeek,
     enableFilterExpressions,
     filterTimezone,
     resolveCustomChartType,
@@ -854,6 +858,7 @@ export const getRunQuery = ({
                     metricQuery,
                     queryTool.queryConfig.parameters,
                     queryTimezone,
+                    warehouseStartOfWeek,
                 );
 
                 // Semantic checks advise the model; they must not reject a
@@ -929,6 +934,7 @@ export const getRunQuery = ({
                                 metricQuery,
                                 queryTool.queryConfig.parameters,
                                 queryTimezone,
+                                warehouseStartOfWeek,
                             ) +
                             getLiveResultNoticesNote(
                                 queryResults.liveResultNotices,
@@ -1057,6 +1063,7 @@ export const getRunQuery = ({
                         metricQuery,
                         queryTool.queryConfig.parameters,
                         queryTimezone,
+                        warehouseStartOfWeek,
                     ) +
                     getExecutionStatsNote(queryResults.executionStats) +
                     getLiveResultNoticesNote(queryResults.liveResultNotices);

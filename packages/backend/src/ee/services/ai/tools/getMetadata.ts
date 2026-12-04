@@ -5,17 +5,21 @@ import {
     getMetadataToolDefinition,
     getParameterOptionValues,
     getReferencedExploreParameterDefinitions,
+    isDateRangeParameterValue,
     isDimension,
     isMetric,
-    resolveParameterDefaultAsPrimitive,
+    resolveDateRange,
+    resolveParameterDefault,
     type CompiledField,
     type Explore,
     type GetMetadataParameter,
     type GetMetadataResult,
     type ParameterDefinitions,
     type ToolGetMetadataArgs,
+    type WeekDay,
 } from '@lightdash/common';
 import { tool } from 'ai';
+import { getExploreStartOfWeek } from '../utils/appliedParameters';
 import { getExploreRequiredFilters } from '../utils/requiredFilters';
 import type { ExecuteStructuredToolResult } from '../utils/structuredToolResult';
 import { toolErrorOutput } from '../utils/toolErrorHandler';
@@ -35,6 +39,8 @@ type Dependencies = {
     projectParameterDefinitions: ParameterDefinitions;
     // Project query timezone for resolving date defaults; null resolves in the caller's local time.
     queryTimezone: string | null;
+    // The warehouse's configured week start; null takes each explore warehouse's default.
+    warehouseStartOfWeek: WeekDay | null;
 };
 
 const collapse = (text: string, max = 240): string =>
@@ -81,30 +87,43 @@ const getExploreParameters = (
     explore: Explore,
     projectParameterDefinitions: ParameterDefinitions,
     queryTimezone: string | null,
+    warehouseStartOfWeek: WeekDay | null,
 ): GetMetadataParameter[] =>
     Object.entries(
         getReferencedExploreParameterDefinitions(
             explore,
             projectParameterDefinitions,
         ),
-    ).map(([name, definition]) => ({
-        name,
-        label: definition.label,
-        description: definition.description ?? null,
-        type: definition.type ?? 'string',
-        default:
-            // shortcut: weeks start on the locale default here, pass the warehouse start of week if week ranges look off
-            resolveParameterDefaultAsPrimitive(
-                definition,
-                new Date(),
-                queryTimezone ?? undefined,
-                null,
-            ) ?? null,
-        multiple: definition.multiple ?? false,
-        allowCustomValues: definition.allow_custom_values ?? false,
-        options: getParameterOptionValues(definition),
-        optionsFromDimension: definition.options_from_dimension ?? null,
-    }));
+    ).map(([name, definition]) => {
+        const now = new Date();
+        const value = resolveParameterDefault(
+            definition,
+            now,
+            queryTimezone ?? undefined,
+        );
+        return {
+            name,
+            label: definition.label,
+            description: definition.description ?? null,
+            type: definition.type ?? 'string',
+            // A range default is the rule a query sends back, plus its dates
+            default: value ?? null,
+            defaultDates: isDateRangeParameterValue(value)
+                ? resolveDateRange(value, {
+                      now,
+                      timezone: queryTimezone ?? 'UTC',
+                      startOfWeek: getExploreStartOfWeek(
+                          explore,
+                          warehouseStartOfWeek,
+                      ),
+                  })
+                : null,
+            multiple: definition.multiple ?? false,
+            allowCustomValues: definition.allow_custom_values ?? false,
+            options: getParameterOptionValues(definition),
+            optionsFromDimension: definition.options_from_dimension ?? null,
+        };
+    });
 
 const renderParameter = (parameter: GetMetadataParameter): string => {
     const parts = [
@@ -113,7 +132,13 @@ const renderParameter = (parameter: GetMetadataParameter): string => {
         }] ${parameter.label}`,
     ];
     if (parameter.default !== null) {
-        parts.push(`default: ${JSON.stringify(parameter.default)}`);
+        parts.push(
+            `default: ${JSON.stringify(parameter.default)}${
+                parameter.defaultDates
+                    ? ` (${parameter.defaultDates.start} to ${parameter.defaultDates.end})`
+                    : ''
+            }`,
+        );
     }
     if (parameter.options) {
         parts.push(`options: ${parameter.options.join(', ')}`);
@@ -439,6 +464,7 @@ export const executeGetMetadata = (
         availableExplores,
         projectParameterDefinitions,
         queryTimezone,
+        warehouseStartOfWeek,
         includeSourceDetails = false,
     }: Dependencies,
     // Internal preload option; the model-facing tool retains its full inventory.
@@ -468,6 +494,7 @@ export const executeGetMetadata = (
                         explore,
                         projectParameterDefinitions,
                         queryTimezone,
+                        warehouseStartOfWeek,
                     );
                     textBlocks.push(
                         renderExplore(
