@@ -77,10 +77,10 @@ describe('stageComposerResults', () => {
     });
 
     it('removes only what dead processes left behind', async () => {
-        const own = `composer-results-${hostname()}-`;
+        const own = `composer-results-${hostname()}_`;
         const kept = [
             `${own}${process.ppid}-live`,
-            `composer-results-other-host-${process.pid}-live`,
+            `composer-results-${hostname()}-2_${process.pid}-live`,
             'unrelated',
         ];
         await Promise.all(

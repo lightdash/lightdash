@@ -13,8 +13,8 @@ const DOWNLOAD_TIMEOUT_MS = 30 * 1000;
 export const MAX_STAGED_BYTES = 1024 ** 3;
 let stagedBytes = 0;
 
-/** Hosts can share a temp volume, and their process ids overlap. */
-const HOST_PREFIX = `composer-results-${hostname()}-`;
+/** Hosts can share a temp volume. Hostnames never contain an underscore. */
+const HOST_PREFIX = `composer-results-${hostname()}_`;
 
 const isOtherLiveProcess = (pid: number) => {
     if (pid === process.pid) return false;
