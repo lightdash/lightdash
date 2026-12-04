@@ -48,6 +48,11 @@ import {
     type LiveSourceScan,
 } from '../../services/QuerySourceService/live/explores/source';
 import {
+    parseLiveSourceStoredModels,
+    type LiveSourceStoredModel,
+    type LiveSourceStoredModels,
+} from '../../services/QuerySourceService/live/explores/stored';
+import {
     getLiveIntegration,
     parseStoredApiSource,
 } from '../../services/QuerySourceService/live/registry';
@@ -139,6 +144,7 @@ const SERVER_OWNED_API_SOURCE_KEYS = [
     'cache',
     'access',
     'rateLimits',
+    'models',
 ] as const;
 
 const conditionsSchema = z.record(z.string(), z.array(z.string()));
@@ -1525,6 +1531,47 @@ export class ExternalConnectionModel {
             return next;
         };
         return outerTrx ? run(outerTrx) : this.database.transaction(run);
+    }
+
+    async getLiveSourceStoredModels(
+        uuid: string,
+        trx: Knex = this.database,
+    ): Promise<LiveSourceStoredModels> {
+        const row = await trx(ExternalConnectionsTableName)
+            .select('api_source')
+            .where('external_connection_uuid', uuid)
+            .first();
+        return parseLiveSourceStoredModels(row?.api_source ?? null);
+    }
+
+    /**
+     * Saves one model's YAML on the live source, or with null removes it so
+     * the model uses the generated YAML again. Other models stay as they are.
+     */
+    async saveLiveSourceStoredModel(
+        uuid: string,
+        model: string,
+        stored: LiveSourceStoredModel | null,
+    ): Promise<void> {
+        const models = `COALESCE(api_source->'models', '{}'::jsonb)`;
+        const count = await this.database(ExternalConnectionsTableName)
+            .where('external_connection_uuid', uuid)
+            .whereNull('deleted_at')
+            .whereNotNull('api_source')
+            .update({
+                api_source: (stored
+                    ? this.database.raw(
+                          `jsonb_set(api_source, '{models}', ${models} || jsonb_build_object(?::text, ?::jsonb))`,
+                          [model, JSON.stringify(stored)],
+                      )
+                    : this.database.raw(
+                          `jsonb_set(api_source, '{models}', ${models} - ?::text)`,
+                          [model],
+                      )) as unknown as string,
+            });
+        if (count === 0) {
+            throw new NotFoundError('Live source not found');
+        }
     }
 
     /** Deleted live sources of a project, most recently deleted first. */
