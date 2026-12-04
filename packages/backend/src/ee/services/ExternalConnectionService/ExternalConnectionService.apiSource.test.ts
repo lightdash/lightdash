@@ -2261,6 +2261,18 @@ describe('ExternalConnectionService live source explores', () => {
                 ).toHaveBeenCalled();
             });
 
+            it('shows a model history only to people who manage the source', async () => {
+                const { service } = buildService({ canManage: false });
+                await expect(
+                    service.getLiveSourceModelHistory(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                        'events',
+                    ),
+                ).rejects.toThrow(ForbiddenError);
+            });
+
             it('keeps edits and resets in the history, newest first', async () => {
                 const { service } = await createScanned();
                 const [generated] = await service.getLiveSourceModelFiles(

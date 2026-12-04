@@ -2796,15 +2796,24 @@ export class ExternalConnectionService extends BaseService {
             projectUuid,
             connectionUuid,
         );
-        const { generated, toFile } =
-            await this.readLiveSourceModelFiles(connection);
+        const saved = (
+            await this.externalConnectionModel.getLiveSourceStoredModels(
+                connectionUuid,
+            )
+        )[model];
         await this.externalConnectionModel.saveLiveSourceStoredModel(
             connectionUuid,
             model,
             null,
         );
-        const file = generated.find((each) => each.model === model);
-        if (file) {
+        if (!saved) return;
+        // History only: a source that can't render its YAML still resets
+        const generated = await this.readLiveSourceModelFiles(connection)
+            .then((files) =>
+                files.generated.find((each) => each.model === model),
+            )
+            .catch(() => undefined);
+        if (generated) {
             await this.externalConnectionModel.recordLiveSourceModelChanges({
                 externalConnectionUuid: connectionUuid,
                 source: 'reset',
@@ -2812,8 +2821,8 @@ export class ExternalConnectionService extends BaseService {
                 changes: [
                     {
                         model,
-                        contentBefore: toFile(file).yaml,
-                        contentAfter: file.yaml,
+                        contentBefore: saved.yaml,
+                        contentAfter: generated.yaml,
                     },
                 ],
             });
