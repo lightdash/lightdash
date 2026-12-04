@@ -74,6 +74,7 @@ import {
     SignInSubjectBasis,
     SnowflakeAuthenticationType,
     SupportedDbtAdapter,
+    UnitOfTime,
     upgradeSavedMergeQuery,
     VizAggregationOptions,
     VizIndexType,
@@ -1953,6 +1954,45 @@ describe('AsyncQueryService', () => {
                     tables: { attachment: 'table-uuid' },
                 }),
             ).rejects.toThrow('This attachment belongs to another user');
+        });
+    });
+
+    describe('DuckDB SQL date ranges', () => {
+        test('probes a range reference as its resolved DATE ends', async () => {
+            vi.useFakeTimers().setSystemTime(new Date('2026-12-04T10:00:00Z'));
+            try {
+                const service = getMockedAsyncQueryService(lightdashConfigMock);
+                const streamQuery = vi.fn<WarehouseClient['streamQuery']>(
+                    async () => {},
+                );
+                await service['probeDuckdbQueryColumns']({
+                    sql: 'SELECT * FROM source WHERE day <= ${ld.parameters.period.end}',
+                    referenceCtes: [],
+                    parameters: {
+                        period: {
+                            operator: FilterOperator.IN_THE_PAST,
+                            values: [7],
+                            settings: {
+                                unitOfTime: UnitOfTime.days,
+                                completed: false,
+                            },
+                        },
+                    },
+                    dateRangeContext: {
+                        parameterDefinitions: {
+                            period: { label: 'Period', type: 'date_range' },
+                        },
+                        timezone: 'UTC',
+                    },
+                    warehouseClient: { ...warehouseClientMock, streamQuery },
+                    queryTags: {},
+                });
+                expect(streamQuery.mock.calls[0][0]).toContain(
+                    "day <= CAST('2026-12-04' AS DATE)",
+                );
+            } finally {
+                vi.useRealTimers();
+            }
         });
     });
 
@@ -20169,6 +20209,7 @@ describe('runDuckdbQuery', () => {
             mode: 'discover',
             limit: undefined,
             parameters: {},
+            dateRangeContext: null,
             pivotConfiguration: undefined,
         },
         storedCompiledSql: null,
@@ -33397,6 +33438,10 @@ describe('fresh execution producer to result reader', () => {
                     limit: 10,
                     references: { source: queryUuid },
                     parameters: {},
+                    dateRangeContext: {
+                        parameterDefinitions: {},
+                        timezone: 'UTC',
+                    },
                     pivotConfiguration: {
                         indexColumn: {
                             reference: 'value',

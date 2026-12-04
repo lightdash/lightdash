@@ -14659,6 +14659,11 @@ export class AsyncQueryService extends ProjectService {
                           mode: 'discover',
                           limit: spec.columns.limit ?? undefined,
                           parameters: spec.columns.parameters,
+                          dateRangeContext: query.projectUuid
+                              ? await this.getSqlDateRangeContext(
+                                    query.projectUuid,
+                                )
+                              : null,
                           pivotConfiguration:
                               query.pivotConfiguration ?? undefined,
                       }
@@ -14767,6 +14772,7 @@ export class AsyncQueryService extends ProjectService {
             undefined,
             parameters,
         );
+        const dateRangeContext = await this.getSqlDateRangeContext(projectUuid);
         const placeholderComposer = new SqlQueryComposer({
             userSql: sql,
             columns: [],
@@ -14774,7 +14780,7 @@ export class AsyncQueryService extends ProjectService {
             pivotConfiguration: undefined,
             limit,
             parameters: combinedParameters,
-            dateRangeContext: null,
+            dateRangeContext,
             dashboardFilters: undefined,
             tileUuid: undefined,
             dashboardSorts: undefined,
@@ -14788,6 +14794,7 @@ export class AsyncQueryService extends ProjectService {
                 limit,
                 references: references ?? {},
                 parameters: combinedParameters,
+                dateRangeContext,
                 pivotConfiguration,
                 warehouseClient,
                 queryTags,
@@ -14807,6 +14814,7 @@ export class AsyncQueryService extends ProjectService {
                 mode: 'discover',
                 limit,
                 parameters: combinedParameters,
+                dateRangeContext,
                 pivotConfiguration,
             },
             parameters: combinedParameters,
@@ -14830,6 +14838,7 @@ export class AsyncQueryService extends ProjectService {
         limit,
         references,
         parameters,
+        dateRangeContext,
         pivotConfiguration,
         warehouseClient,
         queryTags,
@@ -14840,6 +14849,7 @@ export class AsyncQueryService extends ProjectService {
         limit: number | undefined;
         references: Record<string, string>;
         parameters: ParametersValuesMap;
+        dateRangeContext: SqlDateRangeContext;
         pivotConfiguration: PivotConfiguration;
         warehouseClient: WarehouseClient;
         queryTags: RunQueryTags;
@@ -14899,6 +14909,7 @@ export class AsyncQueryService extends ProjectService {
                 sql,
                 referenceCtes: bound.referenceCtes,
                 parameters,
+                dateRangeContext,
                 warehouseClient:
                     this.composeEngineClient.createExecutionWarehouseClient({
                         storage: 'results',
@@ -14923,7 +14934,7 @@ export class AsyncQueryService extends ProjectService {
             pivotConfiguration,
             limit,
             parameters,
-            dateRangeContext: null,
+            dateRangeContext,
             dashboardFilters: undefined,
             tileUuid: undefined,
             dashboardSorts: undefined,
@@ -15090,6 +15101,7 @@ export class AsyncQueryService extends ProjectService {
             query_context: context,
         });
 
+        const dateRangeContext = await this.getSqlDateRangeContext(projectUuid);
         const placeholderComposer = new SqlQueryComposer({
             userSql: sql,
             columns: [],
@@ -15097,7 +15109,7 @@ export class AsyncQueryService extends ProjectService {
             pivotConfiguration: undefined,
             limit,
             parameters: combinedParameters,
-            dateRangeContext: null,
+            dateRangeContext,
             dashboardFilters: undefined,
             tileUuid: undefined,
             dashboardSorts: undefined,
@@ -15207,6 +15219,7 @@ export class AsyncQueryService extends ProjectService {
                     mode: 'discover',
                     limit,
                     parameters: combinedParameters,
+                    dateRangeContext,
                     pivotConfiguration: undefined,
                 },
                 // Only persist the user SQL; resolved SQL contains private URIs.
@@ -16022,6 +16035,7 @@ export class AsyncQueryService extends ProjectService {
                     referenceCtes,
                     limit: columns.limit,
                     parameters: columns.parameters,
+                    dateRangeContext: columns.dateRangeContext,
                     pivotConfiguration: columns.pivotConfiguration,
                     warehouseClient,
                     queryTags,
@@ -16039,20 +16053,28 @@ export class AsyncQueryService extends ProjectService {
         sql,
         referenceCtes,
         parameters,
+        dateRangeContext,
         warehouseClient,
         queryTags,
     }: {
         sql: string;
         referenceCtes: string[];
         parameters: ParametersValuesMap;
+        dateRangeContext: SqlDateRangeContext | null;
         warehouseClient: WarehouseClient;
         queryTags: RunQueryTags;
     }): Promise<SqlQueryColumn[]> {
+        const resolved = SqlQueryComposer.resolveParameters(
+            parameters,
+            dateRangeContext,
+            warehouseClient,
+        );
         const { replacedSql: sqlWithParameters, missingReferences } =
             safeReplaceParametersWithSqlBuilder(
                 sql,
-                parameters,
+                resolved.parameters,
                 warehouseClient,
+                resolved.dateKeys,
             );
         if (missingReferences.size > 0) {
             const missing = Array.from(missingReferences);
@@ -16110,6 +16132,7 @@ export class AsyncQueryService extends ProjectService {
         referenceCtes,
         limit,
         parameters,
+        dateRangeContext,
         pivotConfiguration,
         warehouseClient,
         queryTags,
@@ -16118,6 +16141,7 @@ export class AsyncQueryService extends ProjectService {
         referenceCtes: string[];
         limit: number | undefined;
         parameters: ParametersValuesMap;
+        dateRangeContext: SqlDateRangeContext | null;
         pivotConfiguration: PivotConfiguration | undefined;
         warehouseClient: WarehouseClient;
         queryTags: RunQueryTags;
@@ -16126,6 +16150,7 @@ export class AsyncQueryService extends ProjectService {
             sql,
             referenceCtes,
             parameters,
+            dateRangeContext,
             warehouseClient,
             queryTags,
         });
@@ -16146,7 +16171,7 @@ export class AsyncQueryService extends ProjectService {
             pivotConfiguration,
             limit,
             parameters,
-            dateRangeContext: null,
+            dateRangeContext,
             dashboardFilters: undefined,
             tileUuid: undefined,
             dashboardSorts: undefined,

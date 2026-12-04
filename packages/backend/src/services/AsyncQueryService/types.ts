@@ -55,6 +55,7 @@ import type {
     QueryComposer,
     TotalConfiguration,
 } from '../../utils/QueryBuilder/QueryComposer';
+import type { SqlDateRangeContext } from '../../utils/QueryBuilder/SqlQueryComposer';
 import type { ComposerRunBinding } from '../ComposerChartService/ComposerRunBinding';
 import type { DocumentQueryContext } from '../DocumentService/DocumentQueryContext';
 import type { MeteredLiveSource } from '../QuerySourceService/live/calls';
@@ -491,6 +492,8 @@ export type DuckdbQueryColumns =
           mode: 'discover';
           limit: number | undefined;
           parameters: ParametersValuesMap;
+          /** Resolves date range values; null leaves their ends missing */
+          dateRangeContext: SqlDateRangeContext | null;
           /** Composed over the discovered columns. */
           pivotConfiguration: PivotConfiguration | undefined;
       }
