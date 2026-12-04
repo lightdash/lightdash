@@ -2796,6 +2796,38 @@ describe('DuckdbWarehouseClient', () => {
         );
     });
 
+    it('points httpfs at the configured CA bundle in isolated sessions', async () => {
+        const runMock = vi.fn();
+        const streamMock = vi.fn(async () =>
+            getMockStreamResult([[{ val: 1 }]], [DUCKDB_TYPE_IDS.INTEGER]),
+        );
+        createInstanceMock.mockResolvedValue(
+            createMockConnection(streamMock, runMock),
+        );
+
+        const client = new DuckdbWarehouseClient(
+            {
+                type: 'duckdb_s3',
+                s3Config: {
+                    endpoint: 'results.example.com',
+                    region: 'eu-west-1',
+                    accessKey: 'key',
+                    secretKey: 'secret',
+                    forcePathStyle: false,
+                    useSsl: true,
+                    caCertFile: '/etc/ssl/private-ca.pem',
+                },
+            },
+            { resourceLimits: { memoryLimit: '64MB', threads: 1 } },
+        );
+
+        await client.runQuery('SELECT 1 AS val');
+
+        expect(runMock).toHaveBeenCalledWith(
+            "SET ca_cert_file = '/etc/ssl/private-ca.pem';",
+        );
+    });
+
     it('confines embedded user queries without writing profiles to local files', async () => {
         const runMock = vi.fn();
         const streamMock = vi.fn(async () =>

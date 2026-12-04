@@ -1195,7 +1195,7 @@ export class AsyncQueryService extends ProjectService {
             const warehouseClient =
                 this.composeEngineClient.createExecutionWarehouseClient({
                     storage: 'externalSources',
-                    scope: objectScope,
+                    scope: [objectScope],
                 });
             await this.runAsyncWarehouseQuery({
                 ...warehouseArgs,
@@ -15649,7 +15649,7 @@ export class AsyncQueryService extends ProjectService {
         const warehouseClient =
             this.composeEngineClient.createExecutionWarehouseClient({
                 storage: 'externalSources',
-                scope: null,
+                scope: resolvedTables.map(({ locator }) => locator.uri),
             });
 
         const queryTags: RunQueryTags = withAgentMarkerTag({

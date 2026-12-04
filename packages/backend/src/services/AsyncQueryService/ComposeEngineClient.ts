@@ -18,12 +18,6 @@ import { resolveCaCertFile } from '../../utils/duckdb/resolveCaCertFile';
 
 export const COMPOSE_ENGINE_INSTANCE_CACHE_KEY = 'compose-engine-instance';
 
-// External-source files live in the pre-aggregates bucket, but managed
-// pre-aggregates are served from per-project instances scoped to their own
-// files, so external sources keep a warm instance of their own
-export const EXTERNAL_SOURCES_QUERY_INSTANCE_CACHE_KEY =
-    'external-sources-query-instance';
-
 // Key prefix of every ingested external-source file in the pre-aggregates bucket
 export const EXTERNAL_SOURCES_OBJECT_PREFIX = 'external-sources/';
 
@@ -45,12 +39,13 @@ const SCOPED_SESSION_RESOURCE_LIMITS: DuckdbResourceLimits = {
  * Which S3 config owns the files a session reads. The DuckDB secret pins one
  * endpoint and region, so a session must be built from the config of the
  * bucket it reads: results storage for result files, the pre-aggregates
- * bucket for external-source files. A scope limits the secret to the URIs
- * the query is allowed to read; null is the shared warm instance.
+ * bucket for external-source files. A scope limits the session to the URIs
+ * the query is allowed to read; null only provides the dialect, and runs no
+ * user SQL.
  */
 export type ComposeEngineSession =
     | { storage: 'results'; scope: string[] | null }
-    | { storage: 'externalSources'; scope: string | null };
+    | { storage: 'externalSources'; scope: string[] };
 
 type ComposeEngineStorage = ComposeEngineSession['storage'];
 
@@ -110,10 +105,7 @@ export class ComposeEngineClient {
 
     private readonly resolveCaCertFile: () => string | null;
 
-    private readonly sharedWarehouseClients = new Map<
-        ComposeEngineStorage,
-        WarehouseClient
-    >();
+    private sharedResultsClient: WarehouseClient | null = null;
 
     constructor(args: ComposeEngineClientArgs) {
         this.lightdashConfig = args.lightdashConfig;
@@ -189,55 +181,19 @@ export class ComposeEngineClient {
                 });
             }
             case 'externalSources': {
-                const { s3 } = this.lightdashConfig.preAggregates;
-                const sessionConfig = getDuckdbRuntimeConfig(s3);
-                if (!s3 || !sessionConfig) {
+                const sessionConfig = getDuckdbRuntimeConfig(
+                    this.lightdashConfig.preAggregates.s3,
+                );
+                if (!sessionConfig) {
                     throw new MissingConfigError(
                         COMPOSE_ENGINE_MISSING_EXTERNAL_SOURCES_STORAGE_MESSAGE,
                     );
                 }
-                // The shared session only reads ingested files, which all
-                // live under one prefix of the bucket
-                return this.withCaCertFile({
-                    ...sessionConfig,
-                    scope: [
-                        `s3://${s3.bucket}/${EXTERNAL_SOURCES_OBJECT_PREFIX}`,
-                    ],
-                });
+                return this.withCaCertFile(sessionConfig);
             }
             default:
                 return assertUnreachable(
                     storage,
-                    'Unknown compose engine storage',
-                );
-        }
-    }
-
-    private static getInstanceCacheKey(storage: ComposeEngineStorage): string {
-        switch (storage) {
-            case 'results':
-                return COMPOSE_ENGINE_INSTANCE_CACHE_KEY;
-            case 'externalSources':
-                return EXTERNAL_SOURCES_QUERY_INSTANCE_CACHE_KEY;
-            default:
-                return assertUnreachable(
-                    storage,
-                    'Unknown compose engine storage',
-                );
-        }
-    }
-
-    private static getSessionScope(
-        session: ComposeEngineSession,
-    ): string[] | null {
-        switch (session.storage) {
-            case 'results':
-                return session.scope;
-            case 'externalSources':
-                return session.scope === null ? null : [session.scope];
-            default:
-                return assertUnreachable(
-                    session,
                     'Unknown compose engine storage',
                 );
         }
@@ -256,15 +212,14 @@ export class ComposeEngineClient {
 
     /**
      * A warehouse client on the compose engine for the given session. A
-     * session without a scope is the shared warm instance of its storage; a
-     * scoped one is an isolated, resource-limited session whose S3 secret
-     * only reaches those URIs, and it is never cached.
+     * scoped session is an isolated, resource-limited instance that can read
+     * only those URIs, and it is never cached.
      */
     createExecutionWarehouseClient(
         session: ComposeEngineSession,
     ): WarehouseClient {
         const s3Config = this.getSessionConfig(session.storage);
-        const scope = ComposeEngineClient.getSessionScope(session);
+        const { scope } = session;
 
         if (scope !== null) {
             if (scope.length === 0) {
@@ -295,21 +250,16 @@ export class ComposeEngineClient {
             });
         }
 
-        const cached = this.sharedWarehouseClients.get(session.storage);
-        if (cached) {
-            return cached;
+        if (this.sharedResultsClient) {
+            return this.sharedResultsClient;
         }
         const warehouseClient = this.createDuckdbWarehouseClient({
             s3Config,
             sharedResourceLimits: this.sharedResourceLimits ?? undefined,
-            instanceCacheKey: ComposeEngineClient.getInstanceCacheKey(
-                session.storage,
-            ),
+            instanceCacheKey: COMPOSE_ENGINE_INSTANCE_CACHE_KEY,
         });
-        this.sharedWarehouseClients.set(session.storage, warehouseClient);
-        Logger.info(
-            `Compose engine warehouse client created and cached for ${session.storage}`,
-        );
+        this.sharedResultsClient = warehouseClient;
+        Logger.info('Compose engine warehouse client created and cached');
         return warehouseClient;
     }
 }
