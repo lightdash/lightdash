@@ -34,15 +34,19 @@ const ParametersCard = memo(
         const parameterValues = useExplorerSelector(selectParameters);
         const dispatch = useExplorerDispatch();
 
-        const { missingRequiredParameters, query } = useExplorerQuery();
+        const { missingRequiredParameters, query, validQueryArgs } =
+            useExplorerQuery();
+        // Compare against the values the shown results were run with, not unsent edits
         const dataDefaults = useMemo(
             () =>
                 getParameterDataDefaults(
-                    query.data?.usedParametersValues,
-                    parameterValues ?? {},
+                    query.isPreviousData
+                        ? undefined
+                        : query.data?.usedParametersValues,
+                    validQueryArgs?.parameters ?? {},
                     query.error,
                 ),
-            [query.data, query.error, parameterValues],
+            [query.data, query.isPreviousData, query.error, validQueryArgs],
         );
 
         const toggleExpandedSection = useCallback(
