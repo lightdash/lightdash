@@ -3450,6 +3450,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         const lake = (catalogAlias ?? 'ducklake').toLowerCase();
         const isInLake = (name: string[]) =>
             name.find(Boolean)?.toLowerCase() === lake;
+        const isFile = (name: string[]) =>
+            !isInLake(name) && FILE_TABLE_NAME_PATTERN.test(name.join('.'));
+        const isSettingsView = (name: string[]) =>
+            !isInLake(name) && /^pg_settings$/i.test(name.at(-1) ?? '');
         const isAllowedTableFunction = (call: AnyType) => {
             if (isInLake([call.catalog, call.schema])) {
                 return !DUCKLAKE_WRITE_FUNCTION_PATTERN.test(
@@ -3457,13 +3461,19 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 );
             }
             if (/^histogram(?:_values)?$/i.test(call.function_name)) {
-                // These take a table name, which could be a file
+                // These take a table name, and read quotes inside it again
                 const source =
                     call.children.find(({ alias }: AnyType) =>
                         /^source$/i.test(alias),
                     ) ??
                     call.children.find(({ alias }: AnyType) => alias === '');
-                return isInLake(source?.column_names ?? []);
+                const name: string[] = source?.column_names ?? [];
+                return (
+                    isInLake(name) ||
+                    (/^\w+(?:\.\w+)*$/.test(name.join('.')) &&
+                        !isFile(name) &&
+                        !isSettingsView(name))
+                );
             }
             return DUCKLAKE_TABLE_FUNCTION_PATTERN.test(call.function_name);
         };
@@ -3490,15 +3500,12 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                     node.schema_name,
                     node.table_name,
                 ].filter(Boolean);
-                if (!isInLake(name) && /^pg_settings$/i.test(node.table_name)) {
+                if (isSettingsView(name)) {
                     throw new Error(
                         'SQL validation error: pg_settings is not allowed',
                     );
                 }
-                if (
-                    !isInLake(name) &&
-                    FILE_TABLE_NAME_PATTERN.test(name.join('.'))
-                ) {
+                if (isFile(name)) {
                     throw new Error(
                         'SQL validation error: file table paths are not allowed',
                     );
