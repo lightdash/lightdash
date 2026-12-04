@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidDateRangeParameterValue } from '../../parameters/dateRangeParameter';
 import type { EmbedContent, OssEmbed } from '../../types/auth';
 import type {
     Dashboard,
@@ -7,6 +8,7 @@ import type {
 import { ForbiddenError } from '../../types/errors';
 import type { OrganizationColorPalette } from '../../types/organization';
 import type {
+    DateRangeParameterValue,
     ParametersValuesMap,
     ParameterValue,
 } from '../../types/parameters';
@@ -73,6 +75,7 @@ const EmbedParameterValueSchema: z.ZodType<ParameterValue> = z.union([
     z.number(),
     z.array(z.string()),
     z.array(z.number()),
+    z.custom<DateRangeParameterValue>(isValidDateRangeParameterValue),
 ]);
 
 export const ParameterInteractivityOptionsSchema = z.object({

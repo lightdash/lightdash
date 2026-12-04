@@ -226,6 +226,11 @@ const getDateRangeValueError = (value: unknown): string | null => {
     }
 };
 
+/** Whether `value` is a valid range value: known operator and unit, strict YYYY-MM-DD dates. */
+export const isValidDateRangeParameterValue = (
+    value: unknown,
+): value is DateRangeParameterValue => getDateRangeValueError(value) === null;
+
 /**
  * Throws when a value doesn't fit its parameter: a `date_range` parameter
  * takes a valid range value, and no other parameter takes a range value.

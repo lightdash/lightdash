@@ -472,6 +472,77 @@ describe('embed parameter interactivity', () => {
         expect(canEmbedViewerResolveTileParameters(options)).toBe(true);
     });
 
+    it('accepts a date range value and rejects a malformed one', () => {
+        expect(
+            EmbedJwtSchema.safeParse(
+                jwtWithParameters({
+                    enabled: true,
+                    values: {
+                        period: {
+                            operator: 'inBetween',
+                            values: ['2026-01-01', '2026-03-31'],
+                            settings: null,
+                        },
+                    },
+                }),
+            ).success,
+        ).toBe(true);
+        expect(
+            EmbedJwtSchema.safeParse(
+                jwtWithParameters({
+                    enabled: true,
+                    values: {
+                        period: {
+                            operator: 'inBetween',
+                            values: ['2026-1-1', '2026-03-31'],
+                            settings: null,
+                        },
+                    },
+                }),
+            ).success,
+        ).toBe(false);
+        expect(
+            EmbedJwtSchema.safeParse(
+                jwtWithParameters({
+                    enabled: true,
+                    values: {
+                        period: {
+                            operator: 'inThePast',
+                            values: [3],
+                            settings: {
+                                unitOfTime: 'fortnights',
+                                completed: false,
+                            },
+                        },
+                    },
+                }),
+            ).success,
+        ).toBe(false);
+    });
+
+    it('keeps a locked date range over the viewer value', () => {
+        const tokenRange = {
+            operator: 'inThePast',
+            values: [14],
+            settings: { unitOfTime: 'days', completed: false },
+        } as const;
+        const viewerRange = {
+            operator: 'inThePast',
+            values: [1],
+            settings: { unitOfTime: 'years', completed: false },
+        } as const;
+        expect(
+            getEmbedParameterValues(
+                {
+                    enabled: true,
+                    allowedParameters: ['region'],
+                    values: { period: tokenRange },
+                },
+                { period: viewerRange },
+            ),
+        ).toEqual({ period: tokenRange });
+    });
+
     it('rejects a value that is not a parameter value', () => {
         const result = EmbedJwtSchema.safeParse(
             jwtWithParameters({ enabled: true, values: { region: { a: 1 } } }),
