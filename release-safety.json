@@ -1,8 +1,8 @@
 {
   "schemaVersion": "2",
-  "version": "3.512.3",
-  "previousVersion": "3.512.2",
-  "releaseDate": "2026-12-03T17:56:28.991Z",
+  "version": "3.517.2",
+  "previousVersion": "3.517.1",
+  "releaseDate": "2026-12-04T07:22:03.235Z",
   "migrations": {
     "present": false,
     "count": 0,
@@ -17,9 +17,17 @@
   "api": {
     "rest": {
       "checked": true,
-      "breaking": false,
-      "changes": [],
-      "breakingCount": 0,
+      "breaking": true,
+      "changes": [
+        "GET /api/v1/aiAgents/admin/memories — api path removed without deprecation",
+        "GET /api/v1/projects/{projectUuid}/aiAgentMemories — api path removed without deprecation",
+        "POST /api/v1/projects/{projectUuid}/aiAgentMemories/threads/{threadUuid}/distill — api path removed without deprecation",
+        "POST /api/v1/projects/{projectUuid}/aiAgentMemories/{memoryUuid}/promote — api path removed without deprecation",
+        "PATCH /api/v1/projects/{projectUuid}/aiAgentMemories/{memoryUuid}/status — api path removed without deprecation",
+        "GET /api/v1/projects/{projectUuid}/aiAgentMemories/{slug} — api path removed without deprecation",
+        "GET /api/v1/projects/{projectUuid}/aiAgents/{agentUuid}/memories/{slug} — api path removed without deprecation"
+      ],
+      "breakingCount": 7,
       "advisories": [],
       "advisoryCount": 0
     },
@@ -42,5 +50,27 @@
     "requiredStops": []
   },
   "declaredBreaks": [],
-  "declaredAdvisories": []
+  "declaredAdvisories": [
+    {
+      "id": "deprecated-ai-agent-memory-endpoints-removed",
+      "reason": "Retires the AI agent memory endpoints. An old web tab can receive a 404 for a memory link or see an error on the Memories page until refresh. Stored conversation and review data stays in place.",
+      "requiredStop": false,
+      "impact": {
+        "kind": "no-external-callers",
+        "firstPartyOnly": "The Lightdash web app's Memories pages, citation modals, and memory controls used these endpoints. The legacy agent-scoped route served older web clients. Manual extraction was an internal debugging endpoint.",
+        "covers": {
+          "rest": [
+            "GET /api/v1/aiAgents/admin/memories",
+            "GET /api/v1/projects/{projectUuid}/aiAgents/{agentUuid}/memories/{slug}",
+            "GET /api/v1/projects/{projectUuid}/aiAgentMemories",
+            "GET /api/v1/projects/{projectUuid}/aiAgentMemories/{slug}",
+            "POST /api/v1/projects/{projectUuid}/aiAgentMemories/{memoryUuid}/promote",
+            "PATCH /api/v1/projects/{projectUuid}/aiAgentMemories/{memoryUuid}/status",
+            "POST /api/v1/projects/{projectUuid}/aiAgentMemories/threads/{threadUuid}/distill"
+          ],
+          "mcp": []
+        }
+      }
+    }
+  ]
 }

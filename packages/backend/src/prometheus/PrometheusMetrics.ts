@@ -1,6 +1,4 @@
 import {
-    AI_AGENT_MEMORY_CONSOLIDATION_OPERATION_TYPES,
-    AI_AGENT_MEMORY_CONSOLIDATION_REJECTION_REASONS,
     AnyType,
     ApiConnectorType,
     assertUnreachable,
@@ -8,8 +6,6 @@ import {
     QueryExecutionContext,
     QueryHistoryStatus,
     type AgentSuggestionsSource,
-    type AiAgentMemoryConsolidationOperationType,
-    type AiAgentMemoryConsolidationRejectionReason,
     type WarehousePhaseTimings,
 } from '@lightdash/common';
 import type { MotherduckCacheEvent } from '@lightdash/warehouses';
@@ -93,37 +89,6 @@ const SCHEDULED_CONTEXTS: ReadonlySet<string> = new Set<string>([
     QueryExecutionContext.PRE_AGGREGATE_MATERIALIZATION,
 ]);
 
-export const AI_AGENT_MEMORY_DISTILL_OUTCOMES = [
-    'disabled',
-    'skipped',
-    'memory',
-    'no_op',
-    'failed',
-] as const;
-
-export type AiAgentMemoryDistillOutcome =
-    (typeof AI_AGENT_MEMORY_DISTILL_OUTCOMES)[number];
-
-export const AI_AGENT_MEMORY_CONSOLIDATE_OUTCOMES = [
-    'consolidated',
-    // Proposed and applied nothing: never counted as a consolidated partition.
-    'dry_run',
-    'skipped',
-    'failed',
-    'aborted',
-] as const;
-
-export type AiAgentMemoryConsolidateOutcome =
-    (typeof AI_AGENT_MEMORY_CONSOLIDATE_OUTCOMES)[number];
-
-const AI_AGENT_MEMORY_CONSOLIDATE_METRIC_OUTCOMES = [
-    ...AI_AGENT_MEMORY_CONSOLIDATE_OUTCOMES,
-    'dry_run_failed',
-] as const;
-
-type AiAgentMemoryConsolidateMetricOutcome =
-    (typeof AI_AGENT_MEMORY_CONSOLIDATE_METRIC_OUTCOMES)[number];
-
 export function getQueryContextLabel(
     context: string,
 ): 'interactive' | 'scheduled' {
@@ -165,43 +130,10 @@ export default class PrometheusMetrics {
 
     public aiAgentTTFTHistogram: prometheus.Histogram | null = null;
 
-    // AI agent memory background pipeline (sweep + distill jobs)
-    public aiAgentMemoryDistillCounter: prometheus.Counter<'outcome'> | null =
-        null;
-
-    public aiAgentMemoryDistillDurationHistogram: prometheus.Histogram<'outcome'> | null =
-        null;
-
-    public aiAgentMemorySweepEnqueuedCounter: prometheus.Counter | null = null;
-
-    public aiAgentMemoryUnknownToolPolicyCounter: prometheus.Counter | null =
-        null;
-
-    public aiAgentMemoryCitedCounter: prometheus.Counter | null = null;
-
-    public aiAgentMemoryUnresolvedRetiredCounter: prometheus.Counter | null =
-        null;
-
     public schedulerDailyJobGenerationLastCompletedTimestamp: prometheus.Gauge | null =
         null;
 
     public schedulerDailyJobGenerationErrors: prometheus.Counter<'phase'> | null =
-        null;
-
-    // AI agent memory consolidation pass (daily cron)
-    public aiAgentMemoryConsolidateCounter: prometheus.Counter<'outcome'> | null =
-        null;
-
-    public aiAgentMemoryConsolidateDurationHistogram: prometheus.Histogram<'outcome'> | null =
-        null;
-
-    public aiAgentMemoryConsolidateOperationCounter: prometheus.Counter<'operation'> | null =
-        null;
-
-    public aiAgentMemoryConsolidateRejectedCounter: prometheus.Counter<'reason'> | null =
-        null;
-
-    public aiAgentMemoryEligiblePartitionsCounter: prometheus.Counter | null =
         null;
 
     // repoShell (read-only repo VFS) GitHub API latency
@@ -705,54 +637,6 @@ export default class PrometheusMetrics {
                     ...rest,
                 });
 
-                // AI agent memory background pipeline
-                this.aiAgentMemoryDistillCounter = new prometheus.Counter({
-                    name: 'ai_agent_memory_distill_total',
-                    help: 'AI agent memory distill jobs by outcome (disabled | skipped | memory | no_op | failed)',
-                    labelNames: ['outcome'],
-                    ...rest,
-                });
-
-                this.aiAgentMemoryDistillDurationHistogram =
-                    new prometheus.Histogram({
-                        name: 'ai_agent_memory_distill_duration_ms',
-                        help: 'AI agent memory distill job duration in ms by outcome',
-                        labelNames: ['outcome'],
-                        buckets: [
-                            100, 250, 500, 1000, 2500, 5000, 10000, 20000,
-                            30000, 60000, 120000, 300000,
-                        ],
-                        ...rest,
-                    });
-
-                this.aiAgentMemorySweepEnqueuedCounter = new prometheus.Counter(
-                    {
-                        name: 'ai_agent_memory_sweep_enqueued_total',
-                        help: 'Threads enqueued for memory distill by the sweep job',
-                        ...rest,
-                    },
-                );
-
-                this.aiAgentMemoryUnknownToolPolicyCounter =
-                    new prometheus.Counter({
-                        name: 'ai_agent_memory_unknown_tool_policy_total',
-                        help: 'Tool calls serialized with the fallback memory distill policy',
-                        ...rest,
-                    });
-
-                this.aiAgentMemoryCitedCounter = new prometheus.Counter({
-                    name: 'ai_agent_memory_cited_total',
-                    help: 'Memories cited in an agent response, counted once per memory per response',
-                    ...rest,
-                });
-
-                this.aiAgentMemoryUnresolvedRetiredCounter =
-                    new prometheus.Counter({
-                        name: 'ai_agent_memory_unresolved_retired_total',
-                        help: 'Memories retired by the sweep because every object they name left the catalog',
-                        ...rest,
-                    });
-
                 this.schedulerDailyJobGenerationLastCompletedTimestamp =
                     new prometheus.Gauge({
                         name: 'lightdash_scheduler_daily_job_generation_last_completed_timestamp_seconds',
@@ -776,51 +660,6 @@ export default class PrometheusMetrics {
                 ]) {
                     this.schedulerDailyJobGenerationErrors.inc({ phase }, 0);
                 }
-
-                // AI agent memory consolidation pass
-                this.aiAgentMemoryConsolidateCounter = new prometheus.Counter({
-                    name: 'ai_agent_memory_consolidate_total',
-                    help: 'AI agent memory consolidation runs by outcome (consolidated | dry_run | skipped | failed | dry_run_failed | aborted)',
-                    labelNames: ['outcome'],
-                    ...rest,
-                });
-
-                this.aiAgentMemoryConsolidateDurationHistogram =
-                    new prometheus.Histogram({
-                        name: 'ai_agent_memory_consolidate_duration_ms',
-                        help: 'AI agent memory consolidation run duration in ms by outcome',
-                        labelNames: ['outcome'],
-                        // A reasoning call on the org's default model, so the
-                        // tail runs minutes rather than seconds.
-                        buckets: [
-                            100, 500, 1000, 5000, 15000, 30000, 60000, 120000,
-                            300000, 600000,
-                        ],
-                        ...rest,
-                    });
-
-                this.aiAgentMemoryConsolidateOperationCounter =
-                    new prometheus.Counter({
-                        name: 'ai_agent_memory_consolidate_operations_total',
-                        help: 'AI agent memory consolidation operations applied by type (merge | supersede | retire)',
-                        labelNames: ['operation'],
-                        ...rest,
-                    });
-
-                this.aiAgentMemoryConsolidateRejectedCounter =
-                    new prometheus.Counter({
-                        name: 'ai_agent_memory_consolidate_rejected_total',
-                        help: 'AI agent memory consolidation operations rejected by reason',
-                        labelNames: ['reason'],
-                        ...rest,
-                    });
-
-                this.aiAgentMemoryEligiblePartitionsCounter =
-                    new prometheus.Counter({
-                        name: 'ai_agent_memory_eligible_partitions_total',
-                        help: 'Partitions eligible for memory consolidation, counted per cron tick',
-                        ...rest,
-                    });
 
                 // repoShell GitHub API latency (per-request round-trips)
                 const githubRequestBuckets = [
@@ -1074,44 +913,6 @@ export default class PrometheusMetrics {
                         });
                     });
                 });
-                AI_AGENT_MEMORY_DISTILL_OUTCOMES.forEach((outcome) => {
-                    this.aiAgentMemoryDistillCounter?.inc({ outcome }, 0);
-                    this.aiAgentMemoryDistillDurationHistogram?.zero({
-                        outcome,
-                    });
-                });
-                this.aiAgentMemorySweepEnqueuedCounter?.inc(0);
-                this.aiAgentMemoryUnknownToolPolicyCounter?.inc(0);
-                this.aiAgentMemoryCitedCounter?.inc(0);
-                this.aiAgentMemoryUnresolvedRetiredCounter?.inc(0);
-                AI_AGENT_MEMORY_CONSOLIDATE_METRIC_OUTCOMES.forEach(
-                    (outcome) => {
-                        this.aiAgentMemoryConsolidateCounter?.inc(
-                            { outcome },
-                            0,
-                        );
-                        this.aiAgentMemoryConsolidateDurationHistogram?.zero({
-                            outcome,
-                        });
-                    },
-                );
-                AI_AGENT_MEMORY_CONSOLIDATION_OPERATION_TYPES.forEach(
-                    (operation) => {
-                        this.aiAgentMemoryConsolidateOperationCounter?.inc(
-                            { operation },
-                            0,
-                        );
-                    },
-                );
-                AI_AGENT_MEMORY_CONSOLIDATION_REJECTION_REASONS.forEach(
-                    (reason) => {
-                        this.aiAgentMemoryConsolidateRejectedCounter?.inc(
-                            { reason },
-                            0,
-                        );
-                    },
-                );
-                this.aiAgentMemoryEligiblePartitionsCounter?.inc(0);
 
                 this.liveSourceRateWaitHistogram = new prometheus.Histogram({
                     name: 'lightdash_live_source_rate_limit_wait_seconds',
@@ -2196,70 +1997,6 @@ export default class PrometheusMetrics {
                 rl.used,
             );
         }
-    }
-
-    public trackAiAgentMemoryDistill(
-        outcome: AiAgentMemoryDistillOutcome,
-        durationMs: number,
-    ) {
-        this.aiAgentMemoryDistillCounter?.inc({ outcome });
-        this.aiAgentMemoryDistillDurationHistogram?.observe(
-            { outcome },
-            durationMs,
-        );
-    }
-
-    public incrementAiAgentMemorySweepEnqueued(count: number) {
-        this.aiAgentMemorySweepEnqueuedCounter?.inc(count);
-    }
-
-    public incrementAiAgentMemoryUnknownToolPolicy() {
-        this.aiAgentMemoryUnknownToolPolicyCounter?.inc();
-    }
-
-    public incrementAiAgentMemoryCited(count: number) {
-        this.aiAgentMemoryCitedCounter?.inc(count);
-    }
-
-    public incrementAiAgentMemoryUnresolvedRetired(count: number) {
-        this.aiAgentMemoryUnresolvedRetiredCounter?.inc(count);
-    }
-
-    public trackAiAgentMemoryConsolidate(
-        outcome: AiAgentMemoryConsolidateMetricOutcome,
-        durationMs: number,
-    ) {
-        this.aiAgentMemoryConsolidateCounter?.inc({ outcome });
-        this.aiAgentMemoryConsolidateDurationHistogram?.observe(
-            { outcome },
-            durationMs,
-        );
-    }
-
-    public trackAiAgentMemoryConsolidateOperations(args: {
-        applied: Record<AiAgentMemoryConsolidationOperationType, number>;
-        rejected: Record<AiAgentMemoryConsolidationRejectionReason, number>;
-    }) {
-        Object.entries(args.applied).forEach(([operation, count]) => {
-            if (count > 0) {
-                this.aiAgentMemoryConsolidateOperationCounter?.inc(
-                    { operation },
-                    count,
-                );
-            }
-        });
-        Object.entries(args.rejected).forEach(([reason, count]) => {
-            if (count > 0) {
-                this.aiAgentMemoryConsolidateRejectedCounter?.inc(
-                    { reason },
-                    count,
-                );
-            }
-        });
-    }
-
-    public incrementAiAgentMemoryEligiblePartitions(count: number) {
-        this.aiAgentMemoryEligiblePartitionsCounter?.inc(count);
     }
 
     public observeLiveSourceRateWait(integration: string, waitedMs: number) {

@@ -46,6 +46,7 @@ type LoadedDocumentModalProps = {
     document: AiAgentDocumentListItem;
     onClose: () => void;
     projectUuid: string;
+    readOnly: boolean;
 };
 
 const LoadedDocumentModal = ({
@@ -54,6 +55,7 @@ const LoadedDocumentModal = ({
     document,
     onClose,
     projectUuid,
+    readOnly,
 }: LoadedDocumentModalProps) => {
     const { colorScheme } = useMantineColorScheme();
 
@@ -139,23 +141,28 @@ const LoadedDocumentModal = ({
                         >
                             Download
                         </Button>
-                        <GitBackedActionTooltip
-                            managed={document.managedByContentAsCode}
-                        >
-                            <Button
-                                size="xs"
-                                leftSection={<MantineIcon icon={IconEdit} />}
-                                {...getGitBackedActionProps(
-                                    document.managedByContentAsCode,
-                                )}
-                                onClick={() => {
-                                    if (document.managedByContentAsCode) return;
-                                    setMode('edit');
-                                }}
+                        {!readOnly && (
+                            <GitBackedActionTooltip
+                                managed={document.managedByContentAsCode}
                             >
-                                Edit
-                            </Button>
-                        </GitBackedActionTooltip>
+                                <Button
+                                    size="xs"
+                                    leftSection={
+                                        <MantineIcon icon={IconEdit} />
+                                    }
+                                    {...getGitBackedActionProps(
+                                        document.managedByContentAsCode,
+                                    )}
+                                    onClick={() => {
+                                        if (document.managedByContentAsCode)
+                                            return;
+                                        setMode('edit');
+                                    }}
+                                >
+                                    Edit
+                                </Button>
+                            </GitBackedActionTooltip>
+                        )}
                     </Group>
                 );
             case 'edit':
@@ -290,6 +297,8 @@ type Props = {
     document: AiAgentDocumentListItem | null;
     onClose: () => void;
     projectUuid: string;
+    /** Can view the agent but not manage it: no editing. */
+    readOnly?: boolean;
 };
 
 export const AiAgentKnowledgeDocumentModal = ({
@@ -297,6 +306,7 @@ export const AiAgentKnowledgeDocumentModal = ({
     document,
     onClose,
     projectUuid,
+    readOnly = false,
 }: Props) => {
     const documentContent = useAiAgentDocumentContent(
         projectUuid,
@@ -315,6 +325,7 @@ export const AiAgentKnowledgeDocumentModal = ({
                 document={document}
                 onClose={onClose}
                 projectUuid={projectUuid}
+                readOnly={readOnly}
             />
         );
     }

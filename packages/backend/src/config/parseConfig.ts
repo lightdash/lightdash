@@ -1887,10 +1887,6 @@ export type LightdashConfig = {
         decisions: AiDecisionProviderConfig;
         analyticsProjectUuid?: string;
         analyticsDashboardUuid?: string;
-        agentMemory: {
-            /** Consolidation computes and records its operations, applying none. */
-            consolidationDryRun: boolean;
-        };
         promptInputRequestClassifier: {
             enabled: boolean;
         };
@@ -4168,11 +4164,6 @@ export const parseConfig = (): LightdashConfig => {
             },
             analyticsProjectUuid: process.env.AI_ANALYTICS_PROJECT_UUID,
             analyticsDashboardUuid: process.env.AI_ANALYTICS_DASHBOARD_UUID,
-            agentMemory: {
-                consolidationDryRun:
-                    process.env.AI_AGENT_MEMORY_CONSOLIDATION_DRY_RUN ===
-                    'true',
-            },
             promptInputRequestClassifier: {
                 enabled:
                     process.env

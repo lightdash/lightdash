@@ -110,7 +110,6 @@ const buildAgentArgs = (
             name: 'Test agent',
             projectUuid: 'project-1',
         },
-        aiAgentMemoryEnabled: false,
         builtInSkills: [],
         customSkills: [],
         callOptions: {},
@@ -300,14 +299,12 @@ describe('MCP context preparation at the agent boundary', () => {
                 vi.fn().mockResolvedValue(undefined),
             );
             const getProjectContextDocument = vi.fn();
-            const getAiAgentMemoryContextEntries = vi.fn();
             const assertToolOperation = vi.fn().mockResolvedValue(undefined);
             Object.assign(dependencies, {
                 assertToolOperation,
                 consumePromptSteers: async () => [],
                 updateProgress: vi.fn().mockResolvedValue(undefined),
                 getProjectContextDocument,
-                getAiAgentMemoryContextEntries,
             });
             let options: AnyType;
             if (mode === 'generate') {
@@ -358,7 +355,6 @@ describe('MCP context preparation at the agent boundary', () => {
                 expect.any(Function),
             );
             expect(getProjectContextDocument).not.toHaveBeenCalled();
-            expect(getAiAgentMemoryContextEntries).not.toHaveBeenCalled();
             expect(request).toHaveBeenCalledTimes(1);
             const firstStep = await options.prepareStep({
                 stepNumber: 0,
@@ -2517,7 +2513,6 @@ describe('getAgentTools workstream tool gate', () => {
 
     type ToolFlags = {
         enableAiWriteback: boolean;
-        aiAgentMemoryEnabled?: boolean;
         canCreateDashboards?: boolean;
         canCreateScheduledDeliveries?: boolean;
         canRunSql?: boolean;
@@ -2566,7 +2561,6 @@ describe('getAgentTools workstream tool gate', () => {
             mcpServers: [],
             model: {},
             organizationId: 'org-1',
-            aiAgentMemoryEnabled: false,
             projectContextEnabled: false,
             promptUuid: 'prompt-1',
             providerOptions: {},
@@ -2837,7 +2831,6 @@ describe('getAgentTools workstream tool gate', () => {
                 mcpStub,
                 tools,
                 new Map(),
-                null,
                 { types: [], totalCount: 0 },
             ).find(({ role }) => role === 'system');
             if (!systemMessage || typeof systemMessage.content !== 'string') {
@@ -2905,7 +2898,6 @@ describe('getAgentTools workstream tool gate', () => {
                 mcpStub,
                 tools,
                 new Map(),
-                null,
                 { types: [], totalCount: 0 },
             ).find(({ role }) => role === 'system');
             if (!systemMessage || typeof systemMessage.content !== 'string') {
@@ -2962,15 +2954,6 @@ describe('getAgentTools workstream tool gate', () => {
         expect(withoutGate).not.toContain('iterateDataApp');
         expect(withoutGate).not.toContain('listDataAppThemes');
         expect(withoutGate).not.toContain('listDataAppConnections');
-    });
-
-    it('exposes loadProjectContext when AI agent memory is enabled', () => {
-        const names = toolNames({
-            enableAiWriteback: false,
-            aiAgentMemoryEnabled: true,
-        });
-
-        expect(names).toContain('loadProjectContext');
     });
 
     it('uses grepFields and getMetadata as the only field discovery path', () => {
@@ -3702,7 +3685,6 @@ describe('buildAgentMessages', () => {
                 mcpToolSetup(),
                 {},
                 new Map(),
-                null,
                 { types: [], totalCount: 0 },
                 seed,
             );
@@ -3712,52 +3694,6 @@ describe('buildAgentMessages', () => {
             content: 'Explain met1',
         });
     });
-    const systemPrompt: ModelMessage = {
-        role: 'system',
-        content: 'Cached system prompt',
-        providerOptions: {
-            anthropic: { cacheControl: { type: 'ephemeral' } },
-        },
-    };
-    const messageHistory: ModelMessage[] = [
-        { role: 'user', content: 'Question' },
-    ];
-
-    it('injects an uncached user message immediately after the system prompt', () => {
-        const withoutBlock = buildAgentMessages({
-            systemPrompt,
-            compactionSummary: null,
-            messageHistory,
-            memoryBlock: null,
-        });
-        const withBlock = buildAgentMessages({
-            systemPrompt,
-            compactionSummary: null,
-            messageHistory,
-            memoryBlock: '<ld-memories></ld-memories>',
-        });
-
-        expect(withBlock[0]).toEqual(withoutBlock[0]);
-        expect(withBlock[0]).toBe(systemPrompt);
-        expect(withBlock[1]).toEqual({
-            role: 'user',
-            content: '<ld-memories></ld-memories>',
-        });
-        expect(withBlock[1]).not.toHaveProperty('providerOptions');
-        expect(withBlock[2]).toEqual({ role: 'user', content: 'Question' });
-    });
-
-    it('does not inject memory without a block', () => {
-        const messages = buildAgentMessages({
-            systemPrompt,
-            compactionSummary: null,
-            messageHistory,
-            memoryBlock: null,
-        });
-
-        expect(messages).toHaveLength(2);
-        expect(messages[1]).toEqual({ role: 'user', content: 'Question' });
-    });
 });
 
 describe('scopeAgentConversation', () => {
@@ -3766,7 +3702,7 @@ describe('scopeAgentConversation', () => {
         { role: 'assistant', content: 'Coordinator investigation' },
     ];
 
-    it('removes rebuilt thread, compaction, and memory context from workers', () => {
+    it('removes rebuilt thread and compaction context from workers', () => {
         expect(
             scopeAgentConversation({
                 execution: {
@@ -3796,7 +3732,6 @@ describe('scopeAgentConversation', () => {
                 },
                 messageHistory: history,
                 compactionSummary: 'Coordinator summary',
-                memoryBlock: 'Agent memory',
             }),
         ).toEqual({
             messageHistory: [
@@ -3807,7 +3742,6 @@ describe('scopeAgentConversation', () => {
                 },
             ],
             compactionSummary: null,
-            memoryBlock: null,
         });
     });
 
@@ -3844,7 +3778,6 @@ describe('scopeAgentConversation', () => {
             mcpToolSetup(),
             {},
             new Map(),
-            'Agent memory',
             { types: [], totalCount: 0 },
         );
 
@@ -3860,7 +3793,6 @@ describe('scopeAgentConversation', () => {
         expect(JSON.stringify(messages)).not.toContain(
             'Original user question',
         );
-        expect(JSON.stringify(messages)).not.toContain('Agent memory');
         expect(messages[1].content).not.toContain('runSql');
         expect(
             buildForcedFirstStep(args, { runSql: {} as never }),
@@ -3889,12 +3821,10 @@ describe('scopeAgentConversation', () => {
                 },
                 messageHistory: history,
                 compactionSummary: 'Coordinator summary',
-                memoryBlock: 'Agent memory',
             }),
         ).toEqual({
             messageHistory: history,
             compactionSummary: 'Coordinator summary',
-            memoryBlock: 'Agent memory',
         });
     });
 });
@@ -4135,7 +4065,6 @@ describe('shouldOfferDocument', () => {
                 mcpToolSetup(),
                 {},
                 new Map(),
-                null,
                 { types: [], totalCount: 0 },
             ).findLast((message) => message.role === 'user')?.content;
         };

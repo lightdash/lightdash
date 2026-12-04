@@ -10,9 +10,9 @@ vi.mock('@sentry/node', async (importOriginal) => {
 
 const job = {
     id: 'job-id',
-    queue_name: 'ai-agent-memory-distill:project',
+    queue_name: 'ai-agent-review-classifier:project',
     locked_by: 'worker-id',
-    task_identifier: 'aiAgentMemoryDistill',
+    task_identifier: 'aiAgentReviewClassifier',
     payload: {},
     priority: 10,
     run_at: new Date(),

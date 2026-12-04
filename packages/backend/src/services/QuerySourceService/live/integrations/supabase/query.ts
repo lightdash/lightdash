@@ -5,14 +5,14 @@ import {
     type LiveQuery,
 } from '../../sdk';
 import { toSupabaseError } from './api';
-import { compileSupabaseQuery } from './compile';
 import {
     SUPABASE_BOOLEAN_FILTERS,
     SUPABASE_DATE_FILTERS,
     SUPABASE_NUMBER_FILTERS,
     SUPABASE_TEXT_FILTERS,
     SUPABASE_TIMESTAMP_FILTERS,
-} from './model';
+} from './catalog';
+import { compileSupabaseQuery } from './compile';
 import {
     runSupabaseQuery,
     SUPABASE_MAX_QUERY_ROWS,

@@ -17,7 +17,7 @@ const hasDocumentTools = (input: LoadoutInput): boolean =>
     input.enableDataAccess && input.enableDocuments;
 
 export const hasProjectContextTool = (input: LoadoutInput): boolean =>
-    input.projectContextEnabled || input.aiAgentMemoryEnabled;
+    input.projectContextEnabled;
 
 export const hasDecisionsInStandardMode = (
     input: Pick<LoadoutInput, 'decisions' | 'execution'>,
@@ -182,17 +182,10 @@ export const ADD_ONS: Record<AddOnName, AddOnDefinition> = {
         skills: [],
     },
     projectContext: {
-        description: 'Load curated project context and memories',
+        description: 'Load curated project context',
         when: hasProjectContextTool,
         tools: ['loadProjectContext'],
         section: { id: 'projectContext', documents: ['loadProjectContext'] },
-        skills: [],
-    },
-    memories: {
-        description: 'Guidance for saving and using agent memories',
-        when: (input) => input.aiAgentMemoryEnabled,
-        tools: [],
-        section: { id: 'memories', documents: [] },
         skills: [],
     },
     customChartTypes: {

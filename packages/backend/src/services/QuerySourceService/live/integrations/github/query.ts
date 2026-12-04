@@ -5,14 +5,14 @@ import {
     type LiveQuery,
 } from '../../sdk';
 import { toGithubError } from './api';
-import { compileGithubQuery } from './compile';
 import {
     GITHUB_BOOLEAN_FILTERS,
     GITHUB_DATE_FILTERS,
     GITHUB_NUMBER_FILTERS,
     GITHUB_TEXT_FILTERS,
     GITHUB_VALUE_FILTERS,
-} from './model';
+} from './catalog';
+import { compileGithubQuery } from './compile';
 import {
     GITHUB_CALLS_PER_QUERY,
     GITHUB_MAX_QUERY_ROWS,

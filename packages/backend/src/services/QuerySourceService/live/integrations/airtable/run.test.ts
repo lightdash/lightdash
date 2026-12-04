@@ -248,7 +248,7 @@ describe('scan', () => {
                 type,
             ]),
         ).toEqual([
-            ['record_id', '$id', 'string'],
+            ['id', '$id', 'string'],
             ['created_time', '$createdTime', 'timestamp'],
             ['full_name', 'Full Name', 'string'],
             ['joined', 'Joined', 'date'],

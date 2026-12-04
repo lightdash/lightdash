@@ -83,9 +83,7 @@ const setup = () => {
         },
         analytics: { track: vi.fn() },
         featureFlagService: featureFlagModel,
-        aiOrganizationSettingsService: {
-            isAiAgentMemoryEnabled: vi.fn().mockResolvedValue(false),
-        },
+        aiOrganizationSettingsService: {},
     } as unknown as ConstructorParameters<typeof AiAgentService>[0]);
     const privateService = service as unknown as PrivateService;
     const resolve = vi

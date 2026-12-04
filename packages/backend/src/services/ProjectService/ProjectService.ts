@@ -569,8 +569,11 @@ import {
 } from '../MultiConnectionCompiler/MultiConnectionCompiler';
 import { resolveOrganizationExportLimits } from '../OrganizationSettingsService/resolveExportLimits';
 import { type PermissionsService } from '../PermissionsService/PermissionsService';
-import { compileLiveMetricQuery } from '../QuerySourceService/live/explores/build';
 import { assertLiveQuery } from '../QuerySourceService/live/explores/definition';
+import {
+    getSingleLiveFetch,
+    planLiveQuery,
+} from '../QuerySourceService/live/pipeline/plan';
 import { getLiveIntegration } from '../QuerySourceService/live/registry';
 import { resolveCliPreviewDeploy } from '../resolveCliPreviewDeploy';
 import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
@@ -10196,12 +10199,13 @@ export class ProjectService
         assertLiveQuery(explore, metricQuery, {
             isPivoted: !!pivotConfiguration,
         });
-        const { query } = compileLiveMetricQuery({
-            explore,
-            metricQuery,
-            timezone,
-            now: new Date(),
-        });
+        // The vendor's request as the planner sends it: bins become the
+        // dimensions they bin, which the composer step regroups
+        const {
+            compiled: { query },
+        } = getSingleLiveFetch(
+            planLiveQuery({ explore, metricQuery, timezone, now: new Date() }),
+        );
         if (this.cannotViewEmbedCompiledSql(account, projectUuid)) {
             return { query: '', parameterReferences: [] };
         }
@@ -17474,7 +17478,19 @@ export class ProjectService
         ) {
             throw new ForbiddenError();
         }
-        return this.projectModel.getProjectAccess(projectUuid);
+        const members = await this.projectModel.getProjectAccess(projectUuid);
+        // Emails are only for users who manage project access (the same check
+        // as granting, updating and revoking it). Everyone else who can view
+        // the project still gets the list, without emails.
+        if (
+            auditedAbility.can(
+                'manage',
+                subject('Project', { organizationUuid, projectUuid }),
+            )
+        ) {
+            return members;
+        }
+        return members.map((member) => ({ ...member, email: '' }));
     }
 
     async createProjectAccess(

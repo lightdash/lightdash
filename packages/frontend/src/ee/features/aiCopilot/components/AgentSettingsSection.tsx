@@ -3,6 +3,7 @@ import { type Icon as TablerIcon } from '@tabler/icons-react';
 import { type FC, type ReactNode } from 'react';
 import MantineIcon from '../../../../components/common/MantineIcon';
 import classes from './AgentSettingsSection.module.css';
+import { DisabledFieldset } from './DisabledFieldset';
 
 type Props = {
     /** Anchor target for the settings section index. */
@@ -15,6 +16,8 @@ type Props = {
     badge?: ReactNode;
     /** Rendered at the far right of the header, e.g. a secondary button. */
     action?: ReactNode;
+    /** Disables every control in the body; the header action stays usable. */
+    disabled?: boolean;
     children: ReactNode;
 };
 
@@ -25,6 +28,7 @@ export const AgentSettingsSection: FC<Props> = ({
     description,
     badge,
     action,
+    disabled = false,
     children,
 }) => (
     <Paper
@@ -61,7 +65,7 @@ export const AgentSettingsSection: FC<Props> = ({
                 </Group>
                 {action}
             </Group>
-            {children}
+            <DisabledFieldset disabled={disabled}>{children}</DisabledFieldset>
         </Stack>
     </Paper>
 );

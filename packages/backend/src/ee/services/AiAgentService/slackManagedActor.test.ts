@@ -55,9 +55,7 @@ const setup = (
                 enforcementMode: managed ? 'restricted' : 'off',
             }),
         },
-        aiOrganizationSettingsService: {
-            isAiAgentMemoryEnabled: vi.fn().mockResolvedValue(false),
-        },
+        aiOrganizationSettingsService: {},
         slackAuthenticationModel: {
             getRawInstallationFromOrganizationUuid: vi
                 .fn()

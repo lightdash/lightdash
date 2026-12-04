@@ -234,7 +234,6 @@ interface ServiceManifest {
     analyticsProjectService: unknown;
     aiWritebackService: unknown;
     aiDeepResearchService: unknown;
-    aiAgentMemoryService: unknown;
     homepageRecommendedActionSkipsService: unknown;
     semanticStudioService: unknown;
     semanticStudioCheckoutService: unknown;
@@ -2240,12 +2239,6 @@ export class ServiceRepository
         AiDeepResearchServiceImplT,
     >(): AiDeepResearchServiceImplT {
         return this.getService('aiDeepResearchService');
-    }
-
-    public getAiAgentMemoryService<
-        AiAgentMemoryServiceImplT,
-    >(): AiAgentMemoryServiceImplT {
-        return this.getService('aiAgentMemoryService');
     }
 
     public getWritebackPreviewService<

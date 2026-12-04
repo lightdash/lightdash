@@ -65,6 +65,7 @@ import {
 } from '../database/entities/spaces';
 import { UserTableName } from '../database/entities/users';
 import { DbValidationTable } from '../database/entities/validation';
+import { BoltSearchService } from '../services/BoltSearchService/BoltSearchService';
 import { traceSpan } from '../tracing/tracing';
 import { wrapSentryTransaction } from '../utils';
 import {
@@ -80,6 +81,7 @@ import { leftJoinLatestDashboardVersion } from './DashboardModel/latestDashboard
 
 type SpaceModelArguments = {
     database: Knex;
+    boltSearchService?: BoltSearchService;
 };
 
 const SERVICE_ACCOUNTS_TABLE_NAME = 'service_accounts';
@@ -168,8 +170,12 @@ export class SpaceModel {
 
     public MOST_POPULAR_OR_RECENTLY_UPDATED_LIMIT: number;
 
+    private readonly boltSearchService: BoltSearchService;
+
     constructor(args: SpaceModelArguments) {
         this.database = args.database;
+        this.boltSearchService =
+            args.boltSearchService ?? new BoltSearchService();
         this.MOST_POPULAR_OR_RECENTLY_UPDATED_LIMIT = 10;
     }
 
@@ -1106,8 +1112,19 @@ export class SpaceModel {
             return space;
         };
 
-        if (trx !== undefined) return apply(trx);
-        return this.database.transaction(apply);
+        const applied =
+            trx !== undefined
+                ? await apply(trx)
+                : await this.database.transaction(apply);
+
+        await this.boltSearchService.index({
+            projectUuid: applied.projectUuid,
+            items: [{ kind: 'space', uuid: applied.uuid }],
+            source: 'SpaceModel.applySpaceAsCode',
+            trx,
+        });
+
+        return applied;
     }
 
     static async getSpaceIdAndName(db: Knex, spaceUuid: string | undefined) {
@@ -2274,13 +2291,39 @@ export class SpaceModel {
             })
             .returning('*');
 
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [{ kind: 'space', uuid: space.space_uuid }],
+            source: 'SpaceModel.createSpace',
+            trx,
+        });
+
         return SpaceModel.convertCreatedSpace(space, projectUuid);
     }
 
     async permanentDelete(spaceUuid: string): Promise<void> {
+        const project = await this.database(SpaceTableName)
+            .innerJoin(
+                ProjectTableName,
+                `${ProjectTableName}.project_id`,
+                `${SpaceTableName}.project_id`,
+            )
+            .select(`${ProjectTableName}.project_uuid`)
+            .where(`${SpaceTableName}.space_uuid`, spaceUuid)
+            .first();
+
         await this.database(SpaceTableName)
             .where('space_uuid', spaceUuid)
             .delete();
+
+        if (!project) return;
+
+        // The delete cascades to nested spaces and everything inside them,
+        // so the rows it removes are not known here.
+        await this.boltSearchService.indexAsync({
+            projectUuid: project.project_uuid,
+            source: 'SpaceModel.permanentDelete',
+        });
     }
 
     /** Returns the Documents and composer charts deleted along with the Space, stamped with its time and user. */
@@ -2634,6 +2677,11 @@ export class SpaceModel {
                 .update(updateData)
                 .where('space_uuid', spaceUuid);
         });
+
+        await this.boltSearchService.index({
+            items: [{ kind: 'space', uuid: spaceUuid }],
+            source: 'SpaceModel.update',
+        });
     }
 
     /**
@@ -2689,6 +2737,11 @@ export class SpaceModel {
             await trx(SpaceTableName)
                 .update(updateData)
                 .where('space_uuid', spaceUuid);
+        });
+
+        await this.boltSearchService.index({
+            items: [{ kind: 'space', uuid: spaceUuid }],
+            source: 'SpaceModel.updateWithCopiedPermissions',
         });
     }
 
@@ -2782,6 +2835,13 @@ export class SpaceModel {
                 targetSpaceUuid,
             ],
         );
+
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [{ kind: 'space', uuid: spaceUuid }],
+            source: 'SpaceModel.moveToSpace',
+            trx: tx,
+        });
     }
 
     async addSpaceAccess(
