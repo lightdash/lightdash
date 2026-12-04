@@ -11685,21 +11685,6 @@ export class AsyncQueryService extends ProjectService {
             undefined,
             projectParameters,
         );
-        // An unsent data default counts as available; preparation looks it up
-        const availableParameters: ParametersValuesMap = {
-            ...Object.fromEntries(
-                Object.entries(
-                    await this.getAvailableParameters(
-                        projectUuid,
-                        explore,
-                        projectParameters,
-                    ),
-                ).flatMap(([name, definition]) =>
-                    definition.default_from_dimension ? [[name, name]] : [],
-                ),
-            ),
-            ...combinedParameters,
-        };
 
         const underlyingDataItem = underlyingDataItemId
             ? metricQueryFields[underlyingDataItemId]
@@ -11708,6 +11693,53 @@ export class AsyncQueryService extends ProjectService {
         const availableTables = getUnderlyingDataAvailableTables(
             explore,
             metricQueryFields,
+        );
+
+        // Look up each unsent data default a candidate field reads; one the caller can't resolve drops only its fields
+        const definitions = await this.getAvailableParameters(
+            projectUuid,
+            explore,
+            projectParameters,
+        );
+        const dataDefaultNames = [
+            ...new Set([
+                ...Object.values(explore.tables)
+                    .filter((table) => availableTables.has(table.name))
+                    .flatMap((table) => [
+                        ...Object.values(table.dimensions),
+                        ...Object.values(table.metrics),
+                    ])
+                    .flatMap((field) => field.parameterReferences ?? []),
+                ...(metricQuery.customDimensions ?? []).flatMap((dimension) =>
+                    isCustomSqlDimension(dimension)
+                        ? getParameterReferences(dimension.sql)
+                        : [],
+                ),
+            ]),
+        ].filter(
+            (name) =>
+                combinedParameters[name] === undefined &&
+                definitions[name]?.default_from_dimension !== undefined,
+        );
+        const dataDefaults = await Promise.all(
+            dataDefaultNames.map((name) =>
+                this.resolveParameterDataDefaults({
+                    names: [name],
+                    definitions,
+                    account,
+                    projectUuid,
+                    parameters: combinedParameters,
+                    invalidateCache,
+                }).catch((e: unknown) => {
+                    if (e instanceof ParameterError) return {};
+                    throw e;
+                }),
+            ),
+        );
+        const availableParameters: ParametersValuesMap = Object.assign(
+            {},
+            combinedParameters,
+            ...dataDefaults,
         );
 
         const itemShowUnderlyingValues =
@@ -11880,7 +11912,7 @@ export class AsyncQueryService extends ProjectService {
             explore,
             dateZoom,
             warehouseSqlBuilder,
-            parameters: combinedParameters,
+            parameters: availableParameters,
             projectUuid,
             columnTimezone: getColumnTimezone(warehouseCredentials),
             convertTimestampsToUtc:

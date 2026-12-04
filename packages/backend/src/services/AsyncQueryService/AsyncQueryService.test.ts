@@ -1206,7 +1206,7 @@ describe('underlying data dimension selection', () => {
         },
     );
 
-    it('keeps a dimension whose parameter takes its default from the data', async () => {
+    it('keeps a dimension whose data default resolves and drops one whose lookup is refused', async () => {
         const explore: Explore = {
             ...validExplore,
             joinedTables: [],
@@ -1225,10 +1225,27 @@ describe('underlying data dimension selection', () => {
                             name: 'missingParameter',
                             parameterReferences: ['missing'],
                         },
+                        refused: {
+                            ...validExplore.tables.a.dimensions.dim1,
+                            name: 'refused',
+                            parameterReferences: ['locked'],
+                        },
                     },
                 },
             },
         };
+        const fromData = (name: string) => ({
+            name,
+            config: {
+                label: name,
+                allow_custom_values: true,
+                default_from_dimension: {
+                    model: 'a',
+                    dimension: 'dim1',
+                    aggregate: 'max',
+                },
+            },
+        });
         const service = getMockedAsyncQueryService(
             {
                 ...lightdashConfigMock,
@@ -1246,26 +1263,22 @@ describe('underlying data dimension selection', () => {
                 },
                 projectParametersModel: {
                     find: vi.fn(async () => [
-                        {
-                            name: 'as_of',
-                            config: {
-                                label: 'As of',
-                                allow_custom_values: true,
-                                default_from_dimension: {
-                                    model: 'a',
-                                    dimension: 'dim1',
-                                    aggregate: 'max',
-                                },
-                            },
-                        },
+                        fromData('as_of'),
+                        fromData('locked'),
                     ]),
                 },
             } as never,
         );
-        vi.spyOn(
-            service as AnyType,
-            'resolveParameterDataDefaults',
-        ).mockResolvedValue({ as_of: '2026-03-03' });
+        const resolve = vi
+            .spyOn(service as AnyType, 'resolveParameterDataDefaults')
+            .mockImplementation(async (args: AnyType) => {
+                if (args.names.includes('locked')) {
+                    throw new ParameterError(
+                        "you don't have access to its source",
+                    );
+                }
+                return { as_of: '2026-03-03' };
+            });
         vi.mocked(service.queryHistoryModel.get).mockResolvedValue({
             queryUuid: 'source-query',
             metricQuery: metricQueryMock,
@@ -1287,6 +1300,12 @@ describe('underlying data dimension selection', () => {
         });
 
         expect(result.metricQuery.dimensions).toEqual(['a_dim1', 'a_fromData']);
+        expect(result.usedParametersValues).toEqual({ as_of: '2026-03-03' });
+        expect(
+            resolve.mock.calls.filter(([args]: AnyType) =>
+                args.names.includes('as_of'),
+            ),
+        ).toHaveLength(1);
     });
 });
 
