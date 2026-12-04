@@ -1,3 +1,13 @@
+# [3.527.0](https://github.com/lightdash/lightdash/compare/3.526.2...3.527.0) (2026-12-04)
+
+
+### Features
+
+* **live-sources:** bind Lightdash models to a live source with live_source ([#34148](https://github.com/lightdash/lightdash/issues/34148)) ([1f0e8c9](https://github.com/lightdash/lightdash/commit/1f0e8c9e60e991f3d7d89555374a78aa49c27653))
+* **live-sources:** each live source stores its own model YAML ([#34155](https://github.com/lightdash/lightdash/issues/34155)) ([453d9b0](https://github.com/lightdash/lightdash/commit/453d9b066e4d2c452f78f94523ffbb0b5038076f))
+* **live-sources:** render live source explores as model YAML ([#34149](https://github.com/lightdash/lightdash/issues/34149)) ([d89e675](https://github.com/lightdash/lightdash/commit/d89e6750501233dc6b04c196bd8fee90894159e2))
+* **live-sources:** show a live source explore's YAML in Semantic Studio, read only ([#34152](https://github.com/lightdash/lightdash/issues/34152)) ([5f2f3a9](https://github.com/lightdash/lightdash/commit/5f2f3a9a345b6bd37dafb1b252904ff26fa6cf5d))
+
 ## [3.526.2](https://github.com/lightdash/lightdash/compare/3.526.1...3.526.2) (2026-12-04)
 
 

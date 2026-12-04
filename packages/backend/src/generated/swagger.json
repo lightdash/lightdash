@@ -18955,6 +18955,97 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
+            "LiveSourceModelFile": {
+                "properties": {
+                    "yaml": {
+                        "type": "string"
+                    },
+                    "exploreName": {
+                        "type": "string",
+                        "description": "The model's name in the YAML, which is the explore's name."
+                    },
+                    "model": {
+                        "type": "string",
+                        "description": "The integration's model name, which names the file: `<model>.yml`."
+                    }
+                },
+                "required": ["yaml", "exploreName", "model"],
+                "type": "object",
+                "description": "One file of a live source's model YAML: one native model per explore in use."
+            },
+            "LiveSourceStoredModelFile": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/LiveSourceModelFile"
+                    },
+                    {
+                        "properties": {
+                            "missingUpstream": {
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "description": "Fields whose catalog column a Refresh no longer finds, by name."
+                            },
+                            "lastEdit": {
+                                "allOf": [
+                                    {
+                                        "$ref": "#/components/schemas/LiveSourceFieldEditor"
+                                    }
+                                ],
+                                "nullable": true
+                            },
+                            "stored": {
+                                "type": "boolean",
+                                "description": "Saved by someone; false, generated from the source's settings."
+                            }
+                        },
+                        "required": ["missingUpstream", "lastEdit", "stored"],
+                        "type": "object"
+                    }
+                ],
+                "description": "A model file as the live source uses it: the saved YAML, or else the generated one."
+            },
+            "ApiLiveSourceModelsResponse": {
+                "properties": {
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveSourceStoredModelFile"
+                        },
+                        "type": "array"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ApiLiveSourceModelResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/LiveSourceStoredModelFile"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ApiSaveLiveSourceModelRequest": {
+                "properties": {
+                    "yaml": {
+                        "type": "string"
+                    }
+                },
+                "required": ["yaml"],
+                "type": "object"
+            },
             "LiveSourceContentUsage": {
                 "properties": {
                     "hiddenDashboardCount": {
@@ -82889,7 +82980,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.526.2",
+        "version": "3.527.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
