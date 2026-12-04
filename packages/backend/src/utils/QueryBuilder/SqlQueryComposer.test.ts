@@ -7,13 +7,11 @@ import {
     UnitOfTime,
     VizAggregationOptions,
     VizIndexType,
+    WeekDay,
     type DashboardFilters,
     type DateRangeParameterValue,
 } from '@lightdash/common';
-import {
-    bigqueryClientMock,
-    warehouseClientMock,
-} from './MetricQueryBuilder.mock';
+import { warehouseClientMock } from './MetricQueryBuilder.mock';
 import {
     SQL_QUERY_MOCK_EXPLORER_NAME,
     SqlQueryColumn,
@@ -279,6 +277,7 @@ describe('SqlQueryComposer date_range parameters', () => {
                     region: { label: 'Region' },
                 },
                 timezone: 'UTC',
+                startOfWeek: WeekDay.MONDAY,
             },
         });
         expect(composer.getSql({ columnLimit: 100 })).toContain(
@@ -302,6 +301,7 @@ describe('SqlQueryComposer date_range parameters', () => {
                     as_of: { label: 'As of', type: 'date' },
                 },
                 timezone: 'UTC',
+                startOfWeek: WeekDay.MONDAY,
             },
         });
         expect(composer.getSql({ columnLimit: 100 })).toContain(
@@ -317,6 +317,7 @@ describe('SqlQueryComposer date_range parameters', () => {
                     period: { label: 'Period', type: 'date_range' },
                 },
                 timezone: 'Pacific/Kiritimati',
+                startOfWeek: WeekDay.MONDAY,
             },
         });
         expect(composer.getSql({ columnLimit: 100 })).toContain(
@@ -325,11 +326,11 @@ describe('SqlQueryComposer date_range parameters', () => {
     });
 
     it.each([
-        [warehouseClientMock, '2026-11-30'],
-        [bigqueryClientMock, '2026-11-29'],
+        [WeekDay.MONDAY, '2026-11-30'],
+        [WeekDay.SUNDAY, '2026-11-29'],
     ])(
-        'starts an unset week on the warehouse default',
-        (warehouseSqlBuilder, weekStart) => {
+        'starts weeks on the context week start, not the SQL engine default',
+        (startOfWeek, weekStart) => {
             expect(
                 SqlQueryComposer.resolveParameters(
                     {
@@ -344,8 +345,8 @@ describe('SqlQueryComposer date_range parameters', () => {
                             period: { label: 'Period', type: 'date_range' },
                         },
                         timezone: 'UTC',
+                        startOfWeek,
                     },
-                    warehouseSqlBuilder,
                 ).parameters['period.start'],
             ).toBe(weekStart);
         },

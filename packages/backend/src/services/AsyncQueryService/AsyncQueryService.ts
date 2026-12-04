@@ -325,6 +325,10 @@ import {
     unpivotResultsStream,
 } from '../../utils/flatPivotExport';
 import { composeMergeReferenceTable } from '../../utils/QueryBuilder/composeMergeSql';
+import {
+    getDateRangeStartOfWeek,
+    type DateRangeSettings,
+} from '../../utils/QueryBuilder/dateRangeSettings';
 import { updateExploreWithDateZoom } from '../../utils/QueryBuilder/dateZoom';
 import { getSqlBuilderForExplore } from '../../utils/QueryBuilder/getSqlBuilderForExplore';
 import {
@@ -4785,6 +4789,7 @@ export class AsyncQueryService extends ProjectService {
         pivotConfiguration,
         pivotDimensions,
         startOfWeek,
+        dateRangeSettings,
         userAccessControls,
         availableParameterDefinitions,
         queryUuid,
@@ -4805,6 +4810,7 @@ export class AsyncQueryService extends ProjectService {
         pivotConfiguration?: PivotConfiguration;
         pivotDimensions?: string[];
         startOfWeek: CreateWarehouseCredentials['startOfWeek'];
+        dateRangeSettings: DateRangeSettings;
         userAccessControls?: UserAccessControls;
         availableParameterDefinitions?: ParameterDefinitions;
         queryUuid: string;
@@ -4833,6 +4839,7 @@ export class AsyncQueryService extends ProjectService {
                 pivotConfiguration,
                 pivotDimensions,
                 startOfWeek,
+                dateRangeSettings,
                 userAccessControls,
                 availableParameterDefinitions,
                 useTimezoneAwareDateTrunc,
@@ -7725,6 +7732,8 @@ export class AsyncQueryService extends ProjectService {
                               pivotDimensions:
                                   queryComposer.getPivotDimensions(),
                               startOfWeek: warehouseCredentials.startOfWeek,
+                              dateRangeSettings:
+                                  queryComposer.getDateRangeSettings(),
                               userAccessControls:
                                   queryComposer.getUserAccessControls(),
                               availableParameterDefinitions:
@@ -16067,7 +16076,6 @@ export class AsyncQueryService extends ProjectService {
         const resolved = SqlQueryComposer.resolveParameters(
             parameters,
             dateRangeContext,
-            warehouseClient,
         );
         const { replacedSql: sqlWithParameters, missingReferences } =
             safeReplaceParametersWithSqlBuilder(
@@ -16963,15 +16971,19 @@ export class AsyncQueryService extends ProjectService {
     private async getSqlDateRangeContext(
         projectUuid: string,
     ): Promise<SqlDateRangeContext> {
-        const [definitions, timezone] = await Promise.all([
+        const [definitions, timezone, warehouse] = await Promise.all([
             this.projectParametersModel.find(projectUuid),
             this.getQueryTimezoneForProject(projectUuid),
+            this.getWarehouseSqlBuilderSettings(projectUuid, {
+                kind: 'original',
+            }),
         ]);
         return {
             parameterDefinitions: Object.fromEntries(
                 definitions.map(({ name, config }) => [name, config]),
             ),
             timezone,
+            startOfWeek: getDateRangeStartOfWeek(warehouse),
         };
     }
 
@@ -17104,7 +17116,6 @@ export class AsyncQueryService extends ProjectService {
                         SqlQueryComposer.resolveParameters(
                             parameters ?? {},
                             dateRangeContext,
-                            warehouseSqlBuilder,
                         );
                     const {
                         replacedSql: columnDiscoverySql,

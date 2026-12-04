@@ -3,6 +3,7 @@ import {
     DimensionType,
     ExploreType,
     QueryExecutionContext,
+    WeekDay,
     type Explore,
     type MetricQuery,
 } from '@lightdash/common';
@@ -72,6 +73,7 @@ const resolveExecutionParams = (externalTable?: string) => ({
         fieldsMap: {},
         pivotConfiguration: undefined,
         startOfWeek: undefined,
+        dateRangeSettings: { timezone: 'UTC', startOfWeek: WeekDay.MONDAY },
         userAccessControls: {
             userAttributes: {},
             intrinsicUserAttributes: {},

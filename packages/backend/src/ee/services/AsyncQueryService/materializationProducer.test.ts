@@ -1,4 +1,4 @@
-import { type QueryResultProducer } from '@lightdash/common';
+import { WeekDay, type QueryResultProducer } from '@lightdash/common';
 import { type S3ResultsFileStorageClient } from '../../../clients/ResultsFileStorageClients/S3ResultsFileStorageClient';
 import { lightdashConfigMock } from '../../../config/lightdashConfig.mock';
 import {
@@ -111,6 +111,7 @@ const fixture = () => {
             fieldsMap: {},
             pivotConfiguration: undefined,
             startOfWeek: undefined,
+            dateRangeSettings: { timezone: 'UTC', startOfWeek: WeekDay.MONDAY },
             userAccessControls: {
                 userAttributes: { region: ['EU'] },
                 intrinsicUserAttributes: { email: 'reader@example.test' },

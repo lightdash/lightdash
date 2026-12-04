@@ -7,6 +7,7 @@ import {
     FieldType,
     MetricType,
     SupportedDbtAdapter,
+    WeekDay,
     type MetricQuery,
     type UncompiledExplore,
 } from '@lightdash/common';
@@ -175,6 +176,7 @@ const resolveWithSqlFilter = async (sqlWhere: string) => {
         fieldsMap: {},
         pivotConfiguration: undefined,
         startOfWeek: undefined,
+        dateRangeSettings: { timezone: 'UTC', startOfWeek: WeekDay.MONDAY },
         userAccessControls: {
             userAttributes: { segment: ['gold'] },
             intrinsicUserAttributes: {},

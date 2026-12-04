@@ -2,7 +2,6 @@ import {
     collapseDateRangeParameterValues,
     convertVirtualViewTimestampsToUtc,
     expandDateRangeParameters,
-    getDefaultStartOfWeek,
     getFieldFormatOverrideProps,
     getMetricOverridesWithPopInheritance,
     mergeReservedDefinitions,
@@ -22,9 +21,14 @@ import {
     type UserAccessControls,
     type UserAttributeValueMap,
     type WarehouseSqlBuilder,
+    type WeekDay,
 } from '@lightdash/common';
 import { compileMetricQuery } from '../../queryCompiler';
 import { wrapSentryTransactionSync } from '../../utils';
+import {
+    getDateRangeStartOfWeek,
+    type DateRangeSettings,
+} from './dateRangeSettings';
 import { updateExploreWithDateZoom } from './dateZoom';
 import { CompiledQuery, MetricQueryBuilder } from './MetricQueryBuilder';
 import { isSafeInsideQuotes } from './parameters';
@@ -60,8 +64,10 @@ export type QueryComposerContext = {
     intrinsicUserAttributes?: IntrinsicUserAttributes;
     userAttributes?: UserAttributeValueMap;
     timezone?: string;
-    /** The project's query timezone, which date ranges resolve "today" in; `timezone` when absent */
+    /** The project's query timezone (project, else instance default, else UTC), which date ranges resolve "today" in */
     projectTimezone?: string;
+    /** The week start date ranges use when the builder's dialect isn't the project warehouse's (pre-aggregates) */
+    dateRangeStartOfWeek?: WeekDay;
     availableParameterDefinitions?: ParameterDefinitions;
     parameters?: ParametersValuesMap;
     dateZoom?: DateZoom;
@@ -135,7 +141,6 @@ export class QueryComposer {
             intrinsicUserAttributes = {},
             userAttributes = {},
             timezone = '',
-            projectTimezone,
             availableParameterDefinitions = {},
             parameters,
             dateZoom,
@@ -166,11 +171,7 @@ export class QueryComposer {
             parameters: parameters ?? {},
             definitions: availableParameterDefinitions,
             now: new Date(),
-            timezone: projectTimezone || timezone || 'UTC',
-            // Unset, weeks start on the warehouse default, as date filters do
-            startOfWeek:
-                warehouseSqlBuilder.getStartOfWeek() ??
-                getDefaultStartOfWeek(warehouseSqlBuilder.getAdapterType()),
+            ...this.getDateRangeSettings(),
         });
         const parameterDefinitionsWithReserved: ParameterDefinitions =
             mergeReservedDefinitions(dateRanges.definitions);
@@ -304,6 +305,21 @@ export class QueryComposer {
                 return [key, value];
             }),
         );
+    }
+
+    /** What date range values resolve against: also passed to pre-aggregate composers, whose dialect isn't the warehouse's. */
+    getDateRangeSettings(): DateRangeSettings {
+        const { projectTimezone, dateRangeStartOfWeek, warehouseSqlBuilder } =
+            this.context;
+        return {
+            timezone: projectTimezone || 'UTC',
+            startOfWeek:
+                dateRangeStartOfWeek ??
+                getDateRangeStartOfWeek({
+                    type: warehouseSqlBuilder.getAdapterType(),
+                    startOfWeek: warehouseSqlBuilder.getStartOfWeek(),
+                }),
+        };
     }
 
     /** Resolved timezone the SQL was compiled with. */

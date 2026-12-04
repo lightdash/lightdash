@@ -81,6 +81,7 @@ import {
     WarehouseClient,
     WarehouseQueryError,
     WarehouseTypes,
+    WeekDay,
     type AgentIdentityClaim,
     type AuthType,
     type CaslSubjectNames,
@@ -1983,6 +1984,7 @@ describe('AsyncQueryService', () => {
                             period: { label: 'Period', type: 'date_range' },
                         },
                         timezone: 'UTC',
+                        startOfWeek: WeekDay.MONDAY,
                     },
                     warehouseClient: { ...warehouseClientMock, streamQuery },
                     queryTags: {
@@ -1995,6 +1997,52 @@ describe('AsyncQueryService', () => {
             } finally {
                 vi.useRealTimers();
             }
+        });
+    });
+
+    describe('DuckDB SQL date range settings', () => {
+        test('resolves in the project timezone, else the instance default, else UTC', async () => {
+            const contextFor = async (
+                projectTimezone: string | null,
+                instanceTimezone: string | undefined,
+            ) => {
+                const service = getMockedAsyncQueryService(
+                    {
+                        ...lightdashConfigMock,
+                        query: {
+                            ...lightdashConfigMock.query,
+                            timezone: instanceTimezone,
+                        },
+                    },
+                    {
+                        projectModel: {
+                            getQueryTimezone: vi.fn(
+                                async () => projectTimezone,
+                            ),
+                        },
+                    } as never,
+                );
+                vi.spyOn(
+                    service,
+                    'getWarehouseSqlBuilderSettings',
+                ).mockResolvedValue({
+                    type: WarehouseTypes.BIGQUERY,
+                    startOfWeek: null,
+                } as never);
+                return service['getSqlDateRangeContext']('project-uuid');
+            };
+            expect(
+                await contextFor('Asia/Tokyo', 'Pacific/Kiritimati'),
+            ).toEqual({
+                parameterDefinitions: {},
+                timezone: 'Asia/Tokyo',
+                // BigQuery's default, not DuckDB's
+                startOfWeek: WeekDay.SUNDAY,
+            });
+            expect(
+                (await contextFor(null, 'Pacific/Kiritimati')).timezone,
+            ).toBe('Pacific/Kiritimati');
+            expect((await contextFor(null, undefined)).timezone).toBe('UTC');
         });
     });
 
@@ -33443,6 +33491,7 @@ describe('fresh execution producer to result reader', () => {
                     dateRangeContext: {
                         parameterDefinitions: {},
                         timezone: 'UTC',
+                        startOfWeek: WeekDay.MONDAY,
                     },
                     pivotConfiguration: {
                         indexColumn: {

@@ -2,6 +2,7 @@ import {
     CustomDimensionType,
     DimensionType,
     MissingConfigError,
+    WeekDay,
     type CustomSqlDimension,
     type WarehouseClient,
 } from '@lightdash/common';
@@ -119,6 +120,10 @@ describe('PreAggregationDuckDbClient', () => {
         fieldsMap: {},
         pivotConfiguration: undefined,
         startOfWeek: undefined,
+        dateRangeSettings: {
+            timezone: 'Pacific/Kiritimati',
+            startOfWeek: WeekDay.SUNDAY,
+        },
         userAccessControls: {
             userAttributes: {},
             intrinsicUserAttributes: {},
@@ -346,6 +351,9 @@ describe('PreAggregationDuckDbClient', () => {
         expect(QueryComposerMock).toHaveBeenCalledWith(
             expect.anything(),
             expect.objectContaining({
+                // Ranges resolve as on the source query, not with DuckDB's week
+                projectTimezone: 'Pacific/Kiritimati',
+                dateRangeStartOfWeek: WeekDay.SUNDAY,
                 explore: expect.objectContaining({
                     name: '__preagg__valid_explore__rollup',
                     tables: expect.objectContaining({

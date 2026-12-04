@@ -770,27 +770,31 @@ describe('QueryComposer date_range parameters', () => {
         expect(composer.compile().usedParameters).toEqual({ period });
     });
 
-    it('resolves a relative range in the query timezone', () => {
+    it('resolves a relative range in the project timezone', () => {
         const { query } = new QueryComposer(
             { metricQuery, pivotConfiguration: undefined },
             {
                 ...CONTEXT,
                 explore,
-                timezone: 'Pacific/Kiritimati',
+                timezone: 'UTC',
+                projectTimezone: 'Pacific/Kiritimati',
                 availableParameterDefinitions: {
                     period: { label: 'Period', type: 'date_range' },
                 },
                 parameters: {
                     period: {
-                        operator: FilterOperator.IN_THE_CURRENT,
+                        operator: FilterOperator.IN_THE_PAST,
                         values: [1],
-                        settings: { unitOfTime: UnitOfTime.days },
+                        settings: {
+                            unitOfTime: UnitOfTime.days,
+                            completed: false,
+                        },
                     },
                 },
             },
         ).compile();
         // 10:00 UTC is already the next day at UTC+14
-        expect(query).toContain(`"table1".day >= CAST('2026-12-05' AS DATE)`);
+        expect(query).toContain(`"table1".day >= CAST('2026-12-04' AS DATE)`);
     });
 
     it('rejects a wrong-shaped range value', () => {

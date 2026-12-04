@@ -4,7 +4,6 @@ import {
     createVirtualView,
     expandDateRangeParameters,
     getDashboardFilterRulesForTileAndReferences,
-    getDefaultStartOfWeek,
     getItemMap,
     quoteFieldReference,
     unmarkBraces,
@@ -19,9 +18,9 @@ import {
     type SortField,
     type UserAccessControls,
     type WarehouseClient,
-    type WarehouseSqlBuilder,
 } from '@lightdash/common';
 import { v4 as uuidv4 } from 'uuid';
+import { type DateRangeSettings } from './dateRangeSettings';
 import { CompiledQuery } from './MetricQueryBuilder';
 import { QueryComposer } from './QueryComposer';
 import { ReferenceMap, SqlQueryBuilder } from './SqlQueryBuilder';
@@ -32,10 +31,9 @@ export const SQL_QUERY_MOCK_EXPLORER_NAME = 'sql_query_explorer';
 /** A column discovered from running the user SQL. */
 export type SqlQueryColumn = { name: string; type: DimensionType };
 
-/** What date_range values resolve against: the project's definitions and query timezone. */
-export type SqlDateRangeContext = {
+/** What date_range values resolve against: the project's definitions, timezone and warehouse week start. */
+export type SqlDateRangeContext = DateRangeSettings & {
     parameterDefinitions: ParameterDefinitions;
-    timezone: string;
 };
 
 /** Raw inputs the SQL composer builds everything from. */
@@ -98,18 +96,15 @@ export class SqlQueryComposer extends QueryComposer {
     static resolveParameters(
         parameters: ParametersValuesMap,
         dateRangeContext: SqlDateRangeContext | null,
-        warehouseSqlBuilder: WarehouseSqlBuilder,
     ): { parameters: ParametersValuesMap; dateKeys: string[] } {
         if (!dateRangeContext) return { parameters, dateKeys: [] };
         const expanded = expandDateRangeParameters({
             parameters,
             definitions: dateRangeContext.parameterDefinitions,
             now: new Date(),
+            // The SQL may run on DuckDB, so weeks follow the project warehouse
             timezone: dateRangeContext.timezone,
-            // Unset, weeks start on the warehouse default, as date filters do
-            startOfWeek:
-                warehouseSqlBuilder.getStartOfWeek() ??
-                getDefaultStartOfWeek(warehouseSqlBuilder.getAdapterType()),
+            startOfWeek: dateRangeContext.startOfWeek,
         }).parameters;
         // Range ends are DATE values, as in modeled SQL
         return {
@@ -238,11 +233,7 @@ export class SqlQueryComposer extends QueryComposer {
 
         const resolvedParameters =
             parameters &&
-            SqlQueryComposer.resolveParameters(
-                parameters,
-                dateRangeContext,
-                warehouseClient,
-            );
+            SqlQueryComposer.resolveParameters(parameters, dateRangeContext);
         const sqlQueryBuilder = new SqlQueryBuilder(
             {
                 referenceMap,

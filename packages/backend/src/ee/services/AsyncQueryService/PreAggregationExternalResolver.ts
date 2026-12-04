@@ -128,6 +128,8 @@ export class PreAggregationExternalResolver extends BaseService {
                     args.userAccessControls.intrinsicUserAttributes,
                 userAttributes: args.userAccessControls.userAttributes,
                 timezone: args.timezone,
+                projectTimezone: args.dateRangeSettings.timezone,
+                dateRangeStartOfWeek: args.dateRangeSettings.startOfWeek,
                 availableParameterDefinitions:
                     args.availableParameterDefinitions,
                 parameters: args.parameters,
