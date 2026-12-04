@@ -364,26 +364,108 @@ describe('Records metrics in the composer step', () => {
         ).rejects.toThrow(ParameterError);
     });
 
-    it('refuses metric filters, which the composer step does not apply yet', () => {
+    it("filters the records on a field the vendor can't filter, before computing the metrics", async () => {
+        const { send, pipeline, composed } = await runQuery(
+            metricQuery({
+                metrics: [field('charges'), field('total_amount')],
+                filters: {
+                    dimensions: {
+                        id: 'root',
+                        and: [
+                            {
+                                id: 'amount',
+                                target: { fieldId: field('amount') },
+                                operator: FilterOperator.GREATER_THAN,
+                                values: [20],
+                            },
+                        ],
+                    },
+                },
+            }),
+        );
+
+        // Stripe reads every charge, without the amount filter
+        expect(send).toHaveBeenCalledWith(
+            expect.objectContaining({
+                query: expect.objectContaining({ query: 'created>0' }),
+            }),
+        );
+        expect(pipeline.compose).toMatchObject({
+            where: [
+                {
+                    fieldId: field('amount'),
+                    operator: FilterOperator.GREATER_THAN,
+                    values: [20],
+                },
+            ],
+        });
+        // Amounts over 20 are 50 and 25
+        expect(composed.rows).toEqual([
+            {
+                [field('status')]: 'succeeded',
+                [field('charges')]: 2,
+                [field('total_amount')]: 75,
+            },
+        ]);
+    });
+
+    it('filters the computed metrics', async () => {
+        const { composed } = await runQuery(
+            metricQuery({
+                metrics: [field('charges'), field('total_amount')],
+                filters: {
+                    metrics: {
+                        id: 'root',
+                        and: [
+                            {
+                                id: 'charges',
+                                target: { fieldId: field('charges') },
+                                operator: FilterOperator.GREATER_THAN,
+                                values: [1],
+                            },
+                        ],
+                    },
+                },
+            }),
+        );
+
+        expect(composed.rows).toEqual([
+            {
+                [field('status')]: 'succeeded',
+                [field('charges')]: 3,
+                [field('total_amount')]: 85,
+            },
+        ]);
+    });
+
+    it('refuses metric filters combined with "or"', () => {
         expect(() =>
             plan(
                 metricQuery({
                     filters: {
                         metrics: {
                             id: 'root',
-                            and: [
+                            or: [
                                 {
                                     id: 'charges',
                                     target: { fieldId: field('charges') },
                                     operator: FilterOperator.GREATER_THAN,
                                     values: [1],
                                 },
+                                {
+                                    id: 'total',
+                                    target: { fieldId: field('total_amount') },
+                                    operator: FilterOperator.LESS_THAN,
+                                    values: [10],
+                                },
                             ],
                         },
                     },
                 }),
             ),
-        ).toThrow("Metric filters can't be used on this live source yet");
+        ).toThrow(
+            'Metric filters on this live source can only be combined with "and"',
+        );
     });
 
     it("refuses a vendor's own value queried with metrics computed from records", () => {

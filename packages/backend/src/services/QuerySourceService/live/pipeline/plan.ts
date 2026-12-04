@@ -1,21 +1,28 @@
 import {
+    DEFAULT_FILTER_CASE_SENSITIVE,
     DimensionType,
     flattenFilterGroup,
     getApiSourceLocalBins,
     getItemId,
     getItemLabelWithoutTableName,
     getItemMap,
+    isAndFilterGroup,
+    isDimension,
+    isFilterRule,
     MetricType,
     UnexpectedServerError,
     type CustomBinDimension,
     type Explore,
     type FieldId,
+    type FilterGroup,
+    type FilterRule,
     type MetricQuery,
 } from '@lightdash/common';
 import { compileLiveMetricQuery } from '../explores/build';
 import { getLiveExplore } from '../explores/definition';
 import { refuseLiveQuery } from '../query/refuse';
 import { getLiveIntegration } from '../registry';
+import { isLiveRowFilterOperator, type LiveRowFilter } from './filter';
 import {
     toLiveFetchNode,
     type LiveFetchNode,
@@ -32,15 +39,6 @@ const VENDOR_NODE_ID = 'vendor';
 const COMPOSER_NODE_ID = 'composer';
 
 const unique = (fieldIds: FieldId[]) => [...new Set(fieldIds)];
-
-const refuseMetricFilters = (metricQuery: MetricQuery, message: string) => {
-    if (
-        metricQuery.filters.metrics &&
-        flattenFilterGroup(metricQuery.filters.metrics).length > 0
-    ) {
-        throw refuseLiveQuery('live_source.refused.metric_filter', message);
-    }
-};
 
 /** Metric types the composer step computes from records, by SQL function. */
 const ROW_AGGREGATES: Partial<Record<MetricType, LiveRowAggregate>> = {
@@ -122,12 +120,91 @@ const getLiveRowMetrics = (
     });
 };
 
+const toLiveRowFilter = (
+    explore: Explore,
+    rule: FilterRule,
+): LiveRowFilter | null =>
+    isLiveRowFilterOperator(rule.operator)
+        ? {
+              fieldId: rule.target.fieldId,
+              operator: rule.operator,
+              values: rule.values ?? [],
+              caseSensitive:
+                  explore.caseSensitive ?? DEFAULT_FILTER_CASE_SENSITIVE,
+          }
+        : null;
+
+/**
+ * Splits the dimension filters of a Records query: a top-level rule the
+ * vendor can't apply to its field, and the composer step can, filters the
+ * fetched records instead. Everything else goes to the vendor, which
+ * applies it or refuses as before. Date fields and fields shown by label
+ * stay with the vendor, which reads them its own way.
+ */
+const splitDimensionFilters = (
+    explore: Explore,
+    group: FilterGroup | undefined,
+): { vendor: FilterGroup | undefined; where: LiveRowFilter[] } => {
+    if (!group || !isAndFilterGroup(group)) {
+        return { vendor: group, where: [] };
+    }
+    const apiSource = getLiveExplore(explore);
+    const itemsMap = getItemMap(explore);
+    const where: LiveRowFilter[] = [];
+    const kept = group.and.filter((item) => {
+        if (!isFilterRule(item) || item.disabled) return true;
+        const field = itemsMap[item.target.fieldId];
+        const rule = apiSource.fields[item.target.fieldId];
+        if (
+            !field ||
+            !rule ||
+            !isDimension(field) ||
+            field.type === DimensionType.DATE ||
+            field.type === DimensionType.TIMESTAMP ||
+            rule.valueLabels ||
+            rule.filterOperators.includes(item.operator)
+        ) {
+            return true;
+        }
+        const filter = toLiveRowFilter(explore, item);
+        if (!filter) return true;
+        where.push(filter);
+        return false;
+    });
+    return { vendor: { ...group, and: kept }, where };
+};
+
+/**
+ * Metric filters of a Records query, which the composer step applies to
+ * the metrics it computes: rules ANDed at the top level, with operators it
+ * applies. Anything else refuses.
+ */
+const toHavingFilters = (
+    explore: Explore,
+    group: FilterGroup | undefined,
+): LiveRowFilter[] => {
+    if (!group || flattenFilterGroup(group).length === 0) return [];
+    const refuse = () =>
+        refuseLiveQuery(
+            'live_source.refused.metric_filter',
+            'Metric filters on this live source can only be combined with "and", using comparisons such as "is", "greater than" or "is null". Change or remove the metric filters.',
+        );
+    if (!isAndFilterGroup(group)) throw refuse();
+    return group.and.flatMap((item) => {
+        if (!isFilterRule(item)) throw refuse();
+        if (item.disabled) return [];
+        const filter = toLiveRowFilter(explore, item);
+        if (!filter) throw refuse();
+        return [filter];
+    });
+};
+
 /**
  * A Records query with metrics: the vendor sends records, every one the
  * query needs, with the dimensions it groups by and the columns its metrics
- * read; the composer step bins them, computes each metric by its SQL
- * function, then sorts and limits. Dimension filters still go to the
- * vendor; metric filters refuse until the composer step filters.
+ * read; the composer step filters what the vendor couldn't, bins them,
+ * computes each metric by its SQL function, filters the metrics, then
+ * sorts and limits.
  */
 const planRowMetrics = ({
     explore,
@@ -143,9 +220,10 @@ const planRowMetrics = ({
     now: Date;
 }): LivePipeline => {
     const apiSource = getLiveExplore(explore);
-    refuseMetricFilters(
-        metricQuery,
-        "Metric filters can't be used on this live source yet. Remove the metric filters.",
+    const having = toHavingFilters(explore, metricQuery.filters.metrics);
+    const { vendor, where } = splitDimensionFilters(
+        explore,
+        metricQuery.filters.dimensions,
     );
     const bins = getApiSourceLocalBins(apiSource, metricQuery);
     const binIds = new Set(bins.map(({ id }) => id));
@@ -155,7 +233,9 @@ const planRowMetrics = ({
             ...metricQuery.dimensions.filter((fieldId) => !binIds.has(fieldId)),
             ...bins.map(({ dimensionId }) => dimensionId),
             ...getLiveRegroupParts(metrics),
+            ...where.map(({ fieldId }) => fieldId),
         ]),
+        filters: { dimensions: vendor },
         metrics: [],
         customDimensions: [],
         // Sorted and limited after the metrics are computed, over every record
@@ -184,6 +264,8 @@ const planRowMetrics = ({
             groupBy: metricQuery.dimensions,
             bins,
             metrics,
+            ...(where.length > 0 ? { where } : {}),
+            ...(having.length > 0 ? { having } : {}),
             sorts: metricQuery.sorts,
             limit: metricQuery.limit,
         },
@@ -211,10 +293,15 @@ const planLocalBins = ({
 }): LivePipeline => {
     const apiSource = getLiveExplore(explore);
     // The vendor would filter totals at its grain, not the regrouped one
-    refuseMetricFilters(
-        metricQuery,
-        "Metric filters can't be combined with custom dimensions on live sources yet. Remove the metric filters or the custom dimension.",
-    );
+    if (
+        metricQuery.filters.metrics &&
+        flattenFilterGroup(metricQuery.filters.metrics).length > 0
+    ) {
+        throw refuseLiveQuery(
+            'live_source.refused.metric_filter',
+            "Metric filters can't be combined with custom dimensions on live sources yet. Remove the metric filters or the custom dimension.",
+        );
+    }
     const binIds = new Set(bins.map(({ id }) => id));
     const binnedIds = unique(bins.map(({ dimensionId }) => dimensionId));
     // Binned away: a dimension the query reads only through its bins

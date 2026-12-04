@@ -14,6 +14,7 @@ import { compareValues, sortRows } from '../explores/build';
 import { getLiveExplore } from '../explores/definition';
 import { refuseLiveQuery } from '../query/refuse';
 import { toLiveBin, toNumber } from './bins';
+import { filterLiveRows, type LiveRowFilter } from './filter';
 import type { LiveRows } from './pipeline';
 
 /** A metric the composer step computes from records, by its SQL function. */
@@ -57,6 +58,10 @@ export type LiveRegroup = {
     /** Custom dimensions binned from the fetch's rows before grouping. */
     bins: CustomBinDimension[];
     metrics: LiveRegroupMetric[];
+    /** Filters on the fetch's rows the vendor couldn't apply, before grouping. */
+    where?: LiveRowFilter[];
+    /** Filters on the regrouped metrics, before sorting. */
+    having?: LiveRowFilter[];
     sorts: SortField[];
     limit: number;
 };
@@ -254,17 +259,25 @@ const combine = (
 };
 
 /**
- * Regroups a fetch's rows by `groupBy`, after binning: additive metrics sum,
+ * Regroups a fetch's rows by `groupBy`, after filtering and binning: additive metrics sum,
  * ratios recompute from their summed parts and metrics over records run
- * their SQL function on the records' values. Then sorts (a bin by its
+ * their SQL function on the records' values. Then filters the metrics, sorts (a bin by its
  * place among the bins) and limits the regrouped rows; fields the query
  * didn't ask for are dropped.
  */
 export const regroupLiveRows = (
     { rows, columns }: LiveRows,
-    { groupBy, bins, metrics, sorts, limit }: LiveRegroup,
+    {
+        groupBy,
+        bins,
+        metrics,
+        where = [],
+        having = [],
+        sorts,
+        limit,
+    }: LiveRegroup,
 ): LiveRows => {
-    const binned = rows.map((row) => ({
+    const binned = filterLiveRows(rows, where).map((row) => ({
         ...row,
         ...Object.fromEntries(
             bins.flatMap((bin) => {
@@ -308,7 +321,7 @@ export const regroupLiveRows = (
     );
     const outputIds = [...groupBy, ...metrics.map(({ fieldId }) => fieldId)];
     const sorted = sortRows(
-        regrouped,
+        filterLiveRows(regrouped, having),
         sorts.map((sort) =>
             binIds.has(sort.fieldId)
                 ? { ...sort, fieldId: toOrderId(sort.fieldId) }
