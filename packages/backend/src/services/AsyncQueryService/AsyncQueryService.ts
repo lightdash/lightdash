@@ -7064,89 +7064,81 @@ export class AsyncQueryService extends ProjectService {
                     queryExecutionContext: context,
                 },
             );
-        const hasDataDefaults = Object.values(
-            availableParameterDefinitions,
-        ).some((definition) => definition.default_from_dimension);
-        // Filter values, including the base model's enforced required filters, take parameters in the first compile
-        const unsentFilterReferences = hasDataDefaults
-            ? [
-                  ...new Set(
-                      [
-                          ...getFilterRules(metricQuery.filters).filter(
-                              (rule) => !rule.disabled,
-                          ),
-                          ...(skipModelRequiredFilters
-                              ? []
-                              : (
-                                    explore.tables[explore.baseTable]
-                                        ?.requiredFilters ?? []
-                                ).filter((rule) => rule.required !== false)),
-                      ].flatMap(({ values }) =>
-                          getParameterReferences(
-                              ...(values ?? []).filter(
-                                  (value): value is string =>
-                                      typeof value === 'string',
-                              ),
-                          ),
-                      ),
-                  ),
-              ].filter((name) => parameters?.[name] === undefined)
-            : [];
-        // A lookup can't resolve another default; Liquid or a filter would otherwise read it as unset
-        const assertNoDataDefaultDependency = (names: string[]) => {
-            const dependency = names.find(
+        // Fills in the named parameters that were not sent and default from the data; an explicit empty value counts as sent
+        const withDataDefaults = async (
+            names: string[],
+            values: ParametersValuesMap | undefined,
+        ) => {
+            const pending = [...new Set(names)].filter(
                 (name) =>
-                    parameters?.[name] === undefined &&
-                    availableParameterDefinitions[name]?.default_from_dimension,
+                    values?.[name] === undefined &&
+                    availableParameterDefinitions[name]
+                        ?.default_from_dimension !== undefined,
             );
-            if (dependency) {
+            if (pending.length === 0) return values;
+            if (skipParameterDataDefaults) {
+                // A lookup can't resolve another default; Liquid or a filter would otherwise read it as unset
                 throw new ParameterError(
-                    `its SQL references parameter "${dependency}", which also takes its default from the data`,
+                    `its SQL references parameter "${pending[0]}", which also takes its default from the data`,
                 );
             }
+            return {
+                ...values,
+                ...(await this.resolveParameterDataDefaults({
+                    names: pending,
+                    definitions: availableParameterDefinitions,
+                    account,
+                    projectUuid,
+                    context,
+                    parameters,
+                    userAttributeOverrides,
+                    intrinsicUserAttributeOverrides,
+                    agentAvailableTags,
+                    invalidateCache,
+                })),
+            };
         };
-        if (skipParameterDataDefaults) {
-            assertNoDataDefaultDependency(unsentFilterReferences);
-        }
-        const lookUpDataDefaults = (names: string[]) =>
-            this.resolveParameterDataDefaults({
-                names,
-                definitions: availableParameterDefinitions,
-                account,
-                projectUuid,
-                context,
-                parameters,
-                userAttributeOverrides,
-                intrinsicUserAttributeOverrides,
-                agentAvailableTags,
-                invalidateCache,
-            });
-        const filterDefaults =
-            hasDataDefaults && !skipParameterDataDefaults
-                ? await lookUpDataDefaults(unsentFilterReferences)
-                : {};
-        const sentParameters =
-            Object.keys(filterDefaults).length > 0
-                ? { ...parameters, ...filterDefaults }
-                : parameters;
-        const queryComposer = buildComposer(sentParameters);
-        if (skipParameterDataDefaults) {
-            assertNoDataDefaultDependency(
-                queryComposer.getParameterReferences(),
-            );
-        }
-        if (skipParameterDataDefaults || !hasDataDefaults) {
-            return queryComposer;
-        }
-        // Referenced and not sent: includes Liquid-only references; an explicit empty value is kept
-        const dataDefaults = await lookUpDataDefaults(
-            queryComposer
-                .getParameterReferences()
-                .filter((name) => sentParameters?.[name] === undefined),
+        // Filter values take their parameters during the compile; every other reference is only known after it
+        const beforeCompile = await withDataDefaults(
+            AsyncQueryService.getFilterValueParameterReferences(
+                metricQuery,
+                explore,
+                skipModelRequiredFilters,
+            ),
+            parameters,
         );
-        return Object.keys(dataDefaults).length > 0
-            ? buildComposer({ ...sentParameters, ...dataDefaults })
-            : queryComposer;
+        const queryComposer = buildComposer(beforeCompile);
+        const afterCompile = await withDataDefaults(
+            queryComposer.getParameterReferences(),
+            beforeCompile,
+        );
+        return afterCompile === beforeCompile
+            ? queryComposer
+            : buildComposer(afterCompile);
+    }
+
+    /** Parameters read by filter values, including the base model's enforced required filters. */
+    private static getFilterValueParameterReferences(
+        metricQuery: MetricQuery,
+        explore: Explore,
+        skipModelRequiredFilters: boolean | undefined,
+    ): string[] {
+        return [
+            ...getFilterRules(metricQuery.filters).filter(
+                (rule) => !rule.disabled,
+            ),
+            ...(skipModelRequiredFilters
+                ? []
+                : (
+                      explore.tables[explore.baseTable]?.requiredFilters ?? []
+                  ).filter((rule) => rule.required !== false)),
+        ].flatMap(({ values }) =>
+            getParameterReferences(
+                ...(values ?? []).filter(
+                    (value): value is string => typeof value === 'string',
+                ),
+            ),
+        );
     }
 
     /**

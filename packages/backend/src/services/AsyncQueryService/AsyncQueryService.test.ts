@@ -35995,6 +35995,120 @@ describe('parameter data defaults', () => {
         expect(executeAsyncQuery).toHaveBeenCalledTimes(1);
     });
 
+    describe('a number filter value and field SQL that both read data defaults', () => {
+        const run = async (amountSql: string, dimensions: string[]) => {
+            const h = harness([
+                regionFromData,
+                {
+                    name: 'threshold',
+                    config: {
+                        label: 'Threshold',
+                        type: 'number',
+                        allow_custom_values: true,
+                        default_from_dimension: source,
+                    },
+                },
+            ]);
+            const resolve = vi.spyOn(
+                h.service as AnyType,
+                'resolveParameterDataDefaults',
+            );
+            h.results
+                .mockResolvedValueOnce(
+                    readyLookup(42, DimensionType.NUMBER) as AnyType,
+                )
+                .mockResolvedValueOnce(readyLookup('EU') as AnyType);
+            const { a } = attributeScopedExplore.tables;
+            h.service.getExploreWithUserAccessControls = vi
+                .fn()
+                .mockResolvedValue({
+                    explore: {
+                        ...attributeScopedExplore,
+                        tables: {
+                            ...attributeScopedExplore.tables,
+                            a: {
+                                ...a,
+                                dimensions: {
+                                    ...a.dimensions,
+                                    amount: {
+                                        ...a.dimensions.dim1,
+                                        name: 'amount',
+                                        type: DimensionType.NUMBER,
+                                        sql: amountSql,
+                                        compiledSql: amountSql,
+                                    },
+                                },
+                            },
+                        },
+                    },
+                    userAccessControls: {
+                        userAttributes: { region: ['base'] },
+                        intrinsicUserAttributes: {},
+                    },
+                });
+            await h.service.executeAsyncMetricQuery({
+                account: sessionAccount,
+                projectUuid,
+                context: QueryExecutionContext.EXPLORE,
+                parameters: {},
+                metricQuery: {
+                    ...metricQueryMock,
+                    exploreName: attributeScopedExplore.name,
+                    dimensions,
+                    metrics: [],
+                    sorts: [],
+                    filters: {
+                        dimensions: {
+                            id: 'root',
+                            and: [
+                                {
+                                    id: 'rule',
+                                    target: { fieldId: 'a_amount' },
+                                    operator: FilterOperator.EQUALS,
+                                    values: ['${ld.parameters.threshold}'],
+                                },
+                            ],
+                        },
+                    },
+                },
+            });
+            return {
+                ...h,
+                lookedUp: resolve.mock.calls.map(
+                    ([args]: AnyType[]) => args.names,
+                ),
+            };
+        };
+
+        test('are both looked up when the query selects the field', async () => {
+            const { lookedUp, executeAsyncQuery, composerOf } = await run(
+                '"a".amount',
+                ['a_region_param', 'a_amount'],
+            );
+
+            // The filter value before the compile, the SQL reference after it
+            expect(lookedUp).toEqual([['threshold'], ['region']]);
+            // Two lookups, then the query itself
+            expect(executeAsyncQuery).toHaveBeenCalledTimes(3);
+            const sql = composerOf(2).getSql({ columnLimit: 100 });
+            expect(sql).toMatch(
+                /\("a"\.amount\)\s*IN\s*\(42\)|"a"\.amount\)?\s*=\s*42/,
+            );
+            expect(sql).toContain("'EU'");
+        });
+
+        test('are both looked up when only the filter reads the field', async () => {
+            const { lookedUp, composerOf } = await run(
+                '"a".amount + ${ld.parameters.region}',
+                ['a_dim1'],
+            );
+
+            // The filter can't render without its value, so its field's SQL is only read once it has one
+            expect(lookedUp).toEqual([['threshold'], ['region']]);
+            expect(composerOf(2).getMissingParameterReferences()).toEqual([]);
+        });
+    });
+
     test('a failed lookup fails the query with a ParameterError', async () => {
         const { run, poll } = harness([regionFromData]);
         poll.mockRejectedValue(new Error('Missing parameters: other'));
