@@ -1,4 +1,3 @@
-import { isLiveSourceModel } from '../lightdash/liveSourceModels';
 import { type LightdashModelWithSource } from '../types/lightdashModel';
 import { type LightdashProjectConfig } from '../types/lightdashProjectConfig';
 import { type WarehouseSqlBuilder } from '../types/warehouse';
@@ -18,12 +17,9 @@ export const compileLightdashModels = async ({
     loadSources?: boolean;
 } & ConvertExploresOptions) =>
     convertExplores(
-        // A live source model reads its live source, not the warehouse
-        models
-            .filter((model) => !isLiveSourceModel(model))
-            .map((model) =>
-                convertLightdashModelToDbtModel(model, model.sourcePath),
-            ),
+        models.map((model) =>
+            convertLightdashModelToDbtModel(model, model.sourcePath),
+        ),
         loadSources,
         warehouseSqlBuilder.getAdapterType(),
         warehouseSqlBuilder,

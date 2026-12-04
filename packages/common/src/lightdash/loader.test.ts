@@ -124,15 +124,20 @@ dimensions:
             ]);
         });
 
-        it('compiles only the warehouse models', async () => {
+        it('never compiles a live source model against the warehouse', async () => {
             await writeModel('models/orders.yml');
             await writeModel('models/ga/report.yml', liveModelYaml);
-            const explores = await compileLightdashModels({
-                models: await loadLightdashModels(projectDir, liveSources),
-                warehouseSqlBuilder: warehouseClientMock,
-                lightdashProjectConfig: { spotlight: DEFAULT_SPOTLIGHT_CONFIG },
-            });
-            expect(explores.map(({ name }) => name)).toEqual(['orders']);
+            await expect(
+                compileLightdashModels({
+                    models: await loadLightdashModels(projectDir, liveSources),
+                    warehouseSqlBuilder: warehouseClientMock,
+                    lightdashProjectConfig: {
+                        spotlight: DEFAULT_SPOTLIGHT_CONFIG,
+                    },
+                }),
+            ).rejects.toThrow(
+                'reads live source "google_analytics", not the warehouse',
+            );
         });
 
         it('rejects a live source the project lacks', async () => {
