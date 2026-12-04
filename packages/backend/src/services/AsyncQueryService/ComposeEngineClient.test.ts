@@ -56,7 +56,6 @@ const resultsSession = {
     secretKey: 'results-secret-key',
     forcePathStyle: false,
     useSsl: true,
-    caCertFile: CA_BUNDLE,
     scope: ['s3://results-bucket/'],
 };
 
@@ -361,6 +360,32 @@ describe('ComposeEngineClient', () => {
             new MissingConfigError(COMPOSE_ENGINE_MISSING_CA_BUNDLE_MESSAGE),
         );
         expect(createDuckdbWarehouseClient).not.toHaveBeenCalled();
+    });
+
+    test('external sources are read with the configured CA bundle', () => {
+        const createDuckdbWarehouseClient = vi.fn(() => warehouseClientMock);
+        const client = new ComposeEngineClient({
+            resolveCaCertFile,
+            lightdashConfig: {
+                ...ossConfig,
+                preAggregates: {
+                    ...ossConfig.preAggregates,
+                    s3: ossConfig.results.s3,
+                },
+            },
+            createDuckdbWarehouseClient,
+        });
+
+        client.createExecutionWarehouseClient({
+            storage: 'externalSources',
+            scope: ['s3://results-bucket/file.parquet'],
+        });
+
+        expect(createDuckdbWarehouseClient).toHaveBeenCalledWith(
+            expect.objectContaining({
+                s3Config: expect.objectContaining({ caCertFile: CA_BUNDLE }),
+            }),
+        );
     });
 
     test('a plain HTTP session needs no CA bundle', () => {

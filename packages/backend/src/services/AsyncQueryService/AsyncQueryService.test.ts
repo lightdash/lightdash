@@ -3858,7 +3858,6 @@ describe('AsyncQueryService', () => {
                 s3Config: {
                     endpoint: 'mock_endpoint',
                     region: 'mock_region',
-                    caCertFile: '/etc/ssl/certs/ca-certificates.crt',
                     accessKey: undefined,
                     secretKey: undefined,
                     forcePathStyle: false,

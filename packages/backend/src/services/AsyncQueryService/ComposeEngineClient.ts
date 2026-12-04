@@ -175,10 +175,12 @@ export class ComposeEngineClient {
                         COMPOSE_ENGINE_MISSING_RESULTS_STORAGE_MESSAGE,
                     );
                 }
-                return this.withCaCertFile({
+                // Only checks for a bundle: results reads keep DuckDB's default
+                this.withCaCertFile(sessionConfig);
+                return {
                     ...sessionConfig,
                     scope: sessionConfig.scope ?? [`s3://${s3.bucket}/`],
-                });
+                };
             }
             case 'externalSources': {
                 const sessionConfig = getDuckdbRuntimeConfig(

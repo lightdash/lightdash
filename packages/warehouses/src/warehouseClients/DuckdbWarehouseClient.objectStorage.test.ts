@@ -153,10 +153,16 @@ describe('isolated object-storage sessions', () => {
             's3://bucket/second.jsonl',
             's3://bucket/*.jsonl',
         ]) {
-            // eslint-disable-next-line no-await-in-loop
-            await expect(
-                client.runQuery(`SELECT * FROM "${file}"`),
-            ).rejects.toThrow(/disabled by configuration/);
+            for (const from of [
+                `FROM "${file}"`,
+                `FROM'${file}'`,
+                `FROM range(1), '${file}'`,
+            ]) {
+                // eslint-disable-next-line no-await-in-loop
+                await expect(
+                    client.runQuery(`SELECT * ${from}`),
+                ).rejects.toThrow(/disabled by configuration/);
+            }
         }
     });
 
