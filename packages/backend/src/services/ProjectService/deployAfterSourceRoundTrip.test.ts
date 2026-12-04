@@ -41,6 +41,11 @@ const setup = ({
 }: ProjectState) => {
     const projectModel = {
         getConnectionRoute: vi.fn().mockResolvedValue(connectionRoute),
+        getDbtSourceIdentity: vi.fn().mockResolvedValue({
+            dbtSourceUuid: 'first',
+            dbtSourceName: 'core',
+        }),
+        getPrimaryDbtSourceBinding: vi.fn().mockResolvedValue(null),
         hasExploreNameAllocations: vi.fn().mockResolvedValue(true),
         getPlainPrimaryExploreModelNames: vi
             .fn()

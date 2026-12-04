@@ -3857,6 +3857,68 @@ describe('ProjectService', () => {
         );
     });
 
+    describe('a CLI preview of a project whose first source is bound to another connection', () => {
+        const refusal =
+            "A preview with no dbt connection of its own cannot keep the binding of the upstream project's first source to another warehouse connection. Bind the first source to the original connection in the upstream project settings, then create the preview again.";
+        const creator = {
+            ...user,
+            organizationUuid: projectWithSensitiveFields.organizationUuid,
+            organizationName: 'Organization',
+            organizationCreatedAt: new Date(),
+            ability: new Ability<PossibleAbilities>([
+                { subject: 'all', action: 'manage' },
+            ]),
+        };
+        const preview = (dbtConnection: DbtProjectConfig) =>
+            service.createWithoutCompile(
+                creator,
+                {
+                    name: 'Preview',
+                    type: ProjectType.PREVIEW,
+                    upstreamProjectUuid: projectWithSensitiveFields.projectUuid,
+                    copyWarehouseConnectionFromUpstreamProject: true,
+                    dbtVersion: DefaultSupportedDbtVersion,
+                    dbtConnection,
+                },
+                RequestMethod.CLI,
+            );
+
+        beforeEach(() => {
+            projectModel.createWithOptionalCredentials.mockClear();
+            projectModel.getPrimaryDbtSourceBinding.mockClear();
+        });
+
+        test('refuses the preview before it creates anything', async () => {
+            projectModel.getPrimaryDbtSourceBinding.mockResolvedValueOnce(
+                'finance-connection',
+            );
+
+            const creation = preview({ type: DbtProjectType.NONE });
+
+            await expect(creation).rejects.toThrow(new ParameterError(refusal));
+            expect(
+                projectModel.getPrimaryDbtSourceBinding,
+            ).toHaveBeenCalledWith(projectWithSensitiveFields.projectUuid);
+            expect(
+                projectModel.createWithOptionalCredentials,
+            ).not.toHaveBeenCalled();
+        });
+
+        test('does not read the binding for a preview with its own dbt connection', async () => {
+            await preview({
+                type: DbtProjectType.GITHUB,
+                repository: 'org/repo',
+                branch: 'main',
+                project_sub_path: '/',
+                personal_access_token: 'token',
+            } as DbtProjectConfig).catch(() => undefined);
+
+            expect(
+                projectModel.getPrimaryDbtSourceBinding,
+            ).not.toHaveBeenCalled();
+        });
+    });
+
     describe('optional Snowflake personal credentials on save', () => {
         const refusal =
             'Personal credentials can only be optional when the connection stores shared credentials.';

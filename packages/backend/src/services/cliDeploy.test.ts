@@ -1,5 +1,6 @@
 import { ParameterError, WarehouseTypes } from '@lightdash/common';
 import { resolveCliDeploySource } from './cliDeploy';
+import { MultiConnectionCompiler } from './MultiConnectionCompiler/MultiConnectionCompiler';
 
 const setup = ({
     individualDbtSourceCompile,
@@ -48,13 +49,84 @@ const setup = ({
             .fn()
             .mockResolvedValue(individualDbtSourceCompile),
     };
-    const deployTo = (database: string) =>
+    const deployTo = (database: string, sourceUuid: string | null = 'first') =>
         resolveCliDeploySource(models, 'project', {
-            sourceUuid: 'first',
+            sourceUuid,
             target: { database },
         });
-    return { models, deployTo };
+    const compiler = new MultiConnectionCompiler({
+        projectModel: models.projectModel,
+        projectDbtSourcesModel: models.projectDbtSourcesModel,
+        warehouseClientFactory: {},
+        warehouseConnectionCompileModel: {},
+    } as unknown as ConstructorParameters<typeof MultiConnectionCompiler>[0]);
+    const writtenConnection = async (sourceUuid: string | null) =>
+        (
+            await compiler.prepareSourceDeploy({
+                projectUuid: 'project',
+                projectDbtSourceUuid: sourceUuid,
+                explores: [],
+            })
+        ).bindingOf('orders');
+    return { models, deployTo, writtenConnection };
 };
+
+describe('a deploy checks the dbt target on the connection that it writes to', () => {
+    describe.each([
+        { flag: 'on', individualDbtSourceCompile: true },
+        { flag: 'off', individualDbtSourceCompile: false },
+    ])('with the flag $flag', ({ individualDbtSourceCompile }) => {
+        describe.each([
+            { deploy: 'with no --source', sourceUuid: null },
+            {
+                deploy: 'with --source of the first source',
+                sourceUuid: 'first',
+            },
+        ])('$deploy', ({ sourceUuid }) => {
+            test('accepts a target on the bound connection and writes there', async () => {
+                const { deployTo, writtenConnection } = setup({
+                    individualDbtSourceCompile,
+                    firstSourceBinding: 'finance-connection',
+                });
+
+                await expect(deployTo('finance_db', sourceUuid)).resolves.toBe(
+                    'first',
+                );
+                await expect(writtenConnection(sourceUuid)).resolves.toBe(
+                    'finance-connection',
+                );
+            });
+
+            test('refuses a target on the original connection', async () => {
+                const { deployTo } = setup({
+                    individualDbtSourceCompile,
+                    firstSourceBinding: 'finance-connection',
+                });
+
+                await expect(
+                    deployTo('original_db', sourceUuid),
+                ).rejects.toThrow(
+                    new ParameterError(
+                        'The dbt target compiles against database original_db, but the deploy goes to the connection "Finance warehouse", which points at finance_db. Check the dbt target and the source\'s warehouse connection in project settings.',
+                    ),
+                );
+            });
+
+            test('checks and writes on the original connection when the first source has no other binding', async () => {
+                const { models, deployTo, writtenConnection } = setup({
+                    individualDbtSourceCompile,
+                    firstSourceBinding: null,
+                });
+
+                await deployTo('original_db', sourceUuid);
+                await expect(writtenConnection(sourceUuid)).resolves.toBe(null);
+                expect(
+                    models.warehouseConnectionModel.getCredentials,
+                ).not.toHaveBeenCalled();
+            });
+        });
+    });
+});
 
 describe('a deploy to a first source bound to another connection', () => {
     test('checks the dbt target against the bound connection', async () => {
@@ -95,14 +167,5 @@ describe('a deploy to a first source bound to another connection', () => {
         expect(
             models.isIndividualDbtSourceCompileEnabled,
         ).not.toHaveBeenCalled();
-    });
-
-    test('keeps the original connection check when the flag is off', async () => {
-        const { deployTo } = setup({
-            individualDbtSourceCompile: false,
-            firstSourceBinding: 'finance-connection',
-        });
-
-        await expect(deployTo('original_db')).resolves.toBe('first');
     });
 });

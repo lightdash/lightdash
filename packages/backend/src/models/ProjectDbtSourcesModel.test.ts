@@ -1,4 +1,4 @@
-import { DbtProjectType } from '@lightdash/common';
+import { DbtProjectType, ParameterError } from '@lightdash/common';
 import knex, { type Knex } from 'knex';
 import { getTracker, MockClient, type Tracker } from 'knex-mock-client';
 import {
@@ -378,6 +378,28 @@ describe('ProjectDbtSourcesModel', () => {
                 previewProjectUuid,
                 true,
             ]);
+        });
+
+        it('refuses when the preview has no primary row to bind', async () => {
+            tracker.on
+                .select(ProjectDbtSourcesTableName)
+                .responseOnce([
+                    { warehouse_connection_uuid: upstreamConnectionUuid },
+                ]);
+            tracker.on.any(/insert into project_dbt_sources/i).responseOnce([]);
+            tracker.on.update(ProjectDbtSourcesTableName).responseOnce(0);
+
+            await expect(
+                model.copyPrimarySourceBindingWithConnectionMap(
+                    upstreamProjectUuid,
+                    previewProjectUuid,
+                    new Map([[upstreamConnectionUuid, previewConnectionUuid]]),
+                ),
+            ).rejects.toThrow(
+                new ParameterError(
+                    "A preview with no dbt connection of its own cannot keep the binding of the upstream project's first source to another warehouse connection. Bind the first source to the original connection in the upstream project settings, then create the preview again.",
+                ),
+            );
         });
 
         it.each([
