@@ -1,6 +1,7 @@
 import {
     NotFoundError,
     type OrganizationMemberProfile,
+    type SchedulerPauseNotice,
     type SheetsFailureNotice,
     type SheetsFailureNoticePayload,
 } from '@lightdash/common';
@@ -20,20 +21,21 @@ type SheetsAttemptWarning = {
     reason: string;
 };
 
-export type SheetsNoticeDelivery =
-    | (SheetsFailureNotice & { channel: SheetsNoticeChannel })
+export type SchedulerNoticeDelivery =
+    | (SchedulerPauseNotice & { channel: 'inApp' })
+    | (SheetsFailureNotice & { channel: SchedulerNoticeChannel })
     | { schedulerUuid: string; event: SheetsAttemptWarning; channel: 'inApp' };
 
-export type SheetsFailureNotification = {
+export type SchedulerNotification = {
     schedulerUuid: string;
-    event: SheetsNoticeDelivery['event'];
+    event: SchedulerNoticeDelivery['event'];
     organizationUuid: string;
     ownerUuid: string;
     schedulerName: string;
     deliveryUrl: string;
 };
 
-export type SheetsNoticeChannel =
+export type SchedulerNoticeChannel =
     | SheetsFailureNoticePayload['channel']
     | 'inApp';
 
@@ -69,7 +71,7 @@ async function notificationRecipient(
         emailModel,
         serviceAccountModel,
     }: Dependencies,
-    { organizationUuid, ownerUuid }: SheetsFailureNotification,
+    { organizationUuid, ownerUuid }: SchedulerNotification,
 ): Promise<{ userUuid: string; email: string } | null> {
     const verifiedAddress = async (member: OrganizationMemberProfile) => {
         if (!member.isActive || member.isPending) return null;
@@ -125,10 +127,10 @@ async function notificationRecipient(
     );
 }
 
-export async function notifySheetsFailure(
+export async function notifySchedulerFailure(
     deps: Dependencies,
-    notice: SheetsFailureNotification,
-    channel: SheetsNoticeChannel,
+    notice: SchedulerNotification,
+    channel: SchedulerNoticeChannel,
 ): Promise<void> {
     const { event, schedulerName, deliveryUrl } = notice;
     const subject = `Scheduled delivery paused: ${schedulerName}`;
@@ -189,10 +191,17 @@ export async function notifySheetsFailure(
                       severity: 'warning',
                   }
                 : {
-                      eventKey: `sheets-paused:${notice.schedulerUuid}:${event.scheduledTime}`,
+                      ...(event.type === 'deliveryPaused'
+                          ? { notificationId: event.notificationId }
+                          : {
+                                eventKey: `sheets-paused:${notice.schedulerUuid}:${event.scheduledTime}`,
+                            }),
                       title: `Automatically paused: ${schedulerName}`,
                   }),
-            message: event.reason,
+            message:
+                event.type === 'deliveryPaused'
+                    ? `${event.reason} Add a destination and resume the delivery.`
+                    : event.reason,
             path: deliveryUrl,
         });
         return;

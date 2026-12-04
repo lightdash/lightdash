@@ -49,9 +49,11 @@ import {
     UpdateSchedulerAndTargets,
     UserSchedulersSummary,
     type SchedulerCronUpdate,
+    type SchedulerPauseNotice,
 } from '@lightdash/common';
 import { getSchedule, stringToArray } from 'cron-converter';
 import { Knex } from 'knex';
+import { randomUUID } from 'node:crypto';
 import { DatabaseError } from 'pg';
 import { AppsTableName } from '../../database/entities/apps';
 import { DashboardsTableName } from '../../database/entities/dashboards';
@@ -1262,7 +1264,7 @@ export class SchedulerModel {
         return this.getSchedulerAndTargets(schedulerUuid);
     }
 
-    private static async removeFutureSheetsJobs(
+    private static async removeFutureScheduledJobs(
         trx: Knex.Transaction,
         schedulerUuid: string,
     ): Promise<void> {
@@ -1377,6 +1379,66 @@ export class SchedulerModel {
         return SheetsFailureAction.PAUSE_SYNC;
     }
 
+    async pauseDeliveryWithoutTargets(
+        schedulerUuid: string,
+        occurrenceTime: Date,
+        database: Knex = this.database,
+    ): Promise<boolean> {
+        return database.transaction(async (trx) => {
+            // Target edits lock the parent before modifying destination rows. Read targets
+            // in a second statement so a concurrent edit that held the lock is visible.
+            const schedule = await trx(SchedulerTableName)
+                .where({ scheduler_uuid: schedulerUuid, enabled: true })
+                .whereNull('deleted_at')
+                .whereNot('format', SchedulerFormat.GSHEETS)
+                .where('updated_at', '<=', occurrenceTime)
+                .forUpdate()
+                .first('thresholds');
+            if (!schedule || schedule.thresholds?.length) return false;
+
+            const empty = trx(SchedulerTableName).where(
+                'scheduler_uuid',
+                schedulerUuid,
+            );
+            for (const table of [
+                SchedulerEmailTargetTableName,
+                SchedulerSlackTargetTableName,
+                SchedulerMsTeamsTargetTableName,
+                SchedulerGoogleChatTargetTableName,
+            ]) {
+                void empty.whereNotExists(
+                    trx(table).where('scheduler_uuid', schedulerUuid),
+                );
+            }
+
+            const reason = 'The delivery has no recipients or destinations.';
+            const paused = await empty.update({
+                enabled: false,
+                automatically_disabled_reason: reason,
+                updated_at: new Date(),
+            });
+            if (!paused) return false;
+
+            const notice: SchedulerPauseNotice = {
+                schedulerUuid,
+                event: {
+                    type: 'deliveryPaused',
+                    notificationId: randomUUID(),
+                    reason,
+                },
+            };
+            await SchedulerModel.removeFutureScheduledJobs(trx, schedulerUuid);
+            await trx.raw(
+                'SELECT graphile_worker.add_job(?, ?::json, max_attempts => 6)',
+                [
+                    SCHEDULER_TASKS.NOTIFY_SCHEDULER_PAUSE_IN_APP,
+                    JSON.stringify(notice),
+                ],
+            );
+            return true;
+        });
+    }
+
     async pauseScheduledSheetsForError({
         schedulerUuid,
         projectUuid,
@@ -1441,7 +1503,7 @@ export class SchedulerModel {
                 updated_at: new Date(),
             });
             if (!updated) return SheetsFailureAction.IGNORE;
-            await SchedulerModel.removeFutureSheetsJobs(trx, schedulerUuid);
+            await SchedulerModel.removeFutureScheduledJobs(trx, schedulerUuid);
             await enqueueSheetsFailureNotice(trx, {
                 schedulerUuid,
                 event: {
@@ -1558,7 +1620,7 @@ export class SchedulerModel {
                         : acc,
                 [],
             );
-            await trx(SchedulerSlackTargetTableName)
+            const removedSlack = await trx(SchedulerSlackTargetTableName)
                 .delete()
                 .where('scheduler_uuid', scheduler.schedulerUuid)
                 .andWhere(
@@ -1574,7 +1636,7 @@ export class SchedulerModel {
                         : acc,
                 [],
             );
-            await trx(SchedulerMsTeamsTargetTableName)
+            const removedMsTeams = await trx(SchedulerMsTeamsTargetTableName)
                 .delete()
                 .where('scheduler_uuid', scheduler.schedulerUuid)
                 .andWhere(
@@ -1592,7 +1654,9 @@ export class SchedulerModel {
                         : acc,
                 [],
             );
-            await trx(SchedulerGoogleChatTargetTableName)
+            const removedGoogleChat = await trx(
+                SchedulerGoogleChatTargetTableName,
+            )
                 .delete()
                 .where('scheduler_uuid', scheduler.schedulerUuid)
                 .andWhere(
@@ -1609,7 +1673,7 @@ export class SchedulerModel {
                 [],
             );
 
-            await trx(SchedulerEmailTargetTableName)
+            const removedEmail = await trx(SchedulerEmailTargetTableName)
                 .delete()
                 .where('scheduler_uuid', scheduler.schedulerUuid)
                 .andWhere(
@@ -1675,6 +1739,20 @@ export class SchedulerModel {
             });
 
             await Promise.all(targetPromises);
+            if (
+                scheduler.targets.length === 0 &&
+                removedSlack +
+                    removedMsTeams +
+                    removedGoogleChat +
+                    removedEmail >
+                    0
+            ) {
+                await this.pauseDeliveryWithoutTargets(
+                    scheduler.schedulerUuid,
+                    new Date(),
+                    trx,
+                );
+            }
         });
         return this.getSchedulerAndTargets(scheduler.schedulerUuid);
     }

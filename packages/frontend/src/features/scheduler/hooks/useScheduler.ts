@@ -1,4 +1,5 @@
 import {
+    PartialFailureType,
     SchedulerJobStatus,
     ThresholdStatus,
     type AnyType,
@@ -9,6 +10,7 @@ import {
     type ApiSchedulersResponse,
     type ApiTestSchedulerResponse,
     type KnexPaginateArgs,
+    type PartialFailure,
     type SchedulerAndTargets,
     type SchedulerRunLog,
     type SchedulerRunStatus,
@@ -30,6 +32,7 @@ import {
     type DestinationType,
     type SchedulerFilters,
 } from './useSchedulerFilters';
+import { invalidateSchedulerState } from './useSchedulersUpdateMutation';
 
 const getScheduler = async (lightdashApi: LightdashApi, uuid: string) =>
     lightdashApi<SchedulerAndTargets>({
@@ -534,12 +537,16 @@ export const pollJobStatus = async (
     );
 };
 
-const useSendNowJobStatus = (jobId: string | undefined) => {
+const useSendNowJobStatus = (
+    jobId: string | undefined,
+    schedulerUuid?: string,
+) => {
     const lightdashApi = useLightdashApi();
     const queryClient = useQueryClient();
     const {
         showToastError,
         showToastInfo,
+        showToastWarning,
         showToastSuccess,
         showToastApiError,
     } = useToaster();
@@ -574,7 +581,25 @@ const useSendNowJobStatus = (jobId: string | undefined) => {
                     });
                 }
                 if (data?.status === SchedulerJobStatus.COMPLETED) {
+                    const failures: PartialFailure[] =
+                        data.details?.partialFailures ?? [];
                     if (
+                        failures.some(
+                            (failure) =>
+                                failure.type ===
+                                PartialFailureType.MISSING_TARGETS,
+                        )
+                    ) {
+                        showToastWarning({
+                            title: 'Delivery skipped. No recipients or destinations are configured.',
+                        });
+                        if (schedulerUuid) {
+                            void invalidateSchedulerState(
+                                queryClient,
+                                schedulerUuid,
+                            );
+                        }
+                    } else if (
                         data.details?.thresholdStatus ===
                         ThresholdStatus.NOT_MET
                     ) {
@@ -731,6 +756,7 @@ export const useSendNowSchedulerByUuid = (schedulerUuid: string) => {
 
     const { data: scheduledDeliveryJobStatus } = useSendNowJobStatus(
         sendNowMutation.data?.jobId,
+        schedulerUuid,
     );
 
     const isLoading = useMemo(

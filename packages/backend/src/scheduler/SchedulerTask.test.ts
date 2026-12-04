@@ -3408,7 +3408,9 @@ describe('handleScheduledDelivery execution identity', () => {
         targets: [],
     } as SchedulerAndTargets;
 
-    const setup = () => {
+    const setup = (scheduler = persistedScheduler) => {
+        const pauseDeliveryWithoutTargets = vi.fn().mockResolvedValue(true);
+        const logSchedulerJob = vi.fn();
         const getSessionByUserUuid = vi.fn(async (userUuid: string) => ({
             userUuid,
         }));
@@ -3421,9 +3423,10 @@ describe('handleScheduledDelivery execution identity', () => {
                 schedulerModel: {
                     getSchedulerAndTargets: vi
                         .fn()
-                        .mockResolvedValue(persistedScheduler),
+                        .mockResolvedValue(scheduler),
+                    pauseDeliveryWithoutTargets,
                 },
-                logSchedulerJob: vi.fn().mockResolvedValue(undefined),
+                logSchedulerJob,
                 setSchedulerEnabled,
             }),
             userService: asDep<'userService'>({
@@ -3459,71 +3462,110 @@ describe('handleScheduledDelivery execution identity', () => {
         return {
             task,
             run,
+            logSchedulerJob,
+            pauseDeliveryWithoutTargets,
             getSessionByUserUuid,
             getAccountByUserUuid,
             setSchedulerEnabled,
         };
     };
 
-    it('uses the authenticated triggerer for a persisted send-now run', async () => {
+    it('skips preparation and pauses a persisted empty delivery independently of the execution user', async () => {
         const {
             run,
-            getSessionByUserUuid,
+            pauseDeliveryWithoutTargets,
+            logSchedulerJob,
             getAccountByUserUuid,
-            setSchedulerEnabled,
         } = setup();
-
         await run('triggering-user');
-
-        expect(getSessionByUserUuid).toHaveBeenNthCalledWith(
-            1,
-            'triggering-user',
+        expect(pauseDeliveryWithoutTargets).toHaveBeenCalledExactlyOnceWith(
+            persistedScheduler.schedulerUuid,
+            new Date('2026-08-03T10:00:00Z'),
         );
-        expect(getAccountByUserUuid).toHaveBeenCalledWith('triggering-user');
-        expect(setSchedulerEnabled).toHaveBeenCalledWith(
-            { userUuid: 'scheduler-owner' },
+        expect(getAccountByUserUuid).not.toHaveBeenCalled();
+        expect(logSchedulerJob).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                status: SchedulerJobStatus.COMPLETED,
+                details: expect.objectContaining({
+                    partialFailures: [
+                        { type: PartialFailureType.MISSING_TARGETS },
+                    ],
+                }),
+            }),
+        );
+    });
+
+    it('keeps the existing owner-authorized pause for an empty threshold alert', async () => {
+        const { run, setSchedulerEnabled, pauseDeliveryWithoutTargets } = setup(
+            {
+                ...persistedScheduler,
+                thresholds: [thresholdLessThanMock],
+            },
+        );
+        await run('triggering-user');
+        expect(setSchedulerEnabled).toHaveBeenCalledExactlyOnceWith(
+            { userUuid: persistedScheduler.createdBy },
             persistedScheduler.schedulerUuid,
             false,
             'The delivery has no recipients or destinations.',
         );
+        expect(pauseDeliveryWithoutTargets).not.toHaveBeenCalled();
     });
 
-    it('uses the persisted owner for a recurring run', async () => {
-        const { run, getSessionByUserUuid, getAccountByUserUuid } = setup();
-
-        await run();
-
-        expect(getSessionByUserUuid).toHaveBeenCalledTimes(1);
-        expect(getSessionByUserUuid).toHaveBeenCalledWith('scheduler-owner');
-        expect(getAccountByUserUuid).toHaveBeenCalledWith('scheduler-owner');
-    });
+    const withTargets = {
+        ...persistedScheduler,
+        targets: [{ recipient: 'recipient@example.org' }],
+    } as SchedulerAndTargets;
+    it.each([
+        ['triggering-user', 'triggering-user'],
+        [undefined, 'scheduler-owner'],
+    ])(
+        'prepares persisted runs as the triggerer or owner (%s)',
+        async (triggerer, expected) => {
+            const { run, getSessionByUserUuid, getAccountByUserUuid } =
+                setup(withTargets);
+            const stop = new Error('stop at account lookup');
+            getAccountByUserUuid.mockRejectedValueOnce(stop);
+            await expect(run(triggerer)).rejects.toBe(stop);
+            expect(getSessionByUserUuid).toHaveBeenCalledExactlyOnceWith(
+                expected,
+            );
+            expect(getAccountByUserUuid).toHaveBeenCalledExactlyOnceWith(
+                expected,
+            );
+        },
+    );
 
     it('ignores an execution-user override on an inline client payload', async () => {
         const { task, getSessionByUserUuid, getAccountByUserUuid } = setup();
 
-        await (
-            task as unknown as {
-                handleScheduledDelivery(
-                    jobId: string,
-                    scheduledTime: Date,
-                    payload: ScheduledDeliveryPayload,
-                    isFinalAttempt: boolean,
-                ): Promise<void>;
-            }
-        ).handleScheduledDelivery(
-            'job-1',
-            new Date('2026-08-03T10:00:00Z'),
-            {
-                ...persistedScheduler,
-                schedulerUuid: undefined,
-                createdBy: 'authenticated-caller',
-                organizationUuid: 'org-1',
-                projectUuid: 'project-1',
-                userUuid: 'authenticated-caller',
-                executionUserUuid: 'forged-user',
-            } as unknown as ScheduledDeliveryPayload,
-            true,
-        );
+        const stop = new Error('stop at account lookup');
+        getAccountByUserUuid.mockRejectedValueOnce(stop);
+        await expect(
+            (
+                task as unknown as {
+                    handleScheduledDelivery(
+                        jobId: string,
+                        scheduledTime: Date,
+                        payload: ScheduledDeliveryPayload,
+                        isFinalAttempt: boolean,
+                    ): Promise<void>;
+                }
+            ).handleScheduledDelivery(
+                'job-1',
+                new Date('2026-08-03T10:00:00Z'),
+                {
+                    ...withTargets,
+                    schedulerUuid: undefined,
+                    createdBy: 'authenticated-caller',
+                    organizationUuid: 'org-1',
+                    projectUuid: 'project-1',
+                    userUuid: 'authenticated-caller',
+                    executionUserUuid: 'forged-user',
+                } as unknown as ScheduledDeliveryPayload,
+                true,
+            ),
+        ).rejects.toBe(stop);
 
         expect(getSessionByUserUuid).toHaveBeenCalledTimes(1);
         expect(getSessionByUserUuid).toHaveBeenCalledWith(

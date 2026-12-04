@@ -119,8 +119,8 @@ import { RenameService } from './RenameService/RenameService';
 import { RolesService } from './RolesService/RolesService';
 import { SavedChartService } from './SavedChartsService/SavedChartService';
 import { SavedSqlService } from './SavedSqlService/SavedSqlService';
+import { notifySchedulerFailure } from './SchedulerService/SchedulerNotifications';
 import { SchedulerService } from './SchedulerService/SchedulerService';
-import { notifySheetsFailure } from './SchedulerService/SheetsFailureNotifications';
 import { SearchService } from './SearchService/SearchService';
 import { ShareService } from './ShareService/ShareService';
 import { SlackIntegrationService } from './SlackIntegrationService/SlackIntegrationService';
@@ -1583,8 +1583,8 @@ export class ServiceRepository
             'schedulerService',
             () =>
                 new SchedulerService({
-                    sendSheetsNotice: (notice, channel) =>
-                        notifySheetsFailure(
+                    sendSchedulerNotice: (notice, channel) =>
+                        notifySchedulerFailure(
                             {
                                 notificationsModel:
                                     this.models.getNotificationsModel(),
