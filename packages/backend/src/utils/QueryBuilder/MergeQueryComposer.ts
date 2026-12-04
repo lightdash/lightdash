@@ -9,6 +9,7 @@ import {
     type MetricQuery,
     type ParametersValuesMap,
     type PivotConfiguration,
+    type ResolvedDateRanges,
     type SortField,
     type WarehouseClient,
 } from '@lightdash/common';
@@ -31,6 +32,7 @@ export type MergeQueryComposerArguments = {
     limit: number;
     parameterReferences: string[];
     usedParametersValues: ParametersValuesMap;
+    resolvedDateRanges: ResolvedDateRanges;
     warehouseClient: WarehouseClient;
     /**
      * Standard pivot stage over the merged rows. Every merged dimension is a
@@ -98,6 +100,8 @@ export class MergeQueryComposer extends QueryComposer {
 
     private readonly usedParametersValues: ParametersValuesMap;
 
+    private readonly sourceDateRanges: ResolvedDateRanges;
+
     constructor(args: MergeQueryComposerArguments) {
         const {
             coreSql,
@@ -109,6 +113,7 @@ export class MergeQueryComposer extends QueryComposer {
             limit,
             parameterReferences,
             usedParametersValues,
+            resolvedDateRanges,
             warehouseClient,
             pivotConfiguration,
         } = args;
@@ -142,6 +147,12 @@ export class MergeQueryComposer extends QueryComposer {
         this.terminalWrapper = terminalWrapper;
         this.parameterReferences = new Set(parameterReferences);
         this.usedParametersValues = usedParametersValues;
+        this.sourceDateRanges = resolvedDateRanges;
+    }
+
+    /** The sources resolved their ranges when they compiled; the join resolves none. */
+    getResolvedDateRanges(): ResolvedDateRanges {
+        return this.sourceDateRanges;
     }
 
     /** The merged statement is already compiled; nothing recompiles it. */

@@ -22521,6 +22521,7 @@ describe('executeAsyncMergeQuery on the compose engine', () => {
                 typedColumns,
                 itemsMap,
                 usedParametersValues: {},
+                resolvedDateRanges: {},
                 legReferenceBySourceId: legQueryUuidBySourceId,
             }),
         );

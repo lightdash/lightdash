@@ -129,6 +129,7 @@ import {
     type ProjectMemberProfile,
     type ProjectSummary,
     type RegisteredAccount,
+    type ResolvedDateRanges,
     type SchedulerIndexCatalogJobPayload,
     type UpdateProject,
     type UserWarehouseCredentialsWithSecrets,
@@ -16484,6 +16485,37 @@ describe('ProjectService', () => {
             tableCalculations: [],
             limit: 500,
             ...overrides,
+        });
+
+        test('reports the range dates every source resolved', async () => {
+            const compileQuery = service.compileQuery.bind(service);
+            const rangesBySource: ResolvedDateRanges[] = [
+                { period: { start: '2026-11-27', end: '2026-12-03' } },
+                { quarter: { start: '2026-10-01', end: '2026-12-31' } },
+            ];
+            const spy = vi
+                .spyOn(service, 'compileQuery')
+                .mockImplementation(async (args) => {
+                    const resolvedDateRanges =
+                        rangesBySource[spy.mock.calls.length - 1] ?? {};
+                    return {
+                        ...(await compileQuery(args)),
+                        resolvedDateRanges,
+                    };
+                });
+
+            const result = await service.compileMergeQuery({
+                account: sessionAccount,
+                projectUuid,
+                mergeQuery: mergeQuery(),
+            });
+            spy.mockRestore();
+
+            expect(result.errors).toEqual([]);
+            expect(result.resolvedDateRanges).toEqual({
+                ...rangesBySource[0],
+                ...rangesBySource[1],
+            });
         });
 
         test('refuses a source calculation that depends on its own row set', async () => {

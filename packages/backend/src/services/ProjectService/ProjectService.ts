@@ -334,6 +334,7 @@ import {
     type ParameterFallbackSources,
     type ParametersValuesMap,
     type QueryResultProducer,
+    type ResolvedDateRanges,
     type RunQueryTags,
     type SharedSignInStatus,
     type SignInSubject,
@@ -10537,6 +10538,7 @@ export class ProjectService
 
         return {
             ...compiledQuery,
+            resolvedDateRanges: queryComposer.getResolvedDateRanges(),
             // Convert to array so TSOA can serialize it when using in controllers
             parameterReferences: Array.from(compiledQuery.parameterReferences),
             // Only include compilationErrors if there are any
@@ -10866,6 +10868,7 @@ export class ProjectService
                 fieldOrigins: {},
                 parameterReferences: [],
                 usedParametersValues: {},
+                resolvedDateRanges: {},
                 fieldIdByColumn: {},
                 legs: [],
                 requiresCompose: false,
@@ -10941,6 +10944,7 @@ export class ProjectService
                 fieldOrigins: {},
                 parameterReferences: [],
                 usedParametersValues: {},
+                resolvedDateRanges: {},
                 fieldIdByColumn: {},
                 legs: [],
                 requiresCompose: false,
@@ -11017,6 +11021,7 @@ export class ProjectService
                         missingParameters: [],
                         parameterReferences: [],
                         usedParametersValues: {},
+                        resolvedDateRanges: {},
                         originBySourceColumn,
                     };
                 }
@@ -11061,6 +11066,7 @@ export class ProjectService
                         missingParameters: [],
                         parameterReferences: [],
                         usedParametersValues: {},
+                        resolvedDateRanges: {},
                         originBySourceColumn,
                     };
                 }
@@ -11105,6 +11111,7 @@ export class ProjectService
                         compiled.parameterReferences,
                     ),
                     usedParametersValues: compiled.usedParameters,
+                    resolvedDateRanges: compiled.resolvedDateRanges,
                     originBySourceColumn,
                 };
             }),
@@ -11131,6 +11138,10 @@ export class ProjectService
             {},
             ...sources.map((source) => source.usedParametersValues),
         );
+        const resolvedDateRanges: ResolvedDateRanges = Object.assign(
+            {},
+            ...sources.map((source) => source.resolvedDateRanges),
+        );
         const legs: MergeCompiledLeg[] = sources.map((source) => ({
             sourceId: source.id,
             sql: source.sql,
@@ -11149,6 +11160,7 @@ export class ProjectService
                 fieldOrigins: {},
                 parameterReferences,
                 usedParametersValues,
+                resolvedDateRanges,
                 fieldIdByColumn: {},
                 legs: [],
                 requiresCompose: false,
@@ -11252,6 +11264,7 @@ export class ProjectService
                 fieldOrigins: {},
                 parameterReferences,
                 usedParametersValues,
+                resolvedDateRanges,
                 fieldIdByColumn: {},
                 legs: [],
                 requiresCompose: false,
@@ -11582,6 +11595,7 @@ export class ProjectService
                 fieldOrigins: {},
                 parameterReferences,
                 usedParametersValues,
+                resolvedDateRanges,
                 fieldIdByColumn: {},
                 legs: [],
                 requiresCompose: false,
@@ -11634,6 +11648,7 @@ export class ProjectService
             fieldOrigins,
             parameterReferences,
             usedParametersValues,
+            resolvedDateRanges,
             fieldIdByColumn,
             requiresCompose: false,
             errors: [],

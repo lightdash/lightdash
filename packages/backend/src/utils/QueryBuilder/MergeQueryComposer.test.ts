@@ -86,6 +86,7 @@ const typedColumns = [
 const parameterMetadata = {
     parameterReferences: ['date_parameter'],
     usedParametersValues: { date_parameter: '2024-01-01' },
+    resolvedDateRanges: { period: { start: '2026-11-27', end: '2026-12-03' } },
 };
 
 const compose = () =>
@@ -114,6 +115,12 @@ describe('MergeQueryComposer', () => {
         expect(compose().getParameterReferences()).toEqual(['date_parameter']);
         expect(compose().getUsedParameters()).toEqual(
             parameterMetadata.usedParametersValues,
+        );
+    });
+
+    it('reports the range dates its sources resolved', () => {
+        expect(compose().getResolvedDateRanges()).toEqual(
+            parameterMetadata.resolvedDateRanges,
         );
     });
 

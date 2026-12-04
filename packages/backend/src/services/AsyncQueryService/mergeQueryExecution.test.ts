@@ -1,10 +1,13 @@
 import {
     DimensionType,
     FieldType,
+    getFormatParameterValues,
     getItemLabel,
+    getResultColumnMetadataFromItem,
     isMergeMetricSource,
     MergeJoinType,
     MetricType,
+    parseDateRangeDefault,
     type ItemsMap,
     type MergeColumnTotal,
     type MergeQuery,
@@ -190,10 +193,36 @@ const typedColumns: MergeTypedColumn[] = [
 ];
 
 describe('buildComposeMergeOriginalColumns', () => {
+    test('formats a column on a range end as the unmerged query does', () => {
+        const period = parseDateRangeDefault('inThePast 7 days')!;
+        const resolvedDateRanges = {
+            period: { start: '2026-11-27', end: '2026-12-03' },
+        };
+        const item = {
+            ...itemsMap.orders_count,
+            format: '${ld.parameters.period.end=="2026-12-03"?"$":"€"}0,0',
+        } as ItemsMap[string];
+        const merged = buildComposeMergeOriginalColumns({
+            typedColumns,
+            itemsMap: { ...itemsMap, orders_count: item },
+            usedParametersValues: { period },
+            resolvedDateRanges,
+            legReferenceBySourceId: {},
+        });
+        const unmerged = getResultColumnMetadataFromItem(
+            item,
+            'orders_count',
+            getFormatParameterValues({ period }, resolvedDateRanges),
+        );
+        expect(unmerged.format).toBe('$0,0');
+        expect(merged.orders_count.format).toBe(unmerged.format);
+    });
+
     const columns = buildComposeMergeOriginalColumns({
         typedColumns,
         itemsMap,
         usedParametersValues: {},
+        resolvedDateRanges: {},
         legReferenceBySourceId: { orders: 'orders-leg-uuid' },
     });
 
@@ -232,6 +261,7 @@ describe('buildComposeMergeOriginalColumns', () => {
             typedColumns,
             itemsMap,
             usedParametersValues: {},
+            resolvedDateRanges: {},
             legReferenceBySourceId: {},
         });
         expect(withoutLeg.orders_count.provenance).toEqual({

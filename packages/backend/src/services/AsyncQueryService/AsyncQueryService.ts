@@ -16817,6 +16817,7 @@ export class AsyncQueryService extends ProjectService {
                 typedColumns: compiledMerge.typedColumns,
                 itemsMap: compiledMerge.itemsMap,
                 usedParametersValues: compiledMerge.usedParametersValues,
+                resolvedDateRanges: compiledMerge.resolvedDateRanges,
                 legReferenceBySourceId,
             },
         );
@@ -16845,6 +16846,7 @@ export class AsyncQueryService extends ProjectService {
                 limit: mergeQuery.limit,
                 parameterReferences: compiledMerge.parameterReferences,
                 usedParametersValues: compiledMerge.usedParametersValues,
+                resolvedDateRanges: compiledMerge.resolvedDateRanges,
                 warehouseClient,
                 pivotConfiguration: pivot,
             });
