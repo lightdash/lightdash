@@ -1096,7 +1096,11 @@ Re-call this tool if the user pivots mid-thread to a different data topic and yo
                   "type": "string",
                 },
                 "dashboardSlug": {
-                  "type": "string",
+                  "description": "The dashboard that owns the chart. Null or left out saves the chart into spaceSlug.",
+                  "type": [
+                    "string",
+                    "null",
+                  ],
                 },
                 "description": {
                   "type": [
@@ -1176,7 +1180,6 @@ Re-call this tool if the user pivots mid-thread to a different data topic and yo
                 "verified",
                 "tableName",
                 "metricQuery",
-                "dashboardSlug",
               ],
               "type": "object",
             },

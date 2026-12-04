@@ -78,7 +78,8 @@
                                         "type": "string"
                                     },
                                     "dashboardSlug": {
-                                        "type": "string"
+                                        "description": "The dashboard that owns the chart. Null or left out saves the chart into spaceSlug.",
+                                        "type": ["string", "null"]
                                     },
                                     "description": {
                                         "type": "string"
@@ -152,8 +153,7 @@
                                     "contentType",
                                     "verified",
                                     "tableName",
-                                    "metricQuery",
-                                    "dashboardSlug"
+                                    "metricQuery"
                                 ],
                                 "type": "object"
                             },
