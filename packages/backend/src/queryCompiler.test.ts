@@ -1742,6 +1742,7 @@ describe('compileMetricQuery rejects injected sort field ids (PROD-9482)', () =>
         'table1_dim_1" DESC --', // double-quote break-out
         'table1_dim_1` DESC --', // backtick break-out (BigQuery/Databricks)
         'table1_dim_1\\', // trailing backslash (BigQuery escape break-out)
+        'table1_$\0{ld.parameters.p}', // NUL hiding a template reference
     ];
 
     it.each(injectedFieldIds)(
@@ -1811,6 +1812,7 @@ describe('compileMetricQuery rejects injected generated identifiers and template
         'injected" DESC --',
         'injected` DESC --',
         'injected\\',
+        'injected{{ 1 }}',
     ];
 
     it.each(injectedIdentifiers)(

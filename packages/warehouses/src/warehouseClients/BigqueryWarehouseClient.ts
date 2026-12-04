@@ -347,9 +347,6 @@ export class BigquerySqlBuilder extends WarehouseBaseSqlBuilder {
                 .replaceAll('\\', '\\\\')
                 .replaceAll("'", "\\'")
                 .replaceAll('"', '\\"')
-                // Remove SQL comments (BigQuery supports --, /* */ comments)
-                .replace(/--.*$/gm, '')
-                .replace(/\/\*[\s\S]*?\*\//g, '')
                 // Remove null bytes
                 .replaceAll('\0', '')
         );

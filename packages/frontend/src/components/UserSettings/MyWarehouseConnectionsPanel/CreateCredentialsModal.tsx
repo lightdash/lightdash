@@ -115,7 +115,7 @@ export const CreateCredentialsModal: FC<Props> = ({
         useUserWarehouseCredentialsCreateMutation({
             onSuccess,
         });
-    const isDatabricksSsoEnabled = useIsDatabricksSsoEnabled();
+    const isDatabricksSsoEnabled = useIsDatabricksSsoEnabled(projectUuid);
     const isSnowflakeSsoEnabled = useIsSnowflakeSsoEnabled();
     const ssoEnabled = {
         databricks: isDatabricksSsoEnabled,

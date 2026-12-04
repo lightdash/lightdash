@@ -31,7 +31,7 @@ import {
     WEEK_NAME_SORT_SQL,
 } from './MetricQueryBuilder.mock';
 import {
-    applyLimitToSqlQuery,
+    applyLimitToSqlQuery as applyLimitToSqlQueryForAdapter,
     assertValidDimensionRequiredAttribute,
     findDateGrainTableCalcWarnings,
     findMetricInflationWarnings,
@@ -45,6 +45,7 @@ import {
     sortDayOfWeekName,
     sortMonthName,
     sortQuarterName,
+    withValuesMarkedAsData,
 } from './utils';
 
 describe('getSumOfRowsTableCalculations', () => {
@@ -304,7 +305,19 @@ describe('replaceUserAttributes', () => {
                 {},
                 warehouseClientMock,
             ),
-        ).toEqual("(customer_email = 'x''OR1=1')");
+        ).toEqual("(customer_email = 'x''/**/OR/**/1=1/**/--@evil.com')");
+    });
+
+    it('shows marked values as typed when an attribute is missing', () => {
+        expect(() =>
+            replaceUserAttributesAsStrings(
+                '${ld.attributes.region} = ${ld.user.email}',
+                {},
+                { region: ['{EU}'] },
+                withValuesMarkedAsData(warehouseClientMock),
+                { noWrap: true },
+            ),
+        ).toThrow(`"'{EU}' = \${ld.user.email}"`);
     });
 
     it('should escape every value in a multi-value user attribute', () => {
@@ -315,7 +328,7 @@ describe('replaceUserAttributes', () => {
                 { region: ['EU', "x'; DROP TABLE users; --"] },
                 warehouseClientMock,
             ),
-        ).toEqual("(region IN ('EU', 'x''; DROP TABLE users; '))");
+        ).toEqual("(region IN ('EU', 'x''; DROP TABLE users; --'))");
     });
 });
 
@@ -711,6 +724,75 @@ describe('Time frame sorting', () => {
 });
 
 describe('applyLimitToSqlQuery', () => {
+    const applyLimitToSqlQuery = (args: {
+        sqlQuery: string;
+        limit: number | null | undefined;
+    }) =>
+        applyLimitToSqlQueryForAdapter({
+            ...args,
+            adapterType: SupportedDbtAdapter.POSTGRES,
+        });
+
+    it.each([
+        // value `x'` then `-- /* y`, as each dialect escapes them
+        [SupportedDbtAdapter.POSTGRES, `a IN ('x''') AND b IN ('-- /* y')`],
+        [SupportedDbtAdapter.BIGQUERY, `a IN ('x\\'') AND b IN ('-- /* y')`],
+        [
+            SupportedDbtAdapter.POSTGRES,
+            `a = $t$it's /* z */$t$ AND b IN ('-- y')`,
+        ],
+        [SupportedDbtAdapter.BIGQUERY, `a = '''it's''' AND b IN ('-- y')`],
+        [SupportedDbtAdapter.POSTGRES, `a$$b = 1 AND b IN ('$$ -- y')`],
+        [SupportedDbtAdapter.BIGQUERY, '`x\\`#y` = 1'],
+        [SupportedDbtAdapter.CLICKHOUSE, '`x\\`# y` = 1'],
+        [SupportedDbtAdapter.DATABRICKS, `a = r'\\' AND b IN ('-- y')`],
+        // a lone backslash only escapes the quote in some dialects
+        [SupportedDbtAdapter.POSTGRES, `a = '\\' AND b IN ('-- y', '*/')`],
+    ])('keeps comment-like text inside %s literals', (adapterType, where) => {
+        expect(
+            applyLimitToSqlQueryForAdapter({
+                sqlQuery: `SELECT 1 /* c */ FROM t WHERE ${where} -- it's a note`,
+                limit: null,
+                adapterType,
+            }),
+        ).toBe(`SELECT 1 FROM t WHERE ${where}`);
+    });
+
+    it.each([
+        ...[
+            SupportedDbtAdapter.POSTGRES,
+            SupportedDbtAdapter.DUCKDB,
+            SupportedDbtAdapter.REDSHIFT,
+            SupportedDbtAdapter.DATABRICKS,
+            SupportedDbtAdapter.SPARK,
+            SupportedDbtAdapter.CLICKHOUSE,
+        ].map((adapterType) => [
+            adapterType,
+            '/*\nSELECT 1 -- /* old */\n*/\nSELECT a',
+        ]),
+        [SupportedDbtAdapter.BIGQUERY, "# Don't\nSELECT a -- we'll see\n"],
+        [SupportedDbtAdapter.SNOWFLAKE, "// Don't\nSELECT a -- we'll see\n"],
+        [SupportedDbtAdapter.CLICKHOUSE, "# Don't\nSELECT a // we'll see\n"],
+        // these don't nest comments, so a value can't close an outer one
+        ...[
+            SupportedDbtAdapter.BIGQUERY,
+            SupportedDbtAdapter.SNOWFLAKE,
+            SupportedDbtAdapter.TRINO,
+            SupportedDbtAdapter.ATHENA,
+        ].map((adapterType) => [adapterType, '/* x /* y */ SELECT a']),
+    ] as [SupportedDbtAdapter, string][])(
+        'removes %s comments',
+        (adapterType, sql) => {
+            expect(
+                applyLimitToSqlQueryForAdapter({
+                    sqlQuery: `${sql} WHERE b = '*/ -- c'`,
+                    limit: 5,
+                    adapterType,
+                }).replace(/\s+/g, ' '),
+            ).toBe("SELECT a WHERE b = '*/ -- c' LIMIT 5");
+        },
+    );
+
     it('should return the original query if limit is undefined', () => {
         const sqlQuery = 'SELECT * FROM users';
         const limit = undefined;
@@ -718,6 +800,16 @@ describe('applyLimitToSqlQuery', () => {
         const result = applyLimitToSqlQuery({ sqlQuery, limit });
 
         expect(result).toBe(sqlQuery);
+    });
+
+    it('keeps the limit out of comments hidden by unrecognised quotes', () => {
+        expect(
+            applyLimitToSqlQueryForAdapter({
+                sqlQuery: "SELECT $$'$$, * FROM big --'",
+                limit: 5,
+                adapterType: SupportedDbtAdapter.TRINO,
+            }),
+        ).toBe("SELECT $$'$$, * FROM big --'\nLIMIT 5");
     });
 
     it('should strip semicolons from the end of the query', () => {

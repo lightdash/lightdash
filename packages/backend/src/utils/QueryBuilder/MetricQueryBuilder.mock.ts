@@ -129,11 +129,7 @@ export const warehouseClientMock: WarehouseClient = {
             return value;
         }
 
-        return value
-            .replaceAll("'", "''")
-            .replaceAll('\\', '\\\\')
-            .replace(/--.*$/gm, '')
-            .replace(/\/\*[\s\S]*?\*\//g, '');
+        return value.replaceAll("'", "''").replaceAll('\\', '\\\\');
     },
     castToTimestamp: (date) => `CAST('${date.toISOString()}' AS TIMESTAMP)`,
     castToDate: (date) => `CAST('${date.toISOString().slice(0, 10)}' AS DATE)`,

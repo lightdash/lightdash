@@ -112,7 +112,11 @@ const observeDiscoveryCall = async (
 };
 
 const discoverWithLimitOne = (args: ColumnDiscoveryArgs) => {
-    const limitedSql = applyLimitToSqlQuery({ sqlQuery: args.sql, limit: 1 });
+    const limitedSql = applyLimitToSqlQuery({
+        sqlQuery: args.sql,
+        limit: 1,
+        adapterType: args.warehouseClient.getAdapterType(),
+    });
     return observeDiscoveryCall(args, 'limit_1', limitedSql, async () => {
         let columns: DiscoveredColumn[] = [];
         await args.warehouseClient.streamQuery(

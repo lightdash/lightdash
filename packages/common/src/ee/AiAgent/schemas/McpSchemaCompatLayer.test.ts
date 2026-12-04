@@ -675,4 +675,23 @@ describe('McpSchemaCompatLayer', () => {
             expect(() => mapped.parse({ count: 2 })).toThrow();
         });
     });
+
+    test('counts the wrong keys of a union it does not list', () => {
+        const mapped = mapZodSchema(
+            z.union([z.strictObject({ a: z.string() }), z.string()]),
+        );
+        const unknownKeys = Object.fromEntries(
+            [
+                'constructor',
+                ...Array.from({ length: 100_000 }, (_, i) => `k${i}`),
+            ].map((key) => [key, 1]),
+        );
+        const message =
+            mapped.safeParse(unknownKeys).error?.issues[0].message ?? '';
+        expect(message).toMatch(
+            /^a: Invalid input.*; constructor: Unrecognized key; k0: /,
+        );
+        expect(message).toMatch(/; 99982 more$/);
+        expect(message.length).toBeLessThan(1000);
+    });
 });

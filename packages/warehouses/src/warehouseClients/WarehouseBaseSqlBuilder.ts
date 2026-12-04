@@ -72,9 +72,6 @@ export default abstract class WarehouseBaseSqlBuilder implements WarehouseSqlBui
             normalizeUnicode(value)
                 // Default: escape single quotes by doubling them
                 .replaceAll("'", "''")
-                // Remove SQL comments (-- and /* */)
-                .replace(/--.*$/gm, '')
-                .replace(/\/\*[\s\S]*?\*\//g, '')
                 // Escape backslashes
                 .replaceAll('\\', '\\\\')
                 // Remove null bytes

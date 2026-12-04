@@ -7,14 +7,16 @@ import {
     quoteFieldReference,
     renderFilterRuleSql,
     SupportedDbtAdapter,
+    unmarkBraces,
     WeekDay,
     type ParametersValuesMap,
 } from '@lightdash/common';
-import { safeReplaceParameters } from './parameters';
+import { isSafeInsideQuotes, safeReplaceParameters } from './parameters';
 import { prepareSqlForWrapping } from './sqlScript';
 import {
     applyLimitToSqlQuery,
     extractOuterLimitOffsetFromSQL,
+    markValueAsData,
     removeCommentsAndOuterLimitOffset,
     removeTrailingSemicolon,
     type LimitOffsetClause,
@@ -100,7 +102,10 @@ export class SqlQueryBuilder {
     private fromToSql(sourceSql = this.from.sql): string {
         if (sourceSql) {
             // strip any trailing semicolons, comments and outer limit/offset
-            let sanitizedSql = removeCommentsAndOuterLimitOffset(sourceSql);
+            let sanitizedSql = removeCommentsAndOuterLimitOffset(
+                sourceSql,
+                this.config.adapterType,
+            );
             sanitizedSql = removeTrailingSemicolon(sanitizedSql);
             return `FROM (\n${sanitizedSql}\n) AS ${this.quotedName(
                 this.from.name,
@@ -139,7 +144,15 @@ export class SqlQueryBuilder {
                             reference.type,
                             reference.sql,
                             this.config.stringQuoteChar,
-                            this.config.escapeString,
+                            (value) =>
+                                markValueAsData(
+                                    this.config.escapeString(value),
+                                    (name) =>
+                                        isSafeInsideQuotes(
+                                            name,
+                                            this.parameters ?? {},
+                                        ),
+                                ),
                             this.config.startOfWeek,
                             this.config.adapterType,
                             this.config.timezone,
@@ -166,7 +179,10 @@ export class SqlQueryBuilder {
         // If there is this.from.sql then we removed the outer limit/offset from the from clause
         // We need to preserve or apply the appropriate limit
         if (this.from.sql) {
-            const limitOffset = extractOuterLimitOffsetFromSQL(this.from.sql);
+            const limitOffset = extractOuterLimitOffsetFromSQL(
+                this.from.sql,
+                this.config.adapterType,
+            );
 
             if (this.limit !== undefined) {
                 // Provided limit - use min of provided and original (if exists)
@@ -238,6 +254,7 @@ export class SqlQueryBuilder {
                 ? applyLimitToSqlQuery({
                       sqlQuery: script.sql,
                       limit: this.limit,
+                      adapterType: this.config.adapterType,
                   })
                 : [
                       this.selectsToSql(),
@@ -267,7 +284,7 @@ export class SqlQueryBuilder {
         );
 
         return {
-            sql: replacedSql,
+            sql: unmarkBraces(replacedSql),
             parameterReferences: Array.from(references),
             missingParameterReferences: Array.from(missingReferences),
             usedParameters,

@@ -1,10 +1,17 @@
-import { type ApiError, type ApiSuccessEmpty } from '@lightdash/common';
+import {
+    WarehouseTypes,
+    type ApiError,
+    type ApiSuccessEmpty,
+    type HealthState,
+    type Project,
+} from '@lightdash/common';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { type LightdashApi } from '../api';
 import { useLightdashApi } from '../providers/LightdashApi/useLightdashApi';
 import useHealth from './health/useHealth';
 import useToaster from './toaster/useToaster';
+import { useProject } from './useProject';
 
 const triggerDatabricksLogin = async (
     siteUrl: string,
@@ -13,6 +20,7 @@ const triggerDatabricksLogin = async (
         projectName?: string;
         serverHostName?: string;
         credentialsName?: string;
+        userOauthClientId?: string;
     },
 ) => {
     return new Promise<void>((resolve, reject) => {
@@ -28,6 +36,9 @@ const triggerDatabricksLogin = async (
         }
         if (options?.credentialsName) {
             params.set('credentialsName', options.credentialsName);
+        }
+        if (options?.userOauthClientId) {
+            params.set('userOauthClientId', options.userOauthClientId);
         }
         const loginUrl = `${siteUrl}/api/v1/login/databricks?${params.toString()}`;
         console.info(`Opening popup with url: ${loginUrl}`);
@@ -61,9 +72,36 @@ const triggerDatabricksLogin = async (
     });
 };
 
-export const useIsDatabricksSsoEnabled = () => {
+const getSavedUserOauthClientId = (
+    project: Project | undefined,
+): string | undefined =>
+    project?.warehouseConnection?.type === WarehouseTypes.DATABRICKS
+        ? project.warehouseConnection.userOauthClientId
+        : undefined;
+
+/**
+ * "Sign in with Databricks" needs an OAuth client: the instance's, or one set
+ * on the project. `userOauthClientId` is the project form's unsaved value and
+ * takes the place of the saved one.
+ */
+export const isDatabricksSsoAvailable = (
+    health: HealthState | undefined,
+    userOauthClientId: string | undefined,
+): boolean => {
+    const databricks = health?.auth.databricks;
+    return (
+        !!databricks?.enabled ||
+        (!!databricks?.allowProjectOauthClient && !!userOauthClientId?.trim())
+    );
+};
+
+export const useIsDatabricksSsoEnabled = (projectUuid?: string) => {
     const health = useHealth();
-    return !!health.data?.auth.databricks.enabled;
+    const { data: project } = useProject(projectUuid);
+    return isDatabricksSsoAvailable(
+        health.data,
+        getSavedUserOauthClientId(project),
+    );
 };
 
 export function useDatabricksLoginPopup({
@@ -72,16 +110,25 @@ export function useDatabricksLoginPopup({
     projectName,
     serverHostName,
     credentialsName,
+    userOauthClientId,
 }: {
     onLogin: () => Promise<void>;
     projectUuid?: string;
     projectName?: string;
     serverHostName?: string;
     credentialsName?: string;
+    userOauthClientId?: string;
 }) {
     const { showToastError } = useToaster();
     const health = useHealth();
     const queryClient = useQueryClient();
+    const { data: project } = useProject(projectUuid);
+    const clientId =
+        userOauthClientId === undefined
+            ? getSavedUserOauthClientId(project)
+            : userOauthClientId;
+    const isSsoEnabled = isDatabricksSsoAvailable(health.data, clientId);
+    const requestedClientId = userOauthClientId?.trim() || undefined;
     const ssoMutation = useMutation({
         mutationFn: () =>
             triggerDatabricksLogin(health.data?.siteUrl || '', {
@@ -89,6 +136,7 @@ export function useDatabricksLoginPopup({
                 projectName,
                 serverHostName,
                 credentialsName,
+                userOauthClientId: requestedClientId,
             }),
         onSuccess: async () => {
             // Invalidate user warehouse credentials since the backend creates
@@ -107,9 +155,9 @@ export function useDatabricksLoginPopup({
     return useMemo(() => {
         return {
             ...ssoMutation,
-            isSsoEnabled: health.data?.auth.databricks.enabled,
+            isSsoEnabled,
         };
-    }, [ssoMutation, health.data?.auth.databricks.enabled]);
+    }, [ssoMutation, isSsoEnabled]);
 }
 
 const getIsAuthenticatedForProject = async (

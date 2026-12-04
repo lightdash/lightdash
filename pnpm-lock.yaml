@@ -228,6 +228,7 @@ pnpmfileChecksum: sha256-o1QtWIlgEjjL8bDSRr9nQwG/oM2WttnwQNHJevp/IMg=
 patchedDependencies:
   '@mapbox/node-pre-gyp@2.0.3': db3cef5c3bb5a666209dd180261c1a2238b854a9b640f9361aef446d2f7309d2
   '@modelcontextprotocol/sdk@1.32.0': 8ddd650062d401c1833a672fa7fffbbbb228101bbc01e6b2603c86fa93996377
+  moment-timezone@0.5.48: d23ed895b3fac287b5ae86e79f1cd9b02f3b48b950034246c4c6c34ca3d6bd1f
   node-gyp@9.4.1: 92b228161762540026cda7e503bd5683ea73424c19e073761ad7b52dc5eae294
   scim-patch@0.9.3: 4de2501c306a9217656f6499387bbb2bed68a5037a46446d6340e93ac0cf4e92
   vega-lite@6.4.1: 95d51bbc3ae37867237637a4561f6721c7e79a43b4aee6c4e19f3ddced309a46
@@ -654,7 +655,7 @@ importers:
         version: 2.31.0
       moment-timezone:
         specifier: 0.5.48
-        version: 0.5.48
+        version: 0.5.48(patch_hash=d23ed895b3fac287b5ae86e79f1cd9b02f3b48b950034246c4c6c34ca3d6bd1f)
       nanoid:
         specifier: 3.3.18
         version: 3.3.18
@@ -1137,7 +1138,7 @@ importers:
         version: 2.31.0
       moment-timezone:
         specifier: 0.5.48
-        version: 0.5.48
+        version: 0.5.48(patch_hash=d23ed895b3fac287b5ae86e79f1cd9b02f3b48b950034246c4c6c34ca3d6bd1f)
       numfmt:
         specifier: 3.2.1
         version: 3.2.1
@@ -28775,7 +28776,7 @@ snapshots:
 
   module-details-from-path@1.0.4: {}
 
-  moment-timezone@0.5.48:
+  moment-timezone@0.5.48(patch_hash=d23ed895b3fac287b5ae86e79f1cd9b02f3b48b950034246c4c6c34ca3d6bd1f):
     dependencies:
       moment: 2.31.0
 
@@ -31443,7 +31444,7 @@ snapshots:
       jsonwebtoken: 9.0.3
       mime-types: 2.1.35
       moment: 2.31.0
-      moment-timezone: 0.5.48
+      moment-timezone: 0.5.48(patch_hash=d23ed895b3fac287b5ae86e79f1cd9b02f3b48b950034246c4c6c34ca3d6bd1f)
       oauth4webapi: 3.6.1
       open: 7.4.2
       simple-lru-cache: 0.0.2

@@ -26,6 +26,7 @@ import {
     isSqlTableCalculation,
     isTemplateTableCalculation,
     lightdashVariablePattern,
+    markBracesAsData,
     MetricQuery,
     MetricType,
     PivotConfiguration,
@@ -43,7 +44,10 @@ import {
 } from '@lightdash/formula';
 import { mapAdapterToFormulaDialect } from './formulaDialectMapper';
 import { compileTableCalculationFromTemplate } from './tableCalculationTemplateQueryCompiler';
-import { getDimensionFromId } from './utils/QueryBuilder/utils';
+import {
+    getDimensionFromId,
+    withValuesMarkedAsData,
+} from './utils/QueryBuilder/utils';
 
 const formatFormulaError = (displayName: string, error: unknown): string => {
     const message = error instanceof Error ? error.message : String(error);
@@ -231,8 +235,8 @@ const compileTableCalculation = (
 };
 
 // Caller-created identifiers are later rendered inside quoted SQL identifiers.
-// Reject every dialect's field quote chars and backslash before rendering.
-const forbiddenIdentifierChars = /["`\\]/;
+// Reject every dialect's field quote chars, backslash and template syntax before rendering.
+const forbiddenIdentifierChars = /["`\\\0]|[{$]\{|\{%/;
 
 const assertSafeGeneratedIdentifier = (
     value: string,
@@ -240,7 +244,7 @@ const assertSafeGeneratedIdentifier = (
 ): void => {
     if (forbiddenIdentifierChars.test(value)) {
         throw new CompileError(
-            `Invalid ${description} "${value}": identifiers cannot contain quote or backslash characters.`,
+            `The ${description} "${value}" cannot contain quote or backslash characters, or template syntax.`,
         );
     }
 };
@@ -335,7 +339,14 @@ const compileTableCalculations = (
             sortFields,
             customBinDimensionIds,
         );
-        compiledTableCalculations.push(compiled);
+        compiledTableCalculations.push(
+            isFormulaTableCalculation(tableCalculation)
+                ? {
+                      ...compiled,
+                      compiledSql: markBracesAsData(compiled.compiledSql),
+                  }
+                : compiled,
+        );
     }
 
     return compiledTableCalculations;
@@ -433,12 +444,14 @@ type CompileAdditionalMetricArgs = {
     explore: Pick<Explore, 'tables' | 'targetDatabase'>;
     warehouseSqlBuilder: WarehouseSqlBuilder;
     availableParameters: string[];
+    isLiveParameter: (name: string) => boolean;
 };
 const compileAdditionalMetric = ({
     additionalMetric,
     explore,
     warehouseSqlBuilder,
     availableParameters,
+    isLiveParameter,
 }: CompileAdditionalMetricArgs): CompiledMetric => {
     const table = explore.tables[additionalMetric.table];
     if (table === undefined) {
@@ -447,7 +460,9 @@ const compileAdditionalMetric = ({
             {},
         );
     }
-    const exploreCompiler = new ExploreCompiler(warehouseSqlBuilder);
+    const exploreCompiler = new ExploreCompiler(
+        withValuesMarkedAsData(warehouseSqlBuilder, isLiveParameter),
+    );
 
     const metric = convertAdditionalMetric({ additionalMetric, table });
     const compiledMetric = exploreCompiler.compileMetricSql(
@@ -577,6 +592,7 @@ type CompileMetricQueryArgs = {
     metricQuery: MetricQuery;
     warehouseSqlBuilder: WarehouseSqlBuilder;
     availableParameters: string[];
+    isLiveParameter?: (name: string) => boolean;
 };
 
 const assertSafeSortFieldId = (fieldId: string): void => {
@@ -588,6 +604,7 @@ export const compileMetricQuery = ({
     metricQuery,
     warehouseSqlBuilder,
     availableParameters,
+    isLiveParameter = () => false,
 }: CompileMetricQueryArgs): CompiledMetricQuery => {
     metricQuery.sorts.forEach((sort) => assertSafeSortFieldId(sort.fieldId));
     (metricQuery.customDimensions || []).forEach((customDimension) =>
@@ -655,6 +672,7 @@ export const compileMetricQuery = ({
             explore: { ...explore, tables: metricTables },
             warehouseSqlBuilder,
             availableParameters: availableParametersWithReserved,
+            isLiveParameter,
         }),
     );
 

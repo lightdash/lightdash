@@ -97,6 +97,10 @@ export type RedshiftLogger = {
 };
 
 export class RedshiftSqlBuilder extends PostgresSqlBuilder {
+    getEscapeStringQuoteChar(): string {
+        return '\\';
+    }
+
     type = WarehouseTypes.REDSHIFT;
 
     getAdapterType(): SupportedDbtAdapter {

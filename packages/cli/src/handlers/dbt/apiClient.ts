@@ -474,6 +474,7 @@ export type ContentAsCodeUploadPermissions = {
     googleSheets: boolean;
     dataApps: boolean;
     externalConnections: boolean;
+    liveSources: boolean;
 };
 
 export const getContentAsCodeUploadPermissions = async (
@@ -573,6 +574,10 @@ export const getContentAsCodeUploadPermissions = async (
         externalConnections: ability.can(
             'manage',
             subject('ExternalConnection', { ...baseSubject }),
+        ),
+        liveSources: ability.can(
+            'manage',
+            subject('LiveSource', { ...baseSubject }),
         ),
     };
 };
