@@ -37,12 +37,14 @@ import {
     useState,
     type FC,
     type ReactNode,
+    type RefObject,
 } from 'react';
 import { useSearchParams } from 'react-router';
 import MantineIcon from '../../components/common/MantineIcon';
 import useToaster from '../../hooks/toaster/useToaster';
 import useTracking from '../../providers/Tracking/useTracking';
 import { EventName } from '../../types/Events';
+import { useLiveSourceModelFiles } from '../externalConnections/hooks/useLiveSourceFields';
 import { SECTION_GAP } from '../externalConnections/liveSources/settingsLayout';
 import {
     PIERRE_HIGHLIGHTER_OPTIONS,
@@ -57,6 +59,7 @@ import {
     getChangeKind,
     changeTitle,
     findFieldBlock,
+    LIVE_SOURCE_CODE_READ_ONLY,
     VIEW_PARAM,
 } from './modelCode';
 import classes from './ModelTabs.module.css';
@@ -99,6 +102,31 @@ const saveErrorText = ({ error }: ApiError) =>
     error.name === 'ParameterError' || error.name === 'ForbiddenError'
         ? error.message
         : 'This model could not be saved. Try again in a moment.';
+
+/** Scrolls a marked line into view once the viewer, which renders after this does, has drawn it. */
+const useRevealLine = (
+    editor: RefObject<HTMLDivElement | null>,
+    line: number | null,
+    key: string,
+) => {
+    useEffect(() => {
+        if (line === null) return undefined;
+        let frame = 0;
+        let tries = 0;
+        const reveal = () => {
+            const target = editor.current
+                ?.querySelector('diffs-container')
+                ?.shadowRoot?.querySelector(`[data-line="${line}"]`);
+            if (target) target.scrollIntoView({ block: 'center' });
+            else if (tries < 60) {
+                tries += 1;
+                frame = requestAnimationFrame(reveal);
+            }
+        };
+        reveal();
+        return () => cancelAnimationFrame(frame);
+    }, [editor, line, key]);
+};
 
 /** A model's YAML as the checked-out change leaves it; your own draft's, or Published's, opens ready to edit and saves into the draft. */
 export const ModelCodeView: FC<{
@@ -204,24 +232,8 @@ export const ModelCodeView: FC<{
     // A changed file shows the draft's lines marked; a new one would be marked whole, and a field asked for is shown alone.
     const marksDraft = !editing && hasReadView && block === null;
     const editor = useRef<HTMLDivElement>(null);
-    // The viewer marks the line but does not bring it into view, and it renders after this does.
-    useEffect(() => {
-        if (line === null) return undefined;
-        let frame = 0;
-        let tries = 0;
-        const reveal = () => {
-            const target = editor.current
-                ?.querySelector('diffs-container')
-                ?.shadowRoot?.querySelector(`[data-line="${line}"]`);
-            if (target) target.scrollIntoView({ block: 'center' });
-            else if (tries < 60) {
-                tries += 1;
-                frame = requestAnimationFrame(reveal);
-            }
-        };
-        reveal();
-        return () => cancelAnimationFrame(frame);
-    }, [line, modelName]);
+    // The viewer marks the line but does not bring it into view.
+    useRevealLine(editor, line, modelName);
 
     const startEditing = (event: MouseEvent) => {
         if (!canEdit) return;
@@ -503,6 +515,87 @@ export const ModelCodeView: FC<{
                             />
                         </WorkerPoolContextProvider>
                     </Box>
+                )}
+            </Box>
+        </Box>
+    );
+};
+
+/**
+ * A live source explore's model YAML, rendered from the source's settings.
+ * It is read here and never edited: the source's fields change it.
+ */
+export const LiveSourceCodeView: FC<{
+    projectUuid: string;
+    connectionUuid: string;
+    exploreName: string;
+    fieldName: string | null;
+    /** Whether the person manages the live source, which reading its YAML needs. */
+    canManage: boolean;
+}> = ({ projectUuid, connectionUuid, exploreName, fieldName, canManage }) => {
+    const colorScheme = useComputedColorScheme('light');
+    const { data: files, error } = useLiveSourceModelFiles({
+        projectUuid,
+        connectionUuid,
+        enabled: canManage,
+    });
+    const content =
+        files?.find((file) => file.exploreName === exploreName)?.yaml ?? null;
+    const block =
+        fieldName && content ? findFieldBlock(content, fieldName) : null;
+    const editor = useRef<HTMLDivElement>(null);
+    useRevealLine(editor, block?.start ?? null, exploreName);
+    const message = !canManage
+        ? 'Only people who manage this live source can read its YAML.'
+        : error
+          ? error.error.message
+          : files && content === null
+            ? 'This explore is switched off, so it has no YAML.'
+            : null;
+    return (
+        <Box className={classes.codePane}>
+            <Group className={classes.codeToolbar} wrap="nowrap" gap="xs">
+                <MantineIcon icon={IconFileCode} color="dimmed" />
+                <Text fz="sm" fw={500} truncate flex={1} miw={0}>
+                    {exploreName}.yml
+                </Text>
+                <Group gap={4} wrap="nowrap" miw={0}>
+                    <MantineIcon icon={IconLock} size={14} color="dimmed" />
+                    <Text
+                        fz="xs"
+                        c="dimmed"
+                        truncate
+                        maw={320}
+                        title={LIVE_SOURCE_CODE_READ_ONLY}
+                    >
+                        {LIVE_SOURCE_CODE_READ_ONLY}
+                    </Text>
+                </Group>
+            </Group>
+            <Box className={classes.codeEditor} ref={editor}>
+                {message !== null ? (
+                    <Text fz="sm" c="dimmed" p="md">
+                        {message}
+                    </Text>
+                ) : content === null ? null : (
+                    <WorkerPoolContextProvider
+                        poolOptions={PIERRE_POOL_OPTIONS}
+                        highlighterOptions={PIERRE_HIGHLIGHTER_OPTIONS}
+                    >
+                        <File
+                            file={{
+                                name: `${exploreName}.yml`,
+                                contents: content,
+                            }}
+                            selectedLines={block}
+                            options={{
+                                ...pierreThemeFor(colorScheme),
+                                overflow: 'wrap',
+                                disableFileHeader: true,
+                                unsafeCSS: block ? ISOLATE_BLOCK_CSS : '',
+                            }}
+                        />
+                    </WorkerPoolContextProvider>
                 )}
             </Box>
         </Box>

@@ -77,6 +77,7 @@ import {
     type LiveSourceFieldChange,
     type LiveSourceFieldEditor,
     type LiveSourceFields,
+    type LiveSourceModelFile,
     type LiveSourceRefreshSummary,
     type QuerySourceSchemaTable,
     type ReattachableLiveSource,
@@ -139,6 +140,7 @@ import {
     type LiveSourceFieldState,
     type LiveSourceModel,
 } from '../../../services/QuerySourceService/live/explores/source';
+import { renderLiveSourceModels } from '../../../services/QuerySourceService/live/explores/yaml';
 import {
     extendLiveModel,
     findAccessRule,
@@ -2484,6 +2486,35 @@ export class ExternalConnectionService extends BaseService {
             connection,
             ExternalConnectionService.getLiveSourceSettings(connection),
         );
+    }
+
+    /**
+     * The live source's explores in use as model YAML, one file each, with
+     * the admin's edits applied. Admins only, like its fields.
+     */
+    async getLiveSourceModelFiles(
+        account: RegisteredAccount,
+        projectUuid: string,
+        connectionUuid: string,
+    ): Promise<LiveSourceModelFile[]> {
+        const connection = await this.getOwnedConnection(
+            account,
+            projectUuid,
+            connectionUuid,
+        );
+        const apiSource =
+            ExternalConnectionService.getLiveSourceSettings(connection);
+        const [sourceName, state] = await Promise.all([
+            this.resolveLiveSourceName(connection, apiSource),
+            this.externalConnectionModel.getLiveSourceFieldState(
+                connectionUuid,
+            ),
+        ]);
+        return renderLiveSourceModels({
+            connector: apiSource.connector,
+            sourceName,
+            state,
+        });
     }
 
     /**

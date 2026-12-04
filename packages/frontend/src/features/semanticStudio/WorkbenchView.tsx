@@ -98,7 +98,7 @@ import {
     type StudioParams,
     type StudioView,
 } from './modelCode';
-import { ModelCodeView } from './ModelTabs';
+import { LiveSourceCodeView, ModelCodeView } from './ModelTabs';
 import { DraftReview, ProjectContextDraftFile } from './SemanticLayerDraft';
 import { chatActions, placeActions } from './store';
 import { useStudioDispatch, useStudioSelector } from './store/hooks';
@@ -294,6 +294,18 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
             ? view.selected.exploreId
             : null;
 
+    const liveExploreNames = useMemo(
+        () =>
+            new Set(
+                view.project.explores
+                    .filter(
+                        ({ sourceId }) =>
+                            getSource(view.project, sourceId).kind === 'live',
+                    )
+                    .map(({ name }) => name),
+            ),
+        [view.project],
+    );
     const modelled = useMemo(
         () =>
             view.project.explores
@@ -586,7 +598,22 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
             .sort();
     }, [checkedOutDraft, draftedFiles, stored]);
     const requestedFile = searchParams.get(FILE_PARAM);
+    // A live source explore has no stored file: its YAML is made from the source's settings.
+    const liveCode = useMemo(() => {
+        const explore = view.project.explores.find(
+            ({ name }) => name === requestedFile,
+        );
+        if (!explore) return null;
+        const source = getSource(view.project, explore.sourceId);
+        return source.kind === 'live' && source.connectionUuid
+            ? {
+                  exploreName: explore.name,
+                  connectionUuid: source.connectionUuid,
+              }
+            : null;
+    }, [view.project, requestedFile]);
     const file =
+        liveCode?.exploreName ??
         files.find((name) => name === requestedFile) ??
         files.find((name) => name === openExplore) ??
         files.at(0) ??
@@ -653,9 +680,12 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
             (hasWarehouse && modelled.length === 0 && !view.selected)) &&
         canBuildModels;
     const canNudge = canBuildModels && modelled.length === 0;
+    // A live source explore's YAML shows wherever a model's code can, the same way in every workflow
+    const isLiveCode =
+        canOpenCode && studioView === 'code' && liveCode !== null;
     const pane = ((): Pane => {
         if (studioView === 'workspaces') return 'workspaces';
-        if (isCode) return 'code';
+        if (isCode || isLiveCode) return 'code';
         if (isLookingAtChange) return 'changeSummary';
         if (isSources) return 'sources';
         if (isChanges) return 'changes';
@@ -709,7 +739,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
           }) => {
               dispatch(placeActions.moved({ codeModel: model || null }));
               setStudioParams(
-                  codeTab === 'sources'
+                  codeTab === 'sources' && !liveExploreNames.has(model)
                       ? {
                             [VIEW_PARAM]: 'sources',
                             // With no model open, the code view returns to the file last read there
@@ -755,7 +785,10 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
     // The dock carries the draft's actions wherever it shows; without it they stay in the sidebar
     const workspaceHasDock =
         hasCodeView &&
-        (pane === 'browse' || pane === 'sources' || showsCodeRail);
+        (pane === 'browse' ||
+            pane === 'sources' ||
+            showsCodeRail ||
+            isLiveCode);
     const workspaceRailWith = (codeFiles: ReactElement | null) => (
         <WorkspaceRail
             codeFiles={codeFiles}
@@ -791,23 +824,24 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
             ? setStudioParams({ [VIEW_PARAM]: 'workspaces' })
             : switchView('changes');
     // What the chat is told the person has open: in the code view that is the file, not the page behind it.
-    const openModel = isCode
-        ? { modelName: file, fieldName: searchParams.get(FIELD_PARAM) }
-        : isSources
-          ? {
-                modelName:
-                    sourceFile === null
-                        ? null
-                        : modelNameOfSourcePath(sourceFile),
-                fieldName: null,
-            }
-          : {
-                modelName: openExplore,
-                fieldName:
-                    view.selected?.type === 'field'
-                        ? view.selected.fieldId
-                        : null,
-            };
+    const openModel =
+        isCode || isLiveCode
+            ? { modelName: file, fieldName: searchParams.get(FIELD_PARAM) }
+            : isSources
+              ? {
+                    modelName:
+                        sourceFile === null
+                            ? null
+                            : modelNameOfSourcePath(sourceFile),
+                    fieldName: null,
+                }
+              : {
+                    modelName: openExplore,
+                    fieldName:
+                        view.selected?.type === 'field'
+                            ? view.selected.fieldId
+                            : null,
+                };
     const attached = useStudioSelector((state) => state.chat.attached);
     const attachToChat = (ref: StudioChatRef) => {
         dispatch(chatActions.attached(ref));
@@ -992,8 +1026,17 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                     />
                 ) : null;
             case 'code':
-                return file === SEMANTIC_STUDIO_PROJECT_CONTEXT_FILE &&
-                    checkedOutDraft?.projectContext ? (
+                return liveCode ? (
+                    <LiveSourceCodeView
+                        key={liveCode.exploreName}
+                        projectUuid={view.project.id}
+                        connectionUuid={liveCode.connectionUuid}
+                        exploreName={liveCode.exploreName}
+                        fieldName={searchParams.get(FIELD_PARAM)}
+                        canManage={view.permissions.live}
+                    />
+                ) : file === SEMANTIC_STUDIO_PROJECT_CONTEXT_FILE &&
+                  checkedOutDraft?.projectContext ? (
                     <WorkerPoolContextProvider
                         poolOptions={PIERRE_POOL_OPTIONS}
                         highlighterOptions={PIERRE_HIGHLIGHTER_OPTIONS}
@@ -1186,6 +1229,14 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
         }
     };
 
+    const dockModelName = workspaceHasModel
+        ? (view.project.explores.find(
+              ({ id }) =>
+                  view.selected !== null &&
+                  'exploreId' in view.selected &&
+                  id === view.selected.exploreId,
+          )?.name ?? null)
+        : null;
     return (
         <DraftMarksContext.Provider value={draftMarks}>
             <LiveSourceManager
@@ -1427,22 +1478,15 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                     onActionsSlot={setWorkspaceActionsSlot}
                     view={pane === 'browse' ? 'model' : 'code'}
                     projectUuid={view.project.id}
-                    modelName={
-                        workspaceHasModel
-                            ? (view.project.explores.find(
-                                  ({ id }) =>
-                                      view.selected !== null &&
-                                      'exploreId' in view.selected &&
-                                      id === view.selected.exploreId,
-                              )?.name ?? null)
-                            : null
-                    }
+                    modelName={dockModelName}
                     onOpenFiles={
                         // No code to flip to on a raw table, or where every model was deployed from outside the app
                         workspaceTable === null &&
                         (!keepsDraft ||
                             stored === undefined ||
-                            files.length > 0)
+                            files.length > 0 ||
+                            (dockModelName !== null &&
+                                liveExploreNames.has(dockModelName)))
                             ? workspaceGoToCode
                             : null
                     }

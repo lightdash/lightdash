@@ -62,6 +62,20 @@ export type ApiLiveSourceFieldsResponse = {
     results: LiveSourceFields;
 };
 
+/** One file of a live source's model YAML: one native model per explore in use. */
+export type LiveSourceModelFile = {
+    /** The integration's model name, which names the file: `<model>.yml`. */
+    model: string;
+    /** The model's name in the YAML, which is the explore's name. */
+    exploreName: string;
+    yaml: string;
+};
+
+export type ApiLiveSourceModelsResponse = {
+    status: 'ok';
+    results: LiveSourceModelFile[];
+};
+
 /** One field change; unset keys stay as they are, null clears an override. */
 export type LiveSourceFieldChange = {
     name: string;
