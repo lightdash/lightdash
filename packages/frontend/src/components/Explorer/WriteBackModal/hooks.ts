@@ -4,6 +4,7 @@ import {
     type ApiCustomDimensionWriteBackPreview,
     type ApiError,
     type CustomDimension,
+    type Explore,
     type ProjectDbtSourceSummary,
     type PullRequestCreated,
 } from '@lightdash/common';
@@ -193,11 +194,37 @@ export type CustomFieldWriteBackTarget = {
     supportsWriteBack: boolean;
     isNative: boolean;
     isLoading: boolean;
+    mixesSources: boolean;
+};
+
+export const MIXED_SOURCES_MESSAGE =
+    'Fields from more than one source cannot go in one pull request. Select the fields of one source.';
+
+const tableSourceUuid = (
+    explore: Explore,
+    tableName: string,
+): string | undefined => {
+    const visited = new Set<string>();
+    let rootName = tableName;
+    let parentName = explore.tables[rootName]?.nestedFrom?.parentTable;
+    while (parentName !== undefined && !visited.has(parentName)) {
+        visited.add(rootName);
+        rootName = parentName;
+        parentName = explore.tables[rootName]?.nestedFrom?.parentTable;
+    }
+    const baseIdentity =
+        rootName === explore.baseTable ? explore.dbtModelIdentity : undefined;
+    return (
+        explore.tables[rootName]?.dbtSourceUuid ??
+        baseIdentity?.sourceUuid ??
+        undefined
+    );
 };
 
 export const useCustomFieldWriteBackTarget = (
     projectUuid: string,
     exploreName: string | undefined,
+    fieldTables: string[],
 ): CustomFieldWriteBackTarget => {
     const projectSupportsWriteBack =
         useSupportsCustomFieldWriteBack(projectUuid);
@@ -211,21 +238,33 @@ export const useCustomFieldWriteBackTarget = (
         projectUuid,
     );
     const explore = exploreQuery.data;
-    const ownerUuid = explore?.tables[explore.baseTable]?.dbtSourceUuid;
+    const ownerUuids = explore
+        ? [...new Set(fieldTables)].map((table) =>
+              tableSourceUuid(explore, table),
+          )
+        : [];
     const sourcesQuery = useProjectDbtSources(
-        ownerUuid ? projectUuid : undefined,
+        ownerUuids.some((uuid) => uuid !== undefined) ? projectUuid : undefined,
     );
     const isLoading =
         exploreQuery.isInitialLoading || sourcesQuery.isInitialLoading;
-    const source = sourcesQuery.data?.find(
-        (candidate) => candidate.projectDbtSourceUuid === ownerUuid,
-    );
-    if (!source || source.isPrimary) {
+    const additionalSourceOf = (ownerUuid: string | undefined) => {
+        const owner = sourcesQuery.data?.find(
+            (candidate) => candidate.projectDbtSourceUuid === ownerUuid,
+        );
+        return owner && !owner.isPrimary ? owner : undefined;
+    };
+    const owners = ownerUuids.map(additionalSourceOf);
+    const mixesSources =
+        new Set(owners.map((owner) => owner?.projectDbtSourceUuid)).size > 1;
+    const source = mixesSources ? undefined : owners[0];
+    if (!source) {
         return {
             source: undefined,
-            supportsWriteBack: projectSupportsWriteBack,
+            supportsWriteBack: projectSupportsWriteBack && !mixesSources,
             isNative: projectIsNative,
             isLoading,
+            mixesSources,
         };
     }
     return {
@@ -235,6 +274,7 @@ export const useCustomFieldWriteBackTarget = (
             source.type === DbtProjectType.GITHUB &&
             source.semanticLayer === 'lightdash',
         isLoading,
+        mixesSources,
     };
 };
 

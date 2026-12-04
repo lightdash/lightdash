@@ -41,6 +41,7 @@ import {
     useCustomFieldWriteBackTarget,
     useWriteBackCustomDimensions,
     useWriteBackCustomMetrics,
+    MIXED_SOURCES_MESSAGE,
     type CustomFieldWriteBackTarget,
 } from './hooks';
 import { convertToDbt, getItemId, getItemLabel, match } from './utils';
@@ -53,7 +54,11 @@ const sourcePrDisabledMessage =
     'Pull requests can only be opened for sources in GitHub, GitLab or Bitbucket Cloud';
 
 const getPrDisabledMessage = (target: CustomFieldWriteBackTarget) =>
-    target.source ? sourcePrDisabledMessage : prDisabledMessage;
+    target.mixesSources
+        ? MIXED_SOURCES_MESSAGE
+        : target.source
+          ? sourcePrDisabledMessage
+          : prDisabledMessage;
 
 const getRepositoryLabel = (target: CustomFieldWriteBackTarget) =>
     target.source
@@ -128,6 +133,7 @@ export const SingleItemModalContent = ({
     const writeBackTarget = useCustomFieldWriteBackTarget(
         projectUuid,
         exploreName,
+        [item.table],
     );
     const supportsCustomFieldWriteBack = writeBackTarget.supportsWriteBack;
     const { isNative } = writeBackTarget;
@@ -309,19 +315,22 @@ const MultipleItemsModalContent = ({
         () => writeBackCustomMetricsIsLoading,
     );
 
-    const writeBackTarget = useCustomFieldWriteBackTarget(
-        projectUuid,
-        exploreName,
-    );
-    const supportsCustomFieldWriteBack = writeBackTarget.supportsWriteBack;
-    const { isNative } = writeBackTarget;
-
     const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
 
     const selectedItems = useMemo(
         () => items.filter((item) => selectedItemIds.includes(getItemId(item))),
         [items, selectedItemIds],
     );
+
+    const writeBackTarget = useCustomFieldWriteBackTarget(
+        projectUuid,
+        exploreName,
+        (selectedItems.length > 0 ? selectedItems : items).map(
+            (item) => item.table,
+        ),
+    );
+    const supportsCustomFieldWriteBack = writeBackTarget.supportsWriteBack;
+    const { isNative } = writeBackTarget;
 
     const selectedCustomDimensions = useMemo(
         () => selectedItems.filter(isCustomDimension) as CustomDimension[],
@@ -373,11 +382,14 @@ const MultipleItemsModalContent = ({
         selectedItemIds.length > 0 &&
         !previewError;
 
+    const selectMessage = `Select ${texts[type].baseName}s to open a pull request`;
     const errorTooltipLabel = previewError
         ? previewError
-        : !supportsCustomFieldWriteBack
-          ? getPrDisabledMessage(writeBackTarget)
-          : `Select ${texts[type].baseName}s to open a pull request`;
+        : selectedItemIds.length === 0 && writeBackTarget.mixesSources
+          ? selectMessage
+          : !supportsCustomFieldWriteBack
+            ? getPrDisabledMessage(writeBackTarget)
+            : selectMessage;
 
     const buttonDisabled =
         isLoading ||
