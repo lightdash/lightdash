@@ -213,9 +213,14 @@ describe('getUnreadableDateRangeDefaults', () => {
                     type: 'date_range',
                     default: ['inThePast 14 days'],
                 },
+                century: {
+                    label: 'Century',
+                    type: 'date_range',
+                    default: 'inThePast 101 years',
+                },
                 date: { label: 'Date', type: 'date', default: 'today' },
             }),
-        ).toEqual(['today', 'hours', 'list']);
+        ).toEqual(['today', 'hours', 'list', 'century']);
     });
 });
 
@@ -233,6 +238,10 @@ describe('date_range defaults', () => {
             settings: { unitOfTime: 'days', completed: false },
         });
         expect(resolveParameterDefault(period('nonsense'))).toBeUndefined();
+        // A default queries would refuse is no default at all
+        expect(
+            resolveParameterDefault(period('inThePast 101 years')),
+        ).toBeUndefined();
     });
 
     it('counts relative ranges as relative, custom ranges as fixed', () => {

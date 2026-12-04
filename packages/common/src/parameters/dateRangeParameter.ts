@@ -23,6 +23,11 @@ const DATE_RANGE_UNITS: string[] = [
     UnitOfTime.years,
 ];
 
+// The picker offers no current day
+const CURRENT_PERIOD_UNITS = DATE_RANGE_UNITS.filter(
+    (unit) => unit !== UnitOfTime.days,
+);
+
 const isDateRangeUnit = (unit: unknown): unit is DateRangeUnit =>
     typeof unit === 'string' && DATE_RANGE_UNITS.includes(unit);
 
@@ -32,18 +37,87 @@ const toIsoDate = (value: unknown): string | null => {
     return moment.utc(date, 'YYYY-MM-DD', true).isValid() ? date : null;
 };
 
-/**
- * A `date_range` default written in the filter grammar (`inThePast 14 days`,
- * `inTheNext 2 completed weeks`, `inTheCurrent quarter`,
- * `between 2024-01-01 and 2024-03-31`) as a range value; null when it names
- * no supported period.
- */
-export const parseDateRangeDefault = (
+// Keeps resolved dates within a century of today
+const MAX_DATE_RANGE_COUNT: Record<DateRangeUnit, number> = {
+    [UnitOfTime.days]: 36600,
+    [UnitOfTime.weeks]: 5220,
+    [UnitOfTime.months]: 1200,
+    [UnitOfTime.quarters]: 400,
+    [UnitOfTime.years]: 100,
+};
+
+/** Why `value` isn't a valid range value, or null when it is. */
+const getDateRangeValueError = (value: unknown): string | null => {
+    if (!isDateRangeParameterValue(value)) {
+        return 'expected a date range';
+    }
+    const { operator, values, settings } = value as Record<string, unknown>;
+    switch (operator) {
+        case FilterOperator.IN_THE_PAST:
+        case FilterOperator.IN_THE_NEXT:
+        case FilterOperator.IN_THE_CURRENT: {
+            const unit = (settings as Record<string, unknown> | null)
+                ?.unitOfTime;
+            if (operator === FilterOperator.IN_THE_CURRENT) {
+                if (!isDateRangeUnit(unit) || unit === UnitOfTime.days) {
+                    return `unit must be one of ${CURRENT_PERIOD_UNITS.join(', ')}`;
+                }
+                return Array.isArray(values) &&
+                    values.length === 1 &&
+                    values[0] === 1
+                    ? null
+                    : 'the current period takes the value [1]';
+            }
+            if (!isDateRangeUnit(unit)) {
+                return `unit must be one of ${DATE_RANGE_UNITS.join(', ')}`;
+            }
+            const count: unknown = Array.isArray(values) ? values[0] : null;
+            if (
+                !Array.isArray(values) ||
+                values.length !== 1 ||
+                typeof count !== 'number' ||
+                !Number.isInteger(count) ||
+                count < 1 ||
+                count > MAX_DATE_RANGE_COUNT[unit]
+            ) {
+                return `the count must be a whole number from 1 to ${MAX_DATE_RANGE_COUNT[unit]} ${unit}`;
+            }
+            return typeof (settings as Record<string, unknown>).completed ===
+                'boolean'
+                ? null
+                : 'settings.completed must be true or false';
+        }
+        case FilterOperator.IN_BETWEEN: {
+            const start: unknown = Array.isArray(values) ? values[0] : null;
+            const end: unknown = Array.isArray(values) ? values[1] : null;
+            if (
+                !Array.isArray(values) ||
+                values.length !== 2 ||
+                typeof start !== 'string' ||
+                typeof end !== 'string' ||
+                toIsoDate(start) !== start ||
+                toIsoDate(end) !== end
+            ) {
+                return 'a custom range takes two YYYY-MM-DD dates';
+            }
+            return (start as string) <= (end as string)
+                ? null
+                : 'the start date is after the end date';
+        }
+        default:
+            return 'operator must be inThePast, inTheNext, inTheCurrent or inBetween';
+    }
+};
+
+const parseDateRangeGrammar = (
     input: string,
 ): DateRangeParameterValue | null => {
     let parsed: ParsedFilter;
     try {
-        parsed = filterGrammarParser.parse(input) as ParsedFilter;
+        // The filter grammar only takes plural units after a count
+        parsed = filterGrammarParser.parse(
+            input.replace(/(\s)(day|week|month|quarter|year)(\s*)$/, '$1$2s$3'),
+        ) as ParsedFilter;
     } catch {
         return null;
     }
@@ -85,6 +159,19 @@ export const parseDateRangeDefault = (
         default:
             return null;
     }
+};
+
+/**
+ * A `date_range` default written in the filter grammar (`inThePast 14 days`,
+ * `inTheNext 2 completed weeks`, `inTheCurrent quarter`,
+ * `between 2024-01-01 and 2024-03-31`) as a range value; null when it names
+ * no supported period or a value queries would refuse.
+ */
+export const parseDateRangeDefault = (
+    input: string,
+): DateRangeParameterValue | null => {
+    const value = parseDateRangeGrammar(input);
+    return value && getDateRangeValueError(value) === null ? value : null;
 };
 
 /**
@@ -156,73 +243,6 @@ export const resolveDateRange = (
             return { start: value.values[0], end: value.values[1] };
         default:
             return assertUnreachable(value, 'Unknown date range operator');
-    }
-};
-
-// Keeps resolved dates within a century of today
-const MAX_DATE_RANGE_COUNT: Record<DateRangeUnit, number> = {
-    [UnitOfTime.days]: 36600,
-    [UnitOfTime.weeks]: 5220,
-    [UnitOfTime.months]: 1200,
-    [UnitOfTime.quarters]: 400,
-    [UnitOfTime.years]: 100,
-};
-
-/** Why `value` isn't a valid range value, or null when it is. */
-const getDateRangeValueError = (value: unknown): string | null => {
-    if (!isDateRangeParameterValue(value)) {
-        return 'expected a date range';
-    }
-    const { operator, values, settings } = value as Record<string, unknown>;
-    switch (operator) {
-        case FilterOperator.IN_THE_PAST:
-        case FilterOperator.IN_THE_NEXT:
-        case FilterOperator.IN_THE_CURRENT: {
-            const unit = (settings as Record<string, unknown> | null)
-                ?.unitOfTime;
-            if (!isDateRangeUnit(unit)) {
-                return `unit must be one of ${DATE_RANGE_UNITS.join(', ')}`;
-            }
-            if (operator === FilterOperator.IN_THE_CURRENT) {
-                return Array.isArray(values) &&
-                    values.length === 1 &&
-                    values[0] === 1
-                    ? null
-                    : 'the current period takes the value [1]';
-            }
-            const count: unknown = Array.isArray(values) ? values[0] : null;
-            if (
-                !Array.isArray(values) ||
-                values.length !== 1 ||
-                typeof count !== 'number' ||
-                !Number.isInteger(count) ||
-                count < 1 ||
-                count > MAX_DATE_RANGE_COUNT[unit]
-            ) {
-                return `the count must be a whole number from 1 to ${MAX_DATE_RANGE_COUNT[unit]} ${unit}`;
-            }
-            return typeof (settings as Record<string, unknown>).completed ===
-                'boolean'
-                ? null
-                : 'settings.completed must be true or false';
-        }
-        case FilterOperator.IN_BETWEEN: {
-            const start: unknown = Array.isArray(values) ? values[0] : null;
-            const end: unknown = Array.isArray(values) ? values[1] : null;
-            if (
-                !Array.isArray(values) ||
-                values.length !== 2 ||
-                toIsoDate(start) !== start ||
-                toIsoDate(end) !== end
-            ) {
-                return 'a custom range takes two YYYY-MM-DD dates';
-            }
-            return (start as string) <= (end as string)
-                ? null
-                : 'the start date is after the end date';
-        }
-        default:
-            return 'operator must be inThePast, inTheNext, inTheCurrent or inBetween';
     }
 };
 

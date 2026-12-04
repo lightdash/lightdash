@@ -66,6 +66,22 @@ describe('parseDateRangeDefault', () => {
             },
         ],
         [
+            'inThePast 1 day',
+            {
+                operator: FilterOperator.IN_THE_PAST,
+                values: [1],
+                settings: { unitOfTime: UnitOfTime.days, completed: false },
+            },
+        ],
+        [
+            'inTheNext 1 completed week',
+            {
+                operator: FilterOperator.IN_THE_NEXT,
+                values: [1],
+                settings: { unitOfTime: UnitOfTime.weeks, completed: true },
+            },
+        ],
+        [
             'between 2024-01-01 and 2024-03-31',
             {
                 operator: FilterOperator.IN_BETWEEN,
@@ -98,6 +114,9 @@ describe('parseDateRangeDefault', () => {
         'between 1 and 5',
         'between 2024-03-01 and 2024-01-01',
         'between 2023-02-29 and 2023-03-01',
+        // Values the query-time validator refuses
+        'inThePast 101 years',
+        'inTheCurrent days',
     ])('rejects "%s"', (input) => {
         expect(parseDateRangeDefault(input)).toBeNull();
     });
@@ -274,6 +293,28 @@ describe('validateDateRangeParameterValues', () => {
                 },
             },
             'two YYYY-MM-DD dates',
+        ],
+        [
+            'a custom range without dates',
+            {
+                period: {
+                    operator: FilterOperator.IN_BETWEEN,
+                    values: [null, null],
+                    settings: null,
+                } as unknown as DateRangeParameterValue,
+            },
+            'two YYYY-MM-DD dates',
+        ],
+        [
+            'the current day',
+            {
+                period: {
+                    operator: FilterOperator.IN_THE_CURRENT,
+                    values: [1],
+                    settings: { unitOfTime: 'days' },
+                } as unknown as DateRangeParameterValue,
+            },
+            'unit must be one of weeks, months, quarters, years',
         ],
         [
             'a reversed custom range',
