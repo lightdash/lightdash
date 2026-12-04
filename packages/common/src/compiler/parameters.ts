@@ -115,10 +115,9 @@ export const validateParameterReferences = (
         // but a model-prefixed parameter does (e.g. `model.attribution_source`),
         // surface the correct full reference so the user knows what to write.
         const hints = missingParameters.reduce<string[]>((acc, missing) => {
-            const parts = [`${missing}.start`, `${missing}.end`].filter((p) =>
-                availableParameters.includes(p),
-            );
-            if (parts.length > 0) {
+            const parts = [`${missing}.start`, `${missing}.end`];
+            // A range always exposes both ends; a lone model parameter `start` isn't one
+            if (parts.every((p) => availableParameters.includes(p))) {
                 acc.push(
                     `"${missing}" can't be used on its own — use ${parts
                         .map((p) => `\${lightdash.parameters.${p}}`)

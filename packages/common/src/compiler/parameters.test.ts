@@ -1046,6 +1046,16 @@ describe('model date_range references', () => {
         ).toThrow(hint);
     });
 
+    it('gives no range hint for a model parameter named start', () => {
+        const withStart = getAvailableParameterNames(
+            {},
+            { 'orders.start': { label: 'Start' } },
+        );
+        expect(() =>
+            validateParameterReferences('orders', ['orders'], withStart),
+        ).toThrow(/^(?!.*on its own).*Missing parameters: orders/);
+    });
+
     it('rejects a project range end that also names a model parameter', () => {
         expect(() =>
             getAvailableParameterNames(
