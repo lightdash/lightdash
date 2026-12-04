@@ -1,3 +1,10 @@
+## [3.517.1](https://github.com/lightdash/lightdash/compare/3.517.0...3.517.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **comments:** only mention users who can read the dashboard's comments ([#34008](https://github.com/lightdash/lightdash/issues/34008)) ([67a7c13](https://github.com/lightdash/lightdash/commit/67a7c138e24ee0a22483e82bd01ef083e7c02646))
+
 # [3.517.0](https://github.com/lightdash/lightdash/compare/3.516.0...3.517.0) (2026-12-04)
 
 
