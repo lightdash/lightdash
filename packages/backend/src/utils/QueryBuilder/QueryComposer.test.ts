@@ -706,7 +706,7 @@ describe('QueryComposer date_range parameters', () => {
         ).toThrow('the count must be a whole number from 1 to 100 years');
     });
 
-    it('rejects a range value for a non-range parameter', () => {
+    it('ignores a range value for a non-range parameter', () => {
         expect(() =>
             compile(
                 {
@@ -718,7 +718,7 @@ describe('QueryComposer date_range parameters', () => {
                 },
                 { period: { label: 'Period', type: 'date' } },
             ),
-        ).toThrow('only date range parameters take a date range');
+        ).toThrow('only date_range parameters have .start and .end');
     });
 
     it('compiles an existing date parameter to the same SQL as before', () => {

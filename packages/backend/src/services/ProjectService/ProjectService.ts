@@ -115,6 +115,7 @@ import {
     getDashboardFilterableFieldKey,
     getDashboardFiltersForExplore,
     getDashboardTileParameterOverrides,
+    getDateRangeDefinedValues,
     getDbtEnvironmentVariableKeyError,
     getDefaultStartOfWeek,
     getDeployRefusalActor,
@@ -20789,7 +20790,12 @@ export class ProjectService
         );
         // Values outside a parameter's fixed options fall through to the next source
         const definitions = getEffectiveParameterDefinitions(fallbackSources);
-        validateDateRangeParameterValues(requestParameters ?? {}, definitions);
+        validateDateRangeParameterValues(
+            getDateRangeDefinedValues(requestParameters ?? {}, definitions, {
+                rangesOnly: false,
+            }),
+            definitions,
+        );
         return {
             ...resolveFallbackParameterValues(fallbackSources),
             ...omitDisallowedParameterValues(
@@ -20821,9 +20827,12 @@ export class ProjectService
             [explore],
             preloadedProjectParameters ?? undefined,
         );
+        const definitions = getEffectiveParameterDefinitions(fallbackSources);
         validateDateRangeParameterValues(
-            dashboardValues,
-            getEffectiveParameterDefinitions(fallbackSources),
+            getDateRangeDefinedValues(dashboardValues, definitions, {
+                rangesOnly: true,
+            }),
+            definitions,
         );
         return resolveDashboardTileParameters({
             fallbackSources,
@@ -20849,7 +20858,12 @@ export class ProjectService
             explores,
         );
         const definitions = getEffectiveParameterDefinitions(definitionSources);
-        validateDateRangeParameterValues(dashboardValues, definitions);
+        validateDateRangeParameterValues(
+            getDateRangeDefinedValues(dashboardValues, definitions, {
+                rangesOnly: true,
+            }),
+            definitions,
+        );
         return getDashboardTileParameterOverrides({
             definitions,
             dashboardValues,

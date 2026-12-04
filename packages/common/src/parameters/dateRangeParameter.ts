@@ -251,6 +251,26 @@ export const validateDateRangeParameterValues = (
     });
 };
 
+/**
+ * The values defined as `date_range` parameters, to validate on their own:
+ * a value with no definition reaches nothing, and one whose definition is
+ * another type falls back like an out-of-options value. With `rangesOnly`,
+ * only range-shaped values are kept, for values mixed with saved ones that
+ * may predate a type change.
+ */
+export const getDateRangeDefinedValues = (
+    values: ParametersValuesMap,
+    definitions: ParameterDefinitions,
+    { rangesOnly }: { rangesOnly: boolean },
+): ParametersValuesMap =>
+    Object.fromEntries(
+        Object.entries(values).filter(
+            ([name, value]) =>
+                definitions[name]?.type === 'date_range' &&
+                (!rangesOnly || isDateRangeParameterValue(value)),
+        ),
+    );
+
 /** Whether `value` is one a parameter with this definition can take. */
 export const isValidParameterValueForDefinition = (
     definition: LightdashProjectParameter | undefined,
@@ -308,11 +328,12 @@ export const expandDateRangeParameters = ({
     timezone: string;
     startOfWeek: WeekDay | null | undefined;
 }): { parameters: ParametersValuesMap; definitions: ParameterDefinitions } => {
-    // A value with no definition reaches nothing, so only a range of those is dropped
-    const defined = Object.fromEntries(
-        Object.entries(parameters).filter(([name]) => name in definitions),
+    validateDateRangeParameterValues(
+        getDateRangeDefinedValues(parameters, definitions, {
+            rangesOnly: false,
+        }),
+        definitions,
     );
-    validateDateRangeParameterValues(defined, definitions);
     const parts: ParametersValuesMap = {};
     const others: ParametersValuesMap = {};
     Object.entries(parameters).forEach(([name, value]) => {
@@ -320,7 +341,7 @@ export const expandDateRangeParameters = ({
             others[name] = value;
             return;
         }
-        if (!(name in definitions)) return;
+        if (definitions[name]?.type !== 'date_range') return;
         const { start, end } = resolveDateRange(value, {
             now,
             timezone,

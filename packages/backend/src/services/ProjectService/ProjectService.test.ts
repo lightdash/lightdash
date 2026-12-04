@@ -14346,6 +14346,66 @@ describe('ProjectService', () => {
                 }),
             ).resolves.toEqual({ tier: 'gold', year: '2024' });
         });
+
+        test('a range value the tile has no range parameter for is ignored', async () => {
+            const range: DateRangeParameterValue = {
+                operator: FilterOperator.IN_THE_PAST,
+                values: [7],
+                settings: { unitOfTime: UnitOfTime.days, completed: false },
+            };
+            await expect(
+                service.resolveDashboardTileParameters({
+                    projectUuid,
+                    explore: statusExplore(false),
+                    dashboardValues: { period: range },
+                    chartSavedValues: {},
+                    excludedKeys: [],
+                    preloadedProjectParameters: null,
+                }),
+            ).resolves.toEqual({});
+            await expect(
+                service.getDashboardTileParameterOverrides({
+                    projectUuid,
+                    explores: [statusExplore(false)],
+                    dashboardValues: { period: range },
+                    chartSavedValues: {},
+                    excludedKeys: [],
+                }),
+            ).resolves.toEqual({});
+        });
+
+        test('a dashboard value saved before a type change falls back to the default', async () => {
+            (
+                service as unknown as {
+                    projectParametersModel: { find: import('vitest').Mock };
+                }
+            ).projectParametersModel.find.mockResolvedValueOnce([
+                {
+                    name: 'period',
+                    config: {
+                        label: 'Period',
+                        type: 'date_range',
+                        default: 'inTheCurrent year',
+                    },
+                },
+            ]);
+            await expect(
+                service.resolveDashboardTileParameters({
+                    projectUuid,
+                    explore: statusExplore(false),
+                    dashboardValues: { period: '2026-01-01' },
+                    chartSavedValues: {},
+                    excludedKeys: [],
+                    preloadedProjectParameters: null,
+                }),
+            ).resolves.toEqual({
+                period: {
+                    operator: FilterOperator.IN_THE_CURRENT,
+                    values: [1],
+                    settings: { unitOfTime: UnitOfTime.years },
+                },
+            });
+        });
     });
 
     describe('getChartsByExploreName', () => {

@@ -7,6 +7,7 @@ import { WeekDay } from '../utils/timeFrames';
 import {
     collapseDateRangeParameterValues,
     expandDateRangeParameters,
+    getDateRangeDefinedValues,
     getReferencedParameterName,
     parseDateRangeDefault,
     resolveDateRange,
@@ -304,6 +305,19 @@ describe('validateDateRangeParameterValues', () => {
 });
 
 describe('expandDateRangeParameters', () => {
+    it('ignores a range value for a parameter of another type', () => {
+        const result = expandDateRangeParameters({
+            parameters: {
+                as_of: parseDateRangeDefault('inThePast 7 days')!,
+            },
+            definitions: { as_of: { label: 'As of', type: 'date' } },
+            now: new Date('2026-12-04T10:00:00Z'),
+            timezone: 'UTC',
+            startOfWeek: null,
+        });
+        expect(result.parameters).toEqual({});
+    });
+
     it('replaces each range with its resolved parts, ahead of other values', () => {
         const result = expandDateRangeParameters({
             parameters: {
@@ -329,6 +343,37 @@ describe('expandDateRangeParameters', () => {
             'period.start': { label: 'Period', type: 'date' },
             'period.end': { label: 'Period', type: 'date' },
         });
+    });
+});
+
+describe('getDateRangeDefinedValues', () => {
+    const range = parseDateRangeDefault('inThePast 7 days')!;
+    const values: ParametersValuesMap = {
+        period: range,
+        legacy_period: '2026-01-01',
+        as_of: range,
+        unknown: range,
+    };
+    const definitions = {
+        period: { label: 'Period', type: 'date_range' as const },
+        legacy_period: { label: 'Legacy', type: 'date_range' as const },
+        as_of: { label: 'As of', type: 'date' as const },
+    };
+
+    it('keeps only values of date_range parameters', () => {
+        expect(
+            getDateRangeDefinedValues(values, definitions, {
+                rangesOnly: false,
+            }),
+        ).toEqual({ period: range, legacy_period: '2026-01-01' });
+    });
+
+    it('keeps only range-shaped ones with rangesOnly', () => {
+        expect(
+            getDateRangeDefinedValues(values, definitions, {
+                rangesOnly: true,
+            }),
+        ).toEqual({ period: range });
     });
 });
 
