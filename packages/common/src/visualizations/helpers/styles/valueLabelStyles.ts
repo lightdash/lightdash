@@ -10,7 +10,9 @@ import { BACKGROUND, FOREGROUND } from './themeColors';
 export type EChartsLabelPosition =
     | NonNullable<NonNullable<Series['label']>['position']>
     | 'insideTop'
-    | 'insideRight';
+    | 'insideRight'
+    | 'insideBottom'
+    | 'insideLeft';
 
 /**
  * Get value label styling for any chart series (line, bar, area, scatter, etc.)

@@ -40,23 +40,44 @@ export const calculateDynamicBorderRadius = (
 };
 
 /**
+ * Corners of the end of a bar that points up/right (`pointsForward`) or
+ * down/left. ECharts order: [top-left, top-right, bottom-right, bottom-left].
+ */
+const getBarEndBorderRadius = (
+    isHorizontal: boolean,
+    pointsForward: boolean,
+    radius: number,
+): number[] => {
+    if (isHorizontal) {
+        return pointsForward
+            ? [0, radius, radius, 0] // round right side
+            : [radius, 0, 0, radius]; // round left side
+    }
+    return pointsForward
+        ? [radius, radius, 0, 0] // round top
+        : [0, 0, radius, radius]; // round bottom
+};
+
+/**
  * Get border radius array for a bar chart data point
  * @param isHorizontal - Whether the bar chart is horizontal (flipAxes)
  * @param isStackEnd - Whether this data point is at the end (top/right) of the stack
  * @param radius - The border radius value to apply
+ * @param isValueAxisInverted - Whether the bar grows down/left (inverted value axis)
  */
 export const getBarBorderRadius = (
     isHorizontal: boolean,
     isStackEnd: boolean,
     radius: number = 4,
+    isValueAxisInverted: boolean = false,
 ): number | number[] => {
     if (!isStackEnd) {
         return 0;
     }
 
-    // Horizontal (flipAxes): round right side [top-right, bottom-right, bottom-left, top-left]
-    // Vertical: round top side [top-left, top-right, bottom-right, bottom-left]
-    return isHorizontal ? [0, radius, radius, 0] : [radius, radius, 0, 0];
+    // Round the far end: right (horizontal) or top (vertical), mirrored when
+    // the value axis is inverted.
+    return getBarEndBorderRadius(isHorizontal, !isValueAxisInverted, radius);
 };
 
 /**
@@ -260,10 +281,12 @@ export const applyRoundedCornersToStackData = (
         radius = 4,
         isHorizontal = false,
         legendSelected,
+        invertedValueAxes = [],
     }: {
         radius?: number;
         isHorizontal?: boolean;
         legendSelected?: LegendValues;
+        invertedValueAxes?: boolean[];
     } = {},
 ): EChartsSeries[] => {
     const out = series.map((s) => ({ ...s }));
@@ -335,6 +358,11 @@ export const applyRoundedCornersToStackData = (
             const xHash = getHashFromEncode(s, 'x');
             const yHash = getHashFromEncode(s, 'y');
 
+            // On an inverted value axis positive values grow down/left
+            const valueAxisIndex =
+                (isHorizontal ? s.xAxisIndex : s.yAxisIndex) ?? 0;
+            const isValueAxisInverted = !!invertedValueAxes[valueAxisIndex];
+
             const data = rows.map((row, r) => {
                 const catHash = isHorizontal ? yHash : xHash; // category field in data
                 const valHash = isHorizontal ? xHash : yHash; // numeric field in data
@@ -364,16 +392,11 @@ export const applyRoundedCornersToStackData = (
                 const isTopNeg = v < 0 && topNegAt[r] === gi;
                 if (!isTopPos && !isTopNeg) return { value };
 
-                let borderRadius: number | number[] = 0;
-                if (isHorizontal) {
-                    borderRadius = isTopPos
-                        ? [0, radius, radius, 0] // round right side for +X
-                        : [radius, 0, 0, radius]; // round left side for -X
-                } else {
-                    borderRadius = isTopPos
-                        ? [radius, radius, 0, 0] // round top for +Y
-                        : [0, 0, radius, radius]; // round bottom for -Y
-                }
+                const borderRadius = getBarEndBorderRadius(
+                    isHorizontal,
+                    isTopPos !== isValueAxisInverted,
+                    radius,
+                );
 
                 return {
                     value,

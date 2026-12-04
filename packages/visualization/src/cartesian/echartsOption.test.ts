@@ -37,12 +37,14 @@ import {
     getEchartsSeriesFromPivotedData,
     getLongestLabelsForAxis,
     getMinAndMaxValues,
+    getNiceAxisBounds,
     getNiceTickBound,
     getOutsideLegendLabelWidth,
     getPinnedDayTickFormatter,
     getStackTotalSeries,
     getTimeAxisPinnedTickValues,
     mergeLegendSettings,
+    mirrorBarLabelPosition,
     padDatasetForContinuousAxis,
     relocateMarkLinesToVisibleSeries,
     resolveCartesianGranularityLabels,
@@ -311,6 +313,52 @@ describe('getCartesianLabelPosition', () => {
                 position: undefined,
                 flipAxes: false,
             }),
+        ).toBeUndefined();
+    });
+});
+
+describe('mirrorBarLabelPosition', () => {
+    test.each([
+        ['top', 'bottom'],
+        ['bottom', 'top'],
+        ['insideTop', 'insideBottom'],
+        ['insideBottom', 'insideTop'],
+    ] as const)('mirrors %s to %s on vertical bars', (position, expected) => {
+        expect(mirrorBarLabelPosition({ position, flipAxes: false })).toBe(
+            expected,
+        );
+    });
+
+    test.each([
+        ['right', 'left'],
+        ['left', 'right'],
+        ['insideRight', 'insideLeft'],
+        ['insideLeft', 'insideRight'],
+    ] as const)('mirrors %s to %s on horizontal bars', (position, expected) => {
+        expect(mirrorBarLabelPosition({ position, flipAxes: true })).toBe(
+            expected,
+        );
+    });
+
+    test.each([
+        { position: 'left' as const, flipAxes: false },
+        { position: 'right' as const, flipAxes: false },
+        { position: 'inside' as const, flipAxes: false },
+        { position: 'top' as const, flipAxes: true },
+        { position: 'bottom' as const, flipAxes: true },
+        { position: 'inside' as const, flipAxes: true },
+    ])(
+        'keeps $position across the value direction (flipAxes: $flipAxes)',
+        ({ position, flipAxes }) => {
+            expect(mirrorBarLabelPosition({ position, flipAxes })).toBe(
+                position,
+            );
+        },
+    );
+
+    test('leaves an unset position unset', () => {
+        expect(
+            mirrorBarLabelPosition({ position: undefined, flipAxes: false }),
         ).toBeUndefined();
     });
 });
@@ -661,6 +709,60 @@ describe('getNiceTickBound', () => {
         // 0.8 is already on a nice boundary (4 × 0.2)
         expect(getNiceTickBound(0.8)).toBeCloseTo(0.8);
         expect(getNiceTickBound(0.83)).toBeCloseTo(1);
+    });
+});
+
+describe('getNiceAxisBounds', () => {
+    test.each([
+        { dataMin: 0, dataMax: 6, expected: { min: 0, max: 6 } },
+        { dataMin: 0, dataMax: 1000, expected: { min: 0, max: 1000 } },
+        // 1200.5 first rounds to 1400 at a step of 200; that span then ticks
+        // every 300, so the bound settles on the next multiple of 300.
+        { dataMin: 0, dataMax: 1200.5, expected: { min: 0, max: 1500 } },
+        { dataMin: -400, dataMax: 1000, expected: { min: -600, max: 1200 } },
+        { dataMin: -0.42, dataMax: 0, expected: { min: -0.5, max: 0 } },
+    ])(
+        'rounds $dataMin..$dataMax out to ticks',
+        ({ dataMin, dataMax, expected }) => {
+            const bounds = getNiceAxisBounds({
+                dataMin,
+                dataMax,
+                fixedMin: undefined,
+                fixedMax: undefined,
+            });
+            expect(bounds.min).toBeCloseTo(expected.min, 10);
+            expect(bounds.max).toBeCloseTo(expected.max, 10);
+        },
+    );
+
+    test('keeps explicit bounds and rounds only the other end', () => {
+        expect(
+            getNiceAxisBounds({
+                dataMin: 0,
+                dataMax: 1200.5,
+                fixedMin: 100,
+                fixedMax: undefined,
+            }),
+        ).toEqual({ min: 100, max: 1500 });
+        expect(
+            getNiceAxisBounds({
+                dataMin: 0,
+                dataMax: 1200.5,
+                fixedMin: undefined,
+                fixedMax: 2000,
+            }),
+        ).toEqual({ min: 0, max: 2000 });
+    });
+
+    test('returns an empty range untouched', () => {
+        expect(
+            getNiceAxisBounds({
+                dataMin: 0,
+                dataMax: 0,
+                fixedMin: undefined,
+                fixedMax: undefined,
+            }),
+        ).toEqual({ min: 0, max: 0 });
     });
 });
 
@@ -2383,6 +2485,102 @@ describe('getStackTotalSeries', () => {
             expect(result).toHaveLength(2);
             expect(result[1].data).toEqual([['A', 700, 900]]);
             expect(result[1].yAxisIndex).toBe(1);
+        });
+    });
+
+    describe('inverted value axis', () => {
+        const stackedOnAxis = (
+            field: string,
+            yAxisIndex: number,
+        ): EChartsSeries => ({
+            type: CartesianSeriesType.BAR,
+            stack: `stack_${yAxisIndex}`,
+            stackLabel: { show: true },
+            yAxisIndex,
+            encode: { x: 'cat', y: field, tooltip: [], seriesName: field },
+        });
+        const flip = (series: EChartsSeries): EChartsSeries => ({
+            ...series,
+            encode: {
+                ...series.encode!,
+                x: series.encode!.y,
+                y: series.encode!.x,
+            },
+        });
+        const rows = [{ cat: 'A', a: 600, b: 300 }];
+        const totals = (
+            series: EChartsSeries[],
+            flipAxis: boolean,
+            invertedValueAxes: boolean[] | undefined,
+            valueAxisMaxes?: (number | undefined)[],
+        ) =>
+            getStackTotalSeries(
+                rows,
+                flipAxis ? series.map(flip) : series,
+                itemsMap,
+                flipAxis,
+                undefined,
+                false,
+                undefined,
+                undefined,
+                valueAxisMaxes,
+                undefined,
+                invertedValueAxes,
+            );
+
+        test.each([
+            { flipAxis: false, inverted: false, expected: 'top' },
+            { flipAxis: true, inverted: false, expected: 'right' },
+            { flipAxis: false, inverted: true, expected: 'bottom' },
+            { flipAxis: true, inverted: true, expected: 'left' },
+        ])(
+            'labels the end of the stack (flipAxis: $flipAxis, inverted: $inverted)',
+            ({ flipAxis, inverted, expected }) => {
+                const [total] = totals(
+                    [stackedOnAxis('a', 0), stackedOnAxis('b', 0)],
+                    flipAxis,
+                    [inverted],
+                );
+                expect(total.label?.position).toBe(expected);
+            },
+        );
+
+        test.each([
+            { flipAxis: false, inverted: false, expected: 'bottom' },
+            { flipAxis: true, inverted: false, expected: 'left' },
+            { flipAxis: false, inverted: true, expected: 'top' },
+            { flipAxis: true, inverted: true, expected: 'right' },
+        ])(
+            'keeps a clamped total inside the plot (flipAxis: $flipAxis, inverted: $inverted)',
+            ({ flipAxis, inverted, expected }) => {
+                const result = totals(
+                    [stackedOnAxis('a', 0), stackedOnAxis('b', 0)],
+                    flipAxis,
+                    [inverted],
+                    [700],
+                );
+                expect(result).toHaveLength(2);
+                expect(result[1].label?.position).toBe(expected);
+            },
+        );
+
+        test('only mirrors the totals of stacks on the inverted axis', () => {
+            const result = totals(
+                [stackedOnAxis('a', 0), stackedOnAxis('b', 1)],
+                false,
+                [false, true],
+            );
+            expect(result.map((s) => [s.id, s.label?.position])).toEqual([
+                ['stack-total-stack_0', 'top'],
+                ['stack-total-stack_1', 'bottom'],
+            ]);
+        });
+
+        test('leaves the totals as they were when no axis is inverted', () => {
+            const series = [stackedOnAxis('a', 0), stackedOnAxis('b', 0)];
+            expect(
+                JSON.stringify(totals(series, false, [false, false], [700])),
+            ).toBe(JSON.stringify(totals(series, false, undefined, [700])));
         });
     });
 });
