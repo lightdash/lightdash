@@ -47,6 +47,8 @@ const useMostViewedDataAppUuid = (projectUuid: string) => {
                 pageSize: 1,
                 sortBy: ContentSortByColumns.VIEWS,
                 sortDirection: 'desc',
+                // Not the reusable custom chart types, which are stored as apps
+                dataAppVizsFilter: 'exclude',
             }),
         retry: false,
         refetchOnWindowFocus: false,

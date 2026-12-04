@@ -188,7 +188,7 @@ describe('DemoProjectPicker', () => {
         expect(mocks.api).toHaveBeenCalledWith(
             expect.objectContaining({
                 version: 'v2',
-                url: `/content?projectUuids=${ENERGY}&contentTypes=data_app&pageSize=1&sortBy=views&sortDirection=desc`,
+                url: `/content?projectUuids=${ENERGY}&contentTypes=data_app&pageSize=1&sortBy=views&sortDirection=desc&dataAppVizsFilter=exclude`,
             }),
         );
     });
