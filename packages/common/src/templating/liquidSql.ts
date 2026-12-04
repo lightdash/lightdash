@@ -1,6 +1,10 @@
 import { Liquid } from 'liquidjs';
 import { CompileError } from '../types/errors';
-import { escapeParameterValue, type ParameterValue } from '../types/parameters';
+import {
+    escapeParameterValue,
+    type ParameterValue,
+    type PrimitiveParameterValue,
+} from '../types/parameters';
 
 // `escapeString` strips NUL from values, so `{\0` marks a brace as data that
 // later template passes (Liquid, `${...}`) must not read.
@@ -74,21 +78,21 @@ export const buildLiquidContext = (
     ld: {
         parameters: Record<
             string,
-            ParameterValue | Record<string, ParameterValue>
+            PrimitiveParameterValue | Record<string, PrimitiveParameterValue>
         >;
         query: { fields: string[]; filters: string[] };
     };
     lightdash: {
         parameters: Record<
             string,
-            ParameterValue | Record<string, ParameterValue>
+            PrimitiveParameterValue | Record<string, PrimitiveParameterValue>
         >;
         query: { fields: string[]; filters: string[] };
     };
 } => {
     const parameters: Record<
         string,
-        ParameterValue | Record<string, ParameterValue>
+        PrimitiveParameterValue | Record<string, PrimitiveParameterValue>
     > = {};
 
     for (const [key, value] of Object.entries(parameterValuesMap)) {

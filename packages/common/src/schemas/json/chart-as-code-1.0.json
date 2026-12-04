@@ -1981,6 +1981,109 @@
             "$ref": "#/$defs/Record_string.DataAppVizOptionValue_",
             "description": "Maps a declared config option's name → the value the user chose for it."
         },
+        "DateRangeParameterValue": {
+            "anyOf": [
+                {
+                    "properties": {
+                        "operator": {
+                            "anyOf": [
+                                {
+                                    "$ref": "#/$defs/FilterOperator.IN_THE_PAST"
+                                },
+                                {
+                                    "$ref": "#/$defs/FilterOperator.IN_THE_NEXT"
+                                }
+                            ]
+                        },
+                        "settings": {
+                            "properties": {
+                                "completed": {
+                                    "type": "boolean"
+                                },
+                                "unitOfTime": {
+                                    "$ref": "#/$defs/DateRangeUnit"
+                                }
+                            },
+                            "required": ["completed", "unitOfTime"],
+                            "type": "object"
+                        },
+                        "values": {
+                            "items": {
+                                "format": "double",
+                                "type": "number"
+                            },
+                            "type": "array"
+                        }
+                    },
+                    "required": ["settings", "values", "operator"],
+                    "type": "object"
+                },
+                {
+                    "properties": {
+                        "operator": {
+                            "$ref": "#/$defs/FilterOperator.IN_THE_CURRENT"
+                        },
+                        "settings": {
+                            "properties": {
+                                "unitOfTime": {
+                                    "$ref": "#/$defs/DateRangeUnit"
+                                }
+                            },
+                            "required": ["unitOfTime"],
+                            "type": "object"
+                        },
+                        "values": {
+                            "items": {
+                                "format": "double",
+                                "type": "number"
+                            },
+                            "type": "array"
+                        }
+                    },
+                    "required": ["settings", "values", "operator"],
+                    "type": "object"
+                },
+                {
+                    "properties": {
+                        "operator": {
+                            "$ref": "#/$defs/FilterOperator.IN_BETWEEN"
+                        },
+                        "settings": {
+                            "enum": [null],
+                            "type": ["number", "null"]
+                        },
+                        "values": {
+                            "items": {
+                                "type": "string"
+                            },
+                            "type": "array"
+                        }
+                    },
+                    "required": ["settings", "values", "operator"],
+                    "type": "object"
+                }
+            ],
+            "description": "A `date_range` parameter's value: one date filter rule, without its target.\n`values` holds one count, `[1]`, or the two custom dates; arrays rather than\ntuples because the API schema generator can't read tuples."
+        },
+        "DateRangeUnit": {
+            "anyOf": [
+                {
+                    "$ref": "#/$defs/UnitOfTime.days"
+                },
+                {
+                    "$ref": "#/$defs/UnitOfTime.weeks"
+                },
+                {
+                    "$ref": "#/$defs/UnitOfTime.months"
+                },
+                {
+                    "$ref": "#/$defs/UnitOfTime.quarters"
+                },
+                {
+                    "$ref": "#/$defs/UnitOfTime.years"
+                }
+            ]
+        },
         "DimensionOverrides": {
             "additionalProperties": {
                 "$ref": "#/$defs/Pick_Dimension.formatOptions_"
@@ -2241,6 +2344,22 @@
         },
         "FilterOperator.GREATER_THAN_OR_EQUAL": {
             "enum": ["greaterThanOrEqual"],
+            "type": "string"
+        },
+        "FilterOperator.IN_BETWEEN": {
+            "enum": ["inBetween"],
+            "type": "string"
+        },
+        "FilterOperator.IN_THE_CURRENT": {
+            "enum": ["inTheCurrent"],
+            "type": "string"
+        },
+        "FilterOperator.IN_THE_NEXT": {
+            "enum": ["inTheNext"],
+            "type": "string"
+        },
+        "FilterOperator.IN_THE_PAST": {
+            "enum": ["inThePast"],
             "type": "string"
         },
         "FilterOperator.LESS_THAN": {
@@ -3352,24 +3471,10 @@
         "ParameterValue": {
             "anyOf": [
                 {
-                    "type": "string"
+                    "$ref": "#/$defs/PrimitiveParameterValue"
                 },
                 {
-                    "format": "double",
-                    "type": "number"
-                },
-                {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array"
-                },
-                {
-                    "items": {
-                        "format": "double",
-                        "type": "number"
-                    },
-                    "type": "array"
+                    "$ref": "#/$defs/DateRangeParameterValue"
                 }
             ]
         },
@@ -4150,6 +4255,30 @@
             },
             "required": ["value", "field"],
             "type": "object"
+        },
+        "PrimitiveParameterValue": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "format": "double",
+                    "type": "number"
+                },
+                {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                {
+                    "items": {
+                        "format": "double",
+                        "type": "number"
+                    },
+                    "type": "array"
+                }
+            ]
         },
         "QueryNodeId": {
             "description": "A name identifying one query within a multi-query submission. Other queries\nreference this query's results by this name, and by default the results are\nexposed to referencing DuckDB SQL as a table of the same name — so node ids\nshare the table-name grammar.",
@@ -5567,6 +5696,26 @@
             },
             "required": ["type"],
             "type": "object"
+        },
+        "UnitOfTime.days": {
+            "enum": ["days"],
+            "type": "string"
+        },
+        "UnitOfTime.months": {
+            "enum": ["months"],
+            "type": "string"
+        },
+        "UnitOfTime.quarters": {
+            "enum": ["quarters"],
+            "type": "string"
+        },
+        "UnitOfTime.weeks": {
+            "enum": ["weeks"],
+            "type": "string"
+        },
+        "UnitOfTime.years": {
+            "enum": ["years"],
+            "type": "string"
         },
         "ValueLabelPositionOptions": {
             "enum": ["hidden", "top", "bottom", "left", "right", "inside"],

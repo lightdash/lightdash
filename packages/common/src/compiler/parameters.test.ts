@@ -1,4 +1,5 @@
 import { ExploreType, type Explore } from '../types/explore';
+import { FilterOperator } from '../types/filter';
 import { type LightdashProjectParameter } from '../types/lightdashProjectConfig';
 import {
     getAvailableParameterNames,
@@ -860,5 +861,41 @@ describe('date_range parameter references', () => {
         ).toThrow(
             'Parameter references "period.start" are ambiguous: they name both a date_range parameter\'s end and a model parameter. Rename one of them.',
         );
+    });
+});
+
+describe('date_range references resolve to their parameter', () => {
+    const definitions: Record<string, LightdashProjectParameter> = {
+        period: { label: 'Period', type: 'date_range' },
+        region: { label: 'Region' },
+    };
+
+    it('reports a range missing once, by its name', () => {
+        expect(
+            getMissingRequiredParameters(
+                ['period.start', 'period.end', 'region'],
+                {},
+                definitions,
+            ),
+        ).toEqual(['period', 'region']);
+        expect(
+            getMissingRequiredParameters(
+                ['period.start', 'period.end'],
+                {
+                    period: {
+                        operator: FilterOperator.IN_BETWEEN,
+                        values: ['2026-01-01', '2026-01-31'],
+                        settings: null,
+                    },
+                },
+                definitions,
+            ),
+        ).toEqual([]);
+    });
+
+    it('keeps a range definition its .start/.end reference', () => {
+        expect(
+            getReferencedParameterDefinitions(definitions, ['period.end']),
+        ).toEqual({ period: definitions.period });
     });
 });

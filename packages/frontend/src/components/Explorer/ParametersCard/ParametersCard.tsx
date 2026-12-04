@@ -1,6 +1,7 @@
 import {
     getReferencedParameterDefinitions,
     getShadowedReservedNames,
+    type ParameterValue,
 } from '@lightdash/common';
 import { Box } from '@mantine/core';
 import { memo, useCallback, useMemo } from 'react';
@@ -61,10 +62,7 @@ const ParametersCard = memo(
         );
 
         const setParameter = useCallback(
-            (
-                key: string,
-                value: string | number | string[] | number[] | null,
-            ) => {
+            (key: string, value: ParameterValue | null) => {
                 dispatch(explorerActions.setParameter({ key, value }));
             },
             [dispatch],
@@ -76,7 +74,7 @@ const ParametersCard = memo(
 
         const handleParameterChange = (
             paramKey: string,
-            value: string | number | string[] | number[] | null,
+            value: ParameterValue | null,
         ) => {
             setParameter(paramKey, value);
         };

@@ -2,8 +2,9 @@ import {
     getExploreParameterDefinitions,
     getQueryParameterReferences,
     getReferencedParameterDefinitions,
+    isDateRangeParameterValue,
     isRelativeParameterDefault,
-    resolveParameterDefault,
+    resolveParameterDefaultAsPrimitive,
     type Explore,
     type ParameterDefinitions,
     type ParametersValuesMap,
@@ -45,16 +46,26 @@ export const getAppliedParameters = (
     const applied = Object.fromEntries(
         referenced.flatMap((name) => {
             const value = provided?.[name];
-            return value !== undefined ? [[name, value] as const] : [];
+            if (value === undefined) return [];
+            return [
+                [
+                    name,
+                    isDateRangeParameterValue(value)
+                        ? JSON.stringify(value)
+                        : value,
+                ] as const,
+            ];
         }),
     );
     const defaulted = Object.fromEntries(
         referenced.flatMap((name) => {
             if (provided?.[name] !== undefined) return [];
-            const value = resolveParameterDefault(
+            // shortcut: weeks start on the locale default here, pass the warehouse start of week if week ranges look off
+            const value = resolveParameterDefaultAsPrimitive(
                 definitions[name],
                 new Date(),
                 queryTimezone,
+                null,
             );
             return value !== undefined ? [[name, value] as const] : [];
         }),

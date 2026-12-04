@@ -440,6 +440,40 @@ describe('getMetadata parameters', () => {
         }
     });
 
+    it('returns the resolved dates for a date range default', () => {
+        vi.useFakeTimers({ now: new Date('2026-09-17T23:30:00Z') });
+        try {
+            const explore = makeParameterizedExplore();
+            explore.tables.orders.dimensions.selected_metric.parameterReferences =
+                ['period.start', 'period.end'];
+            const structured = executeGetMetadata(
+                { requests: [{ type: 'explore', exploreIds: ['sales'] }] },
+                {
+                    availableExplores: [explore],
+                    projectParameterDefinitions: {
+                        period: {
+                            label: 'Period',
+                            type: 'date_range',
+                            default: 'inThePast 7 days',
+                        },
+                    },
+                    queryTimezone: 'Pacific/Auckland',
+                },
+            );
+            expect(structured.structuredContent.explores[0]).toMatchObject({
+                parameters: [
+                    {
+                        name: 'period',
+                        type: 'date_range',
+                        default: '2026-09-11 to 2026-09-18',
+                    },
+                ],
+            });
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
     it('omits only field inventories for internal preload while preserving rules and parameters', () => {
         const explore = makeParameterizedExplore();
         explore.aiHint = 'Use net revenue after refunds.';

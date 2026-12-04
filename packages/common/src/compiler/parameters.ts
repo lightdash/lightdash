@@ -5,6 +5,7 @@
 import betterAjvErrors from '@sidvind/better-ajv-errors';
 import Ajv from 'ajv';
 import AjvErrors from 'ajv-errors';
+import { getReferencedParameterName } from '../parameters/dateRangeParameter';
 import {
     isReservedParameterName,
     mergeReservedNames,
@@ -201,8 +202,15 @@ export const getMissingRequiredParameters = (
     parameterValues: ParametersValuesMap | undefined,
     parameterDefinitions: ParameterDefinitions | undefined,
 ): string[] =>
-    parameterReferences.filter((name) => {
-        if (isReservedParameterName(name)) return false;
+    [
+        ...new Set(
+            parameterReferences
+                .filter((reference) => !isReservedParameterName(reference))
+                .map((reference) =>
+                    getReferencedParameterName(reference, parameterDefinitions),
+                ),
+        ),
+    ].filter((name) => {
         const hasValue = name in (parameterValues ?? {});
         const definition = parameterDefinitions?.[name];
         const hasDefault = definition !== undefined && 'default' in definition;
@@ -289,12 +297,16 @@ export const getExploreParameterReferences = (explore: Explore): string[] => {
 export const getReferencedParameterDefinitions = (
     definitions: Record<string, LightdashProjectParameter>,
     references: string[] | undefined,
-): Record<string, LightdashProjectParameter> =>
-    Object.fromEntries(
-        Object.entries(definitions).filter(([key]) =>
-            references?.includes(key),
+): Record<string, LightdashProjectParameter> => {
+    const names = new Set(
+        references?.map((reference) =>
+            getReferencedParameterName(reference, definitions),
         ),
     );
+    return Object.fromEntries(
+        Object.entries(definitions).filter(([key]) => names.has(key)),
+    );
+};
 
 /** Project- and model-level definitions merged (model wins), filtered to the parameters the explore actually references. */
 export const getReferencedExploreParameterDefinitions = (

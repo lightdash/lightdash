@@ -1331,6 +1331,109 @@
             ],
             "type": "string"
         },
+        "DateRangeParameterValue": {
+            "anyOf": [
+                {
+                    "properties": {
+                        "operator": {
+                            "anyOf": [
+                                {
+                                    "$ref": "#/$defs/FilterOperator.IN_THE_PAST"
+                                },
+                                {
+                                    "$ref": "#/$defs/FilterOperator.IN_THE_NEXT"
+                                }
+                            ]
+                        },
+                        "settings": {
+                            "properties": {
+                                "completed": {
+                                    "type": "boolean"
+                                },
+                                "unitOfTime": {
+                                    "$ref": "#/$defs/DateRangeUnit"
+                                }
+                            },
+                            "required": ["completed", "unitOfTime"],
+                            "type": "object"
+                        },
+                        "values": {
+                            "items": {
+                                "format": "double",
+                                "type": "number"
+                            },
+                            "type": "array"
+                        }
+                    },
+                    "required": ["settings", "values", "operator"],
+                    "type": "object"
+                },
+                {
+                    "properties": {
+                        "operator": {
+                            "$ref": "#/$defs/FilterOperator.IN_THE_CURRENT"
+                        },
+                        "settings": {
+                            "properties": {
+                                "unitOfTime": {
+                                    "$ref": "#/$defs/DateRangeUnit"
+                                }
+                            },
+                            "required": ["unitOfTime"],
+                            "type": "object"
+                        },
+                        "values": {
+                            "items": {
+                                "format": "double",
+                                "type": "number"
+                            },
+                            "type": "array"
+                        }
+                    },
+                    "required": ["settings", "values", "operator"],
+                    "type": "object"
+                },
+                {
+                    "properties": {
+                        "operator": {
+                            "$ref": "#/$defs/FilterOperator.IN_BETWEEN"
+                        },
+                        "settings": {
+                            "enum": [null],
+                            "type": ["number", "null"]
+                        },
+                        "values": {
+                            "items": {
+                                "type": "string"
+                            },
+                            "type": "array"
+                        }
+                    },
+                    "required": ["settings", "values", "operator"],
+                    "type": "object"
+                }
+            ],
+            "description": "A `date_range` parameter's value: one date filter rule, without its target.\n`values` holds one count, `[1]`, or the two custom dates; arrays rather than\ntuples because the API schema generator can't read tuples."
+        },
+        "DateRangeUnit": {
+            "anyOf": [
+                {
+                    "$ref": "#/$defs/UnitOfTime.days"
+                },
+                {
+                    "$ref": "#/$defs/UnitOfTime.weeks"
+                },
+                {
+                    "$ref": "#/$defs/UnitOfTime.months"
+                },
+                {
+                    "$ref": "#/$defs/UnitOfTime.quarters"
+                },
+                {
+                    "$ref": "#/$defs/UnitOfTime.years"
+                }
+            ]
+        },
         "DateZoomControlAsCode": {
             "properties": {
                 "granularity": {
@@ -1412,6 +1515,22 @@
                 "notInBetween",
                 "inPeriodToDate"
             ],
+            "type": "string"
+        },
+        "FilterOperator.IN_BETWEEN": {
+            "enum": ["inBetween"],
+            "type": "string"
+        },
+        "FilterOperator.IN_THE_CURRENT": {
+            "enum": ["inTheCurrent"],
+            "type": "string"
+        },
+        "FilterOperator.IN_THE_NEXT": {
+            "enum": ["inTheNext"],
+            "type": "string"
+        },
+        "FilterOperator.IN_THE_PAST": {
+            "enum": ["inThePast"],
             "type": "string"
         },
         "FilterRule_FilterOperator.DashboardFieldTarget.AnyType.AnyType_": {
@@ -1570,24 +1689,10 @@
         "ParameterValue": {
             "anyOf": [
                 {
-                    "type": "string"
+                    "$ref": "#/$defs/PrimitiveParameterValue"
                 },
                 {
-                    "format": "double",
-                    "type": "number"
-                },
-                {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array"
-                },
-                {
-                    "items": {
-                        "format": "double",
-                        "type": "number"
-                    },
-                    "type": "array"
+                    "$ref": "#/$defs/DateRangeParameterValue"
                 }
             ]
         },
@@ -1717,6 +1822,30 @@
             "required": ["chartName"],
             "type": "object"
         },
+        "PrimitiveParameterValue": {
+            "anyOf": [
+                {
+                    "type": "string"
+                },
+                {
+                    "format": "double",
+                    "type": "number"
+                },
+                {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
+                },
+                {
+                    "items": {
+                        "format": "double",
+                        "type": "number"
+                    },
+                    "type": "array"
+                }
+            ]
+        },
         "Record_string.DashboardParameterTarget_": {
             "additionalProperties": {
                 "$ref": "#/$defs/DashboardParameterTarget_string_"
@@ -1748,7 +1877,7 @@
                     "type": "boolean"
                 },
                 "type": {
-                    "enum": ["string", "number", "date"],
+                    "enum": ["string", "number", "date", "date_range"],
                     "type": "string"
                 }
             },
@@ -1784,6 +1913,26 @@
                 "HOUR_OF_DAY_NUM",
                 "MINUTE_OF_HOUR_NUM"
             ],
+            "type": "string"
+        },
+        "UnitOfTime.days": {
+            "enum": ["days"],
+            "type": "string"
+        },
+        "UnitOfTime.months": {
+            "enum": ["months"],
+            "type": "string"
+        },
+        "UnitOfTime.quarters": {
+            "enum": ["quarters"],
+            "type": "string"
+        },
+        "UnitOfTime.weeks": {
+            "enum": ["weeks"],
+            "type": "string"
+        },
+        "UnitOfTime.years": {
+            "enum": ["years"],
             "type": "string"
         }
     },

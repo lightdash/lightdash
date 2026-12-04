@@ -1,5 +1,6 @@
 import {
     formatDate,
+    isDateRangeParameterValue,
     isLightdashParameterOption,
     parseDate,
     resolveParameterDefault,
@@ -16,6 +17,7 @@ const formatValue = (
         const date = parseDate(value, TimeFrames.DAY);
         return date ? formatDate(date, TimeFrames.DAY, false) : value;
     }
+    if (isDateRangeParameterValue(value)) return JSON.stringify(value);
     const options: unknown[] = parameter.options ?? [];
     const toLabel = (item: string | number) => {
         const option = options.find(

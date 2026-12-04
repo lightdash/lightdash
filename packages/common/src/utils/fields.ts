@@ -11,7 +11,10 @@ import {
     type DateFilterSettings,
 } from '../types/filter';
 import { type AdditionalMetric } from '../types/metricQuery';
-import type { ParametersValuesMap } from '../types/parameters';
+import {
+    isDateRangeParameterValue,
+    type ParametersValuesMap,
+} from '../types/parameters';
 import {
     type ReplaceableCustomFields,
     type ReplaceableFieldMatchMap,
@@ -19,6 +22,16 @@ import {
 } from '../types/savedCharts';
 import { getFormatExpression } from './formatting';
 import { getItemId } from './item';
+
+// A date range's `.start`/`.end` reference has a value when the range does
+const hasParameterValue = (
+    combinedParameters: ParametersValuesMap,
+    reference: string,
+): boolean =>
+    !!combinedParameters[reference] ||
+    isDateRangeParameterValue(
+        combinedParameters[reference.replace(/\.(start|end)$/, '')],
+    );
 
 // Helper function to get a list of all tables in an explore with valid parameters
 const getTablesWithValidParameters = (
@@ -30,8 +43,8 @@ const getTablesWithValidParameters = (
         string[]
     >((acc, join) => {
         const joinHasValidParameters =
-            join.parameterReferences?.every(
-                (paramRef) => combinedParameters[paramRef],
+            join.parameterReferences?.every((paramRef) =>
+                hasParameterValue(combinedParameters, paramRef),
             ) ?? true;
 
         if (joinHasValidParameters) {
@@ -44,8 +57,8 @@ const getTablesWithValidParameters = (
     const tablesWithValidParameters = Object.values(explore.tables).filter(
         (table) => {
             const tableHasValidParameters =
-                table.parameterReferences?.every(
-                    (paramRef) => combinedParameters[paramRef],
+                table.parameterReferences?.every((paramRef) =>
+                    hasParameterValue(combinedParameters, paramRef),
                 ) ?? true;
 
             const tableIsJoined = joinedTablesNames.includes(table.name);
@@ -91,8 +104,8 @@ export const getDimensionsWithValidParameters = (
         dimension: CompiledDimension,
     ): boolean {
         return (
-            dimension.parameterReferences?.every(
-                (p) => combinedParameters[p],
+            dimension.parameterReferences?.every((p) =>
+                hasParameterValue(combinedParameters, p),
             ) ?? true
         );
     }
@@ -145,8 +158,9 @@ export const getMetricsWithValidParameters = (
     getTablesWithValidParameters(explore, combinedParameters).flatMap((t) =>
         Object.values(t.metrics).filter(
             (m) =>
-                m.parameterReferences?.every((p) => combinedParameters[p]) ??
-                true,
+                m.parameterReferences?.every((p) =>
+                    hasParameterValue(combinedParameters, p),
+                ) ?? true,
         ),
     );
 

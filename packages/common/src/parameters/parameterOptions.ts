@@ -7,6 +7,7 @@ import {
     type ParametersValuesMap,
     type ParameterValue,
 } from '../types/parameters';
+import { isValidParameterValueForDefinition } from './dateRangeParameter';
 
 // Values a fixed-options parameter accepts, or null when any value is accepted.
 // A configured default is always accepted, even when it is not listed in options.
@@ -38,6 +39,7 @@ export const getAllowedParameterValue = (
     definition: LightdashProjectParameter | undefined,
     value: ParameterValue,
 ): ParameterValue | null => {
+    if (!isValidParameterValueForDefinition(definition, value)) return null;
     const allowedValues = definition
         ? getAllowedParameterValues(definition)
         : null;

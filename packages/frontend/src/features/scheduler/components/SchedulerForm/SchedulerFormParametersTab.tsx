@@ -1,9 +1,11 @@
 import {
+    isDateRangeParameterValue,
     resolveParameterDefault,
     type Dashboard,
     type LightdashProjectParameter,
     type ParameterDefinitions,
     type ParametersValuesMap,
+    type ParameterValue,
 } from '@lightdash/common';
 import {
     ActionIcon,
@@ -30,12 +32,9 @@ import { useProjectQueryTimezone } from '../../../parameters/hooks/useProjectQue
 type SchedulerParameterItemProps = {
     paramKey: string;
     parameter: LightdashProjectParameter;
-    dashboardValue: string | number | string[] | number[] | null;
-    schedulerValue?: string | number | string[] | number[] | null;
-    onChange: (
-        paramKey: string,
-        value: string | number | string[] | number[] | null,
-    ) => void;
+    dashboardValue: ParameterValue | null;
+    schedulerValue?: ParameterValue | null;
+    onChange: (paramKey: string, value: ParameterValue | null) => void;
     onRevert: () => void;
     hasChanged: boolean;
     projectUuid: string;
@@ -75,6 +74,9 @@ export const ParameterItem: FC<SchedulerParameterItemProps> = ({
             return currentValue.length > 0
                 ? currentValue.join(', ')
                 : 'No value set';
+        }
+        if (isDateRangeParameterValue(currentValue)) {
+            return JSON.stringify(currentValue);
         }
         return currentValue;
     }, [currentValue]);
@@ -175,10 +177,7 @@ export const SchedulerFormParametersTab: FC<SchedulerParametersProps> = ({
 }) => {
     const timezone = useProjectQueryTimezone();
     const handleParameterChange = useCallback(
-        (
-            paramKey: string,
-            value: string | number | string[] | number[] | null,
-        ) => {
+        (paramKey: string, value: ParameterValue | null) => {
             const updated = { ...schedulerParameterValues };
 
             if (

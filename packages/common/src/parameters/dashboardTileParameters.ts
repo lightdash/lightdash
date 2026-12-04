@@ -2,6 +2,7 @@ import {
     type ParameterDefinitions,
     type ParametersValuesMap,
 } from '../types/parameters';
+import { getReferencedParameterName } from './dateRangeParameter';
 import { resolveParameterDefault } from './parameterDefaults';
 import { omitDisallowedParameterValues } from './parameterOptions';
 import { isReservedParameterName } from './reservedParameters';
@@ -196,7 +197,11 @@ const getKeysResolvedPerTile = ({
                 virtualViewSavedValues,
                 definitions,
             );
-            new Set(parameterReferences).forEach((key) => {
+            new Set(
+                parameterReferences.map((reference) =>
+                    getReferencedParameterName(reference, definitions),
+                ),
+            ).forEach((key) => {
                 if (isReservedParameterName(key)) return;
                 acc.set(key, [
                     ...(acc.get(key) ?? []),

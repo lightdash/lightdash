@@ -1,6 +1,7 @@
 import {
     assertUnreachable,
     DashboardTileParameterSource,
+    isDateRangeParameterValue,
     type UiStringResolver,
 } from '@lightdash/common';
 import { ActionIcon, Popover, Stack, Text } from '@mantine/core';
@@ -51,7 +52,11 @@ export const TileParametersPopover: FC<{ items: TileParameterItem[] }> = ({
                             <Text span fw={600}>
                                 {label}:
                             </Text>{' '}
-                            {Array.isArray(value) ? value.join(', ') : value}{' '}
+                            {Array.isArray(value)
+                                ? value.join(', ')
+                                : isDateRangeParameterValue(value)
+                                  ? JSON.stringify(value)
+                                  : value}{' '}
                             <Text span inherit fs="italic">
                                 {`(${getParameterSourceLabel(source, getUiString)})`}
                             </Text>

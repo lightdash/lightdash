@@ -1,9 +1,16 @@
 import dayjs from 'dayjs';
+import moment from 'moment-timezone';
+import { FilterOperator } from '../types/filter';
 import { type LightdashProjectParameter } from '../types/lightdashProjectConfig';
-import { type ParameterValue } from '../types/parameters';
+import {
+    isDateRangeParameterValue,
+    type ParameterValue,
+    type PrimitiveParameterValue,
+} from '../types/parameters';
 import { TimeFrames } from '../types/timeFrames';
 import { formatDate } from '../utils/formatting';
-import { parseDateRangeDefault } from './dateRangeParameter';
+import { type WeekDay } from '../utils/timeFrames';
+import { parseDateRangeDefault, resolveDateRange } from './dateRangeParameter';
 
 /**
  * Sentinel `default` for a `date` parameter that resolves to the current date every time
@@ -49,6 +56,13 @@ const subtractRelative = (
 export const isRelativeParameterDefault = (
     definition: LightdashProjectParameter,
 ): boolean => {
+    if (definition.type === 'date_range') {
+        const value =
+            typeof definition.default === 'string'
+                ? parseDateRangeDefault(definition.default)
+                : null;
+        return value !== null && value.operator !== FilterOperator.IN_BETWEEN;
+    }
     if (isTodayParameterDefault(definition)) return true;
     const relative = parseRelativeDefault(definition);
     return (
@@ -69,6 +83,11 @@ export const resolveParameterDefault = (
     now: Date = new Date(),
     timezone?: string,
 ): ParameterValue | undefined => {
+    if (definition.type === 'date_range') {
+        return typeof definition.default === 'string'
+            ? (parseDateRangeDefault(definition.default) ?? undefined)
+            : undefined;
+    }
     if (isTodayParameterDefault(definition))
         return formatDate(now, TimeFrames.DAY, false, timezone);
     const relative = parseRelativeDefault(definition);
@@ -79,6 +98,23 @@ export const resolveParameterDefault = (
             relative,
         ) ?? definition.default
     );
+};
+
+/** The resolved default as a single value, with a range as `YYYY-MM-DD to YYYY-MM-DD`. */
+export const resolveParameterDefaultAsPrimitive = (
+    definition: LightdashProjectParameter,
+    now: Date,
+    timezone: string | undefined,
+    startOfWeek: WeekDay | null,
+): PrimitiveParameterValue | undefined => {
+    const value = resolveParameterDefault(definition, now, timezone);
+    if (!isDateRangeParameterValue(value)) return value;
+    const { start, end } = resolveDateRange(value, {
+        now,
+        timezone: timezone ?? moment.tz.guess(),
+        startOfWeek,
+    });
+    return `${start} to ${end}`;
 };
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;

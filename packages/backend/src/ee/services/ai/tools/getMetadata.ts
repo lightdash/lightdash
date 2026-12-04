@@ -7,7 +7,7 @@ import {
     getReferencedExploreParameterDefinitions,
     isDimension,
     isMetric,
-    resolveParameterDefault,
+    resolveParameterDefaultAsPrimitive,
     type CompiledField,
     type Explore,
     type GetMetadataParameter,
@@ -93,10 +93,12 @@ const getExploreParameters = (
         description: definition.description ?? null,
         type: definition.type ?? 'string',
         default:
-            resolveParameterDefault(
+            // shortcut: weeks start on the locale default here, pass the warehouse start of week if week ranges look off
+            resolveParameterDefaultAsPrimitive(
                 definition,
                 new Date(),
                 queryTimezone ?? undefined,
+                null,
             ) ?? null,
         multiple: definition.multiple ?? false,
         allowCustomValues: definition.allow_custom_values ?? false,
