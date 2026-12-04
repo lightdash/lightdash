@@ -45,3 +45,10 @@ export const isDataDefaultUnavailable = (
     value: ParameterValue | null | undefined,
 ): boolean =>
     definition?.default_from_dimension !== undefined && value === null;
+
+/** Values to carry into Explore: looked-up defaults are left out so Explore looks them up again */
+export const withoutDataDefaults = (
+    values: ParametersValuesMap | undefined,
+    dataDefaults: ParameterDataDefaults,
+): ParametersValuesMap | undefined =>
+    values && omit(values, Object.keys(dataDefaults));

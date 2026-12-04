@@ -120,6 +120,7 @@ import {
     selectAppliedParameterValues,
     selectDashboardParameterDefinitions,
     selectInvalidateCache,
+    selectParameterDataDefaults,
     selectIsDateZoomAppliedToTile,
     dashboardEditActions,
     useDashboardDispatch,
@@ -140,6 +141,7 @@ import {
     applyDashboardFiltersToMergedChart,
     getExploreFromHereUrl,
 } from '../../features/mergeQuery/utils/getExploreFromHereUrl';
+import { withoutDataDefaults } from '../../features/parameters/utils/parameterDataDefaults';
 import { computeChartSeries } from '../../hooks/cartesianChartConfig/computeChartSeries';
 import { useDashboardChartDownload } from '../../hooks/dashboard/useDashboardChartDownload';
 import {
@@ -638,6 +640,17 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
             chart,
             explore,
         } = dashboardChartReadyQuery;
+        const parameterDataDefaults = useDashboardSelector(
+            selectParameterDataDefaults,
+        );
+        const exploreParameters = useMemo(
+            () =>
+                withoutDataDefaults(
+                    usedParametersValues,
+                    parameterDataDefaults,
+                ),
+            [usedParametersValues, parameterDataDefaults],
+        );
         const savedMerge = chart.merge ?? null;
         const pivotColumnLimitMessage = usePivotColumnLimitMessage(
             resultsData.pivotDetails,
@@ -1172,9 +1185,9 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
             () => ({
                 ...chart,
                 metricQuery: metricQuery ?? chart.metricQuery,
-                parameters: usedParametersValues,
+                parameters: exploreParameters,
             }),
-            [chart, metricQuery, usedParametersValues],
+            [chart, metricQuery, exploreParameters],
         );
         const cannotUseCustomDimensions =
             !userCanUseCustomFields &&
@@ -1187,7 +1200,7 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
                 getExploreFromHereUrl(
                     savedMerge
                         ? applyDashboardFiltersToMergedChart(
-                              { ...chart, parameters: usedParametersValues },
+                              { ...chart, parameters: exploreParameters },
                               appliedDashboardFiltersBySourceId ?? {},
                               [explore, additionalExplore],
                           )
@@ -1196,7 +1209,7 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
             [
                 savedMerge,
                 chart,
-                usedParametersValues,
+                exploreParameters,
                 appliedDashboardFiltersBySourceId,
                 explore,
                 additionalExplore,
@@ -1843,6 +1856,13 @@ const DashboardChartTileMinimal: FC<DashboardChartTileMinimalProps> = (
             appliedDashboardFiltersBySourceId,
         },
     } = dashboardChartReadyQuery;
+    const parameterDataDefaults = useDashboardSelector(
+        selectParameterDataDefaults,
+    );
+    const exploreParameters = useMemo(
+        () => withoutDataDefaults(usedParametersValues, parameterDataDefaults),
+        [usedParametersValues, parameterDataDefaults],
+    );
     const pivotColumnLimitMessage = usePivotColumnLimitMessage(
         resultsData.pivotDetails,
         chart.chartConfig,
@@ -1869,21 +1889,21 @@ const DashboardChartTileMinimal: FC<DashboardChartTileMinimalProps> = (
         onExplore({
             chart: chart.merge
                 ? applyDashboardFiltersToMergedChart(
-                      { ...chart, parameters: usedParametersValues },
+                      { ...chart, parameters: exploreParameters },
                       appliedDashboardFiltersBySourceId ?? {},
                       [explore],
                   )
                 : {
                       ...chart,
                       metricQuery,
-                      parameters: usedParametersValues,
+                      parameters: exploreParameters,
                   },
         });
     }, [
         onExplore,
         chart,
         metricQuery,
-        usedParametersValues,
+        exploreParameters,
         appliedDashboardFiltersBySourceId,
         explore,
     ]);

@@ -4,6 +4,7 @@ import {
     getParameterDataDefaults,
     isDataDefaultUnavailable,
     withDataDefault,
+    withoutDataDefaults,
 } from './parameterDataDefaults';
 
 const dataDefault: LightdashProjectParameter = {
@@ -91,5 +92,19 @@ describe('isDataDefaultUnavailable', () => {
         expect(
             isDataDefaultUnavailable({ label: 'Status', type: 'string' }, null),
         ).toBe(false);
+    });
+});
+
+describe('withoutDataDefaults', () => {
+    it('leaves looked-up values out of what Explore receives and keeps the rest', () => {
+        expect(
+            withoutDataDefaults(
+                { as_of: '2026-03-03', region: 'EU', plain: 'x' },
+                { as_of: '2026-03-03', status: null },
+            ),
+        ).toEqual({ region: 'EU', plain: 'x' });
+        expect(withoutDataDefaults(undefined, { as_of: '2026-03-03' })).toBe(
+            undefined,
+        );
     });
 });
