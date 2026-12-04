@@ -58,4 +58,10 @@ describe.each([
             },
         ]);
     });
+
+    test('rejects a long string without reading each character', () => {
+        const start = performance.now();
+        expect(errorFor('x'.repeat(5_000_000))).toHaveLength(1);
+        expect(performance.now() - start).toBeLessThan(1000);
+    });
 });

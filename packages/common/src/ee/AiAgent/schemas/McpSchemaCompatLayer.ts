@@ -25,15 +25,23 @@ const scoreOption = (option: unknown, input: unknown): number => {
             ...option.options.map((inner) => scoreOption(inner, input)),
         );
     }
-    if (!(option instanceof z.ZodObject)) return 0;
-    const shape = new Map<string, z.ZodType>(Object.entries(option.shape));
-    return Object.entries(Object(input)).reduce((score, [key, value]) => {
-        const field = shape.get(key);
-        if (!field) return score;
-        return (
-            score + (isTag(field) && field.safeParse(value).success ? 100 : 1)
-        );
-    }, 0);
+    if (
+        !(option instanceof z.ZodObject) ||
+        typeof input !== 'object' ||
+        input === null
+    ) {
+        return 0;
+    }
+    return Object.entries<z.ZodType>(option.shape).reduce(
+        (score, [key, field]) => {
+            if (!Object.hasOwn(input, key)) return score;
+            const isSentTag =
+                isTag(field) &&
+                field.safeParse(Reflect.get(input, key)).success;
+            return score + (isSentTag ? 100 : 1);
+        },
+        0,
+    );
 };
 
 /** False when the option refuses the value as a whole, such as an array for a record. */
