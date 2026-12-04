@@ -3011,6 +3011,59 @@ describe('in the current period bounds (toDate / excludeToday)', () => {
         });
     });
 
+    // Nuuk skips 23:00 on 27 March; Havana repeats 00:00 on 2 November.
+    test.each([
+        {
+            name: 'current day, skipped 23:00',
+            timezone: 'America/Nuuk',
+            now: '2027-03-27T12:00:00Z',
+            settings: { unitOfTime: UnitOfTime.days },
+            until: '2027-03-28 00:59:59+00:00',
+        },
+        {
+            name: 'month to yesterday, skipped 23:00',
+            timezone: 'America/Nuuk',
+            now: '2027-03-28T12:00:00Z',
+            settings: {
+                unitOfTime: UnitOfTime.months,
+                toDate: true,
+                excludeToday: true,
+            },
+            until: '2027-03-28 00:59:59+00:00',
+        },
+        {
+            name: 'month to yesterday, repeated 00:00',
+            timezone: 'America/Havana',
+            now: '2025-11-02T12:00:00Z',
+            settings: {
+                unitOfTime: UnitOfTime.months,
+                toDate: true,
+                excludeToday: true,
+            },
+            until: '2025-11-02 03:59:59+00:00',
+        },
+    ])(
+        'ends at the last instant of the day: $name',
+        ({ timezone, now, settings, until }) => {
+            vi.setSystemTime(new Date(now).getTime());
+            expect(
+                renderDateFilterSql({
+                    dimensionSql: 'event_date',
+                    filter: {
+                        id: 'id',
+                        target: {},
+                        operator: FilterOperator.IN_THE_CURRENT,
+                        values: [1],
+                        settings,
+                    },
+                    adapterType: SupportedDbtAdapter.POSTGRES,
+                    timezone,
+                    boundaryDateFormatter: formatTimestamp,
+                }),
+            ).toContain(`<= ('${until}')`);
+        },
+    );
+
     test('today is computed in the query timezone', () => {
         vi.setSystemTime(new Date('04 Apr 2020 23:30:00 GMT').getTime());
         expect(

@@ -601,11 +601,15 @@ const renderDateOrTimestampFilterSql = ({
             now().startOf(unitOfTime).utc().toDate(),
         );
         const bounds = getCurrentPeriodBounds(settings);
-        const untilMoment = bounds.toDate
-            ? now()
-                  .subtract(bounds.excludeToday ? 1 : 0, 'day')
-                  .endOf('day')
-            : now().endOf(unitOfTime);
+        const lastUnit = bounds.toDate ? UnitOfTime.days : unitOfTime;
+        // Next period's start minus 1 ms: 23:59 can be skipped or repeated.
+        const untilMoment = now()
+            .startOf(lastUnit)
+            .subtract(bounds.excludeToday ? 1 : 0, lastUnit)
+            .startOf(lastUnit)
+            .add(1, lastUnit)
+            .startOf(lastUnit)
+            .subtract(1, 'millisecond');
         const untilDate = boundaryFormatter(untilMoment.utc().toDate());
 
         const castedFromDate = castValue(fromDate);
