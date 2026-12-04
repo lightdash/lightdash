@@ -5,6 +5,7 @@ import {
     DbtProjectType,
     FeatureFlags,
     LightdashMode,
+    NOTIFICATION_SETTINGS_PATH,
     NotificationCategory,
     NotificationChannelId,
     ProjectType,
@@ -795,6 +796,32 @@ describe('Notifications settings route', () => {
         expect(
             await screen.findByRole('switch', { name: 'Email for comments' }),
         ).toBeInTheDocument();
+    });
+
+    it('opens My notifications for everyone', async () => {
+        nock(BASE_API_URL)
+            .get('/api/v1/user/me/notification-preferences')
+            .reply(200, {
+                status: 'ok',
+                results: [
+                    {
+                        category: NotificationCategory.COMMENTS,
+                        channel: NotificationChannelId.EMAIL,
+                        status: 'on',
+                    },
+                ],
+            });
+        renderSettings('', [viewProject], true, NOTIFICATION_SETTINGS_PATH);
+
+        expect(
+            await screen.findByRole('heading', { name: 'My notifications' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: 'My notifications' }),
+        ).toHaveAttribute('href', NOTIFICATION_SETTINGS_PATH);
+        expect(
+            await screen.findByRole('switch', { name: 'Email for comments' }),
+        ).toBeChecked();
     });
 
     it('sends everyone else to Profile', async () => {

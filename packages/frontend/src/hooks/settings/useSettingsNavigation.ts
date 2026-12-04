@@ -1,5 +1,9 @@
 import { subject } from '@casl/ability';
-import { AGENT_IDENTITY_SETTINGS_PATH, LightdashMode } from '@lightdash/common';
+import {
+    AGENT_IDENTITY_SETTINGS_PATH,
+    LightdashMode,
+    NOTIFICATION_SETTINGS_PATH,
+} from '@lightdash/common';
 import {
     IconApps,
     IconBell,
@@ -147,6 +151,21 @@ export const useSettingsNavigation = (
                 exact: true,
             });
         }
+
+        yourSettings.push({
+            label: 'My notifications',
+            to: NOTIFICATION_SETTINGS_PATH,
+            icon: IconBell,
+            keywords: [
+                'email',
+                'comments',
+                'mentions',
+                'alerts',
+                'unsubscribe',
+            ],
+            children: [],
+            exact: true,
+        });
 
         yourSettings.push({
             label: 'My warehouse connections',

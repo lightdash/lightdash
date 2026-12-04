@@ -7,9 +7,9 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import nock from 'nock';
 import { describe, expect, it } from 'vitest';
-import OrganizationNotificationDefaults from '.';
 import { BASE_API_URL } from '../../../api';
 import { renderWithProviders } from '../../../testing/testUtils';
+import { OrganizationNotificationPreferences } from './OrganizationNotificationPreferences';
 
 const PATH = '/api/v1/org/notification-preferences';
 
@@ -33,11 +33,11 @@ const renderDefaults = (
 ) => {
     nock(BASE_API_URL).get(PATH).reply(200, commentEmails(overrides));
     renderWithProviders(
-        <OrganizationNotificationDefaults organizationName="Jaffle Shop" />,
+        <OrganizationNotificationPreferences organizationName="Jaffle Shop" />,
     );
 };
 
-describe('OrganizationNotificationDefaults', () => {
+describe('OrganizationNotificationPreferences', () => {
     it('turns comment emails on for the whole organization', async () => {
         nock(BASE_API_URL)
             .patch(PATH, {

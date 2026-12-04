@@ -9,6 +9,7 @@ import {
     Notification,
     NotificationChannelId,
     notificationEventSchema,
+    ParameterError,
     SCHEDULER_TASKS,
     type HandleNotificationEventPayload,
     type NotificationCategory,
@@ -21,6 +22,7 @@ import {
     type OrganizationNotificationPreference,
     type RegisteredAccount,
     type SessionUser,
+    type UserNotificationPreference,
     type UUID,
 } from '@lightdash/common';
 import * as Sentry from '@sentry/node';
@@ -303,6 +305,54 @@ export class NotificationsService extends BaseService {
             preference,
         );
         return this.getPreferencesWithAvailability(organizationUuid);
+    }
+
+    private static getUserInOrganization(account: RegisteredAccount) {
+        const { organizationUuid } = account.organization;
+        if (!organizationUuid) throw new ForbiddenError();
+        return { organizationUuid, userUuid: account.user.userUuid };
+    }
+
+    async getUserPreferences(
+        account: RegisteredAccount,
+    ): Promise<UserNotificationPreference[]> {
+        const user = NotificationsService.getUserInOrganization(account);
+        const preferences =
+            await this.notificationPreferencesModel.getUserPreferences(user);
+        return Promise.all(
+            preferences.map(async (preference) => {
+                const isAvailable = await this.channels[
+                    preference.channel
+                ].isAvailable(user.organizationUuid);
+                return isAvailable
+                    ? preference
+                    : { ...preference, status: 'channel_unavailable' };
+            }),
+        );
+    }
+
+    async updateUserPreference(
+        account: RegisteredAccount,
+        preference: NotificationPreference,
+    ): Promise<UserNotificationPreference[]> {
+        const user = NotificationsService.getUserInOrganization(account);
+        const current =
+            await this.notificationPreferencesModel.getUserPreferences(user);
+        if (
+            current.some(
+                ({ category, channel, status }) =>
+                    category === preference.category &&
+                    channel === preference.channel &&
+                    status === 'off_for_organization',
+            )
+        ) {
+            throw new ParameterError('This is off for everyone');
+        }
+        await this.notificationPreferencesModel.updateUserPreference(
+            user,
+            preference,
+        );
+        return this.getUserPreferences(account);
     }
 
     async getNotifications(

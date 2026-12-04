@@ -1,15 +1,12 @@
-import {
-    NotificationCategory,
-    NotificationChannelId,
-    type ApiNotificationPreferencesResponse,
-} from '@lightdash/common';
+import { NotificationCategory, NotificationChannelId } from '@lightdash/common';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { type ApiClient } from '../helpers/api-client';
 import { login } from '../helpers/auth';
 
-const url = '/api/v1/org/notification-preferences';
-
-describe('Organization notification preferences', () => {
+describe.each([
+    '/api/v1/org/notification-preferences',
+    '/api/v1/user/me/notification-preferences',
+])('%s', (url) => {
     let admin: ApiClient;
 
     beforeAll(async () => {
@@ -23,7 +20,7 @@ describe('Organization notification preferences', () => {
         [422, { channel: 'unknown' }],
         [422, { channel: null }],
     ])('answers %i to %o and changes nothing', async (status, invalid) => {
-        const before = await admin.get<ApiNotificationPreferencesResponse>(url);
+        const before = await admin.get<{ results: unknown }>(url);
 
         const response = await admin.patch(
             url,
@@ -37,7 +34,7 @@ describe('Organization notification preferences', () => {
         );
 
         expect(response.status).toBe(status);
-        const after = await admin.get<ApiNotificationPreferencesResponse>(url);
+        const after = await admin.get<{ results: unknown }>(url);
         expect(after.body.results).toEqual(before.body.results);
     });
 });

@@ -281,6 +281,7 @@ describe('Demo mode settings navigation', () => {
         expect(labels(sections, 'your-settings')).toEqual([
             'Profile',
             'Password',
+            'My notifications',
             'My warehouse connections',
             'My agent identity',
             'Personal access tokens',

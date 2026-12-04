@@ -70,8 +70,9 @@ import LimitsPanel from '../components/UserSettings/LimitsPanel';
 import { MyAgentConnectionsPanel } from '../components/UserSettings/MyAgentConnectionsPanel';
 import MyAppsPanel from '../components/UserSettings/MyAppsPanel';
 import { MyWarehouseConnectionsPanel } from '../components/UserSettings/MyWarehouseConnectionsPanel';
+import { MyNotificationPreferences } from '../components/UserSettings/NotificationPreferences/MyNotificationPreferences';
+import { OrganizationNotificationPreferences } from '../components/UserSettings/NotificationPreferences/OrganizationNotificationPreferences';
 import OAuthClientsPanel from '../components/UserSettings/OAuthClientsPanel';
-import OrganizationNotificationDefaults from '../components/UserSettings/OrganizationNotificationDefaults';
 import OrganizationPanel from '../components/UserSettings/OrganizationPanel';
 import AccountLinkingPanel from '../components/UserSettings/OrganizationSso/AccountLinkingPanel';
 import AzureAdSsoPanel from '../components/UserSettings/OrganizationSso/AzureAdSsoPanel';
@@ -277,6 +278,17 @@ const Settings: FC = () => {
                 ),
             },
             {
+                path: '/notifications',
+                element: (
+                    <SettingsPage
+                        title="My notifications"
+                        description="Notifications always show up in the app. Choose which ones you also get by email."
+                    >
+                        <MyNotificationPreferences />
+                    </SettingsPage>
+                ),
+            },
+            {
                 path: '*',
                 element: <Navigate to="/generalSettings/profile" />,
             },
@@ -355,9 +367,9 @@ const Settings: FC = () => {
                 element: (
                     <SettingsPage
                         title="Notifications"
-                        description={`Notifications always show up in the app. Choose which ones are also emailed to everyone in ${organization.name}.`}
+                        description={`Notifications always show up in the app. Choose which ones people in ${organization.name} also get by email. People can turn these emails off for themselves.`}
                     >
-                        <OrganizationNotificationDefaults
+                        <OrganizationNotificationPreferences
                             organizationName={organization.name}
                         />
                     </SettingsPage>
