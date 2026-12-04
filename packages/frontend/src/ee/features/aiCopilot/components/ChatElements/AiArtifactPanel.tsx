@@ -25,6 +25,7 @@ import { useInfiniteQueryResults } from '../../../../../hooks/useQueryResults';
 import { useServerFeatureFlag } from '../../../../../hooks/useServerOrClientFeatureFlag';
 import useApp from '../../../../../providers/App/useApp';
 import useIsEmbedded from '../../../../providers/Embed/useIsEmbedded';
+import { useUiStrings } from '../../../../providers/Embed/useUiStrings';
 import { getAiAgentArtifactResultsUrl } from '../../hooks/aiAgentRouting';
 import { useChatArtifactsUrl } from '../../hooks/chatEndpoints';
 import {
@@ -80,6 +81,7 @@ type AiArtifactPanelProps = {
 const AiArtifactPanelContent: FC<AiArtifactPanelProps> = memo(
     ({ artifact, showCloseButton = true, variant = 'floating' }) => {
         const dispatch = useAiAgentStoreDispatch();
+        const getUiString = useUiStrings();
         const { data: health } = useHealth();
 
         const {
@@ -413,7 +415,10 @@ const AiArtifactPanelContent: FC<AiArtifactPanelProps> = memo(
                     onAddToChat={
                         canEditThread ? composerNodeChat.addToChat : null
                     }
-                    title={artifactData.title ?? 'Composer query results'}
+                    title={
+                        artifactData.title ??
+                        getUiString('aiAgent.composer.resultsTitle')
+                    }
                     description={artifactData.description ?? null}
                     isRevision={isRevision}
                     config={composerConfig}

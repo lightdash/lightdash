@@ -1993,7 +1993,7 @@ export class AiAgentService extends BaseService {
                     }
                     if (!agent.enableComposerQueries) {
                         throw new ForbiddenError(
-                            'This agent does not have composer queries enabled, so it cannot query attached sources',
+                            'This agent does not have Fusion Queries enabled, so it cannot query attached sources',
                         );
                     }
                     if (
@@ -2112,7 +2112,7 @@ export class AiAgentService extends BaseService {
                     // Composer charts do not draw in embeds.
                     if (allowedSpaces) {
                         throw new ForbiddenError(
-                            'Composer charts are not available in embedded AI',
+                            'Fusion Queries are not available in embedded AI',
                         );
                     }
                     if (
@@ -2121,7 +2121,7 @@ export class AiAgentService extends BaseService {
                             organizationUuid: agent.organizationUuid,
                         }))
                     ) {
-                        throw new NotFoundError('Composer chart not found');
+                        throw new NotFoundError('Fusion query not found');
                     }
                     // Checks view through the chart's dashboard.
                     await this.composerChartService.get(
@@ -3415,7 +3415,7 @@ export class AiAgentService extends BaseService {
                 });
                 if (!composeSqlRunner.enabled) {
                     throw new ForbiddenError(
-                        'Composer queries must be enabled to compare query paths',
+                        'Fusion Queries must be enabled to compare query paths',
                     );
                 }
                 if (!agent.enableDataAccess) {
@@ -11673,7 +11673,7 @@ export class AiAgentService extends BaseService {
                     );
                     if (!submission) {
                         throw new UnexpectedServerError(
-                            'Composer chart stage was not submitted',
+                            'Fusion query chart stage was not submitted',
                         );
                     }
                     return { status: 'ok', queryUuid: submission.queryUuid };
@@ -12560,7 +12560,7 @@ export class AiAgentService extends BaseService {
             ))
         ) {
             throw new NotFoundError(
-                `Composer chart not found in project: ${update.savedComposerChartUuid}`,
+                `Fusion query not found in project: ${update.savedComposerChartUuid}`,
             );
         }
 
@@ -12642,7 +12642,7 @@ export class AiAgentService extends BaseService {
             artifact.chartConfig.schemaVersion !== 1
         ) {
             throw new ParameterError(
-                'Viz config can only be updated on v1 composer artifacts',
+                'Viz config can only be updated on v1 Fusion query artifacts',
             );
         }
 

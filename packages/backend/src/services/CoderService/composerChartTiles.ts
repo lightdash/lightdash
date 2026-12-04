@@ -65,12 +65,12 @@ export const resolveComposerChartTiles = (
             'chartSlug'
         >;
         if (chartSlug !== null && typeof chartSlug !== 'string') {
-            throw new ParameterError('A composer chart tile needs a chartSlug');
+            throw new ParameterError('A Fusion query tile needs a chartSlug');
         }
         const chart = chartSlug === null ? null : charts.get(chartSlug);
         if (chart === undefined) {
             throw new NotFoundError(
-                `Composer chart "${chartSlug}" was not found in this project. Upload it first, then re-upload this dashboard.`,
+                `Fusion query "${chartSlug}" was not found in this project. Upload it first, then re-upload this dashboard.`,
             );
         }
         if (
@@ -78,7 +78,7 @@ export const resolveComposerChartTiles = (
             chart.owner.dashboardUuid !== dashboardUuid
         ) {
             throw new ParameterError(
-                `Composer chart "${chartSlug}" belongs to another dashboard`,
+                `Fusion query "${chartSlug}" belongs to another dashboard`,
             );
         }
         const chartUuid = chart?.uuid ?? null;
@@ -86,7 +86,7 @@ export const resolveComposerChartTiles = (
             const left = keepable.get(chartUuid) ?? 0;
             if (left === 0) {
                 throw new ForbiddenError(
-                    `Composer charts are not enabled for this organization, so ${chartSlug === null ? 'a composer chart tile whose chart was deleted' : `composer chart tile "${chartSlug}"`} cannot be added`,
+                    `Fusion Queries are not enabled for this organization, so ${chartSlug === null ? 'a Fusion query tile whose chart was deleted' : `Fusion query tile "${chartSlug}"`} cannot be added`,
                     { featureFlagId: FeatureFlags.ComposerCharts },
                 );
             }

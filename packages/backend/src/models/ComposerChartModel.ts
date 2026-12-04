@@ -81,7 +81,7 @@ const toOwner = (uuid: string, row: OwnerColumns): ComposerChartOwner => {
         return { type: 'space', spaceUuid: row.space_uuid };
     }
     throw new UnexpectedServerError(
-        `Composer chart ${uuid} does not have exactly one owner`,
+        `Fusion query ${uuid} does not have exactly one owner`,
     );
 };
 
@@ -156,7 +156,7 @@ export class ComposerChartModel {
             .where('composer_chart_uuid', uuid)
             .whereNull('deleted_at')
             .first();
-        if (!row) throw new NotFoundError('Composer chart not found');
+        if (!row) throw new NotFoundError('Fusion query not found');
         return { projectUuid: row.project_uuid, owner: toOwner(uuid, row) };
     }
 
@@ -174,7 +174,7 @@ export class ComposerChartModel {
                 .whereNull('deleted_at');
             if (count !== 1) {
                 throw new ConflictError(
-                    'This composer chart moved or was deleted. Reload and try again.',
+                    'This Fusion query moved or was deleted. Reload and try again.',
                 );
             }
         }
@@ -211,7 +211,7 @@ export class ComposerChartModel {
             .whereNull('deleted_at');
         if (count !== 1) {
             throw new ConflictError(
-                'This composer chart moved or was deleted. Reload and try again.',
+                'This Fusion query moved or was deleted. Reload and try again.',
             );
         }
 
@@ -242,7 +242,7 @@ export class ComposerChartModel {
                   });
         if (count !== 1) {
             throw new ConflictError(
-                'This composer chart moved or was deleted. Reload and try again.',
+                'This Fusion query moved or was deleted. Reload and try again.',
             );
         }
 
@@ -284,7 +284,7 @@ export class ComposerChartModel {
             .where(`${ComposerChartsTableName}.composer_chart_uuid`, uuid)
             .whereNotNull(`${ComposerChartsTableName}.deleted_at`)
             .first();
-        if (!row) throw new NotFoundError('Deleted composer chart not found');
+        if (!row) throw new NotFoundError('Deleted Fusion query not found');
         return {
             projectUuid: row.project_uuid,
             organizationUuid: row.organization_uuid,
@@ -311,7 +311,7 @@ export class ComposerChartModel {
                 .first();
             if (!space) {
                 throw new ConflictError(
-                    "This composer chart's space is deleted. Restore the space first.",
+                    "This Fusion query's space is deleted. Restore the space first.",
                 );
             }
             const count = await trx(ComposerChartsTableName)
@@ -322,7 +322,7 @@ export class ComposerChartModel {
                 .update({ deleted_at: null, deleted_by_user_uuid: null });
             if (count !== 1) {
                 throw new ConflictError(
-                    'This composer chart moved or was restored. Reload and try again.',
+                    'This Fusion query moved or was restored. Reload and try again.',
                 );
             }
         });
@@ -342,7 +342,7 @@ export class ComposerChartModel {
             .delete();
         if (count !== 1) {
             throw new ConflictError(
-                'This composer chart moved or was restored. Reload and try again.',
+                'This Fusion query moved or was restored. Reload and try again.',
             );
         }
 
@@ -432,7 +432,7 @@ export class ComposerChartModel {
                 .whereNull(`${ComposerChartsTableName}.deleted_at`)
                 .orderBy(`${ComposerChartVersionsTableName}.created_at`, 'desc')
                 .first();
-            if (!source) throw new NotFoundError('Composer chart not found');
+            if (!source) throw new NotFoundError('Fusion query not found');
             const slug = await generateUniqueSlugScopedToProject(
                 trx,
                 source.project_uuid,
@@ -823,7 +823,7 @@ export class ComposerChartModel {
             chart = parseComposerStoredChart(row.chart);
         } catch (e) {
             throw new UnexpectedServerError(
-                `Stored composer chart ${uuid} cannot be read: ${
+                `Stored Fusion query ${uuid} cannot be read: ${
                     e instanceof Error ? e.message : String(e)
                 }`,
             );
@@ -851,7 +851,7 @@ export class ComposerChartModel {
         const row = await this.latestVersionQuery()
             .where(`${ComposerChartsTableName}.composer_chart_uuid`, uuid)
             .first();
-        if (!row) throw new NotFoundError('Composer chart not found');
+        if (!row) throw new NotFoundError('Fusion query not found');
         return ComposerChartModel.toComposerChart(row);
     }
 
@@ -881,7 +881,7 @@ export class ComposerChartModel {
                 : query.where('slug', composerChartUuidOrSlug)
         ).first();
         if (!row || row.deleted_at !== null) {
-            throw new NotFoundError('Composer chart not found');
+            throw new NotFoundError('Fusion query not found');
         }
         return row.composer_chart_uuid;
     }
@@ -922,7 +922,7 @@ export class ComposerChartModel {
             .where(`${ComposerChartsTableName}.composer_chart_uuid`, uuid)
             .whereNull(`${SpaceTableName}.deleted_at`)
             .first();
-        if (!row) throw new NotFoundError('Composer chart not found');
+        if (!row) throw new NotFoundError('Fusion query not found');
         return {
             ...ComposerChartModel.toComposerChart(row),
             space: { uuid: row.owner_space_uuid, name: row.owner_space_name },
@@ -1078,7 +1078,7 @@ export class ComposerChartModel {
                       .whereNull('deleted_at'));
             if (count !== 1) {
                 throw new ConflictError(
-                    'This composer chart moved or was deleted. Reload and try again.',
+                    'This Fusion query moved or was deleted. Reload and try again.',
                 );
             }
             await trx(ComposerChartVersionsTableName).insert({

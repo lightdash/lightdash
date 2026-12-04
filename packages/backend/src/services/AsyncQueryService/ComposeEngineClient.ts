@@ -28,13 +28,13 @@ export const EXTERNAL_SOURCES_QUERY_INSTANCE_CACHE_KEY =
 export const EXTERNAL_SOURCES_OBJECT_PREFIX = 'external-sources/';
 
 export const COMPOSE_ENGINE_MISSING_RESULTS_STORAGE_MESSAGE =
-    'The compose engine needs results storage to read referenced query results. Set S3_ENDPOINT, S3_BUCKET and S3_REGION, or the RESULTS_S3_* overrides.';
+    'The Fusion Query Engine needs results storage to read referenced query results. Set S3_ENDPOINT, S3_BUCKET and S3_REGION, or the RESULTS_S3_* overrides.';
 
 export const COMPOSE_ENGINE_MISSING_EXTERNAL_SOURCES_STORAGE_MESSAGE =
     'External sources need the pre-aggregates S3 configuration (PRE_AGGREGATE_RESULTS_S3_*) to read their ingested files.';
 
 export const COMPOSE_ENGINE_MISSING_CA_BUNDLE_MESSAGE =
-    'The compose engine reads object storage over HTTPS but found no CA certificate bundle to verify it with. Install ca-certificates in the image, or set SSL_CERT_FILE to a PEM bundle.';
+    'The Fusion Query Engine reads object storage over HTTPS but found no CA certificate bundle to verify it with. Install ca-certificates in the image, or set SSL_CERT_FILE to a PEM bundle.';
 
 const SCOPED_SESSION_RESOURCE_LIMITS: DuckdbResourceLimits = {
     memoryLimit: '512MB',

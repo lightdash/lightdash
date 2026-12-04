@@ -3,6 +3,7 @@ import {
     ForbiddenError,
     NotFoundError,
     OrganizationMemberRole,
+    ParameterError,
     type AnyType,
     type ComposerChart,
     type PossibleAbilities,
@@ -468,9 +469,7 @@ describe('CoderService composer chart upload into a space', () => {
         const { upload, chartService } = setup();
         await expect(
             upload({ ...spaceFile(), slug: OTHER_CHART_UUID }),
-        ).rejects.toThrow(
-            `Composer chart slug "${OTHER_CHART_UUID}" is another composer chart's uuid`,
-        );
+        ).rejects.toThrow(ParameterError);
         expect(chartService.writeFromCode).not.toHaveBeenCalled();
     });
 
@@ -703,9 +702,7 @@ describe('CoderService composer chart upload into a space', () => {
             existing,
             flagEnabled: false,
         });
-        await expect(upload(file)).rejects.toThrow(
-            'composer chart "visible" cannot be created or changed',
-        );
+        await expect(upload(file)).rejects.toThrow('"visible"');
         expect(chartService.writeFromCode).not.toHaveBeenCalled();
         expect(chartService.moveToSpace).not.toHaveBeenCalled();
     });

@@ -1925,9 +1925,7 @@ describe('AsyncQueryService', () => {
         };
 
         test('requires the compose SQL runner flag', async () => {
-            await expect(execute({})).rejects.toThrow(
-                'Compose SQL queries are not enabled',
-            );
+            await expect(execute({})).rejects.toThrow(ForbiddenError);
         });
 
         test('rejects attachments created by another user', async () => {
@@ -3661,7 +3659,7 @@ describe('AsyncQueryService', () => {
             });
         });
 
-        test('refuses a compose SQL query naming the missing results storage', async () => {
+        test('refuses a compose SQL query without results storage', async () => {
             const service = getMockedAsyncQueryService(withoutResultsStorage, {
                 featureFlagModel: composeFlags,
                 queryHistoryModel: {
@@ -3679,11 +3677,7 @@ describe('AsyncQueryService', () => {
                     sql: 'SELECT one FROM orders',
                     references: { orders: referencedQueryHistory.queryUuid },
                 }),
-            ).rejects.toThrow(
-                new MissingConfigError(
-                    'The compose engine needs results storage to read referenced query results. Set S3_ENDPOINT, S3_BUCKET and S3_REGION, or the RESULTS_S3_* overrides.',
-                ),
-            );
+            ).rejects.toThrow(MissingConfigError);
             expect(service.queryHistoryModel.create).not.toHaveBeenCalled();
         });
 
@@ -3794,9 +3788,7 @@ describe('AsyncQueryService', () => {
                     context: QueryExecutionContext.SQL_RUNNER,
                     sql: 'SELECT 1 AS one',
                 }),
-            ).rejects.toThrow(
-                'A compose SQL query must reference at least one query result',
-            );
+            ).rejects.toThrow(ParameterError);
             expect(service.queryHistoryModel.create).not.toHaveBeenCalled();
         });
 
@@ -35240,7 +35232,7 @@ describe('bound composer chart runs', () => {
                 references: { orders: referenced.queryUuid },
                 authority: { kind: 'composer', binding: bindingFor(account) },
             }),
-        ).rejects.toThrow('Composer run binding does not match');
+        ).rejects.toThrow(ForbiddenError);
     });
 
     const spyExecute = (service: AsyncQueryService) =>

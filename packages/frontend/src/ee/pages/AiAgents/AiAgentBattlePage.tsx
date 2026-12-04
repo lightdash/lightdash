@@ -21,7 +21,7 @@ const battleLabels: Record<AiAgentBattleProfile | 'A' | 'B', string> = {
     luna: 'Baseline',
     baseline: 'Baseline',
     classic: 'Classic',
-    composer: 'Composer',
+    composer: 'Fusion Queries',
     A: 'A',
     B: 'B',
 };

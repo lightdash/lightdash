@@ -1,5 +1,9 @@
 # Composer queries
 
+Users know the feature as **Fusion Queries**, a composer chart as a **Fusion
+query** and the compose engine as the **Fusion Query Engine**. Code and
+identifiers keep the composer names below.
+
 A pipeline of queries across sources, submitted together by the AI agent,
 with DuckDB joining or transforming the results of the other queries. The
 result is shown in the thread as a chart artifact with the pipeline beside it.

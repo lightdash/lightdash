@@ -118,7 +118,7 @@ export const getSqlChartContextItemLabel = (
 
 export const getComposerChartContextItemLabel = (
     item: Extract<AiPromptContextItem, { type: 'composer_chart' }>,
-): string => item.displayName ?? item.composerChartSlug ?? 'Composer chart';
+): string => item.displayName ?? item.composerChartSlug ?? 'Fusion query';
 
 export const getDataAppContextItemName = (
     item: Pick<
