@@ -45,6 +45,17 @@ export type LiveSourceExploreFields = {
     fields: LiveSourceField[];
 };
 
+/** A table of a live source's catalog, with the explores that read it. */
+export type LiveSourceCatalogTable = {
+    /** The table's key, which a model's `sql_from` names. */
+    name: string;
+    label: string;
+    description: string;
+    columnCount: number;
+    /** Explores that read the table, in use or not. */
+    exploreNames: string[];
+};
+
 export type LiveSourceFields = {
     /** The first explore, which `fields` lists. */
     exploreName: string;
@@ -55,6 +66,8 @@ export type LiveSourceFields = {
     fields: LiveSourceField[];
     /** Every explore of the source, in use or not, the first one included. */
     explores: LiveSourceExploreFields[];
+    /** Every table of the source's catalog. */
+    tables: LiveSourceCatalogTable[];
 };
 
 export type ApiLiveSourceFieldsResponse = {
