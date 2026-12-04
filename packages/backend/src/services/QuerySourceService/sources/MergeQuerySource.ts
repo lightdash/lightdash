@@ -171,6 +171,7 @@ export class MergeQuerySource implements QuerySourceClient {
                             ?.title ?? id,
                     ]),
                 ),
+                dateRangeNow: args.dateRangeNow,
             });
             return { mergeQuery, compiled, parameters };
         })();

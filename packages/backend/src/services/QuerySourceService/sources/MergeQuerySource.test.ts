@@ -99,6 +99,20 @@ describe('MergeQuerySource', () => {
         ]);
     });
 
+    it("compiles the merge at the run's moment", async () => {
+        const { source, compileComposerMerge } = createSource();
+        const dateRangeNow = new Date('2026-12-04T23:59:59Z');
+
+        await source.validateQuery({
+            ...args(merge, [orders, payments, merge]),
+            dateRangeNow,
+        });
+
+        expect(compileComposerMerge).toHaveBeenCalledWith(
+            expect.objectContaining({ dateRangeNow }),
+        );
+    });
+
     it('compiles the merge of the source nodes under their node ids, once', async () => {
         const { source, compileComposerMerge, submitComposerMergeJoin } =
             createSource();

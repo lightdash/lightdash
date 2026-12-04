@@ -10809,6 +10809,8 @@ export class ProjectService
             userAttributeOverrides,
             intrinsicUserAttributeOverrides,
         } = args;
+        // Sources compile in parallel, so they share one moment
+        const dateRangeNow = args.dateRangeNow ?? new Date();
 
         const authority = args.authority ?? REQUEST_AUTHORITY;
         switch (authority.kind) {
@@ -11145,7 +11147,7 @@ export class ProjectService
                     userAttributeOverrides,
                     intrinsicUserAttributeOverrides,
                     usePreAggregateCache: false,
-                    dateRangeNow: args.dateRangeNow,
+                    dateRangeNow,
                 });
                 // The single-query path refuses to run with an unvalued
                 // parameter; the compile-for-embedding path only warns.

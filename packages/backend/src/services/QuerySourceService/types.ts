@@ -59,6 +59,8 @@ export type ValidateSourceQueryArgs = SourceQueryExecutionContext & {
     projectUuid: string;
     query: SourceQuery;
     submission: SubmittedSourceQueries;
+    /** The moment the run's relative ranges resolve against, shared with its submits */
+    dateRangeNow?: Date;
 };
 
 export type SubmitSourceQueryArgs = SourceQueryExecutionContext & {

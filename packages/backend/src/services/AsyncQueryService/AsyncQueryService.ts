@@ -16728,6 +16728,7 @@ export class AsyncQueryService extends ProjectService {
         sourceTitleById,
         dateZoomBySourceId,
         authority,
+        dateRangeNow,
     }: {
         authority: RequestAuthority | ComposerAuthority;
         account: Account;
@@ -16739,6 +16740,7 @@ export class AsyncQueryService extends ProjectService {
         intrinsicUserAttributeOverrides: IntrinsicUserAttributes | null;
         sourceTitleById: Record<string, string>;
         dateZoomBySourceId: Record<string, DateZoom>;
+        dateRangeNow?: Date;
     }): Promise<RunnableCompiledMergeQuery> {
         const compiled = await this.compileMergeQuery({
             account,
@@ -16751,6 +16753,7 @@ export class AsyncQueryService extends ProjectService {
             dateZoomBySourceId,
             authority,
             sourcesRunAsNodes: true,
+            dateRangeNow,
         });
         if (!isRunnableCompiledMergeQuery(compiled)) {
             throw new ParameterError(

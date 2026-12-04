@@ -345,6 +345,45 @@ describe('QuerySourceService', () => {
             ).not.toHaveBeenCalled();
         });
 
+        it('gives a merge and its legs one moment to resolve ranges against', async () => {
+            const fakes = createRegistryWithFakes();
+            const validateQuery = vi.fn().mockResolvedValue(undefined);
+            fakes.registry.register({
+                ...createFakeSource(QuerySourceType.MERGE),
+                getQueryReferences: () => ['orders'],
+                validateQuery,
+            });
+            const { service } = createService(fakes.registry);
+
+            await service.executeSourceQueries({
+                ...executionContext,
+                account,
+                projectUuid,
+                queries: [
+                    {
+                        nodeId: 'orders',
+                        sourceType: QuerySourceType.SEMANTIC_LAYER,
+                        exploreName: 'orders',
+                        dimensions: [],
+                        metrics: [],
+                    },
+                    {
+                        sourceType: QuerySourceType.MERGE,
+                        sources: [{ nodeId: 'orders' }],
+                        joinKey: [],
+                        joinType: MergeJoinType.FULL,
+                    },
+                ],
+                context: QueryExecutionContext.MULTI_SOURCE_QUERY,
+            });
+
+            const [{ dateRangeNow }] = validateQuery.mock.calls[0];
+            expect(dateRangeNow).toBeInstanceOf(Date);
+            expect(fakes.semanticLayerSource.submitQuery).toHaveBeenCalledWith(
+                expect.objectContaining({ dateRangeNow }),
+            );
+        });
+
         it('submits a single query and generates a node id', async () => {
             const fakes = createRegistryWithFakes();
             const { service } = createService(fakes.registry);

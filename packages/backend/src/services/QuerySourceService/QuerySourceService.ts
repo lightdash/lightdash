@@ -594,6 +594,8 @@ export class QuerySourceService extends BaseService {
             ...query,
             nodeId,
         }));
+        // One moment for every node, so a merge compiles with its legs' dates
+        const runNow = dateRangeNow ?? new Date();
         await Promise.all(
             ordered.map(({ source, query }) =>
                 source.validateQuery?.({
@@ -607,6 +609,7 @@ export class QuerySourceService extends BaseService {
                     userAttributeOverrides,
                     intrinsicUserAttributeOverrides,
                     invalidateCache,
+                    dateRangeNow: runNow,
                 }),
             ),
         );
@@ -637,7 +640,7 @@ export class QuerySourceService extends BaseService {
                           null)
                         : null,
                 plan: plans[entry.nodeId] ?? null,
-                dateRangeNow,
+                dateRangeNow: runNow,
             });
             resolvedReferences[entry.nodeId] = queryUuid;
             submissions.push({
