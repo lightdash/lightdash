@@ -3021,6 +3021,54 @@ describe('render_chart with a custom chart type', () => {
         ).rejects.toThrow(ForbiddenError);
     });
 
+    it('formats custom chart rows with the dates the run resolved', async () => {
+        const { asyncQueryService } = setup();
+        const history = makeQueryHistory(
+            QueryHistoryStatus.READY,
+            QueryExecutionContext.MCP_RUN_METRIC_QUERY,
+            null,
+            { dimensions: ['orders_status'] },
+        );
+        asyncQueryService.getAsyncQueryHistory.mockResolvedValue({
+            ...history,
+            requestParameters: {
+                ...history.requestParameters,
+                resolvedDateRanges: {
+                    period: { start: '2026-11-27', end: '2026-12-03' },
+                },
+            },
+        });
+        asyncQueryService.getRawAsyncQueryResults.mockResolvedValue({
+            rows: [{ orders_status: 'completed', orders_orders_count: 42 }],
+            fields: {
+                ...fields,
+                orders_orders_count: {
+                    ...fields.orders_orders_count,
+                    format: '${ld.parameters.period.end=="2026-12-03"?"$":"€"}0,0',
+                },
+            },
+            pivotDetails: null,
+            displayTimezone: null,
+            truncated: false,
+        });
+
+        const result = await render(customChartConfig);
+
+        expect(result._meta?.result).toMatchObject({
+            customChartType: {
+                vizContext: {
+                    rows: [
+                        {
+                            orders_orders_count: {
+                                value: { raw: 42, formatted: '$42' },
+                            },
+                        },
+                    ],
+                },
+            },
+        });
+    });
+
     it('keeps built-in rendering free of the custom chart type payload', async () => {
         const { aiAgentToolsService } = setup();
 
