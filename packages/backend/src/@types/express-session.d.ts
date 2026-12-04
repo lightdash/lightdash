@@ -1,4 +1,5 @@
 import 'express-session';
+import { type DatabricksOAuthSession } from '../controllers/authentication/strategies/databricksOAuthFlow';
 import {
     type GoogleOAuthSession,
     type LinkedInAdsOAuthSession,
@@ -48,9 +49,7 @@ declare module 'express-session' {
             googleLiveSource?: GoogleOAuthSession;
             liveSourceReturnTo?: LiveSourceReturnTo;
             isPopup?: boolean | undefined;
-            databricks?: {
-                projectUuid?: string | undefined;
-            };
+            databricks?: DatabricksOAuthSession;
             redshiftAwsSso?: {
                 clientId: string;
                 clientSecret: string;

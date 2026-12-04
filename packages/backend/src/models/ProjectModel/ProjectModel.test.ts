@@ -3352,6 +3352,33 @@ describe('ProjectModel', () => {
             expect(result.oauthClientSecret).toBeUndefined();
         });
 
+        test('should NOT carry a Databricks service principal into another authentication type', () => {
+            const saved: CreateDatabricksCredentials = {
+                type: WarehouseTypes.DATABRICKS,
+                database: 'default',
+                serverHostName: 'adb-123.azuredatabricks.net',
+                httpPath: '/sql/1.0/warehouses/abc',
+                authenticationType: DatabricksAuthenticationType.OAUTH_M2M,
+                oauthClientId: 'service-principal-id',
+                oauthClientSecret: 'service-principal-secret',
+                refreshToken: 'saved-refresh-token',
+            };
+            const result = ProjectModel.mergeMissingWarehouseSecrets(
+                {
+                    ...saved,
+                    authenticationType: DatabricksAuthenticationType.OAUTH_U2M,
+                    oauthClientId: undefined,
+                    oauthClientSecret: undefined,
+                    refreshToken: undefined,
+                },
+                saved,
+            );
+
+            expect(result.oauthClientId).toBeUndefined();
+            expect(result.oauthClientSecret).toBeUndefined();
+            expect(result.refreshToken).toBe('saved-refresh-token');
+        });
+
         test('should merge Databricks secrets when serverHostName is unchanged', async () => {
             const completeDatabricksCredentials: CreateDatabricksCredentials = {
                 type: WarehouseTypes.DATABRICKS,
