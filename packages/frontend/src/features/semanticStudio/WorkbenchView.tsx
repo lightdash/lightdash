@@ -144,6 +144,7 @@ import { DBT_WORKFLOW, DRAFT_WORKFLOW, type Pane } from './workbenchWorkflows';
 import { ModelCodePair, WorkspaceDock } from './WorkspaceDock';
 import { WorkspaceMain } from './WorkspaceMain';
 import { WorkspaceRail } from './WorkspaceRail';
+import { type FilesTarget } from './workspaceShared';
 import { TABLE_PARAM, WorkspaceSlotsContext } from './workspaceState';
 
 dayjs.extend(relativeTime);
@@ -680,9 +681,8 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
             (hasWarehouse && modelled.length === 0 && !view.selected)) &&
         canBuildModels;
     const canNudge = canBuildModels && modelled.length === 0;
-    // A live source explore's YAML shows wherever a model's code can, the same way in every workflow
-    const isLiveCode =
-        canOpenCode && studioView === 'code' && liveCode !== null;
+    // A live source explore's YAML is read in the code view on every project, whatever its workflow
+    const isLiveCode = studioView === 'code' && liveCode !== null;
     const pane = ((): Pane => {
         if (studioView === 'workspaces') return 'workspaces';
         if (isCode || isLiveCode) return 'code';
@@ -739,7 +739,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
           }) => {
               dispatch(placeActions.moved({ codeModel: model || null }));
               setStudioParams(
-                  codeTab === 'sources' && !liveExploreNames.has(model)
+                  codeTab === 'sources'
                       ? {
                             [VIEW_PARAM]: 'sources',
                             // With no model open, the code view returns to the file last read there
@@ -766,6 +766,25 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
         pane === 'browse' &&
         workspaceTable === null &&
         (view.selected?.type === 'explore' || view.selected?.type === 'field');
+    const dockModelName = workspaceHasModel
+        ? (view.project.explores.find(
+              ({ id }) =>
+                  view.selected !== null &&
+                  'exploreId' in view.selected &&
+                  id === view.selected.exploreId,
+          )?.name ?? null)
+        : null;
+    const isLiveModelOpen =
+        dockModelName !== null && liveExploreNames.has(dockModelName);
+    // A live source explore's YAML is read here, never edited, so it opens without the project's code view
+    const openLiveCode = ({ model, field }: FilesTarget) => {
+        dispatch(placeActions.moved({ codeModel: model }));
+        setStudioParams({
+            [VIEW_PARAM]: 'code',
+            [FILE_PARAM]: model,
+            ...(field ? { [FIELD_PARAM]: field } : {}),
+        });
+    };
     // The model the open file belongs to: by the file's name, or the model it was opened from when a shared file does not say
     const workspaceFileModel =
         view.project.explores.find(
@@ -784,11 +803,10 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
             : undefined);
     // The dock carries the draft's actions wherever it shows; without it they stay in the sidebar
     const workspaceHasDock =
-        hasCodeView &&
-        (pane === 'browse' ||
-            pane === 'sources' ||
-            showsCodeRail ||
-            isLiveCode);
+        (hasCodeView &&
+            (pane === 'browse' || pane === 'sources' || showsCodeRail)) ||
+        (pane === 'browse' && isLiveModelOpen) ||
+        isLiveCode;
     const workspaceRailWith = (codeFiles: ReactElement | null) => (
         <WorkspaceRail
             codeFiles={codeFiles}
@@ -1229,14 +1247,6 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
         }
     };
 
-    const dockModelName = workspaceHasModel
-        ? (view.project.explores.find(
-              ({ id }) =>
-                  view.selected !== null &&
-                  'exploreId' in view.selected &&
-                  id === view.selected.exploreId,
-          )?.name ?? null)
-        : null;
     return (
         <DraftMarksContext.Provider value={draftMarks}>
             <LiveSourceManager
@@ -1479,16 +1489,17 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                     view={pane === 'browse' ? 'model' : 'code'}
                     projectUuid={view.project.id}
                     modelName={dockModelName}
+                    isLive={isLiveModelOpen || isLiveCode}
                     onOpenFiles={
-                        // No code to flip to on a raw table, or where every model was deployed from outside the app
-                        workspaceTable === null &&
-                        (!keepsDraft ||
-                            stored === undefined ||
-                            files.length > 0 ||
-                            (dockModelName !== null &&
-                                liveExploreNames.has(dockModelName)))
-                            ? workspaceGoToCode
-                            : null
+                        isLiveModelOpen
+                            ? openLiveCode
+                            : // No code to flip to on a raw table, or where every model was deployed from outside the app
+                              workspaceTable === null &&
+                                (!keepsDraft ||
+                                    stored === undefined ||
+                                    files.length > 0)
+                              ? workspaceGoToCode
+                              : null
                     }
                     onModel={() => {
                         // The app-kept code view has no caret to read, so it returns to the field it was opened on
