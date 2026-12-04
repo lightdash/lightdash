@@ -1,3 +1,5 @@
+warehouse:
+  type: postgres
 parameters:
   yaml_method:
     label: Payment method
