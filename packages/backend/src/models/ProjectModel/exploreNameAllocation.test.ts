@@ -224,6 +224,73 @@ describe('allocateStagedExploreNames', () => {
             (yamlExplore as Explore).warnings?.map(({ type }) => type),
         ).toEqual([InlineErrorType.EXPLORE_NAME_COLLISION]);
     });
+    describe('a source added again after a plain deploy to the first source', () => {
+        const firstOrders = {
+            ...identity(primaryUuid, 'jaffle_core', 'jaffle_shop'),
+            uniqueId: 'model.jaffle_shop.orders',
+            modelName: 'orders',
+        };
+        const addedOrders = {
+            ...identity(yamlUuid, 'lyo', 'lightdash_yaml'),
+            uniqueId: 'model.lightdash_yaml.orders',
+            modelName: 'orders',
+        };
+        const staged = (model: DbtExploreIdentity) =>
+            stagedExplore(
+                getDeferredExploreName({
+                    unique_id: model.uniqueId,
+                    lightdash_source_uuid: model.sourceUuid ?? undefined,
+                }),
+                model,
+            );
+
+        test('keeps the saved plain names of the first source', async () => {
+            respond({
+                allocations: [
+                    ownedAllocation(
+                        'customers',
+                        'primary',
+                        'jaffle_core',
+                        primaryCustomers,
+                    ),
+                ],
+                staged: [primaryCustomers, yamlCustomers].map(staged),
+            });
+
+            const result = await allocate([primaryCustomers, yamlCustomers]);
+
+            expect(result.names).toEqual(['customers', 'lyo__customers']);
+            expect(insertedNames()).toEqual(['lyo__customers']);
+        });
+
+        test('takes the plain name from a model that has no saved name when the added source has a model with that name', async () => {
+            respond({
+                allocations: [
+                    ownedAllocation(
+                        'customers',
+                        'primary',
+                        'jaffle_core',
+                        primaryCustomers,
+                    ),
+                ],
+                staged: [primaryCustomers, firstOrders, addedOrders].map(
+                    staged,
+                ),
+            });
+
+            const result = await allocate([
+                primaryCustomers,
+                firstOrders,
+                addedOrders,
+            ]);
+
+            expect(result.names).toEqual([
+                'customers',
+                'jaffle_core__orders',
+                'lyo__orders',
+            ]);
+        });
+    });
     describe('a source that was alone on its connection', () => {
         const pairA = identity(primaryUuid, 'pair2_a', 'xt9_pair2_a');
         const pairB = identity(yamlUuid, 'pair2_b', 'xt9_pair2_b');

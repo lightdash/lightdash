@@ -3,6 +3,7 @@ import {
     ApiConnectorType,
     AthenaAuthenticationType,
     BigqueryAuthenticationType,
+    boundExploreName,
     CompiledDimension,
     CompiledMetric,
     ConflictError,
@@ -394,6 +395,73 @@ describe('ProjectModel', () => {
             await expect(
                 model.hasPrimaryExploreNameAllocations(projectUuid),
             ).resolves.toBe(false);
+        });
+    });
+    describe('getPlainPrimaryExploreModelNames', () => {
+        const savedName = (
+            name: string,
+            overrides: Partial<{
+                source_key: string;
+                model_name: string;
+                is_reserved: boolean;
+            }> = {},
+        ) => ({
+            name,
+            source_key: 'primary',
+            model_name: name,
+            is_reserved: false,
+            ...overrides,
+        });
+
+        test('returns the models when the first source owns every saved name under its model name', async () => {
+            tracker.on
+                .select('explore_name_allocations')
+                .response([savedName('orders'), savedName('customers')]);
+
+            await expect(
+                model.getPlainPrimaryExploreModelNames(projectUuid),
+            ).resolves.toEqual(new Set(['orders', 'customers']));
+            const [query] = tracker.history.select;
+            expect(query.bindings).toEqual([projectUuid]);
+        });
+
+        test('returns a long model name saved under its bounded name', async () => {
+            const longModelName = 'm'.repeat(300);
+            tracker.on.select('explore_name_allocations').response([
+                savedName(boundExploreName(longModelName), {
+                    model_name: longModelName,
+                }),
+            ]);
+
+            await expect(
+                model.getPlainPrimaryExploreModelNames(projectUuid),
+            ).resolves.toEqual(new Set([longModelName]));
+        });
+
+        test.each([
+            [
+                'a name of another source',
+                savedName('orders', { source_key: 'other-source' }),
+            ],
+            [
+                'a name with the source name',
+                savedName('dbt_project__orders', { model_name: 'orders' }),
+            ],
+            [
+                'a reserved name',
+                savedName('orders', {
+                    source_key: '__reserved__',
+                    is_reserved: true,
+                }),
+            ],
+        ])('returns null when the project keeps %s', async (_label, row) => {
+            tracker.on
+                .select('explore_name_allocations')
+                .response([savedName('customers'), row]);
+
+            await expect(
+                model.getPlainPrimaryExploreModelNames(projectUuid),
+            ).resolves.toBeNull();
         });
     });
     describe('getDeploySourcePresence', () => {
