@@ -102,9 +102,21 @@ export enum InlineErrorType {
     WAREHOUSE_COLUMN_ERROR = 'WAREHOUSE_COLUMN_ERROR',
 }
 
+export type SkippedJoinSource = {
+    sourceUuid: string;
+    sourceName: string;
+};
+
+export type SkippedJoin = {
+    alias: string;
+    modelName: string;
+    sources: SkippedJoinSource[];
+};
+
 export type InlineError = {
     type: InlineErrorType;
     message: string;
+    skippedJoin?: SkippedJoin;
 };
 
 export type PreAggregateSource = {

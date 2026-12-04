@@ -9798,13 +9798,15 @@ export class ProjectService
             await appendCompileWarning(warning);
         }, Promise.resolve());
         const failedSources = compileSourcesIndividually
-            ? tasks
-                  .filter(({ context }) =>
-                      isolation.failedSourceUuids.includes(context.uuid),
+            ? (dbtSources ?? [])
+                  .filter((source) =>
+                      isolation.failedSourceUuids.includes(
+                          source.projectDbtSourceUuid,
+                      ),
                   )
-                  .map(({ context }) => ({
-                      sourceUuid: context.uuid,
-                      sourceName: context.name,
+                  .map((source) => ({
+                      sourceUuid: source.projectDbtSourceUuid,
+                      sourceName: source.name,
                   }))
             : [];
         return {

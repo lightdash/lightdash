@@ -737,7 +737,9 @@ When another source also has a model with that name, the explore gets a warning.
 The warning says which source the join uses and which name reaches the other
 model. A source that is added later does not change the join. When the source of
 the joined model fails, the join is skipped with "source ... inventory is
-unavailable". The join never moves to another model with the same name.
+unavailable". When the source that has the plain name still compiles but no
+longer has the model, the join is skipped with "the model is not available in
+this project". The join never moves to another model with the same name.
 
 When a join is skipped because the source of the joined model failed in this
 refresh, and the project has a saved explore of the same name that has that
@@ -750,7 +752,11 @@ explores of the failed source. While the source fails, an edit to the model of
 the kept explore does not show. The first refresh after the source compiles
 again compiles the explore as usual. When no saved explore has the name, or
 the saved explore does not have the join, the refresh uses the new explore
-without the join. A saved explore keeps the join only when it records the
+without the join. The saved join must have the same alias, the same model and
+the same source as the skipped join. An edited join does not bring back the
+saved explore. When the refresh skips a source because Lightdash cannot read
+its stored connection, that source counts as a source that failed. A saved
+explore keeps the join only when it records the
 source of the joined table, so an explore saved before Lightdash recorded
 sources is not kept. A source that Lightdash does not read, such as a CLI
 source or the project's own source when the project has no dbt connection,

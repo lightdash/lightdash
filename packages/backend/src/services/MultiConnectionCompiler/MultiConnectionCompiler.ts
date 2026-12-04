@@ -539,7 +539,10 @@ export class MultiConnectionCompiler {
         extraGroups: CompiledExtraGroup[],
         originalModelNames: string[],
         mixedWarehouseConnectionsEnabled: boolean,
-        failedSourceNames: readonly string[] = [],
+        failedSources: readonly {
+            sourceUuid: string;
+            sourceName: string;
+        }[] = [],
     ): AsyncIterable<Explore | ExploreError> {
         const groups = [
             {
@@ -557,7 +560,7 @@ export class MultiConnectionCompiler {
         ): Explore | ExploreError => {
             if (
                 (!mixedWarehouseConnectionsEnabled &&
-                    failedSourceNames.length === 0) ||
+                    failedSources.length === 0) ||
                 isExploreError(explore) ||
                 !explore.warnings
             )
@@ -573,13 +576,25 @@ export class MultiConnectionCompiler {
                         );
                     if (!match) return warning;
                     const [, joinName, table] = match;
-                    const failedSourceName = failedSourceNames.find(
-                        (sourceName) => table.startsWith(`${sourceName}__`),
+                    const failedSource = failedSources.find(({ sourceName }) =>
+                        table.startsWith(`${sourceName}__`),
                     );
-                    if (failedSourceName !== undefined)
+                    if (failedSource !== undefined)
                         return {
                             ...warning,
-                            message: `Join "${joinName}" to table "${table}" was skipped because source "${failedSourceName}" inventory is unavailable.`,
+                            message: `Join "${joinName}" to table "${table}" was skipped because source "${failedSource.sourceName}" inventory is unavailable.`,
+                            skippedJoin: {
+                                alias: joinName,
+                                modelName: table.slice(
+                                    failedSource.sourceName.length + 2,
+                                ),
+                                sources: [
+                                    {
+                                        sourceUuid: failedSource.sourceUuid,
+                                        sourceName: failedSource.sourceName,
+                                    },
+                                ],
+                            },
                         };
                     if (!mixedWarehouseConnectionsEnabled) return warning;
                     const otherGroup = groups.find(
@@ -1024,7 +1039,7 @@ export class MultiConnectionCompiler {
                               : []),
                       ],
                 mixedWarehouseConnectionsEnabled,
-                failedSources.map(({ sourceName }) => sourceName),
+                failedSources,
             ),
             bindingOf: (exploreName) => extraBindings.get(exploreName) ?? null,
             carry: {

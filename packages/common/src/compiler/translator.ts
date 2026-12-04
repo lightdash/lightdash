@@ -43,6 +43,7 @@ import {
     type Explore,
     type ExploreError,
     type InlineError,
+    type SkippedJoin,
     type Table,
 } from '../types/explore';
 import {
@@ -1798,15 +1799,31 @@ export async function* iterateExplores(
             ? `${model.lightdash_source_uuid}\u0000${model.name}`
             : undefined,
     );
-    const compiledSourceUuids = new Set(
-        models.map((model) => model.lightdash_source_uuid),
-    );
     const inventoryNamespaceKeys = new Set(
         modelInventory.map((model) =>
             getManifestNamespaceKey(model, model.name),
         ),
     );
     const joinResolutionErrors = new WeakMap<DbtModelJoin, string>();
+    const skippedJoinsBySourceFailure = new WeakMap<
+        DbtModelJoin,
+        SkippedJoin
+    >();
+    const recordSkippedJoin = (
+        join: DbtModelJoin,
+        modelName: string,
+        sources: readonly { sourceUuid: string; sourceName: string }[],
+    ) => {
+        if (plainExploreNameOwners === undefined) return;
+        skippedJoinsBySourceFailure.set(join, {
+            alias: join.alias || join.join,
+            modelName,
+            sources: sources.map(({ sourceUuid, sourceName }) => ({
+                sourceUuid,
+                sourceName,
+            })),
+        });
+    };
     const joinResolutionNotes = new WeakMap<DbtModelJoin, string>();
     const describeOtherSources = (
         joinName: string,
@@ -1913,6 +1930,13 @@ export async function* iterateExplores(
                         join,
                         `source "${unavailableTarget.sourceName}" inventory is unavailable`,
                     );
+                    recordSkippedJoin(
+                        join,
+                        join.join.slice(
+                            unavailableTarget.sourceName.length + 2,
+                        ),
+                        [unavailableTarget],
+                    );
                     return join;
                 }
                 if (!(
@@ -1926,10 +1950,7 @@ export async function* iterateExplores(
                     return join;
                 }
                 const owner = plainExploreNameOwners?.get(join.join);
-                if (
-                    owner !== undefined &&
-                    owner.sourceUuid !== model.lightdash_source_uuid
-                ) {
+                if (owner !== undefined) {
                     const failedOwner = unavailableSources.find(
                         (source) => source.sourceUuid === owner.sourceUuid,
                     );
@@ -1938,10 +1959,18 @@ export async function* iterateExplores(
                             join,
                             `source "${failedOwner.sourceName}" inventory is unavailable`,
                         );
+                        recordSkippedJoin(join, join.join, [failedOwner]);
                         return join;
                     }
                     const ownerModelKey = `${owner.sourceUuid}\u0000${join.join}`;
-                    if (modelsBySourceAndName.has(ownerModelKey)) {
+                    if (!modelsBySourceAndName.has(ownerModelKey)) {
+                        return {
+                            ...join,
+                            join: `${owner.sourceName}__${join.join}`,
+                            alias: join.alias ?? join.join,
+                        };
+                    }
+                    if (owner.sourceUuid !== model.lightdash_source_uuid) {
                         joinedModel =
                             modelsBySourceAndName.get(ownerModelKey) ??
                             undefined;
@@ -1953,12 +1982,6 @@ export async function* iterateExplores(
                             return join;
                         }
                         note = describeOtherSources(join.join, joinedModel);
-                    } else if (!compiledSourceUuids.has(owner.sourceUuid)) {
-                        return {
-                            ...join,
-                            join: `${owner.sourceName}__${join.join}`,
-                            alias: join.alias ?? join.join,
-                        };
                     }
                 }
             }
@@ -1970,13 +1993,13 @@ export async function* iterateExplores(
                         source.sourceUuid !== model.lightdash_source_uuid,
                 );
                 if (unavailableSiblings.length > 0) {
-                    joinResolutionErrors.set(
-                        join,
-                        describeUnreadableSources(
-                            join.join,
-                            unavailableSiblings,
-                        ),
+                    const reason = describeUnreadableSources(
+                        join.join,
+                        unavailableSiblings,
                     );
+                    joinResolutionErrors.set(join, reason);
+                    if (reason !== MISSING_JOIN_MODEL_REASON)
+                        recordSkippedJoin(join, join.join, unavailableSiblings);
                     return join;
                 }
                 joinedModel = modelsByPlainName.get(join.join) ?? undefined;
@@ -2466,8 +2489,16 @@ export async function* iterateExplores(
                         const message = `Join "${join.alias || join.join}" to table "${join.join}" was skipped because ${reason}.`;
                         if (!allowPartialCompilation)
                             throw new CompileError(message, {});
+                        const skippedJoin =
+                            skippedJoinsBySourceFailure.get(join);
                         return [
-                            { type: InlineErrorType.MISSING_TABLE, message },
+                            {
+                                type: InlineErrorType.MISSING_TABLE,
+                                message,
+                                ...(skippedJoin !== undefined
+                                    ? { skippedJoin }
+                                    : {}),
+                            },
                         ];
                     },
                 );

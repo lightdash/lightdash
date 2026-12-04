@@ -1,11 +1,10 @@
 import {
     ExploreType,
-    InlineErrorType,
     isExploreError,
     type Explore,
     type ExploreError,
+    type SkippedJoin,
 } from '@lightdash/common';
-import { escapeRegExp } from 'es-toolkit';
 import { type Knex } from 'knex';
 import {
     CachedExploreStagingTableName,
@@ -22,24 +21,33 @@ export type KeptJoiningExplore = {
     joins: { joinName: string; sourceName: string }[];
 };
 
-const SKIPPED_JOIN_REASON =
-    /^Join "[^"]*" to table "[^"]*" was skipped because ([\s\S]*)$/;
-
-const reasonNamesSource = (reason: string, sourceName: string): boolean =>
-    new RegExp(`(^|[^\\w])${escapeRegExp(sourceName)}([^\\w]|$)`).test(reason);
+const skippedJoinsIntoFailedSources = (
+    explore: Explore | ExploreError,
+    failedSources: readonly FailedDbtSource[],
+): { skippedJoin: SkippedJoin; failedSources: FailedDbtSource[] }[] => {
+    if (isExploreError(explore) || failedSources.length === 0) return [];
+    return (explore.warnings ?? []).flatMap(({ skippedJoin }) => {
+        if (skippedJoin === undefined) return [];
+        const failedJoinSources = failedSources.filter((failed) =>
+            skippedJoin.sources.some(
+                ({ sourceUuid }) => sourceUuid === failed.sourceUuid,
+            ),
+        );
+        return failedJoinSources.length > 0
+            ? [{ skippedJoin, failedSources: failedJoinSources }]
+            : [];
+    });
+};
 
 export const failedSourcesOfSkippedJoins = (
     explore: Explore | ExploreError,
     failedSources: readonly FailedDbtSource[],
 ): FailedDbtSource[] => {
-    if (isExploreError(explore) || failedSources.length === 0) return [];
-    const reasons = (explore.warnings ?? []).flatMap((warning) => {
-        if (warning.type !== InlineErrorType.MISSING_TABLE) return [];
-        const match = SKIPPED_JOIN_REASON.exec(warning.message);
-        return match ? [match[1]] : [];
-    });
+    const skipped = skippedJoinsIntoFailedSources(explore, failedSources);
     return failedSources.filter((source) =>
-        reasons.some((reason) => reasonNamesSource(reason, source.sourceName)),
+        skipped.some(({ failedSources: joinSources }) =>
+            joinSources.includes(source),
+        ),
     );
 };
 
@@ -53,12 +61,8 @@ export const exploresToKeepForFailedJoins = ({
     failedSources: readonly FailedDbtSource[];
 }): KeptJoiningExplore[] =>
     compiled.flatMap((explore) => {
-        if (isExploreError(explore)) return [];
-        const skippedSources = failedSourcesOfSkippedJoins(
-            explore,
-            failedSources,
-        );
-        if (skippedSources.length === 0) return [];
+        const skipped = skippedJoinsIntoFailedSources(explore, failedSources);
+        if (skipped.length === 0) return [];
         const previous = saved.get(explore.name);
         if (
             previous === undefined ||
@@ -67,11 +71,20 @@ export const exploresToKeepForFailedJoins = ({
         )
             return [];
         const joins = previous.joinedTables.flatMap((join) => {
-            const source = skippedSources.find(
-                ({ sourceUuid }) =>
-                    previous.tables[join.table]?.dbtSourceUuid === sourceUuid,
-            );
-            return source !== undefined && !(join.table in explore.tables)
+            const savedTable = previous.tables[join.table];
+            if (savedTable === undefined) return [];
+            const source = skipped
+                .filter(
+                    ({ skippedJoin }) =>
+                        skippedJoin.alias === join.table &&
+                        skippedJoin.modelName ===
+                            (savedTable.originalName ?? savedTable.name),
+                )
+                .flatMap(({ failedSources: joinSources }) => joinSources)
+                .find(
+                    ({ sourceUuid }) => savedTable.dbtSourceUuid === sourceUuid,
+                );
+            return source !== undefined
                 ? [{ joinName: join.table, sourceName: source.sourceName }]
                 : [];
         });
