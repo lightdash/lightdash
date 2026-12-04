@@ -20,6 +20,7 @@ import {
     type DashboardFilterRule,
     type DashboardTile,
     type Dimension,
+    type CustomSqlDimension,
     type Field,
     type FilterRule,
     type ResultColumn,
@@ -427,20 +428,6 @@ export const getFilterRuleWithRequired = (
         : getFilterRuleWithDefaultValue(filterType, field, newFilter, null);
 };
 
-// The dimension rules Save sends: required ones lose their value unless
-// they keep it as their default
-export const getDimensionFiltersToSave = (
-    filters: DashboardFilterRule[],
-    keepsRequiredDefaults: boolean,
-): DashboardFilterRule[] =>
-    keepsRequiredDefaults
-        ? filters
-        : filters.map((filter) =>
-              filter.required || filter.requiredGroupId
-                  ? { ...filter, disabled: true, values: [] }
-                  : filter,
-          );
-
 // The Apply guard of the settings form: no viewer can satisfy this filter
 export const isLockedRequiredMissingValue = (
     filterRule: DashboardFilterRule | undefined,
@@ -528,15 +515,17 @@ export const hasSavedFilterValueChanged = (
 
 // A tile's fields the filter's field can map to, closest first: the same
 // type, then the same name, then the field itself. All of them without a field
-export const getTileFieldOptions = <T extends Field>(
-    field: Field | undefined,
+export const getTileFieldOptions = <T extends Field | CustomSqlDimension>(
+    field: Field | CustomSqlDimension | undefined,
     filters: T[] | undefined,
 ): T[] | undefined => {
     if (!field) return filters;
     const sortFieldsByMatch = (
-        fieldMatcher: (a: Field) => (b: Field) => boolean,
-        a: Field,
-        b: Field,
+        fieldMatcher: (
+            a: Field | CustomSqlDimension,
+        ) => (b: Field | CustomSqlDimension) => boolean,
+        a: Field | CustomSqlDimension,
+        b: Field | CustomSqlDimension,
     ) => {
         const matchA = fieldMatcher(field)(a);
         const matchB = fieldMatcher(field)(b);

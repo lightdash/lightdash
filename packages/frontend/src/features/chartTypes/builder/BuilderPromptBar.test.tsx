@@ -1850,15 +1850,13 @@ describe('BuilderPromptBar', () => {
     });
 
     it('reports the wait on the clarifier, and hands the prompt back on cancel', async () => {
-        const abandon = vi.fn(
-            (): VizBuildRequest => ({
-                description: 'show revenue split by team',
-                fileIds: [],
-                claudeModel: 'haiku',
-                clarifications: [],
-                externalConnections: [],
-            }),
-        );
+        const abandon = vi.fn((): VizBuildRequest => ({
+            description: 'show revenue split by team',
+            fileIds: [],
+            claudeModel: 'haiku',
+            clarifications: [],
+            externalConnections: [],
+        }));
         renderWithProviders(
             promptBar({
                 clarification: clarificationStub({
@@ -1980,21 +1978,19 @@ describe('BuilderPromptBar', () => {
     });
 
     it('restores the attached connections when the clarifier is cancelled', async () => {
-        const abandon = vi.fn(
-            (): VizBuildRequest => ({
-                description: 'a map of stores',
-                fileIds: [],
-                claudeModel: 'haiku',
-                clarifications: [],
-                externalConnections: [
-                    {
-                        externalConnectionUuid: 'connection-1',
-                        name: 'Stores API',
-                        alias: 'stores_api',
-                    },
-                ],
-            }),
-        );
+        const abandon = vi.fn((): VizBuildRequest => ({
+            description: 'a map of stores',
+            fileIds: [],
+            claudeModel: 'haiku',
+            clarifications: [],
+            externalConnections: [
+                {
+                    externalConnectionUuid: 'connection-1',
+                    name: 'Stores API',
+                    alias: 'stores_api',
+                },
+            ],
+        }));
         renderWithProviders(
             promptBar({
                 clarification: clarificationStub({

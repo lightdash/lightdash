@@ -1949,17 +1949,35 @@ export class SchedulerService extends BaseService {
             });
         }
 
-        if (
-            scheduler.format === SchedulerFormat.GSHEETS &&
-            auditedAbility.cannot(
-                'create',
-                subject('GoogleSheets', {
-                    organizationUuid,
-                    projectUuid,
-                }),
-            )
-        ) {
-            throw new ForbiddenError();
+        if (scheduler.format === SchedulerFormat.GSHEETS) {
+            if (
+                auditedAbility.cannot(
+                    'create',
+                    subject('GoogleSheets', { organizationUuid, projectUuid }),
+                )
+            ) {
+                throw new ForbiddenError();
+            }
+            if (
+                scheduler.dashboardUuid ||
+                [
+                    scheduler.savedChartUuid,
+                    scheduler.savedSqlUuid,
+                    scheduler.appUuid,
+                ].filter(Boolean).length !== 1 ||
+                scheduler.targets.length > 0 ||
+                scheduler.thresholds?.length ||
+                !isSchedulerGsheetsOptions(scheduler.options) ||
+                !scheduler.options.gdriveId
+            ) {
+                throw new ParameterError(
+                    'Select one chart or data app and a destination spreadsheet for the sync',
+                );
+            }
+            return this.schedulerClient.addOneTimeSheetsJob(
+                { ...scheduler, createdBy: user.userUuid },
+                { organizationUuid, projectUuid, userUuid: user.userUuid },
+            );
         }
 
         // The body is client-supplied: only trust sourceSchedulerUuid for
@@ -2157,6 +2175,40 @@ export class SchedulerService extends BaseService {
         return schedulerRuns;
     }
 
+    async getSingleSchedulerRuns(
+        user: SessionUser,
+        schedulerUuid: string,
+        paginateArgs?: KnexPaginateArgs,
+        searchQuery?: string,
+        sort?: { column: string; direction: 'asc' | 'desc' },
+        filters?: { statuses?: SchedulerRunStatus[]; destinations?: string[] },
+    ): Promise<KnexPaginatedData<SchedulerRun[]>> {
+        const scheduler = await this.getScheduler(user, schedulerUuid);
+        const { projectUuid, organizationUuid } =
+            await this.getSchedulerProjectContext(scheduler);
+        const ability = this.createAuditedAbility(user);
+        if (
+            ability.cannot(
+                'manage',
+                subject('ScheduledDeliveries', {
+                    projectUuid,
+                    organizationUuid,
+                    userUuid: scheduler.createdBy,
+                    metadata: { schedulerUuid },
+                }),
+            )
+        )
+            throw new ForbiddenError();
+
+        return this.schedulerModel.getRunsForSchedulers({
+            schedulers: [scheduler],
+            paginateArgs,
+            searchQuery,
+            sort,
+            filters,
+        });
+    }
+
     async getRunLogs(
         user: SessionUser,
         runId: string,
@@ -2204,6 +2256,10 @@ export class SchedulerService extends BaseService {
                     'SQL chart referenced by scheduler no longer exists',
                 );
             }
+        } else if (scheduler.appUuid) {
+            await this.checkViewResource(user, scheduler);
+            const context = await this.getSchedulerProjectContext(scheduler);
+            projectUuid = context.projectUuid;
         } else {
             throw new NotFoundError('Scheduler resource not found');
         }

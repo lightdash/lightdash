@@ -212,7 +212,7 @@ export const getSchedulerJobStatus = async <
         body: undefined,
     });
 
-const sendNowScheduler = async (
+export const sendNowScheduler = async (
     lightdashApi: LightdashApi,
     scheduler: SendNowScheduler,
 ) =>
@@ -254,7 +254,9 @@ export const useSchedulerRuns = ({
     sortBy,
     sortDirection,
     filters,
+    enabled = true,
 }: {
+    enabled?: boolean;
     projectUuid: string;
     paginateArgs?: KnexPaginateArgs;
     searchQuery?: string;
@@ -301,15 +303,17 @@ export const useSchedulerRuns = ({
         },
         keepPreviousData: true,
         refetchOnWindowFocus: false,
-        enabled: !!projectUuid,
+        enabled: enabled && !!projectUuid,
     });
 };
 
+export type SchedulerHistoryScope = { schedulerUuid: string } & (
+    | { resourceType: 'chart' | 'dashboard'; resourceUuid: string }
+    | { resourceType: 'sync' }
+);
 const getResourceSchedulerRuns = async (
     lightdashApi: LightdashApi,
-    resourceType: 'dashboard' | 'chart',
-    resourceUuid: string,
-    schedulerUuid: string,
+    scope: SchedulerHistoryScope,
     paginateArgs: KnexPaginateArgs,
     searchQuery?: string,
     sortBy?: 'scheduledTime' | 'createdAt',
@@ -333,31 +337,26 @@ const getResourceSchedulerRuns = async (
         params.set('destinations', filters.destinations.join(','));
     }
     const base =
-        resourceType === 'dashboard'
-            ? `/dashboards/${resourceUuid}`
-            : `/saved/${resourceUuid}`;
+        scope.resourceType === 'sync'
+            ? `/schedulers/${scope.schedulerUuid}/history`
+            : `${scope.resourceType === 'dashboard' ? '/dashboards' : '/saved'}/${scope.resourceUuid}/schedulers/${scope.schedulerUuid}/runs`;
     return lightdashApi({
-        url: `${base}/schedulers/${schedulerUuid}/runs?${params.toString()}`,
+        url: `${base}?${params}`,
         method: 'GET',
         body: undefined,
-        version: 'v2',
+        version: scope.resourceType === 'sync' ? 'v1' : 'v2',
     }) as unknown as Promise<RunsResponse>;
 };
 
 export const useResourceSchedulerRuns = ({
-    resourceType,
-    resourceUuid,
-    schedulerUuid,
+    scope,
     pageSize = 25,
     searchQuery,
     sortBy,
     sortDirection,
     filters,
-    enabled = true,
 }: {
-    resourceType: 'dashboard' | 'chart';
-    resourceUuid: string;
-    schedulerUuid: string;
+    scope?: SchedulerHistoryScope;
     pageSize?: number;
     searchQuery?: string;
     sortBy?: 'scheduledTime' | 'createdAt';
@@ -366,15 +365,12 @@ export const useResourceSchedulerRuns = ({
         statuses?: SchedulerRunStatus[];
         destinations?: DestinationType[];
     };
-    enabled?: boolean;
 }) => {
     const lightdashApi = useLightdashApi();
     return useInfiniteQuery<RunsResponse, ApiError>({
         queryKey: [
             'resource_scheduler_runs',
-            resourceType,
-            resourceUuid,
-            schedulerUuid,
+            scope,
             pageSize,
             searchQuery,
             sortBy,
@@ -384,9 +380,7 @@ export const useResourceSchedulerRuns = ({
         queryFn: ({ pageParam = 1 }) =>
             getResourceSchedulerRuns(
                 lightdashApi,
-                resourceType,
-                resourceUuid,
-                schedulerUuid,
+                scope!,
                 { page: pageParam as number, pageSize },
                 searchQuery,
                 sortBy,
@@ -400,7 +394,7 @@ export const useResourceSchedulerRuns = ({
         },
         keepPreviousData: true,
         refetchOnWindowFocus: false,
-        enabled: enabled && !!resourceUuid && !!schedulerUuid,
+        enabled: !!scope,
     });
 };
 

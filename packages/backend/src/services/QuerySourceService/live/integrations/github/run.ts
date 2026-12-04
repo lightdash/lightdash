@@ -301,12 +301,10 @@ const runSearch = async ({
         },
     });
     return {
-        columns: searchColumns.map(
-            (name): LiveColumn => ({
-                name,
-                type: SEARCH_COLUMN_TYPES[name] ?? DimensionType.STRING,
-            }),
-        ),
+        columns: searchColumns.map((name): LiveColumn => ({
+            name,
+            type: SEARCH_COLUMN_TYPES[name] ?? DimensionType.STRING,
+        })),
         rows,
         hasMoreRows,
     };
@@ -427,15 +425,13 @@ const runContributors = async ({
             ),
         );
     return {
-        columns: columns.map(
-            (name): LiveColumn => ({
-                name,
-                type: CONTRIBUTOR_METRICS.some((metric) => metric === name)
-                    ? DimensionType.NUMBER
-                    : (name === 'week' && DimensionType.DATE) ||
-                      DimensionType.STRING,
-            }),
-        ),
+        columns: columns.map((name): LiveColumn => ({
+            name,
+            type: CONTRIBUTOR_METRICS.some((metric) => metric === name)
+                ? DimensionType.NUMBER
+                : (name === 'week' && DimensionType.DATE) ||
+                  DimensionType.STRING,
+        })),
         rows: rows.slice(0, limit),
         hasMoreRows: rows.length > limit,
     };

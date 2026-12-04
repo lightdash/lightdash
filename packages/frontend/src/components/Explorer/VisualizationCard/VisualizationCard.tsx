@@ -202,6 +202,15 @@ const VisualizationCard: FC<Props> = memo((props) => {
         [dispatch],
     );
 
+    const handleSplitBy = useCallback(
+        (fields: FieldId[]) => {
+            dispatch(explorerActions.setPivotColumns(fields));
+            // Grouped series come from a pivoted query, so run it again
+            dispatch(explorerActions.requestQueryExecution());
+        },
+        [dispatch],
+    );
+
     const handleSetPivotRows = useCallback(
         (rows: FieldId[] = []) => {
             dispatch(explorerActions.setPivotRows(rows));
@@ -595,9 +604,7 @@ const VisualizationCard: FC<Props> = memo((props) => {
                                         health.data?.pivotTable?.maxColumnLimit
                                     }
                                     onSplitBy={
-                                        isEditMode
-                                            ? handleSetPivotFields
-                                            : undefined
+                                        isEditMode ? handleSplitBy : undefined
                                     }
                                 />
                                 <VisualizationTimezone

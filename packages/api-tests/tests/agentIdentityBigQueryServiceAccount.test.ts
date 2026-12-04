@@ -1,7 +1,6 @@
 import {
     AiAccessRefusalReason,
     BigqueryAuthenticationType,
-    FeatureFlags,
     getAiAccessRefusalMessage,
     SEED_PROJECT,
     WarehouseTypes,
@@ -27,7 +26,6 @@ import {
     hasBigqueryCredentials,
 } from '../helpers/projects';
 
-const flagUrl = `/api/v2/feature-flag/${FeatureFlags.AgentIdentity}`;
 const rulesUrl = '/api/v2/org/agent-identity';
 const bigqueryRuleUrl = `${rulesUrl}/${WarehouseTypes.BIGQUERY}`;
 const sql = 'SELECT SESSION_USER() AS principal';
@@ -38,7 +36,6 @@ describe.skipIf(!hasBigqueryCredentials())(
         const projectName = `agent-identity-bigquery-${randomUUID()}`;
         let admin: ApiClient;
         let previousRule: OrganizationAgentIdentityRule | undefined;
-        let clearFlag = false;
         let projectUuid: string;
         let warehouseConfig: Record<string, unknown>;
         let keyfileContents: Record<string, string>;
@@ -91,13 +88,6 @@ describe.skipIf(!hasBigqueryCredentials())(
 
         beforeAll(async () => {
             admin = await login();
-            const flag = await admin.get<Body<{ enabled: boolean }>>(flagUrl);
-            if (!flag.body.results.enabled) {
-                expect(
-                    (await admin.post(flagUrl, { enabled: true })).status,
-                ).toBe(200);
-                clearFlag = true;
-            }
             const overview =
                 await admin.get<ApiOrganizationAgentIdentityOverviewResponse>(
                     rulesUrl,
@@ -134,11 +124,6 @@ describe.skipIf(!hasBigqueryCredentials())(
                 });
             }
             cleanup.push(() => deleteProjectsByName(admin, [projectName]));
-            if (clearFlag) {
-                cleanup.push(async () => {
-                    expect((await admin.delete(flagUrl)).status).toBe(200);
-                });
-            }
             const failures: unknown[] = [];
             for (const action of cleanup) {
                 try {

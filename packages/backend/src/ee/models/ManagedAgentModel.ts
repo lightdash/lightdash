@@ -31,13 +31,16 @@ import {
     type DbManagedAgentRun,
     type DbManagedAgentSettings,
 } from '../database/entities/managedAgent';
+import { ManagedAgentQueryUsageSummarizedDaysTableName } from '../database/entities/managedAgentQueryUsage';
 import {
     inactiveUsersSql,
     orphanedContentSql,
     preAggCandidateExploresSql,
     preAggMissStatsSql,
     preAggQueryShapesSql,
+    queryUsageDaysToSummarizeSql,
     unusedAgentsSql,
+    writeQueryUsageDailySummarySql,
     type InactiveUserActivitySource,
     type OrphanedContentOwnerStatus,
     type UnusedAgentReason,
@@ -844,6 +847,62 @@ export class ManagedAgentModel {
         }));
     }
 
+    async getQueryUsageDaysToSummarize(
+        lookbackDays: number,
+    ): Promise<string[]> {
+        const rows = await this.database.raw<{ rows: Array<{ day: string }> }>(
+            queryUsageDaysToSummarizeSql(),
+            [lookbackDays],
+        );
+        return rows.rows.map((r) => r.day);
+    }
+
+    /** Writes one day (YYYY-MM-DD) once; returns 0 if another run claimed it */
+    async writeQueryUsageDailySummary(day: string): Promise<number> {
+        return this.database.transaction(async (trx) => {
+            // A concurrent claim waits on this key, then skips once it commits
+            const claimed = await trx(
+                ManagedAgentQueryUsageSummarizedDaysTableName,
+            )
+                .insert({ day })
+                .onConflict('day')
+                .ignore()
+                .returning('day');
+            if (claimed.length === 0) return 0;
+            const inserted = await trx.raw<{ rowCount: number }>(
+                writeQueryUsageDailySummarySql(),
+                { day },
+            );
+            return inserted.rowCount;
+        });
+    }
+
+    /** Deletes summarised days past retention; their usage rows cascade */
+    async deleteQueryUsageDaysOlderThan(
+        retentionDays: number,
+    ): Promise<number> {
+        return this.database(ManagedAgentQueryUsageSummarizedDaysTableName)
+            .where(
+                'day',
+                '<',
+                this.database.raw(`CURRENT_DATE - ?::int`, [retentionDays]),
+            )
+            .delete();
+    }
+
+    async getSummarizedQueryUsageDayCount(windowDays: number): Promise<number> {
+        const [{ count }] = await this.database(
+            ManagedAgentQueryUsageSummarizedDaysTableName,
+        )
+            .where(
+                'day',
+                '>=',
+                this.database.raw(`CURRENT_DATE - ?::int`, [windowDays]),
+            )
+            .count<{ count: string }[]>('* as count');
+        return Number(count);
+    }
+
     async getPreAggCandidateExplores(
         projectUuid: string,
         windowDays: number,
@@ -853,10 +912,8 @@ export class ManagedAgentModel {
         Array<{
             exploreName: string;
             queryCount: number;
-            distinctUsers: number;
             totalExecutionMs: number;
             avgExecutionMs: number;
-            p95ExecutionMs: number;
             preAggHitCount: number;
             contextCounts: Record<string, number>;
         }>
@@ -865,10 +922,8 @@ export class ManagedAgentModel {
             rows: Array<{
                 explore_name: string;
                 query_count: string;
-                distinct_users: string;
                 total_execution_ms: string;
                 avg_execution_ms: string;
-                p95_execution_ms: string;
                 preagg_hit_count: string;
                 context_counts: Record<string, number> | null;
             }>;
@@ -882,10 +937,8 @@ export class ManagedAgentModel {
         return rows.rows.map((r) => ({
             exploreName: r.explore_name,
             queryCount: Number(r.query_count),
-            distinctUsers: Number(r.distinct_users),
             totalExecutionMs: Number(r.total_execution_ms),
             avgExecutionMs: Number(r.avg_execution_ms),
-            p95ExecutionMs: Number(r.p95_execution_ms),
             preAggHitCount: Number(r.preagg_hit_count),
             contextCounts: r.context_counts ?? {},
         }));
@@ -923,10 +976,10 @@ export class ManagedAgentModel {
                 avg_execution_ms: string;
                 total_execution_ms: string;
             }>;
-        }>(preAggQueryShapesSql(), [
+        }>(preAggQueryShapesSql(exploreNames.length), [
             windowDays,
             projectUuid,
-            exploreNames.join(','),
+            ...exploreNames,
             shapesPerExplore,
         ]);
 

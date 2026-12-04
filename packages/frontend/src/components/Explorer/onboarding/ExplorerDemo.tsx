@@ -101,18 +101,16 @@ const SIDEBAR: Piece[] = [
 
 // The results: a dimension column and a metric column heading three rows
 const RESULTS: Piece[] = [10, 32, 50, 68].flatMap((y, row) =>
-    (['dimension', 'metric'] as const).map(
-        (tone, column): Piece => ({
-            x: 54 + 23 * column,
-            y,
-            z: 0,
-            w: 20,
-            d: row === 0 ? 16 : 13,
-            h: row === 0 ? 5 : 2,
-            tone: row === 0 ? tone : 'neutral',
-            role: 'result',
-        }),
-    ),
+    (['dimension', 'metric'] as const).map((tone, column): Piece => ({
+        x: 54 + 23 * column,
+        y,
+        z: 0,
+        w: 20,
+        d: row === 0 ? 16 : 13,
+        h: row === 0 ? 5 : 2,
+        tone: row === 0 ? tone : 'neutral',
+        role: 'result',
+    })),
 );
 
 // The chart: dimension tiles on the floor, each holding a metric column

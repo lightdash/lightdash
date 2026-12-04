@@ -458,6 +458,14 @@ export type AiPromptContextItemInput =
           type: 'semantic_model';
           modelName: string;
           fieldName: string | null;
+      }
+    | {
+          // The page of the app open beside the Ask AI panel when the message was sent.
+          type: 'page';
+          path: string;
+          title: string;
+          // What the page showed at a glance; null when it was not read.
+          summary: string | null;
       };
 
 export type AiPromptContextInput = AiPromptContextItemInput[];
@@ -648,6 +656,14 @@ export type AiPromptContextItem =
           type: 'semantic_model';
           modelName: string;
           fieldName: string | null;
+      }
+    | {
+          // The page of the app open beside the Ask AI panel when the message was sent.
+          type: 'page';
+          path: string;
+          title: string;
+          // What the page showed at a glance; null when it was not read.
+          summary: string | null;
       }
     | {
           type: 'design';

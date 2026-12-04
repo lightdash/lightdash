@@ -28,6 +28,7 @@ type ChartDataTableProps = {
     columnNames: string[];
     rows: RawResultRow[];
     columnsConfig?: VizColumnsConfig;
+    columnTypes?: Record<string, DimensionType>;
     flexProps?: FlexProps;
     thSortConfig?: VizTableHeaderSortConfig;
     onTHClick?: (fieldName: string) => void;
@@ -36,7 +37,6 @@ type ChartDataTableProps = {
 type ResultsTableOptions = {
     enableJsonViewer?: boolean;
     density?: 'default' | 'compact';
-    columnTypes?: Record<string, DimensionType>;
 };
 
 export const ResultsTable = ({

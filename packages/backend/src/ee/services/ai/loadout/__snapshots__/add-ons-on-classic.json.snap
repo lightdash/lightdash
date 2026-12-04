@@ -181,20 +181,12 @@
         "addsSkills": []
     },
     "projectContext": {
-        "description": "Load curated project context and memories",
+        "description": "Load curated project context",
         "addsTools": [
             "loadProjectContext"
         ],
         "addsSections": [
             "projectContext"
-        ],
-        "addsSkills": []
-    },
-    "memories": {
-        "description": "Guidance for saving and using agent memories",
-        "addsTools": [],
-        "addsSections": [
-            "memories"
         ],
         "addsSkills": []
     },
@@ -225,5 +217,19 @@
         ],
         "addsSections": [],
         "addsSkills": []
+    },
+    "pageTools": {
+        "description": "Read the page the user has open and take them to other pages",
+        "addsTools": [
+            "loadSkill",
+            "navigateTo",
+            "readPage"
+        ],
+        "addsSections": [
+            "skills"
+        ],
+        "addsSkills": [
+            "using-the-app"
+        ]
     }
 }

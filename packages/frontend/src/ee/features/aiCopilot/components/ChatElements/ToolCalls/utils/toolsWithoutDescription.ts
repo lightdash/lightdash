@@ -28,6 +28,8 @@ const TOOLS_WITHOUT_DESCRIPTION = [
     'editRepo',
     'updateUserName',
     'askUser',
+    'readPage',
+    'navigateTo',
     'syncDbtProject',
     'runMetricQuery',
     'grepWarehouseColumns',

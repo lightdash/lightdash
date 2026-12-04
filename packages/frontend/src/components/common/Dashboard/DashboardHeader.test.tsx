@@ -8,12 +8,11 @@ import { renderWithProviders } from '../../../testing/testUtils';
 import DashboardHeader from './DashboardHeader';
 
 const mocks = vi.hoisted(() => ({
-    flagEnabled: true,
     userCanManageDashboard: true,
 }));
 
 vi.mock('../../../hooks/useServerOrClientFeatureFlag', () => ({
-    useServerFeatureFlag: () => ({ data: { enabled: mocks.flagEnabled } }),
+    useServerFeatureFlag: () => ({ data: { enabled: true } }),
 }));
 vi.mock('../../../hooks/useProjectRoute', () => ({
     useProjectUrlIdentifier: () => 'project-slug',
@@ -85,7 +84,6 @@ const renderHeader = (
 
 describe('DashboardHeader editing badge', () => {
     beforeEach(() => {
-        mocks.flagEnabled = true;
         mocks.userCanManageDashboard = true;
     });
 
@@ -95,12 +93,6 @@ describe('DashboardHeader editing badge', () => {
         expect(
             screen.getByRole('button', { name: 'Edit details' }),
         ).toBeInTheDocument();
-    });
-
-    it('hides the badge when the dashboard controls flag is off', () => {
-        mocks.flagEnabled = false;
-        renderHeader(true);
-        expect(screen.queryByText('Editing')).not.toBeInTheDocument();
     });
 
     it('replaces the badge with the unsaved changes status', () => {

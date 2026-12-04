@@ -1,6 +1,6 @@
 {
     "name": "@lightdash/visualization",
-    "version": "3.501.0",
+    "version": "3.518.1",
     "description": "Headless Lightdash chart engine: turns a saved chart's config and query results into ECharts options, table and big number models",
     "license": "MIT",
     "repository": {
@@ -63,7 +63,7 @@
         "dev": "tsc --build --watch --preserveWatchOutput ./tsconfig.build.json",
         "build": "tsc --build ./tsconfig.build.json",
         "typecheck": "tsrs --project tsconfig.json --noEmit --composite false",
-        "linter": "OXLINT_TSGOLINT_PATH=node_modules/.bin/tsrs-lint oxlint -c .oxlintrc.json --ignore-path ./../../.gitignore",
+        "linter": "oxlint -c .oxlintrc.json --ignore-path ./../../.gitignore",
         "formatter": "oxfmt",
         "lint": "pnpm run linter ./src",
         "fix-lint": "pnpm run linter ./src --fix",
@@ -89,8 +89,8 @@
         "@playwright/test": "1.65.1",
         "@types/node": "24.13.2",
         "echarts": "5.6.0",
-        "oxlint": "1.75.0",
-        "tsrs": "0.21.0-ts7.1.0-beta",
+        "oxlint": "1.96.0",
+        "tsrs": "7.1.0-beta.tsrs6",
         "typescript": "7.0.2",
         "vite": "8.3.8",
         "vitest": "5.1.0"

@@ -1,5 +1,4 @@
 import {
-    FeatureFlags,
     SEED_DATA_APP_VIZ,
     SEED_PROJECT,
     type CreateEmbedJwt,
@@ -65,7 +64,6 @@ const toAttributeBody = (attribute: UserAttribute) => ({
         values,
     })),
 });
-type FeatureFlag = Body<{ enabled: boolean }>;
 type ErrorBody = {
     status: 'error';
     error: { statusCode: number; name: string; data: { code?: string } };
@@ -109,7 +107,6 @@ describe('Data app analysis isolation', () => {
     let createdAttributeUuid: string | null = null;
     let originalAttribute: UserAttribute | null = null;
     let originalRuntimeAi: boolean | null = null;
-    let flagsToClear: string[] = [];
     // Copilot (and so AI analysis) is not enabled on every environment.
     let available = true;
 
@@ -127,20 +124,6 @@ describe('Data app analysis isolation', () => {
         originalRuntimeAi =
             settings.body.results.dataAppRuntimeAiEnabled ?? false;
         await admin.patch(aiSettingsUrl, { dataAppRuntimeAiEnabled: true });
-
-        // Leave flags that are already on alone: deleting an override falls
-        // back to the environment default, which may be off.
-        for (const flag of [FeatureFlags.EnableDataApps]) {
-            const current = await admin.get<FeatureFlag>(
-                `/api/v2/feature-flag/${flag}`,
-            );
-            if (!current.body.results.enabled) {
-                await admin.post(`/api/v2/feature-flag/${flag}`, {
-                    enabled: true,
-                });
-                flagsToClear.push(flag);
-            }
-        }
 
         const viewerALogin = await loginWithPermissions('member', [
             { role: 'interactive_viewer', projectUuid },
@@ -216,12 +199,6 @@ describe('Data app analysis isolation', () => {
                 { failOnStatusCode: false },
             );
         }
-        for (const flag of flagsToClear) {
-            await admin.delete(`/api/v2/feature-flag/${flag}`, {
-                failOnStatusCode: false,
-            });
-        }
-        flagsToClear = [];
         await admin.patch(aiSettingsUrl, {
             dataAppRuntimeAiEnabled: originalRuntimeAi ?? false,
         });

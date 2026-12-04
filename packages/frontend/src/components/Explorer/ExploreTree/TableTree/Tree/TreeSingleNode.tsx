@@ -22,6 +22,7 @@ import {
 import {
     ActionIcon,
     Badge,
+    Box,
     Group,
     Highlight,
     NavLink,
@@ -208,6 +209,10 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
     const filterTarget = useFieldFilterTarget();
 
     const [isHover, toggleHover] = useToggle(false);
+    // Leaving the row must not hide the preview: the cursor is crossing to it
+    const [isPreviewDismissed, setPreviewDismissed] = useState(false);
+    // The row stays lit while the cursor is over its card
+    const [isPreviewOpen, setPreviewOpen] = useState(false);
     const [isMenuOpen, toggleMenu] = useToggle(false);
     const [quickCreateType, setQuickCreateType] = useState<MetricType | null>(
         null,
@@ -372,10 +377,10 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
     const handleClick = useCallback(() => {
         onItemClick(node.key, item);
     }, [onItemClick, node.key, item]);
-    const handleMouseEnter = useCallback(
-        () => toggleHover(true),
-        [toggleHover],
-    );
+    const handleMouseEnter = useCallback(() => {
+        toggleHover(true);
+        setPreviewDismissed(false);
+    }, [toggleHover]);
     const handleMouseLeave = useCallback(
         () => toggleHover(false),
         [toggleHover],
@@ -391,6 +396,7 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
 
     const onOpenDescriptionView = useCallback(() => {
         toggleHover(false);
+        setPreviewDismissed(true);
         dispatch(
             explorerActions.openItemDetail({
                 itemType: 'field',
@@ -404,6 +410,7 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
     const onToggleMenu = useCallback(
         (opened: boolean) => {
             toggleHover(false);
+            setPreviewDismissed(true);
             toggleMenu(opened);
         },
         [toggleHover, toggleMenu],
@@ -414,6 +421,7 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
     const openQuickCreate = useCallback(
         (type: MetricType) => {
             toggleHover(false);
+            setPreviewDismissed(true);
             if (customMetricSourceId && quickCreateItem) {
                 dispatch(
                     explorerActions.toggleAdditionalMetricModal({
@@ -493,250 +501,272 @@ const TreeSingleNodeComponent: FC<Props> = ({ node }) => {
     const isQuickCreateOpen = quickCreateType !== null && !!quickCreateItem;
 
     return (
-        <Popover
-            opened={isQuickCreateOpen}
-            onDismiss={closeQuickCreate}
+        <HoverCard
+            interactive
+            openDelay={300}
+            keepMounted={false}
+            withArrow
+            disabled={isHoverCardDisabled}
+            // Level with the row, just past the sidebar so the row's icons stay clear
             position="right-start"
             offset={4}
-            width={320}
-            withArrow
-            withinPortal
-            trapFocus
-            returnFocus
+            onOpen={() => setPreviewOpen(true)}
+            onClose={() => setPreviewOpen(false)}
+            transitionProps={ITEM_DETAIL_PREVIEW_TRANSITION_PROPS}
         >
-            <Popover.Target>
-                <NavLink
-                    component="div"
-                    noWrap
-                    data-selected={isSelected || undefined}
-                    data-quick-create={isQuickCreateOpen || undefined}
-                    // Anchors for scope walkthroughs (data-tour-via): a field to
-                    // select. The name depends on the field, so the generator reads
-                    // each anchor's hint from these literal declarations:
-                    //   data-tour-anchor="explore-dimension" data-tour-hint="Select a dimension" data-tour-hint-named="Find {value}"
-                    //   data-tour-anchor="explore-metric" data-tour-hint="Select a metric" data-tour-hint-named="Find {value}"
-                    data-tour-anchor={
-                        isField(item)
-                            ? isDimension(item)
-                                ? 'explore-dimension'
-                                : 'explore-metric'
-                            : undefined
-                    }
-                    // What the row shows, which is not always item.label: a time
-                    // interval reads as its interval, an unlabelled field as its name.
-                    data-tour-value={isField(item) ? label : undefined}
-                    className={styles.root}
-                    style={{
-                        '--tree-node-bg': itemColors.bg,
-                        '--tree-node-hover-bg': itemColors.bgHover,
-                    }}
-                    leftSection={icon}
-                    // A merge source's fields belong to another explore
-                    draggable={!isMissing && !customMetricSourceId}
-                    onDragStart={(event: DragEvent) =>
-                        startFieldDrag(event, {
-                            fieldId: node.key,
-                            isDimension:
-                                isDimension(item) || isCustomDimension(item),
-                        })
-                    }
-                    onClick={handleClick}
-                    onMouseEnter={handleMouseEnter}
-                    onMouseLeave={handleMouseLeave}
-                    pl={pl}
-                    label={
-                        <Group wrap="nowrap" gap="xs">
-                            <HoverCard
-                                openDelay={300}
-                                keepMounted={false}
-                                withArrow
-                                disabled={isHoverCardDisabled}
-                                position="right"
-                                /**
-                                 * Regular fields show a filter ActionIcon on hover and
-                                 * custom metrics a delete ActionIcon, each eating ~28px
-                                 * of the row and narrowing the HoverCard target.
-                                 * Custom dimensions never render an inline icon, so
-                                 * their target is wider and the popover ends up further
-                                 * right at the same offset. Shave ~28px off to align.
-                                 */
-                                offset={isCustomDimension(item) ? 36 : 70}
-                                transitionProps={
-                                    ITEM_DETAIL_PREVIEW_TRANSITION_PROPS
+            <HoverCard.Target>
+                <Box>
+                    <Popover
+                        opened={isQuickCreateOpen}
+                        onDismiss={closeQuickCreate}
+                        position="right-start"
+                        offset={4}
+                        width={320}
+                        withArrow
+                        withinPortal
+                        trapFocus
+                        returnFocus
+                    >
+                        <Popover.Target>
+                            <NavLink
+                                component="div"
+                                noWrap
+                                data-selected={isSelected || undefined}
+                                data-previewing={
+                                    (isPreviewOpen && !isPreviewDismissed) ||
+                                    undefined
                                 }
-                            >
-                                <HoverCard.Target>
-                                    <Text truncate fz={13} flex={1}>
-                                        <Highlight
-                                            component="span"
-                                            highlight={searchQuery || ''}
-                                            inherit
-                                        >
-                                            {label}
-                                        </Highlight>
-                                    </Text>
-                                </HoverCard.Target>
-                                <HoverCard.Dropdown
-                                    hidden={!isHover}
-                                    p="sm"
-                                    miw={240}
-                                    mah={440}
-                                    /**
-                                     * Takes up space to the right, so it's OK to go fairly wide in the interest
-                                     * of readability.
-                                     */
-                                    maw={340}
-                                    className={`${styles.detailPreviewDropdown} ${previewClasses.previewDropdown}`}
-                                    onClick={handleDropdownClick}
-                                >
-                                    {isMissing ? (
-                                        `This field from '${item.table}' table is no longer available`
-                                    ) : (
-                                        <ItemDetailPreview
-                                            sourceLabel={node.source?.label}
-                                            onViewDescription={
-                                                onOpenDescriptionView
-                                            }
-                                            description={description}
-                                            metricInfo={metricInfo}
-                                        />
-                                    )}
-                                </HoverCard.Dropdown>
-                            </HoverCard>
-                            {node.source?.showInline && (
-                                <Text
-                                    fz="xs"
-                                    c="dimmed"
-                                    truncate
-                                    maw={110}
-                                    title={node.source.label}
-                                >
-                                    {node.source.label}
-                                </Text>
-                            )}
-                            {fieldChange && fieldChange.kind !== 'removed' && (
-                                <Tooltip
-                                    multiline
-                                    maw={260}
-                                    label={
-                                        fieldChange.kind === 'new'
-                                            ? 'Added by your changes'
-                                            : `Your changes edit its ${fieldChange.attributes.join(', ')}`
-                                    }
-                                >
-                                    <Badge
-                                        size="xs"
-                                        radius="sm"
-                                        variant="light"
-                                        color={
-                                            fieldChange.kind === 'new'
-                                                ? 'green'
-                                                : 'orange'
+                                data-quick-create={
+                                    isQuickCreateOpen || undefined
+                                }
+                                // Anchors for scope walkthroughs (data-tour-via): a field to
+                                // select. The name depends on the field, so the generator reads
+                                // each anchor's hint from these literal declarations:
+                                //   data-tour-anchor="explore-dimension" data-tour-hint="Select a dimension" data-tour-hint-named="Find {value}"
+                                //   data-tour-anchor="explore-metric" data-tour-hint="Select a metric" data-tour-hint-named="Find {value}"
+                                data-tour-anchor={
+                                    isField(item)
+                                        ? isDimension(item)
+                                            ? 'explore-dimension'
+                                            : 'explore-metric'
+                                        : undefined
+                                }
+                                // What the row shows, which is not always item.label: a time
+                                // interval reads as its interval, an unlabelled field as its name.
+                                data-tour-value={
+                                    isField(item) ? label : undefined
+                                }
+                                className={styles.root}
+                                style={{
+                                    '--tree-node-bg': itemColors.bg,
+                                    '--tree-node-hover-bg': itemColors.bgHover,
+                                }}
+                                leftSection={icon}
+                                // A merge source's fields belong to another explore
+                                draggable={!isMissing && !customMetricSourceId}
+                                onDragStart={(event: DragEvent) =>
+                                    startFieldDrag(event, {
+                                        fieldId: node.key,
+                                        isDimension:
+                                            isDimension(item) ||
+                                            isCustomDimension(item),
+                                    })
+                                }
+                                onClick={handleClick}
+                                onMouseEnter={handleMouseEnter}
+                                onMouseLeave={handleMouseLeave}
+                                pl={pl}
+                                label={
+                                    <Group wrap="nowrap" gap="xs">
+                                        <Text truncate fz={13} flex={1}>
+                                            <Highlight
+                                                component="span"
+                                                highlight={searchQuery || ''}
+                                                inherit
+                                            >
+                                                {label}
+                                            </Highlight>
+                                        </Text>
+                                        {node.source?.showInline && (
+                                            <Text
+                                                fz="xs"
+                                                c="dimmed"
+                                                truncate
+                                                maw={110}
+                                                title={node.source.label}
+                                            >
+                                                {node.source.label}
+                                            </Text>
+                                        )}
+                                        {fieldChange &&
+                                            fieldChange.kind !== 'removed' && (
+                                                <Tooltip
+                                                    multiline
+                                                    maw={260}
+                                                    label={
+                                                        fieldChange.kind ===
+                                                        'new'
+                                                            ? 'Added by your changes'
+                                                            : `Your changes edit its ${fieldChange.attributes.join(', ')}`
+                                                    }
+                                                >
+                                                    <Badge
+                                                        size="xs"
+                                                        radius="sm"
+                                                        variant="light"
+                                                        color={
+                                                            fieldChange.kind ===
+                                                            'new'
+                                                                ? 'green'
+                                                                : 'orange'
+                                                        }
+                                                        flex="0 0 auto"
+                                                    >
+                                                        {fieldChange.kind ===
+                                                        'new'
+                                                            ? 'New'
+                                                            : 'Changed'}
+                                                    </Badge>
+                                                </Tooltip>
+                                            )}
+                                        {isDashboardMetric && (
+                                            <Tooltip label="Only available in this dashboard">
+                                                <Badge
+                                                    size="xs"
+                                                    radius="sm"
+                                                    px={4}
+                                                    flex="0 0 auto"
+                                                >
+                                                    =
+                                                </Badge>
+                                            </Tooltip>
+                                        )}
+                                        {renderAlerts}
+                                        {isTruncated && (
+                                            <Tooltip
+                                                maw={300}
+                                                label={`Located ${truncatedActualDepth} levels deep`}
+                                            >
+                                                <MantineIcon
+                                                    icon={IconHierarchyOff}
+                                                    color="dimmed"
+                                                    className={styles.nodeIcon}
+                                                />
+                                            </Tooltip>
+                                        )}
+                                        {showFilterAction && (
+                                            <Tooltip
+                                                label={
+                                                    isFiltered
+                                                        ? 'This field is filtered'
+                                                        : 'Click here to add filter'
+                                                }
+                                            >
+                                                <ActionIcon
+                                                    onClick={handleFilterClick}
+                                                >
+                                                    <MantineIcon
+                                                        icon={IconFilter}
+                                                        className={
+                                                            styles.nodeIcon
+                                                        }
+                                                    />
+                                                </ActionIcon>
+                                            </Tooltip>
+                                        )}
+                                        {showDeleteAction && (
+                                            <Tooltip label="Delete custom metric">
+                                                <ActionIcon
+                                                    onClick={handleDeleteClick}
+                                                >
+                                                    <MantineIcon
+                                                        icon={IconTrash}
+                                                        className={
+                                                            styles.nodeIcon
+                                                        }
+                                                    />
+                                                </ActionIcon>
+                                            </Tooltip>
+                                        )}
+                                        {isField(item) && item.hidden ? (
+                                            <Tooltip label="This field has been hidden in the dbt project. It's recommend to remove it from the query">
+                                                <MantineIcon
+                                                    icon={IconAlertTriangle}
+                                                    color="yellow.9"
+                                                    className={styles.nodeIcon}
+                                                />
+                                            </Tooltip>
+                                        ) : null}
+                                    </Group>
+                                }
+                                rightSection={
+                                    <TreeSingleNodeActions
+                                        item={item}
+                                        isHovered={isHover}
+                                        isSelected={isSelected}
+                                        isOpened={isMenuOpen}
+                                        hasDescription={!!description}
+                                        // Live sources can't run custom fields yet
+                                        basicActionsOnly={
+                                            isRegistryMetric ||
+                                            exploreData?.type ===
+                                                ExploreType.API_SOURCE
                                         }
-                                        flex="0 0 auto"
-                                    >
-                                        {fieldChange.kind === 'new'
-                                            ? 'New'
-                                            : 'Changed'}
-                                    </Badge>
-                                </Tooltip>
-                            )}
-                            {isDashboardMetric && (
-                                <Tooltip label="Only available in this dashboard">
-                                    <Badge
-                                        size="xs"
-                                        radius="sm"
-                                        px={4}
-                                        flex="0 0 auto"
-                                    >
-                                        =
-                                    </Badge>
-                                </Tooltip>
-                            )}
-                            {renderAlerts}
-                            {isTruncated && (
-                                <Tooltip
-                                    maw={300}
-                                    label={`Located ${truncatedActualDepth} levels deep`}
-                                >
-                                    <MantineIcon
-                                        icon={IconHierarchyOff}
-                                        color="dimmed"
-                                        className={styles.nodeIcon}
+                                        allowRegistryEdit={isRegistryMetric}
+                                        onViewDescription={
+                                            onOpenDescriptionView
+                                        }
+                                        onMenuChange={onToggleMenu}
+                                        onQuickCreateMetric={
+                                            quickCreateItem
+                                                ? openQuickCreate
+                                                : undefined
+                                        }
                                     />
-                                </Tooltip>
-                            )}
-                            {showFilterAction && (
-                                <Tooltip
-                                    label={
-                                        isFiltered
-                                            ? 'This field is filtered'
-                                            : 'Click here to add filter'
-                                    }
-                                >
-                                    <ActionIcon onClick={handleFilterClick}>
-                                        <MantineIcon
-                                            icon={IconFilter}
-                                            className={styles.nodeIcon}
-                                        />
-                                    </ActionIcon>
-                                </Tooltip>
-                            )}
-                            {showDeleteAction && (
-                                <Tooltip label="Delete custom metric">
-                                    <ActionIcon onClick={handleDeleteClick}>
-                                        <MantineIcon
-                                            icon={IconTrash}
-                                            className={styles.nodeIcon}
-                                        />
-                                    </ActionIcon>
-                                </Tooltip>
-                            )}
-                            {isField(item) && item.hidden ? (
-                                <Tooltip label="This field has been hidden in the dbt project. It's recommend to remove it from the query">
-                                    <MantineIcon
-                                        icon={IconAlertTriangle}
-                                        color="yellow.9"
-                                        className={styles.nodeIcon}
-                                    />
-                                </Tooltip>
+                                }
+                                data-testid={`tree-single-node-${label}`}
+                            />
+                        </Popover.Target>
+                        <Popover.Dropdown p="sm" onClick={handleDropdownClick}>
+                            {isQuickCreateOpen &&
+                            quickCreateItem &&
+                            quickCreateType ? (
+                                <CustomMetricQuickCreate
+                                    key={`${fieldId}-${quickCreateType}`}
+                                    item={quickCreateItem}
+                                    type={quickCreateType}
+                                    onClose={closeQuickCreate}
+                                />
                             ) : null}
-                        </Group>
-                    }
-                    rightSection={
-                        <TreeSingleNodeActions
-                            item={item}
-                            isHovered={isHover}
-                            isSelected={isSelected}
-                            isOpened={isMenuOpen}
-                            hasDescription={!!description}
-                            // Live sources can't run custom fields yet
-                            basicActionsOnly={
-                                isRegistryMetric ||
-                                exploreData?.type === ExploreType.API_SOURCE
-                            }
-                            allowRegistryEdit={isRegistryMetric}
-                            onViewDescription={onOpenDescriptionView}
-                            onMenuChange={onToggleMenu}
-                            onQuickCreateMetric={
-                                quickCreateItem ? openQuickCreate : undefined
-                            }
-                        />
-                    }
-                    data-testid={`tree-single-node-${label}`}
-                />
-            </Popover.Target>
-            <Popover.Dropdown p="sm" onClick={handleDropdownClick}>
-                {isQuickCreateOpen && quickCreateItem && quickCreateType ? (
-                    <CustomMetricQuickCreate
-                        key={`${fieldId}-${quickCreateType}`}
-                        item={quickCreateItem}
-                        type={quickCreateType}
-                        onClose={closeQuickCreate}
+                        </Popover.Dropdown>
+                    </Popover>
+                </Box>
+            </HoverCard.Target>
+            <HoverCard.Dropdown
+                hidden={isPreviewDismissed}
+                p="sm"
+                miw={240}
+                mah={440}
+                /**
+                 * Takes up space to the right, so it's OK to go fairly wide in the interest
+                 * of readability.
+                 */
+                maw={340}
+                className={`${styles.detailPreviewDropdown} ${previewClasses.previewDropdown}`}
+                onClick={handleDropdownClick}
+            >
+                {isMissing ? (
+                    `This field from '${item.table}' table is no longer available`
+                ) : (
+                    <ItemDetailPreview
+                        sourceLabel={node.source?.label}
+                        onViewDescription={onOpenDescriptionView}
+                        description={description}
+                        metricInfo={metricInfo}
                     />
-                ) : null}
-            </Popover.Dropdown>
-        </Popover>
+                )}
+            </HoverCard.Dropdown>
+        </HoverCard>
     );
 };
 

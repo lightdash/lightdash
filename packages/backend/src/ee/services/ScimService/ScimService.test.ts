@@ -1681,11 +1681,12 @@ describe('ScimService', () => {
             const groupService = new ScimService({
                 ...ScimServiceArgumentsMock,
                 groupsModel: {
-                    getGroupWithMembers: vi
-                        .fn()
-                        .mockResolvedValue(existingGroup),
+                    getGroup: vi.fn().mockResolvedValue(existingGroup),
                     find: vi.fn().mockResolvedValue({ data: [] }),
-                    updateGroup: vi.fn().mockResolvedValue(updatedGroup),
+                    updateGroup: vi.fn().mockResolvedValue({
+                        before: existingGroup,
+                        after: updatedGroup,
+                    }),
                 } as never,
             });
 
@@ -1715,10 +1716,20 @@ describe('ScimService', () => {
             const groupService = new ScimService({
                 ...ScimServiceArgumentsMock,
                 groupsModel: {
-                    getGroupWithMembers: vi
-                        .fn()
-                        .mockResolvedValue(existingGroup),
-                    updateGroup: vi.fn().mockResolvedValue(updatedGroup),
+                    getGroup: vi.fn().mockResolvedValue(existingGroup),
+                    updateGroup: vi.fn(
+                        async ({
+                            buildUpdate,
+                        }: {
+                            buildUpdate: (group: GroupWithMembers) => unknown;
+                        }) => {
+                            buildUpdate(existingGroup);
+                            return {
+                                before: existingGroup,
+                                after: updatedGroup,
+                            };
+                        },
+                    ),
                 } as never,
             });
 
@@ -1777,8 +1788,17 @@ describe('ScimService', () => {
             new ScimService({
                 ...ScimServiceArgumentsMock,
                 groupsModel: {
-                    getGroupWithMembers: vi.fn().mockResolvedValue(mockGroup),
-                    updateGroup: vi.fn().mockRejectedValue(error),
+                    getGroup: vi.fn().mockResolvedValue(mockGroup),
+                    updateGroup: vi.fn(
+                        async ({
+                            buildUpdate,
+                        }: {
+                            buildUpdate: (group: GroupWithMembers) => unknown;
+                        }) => {
+                            buildUpdate(mockGroup);
+                            throw error;
+                        },
+                    ),
                 } as never,
             });
 

@@ -175,7 +175,6 @@ const ViewSqlChart = () => {
                         </Group>
                         <Group justify="space-between">
                             <Parameters
-                                isEditMode={false}
                                 parameters={projectParameters}
                                 parameterValues={parameterValues}
                                 onParameterChange={handleParameterChange}
@@ -330,6 +329,16 @@ const ViewSqlChart = () => {
                                                 chartResultsData
                                                     .chartUnderlyingData
                                                     ?.rows ?? []
+                                            }
+                                            columnTypes={
+                                                chartResultsData
+                                                    .chartUnderlyingData
+                                                    ?.columnTypes
+                                            }
+                                            columnsConfig={
+                                                chartResultsData
+                                                    .chartUnderlyingData
+                                                    ?.columnsConfig
                                             }
                                             flexProps={{
                                                 mah: '100%',

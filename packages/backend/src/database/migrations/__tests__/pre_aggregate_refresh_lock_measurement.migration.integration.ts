@@ -63,38 +63,30 @@ test.each(
         const sample = { hold: 0, stored: 0, staged: 0 };
         const spy = vi
             .spyOn(client, 'query')
-            .mockImplementation(
-                async function measuredQuery(
-                    this: Knex.Client,
-                    connection,
-                    statement,
-                ) {
-                    const sql =
-                        typeof statement === 'string'
-                            ? statement
-                            : statement.sql;
-                    const started = performance.now();
-                    const value = await query.call(this, connection, statement);
-                    const finished = performance.now();
-                    if (/from "cached_explores".*for update/.test(sql)) {
-                        lockedAt = finished;
-                        lockConnection = connection;
+            .mockImplementation(async function measuredQuery(
+                this: Knex.Client,
+                connection,
+                statement,
+            ) {
+                const sql =
+                    typeof statement === 'string' ? statement : statement.sql;
+                const started = performance.now();
+                const value = await query.call(this, connection, statement);
+                const finished = performance.now();
+                if (/from "cached_explores".*for update/.test(sql)) {
+                    lockedAt = finished;
+                    lockConnection = connection;
+                }
+                if (lockedAt !== undefined && connection === lockConnection) {
+                    if (sql.includes('hasMalformedPreAggregates')) {
+                        if (sql.includes('cached_explore_staging'))
+                            sample.staged += finished - started;
+                        else sample.stored += finished - started;
                     }
-                    if (
-                        lockedAt !== undefined &&
-                        connection === lockConnection
-                    ) {
-                        if (sql.includes('hasMalformedPreAggregates')) {
-                            if (sql.includes('cached_explore_staging'))
-                                sample.staged += finished - started;
-                            else sample.stored += finished - started;
-                        }
-                        if (/^COMMIT/i.test(sql))
-                            sample.hold = finished - lockedAt;
-                    }
-                    return value;
-                },
-            );
+                    if (/^COMMIT/i.test(sql)) sample.hold = finished - lockedAt;
+                }
+                return value;
+            });
         try {
             await agentExecutionContext.run(f.scope, f.run);
         } finally {

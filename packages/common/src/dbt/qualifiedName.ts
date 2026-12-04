@@ -158,3 +158,12 @@ export const getDeferredExploreName = (model: {
     lightdash_source_uuid?: string;
 }): string =>
     `__model_${Array.from(`${model.lightdash_source_uuid ?? 'primary'}:${model.unique_id}`, (character) => character.codePointAt(0)!.toString(16).padStart(6, '0')).join('')}`;
+
+/** The `source:unique_id` behind the first getDeferredExploreName name in the text. */
+export const findDeferredModel = (text: string): string | null =>
+    text
+        .match(
+            /__model_((?:0000[0-9a-f]{2}){8}(?:(?:0[0-9a-f]|10)[0-9a-f]{4})*)/,
+        )?.[1]
+        .replace(/.{6}/g, (hex) => String.fromCodePoint(parseInt(hex, 16))) ??
+    null;

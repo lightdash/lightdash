@@ -1,6 +1,5 @@
 import {
     DimensionType,
-    FeatureFlags,
     friendlyName,
     getFilterTypeFromItemType,
     isDashboardChartTileType,
@@ -51,7 +50,6 @@ import {
     hasControlSections,
 } from '../features/dashboardControls/sectionVersionChanges';
 import { useDashboardVersion } from '../hooks/dashboard/useDashboard';
-import { useServerFeatureFlag } from '../hooks/useServerOrClientFeatureFlag';
 import NoTableIcon from '../svgs/emptystate-no-table.svg?react';
 import classes from './DashboardVersionComparison.module.css';
 
@@ -709,9 +707,6 @@ const DashboardVersionComparison = ({
     versionUuid,
 }: DashboardVersionComparisonProps) => {
     const versionQuery = useDashboardVersion(dashboardUuid, versionUuid);
-    const { data: dashboardControlsFlag } = useServerFeatureFlag(
-        FeatureFlags.DashboardControls,
-    );
 
     const comparison = useMemo(() => {
         if (!dashboard || !versionQuery.data?.dashboard) {
@@ -1135,37 +1130,36 @@ const DashboardVersionComparison = ({
                     )}
                 </ExpandableSection>
 
-                {dashboardControlsFlag?.enabled &&
-                    comparison.sectionRows !== null && (
-                        <ExpandableSection
-                            title="Filter sections"
-                            icon={IconFolders}
-                            color="teal"
-                            badge={
-                                comparison.sectionRows.length > 0 ? (
-                                    <Badge color="yellow" size="lg">
-                                        {comparison.sectionRows.length}{' '}
-                                        {comparison.sectionRows.length === 1
-                                            ? 'change'
-                                            : 'changes'}
-                                    </Badge>
-                                ) : (
-                                    <Badge size="lg">No change</Badge>
-                                )
-                            }
-                        >
-                            {comparison.sectionRows.length > 0 ? (
-                                <FiltersTable
-                                    data={comparison.sectionRows}
-                                    searchPlaceholder="Search sections..."
-                                />
+                {comparison.sectionRows !== null && (
+                    <ExpandableSection
+                        title="Filter sections"
+                        icon={IconFolders}
+                        color="teal"
+                        badge={
+                            comparison.sectionRows.length > 0 ? (
+                                <Badge color="yellow" size="lg">
+                                    {comparison.sectionRows.length}{' '}
+                                    {comparison.sectionRows.length === 1
+                                        ? 'change'
+                                        : 'changes'}
+                                </Badge>
                             ) : (
-                                <Text size="sm" c="dimmed" ta="center">
-                                    No section changes
-                                </Text>
-                            )}
-                        </ExpandableSection>
-                    )}
+                                <Badge size="lg">No change</Badge>
+                            )
+                        }
+                    >
+                        {comparison.sectionRows.length > 0 ? (
+                            <FiltersTable
+                                data={comparison.sectionRows}
+                                searchPlaceholder="Search sections..."
+                            />
+                        ) : (
+                            <Text size="sm" c="dimmed" ta="center">
+                                No section changes
+                            </Text>
+                        )}
+                    </ExpandableSection>
+                )}
 
                 {versionQuery.data?.dashboard.description && (
                     <Paper p="md">

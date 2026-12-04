@@ -1,5 +1,43 @@
 import { assertUnreachable, type ToolName } from '@lightdash/common';
-import { shapeRowsInResult } from '../../AiAgentMemoryService/transcriptToolPolicy';
+import { parse } from 'csv-parse';
+
+const SHAPED_RESULT_LIMIT = 10_000;
+const MALFORMED_CSV_MARKER = '[query rows omitted: malformed CSV]';
+const OVERSIZED_SHAPE_MARKER = '[shaped result omitted: exceeds safe size]';
+const CSV_BLOCK_PATTERN = /```csv\s*\n([\s\S]*?)\n```/i;
+
+const parseCsv = (text: string): Promise<string[][]> =>
+    new Promise((resolve, reject) => {
+        parse(
+            text,
+            { relax_column_count: true, skip_empty_lines: true },
+            (error, records: string[][]) => {
+                if (error) {
+                    reject(error);
+                    return;
+                }
+                resolve(records);
+            },
+        );
+    });
+
+const shapeRowsInResult = async (value: string): Promise<string> => {
+    const csv = CSV_BLOCK_PATTERN.exec(value)?.[1];
+    if (!csv) return value;
+
+    const records = await parseCsv(csv).catch(() => null);
+    if (!records) return value.replace(CSV_BLOCK_PATTERN, MALFORMED_CSV_MARKER);
+
+    const [columns = []] = records;
+    const shape = JSON.stringify({
+        columns,
+        rowCount: Math.max(0, records.length - 1),
+        sampleRows: [],
+    });
+    const summary =
+        shape.length <= SHAPED_RESULT_LIMIT ? shape : OVERSIZED_SHAPE_MARKER;
+    return value.replace(CSV_BLOCK_PATTERN, () => `[row shape: ${summary}]`);
+};
 
 type DumpToolResultPolicy = 'keep' | 'strip_rows' | 'omit_values' | 'omit';
 
@@ -72,7 +110,7 @@ const DUMP_TOOL_RESULT_POLICIES = {
     generateDashboard: 'strip_rows',
     // results are raw cell values
     searchFieldValues: 'omit_values',
-    // customer documents, memory-derived context and repo contents can quote
+    // customer documents and repo contents can quote
     // anything, including data values
     loadSkill: 'omit',
     loadProjectContext: 'omit',
@@ -80,6 +118,9 @@ const DUMP_TOOL_RESULT_POLICIES = {
     getKnowledgeDocumentContent: 'omit',
     readPinnedThread: 'omit',
     readAttachments: 'omit',
+    // a page outline quotes whatever the page displays, data values included
+    readPage: 'omit',
+    navigateTo: 'omit',
     exploreRepo: 'omit',
     getPullRequestDiff: 'omit',
 } as const satisfies Record<ToolName, DumpToolResultPolicy>;
@@ -138,7 +179,7 @@ export const sanitizeToolResultForDump = async (tool: {
             return { result: tool.result, resultOmitted: null };
         case 'strip_rows':
             return {
-                result: await shapeRowsInResult(tool.result, false),
+                result: await shapeRowsInResult(tool.result),
                 resultOmitted: null,
             };
         case 'omit_values':

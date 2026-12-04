@@ -1,5 +1,5 @@
 import { Box } from '@mantine/core';
-import { type ComponentProps, type FC, type ReactNode } from 'react';
+import { type FC, type ReactNode } from 'react';
 import {
     selectControlSections,
     selectHasStoredControlOrder,
@@ -22,12 +22,14 @@ import { useControlsEditorSelector } from './useControlsEditor';
 import { useDateZoomEditorSelector } from './useDateZoomEditor';
 import { useParameterEditorSelector } from './useParameterEditor';
 
-const NO_PARAMETERS = {};
-
-type Props = Omit<
-    ComponentProps<typeof DashboardFiltersBar>,
-    'filterArea' | 'isCompactDrawerSuppressed'
->;
+type Props = {
+    isEditMode: boolean;
+    activeTabUuid: string | undefined;
+    hasTilesThatSupportFilters: boolean;
+    hasDashboardTiles: boolean;
+    isDateZoomDisabled: boolean;
+    onCollapse: () => void;
+};
 
 // The shipped bar with its filter area swapped, in edit and view mode alike
 export const ControlsBar: FC<Props> = (props) => {
@@ -40,13 +42,14 @@ export const ControlsBar: FC<Props> = (props) => {
     );
     const filterRow = (
         <DashboardFiltersBar
-            {...props}
+            isEditMode={props.isEditMode}
+            isDateZoomDisabled={props.isDateZoomDisabled}
+            onCollapse={props.onCollapse}
+            hasDashboardTiles={props.hasDashboardTiles}
             // Date zoom shows on any dashboard with tiles, as the shipped right side
             hasTilesThatSupportFilters={
                 props.hasTilesThatSupportFilters || props.hasDashboardTiles
             }
-            // Parameters are controls on this bar, after the filters; none until they are built
-            parameters={NO_PARAMETERS}
             // The bar is on the page: a drawer over it would hide it
             isCompactDrawerSuppressed={isEditorOpen}
             // The flat bar's items share each line's centre with the
@@ -54,12 +57,6 @@ export const ControlsBar: FC<Props> = (props) => {
             filtersAlign={
                 hasSections || props.isEditMode ? 'flex-start' : 'center'
             }
-            // The sectioned flow spans several lines: parameters wrap beside it
-            isParametersColumn={hasSections || props.isEditMode}
-            // Every pill carries its kind's icon; date zooms are pills too
-            withGroupMarkers={false}
-            // Default zoom stays on the right; named zooms are pills
-            withDateZoomControls={false}
             // One quiet button in both modes: an editor's opens its popover
             // (grains stay in "..."), a viewer's the shipped menu
             defaultZoom={
@@ -69,7 +66,7 @@ export const ControlsBar: FC<Props> = (props) => {
                         <DateZoomCrossTabFieldsLoader />
                     </>
                 ) : (
-                    <DateZoom isEditMode={false} withControls={false} isQuiet />
+                    <DateZoom isQuiet />
                 )
             }
             filterArea={

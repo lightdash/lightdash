@@ -6,6 +6,7 @@ import {
     defineUserAbility,
     FilterOperator,
     ForbiddenError,
+    JobPriority,
     NotFoundError,
     OrganizationMemberRole,
     ParameterError,
@@ -24,6 +25,7 @@ import {
     type DashboardControlRef,
     type DashboardFilterRule,
     type DashboardParameterControl,
+    type DashboardTile,
     type Explore,
     type UpdateDashboard,
 } from '@lightdash/common';
@@ -639,6 +641,7 @@ describe('DashboardService', () => {
                     format,
                     parameters: { region: 'APAC' },
                 }),
+                JobPriority.HIGH,
             );
         },
     );
@@ -700,6 +703,7 @@ describe('DashboardService', () => {
                 encodedJwt: 'encoded-jwt',
                 userUuid: 'external::user-1',
             }),
+            JobPriority.HIGH,
         );
     });
 
@@ -749,6 +753,7 @@ describe('DashboardService', () => {
                     encodedJwt: 'encoded-jwt',
                     selectedTabs: ['tab-uuid'],
                 }),
+                JobPriority.HIGH,
             );
         },
     );
@@ -908,6 +913,96 @@ describe('DashboardService', () => {
                     { projectUuid: dashboard.projectUuid },
                 ),
             ).rejects.toThrowError(ForbiddenError);
+        });
+    });
+
+    describe('saves on a dashboard with a composer chart tile', () => {
+        const embedWriteAccount = {
+            isJwtUser: () => true,
+            embedWriteUser: user,
+            authentication: {
+                type: 'jwt',
+                data: {
+                    content: { type: 'dashboard' },
+                    writeActions: { spaceUuid: dashboard.spaceUuid },
+                },
+            },
+        } as unknown as Account;
+        const composerTile: DashboardTile = {
+            uuid: 'composer-tile',
+            type: DashboardTileTypes.COMPOSER_CHART,
+            x: 6,
+            y: 12,
+            h: 9,
+            w: 15,
+            tabUuid: 'tab-2',
+            properties: {
+                title: 'Renamed',
+                hideTitle: true,
+                composerChartUuid: 'composer-chart',
+                chartName: 'Composer chart',
+            },
+        };
+        const dashboardWithComposerTile = {
+            ...dashboard,
+            tiles: [...dashboard.tiles, composerTile],
+        };
+        const saveWithoutComposerTile = (
+            account: Account,
+            clientShowsComposerChartTiles: boolean,
+        ) =>
+            service.updateFromAccount(
+                account,
+                dashboard.uuid,
+                {
+                    tiles: dashboard.tiles,
+                    filters: dashboard.filters,
+                    tabs: [{ uuid: 'tab-2', name: 'Tab 2', order: 0 }],
+                },
+                {
+                    projectUuid: dashboard.projectUuid,
+                    clientShowsComposerChartTiles,
+                },
+            );
+        const getSavedTiles = () =>
+            (
+                dashboardModel.addVersion.mock.calls as unknown as [
+                    string,
+                    { tiles: DashboardTile[] },
+                ][]
+            )[0][1].tiles;
+
+        beforeEach(() => {
+            dashboardModel.getByIdOrSlug.mockResolvedValue(
+                dashboardWithComposerTile,
+            );
+        });
+        afterEach(() => {
+            dashboardModel.getByIdOrSlug.mockImplementation(
+                async () => dashboard,
+            );
+        });
+
+        test('keeps the tile a client was not shown, and leaves it out of the response', async () => {
+            const saved = await saveWithoutComposerTile(
+                embedWriteAccount,
+                false,
+            );
+
+            expect(getSavedTiles()).toEqual(dashboardWithComposerTile.tiles);
+            expect(saved.tiles).toEqual(dashboard.tiles);
+        });
+
+        test('removes the tile when the client was shown it', async () => {
+            await saveWithoutComposerTile(embedWriteAccount, true);
+
+            expect(getSavedTiles()).toEqual(dashboard.tiles);
+        });
+
+        test('removes the tile on a save outside an embed, whatever the client', async () => {
+            await saveWithoutComposerTile(fromSession(user, 'session'), false);
+
+            expect(getSavedTiles()).toEqual(dashboard.tiles);
         });
     });
 
@@ -1464,22 +1559,7 @@ describe('DashboardService', () => {
         const controlOrder = [
             { kind: DashboardControlRefKind.SECTION, id: 'section-1' },
         ];
-        test('strips the order when dashboard controls are off', async () => {
-            await service.create(user, projectUuid, {
-                ...createDashboard,
-                config: { isDateZoomDisabled: false, controlOrder },
-            });
-            expect(dashboardModel.create).toHaveBeenCalledWith(
-                publicSpace.uuid,
-                expect.objectContaining({
-                    config: { isDateZoomDisabled: false },
-                }),
-                user,
-                projectUuid,
-            );
-        });
-        test('keeps the order when dashboard controls are on', async () => {
-            featureFlagModel.get.mockResolvedValueOnce({ enabled: true });
+        test('keeps the order', async () => {
             await service.create(user, projectUuid, {
                 ...createDashboard,
                 config: { isDateZoomDisabled: false, controlOrder },
@@ -1494,7 +1574,6 @@ describe('DashboardService', () => {
             );
         });
         test('rejects an order with an unknown kind', async () => {
-            featureFlagModel.get.mockResolvedValueOnce({ enabled: true });
             await expect(
                 service.create(user, projectUuid, {
                     ...createDashboard,
@@ -1696,8 +1775,7 @@ describe('DashboardService', () => {
             });
         });
 
-        test('derives the mirror from an explicit control list when enabled', async () => {
-            featureFlagModel.get.mockResolvedValueOnce({ enabled: true });
+        test('derives the mirror from an explicit control list', async () => {
             await service.update(user, dashboardUuid, {
                 ...updateDashboardTiles,
                 parameters: savedParameters,
@@ -1727,7 +1805,6 @@ describe('DashboardService', () => {
         });
 
         test('an explicit empty list clears the parameter mirror', async () => {
-            featureFlagModel.get.mockResolvedValueOnce({ enabled: true });
             await service.update(user, dashboardUuid, {
                 ...updateDashboardTiles,
                 config: { ...savedConfig, parameterControls: [] },
@@ -1736,46 +1813,6 @@ describe('DashboardService', () => {
             expect(dashboardModel.addVersion).toHaveBeenCalledWith(
                 dashboardUuid,
                 expect.objectContaining({ parameters: {} }),
-                user,
-                projectUuid,
-            );
-        });
-
-        test('keeps saved controls and legacy parameters when controls are disabled', async () => {
-            const controls: DashboardParameterControl[] = [
-                {
-                    id: 'region',
-                    label: 'Region',
-                    value: 'US',
-                    valueType: { type: 'string', multiple: false },
-                    parameters: { region: 'all' },
-                },
-            ];
-            (dashboardModel.getByIdOrSlug as import('vitest').Mock)
-                .mockReset()
-                .mockResolvedValueOnce({
-                    ...dashboard,
-                    config: { ...savedConfig, parameterControls: controls },
-                    parameters: savedParameters,
-                });
-            await service.update(user, dashboardUuid, {
-                ...updateDashboardTiles,
-                parameters: {
-                    region: { parameterName: 'region', value: 'APAC' },
-                },
-                config: { isDateZoomDisabled: true, parameterControls: [] },
-            });
-            expect(dashboardModel.addVersion).toHaveBeenCalledWith(
-                dashboardUuid,
-                expect.objectContaining({
-                    config: {
-                        isDateZoomDisabled: true,
-                        parameterControls: controls,
-                    },
-                    parameters: {
-                        region: { parameterName: 'region', value: 'APAC' },
-                    },
-                }),
                 user,
                 projectUuid,
             );
@@ -1830,8 +1867,7 @@ describe('DashboardService', () => {
                 });
             });
 
-            test('writes the sent order when dashboard controls are on', async () => {
-                featureFlagModel.get.mockResolvedValueOnce({ enabled: true });
+            test('writes the sent order', async () => {
                 await service.update(user, dashboardUuid, {
                     ...updateDashboardTiles,
                     config: {
@@ -1845,22 +1881,7 @@ describe('DashboardService', () => {
                 });
             });
 
-            test('keeps the saved order over a sent one when dashboard controls are off', async () => {
-                await service.update(user, dashboardUuid, {
-                    ...updateDashboardTiles,
-                    config: {
-                        isDateZoomDisabled: true,
-                        controlOrder: sentOrder,
-                    },
-                });
-                savedWith({
-                    isDateZoomDisabled: true,
-                    controlOrder: savedOrder,
-                });
-            });
-
-            test('rejects a malformed order when dashboard controls are on', async () => {
-                featureFlagModel.get.mockResolvedValueOnce({ enabled: true });
+            test('rejects a malformed order', async () => {
                 await expect(
                     service.update(user, dashboardUuid, {
                         ...updateDashboardTiles,
@@ -1875,7 +1896,6 @@ describe('DashboardService', () => {
             });
 
             test('rejects an order with an unknown kind', async () => {
-                featureFlagModel.get.mockResolvedValueOnce({ enabled: true });
                 await expect(
                     service.update(user, dashboardUuid, {
                         ...updateDashboardTiles,
@@ -1904,7 +1924,6 @@ describe('DashboardService', () => {
                         config: { ...savedConfig, controlOrder: newerOrder },
                         parameters: savedParameters,
                     });
-                featureFlagModel.get.mockResolvedValueOnce({ enabled: true });
                 await service.update(user, dashboardUuid, {
                     ...updateDashboardTiles,
                     config: {

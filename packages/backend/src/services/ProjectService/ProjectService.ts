@@ -63,6 +63,7 @@ import {
     currentUtcWallClock,
     CustomDimension,
     CustomFormatType,
+    CustomSqlDimension,
     CustomSqlQueryForbiddenError,
     DashboardAvailableFilters,
     DashboardAvailableFiltersTile,
@@ -103,6 +104,7 @@ import {
     formatRows,
     getAccountUserTimezone,
     getAiExecutionCredentialUuid,
+    getAvailableCustomDimensionFilters,
     getAvailableParametersFromTables,
     getBigqueryKeyfileCredentials,
     getCatalogTableNativeTypes,
@@ -110,7 +112,7 @@ import {
     getCompiledModels,
     getCustomSqlFieldKey,
     getDashboardFilterableFieldKey,
-    getDashboardFilterRulesForTables,
+    getDashboardFiltersForExplore,
     getDashboardTileParameterOverrides,
     getDbtEnvironmentVariableKeyError,
     getDefaultStartOfWeek,
@@ -120,7 +122,6 @@ import {
     getDimensions,
     getEffectiveParameterDefinitions,
     getErrorMessage,
-    getExecutableFilterFieldIds,
     getFieldFormatOverrideProps,
     getHandWrittenAdditionalMetrics,
     getHiddenFilterableFieldIds,
@@ -144,6 +145,7 @@ import {
     GroupType,
     hasConnectionChanges,
     hasWarehouseCredentials,
+    IntrinsicUserAttributes,
     isAdditionalMetric,
     isAiAccessQueryContext,
     isAwsIamRoleArn,
@@ -425,7 +427,10 @@ import { OrganizationModel } from '../../models/OrganizationModel';
 import { OrganizationSettingsModel } from '../../models/OrganizationSettingsModel';
 import { ProjectCompileLogModel } from '../../models/ProjectCompileLogModel';
 import { ProjectDbtSourcesModel } from '../../models/ProjectDbtSourcesModel';
-import { type ExploreNaming } from '../../models/ProjectModel/exploreNameAllocation';
+import {
+    getExploreIdentities,
+    type ExploreNaming,
+} from '../../models/ProjectModel/exploreNameAllocation';
 import {
     ProjectModel,
     type ExploreWriteCheck,
@@ -564,8 +569,11 @@ import {
 } from '../MultiConnectionCompiler/MultiConnectionCompiler';
 import { resolveOrganizationExportLimits } from '../OrganizationSettingsService/resolveExportLimits';
 import { type PermissionsService } from '../PermissionsService/PermissionsService';
-import { compileLiveMetricQuery } from '../QuerySourceService/live/explores/build';
 import { assertLiveQuery } from '../QuerySourceService/live/explores/definition';
+import {
+    getSingleLiveFetch,
+    planLiveQuery,
+} from '../QuerySourceService/live/pipeline/plan';
 import { getLiveIntegration } from '../QuerySourceService/live/registry';
 import { resolveCliPreviewDeploy } from '../resolveCliPreviewDeploy';
 import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
@@ -574,6 +582,7 @@ import {
     auditMetricQueryAttributeAccess,
 } from '../UserAttributesService/userAttributeAudit';
 import {
+    applyUserAccessControlOverrides,
     doesExploreMatchRequiredAttributes,
     exploreHasFilteredAttribute,
     mergeUserAttributes,
@@ -895,7 +904,11 @@ type ResolvedCompileAdapter = {
     stagedMergedManifest?: Buffer;
     connectionWarnings?: string[];
     failedDbtSourceUuids?: string[];
-    exploreNaming?: ExploreNaming;
+    exploreNaming?: PendingExploreNaming;
+};
+/** Explore naming whose models are null until the compile reports the models it compiled. */
+type PendingExploreNaming = Omit<ExploreNaming, 'models'> & {
+    models: ExploreNaming['models'] | null;
 };
 /** What a compile that saved only the explores a change reaches reports to its job. */
 export type IncrementalCompileResult = {
@@ -2166,8 +2179,7 @@ export class ProjectService
     protected async repairStalePreviewSsoCredentials(
         projectUuid: string,
         credentials: CreateWarehouseCredentials,
-        checkRefreshToken: CheckGoogleRefreshToken = this
-            .checkGoogleRefreshToken,
+        checkRefreshToken: CheckGoogleRefreshToken = this.checkGoogleRefreshToken,
     ): Promise<CreateWarehouseCredentials> {
         if (!getBigquerySsoCredentials(credentials)) return credentials;
         const preview = await this.projectModel.getSummary(projectUuid);
@@ -7149,7 +7161,7 @@ export class ProjectService
                         let stagedMergedManifest: Buffer | undefined;
                         let connectionWarnings: string[] | undefined;
                         let failedDbtSourceUuids: string[] | undefined;
-                        let exploreNaming: ExploreNaming | undefined;
+                        let pendingNaming: PendingExploreNaming | undefined;
                         let multiConnection: MultiConnectionCompilation | null =
                             null;
                         try {
@@ -7195,7 +7207,7 @@ export class ProjectService
                                     stagedMergedManifest,
                                     connectionWarnings,
                                     failedDbtSourceUuids,
-                                    exploreNaming,
+                                    exploreNaming: pendingNaming,
                                 } = await this.resolveCompileAdapter({
                                     projectUuid,
                                     jobUuid: job.jobUuid,
@@ -7206,14 +7218,18 @@ export class ProjectService
                                 }));
                             }
                             timings.compileExplores.start = performance.now();
-                            const exploreStream =
-                                multiConnection?.exploreStream ??
-                                (await compileAdapter.prepareExploreStream(
-                                    trackingParams,
-                                    false, // loadSources
-                                    true, // allowPartialCompilation
-                                    exploreNaming !== undefined,
-                                ));
+                            const { exploreStream, exploreNaming } =
+                                multiConnection
+                                    ? {
+                                          exploreStream:
+                                              multiConnection.exploreStream,
+                                          exploreNaming: undefined,
+                                      }
+                                    : await ProjectService.prepareNamedExploreStream(
+                                          compileAdapter,
+                                          trackingParams,
+                                          pendingNaming,
+                                      );
                             await this.saveCompiledDbtManifestBestEffort(
                                 projectUuid,
                                 user.organizationUuid,
@@ -9402,15 +9418,9 @@ export class ProjectService
                 refreshedSourceUuids: successful.map(
                     ({ task }) => task.context.uuid,
                 ),
-                models: getModelsFromManifest(mergedManifest).map((model) => ({
-                    sourceUuid: model.lightdash_source_uuid ?? null,
-                    sourceName: model.lightdash_source_name ?? null,
-                    packageName: model.package_name,
-                    uniqueId: model.unique_id,
-                    version: model.version,
-                    latestVersion: model.latest_version,
-                    modelName: model.name,
-                })),
+                models: getExploreIdentities(
+                    getModelsFromManifest(mergedManifest),
+                ),
             },
         };
     }
@@ -9579,6 +9589,46 @@ export class ProjectService
         });
     }
 
+    /** Compiles explores; with naming deferred, the naming lists every model the compile named, including ones that get no explore. */
+    private static async prepareNamedExploreStream(
+        adapter: ProjectAdapter,
+        trackingParams: TrackingParams,
+        naming: PendingExploreNaming | undefined,
+    ): Promise<{
+        exploreStream: AsyncIterable<Explore | ExploreError>;
+        exploreNaming: ExploreNaming | undefined;
+    }> {
+        const exploreStream = await adapter.prepareExploreStream(
+            trackingParams,
+            false, // loadSources
+            true, // allowPartialCompilation
+            naming !== undefined,
+        );
+        if (naming === undefined)
+            return { exploreStream, exploreNaming: undefined };
+        if (naming.models !== null)
+            return {
+                exploreStream,
+                exploreNaming: { ...naming, models: naming.models },
+            };
+        if (!(adapter instanceof DbtBaseProjectAdapter)) {
+            // Only dbt adapters defer naming; the others compile final names.
+            return { exploreStream, exploreNaming: { ...naming, models: [] } };
+        }
+        if (adapter.lastCompiledModels === null) {
+            throw new UnexpectedServerError(
+                'The compile did not keep the models it named',
+            );
+        }
+        return {
+            exploreStream,
+            exploreNaming: {
+                ...naming,
+                models: getExploreIdentities(adapter.lastCompiledModels),
+            },
+        };
+    }
+
     private async resolveCompileAdapter({
         projectUuid,
         organizationUuid,
@@ -9604,7 +9654,9 @@ export class ProjectService
         manifestFetchAdapters: ProjectAdapter[];
         onDbtSourceCount?: (dbtSourceCount: number) => void;
     }): Promise<ResolvedCompileAdapter> {
-        const existingNaming = async (): Promise<ExploreNaming | undefined> => {
+        const existingNaming = async (): Promise<
+            PendingExploreNaming | undefined
+        > => {
             if (
                 !(await this.projectModel.hasExploreNameAllocations(
                     projectUuid,
@@ -9616,8 +9668,8 @@ export class ProjectService
             return {
                 mode: 'refresh',
                 warnings: [],
-                models: [],
                 refreshedSourceUuids: [identity.dbtSourceUuid],
+                models: null,
             };
         };
         const sources =
@@ -10147,12 +10199,13 @@ export class ProjectService
         assertLiveQuery(explore, metricQuery, {
             isPivoted: !!pivotConfiguration,
         });
-        const { query } = compileLiveMetricQuery({
-            explore,
-            metricQuery,
-            timezone,
-            now: new Date(),
-        });
+        // The vendor's request as the planner sends it: bins become the
+        // dimensions they bin, which the composer step regroups
+        const {
+            compiled: { query },
+        } = getSingleLiveFetch(
+            planLiveQuery({ explore, metricQuery, timezone, now: new Date() }),
+        );
         if (this.cannotViewEmbedCompiledSql(account, projectUuid)) {
             return { query: '', parameterReferences: [] };
         }
@@ -10177,6 +10230,7 @@ export class ProjectService
              */
             asCteBody?: boolean;
             userAttributeOverrides?: UserAttributeValueMap;
+            intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null;
             /** Saved chart whose custom SQL an embed viewer may compile */
             customSqlProvenanceChartUuid?: UUID;
             dateZoom?: DateZoom;
@@ -10294,11 +10348,11 @@ export class ProjectService
             sqlBuilderSettings.startOfWeek,
         );
 
-        const { userAttributes: baseUserAttributes, intrinsicUserAttributes } =
-            await this.getUserAttributes({ account });
-        const userAttributes = args.userAttributeOverrides
-            ? { ...baseUserAttributes, ...args.userAttributeOverrides }
-            : baseUserAttributes;
+        const { userAttributes, intrinsicUserAttributes } =
+            applyUserAccessControlOverrides(
+                await this.getUserAttributes({ account }),
+                args,
+            );
 
         const availableParameterDefinitions = await this.getAvailableParameters(
             projectUuid,
@@ -10562,6 +10616,7 @@ export class ProjectService
         /** One map for every source: sides of one question share their values. */
         parameters?: ParametersValuesMap;
         userAttributeOverrides?: UserAttributeValueMap;
+        intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null;
         /** Composer only: names a source of a shared explore by its node title, not its slot. */
         sourceTitleById?: Record<string, string>;
         /**
@@ -10579,6 +10634,7 @@ export class ProjectService
             mergeQuery,
             parameters,
             userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
         } = args;
 
         const authority = args.authority ?? REQUEST_AUTHORITY;
@@ -10901,6 +10957,7 @@ export class ProjectService
                         parameters,
                     },
                     userAttributeOverrides,
+                    intrinsicUserAttributeOverrides,
                     usePreAggregateCache: false,
                 });
                 // The single-query path refuses to run with an unvalued
@@ -11863,21 +11920,11 @@ export class ProjectService
             dashboardUuid ? { source: 'dashboard', dashboardUuid } : undefined,
         );
 
-        const availableFieldIds = getExecutableFilterFieldIds(explore);
-        const appliedDashboardFilters = {
-            dimensions: getDashboardFilterRulesForTables(
-                availableFieldIds,
-                dashboardFilters.dimensions,
-            ),
-            metrics: getDashboardFilterRulesForTables(
-                availableFieldIds,
-                dashboardFilters.metrics,
-            ),
-            tableCalculations: getDashboardFilterRulesForTables(
-                availableFieldIds,
-                dashboardFilters.tableCalculations,
-            ),
-        };
+        const appliedDashboardFilters = getDashboardFiltersForExplore(
+            explore,
+            dashboardFilters,
+            savedChart.metricQuery.customDimensions,
+        );
 
         const metricQueryWithDashboardOverrides: MetricQuery = {
             ...addDashboardFiltersToMetricQuery(
@@ -12697,8 +12744,6 @@ export class ProjectService
                         message: getErrorMessage(e),
                     });
                     throw e;
-                } finally {
-                    span.end();
                 }
             },
         );
@@ -13472,6 +13517,7 @@ export class ProjectService
         userAttributeOverrides?: UserAttributeValueMap, // EXPERIMENTAL: used to override user attributes for MCP
         context: QueryExecutionContext = QueryExecutionContext.FILTER_AUTOCOMPLETE,
         querySurface?: QuerySurface,
+        intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null,
     ) {
         assertRegisteredAccount(account);
         const user = toSessionUser(account);
@@ -13488,14 +13534,13 @@ export class ProjectService
             throw new ForbiddenError();
         }
 
-        const { userAttributes, intrinsicUserAttributes } =
-            await this.getUserAttributes({ user });
-        const mergedUserAttributes = userAttributeOverrides
-            ? {
-                  ...userAttributes,
-                  ...userAttributeOverrides,
-              }
-            : userAttributes;
+        const {
+            userAttributes: mergedUserAttributes,
+            intrinsicUserAttributes,
+        } = applyUserAccessControlOverrides(
+            await this.getUserAttributes({ user }),
+            { userAttributeOverrides, intrinsicUserAttributeOverrides },
+        );
 
         const { metricQuery, explore, field, labelFieldId, staticResults } =
             await this._getFieldValuesMetricQuery({
@@ -13930,7 +13975,7 @@ export class ProjectService
                         let stagedMergedManifest: Buffer | undefined;
                         let connectionWarnings: string[] | undefined;
                         let failedDbtSourceUuids: string[] | undefined;
-                        let exploreNaming: ExploreNaming | undefined;
+                        let pendingNaming: PendingExploreNaming | undefined;
                         const trackingParams = {
                             projectUuid,
                             organizationUuid: project.organizationUuid,
@@ -13971,7 +14016,7 @@ export class ProjectService
                                 stagedMergedManifest,
                                 connectionWarnings,
                                 failedDbtSourceUuids,
-                                exploreNaming,
+                                exploreNaming: pendingNaming,
                             } = await this.resolveCompileAdapter({
                                 projectUuid,
                                 jobUuid,
@@ -13985,14 +14030,16 @@ export class ProjectService
                             }));
                         }
                         const packages = await adapter.getDbtPackages();
-                        const exploreStream =
-                            multiConnection?.exploreStream ??
-                            (await adapter.prepareExploreStream(
-                                trackingParams,
-                                false, // loadSources
-                                true, // allowPartialCompilation
-                                exploreNaming !== undefined,
-                            ));
+                        const { exploreStream, exploreNaming } = multiConnection
+                            ? {
+                                  exploreStream: multiConnection.exploreStream,
+                                  exploreNaming: undefined,
+                              }
+                            : await ProjectService.prepareNamedExploreStream(
+                                  adapter,
+                                  trackingParams,
+                                  pendingNaming,
+                              );
                         await this.saveCompiledDbtManifestBestEffort(
                             projectUuid,
                             project.organizationUuid,
@@ -14750,10 +14797,13 @@ export class ProjectService
         projectUuid: string,
         disabledIntegrations: ReadonlySet<ApiConnectorType>,
         includeErrors: boolean = true,
+        withBaseTableFieldTags: boolean = false,
     ) {
         // Use optimized query that only fetches summary fields instead of full explore JSON
         const [liveSummaries, inDevelopment] = await Promise.all([
-            this.projectModel.getAllExploreSummaries(projectUuid),
+            this.projectModel.getAllExploreSummaries(projectUuid, {
+                withBaseTableFieldTags,
+            }),
             developmentView.getStore()?.findExplores(account, projectUuid) ??
                 null,
         ]);
@@ -14779,9 +14829,13 @@ export class ProjectService
                 baseTableRequiredAttributes,
                 baseTableAnyAttributes,
                 apiSourceIntegration,
+                baseTableFieldTags,
                 ...rest
             } = summary;
-            const summaryExplore: SummaryExplore = rest; // Just type assertion to remove the baseTableRequiredAttributes and baseTableAnyAttributes
+            const summaryExplore: SummaryExplore =
+                withBaseTableFieldTags && baseTableFieldTags
+                    ? { ...rest, baseTableFieldTags }
+                    : rest; // Just type assertion to remove the baseTableRequiredAttributes and baseTableAnyAttributes
 
             if (!includeErrors && 'errors' in summaryExplore) {
                 return acc;
@@ -14836,6 +14890,7 @@ export class ProjectService
         filtered: boolean,
         includeErrors: boolean = true,
         includePreAggregates: boolean = false,
+        includeBaseTableFieldTags: boolean = false,
     ): Promise<SummaryExplore[]> {
         const project = await this.projectModel.getSummary(projectUuid);
         await this.assertAnalyticsProjectAccess(account, project);
@@ -14860,6 +14915,7 @@ export class ProjectService
                 organizationUuid,
             ),
             includeErrors,
+            includeBaseTableFieldTags,
         );
         const shouldIncludePreAggregateExplores =
             includePreAggregates &&
@@ -17006,6 +17062,7 @@ export class ProjectService
             filters: FilterableDimension[];
             metricFilters: Metric[];
             hiddenFieldIds: string[];
+            customDimensions: CustomSqlDimension[];
             merge: {
                 sources: StoredMergeSources;
                 exploresByName: Record<string, Explore>;
@@ -17017,6 +17074,7 @@ export class ProjectService
         };
 
         let allFilters: ChartFilters[] = [];
+        let shouldRedactSql = false;
 
         allFilters = await traceSpan(
             {
@@ -17107,7 +17165,7 @@ export class ProjectService
                     ),
                     ...composerSources.map(({ uuid }) => [uuid, true] as const),
                 ]);
-                const shouldRedactSql = this.cannotViewEmbedCompiledSql(
+                shouldRedactSql = this.cannotViewEmbedCompiledSql(
                     account,
                     projectUuid,
                 );
@@ -17125,6 +17183,7 @@ export class ProjectService
                                 filters: [],
                                 metricFilters: [],
                                 hiddenFieldIds: [],
+                                customDimensions: [],
                                 merge: null,
                             };
                         }
@@ -17175,6 +17234,9 @@ export class ProjectService
                         const mergeSources =
                             savedChartsByUuid.get(savedChart.uuid)
                                 ?.mergeSources ?? null;
+                        const customDimensions =
+                            savedChartsByUuid.get(savedChart.uuid)
+                                ?.customSqlDimensions ?? [];
 
                         return {
                             uuid: savedChart.uuid,
@@ -17187,6 +17249,7 @@ export class ProjectService
                                 getDashboardFilterableFieldKey,
                             ),
                             hiddenFieldIds,
+                            customDimensions,
                             merge:
                                 mergeSources === null
                                     ? null
@@ -17308,6 +17371,16 @@ export class ProjectService
             allFilterableMetrics,
             savedQueryMetricFilters,
             sourcesByTile,
+            ...getAvailableCustomDimensionFilters(
+                tiles.map((tile) => ({
+                    tileUuid: tile.tileUuid,
+                    customDimensions:
+                        allFilters.find(
+                            (result) => result.uuid === chartUuidOf(tile),
+                        )?.customDimensions ?? [],
+                })),
+                shouldRedactSql,
+            ),
             hiddenFilterableFieldIds: Array.from(
                 new Set(
                     allFilters.flatMap(({ hiddenFieldIds }) => hiddenFieldIds),
@@ -17405,7 +17478,19 @@ export class ProjectService
         ) {
             throw new ForbiddenError();
         }
-        return this.projectModel.getProjectAccess(projectUuid);
+        const members = await this.projectModel.getProjectAccess(projectUuid);
+        // Emails are only for users who manage project access (the same check
+        // as granting, updating and revoking it). Everyone else who can view
+        // the project still gets the list, without emails.
+        if (
+            auditedAbility.can(
+                'manage',
+                subject('Project', { organizationUuid, projectUuid }),
+            )
+        ) {
+            return members;
+        }
+        return members.map((member) => ({ ...member, email: '' }));
     }
 
     async createProjectAccess(

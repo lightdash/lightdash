@@ -50,6 +50,15 @@ export type VizColumn = {
     type?: DimensionType;
 };
 
+export const getColumnTypes = (
+    columns: VizColumn[],
+): Record<string, DimensionType> =>
+    Object.fromEntries(
+        columns.flatMap((column) =>
+            column.type ? [[column.reference, column.type]] : [],
+        ),
+    );
+
 export enum VizIndexType {
     TIME = 'time',
     CATEGORY = 'category',
@@ -191,6 +200,13 @@ export type PivotChartData = {
     valuesColumns: PivotValuesColumn[];
     columns: VizColumn[];
     columnCount: number | undefined;
+};
+
+export type PivotTableData = {
+    columns: string[];
+    rows: RawResultRow[];
+    columnTypes: Record<string, DimensionType>;
+    columnsConfig: VizColumnsConfig;
 };
 
 // TODO: This type is used by both the cartesian and pie chart data models,

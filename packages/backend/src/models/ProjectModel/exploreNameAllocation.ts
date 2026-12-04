@@ -8,6 +8,7 @@ import {
     isExploreError,
     isUserManagedExplore,
     type DbtExploreIdentity,
+    type DbtModelNode,
     type Explore,
     type ExploreError,
 } from '@lightdash/common';
@@ -41,6 +42,28 @@ export type ExploreNaming = {
         sourceAliases: ReadonlyMap<string, string>;
     };
 };
+
+export const getExploreIdentities = (
+    models: Pick<
+        DbtModelNode,
+        | 'lightdash_source_uuid'
+        | 'lightdash_source_name'
+        | 'package_name'
+        | 'unique_id'
+        | 'version'
+        | 'latest_version'
+        | 'name'
+    >[],
+): DbtExploreIdentity[] =>
+    models.map((model) => ({
+        sourceUuid: model.lightdash_source_uuid ?? null,
+        sourceName: model.lightdash_source_name ?? null,
+        packageName: model.package_name,
+        uniqueId: model.unique_id,
+        version: model.version,
+        latestVersion: model.latest_version,
+        modelName: model.name,
+    }));
 
 type Candidate = { identity: DbtExploreIdentity; references: Set<string> };
 
@@ -248,7 +271,7 @@ export const allocateStagedExploreNames = async (
             ? selected
             : identity;
     };
-    const models = naming.models.filter(
+    const selectedModels = naming.models.filter(
         (identity) => selectedIdentity(identity).uniqueId === identity.uniqueId,
     );
     const stagedByName = new Map<string, Explore | ExploreError>(
@@ -465,13 +488,15 @@ export const allocateStagedExploreNames = async (
         Object.assign(allocation, { model_unique_id: selected.uniqueId });
     }, Promise.resolve());
     const modelsBySourceAndName = new Map<string, DbtExploreIdentity[]>();
-    [...models, ...existingOwners.map(allocationIdentity)].forEach((model) => {
-        const key = JSON.stringify([sourceKey(model), model.modelName]);
-        modelsBySourceAndName.set(key, [
-            ...(modelsBySourceAndName.get(key) ?? []),
-            model,
-        ]);
-    });
+    [...selectedModels, ...existingOwners.map(allocationIdentity)].forEach(
+        (model) => {
+            const key = JSON.stringify([sourceKey(model), model.modelName]);
+            modelsBySourceAndName.set(key, [
+                ...(modelsBySourceAndName.get(key) ?? []),
+                model,
+            ]);
+        },
+    );
     const candidates = new Map<string, Candidate>();
     const add = (identity: DbtExploreIdentity, reference?: string) => {
         const key = ownerKey(identity);
@@ -487,7 +512,9 @@ export const allocateStagedExploreNames = async (
             unique_id: identity.uniqueId,
             lightdash_source_uuid: identity.sourceUuid ?? undefined,
         });
-    models.forEach((identity) => add(identity, deferredNameOf(identity)));
+    naming.models.forEach((identity) =>
+        add(selectedIdentity(identity), deferredNameOf(identity)),
+    );
     const identityOf = (
         explore: Explore | ExploreError,
     ): DbtExploreIdentity => {
@@ -768,7 +795,7 @@ export const allocateStagedExploreNames = async (
     };
     if (sources.length === 0 && existing.length === 0) {
         const deferredModelNames = new Map(
-            models.map(
+            naming.models.map(
                 (identity) =>
                     [deferredNameOf(identity), identity.modelName] as const,
             ),

@@ -74,13 +74,17 @@
     gap: 20px;
     height: 100%;
     overflow: auto;
-    /* Starts where every page of the workspace starts, and clears the dock at its foot */
-    padding: 16px 24px 72px;
+    /* Clears the dock at its foot */
+    padding-bottom: 72px;
 }
 
-.changes > * {
-    width: 100%;
-    max-width: 980px;
+/* Everything but the files keeps clear of the pane's edges. */
+.changes > :not(.modelStack) {
+    margin-inline: 24px;
+}
+
+.changes > :not(.modelStack):first-child {
+    margin-top: 16px;
 }
 
 .lineCounts {
@@ -108,7 +112,7 @@
 }
 
 .modelHead {
-    padding: 12px 14px 0;
+    padding: 12px 24px 0;
 }
 
 .modelTile {
@@ -124,14 +128,13 @@
 }
 
 .modelBody {
-    padding: 8px 14px 14px;
+    padding: 8px 24px 14px;
 }
 
-/* A pull request's models read as one card, one model after another. */
+/* A pull request's models run edge to edge, one after another, as a file in the Code view does. */
 .modelStack {
-    border: 1px solid var(--mantine-color-default-border);
-    border-radius: var(--mantine-radius-lg);
-    overflow: hidden;
+    flex: none;
+    border-bottom: 1px solid var(--mantine-color-default-border);
 }
 
 .modelStack > .modelCard {
@@ -143,9 +146,9 @@
     border-top: 1px solid var(--mantine-color-default-border);
 }
 
-/* The code runs to the card's edges so its gutter lines up with the rows above. */
+/* The code runs to the pane's edges. */
 .fileBlock {
-    margin-inline: -14px;
+    margin-inline: -24px;
     padding-top: 4px;
     border-top: 1px solid var(--mantine-color-default-border);
 }
@@ -158,7 +161,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 6px 14px;
+    padding: 6px 24px;
     font-family: var(--mantine-font-family-monospace);
     font-size: var(--mantine-font-size-xs);
     color: var(--mantine-color-dimmed);

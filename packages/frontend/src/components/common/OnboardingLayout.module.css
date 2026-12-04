@@ -375,9 +375,9 @@
     animation: vtContentIn 250ms cubic-bezier(0.22, 1, 0.36, 1) 60ms both;
 }
 
-:global(html[data-onboarding-direction='back'])::view-transition-new(
-    onboarding-card
-) {
+:global(
+    html[data-onboarding-direction='back']
+)::view-transition-new(onboarding-card) {
     animation-name: vtContentInBack;
 }
 

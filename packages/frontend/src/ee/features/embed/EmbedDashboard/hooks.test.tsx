@@ -24,6 +24,14 @@ vi.mock('../../../../providers/Dashboard/useDashboardContext', () => ({
     default: (selector: (value: Record<string, unknown>) => unknown) =>
         selector({ setSavedParameters, setParameterPicks }),
 }));
+const clearCacheAndFetch = vi.hoisted(() => vi.fn());
+vi.mock(
+    '../../../../providers/Dashboard/useDashboardTileStatusContext',
+    () => ({
+        default: (selector: (value: Record<string, unknown>) => unknown) =>
+            selector({ clearCacheAndFetch }),
+    }),
+);
 
 import { postEmbedDashboard } from './api';
 
@@ -325,6 +333,7 @@ describe('useEmbedDashboardRefreshKey', () => {
     const renderRefreshableDashboard = (
         initialProps: {
             refreshKey: number | undefined;
+            definitionRefreshKey?: number;
             isEditMode: boolean;
         },
         queryClient = createQueryClient({
@@ -332,8 +341,11 @@ describe('useEmbedDashboardRefreshKey', () => {
         }),
     ) =>
         renderHook(
-            ({ refreshKey, isEditMode }) => {
-                useEmbedDashboardRefreshKey(refreshKey, isEditMode);
+            ({ refreshKey, definitionRefreshKey, isEditMode }) => {
+                useEmbedDashboardRefreshKey(
+                    { refreshKey, definitionRefreshKey },
+                    isEditMode,
+                );
                 return useEmbedDashboard('project-uuid');
             },
             { wrapper: createWrapper(queryClient), initialProps },
@@ -394,6 +406,76 @@ describe('useEmbedDashboardRefreshKey', () => {
         expect(mockPostEmbedDashboard).toHaveBeenCalledTimes(1);
 
         rerender({ refreshKey: 1, isEditMode: false });
+        await waitFor(() =>
+            expect(mockPostEmbedDashboard).toHaveBeenCalledTimes(2),
+        );
+    });
+
+    it('re-runs tile queries past the results cache', async () => {
+        const queryClient = createQueryClient();
+        const tileResultsKey = ['dashboard_chart_ready_query', 'tile'];
+        queryClient.setQueryData(tileResultsKey, { rows: [] });
+        const { result, rerender } = renderRefreshableDashboard(
+            { refreshKey: 0, isEditMode: false },
+            queryClient,
+        );
+        await waitFor(() => expect(result.current.isSuccess).toBe(true));
+        expect(clearCacheAndFetch).not.toHaveBeenCalled();
+
+        rerender({ refreshKey: 1, isEditMode: false });
+
+        expect(clearCacheAndFetch).toHaveBeenCalledTimes(1);
+        expect(queryClient.getQueryData(tileResultsKey)).toBeUndefined();
+    });
+
+    it('reloads the dashboard but keeps tile results when the definition refresh key changes', async () => {
+        const queryClient = createQueryClient();
+        const tileResultsKey = ['dashboard_chart_ready_query', 'tile'];
+        queryClient.setQueryData(tileResultsKey, { rows: [] });
+        const { result, rerender } = renderRefreshableDashboard(
+            { refreshKey: 0, definitionRefreshKey: 0, isEditMode: false },
+            queryClient,
+        );
+        await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+        rerender({ refreshKey: 0, definitionRefreshKey: 1, isEditMode: false });
+
+        expect(clearCacheAndFetch).not.toHaveBeenCalled();
+        expect(queryClient.getQueryData(tileResultsKey)).toEqual({ rows: [] });
+        await waitFor(() =>
+            expect(mockPostEmbedDashboard).toHaveBeenCalledTimes(2),
+        );
+    });
+
+    it('runs one full refresh when both keys change together', async () => {
+        const { result, rerender } = renderRefreshableDashboard({
+            refreshKey: 0,
+            definitionRefreshKey: 0,
+            isEditMode: false,
+        });
+        await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+        rerender({ refreshKey: 1, definitionRefreshKey: 1, isEditMode: false });
+        rerender({ refreshKey: 1, definitionRefreshKey: 1, isEditMode: false });
+
+        expect(clearCacheAndFetch).toHaveBeenCalledTimes(1);
+        await waitFor(() =>
+            expect(mockPostEmbedDashboard).toHaveBeenCalledTimes(2),
+        );
+    });
+
+    it('waits for edit mode to end before reloading definitions', async () => {
+        const { result, rerender } = renderRefreshableDashboard({
+            refreshKey: 0,
+            definitionRefreshKey: 0,
+            isEditMode: true,
+        });
+        await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+        rerender({ refreshKey: 0, definitionRefreshKey: 1, isEditMode: true });
+        expect(mockPostEmbedDashboard).toHaveBeenCalledTimes(1);
+
+        rerender({ refreshKey: 0, definitionRefreshKey: 1, isEditMode: false });
         await waitFor(() =>
             expect(mockPostEmbedDashboard).toHaveBeenCalledTimes(2),
         );

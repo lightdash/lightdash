@@ -586,6 +586,8 @@ import {
     AiAgentToolResultTableName,
     AiOrganizationMcpProjectsTable,
     AiOrganizationMcpProjectsTableName,
+    AiPageToolResultTable,
+    AiPageToolResultTableName,
     AiPromptContextTable,
     AiPromptContextTableName,
     AiPromptDecisionShadowTable,
@@ -641,12 +643,6 @@ import {
     AiAgentDocumentTable,
     AiAgentDocumentTableName,
 } from '../ee/database/entities/aiAgentDocument';
-import {
-    AiAgentMemoryTable,
-    AiAgentMemoryTableName,
-    AiAgentThreadDistillTable,
-    AiAgentThreadDistillTableName,
-} from '../ee/database/entities/aiAgentMemory';
 import {
     AiAgentReviewClassifierRunTable,
     AiAgentReviewClassifierRunTableName,
@@ -781,6 +777,12 @@ import {
     ManagedAgentSettingsTable,
     ManagedAgentSettingsTableName,
 } from '../ee/database/entities/managedAgent';
+import {
+    ManagedAgentQueryUsageDailyTable,
+    ManagedAgentQueryUsageDailyTableName,
+    ManagedAgentQueryUsageSummarizedDaysTable,
+    ManagedAgentQueryUsageSummarizedDaysTableName,
+} from '../ee/database/entities/managedAgentQueryUsage';
 import {
     McpSessionClientInfoTable,
     McpSessionClientInfoTableName,
@@ -1030,8 +1032,6 @@ declare module 'knex/types/tables' {
         [AiAgentSkillTableName]: AiAgentSkillTable;
         [AiAgentSkillVersionTableName]: AiAgentSkillVersionTable;
         [AiAgentSkillAccessTableName]: AiAgentSkillAccessTable;
-        [AiAgentMemoryTableName]: AiAgentMemoryTable;
-        [AiAgentThreadDistillTableName]: AiAgentThreadDistillTable;
         [AiAgentReviewClassifierRunTableName]: AiAgentReviewClassifierRunTable;
         [AiAgentTurnSignalTableName]: AiAgentTurnSignalTable;
         [AiAgentReviewItemTableName]: AiAgentReviewItemTable;
@@ -1056,6 +1056,7 @@ declare module 'knex/types/tables' {
         [McpToolCallTableName]: McpToolCallTable;
         [McpSessionClientInfoTableName]: McpSessionClientInfoTable;
         [AiSqlApprovalTableName]: AiSqlApprovalTable;
+        [AiPageToolResultTableName]: AiPageToolResultTable;
         [DashboardTabsTableName]: DashboardTabsTable;
         [NotificationsTableName]: NotificationsTable;
         [AiReviewNotificationLogTableName]: AiReviewNotificationLogTable;
@@ -1094,6 +1095,8 @@ declare module 'knex/types/tables' {
         [QueryHistoryTableName]: QueryHistoryTable;
         [PreAggregateDefinitionsTableName]: PreAggregateDefinitionsTable;
         [PreAggregateDailyStatsTableName]: PreAggregateDailyStatsTable;
+        [ManagedAgentQueryUsageDailyTableName]: ManagedAgentQueryUsageDailyTable;
+        [ManagedAgentQueryUsageSummarizedDaysTableName]: ManagedAgentQueryUsageSummarizedDaysTable;
         [PreAggregateMaterializationsTableName]: PreAggregateMaterializationsTable;
         [ProjectParametersTableName]: ProjectParametersTable;
         [RolesTableName]: RoleTable;

@@ -492,6 +492,7 @@ export * from './utils/sqlDialect';
 export * from './utils/subtotals';
 export * from './utils/dateZoom';
 export * from './utils/tableCalculationFunctions';
+export * from './utils/modelExposure';
 export * from './utils/tableSelection';
 export * from './utils/time';
 export * from './utils/timeFrames';
@@ -1330,7 +1331,7 @@ export * from './types/credentials';
 
 export * from './types/releaseHighlights';
 
-export { getDeferredExploreName } from './dbt/qualifiedName';
+export { findDeferredModel, getDeferredExploreName } from './dbt/qualifiedName';
 
 export * from './utils/exploreName';
 

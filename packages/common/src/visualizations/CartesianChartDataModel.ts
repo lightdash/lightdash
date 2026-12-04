@@ -1,4 +1,5 @@
-import { intersectionBy } from 'es-toolkit/compat';
+import { intersectionBy, isNil } from 'es-toolkit/compat';
+import { getPivotValueColumnName } from '../pivot/pivotColumnName';
 import { getFirstIndexColumns } from '../pivot/utils';
 import { type AnyType } from '../types/any';
 import {
@@ -50,6 +51,7 @@ import {
     transformToPercentageStacking,
 } from './helpers/tooltipFormatter';
 import {
+    getColumnTypes,
     SortByDirection,
     StackType,
     VizAggregationOptions,
@@ -57,6 +59,7 @@ import {
     type AxisSide,
     type PivotChartData,
     type PivotChartLayout,
+    type PivotTableData,
     type PivotValuesColumn,
     type SqlRunnerEChartsSeries,
     type VizCartesianChartConfig,
@@ -546,6 +549,34 @@ export class CartesianChartDataModel {
         );
     }
 
+    // Display only: saved charts key series settings by pivotColumnName
+    static getColumnLabel(column: PivotValuesColumn): string {
+        if (!column.pivotValues.length) return column.pivotColumnName;
+        return getPivotValueColumnName(
+            column.referenceField,
+            column.aggregation,
+            column.pivotValues.map(({ value, formatted }) =>
+                isNil(value) ? value : (formatted ?? value),
+            ),
+        );
+    }
+
+    // Similar to friendlyName, but this will preserve special characters
+    private static getSeriesName(column: PivotValuesColumn): string {
+        return capitalize(
+            CartesianChartDataModel.getColumnLabel(column),
+        ).replaceAll('_', ' ');
+    }
+
+    static getDefaultSeriesLabel(column: PivotValuesColumn): string {
+        // friendlyName would drop the dashes from a date
+        return column.pivotValues.some(({ formatted }) =>
+            /^\d{4}-\d{2}-\d{2}$/.test(formatted ?? ''),
+        )
+            ? CartesianChartDataModel.getSeriesName(column)
+            : friendlyName(column.pivotColumnName);
+    }
+
     static getDefaultColor(index: number, orgColors?: string[]) {
         const colorPalette = orgColors || ECHARTS_DEFAULT_COLORS;
         // This code assigns a color to a series in the chart
@@ -658,12 +689,7 @@ export class CartesianChartDataModel {
         return pivotedChartData;
     }
 
-    getPivotedTableData():
-        | {
-              columns: string[];
-              rows: RawResultRow[];
-          }
-        | undefined {
+    getPivotedTableData(): PivotTableData | undefined {
         const transformedData = this.pivotedChartData;
         const firstIndexColumn = getFirstIndexColumns(
             transformedData?.indexColumn,
@@ -685,6 +711,18 @@ export class CartesianChartDataModel {
                 ),
             ],
             rows: transformedData.results,
+            columnTypes: getColumnTypes(transformedData.columns),
+            columnsConfig: Object.fromEntries(
+                transformedData.valuesColumns.map((column) => [
+                    column.pivotColumnName,
+                    {
+                        visible: true,
+                        reference: column.pivotColumnName,
+                        label: CartesianChartDataModel.getColumnLabel(column),
+                        frozen: false,
+                    },
+                ]),
+            ),
         };
     }
 
@@ -759,8 +797,8 @@ export class CartesianChartDataModel {
             originalValues = result.originalValues;
         }
 
-        const leftYAxisSeriesReferences: string[] = [];
-        const rightYAxisSeriesReferences: string[] = [];
+        const leftYAxisColumns: PivotValuesColumn[] = [];
+        const rightYAxisColumns: PivotValuesColumn[] = [];
         // The chart tooltip is built by hand, so it needs each series'
         // formatter keyed by the column the series reads from.
         const seriesTooltipFormatters = new Map<
@@ -843,9 +881,9 @@ export class CartesianChartDataModel {
                 const seriesLabel = singleYAxisLabel ?? seriesDisplay?.label;
 
                 if (whichYAxis === 1) {
-                    rightYAxisSeriesReferences.push(seriesColumnId);
+                    rightYAxisColumns.push(seriesColumn);
                 } else {
-                    leftYAxisSeriesReferences.push(seriesColumnId);
+                    leftYAxisColumns.push(seriesColumn);
                 }
 
                 // Apply value label styling
@@ -891,10 +929,7 @@ export class CartesianChartDataModel {
                     stack: seriesStack,
                     name:
                         seriesLabel ||
-                        capitalize(seriesColumnId.toLowerCase()).replaceAll(
-                            '_',
-                            ' ',
-                        ), // similar to friendlyName, but this will preserve special characters
+                        CartesianChartDataModel.getSeriesName(seriesColumn),
                     encode: {
                         x: xAxisReference,
                         y: seriesColumnId,
@@ -1142,15 +1177,19 @@ export class CartesianChartDataModel {
                     type: 'value',
                     position: display?.yAxis?.[0]?.position || 'left',
                     name:
-                        leftYAxisSeriesReferences.length > 0
+                        leftYAxisColumns.length > 0
                             ? display?.yAxis?.[0]?.label ||
-                              friendlyName(leftYAxisSeriesReferences[0])
+                              CartesianChartDataModel.getDefaultSeriesLabel(
+                                  leftYAxisColumns[0],
+                              )
                             : '',
                     nameLocation: 'center',
                     nameGap: CartesianChartDataModel.getYAxisNameGap(
                         leftYAxisFormatter,
                         dataToRender,
-                        leftYAxisSeriesReferences,
+                        leftYAxisColumns.map(
+                            (column) => column.pivotColumnName,
+                        ),
                         seriesStacks,
                     ),
                     nameRotate: 90,
@@ -1178,15 +1217,19 @@ export class CartesianChartDataModel {
                     type: 'value',
                     position: 'right',
                     name:
-                        rightYAxisSeriesReferences.length > 0
+                        rightYAxisColumns.length > 0
                             ? display?.yAxis?.[1]?.label ||
-                              friendlyName(rightYAxisSeriesReferences[0])
+                              CartesianChartDataModel.getDefaultSeriesLabel(
+                                  rightYAxisColumns[0],
+                              )
                             : '',
                     nameLocation: 'center',
                     nameGap: CartesianChartDataModel.getYAxisNameGap(
                         rightYAxisFormatter,
                         dataToRender,
-                        rightYAxisSeriesReferences,
+                        rightYAxisColumns.map(
+                            (column) => column.pivotColumnName,
+                        ),
                         seriesStacks,
                     ),
                     nameRotate: -90,

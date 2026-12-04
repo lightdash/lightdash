@@ -905,6 +905,121 @@ describe('validation', () => {
         );
     });
 
+    it.each([
+        [{ 'tile-uuid': ['region_group'] }, false],
+        [{}, true],
+    ])(
+        'Should skip a dashboard filter on a tile chart custom dimension (tile ids %j, reported: %s)',
+        async (customDimensionIdsByTile, isReported) => {
+            const target = { fieldId: 'region_group', tableName: 'table' };
+            (
+                dashboardModel.findDashboardsForValidation as import('vitest').Mock
+            ).mockImplementationOnce(async () => [
+                {
+                    ...dashboardForValidation,
+                    customDimensionIdsByTile,
+                    filters: {
+                        dimensions: [
+                            {
+                                id: 'filter-uuid',
+                                target,
+                                operator: FilterOperator.EQUALS,
+                                values: [],
+                                tileTargets: { 'tile-uuid': target },
+                            },
+                        ],
+                        metrics: [],
+                        tableCalculations: [],
+                    },
+                },
+            ]);
+
+            const errors = await validationService.generateValidation(
+                'projectUuid',
+                undefined,
+                new Set([ValidationTarget.DASHBOARDS]),
+            );
+
+            expect(
+                errors.some((error) => error.error.includes('region_group')),
+            ).toBe(isReported);
+        },
+    );
+
+    it("Should say a custom dimension is not defined in the tile's chart", async () => {
+        const target = { fieldId: 'region_group', tableName: 'table' };
+        (
+            dashboardModel.findDashboardsForValidation as import('vitest').Mock
+        ).mockImplementationOnce(async () => [
+            {
+                ...dashboardForValidation,
+                customDimensionIdsByTile: {
+                    'other-tile-uuid': ['region_group'],
+                },
+                filters: {
+                    dimensions: [
+                        {
+                            id: 'filter-uuid',
+                            target,
+                            operator: FilterOperator.EQUALS,
+                            values: [],
+                            tileTargets: { 'tile-uuid': target },
+                        },
+                    ],
+                    metrics: [],
+                    tableCalculations: [],
+                },
+            },
+        ]);
+
+        const errors = await validationService.generateValidation(
+            'projectUuid',
+            undefined,
+            new Set([ValidationTarget.DASHBOARDS]),
+        );
+
+        expect(errors.map((error) => error.error)).toEqual([
+            "Filter error: the custom dimension 'region_group' is not defined in this tile's chart",
+        ]);
+    });
+
+    it('Should not flag a model field filter whose id a tile chart also uses for a custom dimension', async () => {
+        const target = { fieldId: 'table_dimension', tableName: 'table' };
+        (
+            dashboardModel.findDashboardsForValidation as import('vitest').Mock
+        ).mockImplementationOnce(async () => [
+            {
+                ...dashboardForValidation,
+                customDimensionIdsByTile: {
+                    'other-tile-uuid': ['table_dimension'],
+                },
+                filters: {
+                    dimensions: [
+                        {
+                            id: 'filter-uuid',
+                            target,
+                            operator: FilterOperator.EQUALS,
+                            values: [],
+                            tileTargets: { 'tile-uuid': target },
+                        },
+                    ],
+                    metrics: [],
+                    tableCalculations: [],
+                },
+            },
+        ]);
+
+        const errors = await validationService.generateValidation(
+            'projectUuid',
+            undefined,
+            new Set([ValidationTarget.DASHBOARDS]),
+        );
+
+        expect(
+            errors.filter((error) => error.error.includes('table_dimension')),
+        ).toEqual([]);
+    });
+
     it('Should flag dashboard filter referencing a deleted explore as TableDoesNotExist', async () => {
         (
             projectModel.findExploresFromCache as import('vitest').Mock

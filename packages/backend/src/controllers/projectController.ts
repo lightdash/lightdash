@@ -350,6 +350,7 @@ export class ProjectController extends BaseController {
     /**
      * Get access list for a project. This is a list of users that have been explictly granted access to the project.
      * There may be other users that have access to the project via their organization membership.
+     * Emails are only returned to users who can manage the project; for everyone else `email` is an empty string.
      * @summary List project access
      */
     @Middlewares([allowApiKeyAuthentication, isAuthenticated])

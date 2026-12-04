@@ -3293,8 +3293,6 @@ export class UnfurlService extends BaseService {
                     if (page) await page.close();
                     if (browser) await browser.close(); // clears all created contexts belonging to this browser and disconnects from the browser server.
 
-                    span.end();
-
                     const executionTime = Date.now() - startTime;
                     this.logger.info(
                         `UnfurlService saveScreenshot took ${executionTime} ms - unfurlId: ${imageId}`,

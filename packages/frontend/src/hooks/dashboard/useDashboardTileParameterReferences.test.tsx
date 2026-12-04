@@ -10,11 +10,6 @@ import { vi, type Mock } from 'vitest';
 
 vi.mock('../../api');
 
-const { flag } = vi.hoisted(() => ({ flag: { enabled: true } }));
-vi.mock('../useServerOrClientFeatureFlag', () => ({
-    useServerFeatureFlag: () => ({ data: { enabled: flag.enabled } }),
-}));
-
 import { sharedLightdashApi, type LightdashApi } from '../../api';
 import {
     dashboardEditActions,
@@ -108,7 +103,6 @@ const setup = (
 describe('useDashboardTileParameterReferences', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        flag.enabled = true;
     });
 
     it('registers the references of every tile, on every tab', async () => {
@@ -591,15 +585,5 @@ describe('useDashboardTileParameterReferences', () => {
                 ({ tileUuid }: { tileUuid: string }) => tileUuid,
             ),
         ).toEqual(['tile-open', 'tile-unopened', 'tile-sql']);
-    });
-
-    it('makes no request with the flag off', async () => {
-        flag.enabled = false;
-
-        const store = setup();
-
-        await new Promise((resolve) => setTimeout(resolve, 0));
-        expect(mockApi).not.toHaveBeenCalled();
-        expect(store.getState().parameters.tileParameterReferences).toEqual({});
     });
 });

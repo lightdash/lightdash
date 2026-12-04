@@ -2,7 +2,6 @@ import {
     ChartType,
     ContentType,
     DashboardTileTypes,
-    FeatureFlags,
     QueryExecutionContext,
     SEED_ORG_1,
     SEED_PROJECT,
@@ -14,7 +13,6 @@ import {
     type SavedChart,
     type SummaryContent,
 } from '@lightdash/common';
-import { randomUUID } from 'crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient, type Body } from '../helpers/api-client';
 import {
@@ -37,7 +35,6 @@ import {
 
 const projectUuid = SEED_PROJECT.project_uuid;
 const chartsUrl = `/api/v2/projects/${projectUuid}/composer-charts`;
-const flagUrl = `/api/v2/feature-flag/${FeatureFlags.ComposerCharts}`;
 const tileRunUrl = `/api/v2/projects/${projectUuid}/query/dashboard-composer-chart`;
 
 const runRequest = (
@@ -57,7 +54,6 @@ const runRequest = (
 describe('Composer chart permissions', () => {
     const tracker = new TestResourceTracker();
     let admin: ApiClient;
-    let clearFlag = false;
 
     const createDashboard = async () => {
         const resp = await admin.post<Body<Dashboard>>(
@@ -82,39 +78,12 @@ describe('Composer chart permissions', () => {
         return resp.body.results;
     };
 
-    const pollRows = async (client: ApiClient, queryUuid: string) => {
-        for (let attempt = 0; attempt < 120; attempt += 1) {
-            const resp = await client.get<
-                Body<{ status: string; rows: unknown[]; error?: string }>
-            >(`/api/v2/projects/${projectUuid}/query/${queryUuid}`);
-            const { status } = resp.body.results;
-            if (status === 'ready') return resp.body.results.rows;
-            if (status === 'error') {
-                throw new Error(
-                    `Node query failed: ${resp.body.results.error}`,
-                );
-            }
-            await new Promise((resolve) => {
-                setTimeout(resolve, 500);
-            });
-        }
-        throw new Error(`Node query ${queryUuid} did not complete`);
-    };
-
     beforeAll(async () => {
         admin = await login();
-        const flag = await admin.get<Body<{ enabled: boolean }>>(flagUrl);
-        if (!flag.body.results.enabled) {
-            expect((await admin.post(flagUrl, { enabled: true })).status).toBe(
-                200,
-            );
-            clearFlag = true;
-        }
     });
 
     afterAll(async () => {
         await tracker.cleanup(admin);
-        if (clearFlag) expect((await admin.delete(flagUrl)).status).toBe(200);
     });
 
     // Tracked before each request that could leave them behind
@@ -195,22 +164,15 @@ describe('Composer chart permissions', () => {
         };
     };
 
-    it('lets a role that views charts but not dashboards read and run a dashboard chart', async () => {
-        const { dashboard, chart, tileUuid } = await createViewableDashboard();
+    it('lets a role that views charts but not dashboards read a dashboard chart', async () => {
+        const { chart } = await createViewableDashboard();
         const client = await roleUser(['view:SavedChart']);
 
         const read = await client.get(`${chartsUrl}/${chart.uuid}`);
         expect(read.status).toBe(200);
-        const run = await client.post<Body<ComposerChartRunResults>>(
-            tileRunUrl,
-            runRequest(chart.uuid, dashboard.uuid, tileUuid),
-        );
-        expect(run.status).toBe(200);
-        const [{ queryUuid }] = run.body.results.queries;
-        expect((await pollRows(client, queryUuid)).length).toBeGreaterThan(0);
     });
 
-    it('runs and reads a space chart on a tile as a classic chart: the run needs view on the chart, its results view on the dashboard too', async () => {
+    it('runs and reads a space chart on a tile as a classic chart: both need view on the chart and the dashboard', async () => {
         const { space, chart } = await createComposerSpaceChart(
             apiClientSend(admin),
         );
@@ -296,70 +258,33 @@ describe('Composer chart permissions', () => {
                 .status,
         });
 
-        const controlsUrl = `/api/v2/feature-flag/${FeatureFlags.DashboardControls}`;
-        try {
-            expect(
-                (await admin.post(controlsUrl, { enabled: false })).status,
-            ).toBe(200);
-            expect(await statuses(chartsOnly)).toEqual({
-                composer: 200,
-                classic: 200,
+        // Controls read the dashboard, so both tile kinds need view on it
+        expect(await statuses(chartsOnly)).toEqual({
+            composer: 403,
+            classic: 403,
+        });
+        expect(await statuses(dashboardsOnly)).toEqual({
+            composer: 403,
+            classic: 403,
+        });
+        const both = await roleUser(['view:SavedChart', 'view:Dashboard']);
+        const composerRun = await runComposer(both, composerTileUuid);
+        const classicRun = await runClassic(both, classicTileUuid);
+        const read = (queryUuid: string) =>
+            both.get(`/api/v2/projects/${projectUuid}/query/${queryUuid}`, {
+                failOnStatusCode: false,
             });
-            expect(await statuses(chartsOnly, randomUUID())).toEqual({
-                composer: 200,
-                classic: 200,
-            });
-            expect(await statuses(dashboardsOnly)).toEqual({
-                composer: 403,
-                classic: 403,
-            });
-            // Like a classic tile's, the results need view on the dashboard
-            const resultStatuses = async (reader: ApiClient) => {
-                const composerRun = await runComposer(reader, composerTileUuid);
-                const classicRun = await runClassic(reader, classicTileUuid);
-                const read = (queryUuid: string) =>
-                    reader.get(
-                        `/api/v2/projects/${projectUuid}/query/${queryUuid}`,
-                        { failOnStatusCode: false },
-                    );
-                return {
-                    composer: (
-                        await read(
-                            composerRun.body.results.queries[0].queryUuid,
-                        )
-                    ).status,
-                    classic: (
-                        await read(
-                            (classicRun.body as Body<{ queryUuid: string }>)
-                                .results.queryUuid,
-                        )
-                    ).status,
-                };
-            };
-            expect(await resultStatuses(chartsOnly)).toEqual({
-                composer: 403,
-                classic: 403,
-            });
-            const both = await roleUser(['view:SavedChart', 'view:Dashboard']);
-            expect(await resultStatuses(both)).toEqual({
-                composer: 200,
-                classic: 200,
-            });
-
-            // Controls read the dashboard, so both tile kinds then need view on it
-            expect(
-                (await admin.post(controlsUrl, { enabled: true })).status,
-            ).toBe(200);
-            const effective =
-                await chartsOnly.get<Body<{ enabled: boolean }>>(controlsUrl);
-            expect(effective.body.results.enabled).toBe(true);
-            expect(await statuses(chartsOnly)).toEqual({
-                composer: 403,
-                classic: 403,
-            });
-        } finally {
-            expect((await admin.delete(controlsUrl)).status).toBe(200);
-        }
+        expect({
+            composer: (
+                await read(composerRun.body.results.queries[0].queryUuid)
+            ).status,
+            classic: (
+                await read(
+                    (classicRun.body as Body<{ queryUuid: string }>).results
+                        .queryUuid,
+                )
+            ).status,
+        }).toEqual({ composer: 200, classic: 200 });
     });
 
     it('refuses a role that views dashboards but not charts, as for a classic tile', async () => {

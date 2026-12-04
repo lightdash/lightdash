@@ -40,7 +40,6 @@ import {
     selectHasDateZoomConfigChanged,
 } from '../../../../../features/dashboard/store/dashboardEditSelectors';
 import { type ParameterPicks } from '../../../../../features/dashboard/store/parameterControls';
-import { getDimensionFiltersToSave } from '../../../../../features/dashboardFilters/FilterConfiguration/utils';
 import { getEmbedHiddenFilters } from '../../../../../providers/Dashboard/embedFilterInteractivity';
 import {
     buildDashboardConfig,
@@ -101,8 +100,7 @@ type Args = {
     isAddFilterDisabled: boolean;
     /** The editor's choice; null where the store was not seeded with it: as loaded */
     isDateZoomDisabled: boolean | null;
-    /** Null with the controls off: the save as it was before them */
-    controlDrafts: EmbedControlDrafts | null;
+    controlDrafts: EmbedControlDrafts;
 };
 
 // A kind the token does not allow has no control on the bar: whatever the
@@ -269,29 +267,6 @@ export const buildEmbedDashboardUpdate = ({
         editedIsDateZoomDisabled ??
         dashboard.config?.isDateZoomDisabled ??
         false;
-    if (controlDrafts === null) {
-        return {
-            tiles,
-            filters: keepHiddenFilters(
-                restoreFilterLabelOverrides(
-                    filters,
-                    dashboard.filters,
-                    filterLabelOverrides,
-                ),
-                dashboard.filters,
-                filtersInteractivity,
-            ),
-            name,
-            tabs,
-            config: {
-                ...dashboard.config,
-                isDateZoomDisabled,
-                isAddFilterDisabled,
-            },
-            parameters: dashboard.parameters,
-        };
-    }
-
     const dateZoomConfigToSave = getDateZoomConfigToSave({
         existingConfig: dashboard.config,
         dateZoomConfig: controlDrafts.dateZoomConfig,
@@ -300,7 +275,7 @@ export const buildEmbedDashboardUpdate = ({
     const controlsToSave = getControlsToSave({
         controlOrder: controlDrafts.controlOrder,
         hasControlOrderChanged: controlDrafts.hasControlOrderChanged,
-        dimensions: getDimensionFiltersToSave(filters.dimensions, true),
+        dimensions: filters.dimensions,
         metrics: filters.metrics,
         controlSections: controlDrafts.controlSections,
         haveControlSectionsChanged: controlDrafts.haveControlSectionsChanged,
@@ -364,8 +339,6 @@ export const buildEmbedDashboardUpdate = ({
                 isDateZoomDisabled,
                 isAddFilterDisabled,
                 pinnedParameters: [],
-                parameterOrder: [],
-                hasParameterOrderChanged: false,
                 dateZoomGranularities: controlDrafts.dateZoomGranularities,
                 haveDateZoomGranularitiesChanged:
                     controlDrafts.haveDateZoomGranularitiesChanged,

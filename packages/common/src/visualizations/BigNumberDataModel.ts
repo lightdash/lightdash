@@ -4,7 +4,6 @@ import {
     type CompactOrAlias,
 } from '../types/field';
 import { FilterOperator } from '../types/filter';
-import { type RawResultRow } from '../types/results';
 import {
     ComparisonDiffTypes,
     ComparisonFormatTypes,
@@ -17,8 +16,10 @@ import {
     getCustomFormatFromLegacy,
 } from '../utils/formatting';
 import {
+    getColumnTypes,
     type PivotChartData,
     type PivotChartLayout,
+    type PivotTableData,
     type VizBigNumberConditionalRule,
     type VizBigNumberDisplay,
     type VizConfigErrors,
@@ -298,9 +299,7 @@ export class BigNumberDataModel {
         return this.pivotedChartData;
     }
 
-    getPivotedTableData():
-        | { columns: string[]; rows: RawResultRow[] }
-        | undefined {
+    getPivotedTableData(): PivotTableData | undefined {
         const transformedData = this.pivotedChartData;
         if (!transformedData) {
             return undefined;
@@ -308,6 +307,8 @@ export class BigNumberDataModel {
         return {
             columns: Object.keys(transformedData.results[0] ?? {}),
             rows: transformedData.results,
+            columnTypes: getColumnTypes(transformedData.columns),
+            columnsConfig: {},
         };
     }
 

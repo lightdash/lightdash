@@ -11,7 +11,7 @@ import { sentryIntegration } from '.';
 import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpRequest, type LiveHttpResponse } from '../../sdk';
 import { toSentryError } from './api';
-import { SENTRY_EXPLORES } from './model';
+import { SENTRY_EXPLORES } from './models';
 import { getNextCursor, SENTRY_MAX_QUERY_ROWS } from './run';
 
 const response = (

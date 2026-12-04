@@ -2,13 +2,12 @@ import { type DefaultLabelFormatterCallbackParams } from 'echarts';
 import { getFirstIndexColumns } from '../pivot/utils';
 import { type AnyType } from '../types/any';
 import { DimensionType } from '../types/field';
-import { type RawResultRow } from '../types/results';
 import {
     PieChartTooltipLabelMaxLength,
     type ChartKind,
 } from '../types/savedCharts';
 import { type SqlRunnerQuery } from '../types/sqlRunner';
-import { applyCustomFormat } from '../utils/formatting';
+import { applyCustomFormat, formatRawDateValue } from '../utils/formatting';
 import { getLegendStyle } from './helpers/styles/legendStyles';
 import {
     formatColorIndicator,
@@ -18,10 +17,12 @@ import {
     getTooltipStyle,
 } from './helpers/styles/tooltipStyles';
 import {
+    getColumnTypes,
     VizAggregationOptions,
     VizIndexType,
     type PivotChartData,
     type PivotChartLayout,
+    type PivotTableData,
     type VizConfigErrors,
     type VizPieChartConfig,
     type VizPieChartDisplay,
@@ -344,13 +345,8 @@ export class PieChartDataModel {
         return pivotedChartData;
     }
 
-    getPivotedTableData(): // TODO: pass display options and use them
-
-        | {
-              columns: string[];
-              rows: RawResultRow[];
-          }
-        | undefined {
+    // TODO: pass display options and use them
+    getPivotedTableData(): PivotTableData | undefined {
         const transformedData = this.pivotedChartData;
         if (!transformedData) {
             return undefined;
@@ -359,6 +355,8 @@ export class PieChartDataModel {
         return {
             columns: Object.keys(transformedData.results[0]) ?? [],
             rows: transformedData.results,
+            columnTypes: getColumnTypes(transformedData.columns),
+            columnsConfig: {},
         };
     }
 
@@ -377,6 +375,8 @@ export class PieChartDataModel {
         if (!transformedData) {
             return {};
         }
+
+        const columnTypes = getColumnTypes(transformedData.columns);
 
         const spec = {
             legend: {
@@ -431,7 +431,10 @@ export class PieChartDataModel {
                         );
                         return {
                             name: firstIndexColumn?.reference
-                                ? result[firstIndexColumn.reference]
+                                ? formatRawDateValue(
+                                      result[firstIndexColumn.reference],
+                                      columnTypes[firstIndexColumn.reference],
+                                  )
                                 : '-',
                             groupId: firstIndexColumn?.reference,
                             // Pie chart uses only the first value column, though others

@@ -108,7 +108,9 @@ describe('AppSyncModal', () => {
             />,
         );
 
-        expect(screen.getByText('GSheets sync')).toBeInTheDocument();
+        expect(
+            screen.getByRole('button', { name: /GSheets sync/ }),
+        ).toBeInTheDocument();
         expect(screen.queryByText('CSV delivery')).not.toBeInTheDocument();
     });
 

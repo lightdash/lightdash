@@ -46,6 +46,7 @@ import {
     FieldType,
     ForbiddenError,
     formatItemValue,
+    formatRawDateValue,
     formatRawRows,
     formatRawValue,
     formatRow,
@@ -56,7 +57,7 @@ import {
     getAiExecutionCredentialUuid,
     getApiSourceQueryIssues,
     getColumnTimezone,
-    getDashboardFilterRulesForTables,
+    getDashboardFiltersForExplore,
     getDateZoomFromRequestParameters,
     getDimensionMapFromTables,
     getDimensions,
@@ -66,7 +67,6 @@ import {
     getEmbedParameterValues,
     getEmbedWriteSpaceUuids,
     getErrorMessage,
-    getExecutableFilterFieldIds,
     getFieldFormatOverrideProps,
     getFieldsFromMetricQuery,
     getItemId,
@@ -88,6 +88,7 @@ import {
     isCartesianChartConfig,
     isCustomBinDimension,
     isCustomDimension,
+    isCustomSqlDimension,
     isDashboardChartTileType,
     isDashboardSqlChartTile,
     isDateItem,
@@ -193,6 +194,7 @@ import {
     type ExternalSourceTableReference,
     type FieldValueSearchResult,
     type Filters,
+    type IntrinsicUserAttributes,
     type InvalidateExploresResultsCache,
     type LiveResultNotice,
     type LiveSourceErrorCode,
@@ -393,12 +395,12 @@ import { PivotTableService } from '../PivotTableService/PivotTableService';
 import { getAnalyticsActivityWindow } from '../ProjectService/analyticsProject/getAnalyticsActivityWindow';
 import { developmentView } from '../ProjectService/developmentView';
 import {
+    getCustomDimensionFieldValuesMetricQuery,
     getFieldValuesMetricQuery,
     matchLiveFieldValues,
     type LiveFieldValuesMatch,
 } from '../ProjectService/fieldValuesQueryBuilder';
 import {
-    areDashboardControlsEnabled,
     convertDashboardParametersToValuesMap,
     getDashboardTileParameterLayer,
     getEnabledParameterControls,
@@ -415,13 +417,13 @@ import type {
     LiveQueryCall,
     MeteredLiveSource,
 } from '../QuerySourceService/live/calls';
-import {
-    assertLiveResultComplete,
-    compileLiveMetricQuery,
-    toLiveResult,
-} from '../QuerySourceService/live/explores/build';
 import { toLiveQueryError } from '../QuerySourceService/live/explores/definition';
 import { getLiveLimits } from '../QuerySourceService/live/integration';
+import { composeLiveFetches } from '../QuerySourceService/live/pipeline/pipeline';
+import {
+    getSingleLiveFetch,
+    planLiveQuery,
+} from '../QuerySourceService/live/pipeline/plan';
 import { getTruncatedNotice } from '../QuerySourceService/live/query/notices';
 import {
     getLiveQueryFailure,
@@ -457,6 +459,7 @@ import {
     auditMetricQueryAttributeAccess,
 } from '../UserAttributesService/userAttributeAudit';
 import {
+    applyUserAccessControlOverrides,
     exploreHasFilteredAttribute,
     getFilteredExplore,
 } from '../UserAttributesService/UserAttributeUtils';
@@ -4608,7 +4611,12 @@ export class AsyncQueryService extends ProjectService {
                                         undefined,
                                         displayTimezone ?? undefined,
                                     )
-                                  : String(rawValue);
+                                  : String(
+                                        formatRawDateValue(
+                                            rawValue,
+                                            fields[c.reference]?.type,
+                                        ),
+                                    );
                               return {
                                   referenceField: c.reference,
                                   // value needs to be raw formatted so that dates match the subtotals and the formatted rows
@@ -6892,6 +6900,7 @@ export class AsyncQueryService extends ProjectService {
         totalConfiguration,
         pivotDimensions,
         userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
         materializationRole,
         skipModelRequiredFilters,
         columnTimezone,
@@ -6912,6 +6921,7 @@ export class AsyncQueryService extends ProjectService {
         | 'parameters'
         | 'projectUuid'
         | 'userAttributeOverrides'
+        | 'intrinsicUserAttributeOverrides'
         | 'materializationRole'
         | 'totalConfiguration'
     > & {
@@ -6948,12 +6958,13 @@ export class AsyncQueryService extends ProjectService {
             materializationRole ??
             preloadedUserAccessControls ??
             (await this.getUserAttributes({ account }));
-        const { userAttributes: baseUserAttributes, intrinsicUserAttributes } =
-            resolvedUserAccessControls;
-        const userAttributes =
-            materializationRole === undefined && userAttributeOverrides
-                ? { ...baseUserAttributes, ...userAttributeOverrides }
-                : baseUserAttributes;
+        const { userAttributes, intrinsicUserAttributes } =
+            materializationRole === undefined
+                ? applyUserAccessControlOverrides(resolvedUserAccessControls, {
+                      userAttributeOverrides,
+                      intrinsicUserAttributeOverrides,
+                  })
+                : resolvedUserAccessControls;
 
         if (materializationRole === undefined) {
             auditMetricQueryAttributeAccess({
@@ -7869,10 +7880,6 @@ export class AsyncQueryService extends ProjectService {
                             this.logger.error(
                                 `Async query ${queryHistoryUuid} failed: ${getErrorMessage(e)}`,
                             );
-                            span.setStatus({
-                                code: 2, // ERROR
-                                message: getErrorMessage(e),
-                            });
                         });
                     };
 
@@ -8007,8 +8014,6 @@ export class AsyncQueryService extends ProjectService {
                         message: getErrorMessage(e),
                     });
                     throw e;
-                } finally {
-                    span.end();
                 }
             },
         );
@@ -8378,6 +8383,7 @@ export class AsyncQueryService extends ProjectService {
             parameters,
             pivotConfiguration,
             userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
             materializationRole,
             dashboardFilters,
             totalConfiguration,
@@ -8471,23 +8477,13 @@ export class AsyncQueryService extends ProjectService {
         // it — silent drop is intentional, see ExecuteAsyncMetricQueryRequestParams.
         let metricQuery: MetricQuery = metricQueryWithExportLimit;
         if (dashboardFilters) {
-            const availableFieldIds = getExecutableFilterFieldIds(explore);
             metricQuery = addDashboardFiltersToMetricQuery(
                 metricQueryWithExportLimit,
-                {
-                    dimensions: getDashboardFilterRulesForTables(
-                        availableFieldIds,
-                        dashboardFilters.dimensions,
-                    ),
-                    metrics: getDashboardFilterRulesForTables(
-                        availableFieldIds,
-                        dashboardFilters.metrics,
-                    ),
-                    tableCalculations: getDashboardFilterRulesForTables(
-                        availableFieldIds,
-                        dashboardFilters.tableCalculations,
-                    ),
-                },
+                getDashboardFiltersForExplore(
+                    explore,
+                    dashboardFilters,
+                    metricQueryWithExportLimit.customDimensions,
+                ),
                 explore,
             );
         }
@@ -8540,6 +8536,7 @@ export class AsyncQueryService extends ProjectService {
             pivotConfiguration: documentPivot ?? pivotConfiguration,
             totalConfiguration,
             userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
             materializationRole,
             context,
             ...(context === QueryExecutionContext.PRE_AGGREGATE_MATERIALIZATION
@@ -8983,6 +8980,7 @@ export class AsyncQueryService extends ProjectService {
             queries: [...sourceTotalLegs.map((leg) => leg.node), totalsNode],
             parameters: source.requestParameters.parameters ?? {},
             userAttributeOverrides: {},
+            intrinsicUserAttributeOverrides: null,
             invalidateCache: invalidateCache ?? false,
             plans: { [totalsNodeId]: plan },
             authority: REQUEST_AUTHORITY,
@@ -9030,11 +9028,13 @@ export class AsyncQueryService extends ProjectService {
         projectUuid,
         table,
         fieldId,
+        savedChartUuid,
     }: {
         account: AnonymousAccount;
         projectUuid: string;
         table: string;
         fieldId: string;
+        savedChartUuid: string | undefined;
     }): Promise<{ dashboardParameterValues: ParametersValuesMap | undefined }> {
         const { dashboardUuid } = account.access.content;
         if (!dashboardUuid) {
@@ -9053,6 +9053,18 @@ export class AsyncQueryService extends ProjectService {
             dashboardUuid,
             { projectUuid },
         );
+        if (savedChartUuid) {
+            // A chart custom dimension is scoped by its chart being on the dashboard
+            await this.permissionsService.checkEmbedPermissions(
+                account,
+                savedChartUuid,
+            );
+            return {
+                dashboardParameterValues: convertDashboardParametersToValuesMap(
+                    dashboard.parameters,
+                ),
+            };
+        }
         const savedChartUuids = [
             ...new Set(
                 dashboard.tiles
@@ -9103,6 +9115,8 @@ export class AsyncQueryService extends ProjectService {
         invalidateCache,
         parameters,
         userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
+        savedChartUuid,
     }: ExecuteAsyncFieldValueSearchArgs): Promise<ApiExecuteAsyncFieldValueSearchResults> {
         assertIsAccountWithOrg(account);
 
@@ -9132,6 +9146,7 @@ export class AsyncQueryService extends ProjectService {
                     projectUuid,
                     table,
                     fieldId: initialFieldId,
+                    savedChartUuid,
                 }));
             // Viewer-supplied parameters are only trusted when the JWT
             // grants parameter interactivity — parity with the embed
@@ -9156,32 +9171,68 @@ export class AsyncQueryService extends ProjectService {
             ? { ...userAttributes, ...userAttributeOverrides }
             : userAttributes;
 
-        const {
-            metricQuery,
+        // Embed access was checked in getEmbedFieldValueSearchScope
+        const getChart = (chartUuid: string) =>
+            isJwtUser(account)
+                ? this.savedChartModel.get(chartUuid, undefined, {
+                      projectUuid,
+                  })
+                : this.getViewableSavedChart({
+                      account,
+                      projectUuid,
+                      chartUuid,
+                  });
+        const chart = savedChartUuid ? await getChart(savedChartUuid) : null;
+        if (chart && chart.projectUuid !== projectUuid) {
+            throw new ForbiddenError('Chart does not belong to project');
+        }
+        const customDimension = chart?.metricQuery.customDimensions
+            ?.filter(isCustomSqlDimension)
+            .find((cd) => cd.id === initialFieldId);
+        if (chart && !customDimension) {
+            throw new NotFoundError(
+                `Custom dimension ${initialFieldId} not found on chart ${savedChartUuid}`,
+            );
+        }
+
+        const fieldValuesQuery =
+            chart && customDimension
+                ? await getCustomDimensionFieldValuesMetricQuery({
+                      account,
+                      projectUuid,
+                      exploreName: chart.metricQuery.exploreName,
+                      customDimension,
+                      search,
+                      limit,
+                      maxLimit,
+                      filters,
+                      exploreResolver: this.projectModel,
+                      userAttributes: mergedUserAttributes,
+                  })
+                : await getFieldValuesMetricQuery({
+                      account,
+                      projectUuid,
+                      table,
+                      initialFieldId,
+                      search,
+                      limit,
+                      maxLimit,
+                      filters,
+                      exploreResolver: this.projectModel,
+                      userAttributes: mergedUserAttributes,
+                  });
+        const { metricQuery, explore, fieldId, labelFieldId, liveMatch } =
+            fieldValuesQuery;
+        this.unfilteredExploreSnapshots.set(
             explore,
-            field,
-            fieldId,
-            labelFieldId,
-            liveMatch,
-            staticResults,
-        } = await getFieldValuesMetricQuery({
-            account,
-            projectUuid,
-            table,
-            initialFieldId,
-            search,
-            limit,
-            maxLimit,
-            filters,
-            exploreResolver: this.projectModel,
-            userAttributes: mergedUserAttributes,
-        });
-        this.unfilteredExploreSnapshots.set(explore, explore);
+            customDimension ? fieldValuesQuery.initialExplore : explore,
+        );
 
         // The field's config turns warehouse fetching off: serve curated
         // values (empty when none) as an immediately-READY query instead of
         // running a distinct-value scan in the warehouse.
-        if (staticResults) {
+        if (fieldValuesQuery.staticResults) {
+            const { field, staticResults } = fieldValuesQuery;
             const combinedParameters = await this.combineParameters(
                 projectUuid,
                 explore,
@@ -9388,6 +9439,7 @@ export class AsyncQueryService extends ProjectService {
             parameters: combinedParameters,
             projectUuid,
             userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
             columnTimezone: getColumnTimezone(warehouseCredentials),
             convertTimestampsToUtc:
                 isTimestampConversionEnabled(warehouseCredentials),
@@ -9409,6 +9461,7 @@ export class AsyncQueryService extends ProjectService {
             filters,
             forceRefresh,
             parameters: combinedParameters,
+            savedChartUuid,
         };
 
         const { queryUuid, cacheMetadata } = await this.executeAsyncQuery(
@@ -9783,6 +9836,7 @@ export class AsyncQueryService extends ProjectService {
         dashboardFilters,
         includeUnpublishedDraft,
         userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
     }: ExecuteAsyncSavedChartQueryArgs): Promise<ApiExecuteAsyncSavedChartQueryResults> {
         assertIsAccountWithOrg(account);
         const storedChart = await this.getViewableSavedChart({
@@ -9866,6 +9920,7 @@ export class AsyncQueryService extends ProjectService {
                 filterOverrides,
                 dashboardFilters,
                 userAttributeOverrides,
+                intrinsicUserAttributeOverrides,
             });
             return {
                 ...AsyncQueryService.assertSavedMergeStarted(outcome),
@@ -9903,6 +9958,8 @@ export class AsyncQueryService extends ProjectService {
                 projectUuid,
                 savedChartTableName,
                 savedChartOrganizationUuid,
+                true,
+                userAttributeOverrides,
             );
 
         // Dashboard filters (from a data-app tile) are merged once the explore
@@ -9910,23 +9967,13 @@ export class AsyncQueryService extends ProjectService {
         // — mirrors executeAsyncMetricQuery; see ExecuteAsyncSavedChartRequestParams.
         let metricQueryWithLimit = limitedMetricQuery;
         if (dashboardFilters) {
-            const availableFieldIds = getExecutableFilterFieldIds(explore);
             metricQueryWithLimit = addDashboardFiltersToMetricQuery(
                 limitedMetricQuery,
-                {
-                    dimensions: getDashboardFilterRulesForTables(
-                        availableFieldIds,
-                        dashboardFilters.dimensions,
-                    ),
-                    metrics: getDashboardFilterRulesForTables(
-                        availableFieldIds,
-                        dashboardFilters.metrics,
-                    ),
-                    tableCalculations: getDashboardFilterRulesForTables(
-                        availableFieldIds,
-                        dashboardFilters.tableCalculations,
-                    ),
-                },
+                getDashboardFiltersForExplore(
+                    explore,
+                    dashboardFilters,
+                    limitedMetricQuery.customDimensions,
+                ),
                 explore,
             );
         }
@@ -9991,6 +10038,8 @@ export class AsyncQueryService extends ProjectService {
                 isTimestampConversionEnabled(warehouseCredentials),
             dataTimezone: warehouseCredentials.dataTimezone,
             preloadedUserAccessControls,
+            userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
         });
         const fieldsWithOverrides = queryComposer.getFields();
 
@@ -10258,20 +10307,16 @@ export class AsyncQueryService extends ProjectService {
         const entries = await Promise.all(
             mergeQuery.sources
                 .filter(isMergeMetricSource)
-                .map(
-                    async (source): Promise<[string, Explore]> => [
-                        source.id,
-                        preloadedExploresByName[
-                            source.metricQuery.exploreName
-                        ] ??
-                            (await this.getExplore(
-                                account,
-                                projectUuid,
-                                source.metricQuery.exploreName,
-                                organizationUuid,
-                            )),
-                    ],
-                ),
+                .map(async (source): Promise<[string, Explore]> => [
+                    source.id,
+                    preloadedExploresByName[source.metricQuery.exploreName] ??
+                        (await this.getExplore(
+                            account,
+                            projectUuid,
+                            source.metricQuery.exploreName,
+                            organizationUuid,
+                        )),
+                ]),
         );
         return Object.fromEntries(entries);
     }
@@ -10330,6 +10375,7 @@ export class AsyncQueryService extends ProjectService {
         filterOverrides,
         dashboardFilters,
         userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
     }: Pick<
         ExecuteAsyncSavedChartQueryArgs,
         | 'account'
@@ -10343,6 +10389,7 @@ export class AsyncQueryService extends ProjectService {
         | 'filterOverrides'
         | 'dashboardFilters'
         | 'userAttributeOverrides'
+        | 'intrinsicUserAttributeOverrides'
     > & {
         savedChart: SavedChartDAO;
         merge: SavedMergeDefinition;
@@ -10396,6 +10443,7 @@ export class AsyncQueryService extends ProjectService {
             invalidateCache,
             parameters: { ...savedChart.parameters, ...parameters },
             userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
             mode,
             chart: AsyncQueryService.getSavedMergeChart(
                 savedChart,
@@ -10446,7 +10494,6 @@ export class AsyncQueryService extends ProjectService {
         dashboardUuid,
         projectUuid,
         organizationUuid,
-        flagUser,
         appResolved,
         ...tile
     }: Omit<
@@ -10456,7 +10503,6 @@ export class AsyncQueryService extends ProjectService {
         dashboardUuid: string;
         projectUuid: string;
         organizationUuid: string;
-        flagUser: Parameters<typeof getEnabledParameterControls>[0]['user'];
         /** The app resolved this tile's controls (signed-in users, and embeds with parameter interactivity): its values stand as sent */
         appResolved: {
             account: Account;
@@ -10469,19 +10515,10 @@ export class AsyncQueryService extends ProjectService {
                 dashboardUuid,
                 projectUuid,
             );
-        const parameterControls = await getEnabledParameterControls({
-            featureFlagModel: this.featureFlagModel,
-            user: flagUser,
-            config,
-        });
+        const parameterControls = getEnabledParameterControls({ config });
         const controlsEnabled =
             parameterControls !== null ||
-            (config.parameterControls === undefined &&
-                appResolved.excludedParameterKeys !== undefined &&
-                (await areDashboardControlsEnabled({
-                    featureFlagModel: this.featureFlagModel,
-                    user: flagUser,
-                })));
+            appResolved.excludedParameterKeys !== undefined;
         // Controls require dashboard access; embeds are scoped by their token.
         if (controlsEnabled && appResolved.account.isRegisteredUser()) {
             const ctx = await this.spacePermissionService.resolveAccess(
@@ -10581,7 +10618,6 @@ export class AsyncQueryService extends ProjectService {
                 dashboardUuid,
                 projectUuid,
                 organizationUuid,
-                flagUser: { organizationUuid, userUuid: account.user.id },
                 tileUuid,
                 chartSavedValues,
                 requestParameters: parameters,
@@ -10636,6 +10672,7 @@ export class AsyncQueryService extends ProjectService {
         excludedParameterKeys,
         pivotResults,
         userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
     }: Pick<
         ExecuteAsyncDashboardChartQueryArgs,
         | 'account'
@@ -10651,6 +10688,7 @@ export class AsyncQueryService extends ProjectService {
         | 'excludedParameterKeys'
         | 'pivotResults'
         | 'userAttributeOverrides'
+        | 'intrinsicUserAttributeOverrides'
     > & {
         savedChart: SavedChartDAO;
         merge: SavedMergeDefinition;
@@ -10701,12 +10739,6 @@ export class AsyncQueryService extends ProjectService {
                 dashboardUuid,
                 projectUuid,
                 organizationUuid: savedChart.organizationUuid,
-                flagUser: {
-                    organizationUuid: savedChart.organizationUuid,
-                    userUuid: account.isRegisteredUser()
-                        ? account.user.id
-                        : undefined,
-                },
                 tileUuid,
                 chartSavedValues,
                 requestParameters: parameters,
@@ -10727,6 +10759,7 @@ export class AsyncQueryService extends ProjectService {
             invalidateCache,
             parameters: tileParameters,
             userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
             mode: AsyncQueryService.getSavedMergeExecutionMode(limit),
             chart: AsyncQueryService.getSavedMergeChart(
                 savedChart,
@@ -10813,6 +10846,7 @@ export class AsyncQueryService extends ProjectService {
         preloadedProjectParameters,
         preloadedDashboard,
         userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
     }: ExecuteAsyncDashboardChartQueryArgs): Promise<ApiExecuteAsyncDashboardChartQueryResults> {
         assertIsAccountWithOrg(account);
         // An embed token can call this route directly, so its parameter rules apply here too
@@ -10845,6 +10879,8 @@ export class AsyncQueryService extends ProjectService {
                 projectUuid,
                 savedChart.tableName,
                 organizationUuid,
+                true,
+                userAttributeOverrides,
             ),
         ]);
 
@@ -10948,6 +10984,7 @@ export class AsyncQueryService extends ProjectService {
                 excludedParameterKeys,
                 pivotResults,
                 userAttributeOverrides,
+                intrinsicUserAttributeOverrides,
             });
         }
 
@@ -11056,12 +11093,6 @@ export class AsyncQueryService extends ProjectService {
                 dashboardUuid: resolvedDashboardUuid,
                 projectUuid,
                 organizationUuid: savedChart.organizationUuid,
-                flagUser: {
-                    organizationUuid: savedChart.organizationUuid,
-                    userUuid: account.isRegisteredUser()
-                        ? account.user.id
-                        : undefined,
-                },
                 tileUuid,
                 chartSavedValues: savedChart.parameters ?? {},
                 requestParameters: parameters,
@@ -11131,6 +11162,8 @@ export class AsyncQueryService extends ProjectService {
             preloadedUserAccessControls: userAccessControls,
             preloadedProjectParameters: projectParameters,
             preloadedProjectTimezone: projectTimezone,
+            userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
         });
         const fieldsWithOverrides = queryComposer.getFields();
         const parameterReferences = queryComposer.getParameterReferences();
@@ -11583,6 +11616,7 @@ export class AsyncQueryService extends ProjectService {
         limit,
         parameters,
         userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
         warehouseConnectionUuid: requestedConnectionUuid,
         authority = REQUEST_AUTHORITY,
     }: ExecuteAsyncSqlQueryArgs): Promise<ApiExecuteAsyncSqlQueryResults> {
@@ -11678,6 +11712,7 @@ export class AsyncQueryService extends ProjectService {
             parameters: combinedParameters,
             pivotConfiguration,
             userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
             requestedConnectionUuid,
             // A composer tile's SQL node applies its column targets, as a SQL chart tile does
             ...(authority.kind === 'composer' && {
@@ -13266,24 +13301,33 @@ export class AsyncQueryService extends ProjectService {
             apiSource.connectionUuid,
             context,
         );
-        const compiled = compileLiveMetricQuery({
+        // The planner splits the query into vendor fetches and a composer
+        // step; today the vendor answers all of it, through one fetch
+        const pipeline = planLiveQuery({
             explore,
             metricQuery,
             timezone: queryComposer.getTimezone() ?? 'UTC',
             now: new Date(),
         });
+        const fetch = getSingleLiveFetch(pipeline);
+        const { compiled } = fetch;
         const { queryUuid, reusable } = await this.submitLiveQuery({
             account,
             projectUuid,
             organizationUuid,
             source,
-            payload: { kind: 'query', query: compiled.query },
+            payload: fetch.query.payload,
             limit: compiled.requestLimit,
             // The compiled request has every relative date resolved, so it
             // names exactly the rows the API returns.
             cacheKeySql: JSON.stringify({
-                connectionUuid: apiSource.connectionUuid,
+                connectionUuid: fetch.query.connectionUuid,
                 compiled,
+                // The composer step shapes the cached rows unless it passes
+                // them through, which keeps today's keys
+                ...(pipeline.compose.kind === 'pass_through'
+                    ? {}
+                    : { compose: pipeline.compose }),
                 ...(liveFieldValuesMatch ? { liveFieldValuesMatch } : {}),
             }),
             context,
@@ -13300,16 +13344,12 @@ export class AsyncQueryService extends ProjectService {
                         limits: { maxRows },
                     },
                 } = source.integration;
-                assertLiveResultComplete({
-                    compiled,
-                    hasMoreRows: result.hasMoreRows,
+                const shaped = composeLiveFetches({
+                    pipeline,
+                    resultsByNodeId: { [fetch.query.nodeId]: result },
+                    fields,
                     label,
                     maxRows,
-                });
-                const shaped = toLiveResult({
-                    compiled,
-                    rows: result.rows,
-                    fields,
                 });
                 return liveFieldValuesMatch
                     ? {
@@ -16173,6 +16213,7 @@ export class AsyncQueryService extends ProjectService {
         mode,
         pivotInput,
         userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
         authority = REQUEST_AUTHORITY,
     }: ExecuteMergeQueryInternalArgs): Promise<ApiExecuteAsyncMergeQueryResults> {
         assertIsAccountWithOrg(account);
@@ -16199,6 +16240,7 @@ export class AsyncQueryService extends ProjectService {
             mergeQuery: effectiveMergeQuery,
             parameters,
             userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
         });
         if (!isRunnableCompiledMergeQuery(compiledMerge)) {
             return {
@@ -16240,6 +16282,8 @@ export class AsyncQueryService extends ProjectService {
             invalidateCache,
             parameters,
             userAttributeOverrides,
+            intrinsicUserAttributeOverrides:
+                intrinsicUserAttributeOverrides ?? null,
             pivotConfiguration,
             compiledMerge,
         });
@@ -16269,6 +16313,7 @@ export class AsyncQueryService extends ProjectService {
         invalidateCache,
         parameters,
         userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
         pivotConfiguration,
         compiledMerge,
         authority,
@@ -16283,6 +16328,7 @@ export class AsyncQueryService extends ProjectService {
         invalidateCache: boolean | undefined;
         parameters: ParametersValuesMap | undefined;
         userAttributeOverrides: UserAttributeValueMap | undefined;
+        intrinsicUserAttributeOverrides: IntrinsicUserAttributes | null;
         pivotConfiguration: PivotConfiguration | undefined;
         compiledMerge: RunnableCompiledMergeQuery;
     }): Promise<ApiExecuteAsyncMetricQueryResults> {
@@ -16374,6 +16420,7 @@ export class AsyncQueryService extends ProjectService {
                     queries: [...legNodes, joinNode],
                     parameters: parameters ?? {},
                     userAttributeOverrides: userAttributeOverrides ?? {},
+                    intrinsicUserAttributeOverrides,
                     invalidateCache: invalidateCache ?? false,
                     plans: { [joinNodeId]: plan },
                     aiAttribution: null,
@@ -16436,6 +16483,7 @@ export class AsyncQueryService extends ProjectService {
         mergeQuery,
         parameters,
         userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
         sourceTitleById,
         dateZoomBySourceId,
         authority,
@@ -16447,6 +16495,7 @@ export class AsyncQueryService extends ProjectService {
         mergeQuery: MergeQuery;
         parameters: ParametersValuesMap;
         userAttributeOverrides: UserAttributeValueMap;
+        intrinsicUserAttributeOverrides: IntrinsicUserAttributes | null;
         sourceTitleById: Record<string, string>;
         dateZoomBySourceId: Record<string, DateZoom>;
     }): Promise<RunnableCompiledMergeQuery> {
@@ -16456,6 +16505,7 @@ export class AsyncQueryService extends ProjectService {
             mergeQuery,
             parameters,
             userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
             sourceTitleById,
             dateZoomBySourceId,
             authority,
@@ -16832,6 +16882,7 @@ export class AsyncQueryService extends ProjectService {
         chartUuid,
         dashboardUuid,
         userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
         requestedConnectionUuid = null,
     }: {
         account: Account;
@@ -16850,6 +16901,7 @@ export class AsyncQueryService extends ProjectService {
         chartUuid?: string;
         dashboardUuid?: string;
         userAttributeOverrides?: UserAttributeValueMap;
+        intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null;
         requestedConnectionUuid?: string | null;
     }) {
         const startTime = performance.now();
@@ -16888,13 +16940,14 @@ export class AsyncQueryService extends ProjectService {
                     connectionRoute,
                     aiPlan,
                 }) => {
-                    const {
-                        userAttributes: baseUserAttributes,
-                        intrinsicUserAttributes,
-                    } = await userAttributesPromise;
-                    const userAttributes = userAttributeOverrides
-                        ? { ...baseUserAttributes, ...userAttributeOverrides }
-                        : baseUserAttributes;
+                    const { userAttributes, intrinsicUserAttributes } =
+                        applyUserAccessControlOverrides(
+                            await userAttributesPromise,
+                            {
+                                userAttributeOverrides,
+                                intrinsicUserAttributeOverrides,
+                            },
+                        );
                     const warehouseSqlBuilder = warehouseSqlBuilderFromType(
                         warehouseCredentials.type,
                         warehouseCredentials.startOfWeek,
@@ -17123,6 +17176,9 @@ export class AsyncQueryService extends ProjectService {
             limit: limit ?? sqlChart.limit,
             parameters: combinedParameters,
             chartUuid: sqlChart.savedSqlUuid,
+            userAttributeOverrides: args.userAttributeOverrides,
+            intrinsicUserAttributeOverrides:
+                args.intrinsicUserAttributeOverrides,
         });
 
         const { queryUuid, cacheMetadata } = await this.executeAsyncQuery(
@@ -17290,12 +17346,6 @@ export class AsyncQueryService extends ProjectService {
                 dashboardUuid: resolvedDashboardUuid,
                 projectUuid,
                 organizationUuid: savedChart.organization.organizationUuid,
-                flagUser: {
-                    organizationUuid: savedChart.organization.organizationUuid,
-                    userUuid: account.isRegisteredUser()
-                        ? account.user.id
-                        : undefined,
-                },
                 tileUuid,
                 chartSavedValues: {},
                 requestParameters: undefined,
@@ -17352,6 +17402,9 @@ export class AsyncQueryService extends ProjectService {
             parameters: combinedParameters,
             chartUuid: savedChart.savedSqlUuid,
             dashboardUuid,
+            userAttributeOverrides: args.userAttributeOverrides,
+            intrinsicUserAttributeOverrides:
+                args.intrinsicUserAttributeOverrides,
         });
 
         const { queryUuid, cacheMetadata } = await this.executeAsyncQuery(
@@ -18422,23 +18475,12 @@ export class AsyncQueryService extends ProjectService {
             savedChart.tableName,
             organizationUuid,
         );
-        const availableFieldIds = getExecutableFilterFieldIds(explore);
-
         const appliedDashboardFilters = dashboardFilters
-            ? {
-                  dimensions: getDashboardFilterRulesForTables(
-                      availableFieldIds,
-                      dashboardFilters.dimensions,
-                  ),
-                  metrics: getDashboardFilterRulesForTables(
-                      availableFieldIds,
-                      dashboardFilters.metrics,
-                  ),
-                  tableCalculations: getDashboardFilterRulesForTables(
-                      availableFieldIds,
-                      dashboardFilters.tableCalculations,
-                  ),
-              }
+            ? getDashboardFiltersForExplore(
+                  explore,
+                  dashboardFilters,
+                  savedChart.metricQuery.customDimensions,
+              )
             : undefined;
 
         const metricQuery: MetricQuery = appliedDashboardFilters

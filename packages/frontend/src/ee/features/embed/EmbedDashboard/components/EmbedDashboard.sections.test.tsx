@@ -29,7 +29,6 @@ import { renderWithProviders } from '../../../../../testing/testUtils';
 import EmbedDashboard from './EmbedDashboard';
 
 const mocks = vi.hoisted(() => ({
-    isFlagEnabled: true,
     draftsOnExit: false,
     availableFilters: undefined as unknown,
     dispatch: undefined as DashboardStoreDispatch | undefined,
@@ -85,7 +84,7 @@ vi.mock('../hooks', async (importActual) => ({
 }));
 vi.mock('../../../../../hooks/useServerOrClientFeatureFlag', () => ({
     useServerFeatureFlag: () => ({
-        data: { enabled: mocks.isFlagEnabled },
+        data: { enabled: true },
         isInitialLoading: false,
     }),
 }));
@@ -290,7 +289,6 @@ const renderEmbed = (isEditMode: boolean, loaded = dashboard) =>
 
 describe('EmbedDashboard sections', () => {
     beforeEach(() => {
-        mocks.isFlagEnabled = true;
         mocks.updateDashboard.mockReset();
         mocks.embed = {
             dashboardUuid: dashboard.uuid,
@@ -398,7 +396,6 @@ describe('EmbedDashboard editor controls', () => {
     const save = () => screen.getByRole('button', { name: 'Save' });
 
     beforeEach(() => {
-        mocks.isFlagEnabled = true;
         mocks.availableFilters = undefined;
         mocks.draftsOnExit = false;
         mocks.updateDashboard.mockReset();
@@ -631,18 +628,6 @@ describe('EmbedDashboard editor controls', () => {
             await act(async () => {});
             expect(tileZoom()).toBe('Month');
         });
-
-        it('stays through edit mode with the flag off', async () => {
-            mocks.isFlagEnabled = false;
-            const { rerender } = renderEmbed(false, namedZoom);
-            await waitFor(() => expect(tileZoom()).toBe('Month'));
-            pickYear();
-
-            rerender(embedElement(true, namedZoom));
-            await screen.findByDisplayValue('Sales');
-            await act(async () => {});
-            expect(tileZoom()).toBe('Year');
-        });
     });
 
     describe('a host leaving edit mode without Cancel', () => {
@@ -729,7 +714,7 @@ describe('EmbedDashboard editor controls', () => {
     describe('a dashboard with no tiles', () => {
         const empty = { ...dashboard, tiles: [] } as unknown as Dashboard;
 
-        it("keeps the editor's bar, and the shipped filters for a viewer", async () => {
+        it('keeps the controls bar for an editor and a viewer', async () => {
             const { rerender } = renderEmbed(true, empty);
             expect(
                 await screen.findByRole('button', {
@@ -744,6 +729,9 @@ describe('EmbedDashboard editor controls', () => {
                     }),
                 ).not.toBeInTheDocument(),
             );
+            expect(
+                screen.getByRole('group', { name: 'Dates' }),
+            ).toBeInTheDocument();
         });
 
         it('keeps an open edit and its bar when the last tile is deleted', async () => {
@@ -1074,61 +1062,6 @@ describe('EmbedDashboard editor controls', () => {
             ).toBeNull();
         });
     });
-
-    describe('with the flag off', () => {
-        beforeEach(() => {
-            mocks.isFlagEnabled = false;
-        });
-
-        it('keeps the shipped editor, no guard, no pickers, and the store out of edit mode', async () => {
-            renderEmbed(true);
-            await screen.findByDisplayValue('Sales');
-            expect(
-                screen.queryByRole('button', { name: 'Filter bar settings' }),
-            ).not.toBeInTheDocument();
-            expect(toolbarGuard()).toBeNull();
-            expect(save().className).not.toMatch(/save/);
-            OVERLAYS.forEach((testId) =>
-                expect(screen.queryByTestId(testId)).not.toBeInTheDocument(),
-            );
-            expect(screen.getByTestId('parameters-state')).toHaveTextContent(
-                'view:',
-            );
-        });
-
-        it('sends the save exactly as before the controls', async () => {
-            renderEmbed(true);
-            const name = await screen.findByDisplayValue('Sales');
-            await waitFor(() =>
-                expect(screen.getByTestId('filter-ids')).toHaveTextContent(
-                    'rule-1',
-                ),
-            );
-            // A control draft changes nothing with the flag off
-            act(() => {
-                mocks.dispatch?.(
-                    dashboardEditActions.setRequiredFiltersNote('Note'),
-                );
-            });
-            expect(save()).toBeDisabled();
-            await userEvent.clear(name);
-            await userEvent.type(name, 'Sales 2');
-            await userEvent.click(save());
-
-            expect(mocks.updateDashboard.mock.calls[0][0]).toEqual({
-                tiles: dashboard.tiles,
-                filters: dashboard.filters,
-                name: 'Sales 2',
-                tabs: [],
-                config: {
-                    ...dashboard.config,
-                    isDateZoomDisabled: false,
-                    isAddFilterDisabled: false,
-                },
-                parameters: dashboard.parameters,
-            });
-        });
-    });
 });
 
 describe('EmbedDashboard control name translations', () => {
@@ -1163,7 +1096,6 @@ describe('EmbedDashboard control name translations', () => {
     };
 
     beforeEach(() => {
-        mocks.isFlagEnabled = true;
         mocks.availableFilters = undefined;
         mocks.updateDashboard.mockReset();
         mocks.embed = {
@@ -1208,14 +1140,6 @@ describe('EmbedDashboard control name translations', () => {
         expect(
             await screen.findByRole('button', { name: /Zoom de ingresos/ }),
         ).toBeInTheDocument();
-    });
-
-    it('translates the date zoom name with the flag off', async () => {
-        mocks.isFlagEnabled = false;
-        renderEmbed(false, translated);
-        await waitFor(() =>
-            expect(controlNames()).toHaveTextContent('Zoom de ingresos'),
-        );
     });
 
     it('gives an editor the source names and saves them when nothing is renamed', async () => {

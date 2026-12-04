@@ -195,11 +195,9 @@ export class RoadmapService extends BaseService {
                     organizationUuid,
                     licenseKey,
                 )
-                    .catch(
-                        (): ShippedRequestedItemsResult => ({
-                            status: 'unavailable',
-                        }),
-                    )
+                    .catch((): ShippedRequestedItemsResult => ({
+                        status: 'unavailable',
+                    }))
                     .then((result) => {
                         this.shippedRequestsCache.set(organizationUuid, {
                             result,

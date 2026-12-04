@@ -14,7 +14,7 @@ const getSqlChartSchedulers = async (
     savedSqlUuid: string,
 ) =>
     lightdashApi<SchedulerAndTargets[]>({
-        url: `/projects/${projectUuid}/sqlRunner/saved/${savedSqlUuid}/schedulers`,
+        url: `/projects/${projectUuid}/sqlRunner/saved/${savedSqlUuid}/schedulers?includeLatestRun=true`,
         method: 'GET',
         body: undefined,
     });

@@ -31,7 +31,7 @@ Use it to try what live sources do (adding a source, charts, dashboards, the cac
 
 ## Data
 
-- Two explores, `<prefix>_events` and `<prefix>_users` (see `model.ts`).
+- Two explores, `<prefix>_events` and `<prefix>_users` (see `catalog.ts` and `models.ts`).
   - **Events:** dimensions `date` (with week and month), `event_type`, `user_id`, `country` and `plan`; metrics `event_count`, `revenue` and `unique_users`. Rows cover the last 90 UTC days. A query reads the last 30 days unless its date filter says otherwise.
   - **Users:** dimensions `user_id`, `plan`, `country` and `signup_date`; metrics `user_count` and `seats`. There is no date range.
 - `rowCount` events and `max(10, rowCount / 10)` users. Every source seeds the same rows, so the same query returns the same totals everywhere.

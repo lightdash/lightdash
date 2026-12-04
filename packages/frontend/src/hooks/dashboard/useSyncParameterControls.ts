@@ -1,5 +1,4 @@
 import {
-    FeatureFlags,
     fillParameterControls,
     type DashboardConfig,
     type DashboardParameters,
@@ -11,11 +10,10 @@ import {
     selectDashboardTiles,
     type DashboardStore,
 } from '../../features/dashboard/store';
-import { useServerFeatureFlag } from '../useServerOrClientFeatureFlag';
 
 /**
- * With the dashboard-controls flag on, seeds the parameter controls: the saved
- * list, else one filled from the parameters the tiles use. Flag off, nothing is seeded and seeded controls are dropped.
+ * Seeds the parameter controls: the saved list, else one filled from the
+ * parameters the tiles use.
  */
 export const useSyncParameterControls = ({
     store,
@@ -28,18 +26,7 @@ export const useSyncParameterControls = ({
     dashboardParameters: DashboardParameters | undefined;
     isDashboardLoaded: boolean;
 }) => {
-    const { data: dashboardControlsFlag } = useServerFeatureFlag(
-        FeatureFlags.DashboardControls,
-    );
-    const isEnabled = dashboardControlsFlag?.enabled === true;
-
     useEffect(() => {
-        if (!isEnabled) {
-            store.dispatch(
-                dashboardParametersActions.deactivateParameterControls(),
-            );
-            return undefined;
-        }
         if (!isDashboardLoaded) return undefined;
         // Re-seed only when what the list is built from changes; subscribing keeps the provider from re-rendering
         let lastInputs: unknown[] = [];
@@ -114,5 +101,5 @@ export const useSyncParameterControls = ({
         };
         sync();
         return store.subscribe(sync);
-    }, [store, isEnabled, isDashboardLoaded, config, dashboardParameters]);
+    }, [store, isDashboardLoaded, config, dashboardParameters]);
 };

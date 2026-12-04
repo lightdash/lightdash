@@ -618,24 +618,6 @@ describe('getSystemPromptV2 composer queries', () => {
     });
 });
 
-describe('getSystemPromptV2 memories', () => {
-    test('includes the memory section when enabled', () => {
-        const content = promptText({
-            promptSections: new Set<PromptSection>(['memories']),
-            availableExplores: [],
-        });
-
-        expect(content).toContain('## Memories');
-        expect(content).toContain('<ld-mem-cite id="slug"></ld-mem-cite>');
-    });
-
-    test('keeps the memories rules out of prompts without memories', () => {
-        expect(promptText({ availableExplores: [] })).not.toContain(
-            'ld-mem-cite',
-        );
-    });
-});
-
 describe('getSystemPromptV2 knowledge documents', () => {
     const document = {
         uuid: '11111111-1111-4111-8111-111111111111',

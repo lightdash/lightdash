@@ -178,9 +178,10 @@ export const useExploreFields = ({
         }
         if (isAdded) {
             return draft.explore
-                ? compiledFields(draft.explore).map(
-                      (field): Field => ({ ...field, draftState: 'new' }),
-                  )
+                ? compiledFields(draft.explore).map((field): Field => ({
+                      ...field,
+                      draftState: 'new',
+                  }))
                 : undefined;
         }
         if (!compiled.data) return undefined;

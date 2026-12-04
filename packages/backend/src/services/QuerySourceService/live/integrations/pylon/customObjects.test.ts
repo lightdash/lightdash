@@ -18,7 +18,7 @@ import { findAccessRule } from '../../integration';
 import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpResponse } from '../../types';
 import { compilePylonQuery } from './compile';
-import { PYLON_EXPLORES } from './model';
+import { PYLON_EXPLORES } from './models';
 import { pylonCustomObject, pylonCustomObjectPage } from './pylon.fixtures';
 
 const SETTINGS: PylonApiSource = {
@@ -142,13 +142,25 @@ describe('Pylon custom objects', () => {
             ['account_id', 'account_id', 'Account ID'],
             ['created_at', 'created_at', 'Created'],
             ['updated_at', 'updated_at', 'Updated'],
-            ['stage', 'custom_fields.stage', 'Stage'],
-            ['products', 'custom_fields.products', 'Products'],
-            ['renewal_date', 'custom_fields.renewal-date', 'Renewal date'],
-            ['owner_note', 'custom_fields.owner_note', 'Owner note'],
-            // A custom field named like a record field is prefixed
-            ['field_name', 'custom_fields.name', 'Name'],
+            ['custom_fields_stage', 'custom_fields.stage', 'Stage'],
+            ['custom_fields_products', 'custom_fields.products', 'Products'],
+            [
+                'custom_fields_renewal_date',
+                'custom_fields.renewal-date',
+                'Renewal date',
+            ],
+            [
+                'custom_fields_owner_note',
+                'custom_fields.owner_note',
+                'Owner note',
+            ],
+            ['custom_fields_name', 'custom_fields.name', 'Name'],
         ]);
+        expect(renewals.aiHint).toContain('at most 999 records');
+        expect(
+            renewals.dimensions.find(({ name }) => name === 'account_name')
+                ?.aiHint,
+        ).toBe('Filter Account ID, not this field.');
     });
 
     it('keeps the custom fields an earlier Refresh saw', async () => {
@@ -241,7 +253,7 @@ describe('Pylon custom objects', () => {
             exploreName: renewals.name,
             dimensions: [
                 'pylon_renewals_name',
-                'pylon_renewals_stage',
+                'pylon_renewals_custom_fields_stage',
                 'pylon_renewals_account_name',
             ],
             metrics: [],
@@ -251,7 +263,9 @@ describe('Pylon custom objects', () => {
                     and: [
                         {
                             id: 'stage',
-                            target: { fieldId: 'pylon_renewals_stage' },
+                            target: {
+                                fieldId: 'pylon_renewals_custom_fields_stage',
+                            },
                             operator: FilterOperator.EQUALS,
                             values: ['negotiation'],
                         },

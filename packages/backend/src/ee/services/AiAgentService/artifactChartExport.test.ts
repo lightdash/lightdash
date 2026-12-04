@@ -173,6 +173,7 @@ describe('artifact export access', () => {
             spaceAccess: ['other-space'],
             readOnlySpaceUuids: [],
             userAttributeOverrides: {},
+            intrinsicUserAttributeOverrides: {},
         });
         await expect(access.prepare(reference)).rejects.toThrow();
         await expect(access.list()).rejects.toThrow();

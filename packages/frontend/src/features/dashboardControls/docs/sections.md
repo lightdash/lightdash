@@ -32,8 +32,8 @@ _group_ (that is `requiredGroupId`).
   selection bar), or adding a section. Every other edit keeps what is
   stored, which may be none.
   The save (`getControlsToSave`) writes the full reconciled list, never `[]`,
-  and sorts each kind's array to follow it. A flag-off save carries the
-  stored order forward.
+  and sorts each kind's array to follow it. A save without an order keeps
+  the stored one.
 - **A reorder or a new section freezes never-saved parameter controls.** Their ids are made per
   load, so `arrangeControls` marks them changed and the save stores them with
   the order. An order that doesn't list them shows them before the first

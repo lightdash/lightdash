@@ -90,12 +90,6 @@ export const selectParametersHaveChanged = (state: DashboardStoreState) =>
     state.parameters.parametersHaveChanged;
 export const selectPinnedParameters = (state: DashboardStoreState) =>
     state.parameters.pinnedParameters;
-export const selectHavePinnedParametersChanged = (state: DashboardStoreState) =>
-    state.parameters.havePinnedParametersChanged;
-export const selectParameterOrder = (state: DashboardStoreState) =>
-    state.parameters.parameterOrder;
-export const selectHasParameterOrderChanged = (state: DashboardStoreState) =>
-    state.parameters.hasParameterOrderChanged;
 export const selectTileParameterReferences = (state: DashboardStoreState) =>
     state.parameters.tileParameterReferences;
 const selectTileChartSavedParameters = (state: DashboardStoreState) =>
@@ -232,8 +226,8 @@ export const selectParameterTilePicks = (state: DashboardStoreState) =>
     state.parameters.parameterTilePicks;
 
 /**
- * Null with the dashboard-controls flag off, and while the list is only filled
- * from the tiles and unchanged; tiles then take the dashboard-wide values,
+ * Null before the list is seeded, and while it is only filled from the
+ * tiles and unchanged; tiles then take the dashboard-wide values,
  * which a filled list would equal once the tiles have reported.
  */
 export const selectParameterControlInputs = createSelector(
@@ -296,58 +290,6 @@ export const selectDashboardEffectiveParameterValues = createSelector(
     [selectParameterValues, selectParameterControlInputs],
     (parameterValues, controlInputs): ParametersValuesMap =>
         getDashboardParameterOptionValues(controlInputs, parameterValues),
-);
-
-export const selectMissingRequiredParameters = createSelector(
-    [
-        selectTileParameterReferences,
-        selectTileQueryParameterReferences,
-        selectTileListedParameterReferences,
-        selectTileFailedParameterSources,
-        selectTileChartSavedParameters,
-        selectTileVirtualViewSavedParameters,
-        selectAppliedParameterValues,
-        selectDashboardParameterDefinitions,
-        selectParameterControlInputs,
-    ],
-    (
-        tileParameterReferences,
-        tileQueryParameterReferences,
-        tileListedParameterReferences,
-        tileFailedParameterSources,
-        tileChartSavedParameters,
-        tileVirtualViewSavedParameters,
-        appliedParameterValues,
-        parameterDefinitions,
-        controlInputs,
-    ) =>
-        getMissingRequiredDashboardParameters({
-            // Until a tile's saved values are known it can't count as missing
-            tiles: Object.entries(tileParameterReferences)
-                .filter(([tileUuid]) =>
-                    isTileParameterStateKnown(
-                        tileUuid,
-                        tileQueryParameterReferences,
-                        tileListedParameterReferences,
-                        tileFailedParameterSources,
-                        tileChartSavedParameters,
-                        tileVirtualViewSavedParameters,
-                    ),
-                )
-                .map(([tileUuid, parameterReferences]) => ({
-                    parameterReferences,
-                    chartSavedValues: tileChartSavedParameters[tileUuid] ?? {},
-                    virtualViewSavedValues:
-                        tileVirtualViewSavedParameters[tileUuid] ?? {},
-                    ...getTileDashboardParameterInputs({
-                        controlInputs,
-                        tileUuid,
-                        tileParameterReferences,
-                        dashboardValues: appliedParameterValues,
-                    }),
-                })),
-            definitions: parameterDefinitions,
-        }),
 );
 
 export const selectMissingParametersByTile = createSelector(

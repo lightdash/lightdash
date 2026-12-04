@@ -96,6 +96,7 @@ const existingEvaluation = {
             expectedResponse: 'Uses the certified revenue metric.',
         },
     ],
+    unresolvedPromptUuids: [] as string[],
 };
 
 const ownedDocument = {
@@ -248,6 +249,52 @@ describe('AiAgentCoderService', () => {
         expect(aiAgentModel.findAgentEvalsForCode).toHaveBeenCalledWith([
             'agent-uuid',
         ]);
+    });
+
+    it('rejects agent download when an evaluation has unresolved prompt references', async () => {
+        const { service } = buildService({
+            evaluations: [
+                {
+                    ...existingEvaluation,
+                    unresolvedPromptUuids: ['unresolved-prompt-uuid'],
+                },
+            ],
+        });
+
+        await expect(
+            service.downloadAgents(user, projectUuid, ['revenue-agent']),
+        ).rejects.toThrow(
+            "Evaluation 'Core regression suite' references prompts missing from this agent",
+        );
+    });
+
+    it('updates an existing evaluation when it has unresolved prompt references even if resolved prompts match', async () => {
+        const { service, aiAgentModel } = buildService({
+            evaluations: [
+                {
+                    ...existingEvaluation,
+                    unresolvedPromptUuids: ['unresolved-prompt-uuid'],
+                },
+            ],
+        });
+
+        const result = await service.upsertAgents(user, projectUuid, [
+            {
+                ...agentAsCode,
+                evaluations: [
+                    {
+                        title: existingEvaluation.title,
+                        prompts: existingEvaluation.prompts,
+                    },
+                ],
+            },
+        ]);
+
+        expect(result.updated).toEqual(['revenue-agent']);
+        expect(aiAgentModel.updateEval).toHaveBeenCalledWith('eval-uuid', {
+            title: existingEvaluation.title,
+            prompts: existingEvaluation.prompts,
+        });
     });
 
     it('looks up UUID-shaped identifiers as both slugs and UUIDs', async () => {

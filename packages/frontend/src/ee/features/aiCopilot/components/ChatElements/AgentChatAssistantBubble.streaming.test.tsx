@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../../../testing/testUtils';
 import { type AiAgentThreadStreamingState } from '../../store/aiAgentThreadStreamSlice';
 import { AssistantBubble } from './AgentChatAssistantBubble';
-import type * as RehypeMemoryCitations from './rehypeMemoryCitations';
+import type * as RehypeAiAgentContentLinks from './rehypeContentLinks';
 
 const stream = vi.hoisted(() => {
     let state: unknown;
@@ -31,11 +31,11 @@ vi.mock('../../streaming/useAiAgentThreadStreamQuery', () => ({
     useAiAgentThreadMessageStreaming: () => true,
 }));
 // Runs once per markdown block parse.
-vi.mock('./rehypeMemoryCitations', async (importOriginal) => {
-    const actual = await importOriginal<typeof RehypeMemoryCitations>();
+vi.mock('./rehypeContentLinks', async (importOriginal) => {
+    const actual = await importOriginal<typeof RehypeAiAgentContentLinks>();
     return {
-        rehypeMemoryCitationIndices: () => {
-            const transform = actual.rehypeMemoryCitationIndices();
+        rehypeAiAgentContentLinks: () => {
+            const transform = actual.rehypeAiAgentContentLinks();
             return (tree: Parameters<typeof transform>[0]) => {
                 stream.parses += 1;
                 return transform(tree);
@@ -128,6 +128,22 @@ const renderBubble = () =>
     );
 
 describe('streaming an answer', () => {
+    it('renders sanitized HTML in the answer', async () => {
+        stream.set(
+            streamOf(
+                '| Region |\n| --- |\n| North<br>South |\n\n' +
+                    'See [details](data:text/plain,details). ' +
+                    '<ld-mem-cite id="old-source"></ld-mem-cite>',
+            ),
+        );
+        renderBubble();
+
+        const cell = await screen.findByRole('cell');
+        expect(cell.querySelector('br')).toBeInTheDocument();
+        expect(screen.queryByRole('link', { name: 'details' })).toBeNull();
+        expect(document.body).not.toHaveTextContent('ld-mem-cite');
+    });
+
     it('parses only the block still being written on each frame', async () => {
         const finished = Array.from(
             { length: 10 },

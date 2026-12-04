@@ -25,7 +25,7 @@ import {
     ATTIO_OBJECT_SLUG,
     parseAttioApiName,
     type AttioValueProperty,
-} from './model';
+} from './catalog';
 
 const LABEL = 'Attio';
 
@@ -383,9 +383,10 @@ export const runAttioQuery = async ({
         ),
     );
     return {
-        columns: columns.map(
-            (name): LiveColumn => ({ name, type: toColumnType(name, rows) }),
-        ),
+        columns: columns.map((name): LiveColumn => ({
+            name,
+            type: toColumnType(name, rows),
+        })),
         rows,
         hasMoreRows,
     };

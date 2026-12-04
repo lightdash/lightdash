@@ -101,9 +101,6 @@ describe('Athena AI service account form', () => {
     });
     it('requires non-blank credentials and routing fields and masks secrets', () => {
         setup();
-        expect(
-            screen.getByRole('button', { name: 'Test and save' }),
-        ).toBeDisabled();
         const secret = screen.getByLabelText('Secret access key', {
             exact: false,
         });
@@ -127,10 +124,9 @@ describe('Athena AI service account form', () => {
             screen.getByRole('button', { name: 'Test and save' }),
         ).toBeEnabled();
         fireEvent.change(secret, { target: { value: '   ' } });
-        expect(screen.getByRole('button', { name: 'Test' })).toBeDisabled();
-        expect(
-            screen.getByRole('button', { name: 'Test and save' }),
-        ).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: 'Test' }));
+        expect(screen.getByText('Enter a secret access key.')).toBeVisible();
+        expect(sharedLightdashApi).not.toHaveBeenCalled();
     });
     it('tests unsaved credentials and clears the result and cached secrets on edit', async () => {
         const { client } = setup();
@@ -273,24 +269,32 @@ describe('Athena AI service account form', () => {
         expect(client.getMutationCache().getAll()).toHaveLength(0);
     });
     it.each([
-        ['Access key ID', '   '],
-        ['Secret access key', '   '],
-        ['Agent workgroup', '   '],
-        ['S3 results location', 'https://bucket/results'],
-        ['S3 results location', 's3://'],
-        ['S3 results location', 's3://bucket/results?key=value'],
-        ['S3 data location (optional)', 's3://bucket/path#fragment'],
-        ['Session token (optional)', '   '],
-    ])('rejects invalid %s: %s', (label, value) => {
+        ['Access key ID', '   ', 'Enter an access key ID.'],
+        ['Secret access key', '   ', 'Enter a secret access key.'],
+        ['Agent workgroup', '   ', 'Enter a workgroup.'],
+        ['S3 results location', 's3://', 'Enter an S3 location such as'],
+        [
+            'S3 results location',
+            's3://bucket/results?key=value',
+            'Enter an S3 location such as',
+        ],
+        [
+            'Session token (optional)',
+            '   ',
+            'Enter a session token or leave it empty.',
+        ],
+    ])('rejects invalid %s: %s', (label, value, message) => {
         setup();
         fill();
         fireEvent.change(screen.getByLabelText(label, { exact: false }), {
             target: { value },
         });
-        expect(screen.getByRole('button', { name: 'Test' })).toBeDisabled();
-        expect(
-            screen.getByRole('button', { name: 'Test and save' }),
-        ).toBeDisabled();
+        for (const name of ['Test', 'Test and save']) {
+            fireEvent.click(screen.getByRole('button', { name }));
+            expect(screen.getByText(message, { exact: false })).toBeVisible();
+        }
+        expect(sharedLightdashApi).not.toHaveBeenCalled();
+        expect(sharedLightdashApi.response).not.toHaveBeenCalled();
     });
     it('sends optional credentials unchanged and omits them after clearing', async () => {
         setup();
@@ -322,5 +326,46 @@ describe('Athena AI service account form', () => {
                 expect.objectContaining({ body: JSON.stringify(credentials) }),
             ),
         );
+    });
+});
+
+describe('Athena AI service account form feedback', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mockedLightdashApi.mockResolvedValue(verification);
+    });
+    it.each([
+        ['S3 results location', 'https://bucket/results'],
+        ['S3 data location (optional)', 's3://bucket/path#fragment'],
+    ])(
+        'tells the user why an invalid %s blocks Test and save',
+        (label, value) => {
+            setup();
+            fill();
+            fireEvent.change(screen.getByLabelText(label, { exact: false }), {
+                target: { value },
+            });
+            for (const name of ['Test', 'Test and save']) {
+                fireEvent.click(screen.getByRole('button', { name }));
+                expect(
+                    screen.getByText('Enter an S3 location such as', {
+                        exact: false,
+                    }),
+                ).toBeVisible();
+            }
+            expect(sharedLightdashApi).not.toHaveBeenCalled();
+            expect(sharedLightdashApi.response).not.toHaveBeenCalled();
+        },
+    );
+    it('lists every missing field when the empty form is submitted', () => {
+        setup();
+        fireEvent.click(screen.getByRole('button', { name: 'Test and save' }));
+        for (const message of [
+            'Enter an access key ID.',
+            'Enter a secret access key.',
+            'Enter a workgroup.',
+        ])
+            expect(screen.getByText(message)).toBeVisible();
+        expect(sharedLightdashApi.response).not.toHaveBeenCalled();
     });
 });

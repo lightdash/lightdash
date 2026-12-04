@@ -25,6 +25,7 @@ import {
     type ExecuteAsyncQueryRequestParams,
     type ExternalSourceTableReference,
     type Filters,
+    type IntrinsicUserAttributes,
     type ItemsMap,
     type ParametersValuesMap,
     type PreAggregateExecutionEngine,
@@ -108,6 +109,8 @@ export type CommonAsyncQueryArgs = {
     context: QueryExecutionContext;
     parameters?: ParametersValuesMap;
     userAttributeOverrides?: UserAttributeValueMap;
+    /** Replaces the account's intrinsic attributes, e.g. an embed viewer's email. */
+    intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null;
 };
 
 export type GetAsyncQueryResultsArgs = Omit<
@@ -164,6 +167,7 @@ export type ExecuteAsyncFieldValueSearchArgs = CommonAsyncQueryArgs & {
     limit?: number;
     filters?: AndFilterGroup;
     forceRefresh?: boolean;
+    savedChartUuid?: string;
 };
 
 export type ExecuteAsyncMetricQueryArgs = CommonAsyncQueryArgs & {

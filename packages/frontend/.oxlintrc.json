@@ -1,6 +1,5 @@
 {
   "$schema": "../../node_modules/oxlint/configuration_schema.json",
-  "extends": ["oxlint:recommended"],
   "options": {
     "typeAware": true
   },
@@ -37,7 +36,6 @@
       "scroll", "scrollbars", "scrollBy", "scrollTo", "scrollX",
       "scrollY", "self", "status", "statusbar", "stop", "toolbar", "top"
     ],
-    "no-void": ["error", { "allowAsStatement": true }],
     /* rules from oxlint:recommended not in original ESLint config — enable incrementally */
     "no-extra-boolean-cast": "off",
     "no-useless-escape": "off",
@@ -51,14 +49,6 @@
 
     /* ── @typescript-eslint ───────────────────────────────────────── */
     "@typescript-eslint/no-floating-promises": ["error", { "ignoreVoid": true, "ignoreIIFE": true }],
-    "@typescript-eslint/naming-convention": [
-      "error",
-      {
-        "selector": "variable",
-        "format": ["camelCase", "PascalCase", "UPPER_CASE"],
-        "leadingUnderscore": "allow"
-      }
-    ],
     "@typescript-eslint/no-unused-vars": [
       "error",
       {
@@ -117,6 +107,29 @@
 
     /* ── react-refresh (native oxlint equivalent) ─────────────────── */
     "react/only-export-components": "error",
+
+    /* rules newer oxlint enables by default: enable incrementally */
+    "react/refs": "off",
+    "react/set-state-in-effect": "off",
+    "react/set-state-in-render": "off",
+    "react/preserve-manual-memoization": "off",
+    "react/immutability": "off",
+    "react/purity": "off",
+    "react/globals": "off",
+    "react/incompatible-library": "off",
+    "react/error-boundaries": "off",
+    "react/static-components": "off",
+    "react/use-memo": "off",
+    "jsx-a11y/control-has-associated-label": "off",
+    "jsx-a11y/interactive-supports-focus": "off",
+    "jsx-a11y/no-noninteractive-element-interactions": "off",
+    "vitest/require-mock-type-parameters": "off",
+    "vitest/no-conditional-expect": "off",
+    "vitest/require-to-throw-message": "off",
+    "vitest/expect-expect": "off",
+    "vitest/no-disabled-tests": "off",
+    "@typescript-eslint/no-useless-default-assignment": "off",
+    "@typescript-eslint/no-meaningless-void-operator": "off",
 
     /* ── jsx-a11y (plugin:jsx-a11y/recommended equivalents) ───────── */
     "jsx-a11y/alt-text": "error",

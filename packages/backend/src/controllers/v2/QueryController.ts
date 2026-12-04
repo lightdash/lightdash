@@ -540,6 +540,7 @@ export class QueryController extends BaseController {
                 limit: body.limit,
                 filters: body.filters,
                 forceRefresh: body.forceRefresh,
+                savedChartUuid: body.savedChartUuid,
                 invalidateCache: body.invalidateCache,
                 parameters: body.parameters,
                 context: QueryExecutionContext.FILTER_AUTOCOMPLETE,

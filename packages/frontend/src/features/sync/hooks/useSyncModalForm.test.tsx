@@ -1,15 +1,31 @@
+import { Ability } from '@casl/ability';
 import {
     FilterOperator,
     SchedulerFormat,
     type Filters,
 } from '@lightdash/common';
-import { act, renderHook } from '@testing-library/react';
+import { MantineProvider } from '@mantine/core';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+    act,
+    fireEvent,
+    render,
+    renderHook,
+    screen,
+    waitFor,
+} from '@testing-library/react';
 import { type PropsWithChildren } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import useApp from '../../../providers/App/useApp';
 import { useAppSchedulerCreateMutation } from '../../scheduler/hooks/useAppSchedulers';
 import { useChartSchedulerCreateMutation } from '../../scheduler/hooks/useChartSchedulers';
-import { useScheduler } from '../../scheduler/hooks/useScheduler';
+import {
+    useScheduler,
+    sendNowScheduler,
+    pollJobStatus,
+} from '../../scheduler/hooks/useScheduler';
 import { useSchedulersUpdateMutation } from '../../scheduler/hooks/useSchedulersUpdateMutation';
+import { SyncModalCreateOrEdit } from '../components/SyncModalCreateOrEdit';
 import { type SyncModalFormValues } from '../components/syncModalFormContext';
 import { SyncModalProvider } from '../providers/SyncModalProvider';
 import { SyncModalAction } from '../providers/types';
@@ -18,8 +34,6 @@ import { type SyncResource } from '../types';
 import { useSqlChartSchedulerCreateMutation } from './useSqlChartSchedulers';
 import { useSyncModalForm } from './useSyncModalForm';
 
-// Every mutation hook is mocked, so no QueryClient/App providers are needed —
-// only SyncModalProvider, whose context useSyncModalForm reads via useSyncModal.
 vi.mock('../../scheduler/hooks/useAppSchedulers', () => ({
     useAppSchedulerCreateMutation: vi.fn(),
 }));
@@ -28,6 +42,8 @@ vi.mock('../../scheduler/hooks/useChartSchedulers', () => ({
 }));
 vi.mock('../../scheduler/hooks/useScheduler', () => ({
     useScheduler: vi.fn(),
+    sendNowScheduler: vi.fn(),
+    pollJobStatus: vi.fn(),
 }));
 vi.mock('../../scheduler/hooks/useSchedulersUpdateMutation', () => ({
     useSchedulersUpdateMutation: vi.fn(),
@@ -35,6 +51,18 @@ vi.mock('../../scheduler/hooks/useSchedulersUpdateMutation', () => ({
 vi.mock('./useSqlChartSchedulers', () => ({
     useSqlChartSchedulerCreateMutation: vi.fn(),
 }));
+
+vi.mock('../../../providers/App/useApp');
+vi.mock('../components/SyncModalForm', () => ({ SyncModalForm: () => null }));
+vi.mock(
+    '../../scheduler/components/SchedulerForm/layout/SchedulerNextRuns',
+    () => ({ NextRunsPreview: () => null }),
+);
+const toasts = vi.hoisted(() => ({
+    showToastSuccess: vi.fn(),
+    showToastError: vi.fn(),
+}));
+vi.mock('../../../hooks/toaster/useToaster', () => ({ default: () => toasts }));
 
 const mockedAppMutation = vi.mocked(useAppSchedulerCreateMutation);
 const mockedChartMutation = vi.mocked(useChartSchedulerCreateMutation);
@@ -49,18 +77,22 @@ const makeMutationResult = (mutate: ReturnType<typeof vi.fn>) =>
         isSuccess: false,
     }) as unknown as ReturnType<typeof useChartSchedulerCreateMutation>;
 
-const renderSyncModalForm = (resource: SyncResource) =>
-    renderHook(
+const renderSyncModalForm = (resource: SyncResource) => {
+    const client = new QueryClient();
+    return renderHook(
         () => ({
             modal: useSyncModal(),
             syncForm: useSyncModalForm(resource),
         }),
         {
             wrapper: ({ children }: PropsWithChildren) => (
-                <SyncModalProvider>{children}</SyncModalProvider>
+                <QueryClientProvider client={client}>
+                    <SyncModalProvider>{children}</SyncModalProvider>
+                </QueryClientProvider>
             ),
         },
     );
+};
 
 const chartResource: SyncResource = {
     type: 'chart',
@@ -120,6 +152,8 @@ describe('useSyncModalForm', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        vi.mocked(sendNowScheduler).mockResolvedValue({ jobId: 'upload-job' });
+        vi.mocked(pollJobStatus).mockResolvedValue(null);
         createApp = vi.fn();
         createChart = vi.fn();
         createSqlChart = vi.fn();
@@ -141,6 +175,163 @@ describe('useSyncModalForm', () => {
             error: null,
         } as unknown as ReturnType<typeof useScheduler>);
     });
+
+    it('returns to the newly created sync even when the previous search would hide it', () => {
+        const { result, rerender } = renderSyncModalForm(chartResource);
+        act(() => {
+            result.current.modal.setSearchQuery('another sync');
+            result.current.modal.setAction(SyncModalAction.CREATE);
+        });
+        mockedChartMutation.mockReturnValue({
+            ...makeMutationResult(createChart),
+            data: { schedulerUuid: 'new-sync' },
+            isSuccess: true,
+        } as ReturnType<typeof useChartSchedulerCreateMutation>);
+        rerender();
+        expect(result.current.modal.action).toBe(SyncModalAction.VIEW);
+        expect(result.current.modal.currentSchedulerUuid).toBe('new-sync');
+        expect(result.current.modal.searchQuery).toBeUndefined();
+    });
+
+    it('requires both create permissions to run a sync in the editor', async () => {
+        const ability = new Ability([
+            { action: 'create', subject: 'GoogleSheets' },
+        ]);
+        vi.mocked(useApp).mockReturnValue({
+            user: {
+                data: {
+                    userUuid: 'editor',
+                    organizationUuid: 'org-1',
+                    ability,
+                },
+            },
+        } as unknown as ReturnType<typeof useApp>);
+        mockedUseScheduler.mockReturnValue({
+            data: {
+                ...formValues,
+                format: SchedulerFormat.GSHEETS,
+                enabled: false,
+            },
+        } as unknown as ReturnType<typeof useScheduler>);
+        const client = new QueryClient();
+        const dialog = (
+            <SyncModalCreateOrEdit
+                resource={chartResource}
+                opened
+                onClose={vi.fn()}
+            />
+        );
+        const { rerender } = render(dialog, {
+            wrapper: ({ children }) => (
+                <MantineProvider env="test">
+                    <QueryClientProvider client={client}>
+                        <SyncModalProvider initialSchedulerUuid="sync-1">
+                            {children}
+                        </SyncModalProvider>
+                    </QueryClientProvider>
+                </MantineProvider>
+            ),
+        });
+        expect(
+            screen.queryByRole('button', { name: 'Sync once now' }),
+        ).toBeNull();
+        ability.update([
+            {
+                action: 'create',
+                subject: ['GoogleSheets', 'ScheduledDeliveries'],
+            },
+        ]);
+        rerender(
+            <SyncModalCreateOrEdit
+                resource={chartResource}
+                opened
+                onClose={vi.fn()}
+            />,
+        );
+        fireEvent.click(screen.getByRole('button', { name: 'Sync once now' }));
+        await waitFor(() =>
+            expect(toasts.showToastSuccess).toHaveBeenCalledOnce(),
+        );
+        expect(
+            screen.getByRole('button', { name: 'Save changes' }),
+        ).toBeDefined();
+    });
+
+    it.each([
+        {
+            resource: chartResource,
+            ids: {
+                savedChartUuid: 'chart-1',
+                savedSqlUuid: null,
+                appUuid: null,
+            },
+        },
+        {
+            resource: {
+                type: 'sqlChart',
+                projectUuid: 'project-1',
+                savedSqlUuid: 'sql-1',
+            } as const,
+            ids: { savedChartUuid: null, savedSqlUuid: 'sql-1', appUuid: null },
+        },
+        {
+            resource: {
+                type: 'app',
+                projectUuid: 'project-1',
+                appUuid: 'app-1',
+            } as const,
+            ids: { savedChartUuid: null, savedSqlUuid: null, appUuid: 'app-1' },
+        },
+    ])(
+        'syncs $resource.type once and keeps the editor open',
+        async ({ resource, ids }) => {
+            const { result } = renderSyncModalForm(resource);
+            act(() => result.current.modal.setAction(SyncModalAction.CREATE));
+            const values = {
+                ...formValues,
+                saveInNewTab: resource.type !== 'app',
+                options: { ...formValues.options, tabName: 'Draft tab' },
+                customizeFilters: true,
+                chartFilters,
+            };
+            act(() => result.current.syncForm.handleSyncOnce('caller'));
+            expect(sendNowScheduler).not.toHaveBeenCalled();
+            act(() => result.current.syncForm.form.setValues(values));
+            act(() => {
+                result.current.syncForm.handleSyncOnce('caller');
+                result.current.syncForm.handleSyncOnce('caller');
+            });
+            await waitFor(() =>
+                expect(toasts.showToastSuccess).toHaveBeenCalledOnce(),
+            );
+            expect(pollJobStatus).toHaveBeenCalledWith(
+                expect.anything(),
+                'upload-job',
+            );
+            expect(sendNowScheduler).toHaveBeenCalledTimes(1);
+            const [, draft] = vi.mocked(sendNowScheduler).mock.calls[0];
+            expect(draft).toMatchObject({
+                ...ids,
+                dashboardUuid: null,
+                format: SchedulerFormat.GSHEETS,
+                createdBy: 'caller',
+                enabled: true,
+                targets: [],
+                options: {
+                    gdriveId: 'drive-1',
+                    tabName: resource.type !== 'app' ? 'Draft tab' : undefined,
+                },
+            });
+            if (resource.type === 'chart')
+                expect(draft).toMatchObject({ filters: chartFilters });
+            else expect(draft).not.toHaveProperty('filters');
+            expect(draft).not.toHaveProperty('schedulerUuid');
+            expect(result.current.modal.action).toBe(SyncModalAction.CREATE);
+            expect(createChart).not.toHaveBeenCalled();
+            expect(createApp).not.toHaveBeenCalled();
+            expect(createSqlChart).not.toHaveBeenCalled();
+        },
+    );
 
     it('creates an app sync with format GSHEETS, gsheets options, and no csv options', () => {
         const { result } = renderSyncModalForm({
@@ -214,7 +405,7 @@ describe('useSyncModalForm', () => {
         );
     });
 
-    it('restores saved overrides on edit and clears them when opting out', () => {
+    it('restores saved overrides on edit and keeps the draft after an upload error', async () => {
         const update = vi.fn();
         mockedUpdateMutation.mockReturnValue(
             makeMutationResult(update) as unknown as ReturnType<
@@ -225,6 +416,7 @@ describe('useSyncModalForm', () => {
             data: {
                 ...formValues,
                 savedChartUuid: 'chart-1',
+                enabled: false,
                 format: SchedulerFormat.GSHEETS,
                 filters: chartFilters,
             },
@@ -237,7 +429,33 @@ describe('useSyncModalForm', () => {
         expect(form.values.customizeFilters).toBe(true);
         expect(form.values.chartFilters).toEqual(chartFilters);
 
+        vi.mocked(pollJobStatus).mockRejectedValueOnce(
+            new Error('Spreadsheet access revoked'),
+        );
+        act(() => form.setFieldValue('options.gdriveId', 'draft-sheet'));
+        act(() => result.current.syncForm.handleSyncOnce('editor'));
+        await waitFor(() =>
+            expect(toasts.showToastError).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    subtitle: 'Spreadsheet access revoked',
+                }),
+            ),
+        );
+        expect(sendNowScheduler).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({
+                enabled: true,
+                options: expect.objectContaining({ gdriveId: 'draft-sheet' }),
+                filters: chartFilters,
+            }),
+        );
+        expect(update).not.toHaveBeenCalled();
+        expect(result.current.modal.action).toBe(SyncModalAction.EDIT);
+        expect(result.current.syncForm.form.values.options.gdriveId).toBe(
+            'draft-sheet',
+        );
         handleSubmit(form.values);
+        expect(update.mock.lastCall?.[0].enabled).toBe(false);
         expect(update.mock.lastCall?.[0].filters).toEqual(chartFilters);
 
         handleSubmit({ ...form.values, customizeFilters: false });

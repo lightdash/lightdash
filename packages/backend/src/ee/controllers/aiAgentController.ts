@@ -19,9 +19,9 @@ import {
     ApiAiAgentEvaluationSummaryListResponse,
     ApiAiAgentExploreAccessSummaryResponse,
     ApiAiAgentMcpServerToolListResponse,
-    ApiAiAgentMemoryResponse,
     ApiAiAgentModelOptionsResponse,
     ApiAiAgentNodeCitationPipelineResponse,
+    ApiAiAgentPageToolResultRequest,
     ApiAiAgentProjectThreadSummaryListResponse,
     ApiAiAgentResponse,
     ApiAiAgentSqlApprovalRequest,
@@ -120,7 +120,6 @@ import { type ApiGetAsyncQueryResultsResponse } from '../../controllers/v2/Query
 import { compressResultsPage } from '../../middlewares/responseCompression/responseCompression';
 import { parseLightdashClient } from '../../utils/clientHeader';
 import { type AiAgentCoderService } from '../services/AiAgentCoderService/AiAgentCoderService';
-import { type AiAgentMemoryService } from '../services/AiAgentMemoryService/AiAgentMemoryService';
 import { type AiAgentService } from '../services/AiAgentService/AiAgentService';
 import { getAppThreadCreatedFrom } from '../services/AiAgentService/threadOrigin';
 import { pipeAgentResponseStream } from './pipeAgentResponseStream';
@@ -708,30 +707,6 @@ export class AiAgentController extends BaseController {
         return {
             status: 'ok',
             results: agent,
-        };
-    }
-
-    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
-    @SuccessResponse('200', 'Success')
-    @Get('/{agentUuid}/memories/{slug}')
-    @OperationId('getAiAgentMemory')
-    async getAiAgentMemory(
-        @Request() req: express.Request,
-        @Path() projectUuid: UUID,
-        @Path() agentUuid: UUID,
-        @Path() slug: string,
-    ): Promise<ApiAiAgentMemoryResponse> {
-        assertRegisteredAccount(req.account);
-        this.setStatus(200);
-        void agentUuid;
-
-        return {
-            status: 'ok',
-            results: await this.getAiAgentMemoryService().getMemory(
-                toSessionUser(req.account),
-                projectUuid,
-                slug,
-            ),
         };
     }
 
@@ -1483,6 +1458,33 @@ export class AiAgentController extends BaseController {
         };
     }
 
+    /**
+     * Report what the browser did for a page tool call of a running turn.
+     * @summary Report page tool result
+     */
+    @Middlewares([isAuthenticated, unauthorisedInDemo])
+    @SuccessResponse('200', 'Success')
+    @Post(
+        '/{agentUuid}/threads/{threadUuid}/tool-calls/{toolCallId}/page-result',
+    )
+    @OperationId('submitAgentPageToolResult')
+    async submitAgentPageToolResult(
+        @Request() req: express.Request,
+        @Path() projectUuid: string,
+        @Path() agentUuid: string,
+        @Path() threadUuid: string,
+        @Path() toolCallId: string,
+        @Body() body: ApiAiAgentPageToolResultRequest,
+    ): Promise<ApiSuccessEmpty> {
+        assertRegisteredAccount(req.account);
+        await this.getAiAgentService().submitPageToolResult(
+            toSessionUser(req.account),
+            { agentUuid, threadUuid, toolCallId, result: body },
+        );
+        this.setStatus(200);
+        return { status: 'ok', results: undefined };
+    }
+
     @Middlewares([
         allowApiKeyAuthentication,
         isAuthenticated,
@@ -1522,6 +1524,7 @@ export class AiAgentController extends BaseController {
                               agentUuid,
                               threadUuid,
                               enableSqlMode: body?.enableSqlMode,
+                              enablePageTools: body?.enablePageTools ?? false,
                               enableFastDecisions:
                                   body?.enableFastDecisions ?? true,
                               autoApproveSql: body?.autoApproveSql ?? false,
@@ -2810,10 +2813,6 @@ export class AiAgentController extends BaseController {
 
     protected getAiAgentService() {
         return this.services.getAiAgentService<AiAgentService>();
-    }
-
-    protected getAiAgentMemoryService() {
-        return this.services.getAiAgentMemoryService<AiAgentMemoryService>();
     }
 
     protected getAiAgentCoderService() {

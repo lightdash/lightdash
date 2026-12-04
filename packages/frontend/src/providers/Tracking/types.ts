@@ -18,6 +18,7 @@ import type * as rudderSDK from 'rudder-sdk-js';
 import { type PlaygroundSetupFailure } from '../../components/ProjectConnection/ProjectConnectFlow/playgroundSetupFailure';
 import { type AgentSuggestionsDisplayedProperties } from '../../ee/features/aiCopilot/hooks/agentSuggestionsTelemetry';
 import { type SetupGuideRowId } from '../../ee/features/homepageBuilder/blocks/setupGuide/setupGuideModel';
+import { type DemoGatedAction } from '../../features/demoMode/constants';
 import { type MobileUpsellChoice } from '../../features/mobile/upsell/getMobileUpsell';
 import { type MobilePitchDismissReason } from '../../features/mobile/upsell/pitchDismiss';
 import {
@@ -199,6 +200,13 @@ export type SemanticStudioTryItOpenedEvent = {
         projectId: string;
         from: 'draft' | 'pull_request';
         modelCount: number;
+    };
+};
+
+export type SemanticStudioTryItQueryRunEvent = {
+    name: EventName.SEMANTIC_STUDIO_TRY_IT_QUERY_RUN;
+    properties: {
+        projectId: string;
     };
 };
 
@@ -665,7 +673,8 @@ export type AiAgentAskClickedSource =
     | 'data_app_resource_action_menu'
     | 'data_app_my_apps_menu'
     | 'dashboard_data_app_tile'
-    | 'keyboard_shortcut';
+    | 'keyboard_shortcut'
+    | 'sidebar';
 
 type AiAgentAskClickedEvent = {
     name: EventName.AI_AGENT_ASK_CLICKED;
@@ -823,6 +832,16 @@ type DataAppClarifyRoundResolvedEvent = {
             | 'abandoned';
         questionCount: number;
         answeredCount: number;
+    };
+};
+
+/** Public demo only. The browser's anonymous id is what tells visitors apart. */
+type DemoBookCallEvent = {
+    name: EventName.DEMO_ACTION_REFUSED | EventName.DEMO_BOOK_CALL_CLICKED;
+    properties: {
+        /** Null when the backend refused the request rather than a button */
+        action: DemoGatedAction | null;
+        path: string;
     };
 };
 
@@ -1457,6 +1476,7 @@ export type EventData =
     | GenericEvent
     | SemanticStudioPaneViewedEvent
     | SemanticStudioTryItOpenedEvent
+    | SemanticStudioTryItQueryRunEvent
     | SemanticStudioItemOpenedEvent
     | SemanticStudioEditStartedEvent
     | DashboardWorkbookEvent
@@ -1555,6 +1575,7 @@ export type EventData =
     | ChartTypePreviewInExplorerEvent
     | ChartTypeForkModalOpenedEvent
     | ThemeToggledEvent
+    | DemoBookCallEvent
     | DashboardUiVersionToggledEvent
     | TableCalculationSaveEvent
     | FormulaTableCalculationAiGenerateClickedEvent

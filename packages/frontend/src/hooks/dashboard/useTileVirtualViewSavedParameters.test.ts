@@ -2,12 +2,8 @@ import { type ApiExploreResults } from '@lightdash/common';
 import { renderHook } from '@testing-library/react';
 import { vi } from 'vitest';
 
-const { flag, setTileVirtualViewSavedParameters } = vi.hoisted(() => ({
-    flag: { enabled: true },
+const { setTileVirtualViewSavedParameters } = vi.hoisted(() => ({
     setTileVirtualViewSavedParameters: vi.fn(),
-}));
-vi.mock('../useServerOrClientFeatureFlag', () => ({
-    useServerFeatureFlag: () => ({ data: { enabled: flag.enabled } }),
 }));
 vi.mock('../../providers/Dashboard/useDashboardContext', () => ({
     default: (selector: (context: Record<string, unknown>) => unknown) =>
@@ -23,10 +19,9 @@ const explore = {
 describe('useTileVirtualViewSavedParameters', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        flag.enabled = true;
     });
 
-    it("reports the explore's saved values with dashboard controls on", () => {
+    it("reports the explore's saved values", () => {
         renderHook(() =>
             useTileVirtualViewSavedParameters('tile-1', explore, false),
         );
@@ -91,15 +86,5 @@ describe('useTileVirtualViewSavedParameters', () => {
             { status: 'Shipped' },
             false,
         );
-    });
-
-    it('reports nothing with dashboard controls off', () => {
-        flag.enabled = false;
-
-        renderHook(() =>
-            useTileVirtualViewSavedParameters('tile-1', explore, false),
-        );
-
-        expect(setTileVirtualViewSavedParameters).not.toHaveBeenCalled();
     });
 });

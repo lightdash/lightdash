@@ -3,6 +3,7 @@ import { type IResultsRunner } from './types/IResultsRunner';
 
 const resultsRunner: IResultsRunner = {
     getColumnNames: () => ['payment_method', 'total_amount'],
+    getColumnTypes: () => ({}),
     getRows: () => [
         {
             payment_method: 'credit_card',

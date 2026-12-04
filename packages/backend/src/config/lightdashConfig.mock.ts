@@ -358,9 +358,6 @@ export const lightdashConfigMock: LightdashConfig = {
             mcpAllowPrivateAddresses: false,
             toolDescriptionMaxChars: 600,
         },
-        agentMemory: {
-            consolidationDryRun: false,
-        },
         promptInputRequestClassifier: {
             enabled: false,
         },

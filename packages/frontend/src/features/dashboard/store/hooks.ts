@@ -1,12 +1,8 @@
 import {
-    FeatureFlags,
     getUnmetFilterRequirements,
     type ExportContentRequest,
     type ParametersValuesMap,
 } from '@lightdash/common';
-// FIXES ts2742 issue with useDispatch and useSelector
-// eslint-disable-next-line @typescript-eslint/no-unused-vars, no-unused-vars
-import type * as rtk from '@reduxjs/toolkit';
 import { useMemo } from 'react';
 import {
     createDispatchHook,
@@ -18,7 +14,6 @@ import {
     type DashboardStoreDispatch,
     type DashboardStoreState,
 } from '.';
-import { useServerFeatureFlag } from '../../../hooks/useServerOrClientFeatureFlag';
 import useDashboardContext from '../../../providers/Dashboard/useDashboardContext';
 import useDashboardTileStatusContext from '../../../providers/Dashboard/useDashboardTileStatusContext';
 import {
@@ -245,7 +240,7 @@ const readExportTileParameters = (
     }
 };
 
-/** One tile's dashboard parameter values, from its parameter controls (draft included) when the flag is on */
+/** One tile's dashboard parameter values, from its parameter controls (draft included) */
 export const useTileDashboardParameterInputs = (
     tileUuid: string,
     dashboardValues: ParametersValuesMap,
@@ -254,15 +249,9 @@ export const useTileDashboardParameterInputs = (
     const dashboardUuid = useDashboardSelector(
         (state) => selectDashboard(state)?.uuid,
     );
-    const { data: dashboardControlsFlag } = useServerFeatureFlag(
-        FeatureFlags.DashboardControls,
-    );
     const exportTileParameters = useMemo(
-        () =>
-            dashboardControlsFlag?.enabled === true
-                ? readExportTileParameters(dashboardUuid)
-                : undefined,
-        [dashboardControlsFlag?.enabled, dashboardUuid],
+        () => readExportTileParameters(dashboardUuid),
+        [dashboardUuid],
     );
     // Without controls references don't count, so tiles don't re-render when any tile reports them
     const tileParameterReferences = useDashboardSelector(

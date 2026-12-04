@@ -50,3 +50,27 @@ export const parseThreadMetadata = (
     }
     return Object.fromEntries(entries);
 };
+
+/**
+ * Reserved thread metadata key. In demo mode every visitor is the same user,
+ * so each thread records the visitor it belongs to here. Only the server
+ * writes it.
+ */
+export const DEMO_VISITOR_KEY_METADATA_KEY = 'lightdashDemoVisitorKey';
+
+/**
+ * Drops any visitor key the caller sent, then records the server's own when
+ * there is one. Runs after `parseThreadMetadata`, so the server's key does
+ * not count against the caller's key limit.
+ */
+export const withDemoVisitorKey = (
+    metadata: AiThreadMetadata | null,
+    demoVisitorKey: string | null,
+): AiThreadMetadata | null => {
+    const { [DEMO_VISITOR_KEY_METADATA_KEY]: _dropped, ...callerMetadata } =
+        metadata ?? {};
+    const result = demoVisitorKey
+        ? { ...callerMetadata, [DEMO_VISITOR_KEY_METADATA_KEY]: demoVisitorKey }
+        : callerMetadata;
+    return Object.keys(result).length > 0 ? result : null;
+};

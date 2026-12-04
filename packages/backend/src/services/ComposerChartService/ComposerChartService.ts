@@ -76,6 +76,7 @@ import { BaseService } from '../BaseService';
 import { resolveDataAppVizBinding } from '../CoderService/dataAppVizBinding';
 import type { QuerySourceService } from '../QuerySourceService/QuerySourceService';
 import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
+import type { UserAccessControlOverrides } from '../UserAttributesService/UserAttributeUtils';
 import { ComposerRunBinding } from './ComposerRunBinding';
 import {
     applyCallerParametersToComposerNodes,
@@ -128,6 +129,7 @@ type ComposerTileRunRequest = Pick<
 > & {
     context: ComposerChartRunContext;
     dateZoom: DateZoom | null;
+    attributeOverrides: UserAccessControlOverrides;
     dashboardState:
         | ({ type: 'request' } & Pick<
               ComposerChartRunRequest,
@@ -1247,6 +1249,7 @@ export class ComposerChartService extends BaseService {
             invalidateCache: request.invalidateCache,
             context,
             dateZoom: request.dateZoom ?? null,
+            attributeOverrides: {},
             dashboardState: {
                 type: 'request',
                 dashboardFilters: request.dashboardFilters,
@@ -1281,11 +1284,13 @@ export class ComposerChartService extends BaseService {
             ComposerChartRunRequest,
             'dashboardUuid' | 'tileUuid' | 'invalidateCache'
         >,
+        attributeOverrides: UserAccessControlOverrides,
     ): Promise<ComposerChartRunResults> {
         return this.runOnTile(account, projectUuid, composerChartUuid, {
             ...tile,
             context: QueryExecutionContext.AI,
             dateZoom: null,
+            attributeOverrides,
             dashboardState: { type: 'saved' },
         });
     }
@@ -1296,12 +1301,14 @@ export class ComposerChartService extends BaseService {
         projectUuid: UUID,
         body: ExecuteComposerChartRequest,
         context: ComposerChartViewRunContext,
+        attributeOverrides: UserAccessControlOverrides = {},
     ): Promise<ComposerChartRunResults> {
         const request = parseExecuteComposerChartRequest(body);
         return this.runBound(account, projectUuid, {
             resolve: () => this.resolveChartRun(account, projectUuid, request),
             context,
             invalidateCache: request.invalidateCache,
+            attributeOverrides,
         });
     }
 
@@ -1365,6 +1372,7 @@ export class ComposerChartService extends BaseService {
                 ),
             context: request.context,
             invalidateCache: request.invalidateCache,
+            attributeOverrides: request.attributeOverrides,
         });
     }
 
@@ -1469,10 +1477,12 @@ export class ComposerChartService extends BaseService {
             resolve,
             context,
             invalidateCache,
+            attributeOverrides,
         }: {
             resolve: () => Promise<ComposerResolvedRun>;
             context: ComposerBoundRunContext;
             invalidateCache: boolean;
+            attributeOverrides: UserAccessControlOverrides;
         },
     ): Promise<ComposerChartRunResults> {
         // Tagged before resolving so access errors carry the chart kind
@@ -1510,6 +1520,11 @@ export class ComposerChartService extends BaseService {
                     binding,
                     context,
                     invalidateCache,
+                    userAttributeOverrides:
+                        attributeOverrides.userAttributeOverrides ?? {},
+                    intrinsicUserAttributeOverrides:
+                        attributeOverrides.intrinsicUserAttributeOverrides ??
+                        null,
                 }),
         );
         const queryUuidOf = (nodeId: string | null) =>

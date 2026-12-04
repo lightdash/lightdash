@@ -168,7 +168,7 @@ describe('dashboardParametersReducer', () => {
                 parameterTilePicks: { t1: { region: 'US' } },
             });
             const editing = reducer(fromUrl, actions.setIsEditMode(true));
-            // Without controls (flag off) the picks stay unused
+            // Without controls the picks stay unused
             expect(editing.parameterControlPicks).toBe(
                 fromUrl.parameterControlPicks,
             );
@@ -291,68 +291,17 @@ describe('dashboardParametersReducer', () => {
     });
 
     describe('pins and order', () => {
-        it('setPinnedParameters sets pins and the changed flag', () => {
+        it('syncPinnedParameters seeds from the saved config', () => {
+            const values = ['status'];
             const next = reducer(
                 stateWith(),
-                actions.setPinnedParameters(['status']),
+                actions.syncPinnedParameters(values),
             );
-            expect(next.pinnedParameters).toEqual(['status']);
-            expect(next.havePinnedParametersChanged).toBe(true);
-        });
-
-        it('toggleParameterPin pins and unpins', () => {
-            const pinned = reducer(
-                stateWith({ pinnedParameters: ['region'] }),
-                actions.toggleParameterPin('status'),
+            expect(next.pinnedParameters).toBe(values);
+            expect(reducer(next, actions.syncPinnedParameters(values))).toBe(
+                next,
             );
-            expect(pinned.pinnedParameters).toEqual(['region', 'status']);
-            expect(pinned.havePinnedParametersChanged).toBe(true);
-            const unpinned = reducer(
-                pinned,
-                actions.toggleParameterPin('region'),
-            );
-            expect(unpinned.pinnedParameters).toEqual(['status']);
         });
-
-        it('setParameterOrder sets order and the changed flag', () => {
-            const next = reducer(
-                stateWith(),
-                actions.setParameterOrder(['b', 'a']),
-            );
-            expect(next.parameterOrder).toEqual(['b', 'a']);
-            expect(next.hasParameterOrderChanged).toBe(true);
-        });
-
-        it.each([
-            ['setHavePinnedParametersChanged', 'havePinnedParametersChanged'],
-            ['setHasParameterOrderChanged', 'hasParameterOrderChanged'],
-        ] as const)('%s sets and no-ops on the same value', (action, key) => {
-            const next = reducer(stateWith(), actions[action](true));
-            expect(next[key]).toBe(true);
-            expect(reducer(next, actions[action](true))).toBe(next);
-        });
-
-        it.each([
-            [
-                'syncPinnedParameters',
-                'pinnedParameters',
-                'havePinnedParametersChanged',
-            ],
-            [
-                'syncParameterOrder',
-                'parameterOrder',
-                'hasParameterOrderChanged',
-            ],
-        ] as const)(
-            '%s seeds without marking a change',
-            (action, key, flag) => {
-                const values = ['status'];
-                const next = reducer(stateWith(), actions[action](values));
-                expect(next[key]).toBe(values);
-                expect(next[flag]).toBe(false);
-                expect(reducer(next, actions[action](values))).toBe(next);
-            },
-        );
     });
 
     describe('definitions and labels', () => {

@@ -1,4 +1,5 @@
 import {
+    type CustomSqlDimension,
     type Dashboard,
     type DashboardFilterRule,
     type FilterableDimension,
@@ -198,11 +199,14 @@ export const SchedulerFormFiltersTab: FC<SchedulerFiltersProps> = ({
         unmetFilterIds.has(dashboardFilter.id);
 
     return (
-        <FiltersProvider<Record<string, FilterableDimension>>
+        <FiltersProvider<
+            Record<string, FilterableDimension | CustomSqlDimension>
+        >
             popoverProps={{ withinPortal: true }}
             projectUuid={project.projectUuid}
             itemsMap={allFilterableFieldsMap}
             filterableFieldsByTileUuid={filterableFieldsByTileUuid}
+            dashboardTiles={dashboard?.tiles}
             startOfWeek={project.warehouseConnection?.startOfWeek ?? undefined}
             warehouseType={project.warehouseConnection?.type}
             dashboardFilters={currentDashboardFilters}

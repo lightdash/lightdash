@@ -552,6 +552,38 @@ export class SchedulerClient {
         return { jobId: id, date };
     }
 
+    async addOneTimeSheetsJob(
+        scheduler: SendNowScheduler,
+        traceProperties: Pick<
+            TraceTaskBase,
+            'projectUuid' | 'organizationUuid' | 'userUuid'
+        >,
+    ) {
+        const date = new Date();
+        const jobId = await SchedulerClient.addJob(
+            await this.graphileUtils,
+            SCHEDULER_TASKS.UPLOAD_GSHEETS,
+            { scheduler, scheduledTime: date, ...traceProperties },
+            date,
+            JobPriority.LOW,
+            1,
+        );
+        await this.schedulerModel.logSchedulerJob({
+            task: SCHEDULER_TASKS.UPLOAD_GSHEETS,
+            jobId,
+            jobGroup: jobId,
+            scheduledTime: date,
+            status: SchedulerJobStatus.SCHEDULED,
+            targetType: 'gsheets',
+            details: {
+                organizationUuid: traceProperties.organizationUuid,
+                projectUuid: traceProperties.projectUuid,
+                createdByUserUuid: traceProperties.userUuid,
+            },
+        });
+        return { jobId, date };
+    }
+
     private async addGsheetsUploadJob(
         date: Date,
         jobGroup: string,
@@ -1588,7 +1620,7 @@ export class SchedulerClient {
             task,
             payload,
             now,
-            priority || JobPriority.LOW,
+            priority ?? JobPriority.LOW,
             retries || 1,
         );
 

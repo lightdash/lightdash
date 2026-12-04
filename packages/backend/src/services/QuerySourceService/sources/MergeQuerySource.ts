@@ -157,6 +157,8 @@ export class MergeQuerySource implements QuerySourceClient {
                 mergeQuery,
                 parameters,
                 userAttributeOverrides: args.userAttributeOverrides,
+                intrinsicUserAttributeOverrides:
+                    args.intrinsicUserAttributeOverrides,
                 dateZoomBySourceId: Object.fromEntries(
                     mergeQuery.sources.flatMap(({ id }) =>
                         legZooms[id] ? [[id, legZooms[id]]] : [],

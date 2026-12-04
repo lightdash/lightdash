@@ -435,6 +435,34 @@ describe('SavedExplorer', () => {
         );
     });
 
+    it('restores a saved merge when the edit page is opened directly', async () => {
+        currentSavedChart = {
+            ...savedChart,
+            merge: {
+                queries: {
+                    refunds: {
+                        explore: 'payments',
+                        dimensions: ['payments_payment_method'],
+                        metrics: [],
+                    },
+                },
+                join: MergeJoinType.FULL,
+                keys: {
+                    payments_payment_method: [
+                        'refunds.payments_payment_method',
+                    ],
+                },
+                limit: 500,
+            },
+        };
+        renderSavedExplorer('', 'edit');
+        await waitFor(() =>
+            expect(screen.getByTestId('merge')).toHaveTextContent(
+                'full|payments',
+            ),
+        );
+    });
+
     it('starts the edit session on the version the url carries', async () => {
         renderSavedExplorer(searchWithChartVersion(urlChartVersion), 'edit');
 

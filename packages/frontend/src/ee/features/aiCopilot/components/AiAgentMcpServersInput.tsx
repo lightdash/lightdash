@@ -52,6 +52,7 @@ import MantineModal from '../../../../components/common/MantineModal';
 import useToaster from '../../../../hooks/toaster/useToaster';
 import { useProjectUpdateAiAgentMutation } from '../hooks/useProjectAiAgents';
 import {
+    useAgentAiMcpServers,
     useConnectGithubMcpServerAppMutation,
     useConnectGithubMcpServerMutation,
     useDisconnectMcpOAuthConnectionMutation,
@@ -710,6 +711,73 @@ const McpToolPermissionsSummary = ({
                 {formatTokenEstimate(tokenEstimate)} tokens
             </Text>
         </Text>
+    );
+};
+
+/**
+ * The agent's MCP servers for people who can view the agent but not manage
+ * it: names and addresses only, with nothing to change.
+ */
+export const AiAgentMcpServersReadOnlyList = ({
+    agentUuid,
+    projectUuid,
+}: {
+    agentUuid?: string;
+    projectUuid: string;
+}) => {
+    const { data: mcpServers, isLoading } = useAgentAiMcpServers(
+        projectUuid,
+        agentUuid,
+    );
+
+    return (
+        <AgentSettingsSubsection
+            title="MCP servers"
+            description="External tool servers this agent can call."
+        >
+            {isLoading ? (
+                <Skeleton h={72} radius="md" />
+            ) : !mcpServers || mcpServers.length === 0 ? (
+                <Paper variant="dotted" py="xl">
+                    <Text size="sm" c="dimmed" ta="center">
+                        No MCP servers attached
+                    </Text>
+                </Paper>
+            ) : (
+                <Stack gap="sm">
+                    {mcpServers.map((mcpServer) => (
+                        <Paper
+                            key={mcpServer.uuid}
+                            radius="md"
+                            p="md"
+                            className={classes.serverCard}
+                        >
+                            <Group gap="sm" align="flex-start" wrap="nowrap">
+                                <AiMcpServerIcon
+                                    color={getMcpServerIconColor(
+                                        mcpServer.connectionStatus,
+                                    )}
+                                    name={mcpServer.name}
+                                    size={40}
+                                    src={mcpServer.iconUrl}
+                                />
+                                <Stack gap={2} miw={0}>
+                                    <Text fw={600}>{mcpServer.name}</Text>
+                                    <Text size="sm" c="dimmed" truncate>
+                                        {mcpServer.url}
+                                    </Text>
+                                    <Text size="sm" c="dimmed" fw={500}>
+                                        {getMcpAuthTypeLabel(
+                                            mcpServer.authType,
+                                        )}
+                                    </Text>
+                                </Stack>
+                            </Group>
+                        </Paper>
+                    ))}
+                </Stack>
+            )}
+        </AgentSettingsSubsection>
     );
 };
 

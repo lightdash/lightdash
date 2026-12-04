@@ -1,7 +1,8 @@
 import { ApiConnectorType, LIVE_INTEGRATION_CATALOG } from '@lightdash/common';
 import { defineLiveIntegration } from '../../sdk';
+import { hydraCatalog } from './catalog';
 import { hydraConnection } from './connection';
-import { hydraModel } from './model';
+import { hydraModels } from './models';
 import { hydraQuery } from './query';
 import { hydraSpec } from './spec';
 
@@ -13,9 +14,9 @@ import { hydraSpec } from './spec';
 export const hydraIntegration = defineLiveIntegration({
     connector: ApiConnectorType.HYDRA,
     label: LIVE_INTEGRATION_CATALOG[ApiConnectorType.HYDRA].messageLabel,
-    kind: 'reports',
     connection: hydraConnection,
-    model: hydraModel,
+    catalog: hydraCatalog,
+    models: hydraModels,
     query: hydraQuery,
     spec: hydraSpec,
 });

@@ -1,3 +1,4 @@
+import { TableSelectionType } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import {
     buildProjectTree,
@@ -36,6 +37,7 @@ const explore = (
     groupPath: [],
     description: '',
     warnings: [],
+    exposure: { explore: { shown: true }, agents: [] },
     ...overrides,
 });
 
@@ -54,6 +56,10 @@ const project = (sources: Source[], explores: Explore[]): Project => ({
     warehouse: { type: 'postgres', label: 'PostgreSQL' },
     sources,
     explores,
+    tablesConfiguration: {
+        tableSelection: { type: TableSelectionType.ALL, value: null },
+    },
+    agents: [],
 });
 
 describe('summaryOf', () => {

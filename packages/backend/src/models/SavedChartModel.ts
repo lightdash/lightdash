@@ -119,6 +119,7 @@ import { SchedulerTableName } from '../database/entities/scheduler';
 import { SpaceTableName } from '../database/entities/spaces';
 import { UserTableName } from '../database/entities/users';
 import KnexPaginate from '../database/pagination';
+import { BoltSearchService } from '../services/BoltSearchService/BoltSearchService';
 import { traceSpan } from '../tracing/tracing';
 import { wrapSentryTransaction } from '../utils';
 import {
@@ -798,6 +799,7 @@ type SavedChartModelArguments = {
     database: Knex;
     lightdashConfig: LightdashConfig;
     contentVerificationModel?: ContentVerificationModel;
+    boltSearchService?: BoltSearchService;
 };
 
 type VersionSummaryRow = {
@@ -823,10 +825,14 @@ export class SavedChartModel {
         return this.database.transaction(callback);
     }
 
+    private readonly boltSearchService: BoltSearchService;
+
     constructor(args: SavedChartModelArguments) {
         this.database = args.database;
         this.lightdashConfig = args.lightdashConfig;
         this.contentVerificationModel = args.contentVerificationModel;
+        this.boltSearchService =
+            args.boltSearchService ?? new BoltSearchService();
     }
 
     /**
@@ -932,6 +938,14 @@ export class SavedChartModel {
                     [version],
                 ) as unknown as ChartConfig['config'],
             });
+
+        await this.boltSearchService.indexAsync({
+            projectUuid,
+            kinds: ['chart'],
+            source: 'SavedChartModel.repinChartsUsingDataAppViz',
+            rows: pinned.length,
+        });
+
         return pinned.length;
     }
 
@@ -1349,6 +1363,13 @@ export class SavedChartModel {
             agentIdentity,
             onVersionCreated,
         );
+
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [{ kind: 'chart', uuid: newSavedChartUuid }],
+            source: 'SavedChartModel.create',
+        });
+
         return this.get(newSavedChartUuid);
     }
 
@@ -1415,7 +1436,21 @@ export class SavedChartModel {
             await this.database.transaction(async (trx) => doWork(trx));
         }
 
-        return this.get(savedChartUuid, undefined, undefined, tx);
+        const savedChart = await this.get(
+            savedChartUuid,
+            undefined,
+            undefined,
+            tx,
+        );
+
+        await this.boltSearchService.index({
+            projectUuid: savedChart.projectUuid,
+            items: [{ kind: 'chart', uuid: savedChartUuid }],
+            source: 'SavedChartModel.createVersion',
+            trx: tx,
+        });
+
+        return savedChart;
     }
 
     private getChartMutationQuery(
@@ -1448,6 +1483,7 @@ export class SavedChartModel {
         database: Knex,
         savedChartUuid: string,
         data: UpdateSavedChart,
+        source: string,
         expectedLocation?: SavedChartLocation,
     ): Promise<void> {
         const savedChart = await database(SavedChartsTableName)
@@ -1497,6 +1533,13 @@ export class SavedChartModel {
                 'Chart location changed. Reload the chart and try again.',
             );
         }
+
+        await this.boltSearchService.index({
+            projectUuid: savedChart.project_uuid,
+            items: [{ kind: 'chart', uuid: savedChartUuid }],
+            source,
+            trx: database,
+        });
     }
 
     async update(
@@ -1508,6 +1551,7 @@ export class SavedChartModel {
             this.database,
             savedChartUuid,
             data,
+            'SavedChartModel.update',
             expectedLocation,
         );
         return this.get(savedChartUuid);
@@ -1518,7 +1562,12 @@ export class SavedChartModel {
         data: UpdateSavedChart,
         transaction: Knex.Transaction,
     ): Promise<void> {
-        await this.updateChart(transaction, savedChartUuid, data);
+        await this.updateChart(
+            transaction,
+            savedChartUuid,
+            data,
+            'SavedChartModel.updateInTransaction',
+        );
     }
 
     async renameSlug(
@@ -1623,9 +1672,17 @@ export class SavedChartModel {
         };
 
         if (transaction) {
-            return rename(transaction);
+            await rename(transaction);
+        } else {
+            await this.database.transaction(rename);
         }
-        return this.database.transaction(rename);
+
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [{ kind: 'chart', uuid: savedChartUuid }],
+            source: 'SavedChartModel.renameSlug',
+            trx: transaction,
+        });
     }
 
     async updateMultiple(
@@ -1667,6 +1724,16 @@ export class SavedChartModel {
             });
             await Promise.all(promises);
         });
+
+        await this.boltSearchService.index({
+            projectUuid,
+            items: data.map((savedChart) => ({
+                kind: 'chart' as const,
+                uuid: savedChart.uuid,
+            })),
+            source: 'SavedChartModel.updateMultiple',
+        });
+
         return Promise.all(
             data.map(async (savedChart) =>
                 this.get(savedChart.uuid, undefined, { projectUuid }),
@@ -1689,6 +1756,13 @@ export class SavedChartModel {
             ContentReviewContentType.CHART,
             [savedChartUuid],
         );
+
+        await this.boltSearchService.index({
+            projectUuid: savedChart.projectUuid,
+            items: [{ kind: 'chart', uuid: savedChartUuid }],
+            source: 'SavedChartModel.permanentDelete',
+        });
+
         return savedChart;
     }
 
@@ -3525,6 +3599,8 @@ export class SavedChartModel {
                 /** Every explore the chart queries: its own, then a merge's other queries'. */
                 exploreNames: string[];
                 mergeSources: StoredMergeSources | null;
+                /** The custom SQL dimensions of the chart's latest version */
+                customSqlDimensions: CustomSqlDimension[];
             })[]
     > {
         const charts: (Pick<
@@ -3534,6 +3610,7 @@ export class SavedChartModel {
             spaceUuid: Space['uuid'];
             projectUuid: Project['projectUuid'];
             organizationUuid: Organization['organizationUuid'];
+            versionId: number;
             mergeSchemaVersion: number | null;
             merge: unknown;
         })[] = await this.database(SavedChartsTableName)
@@ -3549,6 +3626,7 @@ export class SavedChartModel {
                 tableName: `${SavedChartVersionsTableName}.explore_name`,
                 projectUuid: `${SavedChartsTableName}.project_uuid`,
                 organizationUuid: 'organizations.organization_uuid',
+                versionId: `${SavedChartVersionsTableName}.saved_queries_version_id`,
                 mergeSchemaVersion:
                     'saved_queries_version_merges.schema_version',
                 merge: 'saved_queries_version_merges.merge',
@@ -3604,28 +3682,47 @@ export class SavedChartModel {
         if (charts.length === 0) {
             throw new NotFoundError('Saved queries not found');
         }
-        return charts.map(({ mergeSchemaVersion, merge, ...chart }) => ({
-            ...chart,
-            exploreNames: [
-                ...new Set([
-                    chart.tableName,
-                    ...(mergeSchemaVersion === null
-                        ? []
-                        : getStoredMergeQueryExploreNames({
+        const customSqlDimensionRows: DbSavedChartCustomSqlDimension[] =
+            await this.database(SavedChartCustomSqlDimensionsTableName)
+                .whereIn(
+                    'saved_queries_version_id',
+                    charts.map(({ versionId }) => versionId),
+                )
+                .orderBy('order', 'asc');
+        return charts.map(
+            ({ versionId, mergeSchemaVersion, merge, ...chart }) => ({
+                ...chart,
+                customSqlDimensions: customSqlDimensionRows
+                    .filter((row) => row.saved_queries_version_id === versionId)
+                    .map<CustomSqlDimension>((row) => ({
+                        id: row.id,
+                        name: row.name,
+                        type: CustomDimensionType.SQL,
+                        table: row.table,
+                        sql: row.sql,
+                        dimensionType: row.dimension_type,
+                    })),
+                exploreNames: [
+                    ...new Set([
+                        chart.tableName,
+                        ...(mergeSchemaVersion === null
+                            ? []
+                            : getStoredMergeQueryExploreNames({
+                                  schemaVersion: mergeSchemaVersion,
+                                  value: merge,
+                              })),
+                    ]),
+                ],
+                mergeSources:
+                    mergeSchemaVersion === null
+                        ? null
+                        : getStoredMergeSources({
                               schemaVersion: mergeSchemaVersion,
                               value: merge,
-                          })),
-                ]),
-            ],
-            mergeSources:
-                mergeSchemaVersion === null
-                    ? null
-                    : getStoredMergeSources({
-                          schemaVersion: mergeSchemaVersion,
-                          value: merge,
-                          chartExploreName: chart.tableName,
-                      }),
-        }));
+                              chartExploreName: chart.tableName,
+                          }),
+            }),
+        );
     }
 
     async findInfoForDbtExposures(
@@ -3796,6 +3893,13 @@ export class SavedChartModel {
         if (updateCount !== 1) {
             throw new Error('Failed to move saved chart to space');
         }
+
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [{ kind: 'chart', uuid: savedChartUuid }],
+            source: 'SavedChartModel.moveToSpace',
+            trx: tx,
+        });
     }
 
     /**

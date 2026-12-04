@@ -494,7 +494,8 @@ export const ExplorerResults = memo(({ viewMode }: ExplorerResultsProps) => {
     const pagination = useMemo(
         () => ({
             show: true,
-            showResultsTotal: true,
+            // The Results heading already shows the row count
+            showResultsTotal: false,
         }),
         [],
     );

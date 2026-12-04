@@ -1006,6 +1006,7 @@ describe('ComposerChartService.run', () => {
             projectUuid,
             'chart-uuid',
             { dashboardUuid, tileUuid: 'tile-uuid', invalidateCache: false },
+            {},
         );
         expect(asyncQueryService.getComposerTileContext).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -1015,7 +1016,29 @@ describe('ComposerChartService.run', () => {
             }),
         );
         expect(submitComposerRun).toHaveBeenCalledWith(
-            expect.objectContaining({ context: QueryExecutionContext.AI }),
+            expect.objectContaining({
+                context: QueryExecutionContext.AI,
+                userAttributeOverrides: {},
+                intrinsicUserAttributeOverrides: null,
+            }),
+        );
+    });
+
+    test("submits an embedded viewer's attributes with the run", async () => {
+        const { service, submitComposerRun } = setupRun();
+        const viewerIdentity = {
+            userAttributeOverrides: { tenant: ['viewer-tenant'] },
+            intrinsicUserAttributeOverrides: { email: 'viewer@customer.com' },
+        };
+        await service.runWithSavedDashboardState(
+            viewer(),
+            projectUuid,
+            'chart-uuid',
+            { dashboardUuid, tileUuid: 'tile-uuid', invalidateCache: false },
+            viewerIdentity,
+        );
+        expect(submitComposerRun).toHaveBeenCalledWith(
+            expect.objectContaining(viewerIdentity),
         );
     });
 
@@ -1927,7 +1950,10 @@ describe('ComposerChartService.getParameterReferences', () => {
 
 describe('ComposerChartService.get', () => {
     const setupGet = (owner: ComposerChartOwner) => {
-        const { service, composerChartModel, spacePermissionService } = setup();
+        // Existing charts stay readable with the flag off
+        const { service, composerChartModel, spacePermissionService } = setup({
+            flagEnabled: false,
+        });
         Object.assign(composerChartModel, {
             getOwner: vi.fn(async () => ({ projectUuid, owner })),
         });

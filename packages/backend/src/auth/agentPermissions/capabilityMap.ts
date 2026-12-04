@@ -126,6 +126,8 @@ export const AGENT_TOOL_CAPABILITIES = {
     syncDbtProject: [AgentCapability.DeployUpload],
     updateUserName: [AgentCapability.Administration],
     askUser: [AgentCapability.ReadDiscover],
+    readPage: [AgentCapability.ReadDiscover],
+    navigateTo: [AgentCapability.ReadDiscover],
 } as const satisfies Record<
     AgentToolName | 'exportChartAsCode' | 'loadAgentTools',
     RequiredAgentCapabilities
@@ -191,9 +193,6 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.ReadDiscover,
     ],
     'AiAgentAdminController.getAllAgents': [AgentCapability.ReadDiscover],
-    'AiAgentAdminController.getAllAiAgentMemories': [
-        AgentCapability.ReadDiscover,
-    ],
     'AiAgentAdminController.getAllEvals': [AgentCapability.ReadDiscover],
     'AiAgentAdminController.getAllThreads': [AgentCapability.ReadDiscover],
     'AiAgentAdminController.getEmbedToken': [
@@ -345,7 +344,6 @@ export const REST_OPERATION_CAPABILITIES = {
     'AiAgentController.getAgentThreadPullRequest': [
         AgentCapability.ReadDiscover,
     ],
-    'AiAgentController.getAiAgentMemory': [AgentCapability.ReadDiscover],
     'AiAgentController.getArtifact': [AgentCapability.ReadDiscover],
     'AiAgentController.getArtifactQueryResults': [AgentCapability.ReadDiscover],
     'AiAgentController.getArtifactVersion': [AgentCapability.ReadDiscover],
@@ -435,19 +433,6 @@ export const REST_OPERATION_CAPABILITIES = {
     ],
     'AiAgentLiveActivityController.revokeLiveActivity': [
         AgentCapability.Administration,
-    ],
-    'AiAgentMemoryController.getAiAgentMemoryBySlug': [
-        AgentCapability.ReadDiscover,
-    ],
-    'AiAgentMemoryController.getMyAiAgentMemories': [
-        AgentCapability.ReadDiscover,
-    ],
-    'AiAgentMemoryController.promoteAiAgentMemory': [AgentCapability.Publish],
-    'AiAgentMemoryController.triggerAiAgentMemoryDistill': [
-        AgentCapability.Administration,
-    ],
-    'AiAgentMemoryController.updateAiAgentMemoryStatus': [
-        AgentCapability.ContentWrite,
     ],
     'AiAgentScopedDocumentController.createDocument': [
         AgentCapability.Administration,
@@ -1064,6 +1049,7 @@ export const REST_OPERATION_CAPABILITIES = {
     'GitIntegrationController.PreviewPullRequestForCustomDimensions': [
         AgentCapability.ReadDiscover,
     ],
+    'GoogleDriveController.createSyncSpreadsheet': [AgentCapability.Export],
     'GoogleDriveController.get': [AgentCapability.ReadDiscover],
     'GoogleDriveController.post': [AgentCapability.Export],
     'GoogleDriveController.postFromRows': [AgentCapability.Export],
@@ -2002,6 +1988,9 @@ export const REST_OPERATION_CAPABILITIES = {
     'SchedulerController.getJobs': [AgentCapability.ReadDiscover],
     'SchedulerController.getLogs': [AgentCapability.ReadDiscover],
     'SchedulerController.getRunLogs': [AgentCapability.ReadDiscover],
+    'SchedulerController.getSingleSchedulerRuns': [
+        AgentCapability.ReadDiscover,
+    ],
     'SchedulerController.getRuns': [AgentCapability.ReadDiscover],
     'SchedulerController.getSchedulerStatus': [AgentCapability.ReadDiscover],
     'SchedulerController.getSchedulers': [AgentCapability.ReadDiscover],

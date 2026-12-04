@@ -352,6 +352,16 @@ export const formatDateWithPattern = (
     return m.format(pattern);
 };
 
+// Raw result rows carry DATE columns as midnight UTC timestamps
+export const formatRawDateValue = (
+    value: unknown,
+    type: DimensionType | undefined,
+): unknown =>
+    type === DimensionType.DATE &&
+    (value instanceof Date || isTimestampString(value))
+        ? formatDate(value, TimeFrames.DAY, true)
+        : value;
+
 export const parseDate = (
     str: string,
     timeInterval: TimeFrames | undefined = TimeFrames.DAY,
