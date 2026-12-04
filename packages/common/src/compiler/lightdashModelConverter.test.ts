@@ -37,4 +37,24 @@ describe('convertLightdashModelToDbtModel', () => {
             model.pre_aggregates,
         );
     });
+
+    it('refuses a model that reads a live source', () => {
+        const model: LightdashModel = {
+            type: 'model',
+            name: 'google_analytics_report',
+            live_source: 'google_analytics',
+            sql_from: 'report',
+            dimensions: [
+                {
+                    name: 'date',
+                    type: DimensionType.DATE,
+                    sql: '${TABLE}.date',
+                },
+            ],
+        };
+
+        expect(() => convertLightdashModelToDbtModel(model)).toThrow(
+            'reads live source "google_analytics", not the warehouse',
+        );
+    });
 });
