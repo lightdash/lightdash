@@ -1163,9 +1163,13 @@ describe('MCP async query polling', () => {
             extra,
         );
 
-        expect(result.content).toContainEqual({
-            type: 'text',
-            text: 'Parameter values this query ran with — resolved to defaults: {"as_of":"2026-03-03"}.',
+        expect(result).toMatchObject({
+            content: expect.arrayContaining([
+                {
+                    type: 'text',
+                    text: 'Parameter values this query ran with — resolved to defaults: {"as_of":"2026-03-03"}.',
+                },
+            ]),
         });
     });
 
@@ -1189,11 +1193,7 @@ describe('MCP async query polling', () => {
             extra,
         );
 
-        expect(
-            result.content.some(({ text }: { text: string }) =>
-                text.includes('Parameter values'),
-            ),
-        ).toBe(false);
+        expect(JSON.stringify(result)).not.toContain('Parameter values');
     });
 
     it('rejects inaccessible header project overrides', async () => {
