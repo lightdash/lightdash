@@ -6775,6 +6775,7 @@ export class AiAgentToolsService extends BaseService {
                     rowCount: status.totalRowCount,
                     columns: status.columns,
                     sample: null,
+                    usedParameters: status.usedParametersValues ?? null,
                 },
             ];
         });

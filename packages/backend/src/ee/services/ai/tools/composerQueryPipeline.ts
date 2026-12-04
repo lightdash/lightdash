@@ -84,7 +84,10 @@ export type ComposerQueryPipeline = {
     terminalNodeId: string;
     /** Unread nodes besides the terminal; their rows are returned too. */
     otherUnreadNodeIds: string[];
-    appliedParameters: ComposerAppliedParameters[];
+    /** Built from each node's run, so looked-up data defaults are reported. */
+    getAppliedParameters: (
+        nodeStatuses: ComposerNodeStatus[],
+    ) => ComposerAppliedParameters[];
 };
 
 /**
@@ -157,20 +160,25 @@ export const buildComposerQueryPipeline = ({
         scopeName,
     });
     // Reused nodes run with the values they were defined with.
-    const appliedParameters = queries.flatMap((node) => {
-        if (node.sourceType !== QuerySourceType.SEMANTIC_LAYER) return [];
-        const explore = explores.find(({ name }) => name === node.exploreName);
-        const applied = explore
-            ? getAppliedParameters(
-                  explore,
-                  projectParameterDefinitions,
-                  node,
-                  node.parameters ?? null,
-                  queryTimezone,
-              )
-            : null;
-        return applied ? [{ nodeId: node.nodeId, ...applied }] : [];
-    });
+    const getComposerAppliedParameters = (nodeStatuses: ComposerNodeStatus[]) =>
+        queries.flatMap((node) => {
+            if (node.sourceType !== QuerySourceType.SEMANTIC_LAYER) return [];
+            const explore = explores.find(
+                ({ name }) => name === node.exploreName,
+            );
+            const applied = explore
+                ? getAppliedParameters(
+                      explore,
+                      projectParameterDefinitions,
+                      node,
+                      node.parameters ?? null,
+                      queryTimezone,
+                      nodeStatuses.find(({ nodeId }) => nodeId === node.nodeId)
+                          ?.usedParameters ?? null,
+                  )
+                : null;
+            return applied ? [{ nodeId: node.nodeId, ...applied }] : [];
+        });
     const resultNodes = resolveResultNodes(submitted, terminalNodeId, queries);
 
     if (
@@ -203,7 +211,7 @@ export const buildComposerQueryPipeline = ({
         pipeline: {
             queries,
             ...resultNodes,
-            appliedParameters,
+            getAppliedParameters: getComposerAppliedParameters,
         },
     };
 };

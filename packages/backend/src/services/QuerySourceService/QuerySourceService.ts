@@ -792,6 +792,9 @@ export class QuerySourceService extends BaseService {
                     queryHistory.liveResultNotices
                         ? { liveResultNotices: queryHistory.liveResultNotices }
                         : {}),
+                    ...(queryHistory.usedParameters
+                        ? { usedParametersValues: queryHistory.usedParameters }
+                        : {}),
                 };
                 return status;
             }),

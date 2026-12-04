@@ -6806,6 +6806,7 @@ describe('AiAgentToolsService runComposerQueries', () => {
                     totalRowCount: 500,
                     warehouseExecutionTimeMs: 12,
                     columns: ordersColumns,
+                    usedParametersValues: { region: 'EU' },
                 },
                 {
                     queryUuid: 'query-2',
@@ -6847,6 +6848,7 @@ describe('AiAgentToolsService runComposerQueries', () => {
                 rowCount: 500,
                 columns: ordersColumns,
                 sample: null,
+                usedParameters: { region: 'EU' },
             },
             {
                 nodeId: 'joined',
@@ -6855,6 +6857,7 @@ describe('AiAgentToolsService runComposerQueries', () => {
                 rowCount: 1,
                 columns: readyResults.columns,
                 sample: null,
+                usedParameters: null,
             },
         ]);
     });
@@ -6909,6 +6912,7 @@ describe('AiAgentToolsService runComposerQueries', () => {
             rowCount: null,
             columns: null,
             sample: null,
+            usedParameters: null,
         });
         expect(onNodeStatus).not.toHaveBeenCalledWith(
             expect.objectContaining({ nodeId: 'orders', status: 'success' }),
@@ -6961,6 +6965,7 @@ describe('AiAgentToolsService runComposerQueries', () => {
                     rowCount: 1,
                     columns: readyResults.columns,
                     sample: null,
+                    usedParameters: null,
                 },
                 {
                     nodeId: 'joined',
@@ -6969,6 +6974,7 @@ describe('AiAgentToolsService runComposerQueries', () => {
                     rowCount: null,
                     columns: null,
                     sample: null,
+                    usedParameters: null,
                 },
             ],
         });
@@ -7315,6 +7321,7 @@ describe('AiAgentToolsService runComposerQueries', () => {
                     rowCount: 12,
                     columns: ordersColumns,
                     sample: null,
+                    usedParameters: null,
                 },
                 {
                     nodeId: 'joined',
@@ -7323,6 +7330,7 @@ describe('AiAgentToolsService runComposerQueries', () => {
                     rowCount: null,
                     columns: null,
                     sample: null,
+                    usedParameters: null,
                 },
             ],
         });

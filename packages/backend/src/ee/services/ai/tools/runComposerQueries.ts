@@ -279,7 +279,7 @@ export const getRunComposerQueries = ({
                     queries,
                     terminalNodeId: resolvedTerminalNodeId,
                     otherUnreadNodeIds,
-                    appliedParameters,
+                    getAppliedParameters,
                 } = built.pipeline;
                 const submittedNodeIds = new Set(
                     queryNodes.map(({ nodeId }) => nodeId),
@@ -391,6 +391,9 @@ export const getRunComposerQueries = ({
                     run.nodeStatuses,
                     otherUnreadNodeIds,
                     terminal.rowCount,
+                );
+                const appliedParameters = getAppliedParameters(
+                    run.nodeStatuses,
                 );
 
                 if (approvalSql !== null) {

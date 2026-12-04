@@ -1647,7 +1647,7 @@ export class McpService extends BaseService {
             queries,
             terminalNodeId,
             otherUnreadNodeIds,
-            appliedParameters,
+            getAppliedParameters: getNodeAppliedParameters,
         } = built.pipeline;
         // Reused nodes are held to this call's scope too.
         await McpService.assertComposerNodesInScope(
@@ -1810,7 +1810,7 @@ export class McpService extends BaseService {
                       `To chart a node, call render_chart with node: { sessionId: "${sessionId}", nodeId: "${terminalNodeId}", vizConfig }. Any saved nodeId works.`,
                   ]),
             `Nodes in this pipeline:\n${nodeSummary}`,
-            ...appliedParameters.map(
+            ...getNodeAppliedParameters(run.nodeStatuses).map(
                 ({ nodeId, ...applied }) =>
                     `Node "${nodeId}":${renderAppliedParameters(applied)}`,
             ),

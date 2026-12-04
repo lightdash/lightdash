@@ -735,6 +735,26 @@ describe('QuerySourceService', () => {
             expect(emit).not.toHaveBeenCalled();
         });
 
+        it('reports the parameter values a query ran with', async () => {
+            const { service, mocks } = createService(
+                createRegistryWithFakes().registry,
+            );
+            mocks.queryHistoryModel.get.mockResolvedValue({
+                queryUuid: 'ran',
+                status: QueryHistoryStatus.READY,
+                error: null,
+                agentIdentity: null,
+                requestParameters: {},
+                usedParameters: { region: 'EU' },
+            });
+
+            await expect(
+                service.getSourceQueryStatuses(account, projectUuid, ['ran']),
+            ).resolves.toMatchObject({
+                statuses: [{ usedParametersValues: { region: 'EU' } }],
+            });
+        });
+
         it.each([false, true])(
             'ordinary polling retains lost-access statuses with identity=%s',
             async (enabled) => {

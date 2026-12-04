@@ -443,6 +443,8 @@ export type SourceQueryStatus = {
     columns: ResultColumns | null;
     /** What a ready live source result leaves out, e.g. rows past its cap. */
     liveResultNotices?: LiveResultNotice[];
+    /** Parameter values the query ran with, including looked-up data defaults. */
+    usedParametersValues?: ParametersValuesMap;
 };
 
 export type ApiGetSourceQueryStatusResults = {

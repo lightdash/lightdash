@@ -842,6 +842,8 @@ export type ComposerNodeStatus = {
     columns: ResultColumns | null;
     /** First rows of a node asked to be sampled; null otherwise or when the read fails. */
     sample: Record<string, AnyType>[] | null;
+    /** Parameter values the node's query ran with; null when not recorded. */
+    usedParameters: ParametersValuesMap | null;
 };
 
 /** Every submitted node's status, read once after the terminal node settles. */

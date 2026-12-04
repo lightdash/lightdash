@@ -15,6 +15,7 @@ import {
     type ComposerNodeColumn,
     type Explore,
     type ParameterDefinitions,
+    type ParametersValuesMap,
     type ResultColumns,
     type SlackPrompt,
     type SourceQuery,
@@ -241,6 +242,7 @@ const readyNode = (
     nodeId: string,
     rowCount: number,
     columns: ResultColumns | null = null,
+    usedParameters: ParametersValuesMap | null = null,
 ) => ({
     nodeId,
     state: QueryHistoryStatus.READY,
@@ -248,13 +250,22 @@ const readyNode = (
     rowCount,
     columns,
     sample: null,
+    usedParameters,
 });
 
 const unsettledNode = (
     nodeId: string,
     state: QueryHistoryStatus,
     error: string | null = null,
-) => ({ nodeId, state, error, rowCount: null, columns: null, sample: null });
+) => ({
+    nodeId,
+    state,
+    error,
+    rowCount: null,
+    columns: null,
+    sample: null,
+    usedParameters: null,
+});
 
 const revenueColumns: ResultColumns = {
     payments_month: { reference: 'payments_month', type: DimensionType.DATE },
@@ -2252,6 +2263,60 @@ describe('semanticLayer node parameters', () => {
                     applied: {},
                     defaulted: { 'orders.metric': 'revenue' },
                     unset: ['orders.region'],
+                },
+            ],
+        });
+    });
+
+    it('reports a data default the node ran with as resolved', async () => {
+        const dataDefaultExplore: Explore = {
+            ...parameterizedExplore,
+            tables: {
+                ...parameterizedExplore.tables,
+                orders: {
+                    ...parameterizedExplore.tables.orders,
+                    parameters: {
+                        ...parameterizedExplore.tables.orders.parameters,
+                        region: {
+                            label: 'Region',
+                            default_from_dimension: {
+                                model: 'orders',
+                                dimension: 'customer_name',
+                                aggregate: 'max',
+                            },
+                        },
+                    },
+                },
+            },
+        };
+        const { tool, dependencies } = makeTool({
+            agentContext: new AgentContext([dataDefaultExplore]),
+        });
+        dependencies.runComposerQueries.mockResolvedValueOnce({
+            ...defaultRunResult,
+            nodeStatuses: [
+                readyNode('orders', 1, null, {
+                    'orders.metric': 'revenue',
+                    'orders.region': 'EU',
+                }),
+            ],
+        });
+
+        const output = await executeTool(
+            tool,
+            makeArgs({ queries: [parameterizedNode(null)] }),
+        );
+
+        expect(output.structuredContent).toMatchObject({
+            parameters: [
+                {
+                    nodeId: 'orders',
+                    applied: {},
+                    defaulted: {
+                        'orders.metric': 'revenue',
+                        'orders.region': 'EU',
+                    },
+                    unset: [],
                 },
             ],
         });
