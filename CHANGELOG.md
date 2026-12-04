@@ -1,3 +1,10 @@
+## [3.518.6](https://github.com/lightdash/lightdash/compare/3.518.5...3.518.6) (2026-12-04)
+
+
+### Bug Fixes
+
+* **chart-types:** open the point menu in embedded dashboards ([#34123](https://github.com/lightdash/lightdash/issues/34123)) ([0a79ff6](https://github.com/lightdash/lightdash/commit/0a79ff6b8732ff70725769dbc9a42ede85d2face))
+
 ## [3.518.5](https://github.com/lightdash/lightdash/compare/3.518.4...3.518.5) (2026-12-04)
 
 
