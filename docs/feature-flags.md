@@ -807,6 +807,23 @@ key file stay. The `dbt.compile.sourceSkipped` log line
 carries the same reason. When no source compiles, the error lists each source
 with its reason. This applies with the flag on and off.
 
+The result of a refresh job lists the skipped sources in `skippedSources`. Each
+entry has a `kind` (`source`, or `connection` when the multi-connection compile
+skips a whole connection), a `name` and a `message`. The message is the same
+text as the warning in the job step. The job still ends DONE. The result also
+has `skippedSourcesFailRefresh`. It is true when the flag is on for the
+organisation and at least one source or connection is skipped. With the flag
+off it is false. Both fields are absent when no source is skipped.
+
+`lightdash refresh` prints each skipped source with its reason, with the flag
+on and off. When `skippedSourcesFailRefresh` is true, it says that the explores
+of the sources that compiled are saved and exits with code 1. With
+`--ignore-source-errors` it exits with code 0 and still prints the skipped
+sources. With the flag off, a failure of the primary source fails the job, and
+the CLI exits with code 1 as before; a skipped additional source does not change
+the exit code. A CLI that does not read these fields, and a server that does not
+send them, behave as before.
+
 With the flag on, the primary source is no longer special in three places:
 
 - **Project config.** Each source gives its own `lightdash.config.yml` and
@@ -844,8 +861,9 @@ With the flag on, the primary source is no longer special in three places:
   source and keeps its explores from the last successful refresh. An explore
   of another source that has a join to a model of the failed source also
   keeps its version from the last successful refresh (see the join rules
-  above). The compile fails only when no source compiles. With the flag off,
-  a failure of the primary source fails the compile.
+  above). The compile fails only when no source compiles, but
+  `lightdash refresh` exits with code 1 when a source is skipped. With the
+  flag off, a failure of the primary source fails the compile.
 - **Warehouse connection.** On a project with multiple connections, the
   primary source can be bound to any connection with the existing source
   binding endpoint. With the flag off, the endpoint refuses the primary
