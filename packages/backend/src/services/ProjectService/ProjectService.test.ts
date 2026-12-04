@@ -243,6 +243,7 @@ import { GITHUB_APP_NOT_INSTALLED_MESSAGE } from '../../projectAdapters/githubAu
 import { NativeGitProjectAdapter } from '../../projectAdapters/nativeGitProjectAdapter';
 import * as projectAdapterModule from '../../projectAdapters/projectAdapter';
 import { CompileSecretValues } from '../../projectAdapters/sourceFailureIsolation';
+import { UnbuiltProjectAdapter } from '../../projectAdapters/unbuiltProjectAdapter';
 import {
     CompileInterruptedError,
     compileShutdown,
@@ -19899,6 +19900,234 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 }),
             ).rejects.toThrow('dbt ls failed in the primary');
             expect(manifestFetchAdapters).toContain(failingPrimaryAdapter);
+        });
+
+        describe('a first source that cannot be read', () => {
+            const individualFlag =
+                (individual: boolean) => async (args: unknown) => {
+                    const { featureFlagId } = args as { featureFlagId: string };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            individual &&
+                            featureFlagId ===
+                                FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                };
+
+            it.each([true, false])(
+                'skips a first source whose adapter cannot be built only when sources compile individually (%s)',
+                async (individual) => {
+                    const projectService = buildService(2);
+                    const internals =
+                        projectService as unknown as ProjectServiceInternals & {
+                            prepareCompileAdapter: () => Promise<unknown>;
+                            warehouseClientFactory: WarehouseClientFactory;
+                            withCompileAdapter: <T>(
+                                projectUuid: string,
+                                user: {
+                                    userUuid: string;
+                                    organizationUuid: string;
+                                },
+                                fn: (
+                                    built: ResolveCompileAdapterArgs['primary'],
+                                ) => Promise<T>,
+                                adapters: ProjectAdapter[],
+                            ) => Promise<T>;
+                        };
+                    vi.spyOn(
+                        projectService.featureFlagModel,
+                        'get',
+                    ).mockImplementation(individualFlag(individual));
+                    vi.spyOn(
+                        internals,
+                        'prepareCompileAdapter',
+                    ).mockResolvedValue({
+                        project: { organizationUuid: 'org-uuid' },
+                        dbtConnection: {
+                            type: DbtProjectType.GITHUB,
+                            authorization_method: 'installation_id',
+                            repository: 'acme/first',
+                            branch: 'main',
+                            project_sub_path: '/',
+                        },
+                        warehouseCredentials: warehouseClientMock.credentials,
+                        cachedWarehouse: primary.cachedWarehouse,
+                        dbtVersionOption: DbtVersionOptionLatest.LATEST,
+                        dbtPartialParse: false,
+                    });
+                    vi.spyOn(
+                        internals.warehouseClientFactory,
+                        'withWarehouseClient',
+                    ).mockImplementation(async (_ref, _context, fn) =>
+                        fn(primary.connection),
+                    );
+                    vi.spyOn(
+                        projectAdapterModule,
+                        'projectAdapterFromConfig',
+                    ).mockRejectedValue(
+                        new ParameterError(
+                            'The GitHub installation is not available',
+                        ),
+                    );
+                    const buildSourceAdapter = vi
+                        .spyOn(projectService, 'buildSourceAdapter')
+                        .mockResolvedValue(
+                            buildAdapterWithManifest(sourceManifest()),
+                        );
+
+                    const refresh = internals.withCompileAdapter(
+                        'project-uuid',
+                        {
+                            userUuid: 'user-uuid',
+                            organizationUuid: 'org-uuid',
+                        },
+                        (built) =>
+                            projectService.buildMergedManifestAdapter({
+                                ...baseArgs,
+                                primary: built,
+                                sources: [buildSource('source-b')],
+                                manifestFetchAdapters: [],
+                            }),
+                        [],
+                    );
+
+                    if (!individual) {
+                        await expect(refresh).rejects.toThrow(
+                            'The GitHub installation is not available',
+                        );
+                        expect(buildSourceAdapter).not.toHaveBeenCalled();
+                        return;
+                    }
+                    const resolved = await refresh;
+                    expect(resolved.connectionWarnings).toEqual([
+                        expect.stringMatching(
+                            /^Source ".+" failed: could not parse, list models, or validate the manifest; .*\nThe GitHub installation is not available$/,
+                        ),
+                    ]);
+                    expect(
+                        resolved.exploreNaming?.refreshedSourceUuids,
+                    ).toEqual(['source-b-uuid']);
+                },
+            );
+
+            it.each([true, false])(
+                'skips a first source whose manifest uses an unsupported adapter only when sources compile individually (%s)',
+                async (individual) => {
+                    const projectService = buildService(2);
+                    vi.spyOn(
+                        projectService.featureFlagModel,
+                        'get',
+                    ).mockImplementation(individualFlag(individual));
+                    vi.spyOn(
+                        projectService,
+                        'buildSourceAdapter',
+                    ).mockResolvedValue(
+                        buildAdapterWithManifest(sourceManifest()),
+                    );
+                    const unsupported = primaryManifest();
+                    unsupported.metadata = {
+                        ...unsupported.metadata,
+                        adapter_type: 'unsupported_warehouse',
+                    } as DbtManifest['metadata'];
+
+                    const merge = projectService.buildMergedManifestAdapter({
+                        ...baseArgs,
+                        primary: {
+                            ...primary,
+                            adapter: buildAdapterWithManifest(unsupported),
+                        },
+                        sources: [buildSource('source-b')],
+                        manifestFetchAdapters: [],
+                    });
+
+                    if (!individual) {
+                        await expect(merge).rejects.toThrow(
+                            new ParseError(
+                                'dbt adapter unsupported_warehouse is not supported',
+                            ),
+                        );
+                        return;
+                    }
+                    const resolved = await merge;
+                    expect(resolved.connectionWarnings).toEqual([
+                        expect.stringMatching(
+                            /^Source ".+" failed: could not parse, list models, or validate the manifest; .*\nThe dbt manifest is invalid or uses an unsupported adapter\.$/,
+                        ),
+                    ]);
+                    expect(
+                        resolved.exploreNaming?.refreshedSourceUuids,
+                    ).toEqual(['source-b-uuid']);
+                },
+            );
+
+            it('fails with the error of the first source when no other source exists', async () => {
+                const { projectService } = buildServiceWithMocks([]);
+                const buildError = new ParameterError(
+                    'The GitHub installation is not available',
+                );
+
+                await expect(
+                    projectService.resolveCompileAdapter({
+                        ...baseArgs,
+                        primary: {
+                            ...primary,
+                            adapter: new UnbuiltProjectAdapter(buildError),
+                        },
+                    }),
+                ).rejects.toBe(buildError);
+                expect(
+                    projectModel.deleteMergedManifest,
+                ).not.toHaveBeenCalled();
+            });
+
+            it('fails with the error of the first source on the multi-connection route', async () => {
+                const projectService = buildService(2);
+                vi.spyOn(
+                    projectService.featureFlagModel,
+                    'get',
+                ).mockImplementation(individualFlag(true));
+                const internals = projectService as unknown as {
+                    projectDbtSourcesModel: unknown;
+                    multiConnectionCompiler: unknown;
+                    compileMultiConnectionProject: (
+                        args: unknown,
+                    ) => Promise<unknown>;
+                };
+                internals.projectDbtSourcesModel = {
+                    syncPrimarySource: vi.fn(async () => undefined),
+                    getAllSourcesWithBindings: vi.fn(async () => [
+                        {
+                            ...buildSource('source-b'),
+                            warehouseConnectionUuid: 'other-connection-uuid',
+                        },
+                    ]),
+                };
+                const compile = vi.fn();
+                internals.multiConnectionCompiler = { compile };
+                const buildError = new ParameterError(
+                    'The GitHub installation is not available',
+                );
+
+                await expect(
+                    internals.compileMultiConnectionProject({
+                        projectUuid: 'project-uuid',
+                        organizationUuid: 'org-uuid',
+                        userUuid: 'user-uuid',
+                        primary: {
+                            ...primary,
+                            adapter: new UnbuiltProjectAdapter(buildError),
+                        },
+                        manifestFetchAdapters: [],
+                        trackingParams: {
+                            projectUuid: 'project-uuid',
+                            organizationUuid: 'org-uuid',
+                            userUuid: 'user-uuid',
+                        },
+                    }),
+                ).rejects.toBe(buildError);
+                expect(compile).not.toHaveBeenCalled();
+            });
         });
 
         describe('the project settings that a deploy wrote', () => {

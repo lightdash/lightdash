@@ -1443,6 +1443,22 @@ describe('generation-local source availability', () => {
         expect(h.projectModel.deleteMergedManifest).not.toHaveBeenCalled();
     });
 
+    it('names a failed connection with the failed sources when nothing compiles', async () => {
+        const h = harness();
+        h.input.primary.fetchManifest = async () => {
+            throw missing('primary_project');
+        };
+        h.fetchSourceManifest.mockRejectedValue(missing());
+        h.input.loadExtraCredentials = vi
+            .fn()
+            .mockRejectedValue(new Error('credentials unavailable'));
+        const { input } = compileInputWithPrimarySource(h);
+
+        await expect(h.compiler.compile(input)).rejects.toThrow(
+            /^Every source failed to compile\.\nSource "primary" failed: [^\n]*\n[^\n]*\nSource "shared" failed: [^\n]*\n[^\n]*\nConnection "Trino \(tpch\)" failed to compile, so its previous explores are kept: credentials unavailable$/,
+        );
+    });
+
     it('compiles two Lightdash YAML sources that read the same repository and folder', async () => {
         const h = harness();
         const yamlManifest = (): DbtManifest => {
