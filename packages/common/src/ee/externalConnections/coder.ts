@@ -88,19 +88,22 @@ export type ApiExternalConnectionAsCodeUpsertResponse = {
  */
 /**
  * Portable document for a live source, stored as
- * `lightdash/live-sources/<explorePrefix>.yml`. Its explore prefix is the
- * name model files use in `live_source:`. Never carries credentials, tokens
+ * `lightdash/live-sources/<slug>.yml`. Never carries credentials, tokens
  * or OAuth state: an upload that creates the live source leaves it
  * disconnected until someone connects it in the app.
  */
 export type LiveSourceAsCode = {
     contentType: ContentAsCodeType.LIVE_SOURCE;
     version: number;
+    /**
+     * Immutable project-scoped explore prefix used by downstream content:
+     * the app's "Explore prefix", and the name model files use in
+     * `live_source:`.
+     */
     slug: string;
+    /** Mutable display label. */
     name: string;
     integration: ApiConnectorType;
-    /** Fixed once created: charts and models refer to its explores by it. */
-    explorePrefix: string;
     origin: string;
     /** How it signs in; the credential itself is added in the app. */
     authType: ExternalConnectionAuthType;

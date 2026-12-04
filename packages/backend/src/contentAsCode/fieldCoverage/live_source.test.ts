@@ -38,7 +38,7 @@ describeContentAsCodeSchemaContract({
         // Sign-in details set when someone connects in the app.
         'oauthClientAuthMethod',
         'oauthScopes',
-        // Carried by the document as `explorePrefix`.
+        // Carried by the document as `slug`.
         'liveSourceName',
         // Server-assigned or set when someone connects in the app.
         'createdAt',
@@ -54,7 +54,6 @@ describeContentAsCodeSchemaContract({
     documentOnlyFields: [
         'authType',
         'contentType',
-        'explorePrefix',
         'integration',
         'settings',
         'version',

@@ -149,7 +149,6 @@ export const LIVE_SOURCE_CODE_RESOURCE: CodeResourceDefinition<LiveSourceAsCode>
             'slug',
             'name',
             'integration',
-            'explorePrefix',
             'origin',
             'authType',
             'settings',

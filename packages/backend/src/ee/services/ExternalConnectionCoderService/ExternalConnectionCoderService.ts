@@ -5,6 +5,7 @@ import {
     ContentAsCodeType,
     EXTERNAL_CONNECTION_METHODS,
     ForbiddenError,
+    getExplorePrefixError,
     getLegacyLiveSourceName,
     LIVE_INTEGRATION_CATALOG,
     NotFoundError,
@@ -59,10 +60,9 @@ const toLiveSourceAsCode = (
 ): LiveSourceAsCode => ({
     contentType: ContentAsCodeType.LIVE_SOURCE,
     version: LIVE_SOURCE_AS_CODE_VERSION,
-    slug: connection.slug,
+    slug: getExplorePrefix(connection),
     name: connection.name,
     integration: connection.apiSource.connector,
-    explorePrefix: getExplorePrefix(connection),
     origin: connection.origin,
     // Never the credential, tokens or sign-in details
     authType: connection.type,
@@ -586,9 +586,9 @@ export class ExternalConnectionCoderService extends BaseService {
 
     /**
      * Creates a missing live source disconnected, or updates the name and
-     * settings of the one with this slug. How an existing source signs in
-     * belongs to the app, so its auth and origin are left alone, and its
-     * explore prefix is fixed because charts and models refer to it.
+     * settings of the one whose explore prefix is this slug. How an existing
+     * source signs in belongs to the app, so its auth and origin are left
+     * alone.
      */
     async upsertLiveSource(
         account: RegisteredAccount,
@@ -627,20 +627,17 @@ export class ExternalConnectionCoderService extends BaseService {
         if (!name) {
             throw new ParameterError(`Live source '${slug}' needs a name`);
         }
-        const explorePrefix =
-            typeof liveSource.explorePrefix === 'string'
-                ? liveSource.explorePrefix.trim()
-                : '';
-        if (!explorePrefix) {
+        const slugError = getExplorePrefixError(slug);
+        if (slugError) {
             throw new ParameterError(
-                `Live source '${slug}' needs an explore prefix`,
+                `Invalid live source slug '${slug}': ${slugError}`,
             );
         }
         const apiSource = parseLiveSourceSettings(liveSource);
 
         const existing = (
             await this.listLiveSources(projectUuid, organizationUuid)
-        ).find((connection) => connection.slug === slug);
+        ).find((connection) => getExplorePrefix(connection) === slug);
 
         if (!existing) {
             if (!isAuthType(liveSource.authType)) {
@@ -673,9 +670,8 @@ export class ExternalConnectionCoderService extends BaseService {
                     allowedMethods: [],
                     allowedContentTypes: [],
                     apiSource,
-                    explorePrefix,
+                    explorePrefix: slug,
                 },
-                { slug },
             );
             return { action: PromotionAction.CREATE };
         }
@@ -683,11 +679,6 @@ export class ExternalConnectionCoderService extends BaseService {
         if (existing.apiSource.connector !== apiSource.connector) {
             throw new ParameterError(
                 `Live source '${slug}' is a ${existing.apiSource.connector} source, not ${apiSource.connector}`,
-            );
-        }
-        if (getExplorePrefix(existing) !== explorePrefix) {
-            throw new ParameterError(
-                `Live source '${slug}' has the explore prefix '${getExplorePrefix(existing)}', which can't change to '${explorePrefix}'`,
             );
         }
         const isUnchanged =

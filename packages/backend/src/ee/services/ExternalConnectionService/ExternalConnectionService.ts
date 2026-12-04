@@ -784,7 +784,6 @@ export class ExternalConnectionService extends BaseService {
             apiSource: ExternalConnectionApiSource;
             explorePrefix: string;
         },
-        options?: { slug?: string },
     ): Promise<ExternalConnection> {
         const organizationUuid =
             await this.externalConnectionModel.getProjectOrganizationUuid(
@@ -820,7 +819,6 @@ export class ExternalConnectionService extends BaseService {
                 organizationUuid,
                 account.user.id,
                 config,
-                options,
             ),
             explorePrefix,
         );

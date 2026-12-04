@@ -966,7 +966,8 @@ export class ProjectCoderController extends BaseController {
     }
 
     /**
-     * Get live sources in code representation, one per slug.
+     * Get live sources in code representation, one per slug (the live
+     * source's explore prefix).
      * Enterprise only; requires the manage LiveSource permission.
      * Credentials, tokens and OAuth state are never included.
      * @summary List live sources as code
@@ -1399,7 +1400,7 @@ export class ProjectCoderController extends BaseController {
 
     /**
      * Create a missing live source disconnected, or update the name and
-     * settings of the one with this slug. Enterprise only; requires
+     * settings of the one whose explore prefix is this slug. Enterprise only; requires
      * the manage LiveSource permission. It connects in the app.
      * @summary Upsert live source as code
      */
