@@ -95,7 +95,9 @@ import type {
     ApiLiveSourceAsCodeListResponse,
     ApiLiveSourceContentUsageResponse,
     ApiLiveSourceFieldsResponse,
+    ApiLiveSourceModelAsCodeUpsertResponse,
     ApiLiveSourceModelResponse,
+    ApiLiveSourceModelsAsCodeResponse,
     ApiLiveSourceModelsResponse,
     ApiLiveSourceRefreshResponse,
     ApiManagedAgentActionResponse,
@@ -1761,6 +1763,8 @@ type ApiResults =
     | ApiExternalConnectionAsCodeListResponse['results']
     | ApiExternalConnectionAsCodeUpsertResponse['results']
     | ApiLiveSourceAsCodeListResponse['results']
+    | ApiLiveSourceModelsAsCodeResponse['results']
+    | ApiLiveSourceModelAsCodeUpsertResponse['results']
     | ApiLiveSourceContentUsageResponse['results']
     | ApiLiveSourceFieldsResponse['results']
     | ApiLiveSourceModelsResponse['results']

@@ -25,6 +25,8 @@ import {
     ApiImportAppCodeResponse,
     ApiLiveSourceAsCodeListResponse,
     ApiLiveSourceAsCodeUpsertResponse,
+    ApiLiveSourceModelAsCodeUpsertResponse,
+    ApiLiveSourceModelsAsCodeResponse,
     ApiScheduledDeliveryAsCodeListResponse,
     ApiScheduledDeliveryAsCodeUpsertResponse,
     ApiSpaceSummaryListResponse,
@@ -48,6 +50,7 @@ import {
     GoogleSheetsSyncAsCode,
     LightdashError,
     LiveSourceAsCode,
+    LiveSourceModelAsCode,
     normalizeContentAsCodePath,
     ParameterError,
     Project,
@@ -1507,6 +1510,133 @@ const isAiAgentsUnavailableError = (error: unknown): boolean =>
     error instanceof LightdashError &&
     [403, 404, 422].includes(error.statusCode);
 
+/** A model name safe to use as a file name: models are named like explores. */
+const LIVE_SOURCE_MODEL_NAME = /^[A-Za-z0-9_-]+$/;
+
+/** `lightdash/live-sources/<slug>/`, where a live source's model files live. */
+const getLiveSourceModelsFolder = (slug: string, customPath?: string) =>
+    path.join(
+        getDownloadFolder(customPath),
+        LIVE_SOURCE_CODE_RESOURCE.folderName,
+        slug,
+    );
+
+/**
+ * Writes `lightdash/live-sources/<slug>/<model>.yml` for each explore in
+ * use of a live source: the YAML saved for it, or the generated YAML while
+ * nothing is saved. Files of models the source no longer has are removed.
+ * A source whose models can't be read is skipped with a warning.
+ */
+const downloadLiveSourceModelFiles = async (
+    projectId: string,
+    slug: string,
+    customPath?: string,
+): Promise<void> => {
+    let models: LiveSourceModelAsCode[];
+    try {
+        ({ models } = await lightdashApi<
+            ApiLiveSourceModelsAsCodeResponse['results']
+        >({
+            method: 'GET',
+            url: `/api/v1/projects/${projectId}/code/liveSources/${encodeURIComponent(slug)}/models`,
+            body: undefined,
+        }));
+    } catch (error) {
+        GlobalState.log(
+            styles.warning(
+                `Skipping the model files of live source "${slug}": ${getErrorMessage(error)}`,
+            ),
+        );
+        return;
+    }
+    models
+        .filter(({ model }) => !LIVE_SOURCE_MODEL_NAME.test(model))
+        .forEach(({ model }) =>
+            GlobalState.log(
+                styles.warning(
+                    `Skipping model "${model}" of live source "${slug}": its name can't be a file name`,
+                ),
+            ),
+        );
+    const files = models
+        .filter(({ model }) => LIVE_SOURCE_MODEL_NAME.test(model))
+        .map(({ model, yaml: content }) => ({
+            fileName: `${model}.yml`,
+            content: content.endsWith('\n') ? content : `${content}\n`,
+        }));
+    const folder = getLiveSourceModelsFolder(slug, customPath);
+    await fs.mkdir(folder, { recursive: true });
+    await Promise.all(
+        files.map(({ fileName, content }) =>
+            fs.writeFile(path.join(folder, fileName), content),
+        ),
+    );
+    const written = new Set(files.map(({ fileName }) => fileName));
+    const stale = (await fs.readdir(folder)).filter(
+        (fileName) => /\.ya?ml$/.test(fileName) && !written.has(fileName),
+    );
+    await Promise.all(
+        stale.map((fileName) => fs.rm(path.join(folder, fileName))),
+    );
+};
+
+/**
+ * Uploads `lightdash/live-sources/<slug>/<model>.yml` for each live source
+ * uploaded: each file is checked against the source's catalog, stored, and
+ * recorded in its history as code. A file that matches the current one
+ * changes nothing.
+ */
+const upsertLiveSourceModels = async (
+    projectId: string,
+    slug: string,
+    changes: Record<string, number>,
+    force: boolean,
+    customPath?: string,
+): Promise<void> => {
+    const folder = getLiveSourceModelsFolder(slug, customPath);
+    let fileNames: string[];
+    try {
+        fileNames = (await fs.readdir(folder))
+            .filter((fileName) => /\.ya?ml$/.test(fileName))
+            .sort();
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+        throw error;
+    }
+    for (const fileName of fileNames) {
+        const model = fileName.replace(/\.ya?ml$/, '');
+        try {
+            const result = await lightdashApi<
+                ApiLiveSourceModelAsCodeUpsertResponse['results']
+            >({
+                method: 'POST',
+                url: `/api/v1/projects/${projectId}/code/liveSources/${encodeURIComponent(
+                    slug,
+                )}/models/${encodeURIComponent(model)}?force=${force}`,
+                body: JSON.stringify({
+                    yaml: await fs.readFile(
+                        path.join(folder, fileName),
+                        'utf8',
+                    ),
+                }),
+            });
+            const action = `live source models ${getPromoteAction(result.action)}`;
+            changes[action] = (changes[action] ?? 0) + 1;
+            result.warnings.forEach((warning) =>
+                GlobalState.log(styles.warning(`${slug}/${warning}`)),
+            );
+        } catch (error) {
+            const errorKey = 'live source models with errors';
+            changes[errorKey] = (changes[errorKey] ?? 0) + 1;
+            GlobalState.log(
+                styles.error(
+                    `Error uploading live source model:\n\t"${slug}/${fileName}"\n\t${getErrorMessage(error)}`,
+                ),
+            );
+        }
+    }
+};
+
 /**
  * Writes `lightdash/live-sources/<explore prefix>.yml`, with no credentials.
  * Null when this server or user can't download live sources: an older
@@ -1559,6 +1689,9 @@ const downloadLiveSources = async (
         documents: liveSources,
         pruneOtherDocuments: slugs.length === 0,
     });
+    for (const { slug } of liveSources) {
+        await downloadLiveSourceModelFiles(projectId, slug, customPath);
+    }
     if (liveSources.length > 0) {
         GlobalState.log(
             styles.warning(
@@ -1679,6 +1812,7 @@ const upsertLiveSources = async (
     changes: Record<string, number>,
     force: boolean,
     canUpload: boolean,
+    customPath?: string,
 ): Promise<Record<string, number>> => {
     const selected = slugs.length
         ? liveSources.filter(({ slug }) => slugs.includes(slug))
@@ -1706,6 +1840,13 @@ const upsertLiveSources = async (
             });
             const action = `live sources ${getPromoteAction(result.action)}`;
             changes[action] = (changes[action] ?? 0) + 1;
+            await upsertLiveSourceModels(
+                projectId,
+                liveSource.slug,
+                changes,
+                force,
+                customPath,
+            );
         } catch (error) {
             const errorKey = 'live sources with errors';
             changes[errorKey] = (changes[errorKey] ?? 0) + 1;
@@ -1748,6 +1889,7 @@ const upsertExternalConnections = async (
         changes,
         force,
         canUploadLiveSources,
+        customPath,
     );
     const connections = await readExternalConnectionFiles(customPath);
     const selected = slugs.length

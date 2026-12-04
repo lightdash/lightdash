@@ -1459,6 +1459,72 @@ describe('live sources as code', () => {
         ).resolves.toBe(liveSourceYaml);
     });
 
+    it("writes each live source's model files beside it, removing ones it no longer has", async () => {
+        const modelsFolder = path.join(tmpDir, 'live-sources', 'hubspot_eu');
+        await fs.mkdir(modelsFolder, { recursive: true });
+        await fs.writeFile(path.join(modelsFolder, 'leads.yml'), 'old');
+        vi.mocked(lightdashApi)
+            .mockResolvedValueOnce({
+                externalConnections: [],
+                missingSlugs: [],
+                total: 0,
+                offset: 0,
+            } as never)
+            .mockResolvedValueOnce({
+                liveSources: [liveSource],
+                missingSlugs: [],
+                total: 1,
+                offset: 1,
+            } as never)
+            .mockResolvedValueOnce({
+                models: [
+                    {
+                        model: 'deals',
+                        exploreName: 'hubspot_eu_deals',
+                        yaml: 'type: model\nname: hubspot_eu_deals',
+                        stored: true,
+                    },
+                ],
+            } as never);
+
+        await downloadExternalConnections('project-uuid', [], false, tmpDir);
+
+        expect(vi.mocked(lightdashApi).mock.calls[2][0].url).toBe(
+            '/api/v1/projects/project-uuid/code/liveSources/hubspot_eu/models',
+        );
+        await expect(fs.readdir(modelsFolder)).resolves.toEqual(['deals.yml']);
+        await expect(
+            fs.readFile(path.join(modelsFolder, 'deals.yml'), 'utf8'),
+        ).resolves.toBe('type: model\nname: hubspot_eu_deals\n');
+    });
+
+    it('still downloads a live source whose model files fail to load', async () => {
+        vi.mocked(lightdashApi)
+            .mockResolvedValueOnce({
+                externalConnections: [],
+                missingSlugs: [],
+                total: 0,
+                offset: 0,
+            } as never)
+            .mockResolvedValueOnce({
+                liveSources: [liveSource],
+                missingSlugs: [],
+                total: 1,
+                offset: 1,
+            } as never)
+            .mockRejectedValueOnce(new Error('reads no catalog column'));
+
+        await expect(
+            downloadExternalConnections('project-uuid', [], false, tmpDir),
+        ).resolves.toBe(1);
+        await expect(
+            fs.readFile(
+                path.join(tmpDir, 'live-sources', 'hubspot_eu.yml'),
+                'utf8',
+            ),
+        ).resolves.toBe(liveSourceYaml);
+    });
+
     it('still downloads data app connections from a server without live sources', async () => {
         vi.mocked(lightdashApi)
             .mockResolvedValueOnce({
@@ -1507,6 +1573,58 @@ describe('live sources as code', () => {
             '/api/v1/projects/project-uuid/code/liveSources/hubspot_eu?force=false',
         );
         expect(JSON.parse(request.body as string)).toEqual({ liveSource });
+    });
+
+    it('uploads its model files after each live source, counting changes and showing warnings', async () => {
+        const modelsFolder = path.join(tmpDir, 'live-sources', 'hubspot_eu');
+        await fs.mkdir(modelsFolder, { recursive: true });
+        await fs.writeFile(
+            path.join(tmpDir, 'live-sources', 'hubspot_eu.yml'),
+            liveSourceYaml,
+        );
+        await fs.writeFile(path.join(modelsFolder, 'deals.yml'), 'deals yaml');
+        await fs.writeFile(
+            path.join(modelsFolder, 'tickets.yml'),
+            'tickets yaml',
+        );
+        vi.mocked(lightdashApi)
+            .mockResolvedValueOnce({ action: 'no changes' } as never)
+            .mockResolvedValueOnce({
+                action: 'update',
+                warnings: [
+                    'deals.yml: "amount" is removed, and 2 saved charts use it',
+                ],
+            } as never)
+            .mockResolvedValueOnce({
+                action: 'no changes',
+                warnings: [],
+            } as never);
+
+        const changes = await upsertExternalConnections(
+            'project-uuid',
+            [],
+            {},
+            false,
+            true,
+            true,
+            tmpDir,
+        );
+
+        expect(changes).toEqual({
+            'live sources skipped': 1,
+            'live source models updated': 1,
+            'live source models skipped': 1,
+        });
+        const [, deals, tickets] = vi
+            .mocked(lightdashApi)
+            .mock.calls.map(([request]) => request);
+        expect(deals.url).toBe(
+            '/api/v1/projects/project-uuid/code/liveSources/hubspot_eu/models/deals?force=false',
+        );
+        expect(JSON.parse(deals.body as string)).toEqual({
+            yaml: 'deals yaml',
+        });
+        expect(tickets.url).toContain('/models/tickets?force=false');
     });
 
     it('refuses to upload live sources without manage:LiveSource', async () => {
