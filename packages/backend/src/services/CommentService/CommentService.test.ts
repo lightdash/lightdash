@@ -18,7 +18,7 @@ import type { DashboardModel } from '../../models/DashboardModel/DashboardModel'
 import type { NotificationsModel } from '../../models/NotificationsModel/NotificationsModel';
 import type { UserModel } from '../../models/UserModel';
 import type { NotificationsService } from '../NotificationsService/NotificationsService';
-import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
+import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import { CommentService } from './CommentService';
 
 // --- Fixtures ---
@@ -152,6 +152,7 @@ const userModel = {
 
 const spacePermissionService = {
     can: vi.fn(async () => true),
+    canNonActorView: SpacePermissionService.prototype.canNonActorView,
     resolveAccess: vi.fn<SpacePermissionService['resolveAccess']>(),
 };
 

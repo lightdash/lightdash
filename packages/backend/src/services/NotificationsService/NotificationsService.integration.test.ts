@@ -29,6 +29,7 @@ import { UserTableName } from '../../database/entities/users';
 import { NotificationPreferencesModel } from '../../models/NotificationPreferencesModel';
 import { NotificationsModel } from '../../models/NotificationsModel/NotificationsModel';
 import { createCommentNotificationLoader } from '../CommentService/createCommentNotificationLoader';
+import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import type {
     NotificationChannel,
     NotificationContent,
@@ -110,6 +111,18 @@ const createDashboard = (tabUuid: string | undefined) =>
             },
         ],
     }) as Partial<DashboardDAO> as DashboardDAO;
+
+const spacePermissionService = {
+    canNonActorView: SpacePermissionService.prototype.canNonActorView,
+    resolveAccess: async () => ({
+        organizationUuid: ORGANIZATION,
+        projectUuid: 'project',
+        inheritsFromOrgOrProject: true,
+        access: [],
+        admins: [],
+        directOnly: false,
+    }),
+};
 
 class RecordingChannel implements NotificationChannel {
     available = true;
@@ -206,16 +219,7 @@ beforeEach(async () => {
                             return dashboard;
                         },
                     },
-                    spacePermissionService: {
-                        resolveAccess: async () => ({
-                            organizationUuid: ORGANIZATION,
-                            projectUuid: 'project',
-                            inheritsFromOrgOrProject: true,
-                            access: [],
-                            admins: [],
-                            directOnly: false,
-                        }),
-                    },
+                    spacePermissionService,
                 }),
             },
             categories: {
@@ -413,7 +417,7 @@ describe('comment notifications', () => {
         expect(await storedStatuses()).toEqual({ [EDITOR]: 'sent' });
     });
 
-    it('sends for another event type that uses the same key', async () => {
+    it('does not count another event type with the same key as a duplicate', async () => {
         await turnOnCommentEmails();
         await service.raise(commentMentioning(EDITOR));
         await runQueuedJobs();

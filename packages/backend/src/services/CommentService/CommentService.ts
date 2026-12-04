@@ -18,9 +18,7 @@ import { NotificationsModel } from '../../models/NotificationsModel/Notification
 import { UserModel } from '../../models/UserModel';
 import { BaseService } from '../BaseService';
 import type { NotificationsService } from '../NotificationsService/NotificationsService';
-import { canRecipientViewSpace } from '../SpaceService/canRecipientViewSpace';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
-import { canRecipientViewComments } from './canRecipientViewComments';
 
 type CommentServiceArguments = {
     lightdashConfig: LightdashConfig;
@@ -88,6 +86,21 @@ export class CommentService extends BaseService {
         }
     }
 
+    /** Does not cover the dashboard's space: check that too. */
+    static canNonActorViewComments(
+        user: SessionUser,
+        {
+            organizationUuid,
+            projectUuid,
+        }: { organizationUuid: UUID; projectUuid: UUID },
+    ): boolean {
+        // eslint-disable-next-line lightdash/no-direct-ability-check -- This user is not the actor, so the audit log must not record them as one
+        return user.ability.can(
+            'view',
+            subject('DashboardComments', { organizationUuid, projectUuid }),
+        );
+    }
+
     private async canReadComments(
         userUuid: UUID,
         dashboard: DashboardDAO,
@@ -97,12 +110,15 @@ export class CommentService extends BaseService {
                 userUuid,
                 dashboard.organizationUuid,
             );
-            const canViewSpace = await canRecipientViewSpace(
-                this.spacePermissionService,
-                user,
-                dashboard.spaceUuid,
+            const canViewSpace =
+                await this.spacePermissionService.canNonActorView(
+                    user,
+                    dashboard.spaceUuid,
+                );
+            return (
+                CommentService.canNonActorViewComments(user, dashboard) &&
+                canViewSpace
             );
-            return canRecipientViewComments(user, dashboard) && canViewSpace;
         } catch (error) {
             if (error instanceof InvalidUser) return false;
             throw error;

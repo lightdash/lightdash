@@ -7,7 +7,7 @@ import {
 import type { CommentModel } from '../../models/CommentModel/CommentModel';
 import type { UserModel } from '../../models/UserModel';
 import type { NotificationCategoryLoader } from '../NotificationsService/NotificationLoaders';
-import { canRecipientViewComments } from './canRecipientViewComments';
+import { CommentService } from './CommentService';
 
 const ACTIONS: Record<
     NotificationReason<NotificationCategory.COMMENTS>,
@@ -54,7 +54,7 @@ export const createCommentNotificationLoader =
                     },
                 }),
                 canView: (recipient) =>
-                    canRecipientViewComments(recipient, subject),
+                    CommentService.canNonActorViewComments(recipient, subject),
             };
         } catch (error) {
             if (error instanceof NotFoundError) return null;

@@ -1,6 +1,5 @@
 import { NotFoundError, type DashboardTile } from '@lightdash/common';
 import type { DashboardModel } from '../../../models/DashboardModel/DashboardModel';
-import { canRecipientViewSpace } from '../../SpaceService/canRecipientViewSpace';
 import type { SpacePermissionService } from '../../SpaceService/SpacePermissionService';
 import type { NotificationSubjectLoader } from '../NotificationLoaders';
 
@@ -15,7 +14,7 @@ export const createDashboardTileLoader =
         spacePermissionService,
     }: {
         dashboardModel: Pick<DashboardModel, 'getByIdOrSlug'>;
-        spacePermissionService: Pick<SpacePermissionService, 'resolveAccess'>;
+        spacePermissionService: Pick<SpacePermissionService, 'canNonActorView'>;
     }): NotificationSubjectLoader<'dashboardTile'> =>
     async (ref) => {
         try {
@@ -37,8 +36,7 @@ export const createDashboardTileLoader =
                     tabUuid: tile.tabUuid ?? null,
                 },
                 canView: (recipient) =>
-                    canRecipientViewSpace(
-                        spacePermissionService,
+                    spacePermissionService.canNonActorView(
                         recipient,
                         dashboard.spaceUuid,
                     ),
