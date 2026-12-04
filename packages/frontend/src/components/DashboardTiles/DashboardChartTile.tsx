@@ -35,6 +35,7 @@ import {
     type SavedChart,
     type Series,
     type Explore,
+    omitDateRangePartValues,
 } from '@lightdash/common';
 import {
     Box,
@@ -633,11 +634,16 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
                 cacheMetadata,
                 metricQuery,
                 resolvedTimezone,
-                usedParametersValues,
+                usedParametersValues: ranParameterValues,
             },
             chart,
             explore,
         } = dashboardChartReadyQuery;
+        // One value per parameter; the range dates beside a rule only feed formats
+        const usedParametersValues = useMemo(
+            () => omitDateRangePartValues(ranParameterValues ?? {}),
+            [ranParameterValues],
+        );
         const savedMerge = chart.merge ?? null;
         const pivotColumnLimitMessage = usePivotColumnLimitMessage(
             resultsData.pivotDetails,
@@ -1839,10 +1845,14 @@ const DashboardChartTileMinimal: FC<DashboardChartTileMinimalProps> = (
         explore,
         executeQueryResponse: {
             metricQuery,
-            usedParametersValues,
+            usedParametersValues: ranParameterValues,
             appliedDashboardFiltersBySourceId,
         },
     } = dashboardChartReadyQuery;
+    const usedParametersValues = useMemo(
+        () => omitDateRangePartValues(ranParameterValues ?? {}),
+        [ranParameterValues],
+    );
     const pivotColumnLimitMessage = usePivotColumnLimitMessage(
         resultsData.pivotDetails,
         chart.chartConfig,

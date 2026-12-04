@@ -5,13 +5,14 @@ import {
 } from '../types/parameters';
 import { WeekDay } from '../utils/timeFrames';
 import {
-    collapseDateRangeParameterValues,
     expandDateRangeParameters,
     getDateRangeDefinedValues,
     getReferencedParameterName,
+    omitDateRangePartValues,
     parseDateRangeDefault,
     resolveDateRange,
     validateDateRangeParameterValues,
+    withDateRangeRuleValues,
 } from './dateRangeParameter';
 
 const resolve = (
@@ -389,6 +390,31 @@ describe('expandDateRangeParameters', () => {
     });
 });
 
+describe('expandDateRangeParameters stored dates', () => {
+    it('resolves the rule again instead of reusing dates sent back with it', () => {
+        const expand = (parameters: ParametersValuesMap) =>
+            expandDateRangeParameters({
+                parameters,
+                definitions: {
+                    period: { label: 'Period', type: 'date_range' },
+                },
+                references: ['period.start'],
+                now: new Date('2026-12-04T10:00:00Z'),
+                timezone: 'UTC',
+                startOfWeek: null,
+            }).parameters;
+        const period = parseDateRangeDefault('inThePast 7 days')!;
+        expect(
+            expand({
+                period,
+                'period.start': '2000-01-01',
+                'period.end': '2000-01-02',
+            }),
+        ).toEqual({ 'period.start': '2026-11-27', 'period.end': '2026-12-04' });
+        expect(expand({ 'period.start': '2000-01-01' })).toEqual({});
+    });
+});
+
 describe('expandDateRangeParameters references', () => {
     const malformed = {
         operator: FilterOperator.IN_THE_CURRENT,
@@ -465,11 +491,11 @@ describe('getReferencedParameterName', () => {
     });
 });
 
-describe('collapseDateRangeParameterValues', () => {
-    it('reports a range once by name and leaves other values alone', () => {
+describe('withDateRangeRuleValues', () => {
+    it('keeps the resolved dates and adds the range rule beside them', () => {
         const period = parseDateRangeDefault('inThePast 7 days')!;
         expect(
-            collapseDateRangeParameterValues(
+            withDateRangeRuleValues(
                 {
                     'period.start': '2026-11-27',
                     'period.end': '2026-12-04',
@@ -478,6 +504,27 @@ describe('collapseDateRangeParameterValues', () => {
                 },
                 { period, 'orders.start': 'x', region: 'EU' },
             ),
+        ).toEqual({
+            'period.start': '2026-11-27',
+            'period.end': '2026-12-04',
+            period,
+            'orders.start': 'x',
+            region: 'EU',
+        });
+    });
+});
+
+describe('omitDateRangePartValues', () => {
+    it('lists each parameter once, dropping the dates beside a range rule', () => {
+        const period = parseDateRangeDefault('inThePast 7 days')!;
+        expect(
+            omitDateRangePartValues({
+                'period.start': '2026-11-27',
+                'period.end': '2026-12-04',
+                period,
+                'orders.start': 'x',
+                region: 'EU',
+            }),
         ).toEqual({ period, 'orders.start': 'x', region: 'EU' });
     });
 });

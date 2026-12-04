@@ -1,5 +1,4 @@
 import {
-    collapseDateRangeParameterValues,
     convertVirtualViewTimestampsToUtc,
     expandDateRangeParameters,
     getFieldFormatOverrideProps,
@@ -8,6 +7,7 @@ import {
     mergeReservedValues,
     resolveReservedParameterValues,
     validateReferencedDateRangeParameterValues,
+    withDateRangeRuleValues,
     type DateZoom,
     type Explore,
     type IntrinsicUserAttributes,
@@ -396,7 +396,7 @@ export class QueryComposer {
         );
         this.compiledQuery = {
             ...compiled,
-            usedParameters: collapseDateRangeParameterValues(
+            usedParameters: withDateRangeRuleValues(
                 compiled.usedParameters,
                 this.context.parameters ?? {},
             ),

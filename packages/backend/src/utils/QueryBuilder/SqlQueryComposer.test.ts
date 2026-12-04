@@ -268,7 +268,7 @@ describe('SqlQueryComposer date_range parameters', () => {
         parameters: { period, region: 'EU' },
     };
 
-    it('substitutes the resolved dates and reports the range as used', () => {
+    it('substitutes the resolved dates and reports them beside the range', () => {
         const composer = new SqlQueryComposer({
             ...rangeArgs,
             dateRangeContext: {
@@ -285,6 +285,8 @@ describe('SqlQueryComposer date_range parameters', () => {
         );
         expect(composer.getMissingParameterReferences()).toEqual([]);
         expect(composer.getUsedParameters()).toEqual({
+            'period.start': '2026-11-20',
+            'period.end': '2026-12-04',
             period,
             region: 'EU',
         });

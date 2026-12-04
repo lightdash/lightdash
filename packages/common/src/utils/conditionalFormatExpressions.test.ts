@@ -1,6 +1,23 @@
+import {
+    parseDateRangeDefault,
+    withDateRangeRuleValues,
+} from '../parameters/dateRangeParameter';
 import { evaluateConditionalFormatExpression } from './conditionalFormatExpressions';
 
 describe('evaluateConditionalFormatExpression', () => {
+    it('compares a range end the query used with an exact date', () => {
+        const used = withDateRangeRuleValues(
+            { 'orders.period.start': '2026-11-27' },
+            { 'orders.period': parseDateRangeDefault('inThePast 7 days')! },
+        );
+        expect(
+            evaluateConditionalFormatExpression(
+                '${ld.parameters.orders.period.start=="2026-11-27"?"$":"€"}0,0',
+                used,
+            ),
+        ).toBe('$0,0');
+    });
+
     describe('simple parameter substitution', () => {
         it('should replace parameter with value using ld.parameters prefix', () => {
             const result = evaluateConditionalFormatExpression(

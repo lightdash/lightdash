@@ -1,4 +1,5 @@
 import {
+    parseDateRangeDefault,
     QuerySourceType,
     type ComposerChartPipelineNode,
 } from '@lightdash/common';
@@ -84,5 +85,19 @@ describe('getComposerChartParameterValues', () => {
                 isRunCurrent: false,
             }),
         ).toEqual({});
+    });
+
+    it('starts a range control at its rule, not the dates stored beside it', () => {
+        const period = parseDateRangeDefault('inThePast 7 days')!;
+        expect(
+            getComposerChartParameterValues({
+                nodes: [orders],
+                usedParameterValuesByNodeId: {
+                    orders: { 'period.start': '2026-11-27', period },
+                },
+                picks: {},
+                isRunCurrent: true,
+            }),
+        ).toEqual({ period });
     });
 });

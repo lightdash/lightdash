@@ -379,6 +379,8 @@ export const getMalformedDateRangeValues = (
         ).filter(([, value]) => !isValidDateRangeParameterValue(value)),
     );
 
+const dateRangePartPattern = /^(.+)\.(?:start|end)$/;
+
 /**
  * Values and definitions as SQL reads them: each range value replaced by its
  * `.start` and `.end` dates, resolved now in `timezone`. Throws on a value
@@ -410,6 +412,10 @@ export const expandDateRangeParameters = ({
     const parts: ParametersValuesMap = {};
     const others: ParametersValuesMap = {};
     Object.entries(parameters).forEach(([name, value]) => {
+        const partOf = dateRangePartPattern.exec(name)?.[1];
+        // Dates sent back from an earlier run never stand in for the rule
+        if (partOf !== undefined && definitions[partOf]?.type === 'date_range')
+            return;
         if (!isDateRangeParameterValue(value)) {
             others[name] = value;
             return;
@@ -434,21 +440,31 @@ export const expandDateRangeParameters = ({
     };
 };
 
-/**
- * Used values as clients see them: a range's resolved `.start`/`.end` dates
- * reported once, as the range value `parameters` gave the parameter.
- */
-export const collapseDateRangeParameterValues = (
+/** Used values with each range's rule stored beside the resolved `.start`/`.end` dates the query read. */
+export const withDateRangeRuleValues = (
     usedParameters: ParametersValuesMap,
     parameters: ParametersValuesMap,
 ): ParametersValuesMap =>
     Object.entries(usedParameters).reduce<ParametersValuesMap>(
         (acc, [key, value]) => {
-            const name = /^(.+)\.(?:start|end)$/.exec(key)?.[1];
+            const name = dateRangePartPattern.exec(key)?.[1];
             const range = name === undefined ? undefined : parameters[name];
             return name !== undefined && isDateRangeParameterValue(range)
-                ? { ...acc, [name]: range }
+                ? { ...acc, [key]: value, [name]: range }
                 : { ...acc, [key]: value };
         },
         {},
+    );
+
+/** One value per parameter: drops the resolved dates stored beside a range rule. */
+export const omitDateRangePartValues = (
+    values: ParametersValuesMap,
+): ParametersValuesMap =>
+    Object.fromEntries(
+        Object.entries(values).filter(([key]) => {
+            const name = dateRangePartPattern.exec(key)?.[1];
+            return (
+                name === undefined || !isDateRangeParameterValue(values[name])
+            );
+        }),
     );

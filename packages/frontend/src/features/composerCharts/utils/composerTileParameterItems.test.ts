@@ -2,6 +2,7 @@ import {
     DashboardTileParameterSource,
     QuerySourceType,
     type ComposerChartPipelineNode,
+    type DateRangeParameterValue,
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import { getComposerTileParameterItems } from './composerTileParameterItems';
@@ -76,5 +77,27 @@ describe('getComposerTileParameterItems', () => {
             ['Orders', 'EU', DashboardTileParameterSource.CHART],
             ['Tagged', 'US', DashboardTileParameterSource.DEFAULT],
         ]);
+    });
+
+    it('lists a range once, not the dates stored beside its rule', () => {
+        const period = {
+            operator: 'inThePast',
+            values: [7],
+            settings: { unitOfTime: 'days', completed: false },
+        } as DateRangeParameterValue;
+        const items = getComposerTileParameterItems({
+            nodes: [orders],
+            usedParameterValuesByNodeId: {
+                orders: {
+                    'period.start': '2026-11-27',
+                    'period.end': '2026-12-04',
+                    period,
+                },
+            },
+            definitions: { period: { label: 'Period', type: 'date_range' } },
+            dashboardValues: {},
+            excludedKeys: [],
+        });
+        expect(items.map(({ key }) => key)).toEqual(['period']);
     });
 });
