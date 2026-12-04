@@ -34,6 +34,7 @@ import {
     ProjectMemberRole,
     ServiceAccountScope,
     SpaceMemberRole,
+    UpdateProject,
     USER_MANAGED_EXPLORE_TYPES,
     WarehouseConnectionError,
     WarehouseTypes,
@@ -622,53 +623,45 @@ describe('ProjectModel', () => {
             ).rejects.toThrow(new NotFoundError('Cannot find dbt source'));
         });
     });
-    describe('a project update that removes its own dbt source', () => {
-        const firstSourceUuid = 'first-source';
+    describe("a project update and the copy of the first source's dbt connection", () => {
         const table = (name: string) => (query: RawQuery) =>
             query.sql.includes(`"${name}"`);
         const isProjectSave = (query: RawQuery) =>
             table(ProjectTableName)(query) && query.sql.includes('"name"');
-        const disconnected = (warehouseType: WarehouseTypes) => ({
+        const saved = (
+            dbtConnection: UpdateProject['dbtConnection'],
+            warehouseType: WarehouseTypes,
+        ): UpdateProject => ({
             name: expectedProject.name,
-            dbtConnection: { type: DbtProjectType.NONE as const },
+            dbtConnection,
             dbtVersion: expectedProject.dbtVersion,
             warehouseConnection: {
                 type: warehouseType,
             } as CreateWarehouseCredentials,
         });
+        const githubConnection: DbtGithubProjectConfig = {
+            type: DbtProjectType.GITHUB,
+            authorization_method: 'personal_access_token',
+            personal_access_token: 'new-token',
+            repository: 'acme/analytics',
+            branch: 'main',
+            project_sub_path: '/',
+        };
+        const primaryRowWrites = () =>
+            tracker.history.all.filter(
+                (query) =>
+                    table('project_dbt_sources')(query) &&
+                    query.method !== 'select',
+            );
 
         beforeEach(() => {
             vi.spyOn(
                 model,
                 'getWarehouseCredentialsForProject',
             ).mockRejectedValue(new NotFoundError('No warehouse credentials'));
-            tracker.on
-                .select((query) =>
-                    query.sql.includes('pg_try_advisory_xact_lock'),
-                )
-                .response({ rows: [{ locked: true }] });
-            tracker.on.insert(table('cached_explores')).response([]);
-            tracker.on.select(table('cached_explores')).response([{}]);
-            tracker.on.select(table(CachedExploreTableName)).response([
-                {
-                    name: 'orders',
-                    sourceUuid: firstSourceUuid,
-                    packageName: null,
-                },
-            ]);
-            tracker.on
-                .select(table(ProjectTableName))
-                .response([{ dbt_source_uuid: firstSourceUuid }]);
-            tracker.on.select(table('project_dbt_sources')).response([]);
-            tracker.on.select(table('dbt_source_ref_catalogs')).response([]);
             tracker.on.update(isProjectSave).response([{ project_id: 1 }]);
-            tracker.on.update(table(ProjectTableName)).response(1);
+            tracker.on.update(table('project_dbt_sources')).response(1);
             tracker.on.delete(table('project_dbt_sources')).response(1);
-            tracker.on.delete(table(CachedExploreTableName)).response(1);
-            tracker.on.delete(table('dbt_source_ref_catalogs')).response(1);
-            tracker.on
-                .delete(table(ProjectMergedManifestsTableName))
-                .response(1);
             tracker.on
                 .select(table('warehouse_connections'))
                 .response({ warehouse_type: WarehouseTypes.SNOWFLAKE });
@@ -678,63 +671,95 @@ describe('ProjectModel', () => {
             tracker.on.insert(table('warehouse_credentials')).response([]);
         });
 
-        test('removes the source and its explores in the same transaction as the save', async () => {
+        test('deletes the copy and keeps every explore when the update sets the dbt connection to "none"', async () => {
             await model.update(
                 projectUuid,
-                disconnected(WarehouseTypes.SNOWFLAKE),
+                saved({ type: DbtProjectType.NONE }, WarehouseTypes.SNOWFLAKE),
                 null,
-                firstSourceUuid,
             );
 
             expect(tracker.history.transactions).toHaveLength(1);
             expect(tracker.history.transactions[0].state).toBe('committed');
-            const saved = tracker.history.transactions[0].queries.map(
-                ({ method, sql }) => `${method} ${sql.split(' where ')[0]}`,
-            );
-            expect(saved).toEqual(
-                expect.arrayContaining([
-                    'delete delete from "project_dbt_sources"',
-                    'delete delete from "cached_explore"',
-                    expect.stringMatching(
-                        /^update update "projects" set "name"/,
-                    ),
-                ]),
-            );
-        });
-
-        test('removes nothing when the save is refused', async () => {
-            await expect(
-                model.update(
-                    projectUuid,
-                    disconnected(WarehouseTypes.POSTGRES),
-                    null,
-                    firstSourceUuid,
-                ),
-            ).rejects.toThrow(ConflictError);
-
-            expect(tracker.history.transactions).toHaveLength(1);
-            expect(tracker.history.transactions[0].state).toBe('rolled back');
             expect(
-                tracker.history.delete.every((query) =>
-                    tracker.history.transactions[0].queries.includes(query),
+                primaryRowWrites().map(({ sql, bindings }) => ({
+                    sql,
+                    bindings,
+                })),
+            ).toEqual([
+                {
+                    sql: 'delete from "project_dbt_sources" where "project_uuid" = $1 and "is_primary" = $2',
+                    bindings: [projectUuid, true],
+                },
+            ]);
+            expect(
+                tracker.history.transactions[0].queries.includes(
+                    primaryRowWrites()[0],
                 ),
             ).toBe(true);
-            expect(tracker.history.delete.length).toBeGreaterThan(0);
-        });
-
-        test('leaves the sources alone when no source is removed', async () => {
-            await model.update(
-                projectUuid,
-                disconnected(WarehouseTypes.SNOWFLAKE),
-                null,
-            );
-
-            expect(tracker.history.delete).toHaveLength(0);
+            expect(
+                tracker.history.delete.filter(
+                    (query) => !table('project_dbt_sources')(query),
+                ),
+            ).toEqual([]);
             expect(
                 tracker.history.select.some((query) =>
                     query.sql.includes('pg_try_advisory_xact_lock'),
                 ),
             ).toBe(false);
+        });
+
+        test('writes the saved dbt connection into the copy in the same transaction', async () => {
+            await model.update(
+                projectUuid,
+                saved(githubConnection, WarehouseTypes.SNOWFLAKE),
+                null,
+            );
+
+            expect(tracker.history.transactions[0].state).toBe('committed');
+            expect(encryptionUtilMock.encrypt).toHaveBeenCalledWith(
+                JSON.stringify(githubConnection),
+            );
+            expect(
+                primaryRowWrites().map(({ sql, bindings }) => ({
+                    sql,
+                    bindings,
+                })),
+            ).toEqual([
+                {
+                    sql: 'update "project_dbt_sources" set "dbt_connection_type" = $1, "dbt_connection" = $2, "updated_at" = $3 where "project_uuid" = $4 and "is_primary" = $5',
+                    bindings: [
+                        DbtProjectType.GITHUB,
+                        Buffer.from('encrypted'),
+                        expect.any(Date),
+                        projectUuid,
+                        true,
+                    ],
+                },
+            ]);
+            expect(
+                tracker.history.transactions[0].queries.includes(
+                    primaryRowWrites()[0],
+                ),
+            ).toBe(true);
+        });
+
+        test('leaves the copy unchanged when the save is refused', async () => {
+            await expect(
+                model.update(
+                    projectUuid,
+                    saved(githubConnection, WarehouseTypes.POSTGRES),
+                    null,
+                ),
+            ).rejects.toThrow(ConflictError);
+
+            expect(tracker.history.transactions).toHaveLength(1);
+            expect(tracker.history.transactions[0].state).toBe('rolled back');
+            expect(primaryRowWrites()).toHaveLength(1);
+            expect(
+                tracker.history.transactions[0].queries.includes(
+                    primaryRowWrites()[0],
+                ),
+            ).toBe(true);
         });
     });
 
@@ -2287,6 +2312,9 @@ describe('ProjectModel', () => {
             .update(({ sql }) => sql.includes('projects'))
             .response([{ project_id: 1 }]);
         tracker.on
+            .update(({ sql }) => sql.includes('project_dbt_sources'))
+            .response(0);
+        tracker.on
             .select(({ sql }) => sql.includes('warehouse_connections'))
             .response(undefined);
         tracker.on.select('warehouse_credentials').response(undefined);
@@ -2321,6 +2349,9 @@ describe('ProjectModel', () => {
         tracker.on
             .update(({ sql }) => sql.includes('projects'))
             .response([{ project_id: 1 }]);
+        tracker.on
+            .update(({ sql }) => sql.includes('project_dbt_sources'))
+            .response(0);
         tracker.on
             .select(({ sql }) => sql.includes('warehouse_connections'))
             .response(undefined);

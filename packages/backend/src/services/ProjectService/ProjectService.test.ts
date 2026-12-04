@@ -31243,16 +31243,12 @@ describe('per-source compile state', () => {
         const save = async ({
             enabled,
             savedProject = projectWithSensitiveFields,
-            refusal,
         }: {
             enabled: boolean;
             savedProject?: typeof projectWithSensitiveFields;
-            refusal?: Error;
         }) => {
             const removeDbtSourceAndItsExplores = vi.fn(async () => undefined);
-            const update = vi.fn(async () => {
-                if (refusal) throw refusal;
-            });
+            const update = vi.fn(async () => undefined);
             const service = getMockedProjectService(
                 lightdashConfigWithGoogleOAuthMock,
                 {
@@ -31270,58 +31266,26 @@ describe('per-source compile state', () => {
                     testAndCompileProject: vi.fn(async () => undefined),
                 },
             });
-            const result = service
-                .updateAndScheduleAsyncWork(
-                    savedProject.projectUuid,
-                    developerAccount,
-                    {
-                        name: savedProject.name,
-                        dbtConnection: { type: DbtProjectType.NONE },
-                        dbtVersion: savedProject.dbtVersion,
-                        warehouseConnection: warehouseClientMock.credentials,
-                    } as never,
-                    RequestMethod.WEB_APP,
-                )
-                .then(
-                    () => undefined,
-                    (error: unknown) => error,
-                );
-            return {
-                removeDbtSourceAndItsExplores,
-                update,
-                error: await result,
-            };
+            const info = vi.spyOn(
+                (service as unknown as { logger: { info: () => void } }).logger,
+                'info',
+            );
+            await service.updateAndScheduleAsyncWork(
+                savedProject.projectUuid,
+                developerAccount,
+                {
+                    name: savedProject.name,
+                    dbtConnection: { type: DbtProjectType.NONE },
+                    dbtVersion: savedProject.dbtVersion,
+                    warehouseConnection: warehouseClientMock.credentials,
+                } as never,
+                RequestMethod.WEB_APP,
+            );
+            return { removeDbtSourceAndItsExplores, update, info };
         };
 
-        test('removes the first source and its explores in the same save as the project', async () => {
-            const { removeDbtSourceAndItsExplores, update, error } = await save(
-                { enabled: true },
-            );
-
-            expect(error).toBeUndefined();
-            expect(update).toHaveBeenCalledWith(
-                projectWithSensitiveFields.projectUuid,
-                expect.objectContaining({
-                    dbtConnection: { type: DbtProjectType.NONE },
-                }),
-                developerAccount.user.id,
-                'primary-source-uuid',
-            );
-            expect(removeDbtSourceAndItsExplores).not.toHaveBeenCalled();
-        });
-
-        test('removes nothing when the save is refused', async () => {
-            const refusal = new ConflictError('The save is refused');
-            const { removeDbtSourceAndItsExplores, error } = await save({
-                enabled: true,
-                refusal,
-            });
-
-            expect(error).toBe(refusal);
-            expect(removeDbtSourceAndItsExplores).not.toHaveBeenCalled();
-        });
-
         test.each([
+            { name: 'the flag is on', enabled: true },
             { name: 'the flag is off', enabled: false },
             {
                 name: 'the project already has no dbt connection',
@@ -31341,7 +31305,7 @@ describe('per-source compile state', () => {
                 },
             },
         ])(
-            'keeps the explores when $name',
+            'keeps the explores of the first source when $name',
             async ({ enabled, savedProject }) => {
                 const { removeDbtSourceAndItsExplores, update } = await save({
                     enabled,
@@ -31351,10 +31315,43 @@ describe('per-source compile state', () => {
                 expect(removeDbtSourceAndItsExplores).not.toHaveBeenCalled();
                 expect(update).toHaveBeenCalledWith(
                     projectWithSensitiveFields.projectUuid,
-                    expect.anything(),
+                    expect.objectContaining({
+                        dbtConnection: { type: DbtProjectType.NONE },
+                    }),
                     developerAccount.user.id,
                 );
             },
         );
+
+        test.each([true, false])(
+            'logs that the project moves to CLI deploys and keeps its explores (flag %s)',
+            async (enabled) => {
+                const { info } = await save({ enabled });
+
+                expect(info).toHaveBeenCalledWith(
+                    'Project dbt connection set to "none": its explores stay until the next CLI deploy',
+                    {
+                        projectUuid: projectWithSensitiveFields.projectUuid,
+                        previousDbtConnectionType:
+                            projectWithSensitiveFields.dbtConnection.type,
+                    },
+                );
+            },
+        );
+
+        test('does not log a move to CLI deploys when the project already has no dbt connection', async () => {
+            const { info } = await save({
+                enabled: true,
+                savedProject: {
+                    ...projectWithSensitiveFields,
+                    dbtConnection: { type: DbtProjectType.NONE as const },
+                },
+            });
+
+            expect(info).not.toHaveBeenCalledWith(
+                expect.stringContaining('Project dbt connection set to'),
+                expect.anything(),
+            );
+        });
     });
 });
