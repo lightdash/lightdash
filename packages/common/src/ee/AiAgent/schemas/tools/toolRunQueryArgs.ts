@@ -68,9 +68,17 @@ const dateRangeParameterValueSchema = z
         z
             .object({
                 operator: z.literal(FilterOperator.IN_THE_CURRENT),
-                values: z.array(z.number()).length(1).describe('Always [1].'),
+                values: z.array(z.literal(1)).length(1).describe('Always [1].'),
                 settings: z
-                    .object({ unitOfTime: dateRangeUnitSchema })
+                    .object({
+                        // There is no current day
+                        unitOfTime: z.enum([
+                            UnitOfTime.weeks,
+                            UnitOfTime.months,
+                            UnitOfTime.quarters,
+                            UnitOfTime.years,
+                        ]),
+                    })
                     .strict(),
             })
             .strict(),

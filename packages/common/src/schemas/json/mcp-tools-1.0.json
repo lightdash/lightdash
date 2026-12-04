@@ -1920,7 +1920,6 @@
                                                                                         "properties": {
                                                                                             "unitOfTime": {
                                                                                                 "enum": [
-                                                                                                    "days",
                                                                                                     "weeks",
                                                                                                     "months",
                                                                                                     "quarters",
@@ -1937,6 +1936,7 @@
                                                                                     "values": {
                                                                                         "description": "Always [1].",
                                                                                         "items": {
+                                                                                            "const": 1,
                                                                                             "type": "number"
                                                                                         },
                                                                                         "maxItems": 1,
@@ -4022,7 +4022,6 @@
                                                                                 "properties": {
                                                                                     "unitOfTime": {
                                                                                         "enum": [
-                                                                                            "days",
                                                                                             "weeks",
                                                                                             "months",
                                                                                             "quarters",
@@ -4039,6 +4038,7 @@
                                                                             "values": {
                                                                                 "description": "Always [1].",
                                                                                 "items": {
+                                                                                    "const": 1,
                                                                                     "type": "number"
                                                                                 },
                                                                                 "maxItems": 1,
@@ -9745,7 +9745,6 @@
                                                                     "properties": {
                                                                         "unitOfTime": {
                                                                             "enum": [
-                                                                                "days",
                                                                                 "weeks",
                                                                                 "months",
                                                                                 "quarters",
@@ -9762,6 +9761,7 @@
                                                                 "values": {
                                                                     "description": "Always [1].",
                                                                     "items": {
+                                                                        "const": 1,
                                                                         "type": "number"
                                                                     },
                                                                     "maxItems": 1,

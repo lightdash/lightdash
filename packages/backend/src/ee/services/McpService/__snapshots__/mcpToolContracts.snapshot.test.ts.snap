@@ -997,7 +997,6 @@ A result holds every row of the terminal node. While it is running, call get_que
                                       "properties": {
                                         "unitOfTime": {
                                           "enum": [
-                                            "days",
                                             "weeks",
                                             "months",
                                             "quarters",
@@ -1014,6 +1013,7 @@ A result holds every row of the terminal node. While it is running, call get_que
                                     "values": {
                                       "description": "Always [1].",
                                       "items": {
+                                        "const": 1,
                                         "type": "number",
                                       },
                                       "maxItems": 1,
@@ -2735,7 +2735,6 @@ Use a metric's default time dimension unless the user asks for a different one.
                                             "properties": {
                                               "unitOfTime": {
                                                 "enum": [
-                                                  "days",
                                                   "weeks",
                                                   "months",
                                                   "quarters",
@@ -2752,6 +2751,7 @@ Use a metric's default time dimension unless the user asks for a different one.
                                           "values": {
                                             "description": "Always [1].",
                                             "items": {
+                                              "const": 1,
                                               "type": "number",
                                             },
                                             "maxItems": 1,
@@ -9140,7 +9140,6 @@ Example B — "Revenue by month with year-over-year comparison"
                                   "properties": {
                                     "unitOfTime": {
                                       "enum": [
-                                        "days",
                                         "weeks",
                                         "months",
                                         "quarters",
@@ -9157,6 +9156,7 @@ Example B — "Revenue by month with year-over-year comparison"
                                 "values": {
                                   "description": "Always [1].",
                                   "items": {
+                                    "const": 1,
                                     "type": "number",
                                   },
                                   "maxItems": 1,
@@ -15752,7 +15752,6 @@ Example B — "Revenue by month with year-over-year comparison"
                               "properties": {
                                 "unitOfTime": {
                                   "enum": [
-                                    "days",
                                     "weeks",
                                     "months",
                                     "quarters",
@@ -15769,6 +15768,7 @@ Example B — "Revenue by month with year-over-year comparison"
                             "values": {
                               "description": "Always [1].",
                               "items": {
+                                "const": 1,
                                 "type": "number",
                               },
                               "maxItems": 1,

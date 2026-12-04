@@ -643,6 +643,22 @@ describe('parameterValueSchema', () => {
                 settings: null,
             },
         ],
+        [
+            'the current day',
+            {
+                operator: FilterOperator.IN_THE_CURRENT,
+                values: [1],
+                settings: { unitOfTime: UnitOfTime.days },
+            },
+        ],
+        [
+            'a current range of more than one period',
+            {
+                operator: FilterOperator.IN_THE_CURRENT,
+                values: [2],
+                settings: { unitOfTime: UnitOfTime.weeks },
+            },
+        ],
     ])('rejects %s', (_label, value) => {
         expect(parameterValueSchema.safeParse(value).success).toBe(false);
     });

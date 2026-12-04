@@ -6204,7 +6204,6 @@ Example B — "Revenue by month with year-over-year comparison"
                               "properties": {
                                 "unitOfTime": {
                                   "enum": [
-                                    "days",
                                     "weeks",
                                     "months",
                                     "quarters",
@@ -6221,6 +6220,7 @@ Example B — "Revenue by month with year-over-year comparison"
                             "values": {
                               "description": "Always [1].",
                               "items": {
+                                "const": 1,
                                 "type": "number",
                               },
                               "maxItems": 1,
@@ -18021,7 +18021,6 @@ Example B — "Revenue by month with year-over-year comparison"
                         "properties": {
                           "unitOfTime": {
                             "enum": [
-                              "days",
                               "weeks",
                               "months",
                               "quarters",
@@ -18038,6 +18037,7 @@ Example B — "Revenue by month with year-over-year comparison"
                       "values": {
                         "description": "Always [1].",
                         "items": {
+                          "const": 1,
                           "type": "number",
                         },
                         "maxItems": 1,
@@ -18383,7 +18383,6 @@ All branches of an IF must return the same type.",
                                             "properties": {
                                               "unitOfTime": {
                                                 "enum": [
-                                                  "days",
                                                   "weeks",
                                                   "months",
                                                   "quarters",
@@ -18400,6 +18399,7 @@ All branches of an IF must return the same type.",
                                           "values": {
                                             "description": "Always [1].",
                                             "items": {
+                                              "const": 1,
                                               "type": "number",
                                             },
                                             "maxItems": 1,
@@ -18540,7 +18540,6 @@ All branches of an IF must return the same type.",
                                             "properties": {
                                               "unitOfTime": {
                                                 "enum": [
-                                                  "days",
                                                   "weeks",
                                                   "months",
                                                   "quarters",
@@ -18557,6 +18556,7 @@ All branches of an IF must return the same type.",
                                           "values": {
                                             "description": "Always [1].",
                                             "items": {
+                                              "const": 1,
                                               "type": "number",
                                             },
                                             "maxItems": 1,
@@ -18905,7 +18905,6 @@ All branches of an IF must return the same type.",
                                             "properties": {
                                               "unitOfTime": {
                                                 "enum": [
-                                                  "days",
                                                   "weeks",
                                                   "months",
                                                   "quarters",
@@ -18922,6 +18921,7 @@ All branches of an IF must return the same type.",
                                           "values": {
                                             "description": "Always [1].",
                                             "items": {
+                                              "const": 1,
                                               "type": "number",
                                             },
                                             "maxItems": 1,
@@ -19062,7 +19062,6 @@ All branches of an IF must return the same type.",
                                             "properties": {
                                               "unitOfTime": {
                                                 "enum": [
-                                                  "days",
                                                   "weeks",
                                                   "months",
                                                   "quarters",
@@ -19079,6 +19078,7 @@ All branches of an IF must return the same type.",
                                           "values": {
                                             "description": "Always [1].",
                                             "items": {
+                                              "const": 1,
                                               "type": "number",
                                             },
                                             "maxItems": 1,
@@ -20611,7 +20611,6 @@ Earlier nodes: a node id names one node for the whole thread. A node reads a nod
                                       "properties": {
                                         "unitOfTime": {
                                           "enum": [
-                                            "days",
                                             "weeks",
                                             "months",
                                             "quarters",
@@ -20628,6 +20627,7 @@ Earlier nodes: a node id names one node for the whole thread. A node reads a nod
                                     "values": {
                                       "description": "Always [1].",
                                       "items": {
+                                        "const": 1,
                                         "type": "number",
                                       },
                                       "maxItems": 1,
@@ -21522,7 +21522,6 @@ Earlier nodes: a node id names one node for the whole thread. A node reads a nod
                                       "properties": {
                                         "unitOfTime": {
                                           "enum": [
-                                            "days",
                                             "weeks",
                                             "months",
                                             "quarters",
@@ -21539,6 +21538,7 @@ Earlier nodes: a node id names one node for the whole thread. A node reads a nod
                                     "values": {
                                       "description": "Always [1].",
                                       "items": {
+                                        "const": 1,
                                         "type": "number",
                                       },
                                       "maxItems": 1,
@@ -21679,7 +21679,6 @@ Earlier nodes: a node id names one node for the whole thread. A node reads a nod
                                       "properties": {
                                         "unitOfTime": {
                                           "enum": [
-                                            "days",
                                             "weeks",
                                             "months",
                                             "quarters",
@@ -21696,6 +21695,7 @@ Earlier nodes: a node id names one node for the whole thread. A node reads a nod
                                     "values": {
                                       "description": "Always [1].",
                                       "items": {
+                                        "const": 1,
                                         "type": "number",
                                       },
                                       "maxItems": 1,
@@ -25020,7 +25020,6 @@ Use a metric's default time dimension unless the user asks for a different one.
                                                   "properties": {
                                                     "unitOfTime": {
                                                       "enum": [
-                                                        "days",
                                                         "weeks",
                                                         "months",
                                                         "quarters",
@@ -25037,6 +25036,7 @@ Use a metric's default time dimension unless the user asks for a different one.
                                                 "values": {
                                                   "description": "Always [1].",
                                                   "items": {
+                                                    "const": 1,
                                                     "type": "number",
                                                   },
                                                   "maxItems": 1,
@@ -27950,7 +27950,6 @@ Example B — "Revenue by month with year-over-year comparison"
                       "properties": {
                         "unitOfTime": {
                           "enum": [
-                            "days",
                             "weeks",
                             "months",
                             "quarters",
@@ -27967,6 +27966,7 @@ Example B — "Revenue by month with year-over-year comparison"
                     "values": {
                       "description": "Always [1].",
                       "items": {
+                        "const": 1,
                         "type": "number",
                       },
                       "maxItems": 1,
@@ -28312,7 +28312,6 @@ All branches of an IF must return the same type.",
                                           "properties": {
                                             "unitOfTime": {
                                               "enum": [
-                                                "days",
                                                 "weeks",
                                                 "months",
                                                 "quarters",
@@ -28329,6 +28328,7 @@ All branches of an IF must return the same type.",
                                         "values": {
                                           "description": "Always [1].",
                                           "items": {
+                                            "const": 1,
                                             "type": "number",
                                           },
                                           "maxItems": 1,
@@ -28469,7 +28469,6 @@ All branches of an IF must return the same type.",
                                           "properties": {
                                             "unitOfTime": {
                                               "enum": [
-                                                "days",
                                                 "weeks",
                                                 "months",
                                                 "quarters",
@@ -28486,6 +28485,7 @@ All branches of an IF must return the same type.",
                                         "values": {
                                           "description": "Always [1].",
                                           "items": {
+                                            "const": 1,
                                             "type": "number",
                                           },
                                           "maxItems": 1,
@@ -28834,7 +28834,6 @@ All branches of an IF must return the same type.",
                                           "properties": {
                                             "unitOfTime": {
                                               "enum": [
-                                                "days",
                                                 "weeks",
                                                 "months",
                                                 "quarters",
@@ -28851,6 +28850,7 @@ All branches of an IF must return the same type.",
                                         "values": {
                                           "description": "Always [1].",
                                           "items": {
+                                            "const": 1,
                                             "type": "number",
                                           },
                                           "maxItems": 1,
@@ -28991,7 +28991,6 @@ All branches of an IF must return the same type.",
                                           "properties": {
                                             "unitOfTime": {
                                               "enum": [
-                                                "days",
                                                 "weeks",
                                                 "months",
                                                 "quarters",
@@ -29008,6 +29007,7 @@ All branches of an IF must return the same type.",
                                         "values": {
                                           "description": "Always [1].",
                                           "items": {
+                                            "const": 1,
                                             "type": "number",
                                           },
                                           "maxItems": 1,
