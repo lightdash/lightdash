@@ -1,4 +1,4 @@
-import { DbtProjectType } from '@lightdash/common';
+import { DbtProjectType, NotFoundError } from '@lightdash/common';
 import knex, { type Knex } from 'knex';
 import { getTracker, MockClient, type Tracker } from 'knex-mock-client';
 import {
@@ -7,6 +7,7 @@ import {
 } from '../database/entities/projectDbtSources';
 import { type EncryptionUtil } from '../utils/EncryptionUtil/EncryptionUtil';
 import { ProjectDbtSourcesModel } from './ProjectDbtSourcesModel';
+import { respondWithMatchingRows } from './ProjectDbtSourcesModel.mock';
 
 describe('ProjectDbtSourcesModel', () => {
     const upstreamProjectUuid = '11111111-1111-4111-8111-111111111111';
@@ -71,6 +72,7 @@ describe('ProjectDbtSourcesModel', () => {
 
         expect(tracker.history.select[0].bindings).toEqual([
             upstreamProjectUuid,
+            false,
         ]);
         expect(tracker.history.insert[0].bindings).toEqual([
             githubCiphertext,
@@ -95,5 +97,141 @@ describe('ProjectDbtSourcesModel', () => {
         );
         expect(encryptionUtil.decrypt).not.toHaveBeenCalled();
         expect(encryptionUtil.encrypt).not.toHaveBeenCalled();
+    });
+
+    describe("with a row for the project's own dbt source", () => {
+        const primaryRow: DbProjectDbtSource & {
+            warehouse_connection_uuid: string | null;
+        } = {
+            project_dbt_source_uuid: '55555555-5555-4555-8555-555555555555',
+            project_uuid: upstreamProjectUuid,
+            name: 'dbt_project',
+            is_primary: true,
+            precedence: 0,
+            dbt_connection_type: DbtProjectType.GITHUB,
+            dbt_connection: Buffer.from('primary-source-ciphertext'),
+            warehouse_database: null,
+            warehouse_schema: null,
+            warehouse_connection_uuid: null,
+            created_at: createdAt,
+            updated_at: updatedAt,
+        };
+        const boundSources = sources.map((source) => ({
+            ...source,
+            warehouse_connection_uuid: null,
+        }));
+
+        beforeEach(() => {
+            vi.mocked(encryptionUtil.decrypt).mockReturnValue(
+                JSON.stringify({ type: DbtProjectType.NONE }),
+            );
+        });
+
+        it('lists only the added sources', async () => {
+            tracker.on
+                .select(ProjectDbtSourcesTableName)
+                .response(respondWithMatchingRows([primaryRow, ...sources]));
+
+            const listed = await model.getSources(upstreamProjectUuid);
+
+            expect(listed.map((source) => source.name)).toEqual([
+                'finance_models',
+                'marketing_models',
+            ]);
+        });
+
+        it('reports no added sources when only that row exists', async () => {
+            tracker.on
+                .select(ProjectDbtSourcesTableName)
+                .response(respondWithMatchingRows([primaryRow]));
+
+            await expect(
+                model.getSources(upstreamProjectUuid),
+            ).resolves.toEqual([]);
+            await expect(model.hasSources(upstreamProjectUuid)).resolves.toBe(
+                false,
+            );
+            await expect(
+                model.getSourcesWithBindings(upstreamProjectUuid),
+            ).resolves.toEqual([]);
+        });
+
+        it('lists only the added sources with their bindings', async () => {
+            tracker.on
+                .select(ProjectDbtSourcesTableName)
+                .response(
+                    respondWithMatchingRows([primaryRow, ...boundSources]),
+                );
+
+            const listed =
+                await model.getSourcesWithBindings(upstreamProjectUuid);
+
+            expect(listed.map((source) => source.name)).toEqual([
+                'finance_models',
+                'marketing_models',
+            ]);
+        });
+
+        it('does not find that row as an added source', async () => {
+            tracker.on
+                .select(ProjectDbtSourcesTableName)
+                .response(respondWithMatchingRows([primaryRow]));
+
+            await expect(
+                model.getSource(primaryRow.project_dbt_source_uuid),
+            ).rejects.toBeInstanceOf(NotFoundError);
+        });
+
+        it('does not copy that row into a preview', async () => {
+            tracker.on
+                .select(ProjectDbtSourcesTableName)
+                .response(respondWithMatchingRows([primaryRow, ...sources]));
+            tracker.on.insert(ProjectDbtSourcesTableName).response([]);
+
+            await model.copySources(upstreamProjectUuid, previewProjectUuid);
+
+            expect(tracker.history.insert).toHaveLength(1);
+            expect(tracker.history.insert[0].bindings).not.toContain(true);
+            expect(tracker.history.insert[0].bindings).not.toContain(
+                'dbt_project',
+            );
+        });
+
+        it('copies nothing into a preview when only that row exists', async () => {
+            tracker.on
+                .select(ProjectDbtSourcesTableName)
+                .response(respondWithMatchingRows([primaryRow]));
+            tracker.on.insert(ProjectDbtSourcesTableName).response([]);
+
+            await model.copySources(upstreamProjectUuid, previewProjectUuid);
+            await model.copySourcesWithConnectionMap(
+                upstreamProjectUuid,
+                previewProjectUuid,
+                new Map(),
+            );
+
+            expect(tracker.history.insert).toHaveLength(0);
+        });
+
+        it('does not copy that row into a multi-connection preview', async () => {
+            tracker.on
+                .select(ProjectDbtSourcesTableName)
+                .response(
+                    respondWithMatchingRows([primaryRow, ...boundSources]),
+                );
+            tracker.on.insert(ProjectDbtSourcesTableName).response([]);
+
+            await model.copySourcesWithConnectionMap(
+                upstreamProjectUuid,
+                previewProjectUuid,
+                new Map(),
+            );
+
+            expect(tracker.history.insert).toHaveLength(1);
+            expect(tracker.history.insert[0].bindings).not.toContain(true);
+            expect(tracker.history.insert[0].bindings).not.toContain(
+                'dbt_project',
+            );
+        });
     });
 });

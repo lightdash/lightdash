@@ -11,8 +11,12 @@ import {
     UnexpectedServerError,
     WarehouseTypes,
 } from '@lightdash/common';
+import knex from 'knex';
+import { getTracker, MockClient } from 'knex-mock-client';
 import { fromSession } from '../auth/account/account';
 import { buildAccount, defaultSessionUser } from '../auth/account/account.mock';
+import { ProjectDbtSourcesModel } from '../models/ProjectDbtSourcesModel';
+import { respondWithMatchingRows } from '../models/ProjectDbtSourcesModel.mock';
 import { GITHUB_APP_NOT_INSTALLED_MESSAGE } from '../projectAdapters/githubAuthorization';
 import { ProjectDbtSourcesService } from './ProjectDbtSourcesService';
 import { warehouseConnectionCredentials } from './WarehouseConnectionService/warehouseConnectionFixtures.mock';
@@ -230,6 +234,56 @@ describe('ProjectDbtSourcesService', () => {
                 hasCredentialError: false,
                 repository: 'acme/jaffle',
             });
+        });
+
+        it("lists the project's own dbt source once when it has a stored row", async () => {
+            const database = knex({ client: MockClient, dialect: 'pg' });
+            const tracker = getTracker();
+            tracker.reset();
+            tracker.on.select('project_dbt_sources').response(
+                respondWithMatchingRows([
+                    {
+                        project_dbt_source_uuid: primarySourceUuid,
+                        project_uuid: projectUuid,
+                        name: 'dbt_project',
+                        is_primary: true,
+                        precedence: 0,
+                        dbt_connection_type: DbtProjectType.GITHUB,
+                        dbt_connection: Buffer.from('primary-ciphertext'),
+                        warehouse_database: null,
+                        warehouse_schema: null,
+                        created_at: new Date('2026-08-16T00:00:00.000Z'),
+                        updated_at: new Date('2026-08-16T00:00:00.000Z'),
+                    },
+                ]),
+            );
+            const service = new ProjectDbtSourcesService({
+                lightdashConfig: {} as never,
+                analytics: { track: vi.fn() } as never,
+                projectModel: projectModel as never,
+                projectDbtSourcesModel: new ProjectDbtSourcesModel({
+                    database,
+                    encryptionUtil: {
+                        decrypt: () => JSON.stringify(primaryDbtConnection),
+                    } as never,
+                }),
+                githubAppInstallationsModel:
+                    githubAppInstallationsModel as never,
+                featureFlagService,
+            });
+
+            try {
+                const sources = await service.getProjectDbtSources(
+                    adminAccount,
+                    projectUuid,
+                );
+
+                expect(
+                    sources.map((source) => source.projectDbtSourceUuid),
+                ).toEqual([primarySourceUuid]);
+            } finally {
+                tracker.reset();
+            }
         });
     });
 
