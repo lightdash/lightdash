@@ -283,24 +283,71 @@ describe('a name-conflict error explore of an additional source', () => {
         ).toEqual(new Map());
     });
 
-    test("goes with the project's own source while it carries no source", () => {
+    test('belongs to no source while it carries no source', () => {
         expect(
             cachedExploreSourcesForSources(
-                [conflict(null)],
+                [{ ...conflict(null), isError: true }],
+                packages,
+                current,
+                ['marketing', 'primary'],
+                'primary',
+            ),
+        ).toEqual(new Map());
+    });
+});
+
+describe('an error explore that carries no source', () => {
+    const error = (sourceUuid: string | null, packageName: string | null) => ({
+        name: 'broken_orders',
+        sourceUuid,
+        packageName,
+        isError: true,
+    });
+
+    test.each([null, 'core_unknown'])(
+        "is not an explore of the project's own source (package %s)",
+        (packageName) => {
+            expect(
+                cachedExploreSourcesForSources(
+                    [error(null, packageName)],
+                    packages,
+                    current,
+                    ['primary', 'marketing'],
+                    'primary',
+                ),
+            ).toEqual(new Map());
+        },
+    );
+
+    test('still goes with the source that owns its package', () => {
+        expect(
+            cachedExploreSourcesForSources(
+                [error(null, 'campaigns_project')],
                 packages,
                 current,
                 ['marketing'],
                 'primary',
             ),
-        ).toEqual(new Map());
+        ).toEqual(new Map([['broken_orders', 'marketing']]));
+    });
+
+    test('goes with the source it carries', () => {
         expect(
             cachedExploreSourcesForSources(
-                [conflict(null)],
+                [
+                    error('primary', null),
+                    { ...error('marketing', null), name: 'broken_campaigns' },
+                ],
                 packages,
                 current,
-                ['primary'],
+                ['primary', 'marketing'],
                 'primary',
             ),
-        ).toEqual(new Map([['marketing__customers__conflict', 'primary']]));
+        ).toEqual(
+            new Map([
+                ['broken_orders', 'primary'],
+                ['broken_campaigns', 'marketing'],
+            ]),
+        );
     });
 });

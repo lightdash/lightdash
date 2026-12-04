@@ -241,8 +241,17 @@ describe('DbtSourceSetProjectAdapter', () => {
                 deferExploreNaming,
             );
 
+            const withoutErrorSource = (explore: Explore | ExploreError) => {
+                if (!isExploreError(explore)) return explore;
+                const { dbtSourceUuid, ...unstamped } =
+                    explore as ExploreError & { dbtSourceUuid?: string };
+                return unstamped;
+            };
+
             expect(explores).toHaveLength(merged.length);
-            expect(byName(explores)).toEqual(byName(merged));
+            expect(byName(explores.map(withoutErrorSource))).toEqual(
+                byName(merged),
+            );
         },
     );
 
@@ -759,6 +768,53 @@ describe('DbtSourceSetProjectAdapter', () => {
             ]);
         });
     });
+
+    it.each([true, false])(
+        'gives each error explore the source of its model with deferred naming %s',
+        async (deferExploreNaming) => {
+            const broken: SourceManifest = {
+                name: 'broken',
+                precedence: 3,
+                dbtSourceUuid: 'broken-uuid',
+                manifest: manifest('broken', [
+                    model('broken', 'bad_metric', {
+                        meta: {
+                            spotlight: { categories: ['undefined_category'] },
+                        },
+                    }),
+                ]),
+            };
+            const { explores } = await compileIndividually(
+                [shared, broken],
+                deferExploreNaming,
+            );
+
+            expect(
+                explores.filter(isExploreError).map((explore) => ({
+                    uniqueId: explore.dbtModelIdentity?.uniqueId,
+                    dbtSourceUuid: (
+                        explore as ExploreError & { dbtSourceUuid?: string }
+                    ).dbtSourceUuid,
+                    errors: explore.errors.length,
+                })),
+            ).toEqual([
+                {
+                    uniqueId: deferExploreNaming
+                        ? 'model.broken.bad_metric'
+                        : undefined,
+                    dbtSourceUuid: 'broken-uuid',
+                    errors: 1,
+                },
+                {
+                    uniqueId: deferExploreNaming
+                        ? 'model.shared_dimensions.empty_model'
+                        : undefined,
+                    dbtSourceUuid: 'shared-uuid',
+                    errors: 1,
+                },
+            ]);
+        },
+    );
 
     it('fails when no source has models', async () => {
         const { args } = adapterArgs([]);

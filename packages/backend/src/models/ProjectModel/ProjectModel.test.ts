@@ -908,6 +908,36 @@ describe('ProjectModel', () => {
             },
         );
 
+        test("does not count an error explore that carries no source as the project's own", async () => {
+            tracker.reset();
+            tracker.on
+                .select(table(ProjectTableName))
+                .response([{ dbt_source_uuid: firstSourceUuid }]);
+            tracker.on
+                .select(table('project_dbt_sources'))
+                .response([{ project_dbt_source_uuid: marketingSourceUuid }]);
+            tracker.on.select(table('dbt_source_ref_catalogs')).response([]);
+            tracker.on
+                .select(table(CachedExploreTableName))
+                .response([
+                    cachedRow('orders', firstSourceUuid, 'core'),
+                    cachedRow('legacy_orders', null),
+                    { ...cachedRow('broken_orders', null), isError: true },
+                ]);
+
+            await expect(
+                model.countCachedExploresForDbtSource(
+                    projectUuid,
+                    firstSourceUuid,
+                ),
+            ).resolves.toBe(2);
+            expect(
+                tracker.history.select.find((query) =>
+                    table(CachedExploreTableName)(query),
+                )?.sql,
+            ).toContain(`explore->'errors' IS NOT NULL AS "isError"`);
+        });
+
         test('deletes nothing when the additional source is not in the project', async () => {
             tracker.reset();
             tracker.on
