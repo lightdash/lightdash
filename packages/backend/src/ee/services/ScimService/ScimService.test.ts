@@ -1963,6 +1963,34 @@ describe('ScimService', () => {
                 [{ op: 'remove', path: 'members[value eq "a"]' }],
                 ['b'],
             ],
+            [
+                'standard path filter matching the last member',
+                ['a'],
+                [{ op: 'remove', path: 'members[value eq "a"]' }],
+                [],
+            ],
+            ['no filter', ['a', 'b'], [{ op: 'remove', path: 'members' }], []],
+            [
+                'no filter and a null value',
+                ['a', 'b'],
+                [{ op: 'remove', path: 'members', value: null }],
+                [],
+            ],
+            [
+                'empty value list',
+                ['a', 'b'],
+                [{ op: 'remove', path: 'members', value: [] }],
+                ['a', 'b'],
+            ],
+            [
+                'path filter after the group is already empty',
+                ['a'],
+                [
+                    { op: 'remove', path: 'members' },
+                    { op: 'remove', path: 'members[value eq "a"]' },
+                ],
+                [],
+            ],
         ])(
             'should remove members: %s',
             async (_, memberUuids, operations, expected) => {
