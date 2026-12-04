@@ -3064,6 +3064,49 @@ describe('in the current period bounds (toDate / excludeToday)', () => {
         },
     );
 
+    test('the next completed day is tomorrow when 23:30 tomorrow is skipped', () => {
+        vi.setSystemTime(new Date('2027-03-27T01:30:00Z').getTime());
+        expect(
+            renderDateFilterSql({
+                dimensionSql: 'event_date',
+                filter: {
+                    id: 'id',
+                    target: {},
+                    operator: FilterOperator.IN_THE_NEXT,
+                    values: [1],
+                    settings: { unitOfTime: UnitOfTime.days, completed: true },
+                },
+                adapterType: SupportedDbtAdapter.POSTGRES,
+                timezone: 'America/Nuuk',
+                boundaryDateFormatter:
+                    createBoundaryDateFormatter('America/Nuuk'),
+            }),
+        ).toBe(
+            "((event_date) >= ('2027-03-27') AND (event_date) < ('2027-03-28'))",
+        );
+    });
+
+    test('the current hour is not empty when half an hour repeats', () => {
+        vi.setSystemTime(new Date('2020-04-04T14:45:00Z').getTime());
+        expect(
+            renderDateFilterSql({
+                dimensionSql: 'event_date',
+                filter: {
+                    id: 'id',
+                    target: {},
+                    operator: FilterOperator.IN_THE_CURRENT,
+                    values: [1],
+                    settings: { unitOfTime: UnitOfTime.hours },
+                },
+                adapterType: SupportedDbtAdapter.POSTGRES,
+                timezone: 'Australia/Lord_Howe',
+                boundaryDateFormatter: formatTimestamp,
+            }),
+        ).toBe(
+            "((event_date) >= ('2020-04-04 14:00:00+00:00') AND (event_date) <= ('2020-04-04 14:59:59+00:00'))",
+        );
+    });
+
     test('today is computed in the query timezone', () => {
         vi.setSystemTime(new Date('04 Apr 2020 23:30:00 GMT').getTime());
         expect(

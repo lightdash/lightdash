@@ -16,6 +16,7 @@ import {
 import {
     FilterOperator,
     getCurrentPeriodBounds,
+    getUnitsOfTimeGreaterOrEqual,
     isDateFilterRule,
     isFilterTarget,
     isMetricFilterTarget,
@@ -37,6 +38,15 @@ import {
 } from '../utils/timeFrames';
 
 export const DEFAULT_FILTER_CASE_SENSITIVE = true;
+
+const isSubDayUnit = (unit: UnitOfTime): boolean =>
+    !getUnitsOfTimeGreaterOrEqual(UnitOfTime.days).includes(unit);
+
+// Truncates first: adding a day to 23:30 can land in a skipped hour and move past midnight.
+const startOfNextPeriod = (date: moment.Moment, unit: UnitOfTime) =>
+    isSubDayUnit(unit)
+        ? date.clone().add(1, unit).startOf(unit)
+        : date.clone().startOf(unit).add(1, unit).startOf(unit);
 
 /**
  * Formats computed Date boundaries for relative date operators (IN_THE_PAST, etc.)
@@ -602,14 +612,15 @@ const renderDateOrTimestampFilterSql = ({
         );
         const bounds = getCurrentPeriodBounds(settings);
         const lastUnit = bounds.toDate ? UnitOfTime.days : unitOfTime;
-        // Next period's start minus 1 ms: 23:59 can be skipped or repeated.
-        const untilMoment = now()
-            .startOf(lastUnit)
-            .subtract(bounds.excludeToday ? 1 : 0, lastUnit)
-            .startOf(lastUnit)
-            .add(1, lastUnit)
-            .startOf(lastUnit)
-            .subtract(1, 'millisecond');
+        // endOf can overshoot when the last hour of the day is skipped.
+        const untilMoment = isSubDayUnit(lastUnit)
+            ? now().endOf(lastUnit)
+            : startOfNextPeriod(
+                  now()
+                      .startOf(lastUnit)
+                      .subtract(bounds.excludeToday ? 1 : 0, lastUnit),
+                  lastUnit,
+              ).subtract(1, 'millisecond');
         const untilDate = boundaryFormatter(untilMoment.utc().toDate());
 
         const castedFromDate = castValue(fromDate);
@@ -723,12 +734,12 @@ const renderDateOrTimestampFilterSql = ({
             const completed: boolean = !!settings?.completed;
 
             if (completed) {
-                const fromDate = getMomentDateWithCustomStartOfWeek(
-                    effectiveStartOfWeek,
+                const fromDate = startOfNextPeriod(
+                    getMomentDateWithCustomStartOfWeek(effectiveStartOfWeek).tz(
+                        timezone,
+                    ),
+                    unitOfTime,
                 )
-                    .tz(timezone)
-                    .add(1, unitOfTime)
-                    .startOf(unitOfTime)
                     .utc()
                     .toDate();
                 const toDate = boundaryFormatter(
