@@ -283,40 +283,67 @@ export const buildStoredLiveExploreDefinition = ({
             : { aggregation: 'non_additive' };
     };
 
-    const metrics = yamlMetrics.flatMap((metric): LiveMetricDefinition[] => {
-        const ratio = readRatio(metric.sql);
-        const key = ratio
-            ? findRatioColumn(ratio)?.key
-            : readColumn(metric.sql);
-        // Not a vendor column: computed in the composer step, later
-        if (key === undefined) return [];
-        const col = columns.get(key);
-        return [
-            compact({
-                ...toVendorField(
-                    metric,
-                    key,
-                    generatedMetrics.get(metric.name),
-                ),
-                type: metric.type,
-                format: metric.format,
-                aggregation: ratio
-                    ? {
-                          aggregation: 'ratio' as const,
-                          numerator: ratio.numerator,
-                          denominator: ratio.denominator,
-                      }
-                    : toRegroup(col),
-            }),
-        ];
-    });
+    const vendorMetrics = yamlMetrics.flatMap(
+        (metric): LiveMetricDefinition[] => {
+            const ratio = readRatio(metric.sql);
+            const key = ratio
+                ? findRatioColumn(ratio)?.key
+                : readColumn(metric.sql);
+            // Not a vendor column: computed in the composer step, later
+            if (key === undefined) return [];
+            const col = columns.get(key);
+            return [
+                compact({
+                    ...toVendorField(
+                        metric,
+                        key,
+                        generatedMetrics.get(metric.name),
+                    ),
+                    type: metric.type,
+                    format: metric.format,
+                    aggregation: ratio
+                        ? {
+                              aggregation: 'ratio' as const,
+                              numerator: ratio.numerator,
+                              denominator: ratio.denominator,
+                          }
+                        : toRegroup(col),
+                }),
+            ];
+        },
+    );
 
     // The date every query filters by stays, even when the YAML leaves it out
     const names = new Set(dimensions.map(({ name }) => name));
     const required = getRequiredFieldNames(generated)
         .filter((name) => !names.has(name))
         .flatMap((name) => generatedDimensions.get(name) ?? []);
-    const allDimensions = [...dimensions, ...required];
+
+    // The vendor answers each column once, so a field the generated model
+    // lacks can't read a column another field reads; it waits for the
+    // composer step
+    const isGenerated = (
+        field: LiveDimensionDefinition | LiveMetricDefinition,
+    ) =>
+        [...generated.dimensions, ...generated.metrics].some(
+            ({ name, column }) =>
+                name === field.name && column === field.column,
+        );
+    const claimed = new Set(
+        [...dimensions, ...required, ...vendorMetrics]
+            .filter(isGenerated)
+            .map(({ column }) => column),
+    );
+    const isOwnColumn = (
+        field: LiveDimensionDefinition | LiveMetricDefinition,
+    ) => {
+        if (isGenerated(field)) return true;
+        if (claimed.has(field.column)) return false;
+        claimed.add(field.column);
+        return true;
+    };
+    const allDimensions = [...dimensions, ...required].filter(isOwnColumn);
+    const metrics = vendorMetrics.filter(isOwnColumn);
 
     const fields = [...allDimensions, ...metrics].filter(
         ({ missingUpstream }) => missingUpstream === undefined,

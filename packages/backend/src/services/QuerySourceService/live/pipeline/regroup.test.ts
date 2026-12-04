@@ -1,12 +1,15 @@
 import {
     ApiConnectorType,
     DimensionType,
+    getApiSourceCapabilities,
     getItemMap,
     ParameterError,
     UnexpectedServerError,
+    type Explore,
     type MetricQuery,
 } from '@lightdash/common';
 import { buildLiveExplores, compileLiveMetricQuery } from '../explores/build';
+import { getLiveExplore } from '../explores/definition';
 import {
     composeLiveFetches,
     toLiveFetchNode,
@@ -109,6 +112,68 @@ describe('toLiveRegroupMetrics', () => {
         expect(regroup).toThrow(
             "Average CPM can't be combined across Date; use a built-in grain.",
         );
+    });
+
+    it("reads the catalog's regrouping from the field rule, not the explore's tags", () => {
+        const apiSource = getLiveExplore(ADS);
+        const capabilities = getApiSourceCapabilities(apiSource);
+        const explore: Explore = {
+            ...ADS,
+            apiSource: {
+                ...apiSource,
+                fields: {
+                    ...apiSource.fields,
+                    [ads('clicks')]: {
+                        ...apiSource.fields[ads('clicks')],
+                        regroup: { aggregation: 'non_additive' },
+                    },
+                },
+                capabilities: {
+                    ...capabilities,
+                    metrics: {
+                        ...capabilities.metrics,
+                        clicks: { aggregation: 'additive' },
+                    },
+                },
+            },
+        };
+        expect(() =>
+            toLiveRegroupMetrics({
+                explore,
+                metricIds: [ads('clicks')],
+                across: 'Date',
+            }),
+        ).toThrow("Clicks can't be combined across Date");
+    });
+
+    it('regroups an explore built before field rules carried it by its tags', () => {
+        const apiSource = getLiveExplore(ADS);
+        const explore: Explore = {
+            ...ADS,
+            apiSource: {
+                ...apiSource,
+                fields: Object.fromEntries(
+                    Object.entries(apiSource.fields).map(
+                        ([fieldId, { regroup, ...rule }]) => [fieldId, rule],
+                    ),
+                ),
+            },
+        };
+        expect(
+            toLiveRegroupMetrics({
+                explore,
+                metricIds: [ads('clicks'), ads('ctr')],
+                across: 'Date',
+            }),
+        ).toEqual([
+            { fieldId: ads('clicks'), combine: 'sum' },
+            {
+                fieldId: ads('ctr'),
+                combine: 'ratio',
+                numerator: ads('clicks'),
+                denominator: ads('impressions'),
+            },
+        ]);
     });
 
     it('refuses a metric the explore lacks as our error', () => {

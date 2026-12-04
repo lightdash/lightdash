@@ -1,6 +1,7 @@
 import {
     assertUnreachable,
     DimensionType,
+    getApiSourceCapabilities,
     getItemId,
     UnexpectedServerError,
     type ApiSourceMetricAggregation,
@@ -96,13 +97,21 @@ export const toLiveRegroupMetrics = ({
     if (across === null) {
         return metricIds.map((fieldId) => ({ fieldId, combine: 'only' }));
     }
-    const { fields } = getLiveExplore(explore);
+    const apiSource = getLiveExplore(explore);
+    // Explores built before field rules carried it keep their tags until rebuilt
+    const tags = getApiSourceCapabilities(apiSource).metrics;
     const getRegroup = (metric: Metric): ApiSourceMetricAggregation => {
         const fieldId = getItemId(metric);
+        const rule = Object.hasOwn(apiSource.fields, fieldId)
+            ? apiSource.fields[fieldId]
+            : undefined;
         return (
-            (Object.hasOwn(fields, fieldId)
-                ? fields[fieldId].regroup
-                : undefined) ?? { aggregation: 'non_additive' }
+            rule?.regroup ??
+            (Object.hasOwn(tags, metric.name)
+                ? tags[metric.name]
+                : undefined) ?? {
+                aggregation: 'non_additive',
+            }
         );
     };
     const metrics = Object.values(

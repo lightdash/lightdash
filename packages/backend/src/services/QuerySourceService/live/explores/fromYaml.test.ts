@@ -172,6 +172,25 @@ describe('live source explores built from stored YAML', () => {
         expect(getField(explore, 'sessions')).toBeDefined();
     });
 
+    it('leaves out a second field over a column another field reads, for now', async () => {
+        const source = findSource('Google Analytics');
+        const { sourceName, state } = await refreshed(source);
+        const stored = storeGenerated(source, sourceName, state);
+        const [model] = Object.keys(stored);
+        stored[model] = {
+            ...stored[model],
+            yaml: stored[model].yaml.replace(
+                /\nmetrics:\n/,
+                '\nmetrics:\n  events_again:\n    type: sum\n    sql: ${TABLE}.event_count\n',
+            ),
+        };
+
+        const [explore] = build(source, sourceName, state, stored);
+
+        expect(getField(explore, 'events_again')).toBeUndefined();
+        expect(getField(explore, 'event_count')).toBeDefined();
+    });
+
     it('keeps a field whose column the catalog dropped, refused as missing upstream', async () => {
         const source = findSource('Google Analytics');
         const { sourceName, state } = await refreshed(source);
