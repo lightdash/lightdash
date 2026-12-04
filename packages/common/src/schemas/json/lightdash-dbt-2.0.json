@@ -1472,7 +1472,12 @@
                                 "type": {
                                     "description": "The data type of the parameter (defaults to 'string' for backwards compatibility)",
                                     "type": "string",
-                                    "enum": ["string", "number", "date"],
+                                    "enum": [
+                                        "string",
+                                        "number",
+                                        "date",
+                                        "date_range"
+                                    ],
                                     "default": "string"
                                 },
                                 "description": {
@@ -1488,7 +1493,7 @@
                                     }
                                 },
                                 "default": {
-                                    "description": "The default value(s) for the parameter. For date parameters, `today` resolves to the current date at query time, and `N days|weeks|months|years ago` (for example `7 days ago`) to that many units before it, in the project timezone.",
+                                    "description": "The default value(s) for the parameter. For date parameters, `today` resolves to the current date at query time, and `N days|weeks|months|years ago` (for example `7 days ago`) to that many units before it, in the project timezone. For date_range parameters, a date filter: `inThePast 14 days`, `inTheNext 2 completed weeks`, `inTheCurrent quarter` or `between 2024-01-01 and 2024-03-31`.",
                                     "oneOf": [
                                         {
                                             "type": ["string", "number"]
@@ -1542,6 +1547,15 @@
                                         }
                                     },
                                     "required": ["allow_custom_values"],
+                                    "errorMessage": "Must have one of the following properties: allow_custom_values, options, options_from_dimension"
+                                },
+                                {
+                                    "properties": {
+                                        "type": {
+                                            "const": "date_range"
+                                        }
+                                    },
+                                    "required": ["type"],
                                     "errorMessage": "Must have one of the following properties: allow_custom_values, options, options_from_dimension"
                                 }
                             ]

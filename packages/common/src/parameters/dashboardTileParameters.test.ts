@@ -818,3 +818,25 @@ describe('date_range parameters on dashboard tiles', () => {
         });
     });
 });
+
+it('resolves a model-scoped range default through the fallback chain', () => {
+    expect(
+        resolveFallbackParameterValues(
+            fallbackSources({
+                exploreDefinitions: {
+                    'orders.period': {
+                        label: 'Period',
+                        type: 'date_range',
+                        default: 'inTheCurrent quarter',
+                    },
+                },
+            }),
+        ),
+    ).toEqual({
+        'orders.period': {
+            operator: FilterOperator.IN_THE_CURRENT,
+            values: [1],
+            settings: { unitOfTime: UnitOfTime.quarters },
+        },
+    });
+});

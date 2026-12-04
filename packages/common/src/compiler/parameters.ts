@@ -5,7 +5,10 @@
 import betterAjvErrors from '@sidvind/better-ajv-errors';
 import Ajv from 'ajv';
 import AjvErrors from 'ajv-errors';
-import { getReferencedParameterName } from '../parameters/dateRangeParameter';
+import {
+    expandDateRangeParameterDefinitions,
+    getReferencedParameterName,
+} from '../parameters/dateRangeParameter';
 import {
     isReservedParameterName,
     mergeReservedNames,
@@ -24,8 +27,10 @@ import type {
 
 // Regex for SQL parameter substitution - requires the full ${...} syntax.
 // Used by `replaceLightdashValues` to find substitution sites.
+// A third part is only ever a model date_range's `.start`/`.end`
+// (`orders.period.start`); one- and two-part references parse as before.
 export const parameterRegex =
-    /\$\{(?:lightdash|ld)\.parameters\.(\w+(?:\.\w+)?)\}/g;
+    /\$\{(?:lightdash|ld)\.parameters\.(\w+(?:\.\w+)?(?:\.(?:start|end))?)\}/g;
 
 // Broader regex that also matches bare `ld.parameters.X` references — used to catch
 // references inside Liquid template tags (e.g. `{% if ld.parameters.grain == "day" %}`).
@@ -33,12 +38,12 @@ export const parameterRegex =
 // non-dot boundary before `ld`/`lightdash` so identifiers like `myld.parameters.x`
 // don't false-match.
 const parameterReferencePattern =
-    /(?<![\w.])(?:lightdash|ld)\.parameters\.(\w+(?:\.\w+)?)/g;
+    /(?<![\w.])(?:lightdash|ld)\.parameters\.(\w+(?:\.\w+)?(?:\.(?:start|end))?)/g;
 
 const formatPlaceholderPattern = /\$\{([^}]+)\}/g;
 const quotedStringPattern = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g;
 const parameterOperandPattern =
-    /^(?:lightdash|ld)\.parameters\.(\w+(?:\.\w+)?)$/;
+    /^(?:lightdash|ld)\.parameters\.(\w+(?:\.\w+)?(?:\.(?:start|end))?)$/;
 
 export enum LightdashParameters {
     PREFIX = 'lightdash.parameters',
@@ -120,17 +125,13 @@ export const validateParameterReferences = (
                 );
                 return acc;
             }
-            const [base, part] = missing.split('.');
-            if (
-                (part === 'start' || part === 'end') &&
-                availableParameters.includes(base)
-            ) {
+            const [, base, part] = /^(.+)\.(start|end)$/.exec(missing) ?? [];
+            if (base !== undefined && availableParameters.includes(base)) {
                 acc.push(
                     `"${base}" has no .${part}: only date_range parameters have .start and .end`,
                 );
                 return acc;
             }
-            if (missing.includes('.')) return acc;
             const matches = availableParameters.filter((p) =>
                 p.endsWith(`.${missing}`),
             );
@@ -165,13 +166,12 @@ export const getAvailableParameterNames = (
     projectParameters: Record<string, LightdashProjectParameter> | undefined,
     exploreParameters: Record<string, LightdashProjectParameter> | undefined,
 ): string[] => {
-    const exploreNames = Object.keys(exploreParameters || {});
     // A date_range parameter is only read through its two ends
-    const projectNames = Object.entries(projectParameters || {}).flatMap(
-        ([name, definition]) =>
-            definition.type === 'date_range'
-                ? [`${name}.start`, `${name}.end`]
-                : [name],
+    const exploreNames = Object.keys(
+        expandDateRangeParameterDefinitions(exploreParameters || {}),
+    );
+    const projectNames = Object.keys(
+        expandDateRangeParameterDefinitions(projectParameters || {}),
     );
     const clashes = projectNames.filter((name) => exploreNames.includes(name));
     if (clashes.length > 0) {

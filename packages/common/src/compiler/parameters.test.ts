@@ -899,3 +899,123 @@ describe('date_range references resolve to their parameter', () => {
         ).toEqual({ period: definitions.period });
     });
 });
+
+// Reference forms that parse today, checked against main; must not change
+const EXISTING_REFERENCE_FORMS: [string, string[]][] = [
+    ['${lightdash.parameters.region}', ['region']],
+    ['${ld.parameters.region}', ['region']],
+    ['${ld.parameters.orders.status}', ['orders.status']],
+    ['${lightdash.parameters.period.start}', ['period.start']],
+    ['${ld.parameters.orders.grain.size}', []],
+    ['${ld.parameters.a.b.c}', []],
+    ['${ld.parameters.region }', []],
+    ['myld.parameters.region', []],
+    ['{% if ld.parameters.grain == "day" %}x{% endif %}', ['grain']],
+    [
+        '{% if ld.parameters.orders.grain == "day" %}x{% endif %}',
+        ['orders.grain'],
+    ],
+    [
+        '{% if ld.parameters.orders.statuses.size > 0 %}x{% endif %}',
+        ['orders.statuses'],
+    ],
+    ['{% if ld.parameters.grain.size > 0 %}x{% endif %}', ['grain.size']],
+    ['{% if ld.parameters.a.b.c %}x{% endif %}', ['a.b']],
+    ['{% if xld.parameters.grain %}x{% endif %}', []],
+    ['${ld.parameters.grain == "day" ? "a" : "b"}', ['grain']],
+    ['${ld.parameters.orders.grain == "day" ? "a" : "b"}', ['orders.grain']],
+    ['${ld.parameters.orders.grain.size == "day" ? "a" : "b"}', []],
+    ['SELECT ${ld.parameters.a} + ${ld.parameters.b.c}', ['a', 'b.c']],
+];
+
+describe('reference forms that exist today', () => {
+    it.each(EXISTING_REFERENCE_FORMS)('%s', (source, expected) => {
+        expect(getParameterReferences(source)).toEqual(expected);
+    });
+});
+
+describe('model date_range references', () => {
+    it.each<[string, string[]]>([
+        ['${ld.parameters.orders.period.start}', ['orders.period.start']],
+        ['${lightdash.parameters.orders.period.end}', ['orders.period.end']],
+        [
+            '{% if ld.parameters.orders.period.start == "2026-01-01" %}x{% endif %}',
+            ['orders.period.start'],
+        ],
+        [
+            '${ld.parameters.orders.period.end == "2026-01-01" ? "a" : "b"}',
+            ['orders.period.end'],
+        ],
+    ])('%s', (source, expected) => {
+        expect(getParameterReferences(source)).toEqual(expected);
+    });
+
+    const available = getAvailableParameterNames(
+        { region: { label: 'Region' } },
+        {
+            'orders.period': { label: 'Period', type: 'date_range' },
+            'orders.status': { label: 'Status' },
+        },
+    );
+
+    it('exposes a model range only through .start and .end', () => {
+        expect(available).toEqual(
+            expect.arrayContaining([
+                'region',
+                'orders.status',
+                'orders.period.start',
+                'orders.period.end',
+            ]),
+        );
+        expect(available).not.toContain('orders.period');
+    });
+
+    it.each([
+        [
+            'orders.period',
+            '"orders.period" can\'t be used on its own — use ${lightdash.parameters.orders.period.start} or ${lightdash.parameters.orders.period.end}',
+        ],
+        [
+            'orders.status.start',
+            '"orders.status" has no .start: only date_range parameters have .start and .end',
+        ],
+        [
+            'period.start',
+            '"period.start" is a model-level parameter — use the model name prefix: ${lightdash.parameters.orders.period.start}',
+        ],
+    ])('explains a wrong reference to %s', (reference, hint) => {
+        expect(() =>
+            validateParameterReferences('orders', [reference], available),
+        ).toThrow(hint);
+    });
+
+    it('rejects a project range end that also names a model parameter', () => {
+        expect(() =>
+            getAvailableParameterNames(
+                { orders: { label: 'Orders', type: 'date_range' } },
+                { 'orders.start': { label: 'Start' } },
+            ),
+        ).toThrow('Parameter references "orders.start" are ambiguous');
+    });
+});
+
+describe('validateParameterConfiguration with a model date_range', () => {
+    it('accepts a date_range without options', () => {
+        expect(
+            validateParameterConfiguration({
+                period: {
+                    label: 'Period',
+                    type: 'date_range',
+                    default: 'inThePast 14 days',
+                },
+            }),
+        ).toEqual({ isValid: true, error: null });
+    });
+
+    it('still requires options or custom values on other types', () => {
+        expect(
+            validateParameterConfiguration({ status: { label: 'Status' } })
+                .isValid,
+        ).toBe(false);
+    });
+});

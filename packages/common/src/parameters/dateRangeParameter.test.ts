@@ -336,6 +336,7 @@ describe('getReferencedParameterName', () => {
     const definitions = {
         period: { label: 'Period', type: 'date_range' as const },
         orders: { label: 'Orders' },
+        'orders.period': { label: 'Period', type: 'date_range' as const },
     };
     it.each([
         ['period.start', 'period'],
@@ -343,6 +344,7 @@ describe('getReferencedParameterName', () => {
         ['orders.start', 'orders.start'],
         ['period', 'period'],
         ['model.param', 'model.param'],
+        ['orders.period.start', 'orders.period'],
     ])('%s reads %s', (reference, name) => {
         expect(getReferencedParameterName(reference, definitions)).toBe(name);
     });

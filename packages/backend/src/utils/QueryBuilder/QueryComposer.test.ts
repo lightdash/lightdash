@@ -586,6 +586,56 @@ describe('QueryComposer date_range parameters', () => {
         expect(query).toContain('"table1".dim1 AS "table1_dim1"');
     });
 
+    it('substitutes a model-scoped range and rejects a bad value for it', () => {
+        const modelExplore = {
+            ...EXPLORE,
+            tables: {
+                ...EXPLORE.tables,
+                table1: {
+                    ...table1,
+                    sqlWhere:
+                        '"table1".day BETWEEN ${ld.parameters.table1.period.start} AND ${lightdash.parameters.table1.period.end}',
+                },
+            },
+        };
+        const definitions = {
+            'table1.period': { label: 'Period', type: 'date_range' as const },
+        };
+        const period: DateRangeParameterValue = {
+            operator: FilterOperator.IN_BETWEEN,
+            values: ['2026-01-01', '2026-01-31'],
+            settings: null,
+        };
+        const composer = new QueryComposer(
+            { metricQuery: METRIC_QUERY, pivotConfiguration: undefined },
+            {
+                ...CONTEXT,
+                explore: modelExplore,
+                availableParameterDefinitions: definitions,
+                parameters: { 'table1.period': period },
+            },
+        );
+        expect(composer.compile().query).toContain(
+            `"table1".day BETWEEN CAST('2026-01-01' AS DATE) AND CAST('2026-01-31' AS DATE)`,
+        );
+        expect(composer.getUsedParameters()).toEqual({
+            'table1.period': period,
+        });
+        expect(() =>
+            new QueryComposer(
+                { metricQuery: METRIC_QUERY, pivotConfiguration: undefined },
+                {
+                    ...CONTEXT,
+                    explore: modelExplore,
+                    availableParameterDefinitions: definitions,
+                    parameters: { 'table1.period': '2026-01-01' },
+                },
+            ).compile(),
+        ).toThrow(
+            'Invalid value for date range parameter "table1.period": expected a date range.',
+        );
+    });
+
     it('reports the range itself as a used parameter', () => {
         const period: DateRangeParameterValue = {
             operator: FilterOperator.IN_THE_CURRENT,
