@@ -32,7 +32,7 @@ export type NotificationSubject<
         z.infer<(typeof subjectKinds)[Kind]['loaded']>;
 }[K];
 
-/** Identifies an event, so handling it twice notifies once. */
+/** Unique within the event type, so that handling an event twice notifies once. */
 export const notificationEventKeySchema = z
     .string()
     .brand<'NotificationEventKey'>();

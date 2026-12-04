@@ -242,9 +242,7 @@ export class CommentService extends BaseService {
         await this.notificationsService.raise({
             category: NotificationCategory.COMMENTS,
             type: 'created',
-            eventKey: notificationEventKeySchema.parse(
-                `comment:${comment.commentId}`,
-            ),
+            eventKey: notificationEventKeySchema.parse(comment.commentId),
             organizationUuid: dashboard.organizationUuid,
             projectUuid: dashboard.projectUuid,
             actorUserUuid: user.userUuid,

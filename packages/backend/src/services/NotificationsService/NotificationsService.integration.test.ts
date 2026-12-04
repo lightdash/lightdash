@@ -71,7 +71,7 @@ const commentMentioning = (
 ): NotificationEvent<NotificationCategory.COMMENTS> => ({
     category: NotificationCategory.COMMENTS,
     type: 'created',
-    eventKey: notificationEventKeySchema.parse('comment:comment'),
+    eventKey: notificationEventKeySchema.parse('comment'),
     organizationUuid: ORGANIZATION,
     projectUuid: 'project',
     actorUserUuid: AUTHOR,
@@ -411,6 +411,26 @@ describe('comment notifications', () => {
 
         expect(sentTo()).toEqual([EDITOR]);
         expect(await storedStatuses()).toEqual({ [EDITOR]: 'sent' });
+    });
+
+    it('sends for another event type that uses the same key', async () => {
+        await turnOnCommentEmails();
+        await service.raise(commentMentioning(EDITOR));
+        await runQueuedJobs();
+        const { eventKey, category } = commentMentioning(EDITOR);
+        const claimDeleted = () =>
+            new NotificationsModel({ database: transaction }).claimMessage({
+                organizationUuid: ORGANIZATION,
+                userUuid: EDITOR,
+                category,
+                type: 'deleted',
+                eventKey,
+                channel: NotificationChannelId.EMAIL,
+            });
+
+        expect(sentTo()).toEqual([EDITOR]);
+        expect(await claimDeleted()).toBe(true);
+        expect(await claimDeleted()).toBe(false);
     });
 
     it('does not notify authors who mention themselves', async () => {

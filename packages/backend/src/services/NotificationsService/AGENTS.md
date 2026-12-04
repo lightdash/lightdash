@@ -47,9 +47,10 @@ all three together.
 
 ### Event type
 
-Add a `defineEvent` to the registry and raise it with its own `eventKey`: a
-recipient hears about each key once per channel. Done when the category's loader words each type;
-the compiler accepts a loader that ignores `event.type`.
+Add a `defineEvent` to the registry and raise it with an `eventKey` that is unique
+within the event type, such as the id of the new comment: a recipient hears about
+each key once per channel. Done when the category's loader words each type; the
+compiler accepts a loader that ignores `event.type`.
 
 ### Reason
 

@@ -145,6 +145,8 @@ export class NotificationsService extends BaseService {
                 const message = {
                     organizationUuid: event.organizationUuid,
                     userUuid,
+                    category: event.category,
+                    type: event.type,
                     eventKey: event.eventKey,
                     channel,
                 };

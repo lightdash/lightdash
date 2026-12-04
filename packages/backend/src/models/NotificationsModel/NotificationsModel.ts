@@ -7,6 +7,7 @@ import {
     LightdashUser,
     NotificationAiCreditAllowance,
     NotificationAiReview,
+    NotificationCategory,
     NotificationChannelId,
     NotificationContentReview,
     NotificationDashboardComment,
@@ -37,19 +38,23 @@ export type CreateInAppNotification = DbInAppNotificationMetadata & {
 export type NotificationMessageKey = {
     organizationUuid: UUID;
     userUuid: UUID;
+    category: NotificationCategory;
+    type: string;
     eventKey: NotificationEventKey;
     channel: NotificationChannelId;
 };
 
-const getNotificationUuid = ({
+const getMessageNotificationUuid = ({
     organizationUuid,
     userUuid,
+    category,
+    type,
     eventKey,
-}: {
-    organizationUuid: UUID;
-    userUuid: UUID;
-    eventKey: string;
-}): string => uuidV5(JSON.stringify([userUuid, eventKey]), organizationUuid);
+}: NotificationMessageKey): string =>
+    uuidV5(
+        JSON.stringify([userUuid, category, type, eventKey]),
+        organizationUuid,
+    );
 
 export class NotificationsModel {
     private readonly database: Knex;
@@ -198,11 +203,10 @@ export class NotificationsModel {
         eventKey,
         ...metadata
     }: CreateInAppNotification): Promise<void> {
-        const notificationId = getNotificationUuid({
-            organizationUuid: metadata.organizationUuid,
-            userUuid,
-            eventKey,
-        });
+        const notificationId = uuidV5(
+            JSON.stringify([userUuid, eventKey]),
+            metadata.organizationUuid,
+        );
         await this.database(NotificationsTableName)
             .insert({
                 notification_id: notificationId,
@@ -251,7 +255,7 @@ export class NotificationsModel {
     async claimMessage(message: NotificationMessageKey): Promise<boolean> {
         const claimed = await this.database(NotificationMessagesTableName)
             .insert({
-                notification_uuid: getNotificationUuid(message),
+                notification_uuid: getMessageNotificationUuid(message),
                 channel: message.channel,
                 organization_uuid: message.organizationUuid,
                 user_uuid: message.userUuid,
@@ -270,7 +274,7 @@ export class NotificationsModel {
     ): Promise<void> {
         await this.database(NotificationMessagesTableName)
             .where({
-                notification_uuid: getNotificationUuid(message),
+                notification_uuid: getMessageNotificationUuid(message),
                 channel: message.channel,
             })
             .update({
