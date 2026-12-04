@@ -276,6 +276,7 @@ describe('AiAgentReviewClassifierService', () => {
     };
     const orgAiCopilotConfigResolver = {
         getReviewJudgeAvailability: vi.fn(),
+        isOrgBedrockRouted: vi.fn(),
         getDecisionClient: vi.fn(async () =>
             resolveAiDecisionClient(decisionConfig),
         ),
@@ -321,6 +322,7 @@ describe('AiAgentReviewClassifierService', () => {
                 byoJudgeProvider: null,
             },
         );
+        orgAiCopilotConfigResolver.isOrgBedrockRouted.mockResolvedValue(false);
         aiOrganizationSettingsModel.findByOrganizationUuid.mockResolvedValue({
             organizationUuid: ORGANIZATION_UUID,
             aiAgentsVisible: true,
