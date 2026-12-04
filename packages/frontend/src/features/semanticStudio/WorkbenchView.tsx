@@ -773,7 +773,10 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                   'exploreId' in view.selected &&
                   id === view.selected.exploreId,
           )?.name ?? null)
-        : null;
+        : // Reading a live explore's YAML, the dock flips back to that explore
+          isLiveCode && liveCode
+          ? liveCode.exploreName
+          : null;
     const isLiveModelOpen =
         dockModelName !== null && liveExploreNames.has(dockModelName);
     // A live source explore's YAML is read here, never edited, so it opens without the project's code view
