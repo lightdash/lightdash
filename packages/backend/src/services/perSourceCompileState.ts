@@ -2,14 +2,12 @@ import {
     DbtProjectType,
     FeatureFlags,
     ParameterError,
-    type DbtProjectConfig,
 } from '@lightdash/common';
 import { type BoundProjectDbtSource } from '../models/ProjectDbtSourcesModel';
 import { isCliDeployedSource } from './cliDeployedSource';
 
 export type PerSourceCompileState =
     | 'firstSourceOnAnotherConnection'
-    | 'lightdashYamlSource'
     | 'cliDeployedSource'
     | 'sourceInAnotherPlace';
 
@@ -40,11 +38,6 @@ export type PerSourceCompileStateSource = Pick<
     'isPrimary' | 'dbtConnection' | 'warehouseConnectionUuid'
 >;
 
-const isLightdashYamlConnection = (connection: DbtProjectConfig | null) =>
-    connection !== null &&
-    'semanticLayer' in connection &&
-    connection.semanticLayer === 'lightdash';
-
 const getStoredSourcesState = (
     sources: PerSourceCompileStateSource[],
 ): PerSourceCompileState | null => {
@@ -55,14 +48,6 @@ const getStoredSourcesState = (
         )
     )
         return 'firstSourceOnAnotherConnection';
-    if (
-        sources.some(
-            (source) =>
-                !source.isPrimary &&
-                isLightdashYamlConnection(source.dbtConnection),
-        )
-    )
-        return 'lightdashYamlSource';
     if (sources.some(isCliDeployedSource)) return 'cliDeployedSource';
     if (findSourceInAnotherPlace(sources) !== undefined)
         return 'sourceInAnotherPlace';
@@ -81,7 +66,6 @@ const stateReasons: Record<
 > = {
     firstSourceOnAnotherConnection: () =>
         'its first source runs on another warehouse connection',
-    lightdashYamlSource: () => 'it has a Lightdash YAML source',
     cliDeployedSource: () => 'it has a source that the Lightdash CLI deploys',
     sourceInAnotherPlace: (sources) =>
         `it has a source in ${findSourceInAnotherPlace(sources)}`,

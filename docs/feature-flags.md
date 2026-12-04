@@ -907,7 +907,9 @@ source still cannot be combined with dbt sources. A Lightdash YAML primary
 source fails the compile with "Lightdash YAML sources next to other sources
 need the feature flag "individual-dbt-source-compile"". A Lightdash YAML
 additional source is skipped with a warning that gives the same reason, and
-its explores from the last successful refresh are kept.
+its explores from the last successful refresh are kept. The other sources still
+refresh, as before. The API without the flag accepts a Lightdash YAML source in
+GitHub or Bitbucket, so this is not a state that the flag alone makes.
 
 Mixed projects have these limits:
 
@@ -1002,7 +1004,6 @@ project keeps no record of the explore names of its first source.
 The flag is a one-way switch for a project in one of these states:
 
 - the first source is bound to a connection that is not the original;
-- an additional source is a Lightdash YAML source;
 - an additional source is in GitLab, Azure DevOps, dbt Cloud or a local dbt
   folder. The message names the place;
 - an additional source is a source that the Lightdash CLI deploys.
@@ -1010,8 +1011,8 @@ The flag is a one-way switch for a project in one of these states:
 With the flag off, a refresh of such a project fails at the start with a
 message that names the flag. Nothing is deleted. With the flag off, a preview
 with no dbt connection of its own copies the upstream explores when it has no
-sources, when its sources are dbt sources in GitHub or Bitbucket and uploaded
-manifests only, or when the CLI deploys every source. When its sources are in
+sources, when its sources are in GitHub or Bitbucket or are uploaded manifests
+only, or when the CLI deploys every source. When its sources are in
 one of the other states, its refresh fails at the start with the same message
 and copies nothing.
 
