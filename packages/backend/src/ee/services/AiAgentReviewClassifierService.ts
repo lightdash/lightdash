@@ -1653,6 +1653,7 @@ export class AiAgentReviewClassifierService extends BaseService {
         // credential, keeping turn data inside the pinned region.
         const { model } = await resolveReviewJudgeModel({
             organizationUuid: candidate.subject.organizationUuid,
+            projectUuid: candidate.subject.projectUuid,
             credentialUuid: await this.aiAgentModel.findProviderCredentialUuid(
                 candidate.subject.agentUuid,
             ),

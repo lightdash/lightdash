@@ -4,7 +4,7 @@ import { type OrgAiCopilotConfigResolver } from './OrgAiCopilotConfigResolver';
 
 export type ReviewJudgeConfigResolver = Pick<
     OrgAiCopilotConfigResolver,
-    'getCopilotConfig' | 'getReviewJudgeAvailability'
+    'getCopilotConfig' | 'getReviewJudgeAvailability' | 'isOrgBedrockRouted'
 >;
 
 /** Prefer Anthropic for review, otherwise use the configured default. */
@@ -15,11 +15,14 @@ export const resolveReviewJudgeProvider = (
 
 export const resolveReviewJudgeModel = async ({
     organizationUuid,
+    projectUuid,
     credentialUuid,
     orgAiCopilotConfigResolver,
     instanceCopilotConfig,
 }: {
     organizationUuid: string;
+    /** The judged turn's project: its own credential must serve the judge. */
+    projectUuid: string;
     /**
      * The judged agent's credential pin. Required so every judge path states
      * it: judges read the agent's responses, so a pinned agent must judge on
@@ -44,6 +47,24 @@ export const resolveReviewJudgeModel = async ({
         );
         const model = getModel(copilotConfig, {
             provider: copilotConfig.defaultProvider,
+            useFastModel: true,
+        });
+        return { copilotConfig, model };
+    }
+
+    // Fails closed on an unreadable project credential instead of judging on
+    // the organization default or the instance provider.
+    if (
+        await orgAiCopilotConfigResolver.isOrgBedrockRouted(
+            organizationUuid,
+            projectUuid,
+        )
+    ) {
+        const copilotConfig = await orgAiCopilotConfigResolver.getCopilotConfig(
+            { organizationUuid, projectUuid, credentialUuid: null },
+        );
+        const model = getModel(copilotConfig, {
+            provider: 'bedrock',
             useFastModel: true,
         });
         return { copilotConfig, model };
