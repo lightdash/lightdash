@@ -35590,6 +35590,54 @@ describe('parameter data defaults', () => {
         expect(composerOf(0).getUsedParameters()).toEqual({ region: 'APAC' });
     });
 
+    test('an explicit empty value is kept, not replaced by the data default', async () => {
+        const { run, composerOf, executeAsyncQuery } = harness([
+            regionFromData,
+        ]);
+
+        await run({ region: '' });
+
+        expect(executeAsyncQuery).toHaveBeenCalledTimes(1);
+        expect(composerOf(0).getUsedParameters()).toEqual({ region: '' });
+    });
+
+    test('a parameter read only in a Liquid condition is looked up', async () => {
+        const { service, run, composerOf, executeAsyncQuery } = harness([
+            regionFromData,
+        ]);
+        const liquidSql =
+            "{% if ld.parameters.region == 'EU' %}'eu'{% else %}'other'{% endif %}";
+        service.getExploreWithUserAccessControls = vi.fn().mockResolvedValue({
+            explore: {
+                ...attributeScopedExplore,
+                tables: {
+                    ...attributeScopedExplore.tables,
+                    a: {
+                        ...attributeScopedExplore.tables.a,
+                        dimensions: {
+                            ...attributeScopedExplore.tables.a.dimensions,
+                            region_param: {
+                                ...attributeScopedExplore.tables.a.dimensions
+                                    .region_param,
+                                sql: liquidSql,
+                                compiledSql: liquidSql,
+                            },
+                        },
+                    },
+                },
+            },
+            userAccessControls: {
+                userAttributes: { region: ['base'] },
+                intrinsicUserAttributes: {},
+            },
+        });
+
+        await run();
+
+        expect(executeAsyncQuery).toHaveBeenCalledTimes(2);
+        expect(composerOf(1).getSql({ columnLimit: 100 })).toContain("'eu'");
+    });
+
     test('a failed lookup fails the query with a ParameterError', async () => {
         const { run, poll } = harness([regionFromData]);
         poll.mockRejectedValue(new Error('Missing parameters: other'));

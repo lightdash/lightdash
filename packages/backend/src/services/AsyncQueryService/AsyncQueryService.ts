@@ -7069,8 +7069,11 @@ export class AsyncQueryService extends ProjectService {
         ) {
             return queryComposer;
         }
+        // Referenced and not sent: includes Liquid-only references; an explicit empty value is kept
         const dataDefaults = await this.resolveParameterDataDefaults({
-            names: queryComposer.getMissingParameterReferences(),
+            names: queryComposer
+                .getParameterReferences()
+                .filter((name) => parameters?.[name] === undefined),
             definitions: availableParameterDefinitions,
             account,
             projectUuid,
@@ -17291,7 +17294,11 @@ export class AsyncQueryService extends ProjectService {
                         sqlParameters = {
                             ...sqlParameters,
                             ...(await this.resolveParameterDataDefaults({
-                                names: [...columnDiscoveryMissingParameters],
+                                names: [
+                                    ...columnDiscoveryMissingParameters,
+                                ].filter(
+                                    (name) => parameters?.[name] === undefined,
+                                ),
                                 definitions: Object.fromEntries(
                                     (
                                         await this.projectParametersModel.find(
