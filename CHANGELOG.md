@@ -1,3 +1,15 @@
+# [3.522.0](https://github.com/lightdash/lightdash/compare/3.521.2...3.522.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* pre-select the user's Google account in BigQuery sign-in ([#34142](https://github.com/lightdash/lightdash/issues/34142)) ([8cbff27](https://github.com/lightdash/lightdash/commit/8cbff2738089f3a0a1c0c3827d5962e57c5cb704))
+
+
+### Features
+
+* **comments:** email people mentioned in dashboard comments ([#34026](https://github.com/lightdash/lightdash/issues/34026)) ([36a2239](https://github.com/lightdash/lightdash/commit/36a22394d5e7cf6a8edda4fcff80366a6f7e881e))
+
 ## [3.521.2](https://github.com/lightdash/lightdash/compare/3.521.1...3.521.2) (2026-12-04)
 
 

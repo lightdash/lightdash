@@ -62858,6 +62858,7 @@
                     "mobilePushLiveActivityStart",
                     "mobilePushLiveActivity",
                     "sweepMobilePushLiveActivities",
+                    "handleNotificationEvent",
                     "notifySheetsFailure",
                     "notifySheetsPauseInApp",
                     "handleScheduledDelivery",
@@ -69332,6 +69333,64 @@
             },
             "UpdateOrganizationSettings": {
                 "$ref": "#/components/schemas/Partial_OrganizationSettings_"
+            },
+            "NotificationCategory": {
+                "enum": ["comments"],
+                "type": "string"
+            },
+            "NotificationChannelId": {
+                "description": "In-app is missing on purpose: nobody can switch it off.",
+                "enum": ["email"],
+                "type": "string"
+            },
+            "NotificationPreference": {
+                "properties": {
+                    "enabled": {
+                        "type": "boolean"
+                    },
+                    "channel": {
+                        "$ref": "#/components/schemas/NotificationChannelId"
+                    },
+                    "category": {
+                        "$ref": "#/components/schemas/NotificationCategory"
+                    }
+                },
+                "required": ["enabled", "channel", "category"],
+                "type": "object"
+            },
+            "OrganizationNotificationPreference": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/NotificationPreference"
+                    },
+                    {
+                        "properties": {
+                            "available": {
+                                "type": "boolean",
+                                "description": "Whether the channel is set up, so turning it on has an effect."
+                            }
+                        },
+                        "required": ["available"],
+                        "type": "object"
+                    }
+                ]
+            },
+            "ApiNotificationPreferencesResponse": {
+                "properties": {
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/OrganizationNotificationPreference"
+                        },
+                        "type": "array"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
             },
             "OrganizationDesignFileKind": {
                 "type": "string",
@@ -82772,7 +82831,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.521.2",
+        "version": "3.522.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
@@ -115706,6 +115765,78 @@
                         "application/json": {
                             "schema": {
                                 "$ref": "#/components/schemas/UpdateOrganizationSettings"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/org/notification-preferences": {
+            "get": {
+                "operationId": "GetOrganizationNotificationPreferences",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiNotificationPreferencesResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Returns whether members receive notifications for each category on each\nchannel. Email is off until an admin turns it on.",
+                "summary": "Get notification preferences",
+                "tags": ["Organizations"],
+                "security": [],
+                "parameters": []
+            },
+            "patch": {
+                "operationId": "UpdateOrganizationNotificationPreference",
+                "responses": {
+                    "200": {
+                        "description": "Ok",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiNotificationPreferencesResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Turns one notification category on or off on one channel for the whole\norganization. Returns every preference.",
+                "summary": "Update notification preference",
+                "tags": ["Organizations"],
+                "security": [],
+                "parameters": [],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/NotificationPreference"
                             }
                         }
                     }
