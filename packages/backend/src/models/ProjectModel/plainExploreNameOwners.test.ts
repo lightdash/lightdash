@@ -1,5 +1,8 @@
 import { boundExploreName, ExploreType } from '@lightdash/common';
-import { planPlainExploreNameOwners } from './plainExploreNameOwners';
+import {
+    planPlainExploreNameOwners,
+    planPrefixedExploreNames,
+} from './plainExploreNameOwners';
 
 const sources = [
     { projectDbtSourceUuid: 'primary-uuid', name: 'dbt_project' },
@@ -136,5 +139,63 @@ describe('planPlainExploreNameOwners', () => {
         });
 
         expect(owners.size).toBe(0);
+    });
+});
+
+describe('planPrefixedExploreNames', () => {
+    it('lists each model saved with a source prefix by its model name', () => {
+        const prefixed = planPrefixedExploreNames({
+            primarySourceUuid: 'primary-uuid',
+            sources,
+            allocations: [
+                allocation('customers', 'crm-uuid'),
+                allocation('dbt_project__customers', 'primary', 'customers'),
+                allocation(
+                    'billing_pkg__customers',
+                    'billing-uuid',
+                    'customers',
+                ),
+                allocation('invoices', 'billing-uuid'),
+            ],
+        });
+
+        expect(Object.fromEntries(prefixed)).toEqual({
+            customers: [
+                {
+                    sourceUuid: 'primary-uuid',
+                    exploreName: 'dbt_project__customers',
+                },
+                {
+                    sourceUuid: 'billing-uuid',
+                    exploreName: 'billing_pkg__customers',
+                },
+            ],
+        });
+    });
+
+    it('leaves out a reserved name and a source that left the project', () => {
+        const prefixed = planPrefixedExploreNames({
+            primarySourceUuid: 'primary-uuid',
+            sources,
+            allocations: [
+                allocation('customers', '__reserved__', 'customers', true),
+                allocation('gone__customers', 'gone-uuid', 'customers'),
+            ],
+        });
+
+        expect(prefixed.size).toBe(0);
+    });
+
+    it('treats a long plain name cut to the explore name limit as plain', () => {
+        const longName = 'm'.repeat(300);
+        const prefixed = planPrefixedExploreNames({
+            primarySourceUuid: 'primary-uuid',
+            sources,
+            allocations: [
+                allocation(boundExploreName(longName), 'crm-uuid', longName),
+            ],
+        });
+
+        expect(prefixed.size).toBe(0);
     });
 });

@@ -16,6 +16,7 @@ import {
     type ExploreError,
     type LightdashProjectConfig,
     type PlainExploreNameOwners,
+    type PrefixedExploreNames,
     type WarehouseClient,
 } from '@lightdash/common';
 import { type ExploreNaming } from '../../models/ProjectModel/exploreNameAllocation';
@@ -248,6 +249,9 @@ const harness = ({
         })),
         getPlainExploreNameOwners: vi.fn(
             async (): Promise<PlainExploreNameOwners> => new Map(),
+        ),
+        getPrefixedExploreNames: vi.fn(
+            async (): Promise<PrefixedExploreNames> => new Map(),
         ),
         saveMultiConnectionExplores,
         upsertMergedManifest: vi.fn(),
@@ -2664,5 +2668,80 @@ describe('explores that join a source that failed', () => {
             dbtSourceUuids: ['offline-uuid'],
         });
         expect(compilation.naming).not.toHaveProperty('failedSources');
+    });
+});
+
+describe('a bare join to a model of another source saved with a source prefix', () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    const timings = { gitRefreshMs: null, depsMs: null, manifestMs: 0 };
+
+    it('skips the join and names the prefixed name', async () => {
+        const h = harness({ extraCredentials: postgres });
+        const { input } = compileInputWithPrimarySource(h);
+        h.projectModel.getPrefixedExploreNames.mockResolvedValue(
+            new Map([
+                [
+                    'primary_orders',
+                    [
+                        {
+                            sourceUuid: 'primary-uuid',
+                            exploreName: 'primary__primary_orders',
+                        },
+                    ],
+                ],
+            ]),
+        );
+        h.fetchSourceManifest.mockImplementation(async (dbtSource) => {
+            if (dbtSource.name === 'shared') {
+                const joining = manifest(
+                    'shared_dimensions',
+                    'calendar',
+                    SupportedDbtAdapter.POSTGRES,
+                );
+                (
+                    joining.nodes[
+                        'model.shared_dimensions.calendar'
+                    ] as DbtRawModelNode
+                ).meta = {
+                    joins: [
+                        {
+                            join: 'primary_orders',
+                            sql_on: '${calendar.id} = ${primary_orders.id}',
+                        },
+                    ],
+                };
+                return { manifest: joining, timings };
+            }
+            return {
+                manifest: manifest(
+                    dbtSource.name === 'primary'
+                        ? 'primary_project'
+                        : 'analytics_project',
+                    dbtSource.name === 'primary' ? 'primary_orders' : 'orders',
+                    SupportedDbtAdapter.POSTGRES,
+                ),
+                timings,
+            };
+        });
+
+        const explores = await collect(
+            (await h.compiler.compile(input)).exploreStream,
+        );
+        const calendar = explores.find(
+            (explore) =>
+                explore.dbtModelIdentity?.uniqueId ===
+                'model.shared_dimensions.calendar',
+        ) as Explore;
+
+        expect(calendar.joinedTables).toEqual([]);
+        expect(calendar.warnings?.map(({ message }) => message)).toEqual([
+            'Join "primary_orders" to table "primary_orders" was skipped because a model with this name has an explore name with a source prefix and is reached only by that name. Use one of: primary__primary_orders.',
+        ]);
+        expect(h.projectModel.getPrefixedExploreNames).toHaveBeenCalledWith(
+            'project',
+            'primary-uuid',
+            input.dbtSources,
+        );
     });
 });

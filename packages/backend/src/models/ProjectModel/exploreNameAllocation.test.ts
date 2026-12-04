@@ -13,6 +13,10 @@ import {
     allocateStagedExploreNames,
     type ExploreNaming,
 } from './exploreNameAllocation';
+import {
+    planPlainExploreNameOwners,
+    planPrefixedExploreNames,
+} from './plainExploreNameOwners';
 
 const projectUuid = 'project-uuid';
 const primaryUuid = 'primary-source';
@@ -485,6 +489,82 @@ describe('allocateStagedExploreNames', () => {
                 'Model "customers" (model.zz_models.customers) cannot use explore name "zz__customers" because it is owned by model "zz__customers" from source "cli_b" (model.cli_models.zz__customers). Rename the source, package or model and deploy again.',
                 'Model "customers" (model.zz_models.customers) cannot use explore name "zz__customers" because it is owned by model "zz__customers" from source "cli_b" (model.cli_models.zz__customers). Rename the source, package or model and deploy again.',
             ]);
+        });
+    });
+
+    describe('a plain name whose owner stops publishing the model', () => {
+        const crmUuid = 'crm-source';
+        const erpUuid = 'erp-source';
+        const crmCustomers = identity(crmUuid, 'crm', 'crm_models');
+        const erpCustomers = identity(erpUuid, 'erp', 'erp_models');
+        const projectSources = [
+            { project_dbt_source_uuid: crmUuid, name: 'crm' },
+            { project_dbt_source_uuid: erpUuid, name: 'erp' },
+        ];
+        const refresh = (allocations: object[]) => {
+            respond({
+                sources: projectSources,
+                allocations,
+                staged: [
+                    stagedExplore(
+                        getDeferredExploreName({
+                            unique_id: erpCustomers.uniqueId,
+                            lightdash_source_uuid: erpUuid,
+                        }),
+                        erpCustomers,
+                    ),
+                ],
+            });
+            return allocate([erpCustomers], {
+                compileSourcesIndividually: true,
+                refreshedSourceUuids: [primaryUuid, crmUuid, erpUuid],
+            });
+        };
+        const plan = (allocations: ReturnType<typeof ownedAllocation>[]) => {
+            const input = {
+                primarySourceUuid: primaryUuid,
+                sources: projectSources.map((source) => ({
+                    projectDbtSourceUuid: source.project_dbt_source_uuid,
+                    name: source.name,
+                })),
+                allocations,
+                cachedExplores: [],
+            };
+            return {
+                owners: Object.fromEntries(planPlainExploreNameOwners(input)),
+                prefixed: Object.fromEntries(planPrefixedExploreNames(input)),
+            };
+        };
+        const erpAllocation = ownedAllocation(
+            'erp__customers',
+            erpUuid,
+            'erp',
+            erpCustomers,
+        );
+
+        test('removes the plain name of the owner at the first refresh and keeps the prefixed name of the other source at every refresh', async () => {
+            const firstRefresh = await refresh([
+                ownedAllocation('customers', crmUuid, 'crm', crmCustomers),
+                erpAllocation,
+            ]);
+            const deletedNames = tracker.history.delete
+                .filter(table('explore_name_allocations'))
+                .flatMap((query) => query.bindings);
+            tracker.reset();
+            const secondRefresh = await refresh([erpAllocation]);
+
+            expect(firstRefresh.names).toEqual(['erp__customers']);
+            expect(deletedNames).toContain('customers');
+            expect(secondRefresh.names).toEqual(['erp__customers']);
+            expect(insertedNames()).toEqual([]);
+            expect(plan([erpAllocation])).toEqual({
+                owners: {},
+                prefixed: {
+                    customers: [
+                        { sourceUuid: erpUuid, exploreName: 'erp__customers' },
+                    ],
+                },
+            });
         });
     });
 });

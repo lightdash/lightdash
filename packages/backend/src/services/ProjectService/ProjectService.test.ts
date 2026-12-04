@@ -127,6 +127,7 @@ import {
     type MergeQueryMetricSource,
     type PlainExploreNameOwners,
     type PossibleAbilities,
+    type PrefixedExploreNames,
     type Project,
     type ProjectDbtSource,
     type ProjectMemberProfile,
@@ -435,6 +436,9 @@ const projectModel = {
     hasExploreNameAllocations: vi.fn(async () => false),
     getPlainExploreNameOwners: vi.fn(
         async (): Promise<PlainExploreNameOwners> => new Map(),
+    ),
+    getPrefixedExploreNames: vi.fn(
+        async (): Promise<PrefixedExploreNames> => new Map(),
     ),
     reconnectSharedSignIn: vi.fn<ProjectModel['reconnectSharedSignIn']>(
         async () => ({ kind: 'skipped' }),
@@ -18441,6 +18445,118 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 ]);
                 expect(
                     projectModel.getPlainExploreNameOwners,
+                ).toHaveBeenCalledTimes(individual ? 1 : 0);
+            },
+        );
+
+        it.each([
+            {
+                individual: false,
+                joinedTables: ['customers'],
+                warnings: undefined,
+            },
+            {
+                individual: true,
+                joinedTables: [],
+                warnings: [
+                    'Join "customers" to table "customers" was skipped because a model with this name has an explore name with a source prefix and is reached only by that name. Use one of: source-b__customers.',
+                ],
+            },
+        ])(
+            'skips a bare join to a model of another source saved with a source prefix only when sources compile individually: $individual',
+            async ({ individual, joinedTables, warnings }) => {
+                projectModel.getPrefixedExploreNames.mockClear();
+                projectModel.getPrefixedExploreNames.mockResolvedValueOnce(
+                    new Map([
+                        [
+                            'customers',
+                            [
+                                {
+                                    sourceUuid: 'source-b-uuid',
+                                    exploreName: 'source-b__customers',
+                                },
+                            ],
+                        ],
+                    ]),
+                );
+                const projectService = buildService(2);
+                vi.spyOn(
+                    projectService.featureFlagModel,
+                    'get',
+                ).mockImplementation(async (args) => {
+                    const { featureFlagId } = args as { featureFlagId: string };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            individual &&
+                            featureFlagId ===
+                                FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                });
+                const primaryInput = primaryManifest();
+                (
+                    primaryInput.nodes['model.pkg_a.orders'] as DbtRawModelNode
+                ).meta = {
+                    joins: [
+                        {
+                            join: 'customers',
+                            sql_on: '${orders.id} = ${customers.id}',
+                        },
+                    ],
+                };
+                vi.spyOn(
+                    projectService,
+                    'buildSourceAdapter',
+                ).mockResolvedValue(buildAdapterWithManifest(sourceManifest()));
+                const { adapter } =
+                    await projectService.buildMergedManifestAdapter({
+                        ...baseArgs,
+                        primary: {
+                            ...primary,
+                            cachedWarehouse: {
+                                warehouseCatalog: {},
+                                warehouseTables: {},
+                                onWarehouseCatalogChange: vi.fn(),
+                            },
+                            adapter: buildAdapterWithManifest(primaryInput),
+                            connection: {
+                                ...primary.connection,
+                                deriveClient: () => ({
+                                    ...warehouseClientMock,
+                                    getCatalog: vi.fn(async () => ({
+                                        analytics: {
+                                            public: {
+                                                orders: {
+                                                    id: DimensionType.NUMBER,
+                                                },
+                                                customers: {
+                                                    id: DimensionType.NUMBER,
+                                                },
+                                            },
+                                        },
+                                    })),
+                                }),
+                            },
+                        },
+                        sources: [buildSource('source-b')],
+                    });
+                const explores = await (
+                    adapter as DbtBaseProjectAdapter
+                ).compileAllExplores(undefined, false, true, true);
+                const orders = explores.find(
+                    (explore) =>
+                        explore.dbtModelIdentity?.uniqueId ===
+                            'model.pkg_a.orders' || explore.name === 'orders',
+                ) as Explore;
+
+                expect(orders.joinedTables.map(({ table }) => table)).toEqual(
+                    joinedTables,
+                );
+                expect(orders.warnings?.map(({ message }) => message)).toEqual(
+                    warnings,
+                );
+                expect(
+                    projectModel.getPrefixedExploreNames,
                 ).toHaveBeenCalledTimes(individual ? 1 : 0);
             },
         );

@@ -12,6 +12,7 @@ import {
     convertExplores,
     type DbtJoinAvailability,
     type PlainExploreNameOwners,
+    type PrefixedExploreNames,
 } from './translator';
 import { model } from './translator.mock';
 
@@ -44,6 +45,18 @@ const owners = (entries: [string, string][]): PlainExploreNameOwners =>
         ]),
     );
 
+const prefixed = (entries: [string, string][]): PrefixedExploreNames =>
+    entries.reduce((names, [modelName, source]) => {
+        names.set(modelName, [
+            ...(names.get(modelName) ?? []),
+            {
+                sourceUuid: `${source}-id`,
+                exploreName: `${source}__${modelName}`,
+            },
+        ]);
+        return names;
+    }, new Map<string, { sourceUuid: string; exploreName: string }[]>());
+
 const unavailable = (...sources: string[]): DbtJoinAvailability => ({
     unavailableSources: sources.map((source) => ({
         sourceUuid: `${source}-id`,
@@ -55,6 +68,7 @@ const compile = async (
     models: DbtModelNode[],
     options: {
         plainExploreNameOwners?: PlainExploreNameOwners;
+        prefixedExploreNames?: PrefixedExploreNames;
         joinAvailability?: DbtJoinAvailability;
     } = {},
 ) =>
@@ -350,6 +364,118 @@ describe('bare join names across sources', () => {
         const explore = exploreOf(explores, orders);
 
         expect(joinedModel(explore)).toBe('model.sales_pkg.customers');
+        expect(explore.warnings ?? []).toEqual([]);
+    });
+});
+
+describe('bare join names and models saved with a source prefix', () => {
+    it('never moves a bare join to a model of another source after the owner of the plain name stops publishing the model', async () => {
+        const orders = joining('shop', 'customers');
+        const models = [
+            orders,
+            node('erp', 'customers'),
+            node('crm', 'invoices'),
+        ];
+        const firstRefresh = exploreOf(
+            await compile(models, {
+                plainExploreNameOwners: owners([['customers', 'crm']]),
+                prefixedExploreNames: prefixed([['customers', 'erp']]),
+            }),
+            orders,
+        );
+        const secondRefresh = exploreOf(
+            await compile(models, {
+                plainExploreNameOwners: owners([]),
+                prefixedExploreNames: prefixed([['customers', 'erp']]),
+            }),
+            orders,
+        );
+
+        expect(firstRefresh.joinedTables).toEqual([]);
+        expect(secondRefresh.joinedTables).toEqual([]);
+        expect(secondRefresh.warnings).toEqual([
+            {
+                type: InlineErrorType.MISSING_TABLE,
+                message:
+                    'Join "customers" to table "customers" was skipped because a model with this name has an explore name with a source prefix and is reached only by that name. Use one of: erp__customers.',
+            },
+        ]);
+    });
+
+    it('names the saved prefixed name and the qualified name of a model with no saved name', async () => {
+        const orders = joining('shop', 'customers');
+        const explore = exploreOf(
+            await compile(
+                [orders, node('erp', 'customers'), node('fin', 'customers')],
+                {
+                    plainExploreNameOwners: owners([]),
+                    prefixedExploreNames: new Map([
+                        [
+                            'customers',
+                            [
+                                {
+                                    sourceUuid: 'erp-id',
+                                    exploreName: 'erp_pkg__customers',
+                                },
+                            ],
+                        ],
+                    ]),
+                },
+            ),
+            orders,
+        );
+
+        expect(explore.joinedTables).toEqual([]);
+        expect(explore.warnings).toEqual([
+            {
+                type: InlineErrorType.MISSING_TABLE,
+                message:
+                    'Join "customers" to table "customers" was skipped because a model with this name has an explore name with a source prefix and is reached only by that name. Use one of: erp_pkg__customers, fin__customers.',
+            },
+        ]);
+    });
+
+    it('reaches a model saved with a source prefix by that name', async () => {
+        const orders = joining('shop', 'erp__customers');
+        const explore = exploreOf(
+            await compile([orders, node('erp', 'customers')], {
+                plainExploreNameOwners: owners([]),
+                prefixedExploreNames: prefixed([['customers', 'erp']]),
+            }),
+            orders,
+        );
+
+        expect(joinedModel(explore)).toBe('model.erp_pkg.customers');
+        expect(explore.warnings ?? []).toEqual([]);
+    });
+
+    it('reaches a model of the joining source by the plain name when it is saved with a source prefix', async () => {
+        const orders = joining('shop', 'customers');
+        const explore = exploreOf(
+            await compile(
+                [orders, node('shop', 'customers'), node('crm', 'customers')],
+                {
+                    plainExploreNameOwners: owners([['customers', 'crm']]),
+                    prefixedExploreNames: prefixed([['customers', 'shop']]),
+                },
+            ),
+            orders,
+        );
+
+        expect(joinedModel(explore)).toBe('model.shop_pkg.customers');
+    });
+
+    it('still uses the only model with the name when that model has no saved name', async () => {
+        const orders = joining('shop', 'customers');
+        const explore = exploreOf(
+            await compile([orders, node('erp', 'customers')], {
+                plainExploreNameOwners: owners([]),
+                prefixedExploreNames: prefixed([['invoices', 'erp']]),
+            }),
+            orders,
+        );
+
+        expect(joinedModel(explore)).toBe('model.erp_pkg.customers');
         expect(explore.warnings ?? []).toEqual([]);
     });
 });
