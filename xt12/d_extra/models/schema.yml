@@ -26,7 +26,6 @@ models:
   - name: payments
     description: d_extra payments (reads jaffle.payments)
     meta:
-      label: Payments changed while d_main is broken
       joins:
         - join: orders
           sql_on: ${payments.order_id} = ${orders.order_id}
@@ -47,4 +46,3 @@ models:
           dimension: { type: number }
           metrics:
             total_paid: { type: sum }
-            avg_paid: { type: average }
