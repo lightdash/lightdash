@@ -1753,7 +1753,7 @@ describe('ProjectDbtSourcesService', () => {
                 ).resolves.toEqual([]);
             });
 
-            describe('when individual compile is off and the first source was removed with it on', () => {
+            describe('when individual compile is off and the project has an added source', () => {
                 beforeEach(() => {
                     individualDbtSourceCompile.enabled = false;
                     projectDbtSourcesModel.getSources.mockResolvedValue([
@@ -1765,7 +1765,7 @@ describe('ProjectDbtSourcesService', () => {
                     );
                 });
 
-                it('lists only the stored sources', async () => {
+                it("lists the project's own source of type none and the stored sources, as before", async () => {
                     const sources = await getService().getProjectDbtSources(
                         adminAccount,
                         projectUuid,
@@ -1773,66 +1773,78 @@ describe('ProjectDbtSourcesService', () => {
 
                     expect(sources).toEqual([
                         expect.objectContaining({
+                            projectDbtSourceUuid: primarySourceUuid,
+                            name: 'dbt_project',
+                            isPrimary: true,
+                            type: DbtProjectType.NONE,
+                        }),
+                        expect.objectContaining({
                             projectDbtSourceUuid: sourceUuid,
                             isPrimary: false,
                         }),
                     ]);
                 });
 
-                it('frees the name of the removed first source for a new source', async () => {
+                it("refuses a new source with the name of the project's own source, as before", async () => {
                     githubAppInstallationsModel.findInstallationId.mockResolvedValue(
                         '123',
                     );
-                    projectDbtSourcesModel.createSource.mockResolvedValue({
-                        ...additionalSource,
-                        name: 'dbt_project',
-                    });
 
-                    await getService().createProjectDbtSource(
-                        adminAccount,
-                        projectUuid,
-                        {
-                            name: 'dbt_project',
-                            dbtConnection: githubConnection,
-                        },
+                    await expect(
+                        getService().createProjectDbtSource(
+                            adminAccount,
+                            projectUuid,
+                            {
+                                name: 'dbt_project',
+                                dbtConnection: githubConnection,
+                            },
+                        ),
+                    ).rejects.toThrow(
+                        new AlreadyExistsError(
+                            'A dbt source named "dbt_project" already exists on this project',
+                        ),
                     );
-
                     expect(
                         projectDbtSourcesModel.createSource,
-                    ).toHaveBeenCalledWith(
-                        projectUuid,
-                        expect.objectContaining({ name: 'dbt_project' }),
-                    );
+                    ).not.toHaveBeenCalled();
                     expect(
                         projectModel.hasPrimaryExploreNameAllocations,
                     ).not.toHaveBeenCalled();
                 });
 
-                it('lets an additional source take the name of the removed first source', async () => {
+                it("refuses to rename an additional source to the name of the project's own source, as before", async () => {
                     projectDbtSourcesModel.getSource.mockResolvedValue(
                         additionalSource,
                     );
-                    projectDbtSourcesModel.updateSource.mockResolvedValue({
-                        ...additionalSource,
-                        name: 'dbt_project',
-                    });
 
+                    await expect(
+                        getService().updateProjectDbtSource(
+                            adminAccount,
+                            projectUuid,
+                            sourceUuid,
+                            { name: 'dbt_project' },
+                        ),
+                    ).rejects.toThrow(
+                        new AlreadyExistsError(
+                            'A dbt source named "dbt_project" already exists on this project',
+                        ),
+                    );
+                    expect(
+                        projectDbtSourcesModel.updateSource,
+                    ).not.toHaveBeenCalled();
+                });
+
+                it("renames the project's own source, as before", async () => {
                     await getService().updateProjectDbtSource(
                         adminAccount,
                         projectUuid,
-                        sourceUuid,
-                        { name: 'dbt_project' },
+                        primarySourceUuid,
+                        { name: 'renamed' },
                     );
 
                     expect(
-                        projectDbtSourcesModel.updateSource,
-                    ).toHaveBeenCalledWith(
-                        sourceUuid,
-                        expect.objectContaining({ name: 'dbt_project' }),
-                    );
-                    expect(
-                        projectModel.hasPrimaryExploreNameAllocations,
-                    ).not.toHaveBeenCalled();
+                        projectModel.updateDbtSourceName,
+                    ).toHaveBeenCalledWith(projectUuid, 'renamed');
                 });
             });
 

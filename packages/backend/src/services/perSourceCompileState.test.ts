@@ -67,14 +67,7 @@ const placedConnections: Array<
 describe('getPerSourceCompileState', () => {
     test.each([
         {
-            name: 'a project with no dbt connection of its own and sources',
-            dbtConnectionType: DbtProjectType.NONE,
-            sources: [source()],
-            expected: 'firstSourceRemoved',
-        },
-        {
             name: 'a first source bound to another connection',
-            dbtConnectionType: DbtProjectType.GITHUB,
             sources: [
                 source({
                     isPrimary: true,
@@ -85,61 +78,58 @@ describe('getPerSourceCompileState', () => {
         },
         {
             name: 'a Lightdash YAML additional source',
-            dbtConnectionType: DbtProjectType.GITHUB,
             sources: [source({ dbtConnection: githubConnection('lightdash') })],
             expected: 'lightdashYamlSource',
         },
         ...placedConnections.map(([place, dbtConnection]) => ({
             name: `an additional source in ${place}`,
-            dbtConnectionType: DbtProjectType.GITHUB,
             sources: [source(), source({ dbtConnection })],
             expected: 'sourceInAnotherPlace',
         })),
         {
             name: 'an additional source that the Lightdash CLI deploys',
-            dbtConnectionType: DbtProjectType.GITHUB,
             sources: [
                 source(),
                 source({ dbtConnection: { type: DbtProjectType.NONE } }),
             ],
             expected: 'cliDeployedSource',
         },
-    ])('finds $name', ({ dbtConnectionType, sources, expected }) => {
-        expect(getPerSourceCompileState({ dbtConnectionType, sources })).toBe(
-            expected,
-        );
+        {
+            name: 'a source that the Lightdash CLI deploys in a project with no dbt connection of its own',
+            sources: [source({ dbtConnection: { type: DbtProjectType.NONE } })],
+            expected: 'cliDeployedSource',
+        },
+    ])('finds $name', ({ sources, expected }) => {
+        expect(getPerSourceCompileState({ sources })).toBe(expected);
     });
 
     test.each([
         {
             name: 'a CLI project with no sources',
-            dbtConnectionType: DbtProjectType.NONE,
             sources: [],
         },
         {
+            name: 'a CLI project with an added GitHub source',
+            sources: [source()],
+        },
+        {
             name: 'a first source on the original connection and a dbt source',
-            dbtConnectionType: DbtProjectType.GITHUB,
             sources: [source({ isPrimary: true }), source()],
         },
         {
             name: 'a dbt source with no semantic layer set',
-            dbtConnectionType: DbtProjectType.GITHUB,
             sources: [source({ dbtConnection: githubConnection() })],
         },
         {
             name: 'a source whose credentials cannot be read',
-            dbtConnectionType: DbtProjectType.GITHUB,
             sources: [source({ dbtConnection: null })],
         },
         ...placedConnections.map(([place, dbtConnection]) => ({
             name: `a first source in ${place}`,
-            dbtConnectionType: dbtConnection.type,
             sources: [source({ isPrimary: true, dbtConnection }), source()],
         })),
-    ])('finds nothing for $name', ({ dbtConnectionType, sources }) => {
-        expect(
-            getPerSourceCompileState({ dbtConnectionType, sources }),
-        ).toBeNull();
+    ])('finds nothing for $name', ({ sources }) => {
+        expect(getPerSourceCompileState({ sources })).toBeNull();
     });
 });
 
@@ -147,12 +137,38 @@ describe('assertFlagOffCompileSupported', () => {
     test('refuses with one message that names the flag', () => {
         expect(() =>
             assertFlagOffCompileSupported({
-                dbtConnectionType: DbtProjectType.NONE,
-                sources: [source()],
+                sources: [
+                    source({
+                        isPrimary: true,
+                        warehouseConnectionUuid: 'replica',
+                    }),
+                ],
             }),
         ).toThrow(
             new ParameterError(
-                'This project uses per-source compile because its first source was removed. Turn on the feature flag "individual-dbt-source-compile" to refresh it.',
+                'This project uses per-source compile because its first source runs on another warehouse connection. Turn on the feature flag "individual-dbt-source-compile" to refresh it.',
+            ),
+        );
+    });
+
+    test('leaves a CLI project with an added GitHub source to the compile as before', () => {
+        expect(() =>
+            assertFlagOffCompileSupported({
+                sources: [source()],
+            }),
+        ).not.toThrow();
+    });
+
+    test('names a source that the Lightdash CLI deploys in a project with no dbt connection of its own', () => {
+        expect(() =>
+            assertFlagOffCompileSupported({
+                sources: [
+                    source({ dbtConnection: { type: DbtProjectType.NONE } }),
+                ],
+            }),
+        ).toThrow(
+            new ParameterError(
+                'This project uses per-source compile because it has a source that the Lightdash CLI deploys. Turn on the feature flag "individual-dbt-source-compile" to refresh it.',
             ),
         );
     });
@@ -162,7 +178,6 @@ describe('assertFlagOffCompileSupported', () => {
         (place, dbtConnection) => {
             expect(() =>
                 assertFlagOffCompileSupported({
-                    dbtConnectionType: DbtProjectType.GITHUB,
                     sources: [source(), source({ dbtConnection })],
                 }),
             ).toThrow(
@@ -176,7 +191,6 @@ describe('assertFlagOffCompileSupported', () => {
     test('names a source that the Lightdash CLI deploys as the reason', () => {
         expect(() =>
             assertFlagOffCompileSupported({
-                dbtConnectionType: DbtProjectType.GITHUB,
                 sources: [
                     source(),
                     source({ dbtConnection: { type: DbtProjectType.NONE } }),
@@ -192,7 +206,6 @@ describe('assertFlagOffCompileSupported', () => {
     test('accepts a project in none of the states', () => {
         expect(() =>
             assertFlagOffCompileSupported({
-                dbtConnectionType: DbtProjectType.GITHUB,
                 sources: [source()],
             }),
         ).not.toThrow();

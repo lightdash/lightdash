@@ -19373,6 +19373,47 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 expect(none.prepareExploreStream).not.toHaveBeenCalled();
             });
 
+            it('reads the none adapter manifest with the flag off and saves nothing, as before', async () => {
+                const projectService = buildService(2);
+                vi.spyOn(
+                    projectService.featureFlagModel,
+                    'get',
+                ).mockImplementation(async (args) => {
+                    const { featureFlagId } = args as {
+                        featureFlagId: string;
+                    };
+                    return { id: featureFlagId, enabled: false };
+                });
+                vi.spyOn(
+                    projectService,
+                    'buildSourceAdapter',
+                ).mockResolvedValue(buildAdapterWithManifest(sourceManifest()));
+                const none = noneAdapter();
+                projectModel.countCachedExploresForDbtSource.mockClear();
+
+                await expect(
+                    projectService.buildMergedManifestAdapter({
+                        ...baseArgs,
+                        primary: { ...primary, adapter: none.adapter },
+                        sources: [buildSource('source-b')],
+                    }),
+                ).rejects.toThrow(
+                    new ParameterError(
+                        'Cannot read a dbt manifest as this project was created via CLI and has no dbt connection configured.',
+                    ),
+                );
+                expect(none.getDbtManifest).toHaveBeenCalled();
+                expect(
+                    projectModel.upsertMergedManifest,
+                ).not.toHaveBeenCalled();
+                expect(
+                    projectModel.deleteMergedManifest,
+                ).not.toHaveBeenCalled();
+                expect(
+                    projectModel.countCachedExploresForDbtSource,
+                ).not.toHaveBeenCalled();
+            });
+
             describe('with a source that the Lightdash CLI deploys', () => {
                 const cliSource = (): ProjectDbtSource => ({
                     ...buildSource('marketing_cli'),
@@ -29106,10 +29147,12 @@ describe('per-source compile state', () => {
             enabled,
             dbtConnectionType = DbtProjectType.GITHUB,
             sources,
+            compileError = compileStarted,
         }: {
             enabled: boolean;
             dbtConnectionType?: DbtProjectType;
             sources: ReturnType<typeof boundSource>[];
+            compileError?: Error;
         }) => {
             const getAllSourcesWithBindings = vi.fn(async () => sources);
             const service = getMockedProjectService(
@@ -29135,7 +29178,7 @@ describe('per-source compile state', () => {
                     },
                     'withCompileAdapter',
                 )
-                .mockRejectedValue(compileStarted);
+                .mockRejectedValue(compileError);
             const result = (
                 service as unknown as {
                     refreshTablesAndProjectConfig: (
@@ -29153,11 +29196,6 @@ describe('per-source compile state', () => {
         };
 
         test.each([
-            {
-                name: 'its first source was removed',
-                dbtConnectionType: DbtProjectType.NONE,
-                sources: [boundSource()],
-            },
             {
                 name: 'its first source runs on another warehouse connection',
                 dbtConnectionType: DbtProjectType.GITHUB,
@@ -29198,6 +29236,24 @@ describe('per-source compile state', () => {
             });
 
             await expect(result).rejects.toBe(compileStarted);
+            expect(withCompileAdapter).toHaveBeenCalled();
+        });
+
+        test('refuses a CLI project with an added GitHub source with the text as before', async () => {
+            const { result, withCompileAdapter } = await refresh({
+                enabled: false,
+                dbtConnectionType: DbtProjectType.NONE,
+                sources: [boundSource()],
+                compileError: new ParameterError(
+                    NO_DBT_CONNECTION_MANIFEST_MESSAGE,
+                ),
+            });
+
+            await expect(result).rejects.toThrow(
+                new ParameterError(
+                    'Cannot read a dbt manifest as this project was created via CLI and has no dbt connection configured.',
+                ),
+            );
             expect(withCompileAdapter).toHaveBeenCalled();
         });
 
