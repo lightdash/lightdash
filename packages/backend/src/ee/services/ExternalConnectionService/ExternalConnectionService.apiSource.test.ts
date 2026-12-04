@@ -2441,6 +2441,36 @@ describe('ExternalConnectionService live source explores', () => {
             });
         });
 
+        it('still lists and saves an explore whose saved YAML no longer parses', async () => {
+            const { service, externalConnectionModel } = await createScanned();
+            const [generated] = await service.getLiveSourceModelFiles(
+                account,
+                'proj-1',
+                'conn-1',
+            );
+            await externalConnectionModel.saveLiveSourceStoredModel(
+                'conn-1',
+                generated.model,
+                { yaml: 'type: model\nname: [', lastEdit: null },
+            );
+
+            const [broken] = await service.getLiveSourceModelFiles(
+                account,
+                'proj-1',
+                'conn-1',
+            );
+            expect(broken).toMatchObject({ stored: true, missingUpstream: [] });
+            await expect(
+                service.saveLiveSourceModelFile(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    generated.model,
+                    generated.yaml,
+                ),
+            ).resolves.toMatchObject({ stored: true });
+        });
+
         it('refuses YAML that renames the explore, and an explore not in use', async () => {
             const { service } = await createScanned();
             const [generated] = await service.getLiveSourceModelFiles(

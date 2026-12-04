@@ -69,6 +69,7 @@ import {
     type ExternalFetchResponse,
     type GoogleLiveSourceChoice,
     type GoogleLiveSourcePendingChoice,
+    type LightdashModel,
     type LiveSourceAccess,
     type LiveSourceAccessRule,
     type LiveSourceContentUsage,
@@ -2496,6 +2497,18 @@ export class ExternalConnectionService extends BaseService {
         );
     }
 
+    /** Saved model YAML, or null when it no longer parses as a model. */
+    private static parseStoredLiveModel(
+        yaml: string,
+        model: string,
+    ): LightdashModel | null {
+        try {
+            return parseLightdashModel(parse(yaml), `${model}.yml`);
+        } catch {
+            return null;
+        }
+    }
+
     /**
      * What a live source's model files are made from: its catalog, its
      * explores in use with their generated YAML, and the YAML people saved.
@@ -2537,18 +2550,19 @@ export class ExternalConnectionService extends BaseService {
                     missingUpstream: [],
                 };
             }
-            const model = parseLightdashModel(
-                parse(saved.yaml),
-                `${generated.model}.yml`,
+            const model = ExternalConnectionService.parseStoredLiveModel(
+                saved.yaml,
+                generated.model,
             );
             return {
                 ...generated,
                 yaml: saved.yaml,
                 stored: true,
                 lastEdit: saved.lastEdit,
-                missingUpstream: table
-                    ? getMissingUpstreamFields(model, table)
-                    : [],
+                missingUpstream:
+                    model && table
+                        ? getMissingUpstreamFields(model, table)
+                        : [],
             };
         };
         return {
@@ -2614,7 +2628,12 @@ export class ExternalConnectionService extends BaseService {
             sourceName,
             kind,
             table,
-            current: parseLightdashModel(parse(current.yaml), `${model}.yml`),
+            // Saved YAML a later schema no longer reads is replaced as if generated
+            current:
+                ExternalConnectionService.parseStoredLiveModel(
+                    current.yaml,
+                    model,
+                ) ?? parseLightdashModel(parse(file.yaml), `${model}.yml`),
         });
         const lastEdit: LiveSourceFieldEditor = {
             userUuid: account.user.id,
