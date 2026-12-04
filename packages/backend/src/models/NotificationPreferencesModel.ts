@@ -121,7 +121,7 @@ export class NotificationPreferencesModel {
         });
     }
 
-    /** Only opt-outs are stored, so nobody can turn on what the organization has off. */
+    /** Only opt-outs are stored: turning a preference back on deletes the row. */
     async updateUserPreference(
         { organizationUuid, userUuid }: UserInOrganization,
         { category, channel, enabled }: NotificationPreference,

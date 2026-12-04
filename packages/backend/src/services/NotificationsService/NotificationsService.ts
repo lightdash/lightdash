@@ -9,6 +9,7 @@ import {
     Notification,
     NotificationChannelId,
     notificationEventSchema,
+    ParameterError,
     SCHEDULER_TASKS,
     type HandleNotificationEventPayload,
     type NotificationCategory,
@@ -334,8 +335,21 @@ export class NotificationsService extends BaseService {
         account: RegisteredAccount,
         preference: NotificationPreference,
     ): Promise<UserNotificationPreference[]> {
+        const user = NotificationsService.getUserInOrganization(account);
+        const current =
+            await this.notificationPreferencesModel.getUserPreferences(user);
+        if (
+            current.some(
+                ({ category, channel, status }) =>
+                    category === preference.category &&
+                    channel === preference.channel &&
+                    status === 'off_for_organization',
+            )
+        ) {
+            throw new ParameterError('This is off for everyone');
+        }
         await this.notificationPreferencesModel.updateUserPreference(
-            NotificationsService.getUserInOrganization(account),
+            user,
             preference,
         );
         return this.getUserPreferences(account);

@@ -7,6 +7,7 @@ import {
     NotificationCategory,
     NotificationChannelId,
     notificationEventKeySchema,
+    ParameterError,
     SEED_ORG_1,
     SEED_ORG_1_ADMIN,
     SEED_ORG_1_EDITOR,
@@ -372,14 +373,20 @@ describe('personal notification preferences', () => {
         expect(await statusFor(EDITOR)).toEqual(['on']);
     });
 
-    it('cannot turn on what the organization has off', async () => {
-        await service.updateUserPreference(
-            accountOf(EDITOR),
-            commentEmails(true),
-        );
+    it.each([true, false])(
+        'cannot be changed to %s while the organization has it off',
+        async (enabled) => {
+            await expect(
+                service.updateUserPreference(
+                    accountOf(EDITOR),
+                    commentEmails(enabled),
+                ),
+            ).rejects.toThrow(ParameterError);
 
-        expect(await statusFor(EDITOR)).toEqual(['off_for_organization']);
-    });
+            await setForEveryone(true);
+            expect(await statusFor(EDITOR)).toEqual(['on']);
+        },
+    );
 
     it('stay off when an admin turns the organization off and on again', async () => {
         await setForEveryone(true);
@@ -402,6 +409,7 @@ describe('personal notification preferences', () => {
     });
 
     it('are deleted with the user', async () => {
+        await setForEveryone(true);
         await service.updateUserPreference(
             accountOf(EDITOR),
             commentEmails(false),

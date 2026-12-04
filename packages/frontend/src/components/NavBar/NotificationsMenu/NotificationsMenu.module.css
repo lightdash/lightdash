@@ -39,6 +39,7 @@
     border-radius: 0;
 }
 
-.footer {
+.footer,
+.settings {
     padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
 }

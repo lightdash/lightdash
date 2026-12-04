@@ -84,7 +84,7 @@ export class EmailChannel implements NotificationChannel {
             `<p><strong>${toHtml(getLocation(subject))}</strong></p>`,
             `<blockquote>${toHtml(body)}</blockquote>`,
             `[${link.label}](${this.getUrl(link.path)})`,
-            `<small>[Manage notifications](${this.getUrl(NOTIFICATION_SETTINGS_PATH)})</small>`,
+            `<br><small>[Manage notifications](${this.getUrl(NOTIFICATION_SETTINGS_PATH)})</small>`,
         ].join('\n\n');
     }
 

@@ -74,6 +74,8 @@ export const useUpdateNotificationPreference = <
                 title: "Couldn't save your change",
                 apiError: error,
             });
+            // An admin may have turned it off for everyone in the meantime.
+            void queryClient.invalidateQueries(QUERY_KEY);
         },
     });
 };
