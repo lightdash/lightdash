@@ -333,7 +333,7 @@ export const SQL_CHART_SAVE_PERMISSION_MESSAGE =
     'You do not have the SQL chart save permission (manage custom SQL) in this project, so SQL charts cannot be saved. Do not retry; ask the user to get this permission or save a chart built from an explore instead.';
 
 const COMPOSER_CHART_SQL_DISABLED_MESSAGE =
-    'Adding warehouse SQL to a Fusion query needs SQL mode, which is not enabled for this agent. Do not retry; change the chart without new SQL, or ask an admin to enable SQL mode.';
+    'Adding warehouse SQL to a fusion query needs SQL mode, which is not enabled for this agent. Do not retry; change the chart without new SQL, or ask an admin to enable SQL mode.';
 
 const READ_ONLY_SPACE_MESSAGE =
     'This space is read-only for this agent. Save the content to one of its writable spaces instead.';
@@ -4356,7 +4356,7 @@ export class AiAgentToolsService extends BaseService {
                 objectType: 'composer_chart',
                 action: 'update',
                 bound,
-                reason: 'Only Fusion queries on that dashboard can be edited.',
+                reason: 'Only fusion queries on that dashboard can be edited.',
             });
         }
         const patched: unknown = JsonPatch.applyPatch(
@@ -4377,7 +4377,7 @@ export class AiAgentToolsService extends BaseService {
                 (current.content.dashboardSlug ?? null)
         ) {
             throw new ParameterError(
-                'slug, contentType and dashboardSlug of a Fusion query cannot change.',
+                'slug, contentType and dashboardSlug of a fusion query cannot change.',
             );
         }
         const { versionUuid } =
@@ -4685,7 +4685,7 @@ export class AiAgentToolsService extends BaseService {
         });
         if (draft.status === 'unavailable') {
             throw new ParameterError(
-                `Node "${nodeId}" cannot be saved as a Fusion query: ${draft.reason}.`,
+                `Node "${nodeId}" cannot be saved as a fusion query: ${draft.reason}.`,
             );
         }
         return { pipeline: draft.pipeline, chart: draft.chart };
@@ -4759,7 +4759,7 @@ export class AiAgentToolsService extends BaseService {
             }
             if (spaceSlug === null) {
                 throw new ParameterError(
-                    'A Fusion query saved without a dashboard needs a spaceSlug.',
+                    'A fusion query saved without a dashboard needs a spaceSlug.',
                 );
             }
             return {
@@ -4811,7 +4811,7 @@ export class AiAgentToolsService extends BaseService {
         const { name, description } = content;
         await this.assertComposerChartsEnabled(
             context,
-            'Saved Fusion queries are not enabled for this organization',
+            'Saved fusion queries are not enabled for this organization',
         );
         const owner = await this.getComposerChartCreateOwner(context, content);
 

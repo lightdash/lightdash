@@ -498,7 +498,7 @@ export const getRunContentQuery = ({
                 },
             };
         } catch (error) {
-            return toolErrorOutput(error, 'Error running Fusion query.');
+            return toolErrorOutput(error, 'Error running fusion query.');
         }
     };
 

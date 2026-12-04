@@ -2,9 +2,9 @@ import { z } from 'zod';
 import { toolErrorStructuredContentSchema } from '../outputMetadata';
 
 export const READ_CONTENT_SHARED_DESCRIPTION =
-    'Dashboard chart tiles include a read-only chartQuery (the explore and field ids the chart uses) for targeting dashboard filters per tile without reading each chart. A composer_chart tile names a Fusion query (a pipeline of queries plus a chart) by chartSlug; read it with type composer_chart, since a chart may share its slug. Data apps are read-only: a view of what the app shows and its per-explore data references, without code. Address a data app by the slug listed or found for it, not the id in its URL.';
+    'Dashboard chart tiles include a read-only chartQuery (the explore and field ids the chart uses) for targeting dashboard filters per tile without reading each chart. A composer_chart tile names a fusion query (a pipeline of queries plus a chart) by chartSlug; read it with type composer_chart, since a chart may share its slug. Data apps are read-only: a view of what the app shows and its per-explore data references, without code. Address a data app by the slug listed or found for it, not the id in its URL.';
 
-export const TOOL_READ_CONTENT_DESCRIPTION = `Read a dashboard, chart, SQL chart, Fusion query or data app as JSON by its slug. ${READ_CONTENT_SHARED_DESCRIPTION}`;
+export const TOOL_READ_CONTENT_DESCRIPTION = `Read a dashboard, chart, SQL chart, fusion query or data app as JSON by its slug. ${READ_CONTENT_SHARED_DESCRIPTION}`;
 
 export const toolReadContentArgsSchema = z.object({
     slug: z.string().min(1).describe('Slug of the content to read.'),

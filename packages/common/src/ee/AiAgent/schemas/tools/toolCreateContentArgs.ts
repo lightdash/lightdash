@@ -9,12 +9,12 @@ export const SQL_CHART_CREATE_GUIDANCE =
     'A SQL chart (type sql_chart) saves raw warehouse SQL: it needs the SQL chart save permission and, in agent threads, SQL mode and user approval of its SQL. Create SQL charts before the dashboard that references them.';
 
 export const COMPOSER_CHART_CREATE_GUIDANCE =
-    'A Fusion query (type composer_chart) is saved into a space or onto an existing dashboard, from a query node (from: "node") or from full pipeline and chart JSON (from: "json"); the composer-chart-reference skill resource has both shapes and when each needs SQL approval.';
+    'A fusion query (type composer_chart) is saved into a space or onto an existing dashboard, from a query node (from: "node") or from full pipeline and chart JSON (from: "json"); the composer-chart-reference skill resource has both shapes and when each needs SQL approval.';
 
 export const TOOL_CREATE_CONTENT_DESCRIPTION = ({
     runtime,
 }: ToolDescriptionContext): string =>
-    `Create a dashboard, chart, SQL chart or Fusion query from its JSON; the developing-in-lightdash skill has the shapes. Save into a space whose canEdit is true in ${toolNameFor(
+    `Create a dashboard, chart, SQL chart or fusion query from its JSON; the developing-in-lightdash skill has the shapes. Save into a space whose canEdit is true in ${toolNameFor(
         'findContent',
         runtime,
     )} or ${toolNameFor(
