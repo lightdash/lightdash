@@ -7279,34 +7279,18 @@ export class AsyncQueryService extends ProjectService {
                             throw new ForbiddenError();
                         }
                     }
-                    // Filter value search's access: embeds within their dashboard, everyone else with project view.
                     // No custom-SQL check: the one metric aggregates a modelled dimension.
                     const { organizationUuid } =
-                        await this.projectModel.getSummary(projectUuid);
-                    const dimensionId = getItemId({
-                        table: source.model,
-                        name: source.dimension,
-                    });
-                    if (isJwtUser(account)) {
-                        await this.getEmbedFieldValueSearchScope({
+                        await this.assertFieldValueSearchAccess({
                             account,
                             projectUuid,
                             table: source.model,
-                            fieldId: dimensionId,
+                            fieldId: getItemId({
+                                table: source.model,
+                                name: source.dimension,
+                            }),
                             savedChartUuid: undefined,
                         });
-                    } else if (
-                        this.createAuditedAbility(account).cannot(
-                            'view',
-                            subject('Project', {
-                                organizationUuid,
-                                projectUuid,
-                                metadata: { fieldId: dimensionId },
-                            }),
-                        )
-                    ) {
-                        throw new ForbiddenError();
-                    }
                     const { queryUuid } =
                         await this.runAsyncMetricQueryWithoutPermissionCheck(
                             lookupArgs,
@@ -9459,6 +9443,57 @@ export class AsyncQueryService extends ProjectService {
         };
     }
 
+    /**
+     * Field value search's access: project view, and an embed only within its
+     * dashboard. Returns the embed dashboard's saved parameter values.
+     */
+    private async assertFieldValueSearchAccess({
+        account,
+        projectUuid,
+        table,
+        fieldId,
+        savedChartUuid,
+    }: {
+        account: Account;
+        projectUuid: string;
+        table: string;
+        fieldId: string;
+        savedChartUuid: string | undefined;
+    }): Promise<{
+        organizationUuid: string;
+        dashboardParameterValues: ParametersValuesMap | undefined;
+    }> {
+        const { organizationUuid } =
+            await this.projectModel.getSummary(projectUuid);
+
+        const auditedAbility = this.createAuditedAbility(account);
+        if (
+            auditedAbility.cannot(
+                'view',
+                subject('Project', {
+                    organizationUuid,
+                    projectUuid,
+                    metadata: { fieldId },
+                }),
+            )
+        ) {
+            throw new ForbiddenError();
+        }
+
+        if (!isJwtUser(account)) {
+            return { organizationUuid, dashboardParameterValues: undefined };
+        }
+        const { dashboardParameterValues } =
+            await this.getEmbedFieldValueSearchScope({
+                account,
+                projectUuid,
+                table,
+                fieldId,
+                savedChartUuid,
+            });
+        return { organizationUuid, dashboardParameterValues };
+    }
+
     async executeAsyncFieldValueSearch({
         account,
         projectUuid,
@@ -9476,42 +9511,20 @@ export class AsyncQueryService extends ProjectService {
     }: ExecuteAsyncFieldValueSearchArgs): Promise<ApiExecuteAsyncFieldValueSearchResults> {
         assertIsAccountWithOrg(account);
 
-        const { organizationUuid } =
-            await this.projectModel.getSummary(projectUuid);
-
-        const auditedAbility = this.createAuditedAbility(account);
-        if (
-            auditedAbility.cannot(
-                'view',
-                subject('Project', {
-                    organizationUuid,
-                    projectUuid,
-                    metadata: { fieldId: initialFieldId },
-                }),
-            )
-        ) {
-            throw new ForbiddenError();
-        }
-
-        let acceptedParameters = parameters;
-        let dashboardParameterValues: ParametersValuesMap | undefined;
-        if (isJwtUser(account)) {
-            ({ dashboardParameterValues } =
-                await this.getEmbedFieldValueSearchScope({
-                    account,
-                    projectUuid,
-                    table,
-                    fieldId: initialFieldId,
-                    savedChartUuid,
-                }));
-            // Viewer-supplied parameters are only trusted when the JWT
-            // grants parameter interactivity — parity with the embed
-            // search endpoint.
-            acceptedParameters = getEmbedParameterValues(
-                account.access.parameters,
-                parameters,
-            );
-        }
+        const { organizationUuid, dashboardParameterValues } =
+            await this.assertFieldValueSearchAccess({
+                account,
+                projectUuid,
+                table,
+                fieldId: initialFieldId,
+                savedChartUuid,
+            });
+        // Viewer-supplied parameters are only trusted when the JWT
+        // grants parameter interactivity — parity with the embed
+        // search endpoint.
+        const acceptedParameters = isJwtUser(account)
+            ? getEmbedParameterValues(account.access.parameters, parameters)
+            : parameters;
 
         const context = QueryExecutionContext.FILTER_AUTOCOMPLETE;
 
