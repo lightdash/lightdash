@@ -33,6 +33,7 @@ import {
     type ParameterDefinitions,
     type ParametersValuesMap,
 } from '@lightdash/common';
+import { omit, pick } from 'es-toolkit/compat';
 import { unionDashboardFilters } from '../AsyncQueryService/mergeDashboardFilters';
 
 /** The viewer's explore of each semantic-layer node, keyed by node id. */
@@ -265,13 +266,21 @@ export const applyCallerParametersToComposerNodes = ({
             },
         };
     }),
-    // A model-only key must suit every model that defines it
+    // A model-only key must suit every model that defines it; other keys aren't that model's to drop
     parameters: Object.values(exploreByNodeId).reduce(
-        (values, explore) =>
-            omitDisallowedParameterValues(
-                values,
-                getModelOnlyDefinitions(explore, projectDefinitions),
-            ),
+        (values, explore) => {
+            const modelOnly = getModelOnlyDefinitions(
+                explore,
+                projectDefinitions,
+            );
+            return {
+                ...omit(values, Object.keys(modelOnly)),
+                ...omitDisallowedParameterValues(
+                    pick(values, Object.keys(modelOnly)),
+                    modelOnly,
+                ),
+            };
+        },
         omitDisallowedParameterValues(callerValues, projectDefinitions),
     ),
 });
