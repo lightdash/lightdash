@@ -377,6 +377,38 @@ export const getComposerBigNumber = ({
     };
 };
 
+type ComposerRunQueryToolChart = {
+    tool: ToolRunQueryArgsTransformed;
+    rows: Record<string, unknown>[];
+    fields: ItemsMap;
+};
+
+const toRunQueryToolChart = (
+    query: { metricQuery: MetricQuery; fields: ItemsMap },
+    chartConfig: ToolRunQueryBuiltinChartConfig | null,
+    metadata: { title: string; description: string },
+    rows: Record<string, unknown>[],
+): ComposerRunQueryToolChart => ({
+    tool: {
+        ...metadata,
+        queryConfig: {
+            exploreName: COMPOSER_RESULT_EXPLORE_NAME,
+            dimensions: query.metricQuery.dimensions,
+            metrics: query.metricQuery.metrics,
+            sorts: [],
+            limit: null,
+            parameters: null,
+            customMetrics: null,
+            tableCalculations: null,
+            filters: {},
+        },
+        chartConfig,
+        mergeConfig: null,
+    },
+    rows: toComposerResultRows(query, rows),
+    fields: query.fields,
+});
+
 /**
  * A builtin composer chart as runQuery tool args over the chart's fields only,
  * for the Slack image builders; null for types Slack posts as a link or table.
@@ -391,38 +423,41 @@ export const getComposerSlackRunQueryChart = ({
     rows: Record<string, unknown>[];
     vizConfig: ComposerStoredChartVizConfig;
     metadata: { title: string; description: string };
-}): {
-    tool: ToolRunQueryArgsTransformed;
-    rows: Record<string, unknown>[];
-    fields: ItemsMap;
-} | null => {
+}): ComposerRunQueryToolChart | null => {
     if (!isComposerSlackImageVizConfig(vizConfig)) return null;
     const { metricQuery, fields, chartConfig } = getRunQueryBuilderInput(
         new ComposerResultColumns(resultColumns),
         vizConfig,
         vizConfig.type,
     );
-    return {
-        tool: {
-            ...metadata,
-            queryConfig: {
-                exploreName: COMPOSER_RESULT_EXPLORE_NAME,
-                dimensions: metricQuery.dimensions,
-                metrics: metricQuery.metrics,
-                sorts: [],
-                limit: null,
-                parameters: null,
-                customMetrics: null,
-                tableCalculations: null,
-                filters: {},
-            },
-            chartConfig,
-            mergeConfig: null,
-        },
-        rows: toComposerResultRows({ metricQuery, fields }, rows),
-        fields,
-    };
+    return toRunQueryToolChart(
+        { metricQuery, fields },
+        chartConfig,
+        metadata,
+        rows,
+    );
 };
+
+/** A builtin composer chart, or a table of every column, as runQuery tool args; null for a big number. */
+export const getComposerRunQueryToolChart = ({
+    columns,
+    rows,
+    vizConfig,
+    metadata,
+}: {
+    columns: ResultColumn[];
+    rows: Record<string, unknown>[];
+    vizConfig: ComposerBuiltinChartVizConfig;
+    metadata: { title: string; description: string };
+}): ComposerRunQueryToolChart | null =>
+    vizConfig.type === 'table'
+        ? toRunQueryToolChart(
+              getTableChart(new ComposerResultColumns(columns)),
+              null,
+              metadata,
+              rows,
+          )
+        : getComposerSlackRunQueryChart({ columns, rows, vizConfig, metadata });
 
 /** The split as a classic chart over field ids, with its columns by role; null without a split. */
 const getSplitChart = (

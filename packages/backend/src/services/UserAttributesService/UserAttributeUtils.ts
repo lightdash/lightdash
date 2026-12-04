@@ -4,6 +4,7 @@ import {
     Explore,
     ForbiddenError,
     IntrinsicUserAttributes,
+    PersistedUserAccessControlOverrides,
     SessionUser,
     UserAccessControls,
     UserAttributeValueMap,
@@ -113,6 +114,41 @@ export const applyUserAccessControlOverrides = (
     intrinsicUserAttributes:
         intrinsicUserAttributeOverrides ?? controls.intrinsicUserAttributes,
 });
+
+export const persistUserAccessControlOverrides = ({
+    userAttributeOverrides,
+    intrinsicUserAttributeOverrides,
+}: UserAccessControlOverrides): PersistedUserAccessControlOverrides | null =>
+    userAttributeOverrides || intrinsicUserAttributeOverrides
+        ? {
+              userAttributeOverrides: userAttributeOverrides ?? {},
+              intrinsicUserAttributeEntries: intrinsicUserAttributeOverrides
+                  ? (
+                        Object.entries(intrinsicUserAttributeOverrides) as [
+                            keyof IntrinsicUserAttributes,
+                            string | undefined,
+                        ][]
+                    ).map(([key, value]) => [key, value ?? null])
+                  : null,
+          }
+        : null;
+
+export const restoreUserAccessControlOverrides = (
+    persisted: PersistedUserAccessControlOverrides | null | undefined,
+): UserAccessControlOverrides =>
+    persisted
+        ? {
+              userAttributeOverrides: persisted.userAttributeOverrides,
+              intrinsicUserAttributeOverrides:
+                  persisted.intrinsicUserAttributeEntries
+                      ? Object.fromEntries(
+                            persisted.intrinsicUserAttributeEntries.map(
+                                ([key, value]) => [key, value ?? undefined],
+                            ),
+                        )
+                      : null,
+          }
+        : {};
 
 export const hasUserAttribute = (
     userAttributes: UserAttributeValueMap,

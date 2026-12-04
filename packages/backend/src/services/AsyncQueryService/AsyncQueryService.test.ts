@@ -302,7 +302,10 @@ import { SemanticLayerQuerySource } from '../QuerySourceService/sources/Semantic
 import { SqlQuerySource } from '../QuerySourceService/sources/SqlQuerySource';
 import type { SubmitSourceQueryArgs } from '../QuerySourceService/types';
 import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
-import { getFilteredExplore } from '../UserAttributesService/UserAttributeUtils';
+import {
+    getFilteredExplore,
+    type UserAccessControlOverrides,
+} from '../UserAttributesService/UserAttributeUtils';
 import { UserService } from '../UserService';
 import { buildAiServiceAccountCredentials } from '../WarehouseClientFactory/aiServiceAccountCredentialResolvers';
 import {
@@ -4013,6 +4016,7 @@ describe('AsyncQueryService', () => {
                 invalidateCache: false,
                 cacheHit: false,
                 refusal: null,
+                accessControlOverrides: null,
             });
             // Known before the run, so a read of the unfinished row never
             // takes it for a warehouse query
@@ -20061,6 +20065,7 @@ describe('runDuckdbQuery', () => {
     const baseArgs = (
         overrides: Partial<RunDuckdbQueryArgs>,
     ): RunDuckdbQueryArgs => ({
+        accessControlOverrides: {},
         agentIdentity: null,
         actor: {
             userUuid: sessionAccount.user.id,
@@ -23039,6 +23044,10 @@ describe('DuckDB source queries on the worker', () => {
             legLabelByReferenceTable: { merge_source_0: 'Query A' },
             sourceRowCap: 3,
         };
+        const accessControlOverrides = {
+            userAttributeOverrides: { region: ['EU'] },
+            intrinsicUserAttributeOverrides: { email: undefined },
+        };
         model.getDuckdbExecution.mockResolvedValue({
             references: { merge_source_0: referencedQueryHistory.queryUuid },
             engine: 'scopedToReferencedResults',
@@ -23049,6 +23058,10 @@ describe('DuckDB source queries on the worker', () => {
             invalidateCache: false,
             cacheHit: false,
             refusal: null,
+            accessControlOverrides: {
+                userAttributeOverrides: { region: ['EU'] },
+                intrinsicUserAttributeEntries: [['email', null]],
+            },
         });
 
         const ran = await service.runAsyncDuckdbQueryFromHistory(
@@ -23069,6 +23082,7 @@ describe('DuckDB source queries on the worker', () => {
             projectUuid,
             organizationUuid: projectSummary.organizationUuid,
             queryUuid: 'join-uuid',
+            accessControlOverrides,
             sql: 'SELECT * FROM merge_source_0',
             engine: { kind: 'scopedToReferencedResults' },
             columns: {
@@ -24523,6 +24537,43 @@ describe('fresh stored result read boundary', () => {
         // A model the person's changes remove is refused, like a missing one.
         await expect(inView(null)).rejects.toThrow(ForbiddenError);
     });
+    test.each([
+        { name: 'another email', email: 'viewer@example.com' },
+        { name: 'no email', email: undefined },
+    ])(
+        'reads a result run for an embed viewer with $name using the same overrides',
+        async ({ email }) => {
+            const f = setupRead();
+            vi.spyOn(f.service, 'getUserAttributes').mockResolvedValue({
+                userAttributes: { region: ['actor'] },
+                intrinsicUserAttributes: { email: 'actor@example.com' },
+            });
+            const overrides = {
+                userAttributeOverrides: { region: ['viewer'] },
+                intrinsicUserAttributeOverrides: { email },
+            };
+            f.history.requestParameters.resultProducer!.entitlementFingerprint =
+                getResultEntitlementFingerprint(
+                    {
+                        userAttributes: { region: ['viewer'] },
+                        intrinsicUserAttributes: { email },
+                    },
+                    validExplore,
+                    metricQueryMock,
+                );
+            const read = (withOverrides: boolean) =>
+                f.service.getAsyncQueryResults({
+                    account: f.account,
+                    projectUuid,
+                    queryUuid: f.history.queryUuid,
+                    ...(withOverrides ? overrides : {}),
+                });
+            await expect(read(false)).rejects.toThrow('Run the query again');
+            await expect(read(true)).resolves.toMatchObject({
+                status: QueryHistoryStatus.READY,
+            });
+        },
+    );
     test.each(
         [
             AgentActorSurface.IN_APP_AGENT,
@@ -26295,6 +26346,7 @@ describe('fresh stored result read boundary', () => {
             agentIdentity: null,
             authMethod: 'session',
             fastReferences: false,
+            accessControlOverrides: {},
             references: {
                 kind: 'queries',
                 references: Object.fromEntries(
@@ -26324,6 +26376,63 @@ describe('fresh stored result read boundary', () => {
         expect(
             f.service.queryHistoryModel.getDuckdbExecution,
         ).toHaveBeenCalledOnce();
+    });
+
+    test('binds a leg run for an embed viewer with the overrides it ran with', async () => {
+        const f = setupRead();
+        Object.assign(f.currentUser, {
+            userUuid: f.account.user.id,
+            organizationUuid: projectSummary.organizationUuid,
+        });
+        vi.spyOn(f.service, 'getUserAttributes').mockResolvedValue({
+            userAttributes: {},
+            intrinsicUserAttributes: { email: 'actor@example.com' },
+        });
+        f.history.requestParameters.resultProducer!.entitlementFingerprint =
+            getResultEntitlementFingerprint(
+                {
+                    userAttributes: {},
+                    intrinsicUserAttributes: { email: 'viewer@example.com' },
+                },
+                validExplore,
+                metricQueryMock,
+            );
+        Object.assign(f.service.queryHistoryModel, {
+            pollForQueryCompletion: vi.fn(async () => f.history),
+        });
+        vi.spyOn(
+            f.service as AnyType,
+            'buildQueryReferenceCtes',
+        ).mockReturnValue({ referenceCtes: [], resultFileUris: [] });
+        const bind = (accessControlOverrides: UserAccessControlOverrides) =>
+            f.service['bindDuckdbQueryReferences']({
+                projectUuid,
+                organizationUuid: projectSummary.organizationUuid,
+                actor: {
+                    userUuid: f.account.user.id,
+                    isRegisteredUser: true,
+                    isServiceAccount: false,
+                },
+                agentIdentity: null,
+                authMethod: 'session',
+                fastReferences: false,
+                accessControlOverrides,
+                references: {
+                    kind: 'queries',
+                    references: { leg: f.history.queryUuid },
+                    labelByTable: {},
+                    guard: null,
+                },
+            });
+        await expect(bind({})).rejects.toThrow('Run the query again');
+        await expect(
+            bind({
+                userAttributeOverrides: {},
+                intrinsicUserAttributeOverrides: {
+                    email: 'viewer@example.com',
+                },
+            }),
+        ).resolves.toBeDefined();
     });
 
     describe('unsaved dashboard tiles', () => {
@@ -26793,6 +26902,7 @@ describe('fresh stored result read boundary', () => {
                 .mockResolvedValue(undefined);
             const args: RunDuckdbQueryArgs = {
                 authMethod: 'session',
+                accessControlOverrides: {},
                 agentIdentity: change === 'agent rule' ? reader.claim : null,
                 actor: {
                     userUuid: f.account.user.id,

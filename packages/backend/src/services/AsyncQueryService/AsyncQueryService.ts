@@ -462,6 +462,9 @@ import {
     applyUserAccessControlOverrides,
     exploreHasFilteredAttribute,
     getFilteredExplore,
+    persistUserAccessControlOverrides,
+    restoreUserAccessControlOverrides,
+    type UserAccessControlOverrides,
 } from '../UserAttributesService/UserAttributeUtils';
 import { trustedAgentQueryTags } from '../WarehouseClientFactory/agentQueryTags';
 import {
@@ -2066,6 +2069,7 @@ export class AsyncQueryService extends ProjectService {
         aiAccessOnly = false,
         reader: QueryResultReader = buildResultReader(account),
         exportResults = false,
+        accessControlOverrides: UserAccessControlOverrides = {},
     ): Promise<void> {
         await this.assertCanReadStoredResultsForQueries(
             account,
@@ -2077,6 +2081,7 @@ export class AsyncQueryService extends ProjectService {
             aiAccessOnly,
             false,
             exportResults,
+            accessControlOverrides,
         );
     }
 
@@ -2090,6 +2095,7 @@ export class AsyncQueryService extends ProjectService {
         aiAccessOnly = false,
         accountAlreadyRefreshed = false,
         exportResults = false,
+        accessControlOverrides: UserAccessControlOverrides = {},
     ): Promise<void> {
         let projectPromise: ReturnType<
             typeof this.projectModel.getSummary
@@ -2165,8 +2171,11 @@ export class AsyncQueryService extends ProjectService {
             })());
         let controlsPromise: Promise<UserAccessControls> | null = null;
         const getControls = () =>
-            (controlsPromise ??= getCurrentAccount().then((fresh) =>
-                this.getUserAttributes({ account: fresh }),
+            (controlsPromise ??= getCurrentAccount().then(async (fresh) =>
+                applyUserAccessControlOverrides(
+                    await this.getUserAttributes({ account: fresh }),
+                    accessControlOverrides,
+                ),
             ));
         const checkedContent = new Set<string>();
         const unfilteredExplorePromises = new Map<
@@ -2858,8 +2867,14 @@ export class AsyncQueryService extends ProjectService {
         aiAccessOnly = false,
         reader,
         maxPageSize = this.lightdashConfig.query.maxPageSize,
+        userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
     }: GetAsyncQueryResultsArgs): Promise<ApiGetAsyncQueryResults> {
         assertIsAccountWithOrg(account);
+        const accessControlOverrides = {
+            userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
+        };
 
         const [project, queryHistory] = await Promise.all([
             this.projectModel.getSummary(projectUuid),
@@ -2909,6 +2924,8 @@ export class AsyncQueryService extends ProjectService {
             queryHistory,
             aiAccessOnly,
             resultReader,
+            false,
+            accessControlOverrides,
         );
 
         const {
@@ -2939,6 +2956,8 @@ export class AsyncQueryService extends ProjectService {
                     queryHistory,
                     aiAccessOnly,
                     resultReader,
+                    false,
+                    accessControlOverrides,
                 );
             return {
                 status,
@@ -12461,6 +12480,8 @@ export class AsyncQueryService extends ProjectService {
         pivotConfiguration,
         invalidateCache,
         authority = REQUEST_AUTHORITY,
+        userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
     }: ExecuteAsyncComposeSqlQueryArgs): Promise<ApiExecuteAsyncSqlQueryResults> {
         await this.assertCanRunComposeQueries(
             account,
@@ -12490,6 +12511,8 @@ export class AsyncQueryService extends ProjectService {
             pivotConfiguration,
             invalidateCache,
             authority,
+            userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
             plan: {
                 columns: { mode: 'discover' },
                 engine: 'scopedToReferencedResults',
@@ -14245,6 +14268,8 @@ export class AsyncQueryService extends ProjectService {
         plan,
         invalidateCache,
         authority = REQUEST_AUTHORITY,
+        userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
     }: ExecuteAsyncDuckdbSourceQueryArgs): Promise<{ queryUuid: string }> {
         assertIsAccountWithOrg(account);
         switch (authority.kind) {
@@ -14319,13 +14344,20 @@ export class AsyncQueryService extends ProjectService {
             warehouseClient,
             queryTags,
         });
+        const accessControlOverrides = {
+            userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
+        };
         const resultEntitlementFingerprint = identityEnabled
             ? getQueryResultEntitlementFingerprint({
                   parameters: getQueryResultRequestParameters(
                       resolved.requestParameters,
                       {},
                   ),
-                  controls: await this.getUserAttributes({ account }),
+                  controls: applyUserAccessControlOverrides(
+                      await this.getUserAttributes({ account }),
+                      accessControlOverrides,
+                  ),
                   explore: null,
                   metricQuery: resolved.metricQuery,
               })
@@ -14420,6 +14452,9 @@ export class AsyncQueryService extends ProjectService {
             invalidateCache: invalidateCache ?? false,
             cacheHit: false,
             refusal: null,
+            accessControlOverrides: persistUserAccessControlOverrides(
+                accessControlOverrides,
+            ),
         });
 
         if (this.lightdashConfig.natsWorker.enabled) {
@@ -14670,6 +14705,9 @@ export class AsyncQueryService extends ProjectService {
             queryUsage: query.requestParameters.queryUsage,
             resultEntitlementFingerprint:
                 query.requestParameters.resultEntitlementFingerprint ?? null,
+            accessControlOverrides: restoreUserAccessControlOverrides(
+                spec.accessControlOverrides,
+            ),
             cacheKey: query.cacheKey,
             context: query.context,
         };
@@ -15171,6 +15209,7 @@ export class AsyncQueryService extends ProjectService {
             {
                 identityEnabled,
                 resultEntitlementFingerprint,
+                accessControlOverrides: {},
                 authMethod: account.authentication.type,
                 agentIdentity: reader.kind === 'agent' ? reader.claim : null,
                 actor: {
@@ -15291,6 +15330,7 @@ export class AsyncQueryService extends ProjectService {
             agentIdentity,
             authMethod = null,
             resultEntitlementFingerprint = null,
+            accessControlOverrides,
             actor,
             invalidateCache,
             projectUuid,
@@ -15338,6 +15378,7 @@ export class AsyncQueryService extends ProjectService {
                 agentIdentity,
                 authMethod,
                 fastReferences,
+                accessControlOverrides,
                 onIdentityResolved: (enabled) => {
                     resolvedIdentityEnabled = enabled;
                 },
@@ -15876,6 +15917,7 @@ export class AsyncQueryService extends ProjectService {
         agentIdentity,
         authMethod,
         fastReferences,
+        accessControlOverrides,
         onIdentityResolved,
     }: {
         projectUuid: string;
@@ -15885,6 +15927,7 @@ export class AsyncQueryService extends ProjectService {
         agentIdentity: AgentIdentityClaim | null;
         authMethod: QueryResultProducer['authMethod'];
         fastReferences: boolean;
+        accessControlOverrides: UserAccessControlOverrides;
         onIdentityResolved?: (enabled: boolean) => void;
     }): Promise<BoundDuckdbQueryReferences> {
         switch (references.kind) {
@@ -16030,6 +16073,8 @@ export class AsyncQueryService extends ProjectService {
                                 false,
                                 false,
                                 true,
+                                false,
+                                accessControlOverrides,
                             );
                         }
                         const refusal = references.guard?.(completed) ?? null;
@@ -16657,6 +16702,8 @@ export class AsyncQueryService extends ProjectService {
         parameters,
         invalidateCache,
         authority,
+        userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
     }: {
         account: Account;
         projectUuid: string;
@@ -16669,6 +16716,8 @@ export class AsyncQueryService extends ProjectService {
         parameters: ParametersValuesMap;
         invalidateCache: boolean;
         authority: RequestAuthority | ComposerAuthority;
+        userAttributeOverrides: UserAttributeValueMap;
+        intrinsicUserAttributeOverrides: IntrinsicUserAttributes | null;
     }): Promise<{ queryUuid: string }> {
         const { joinNode, references, plan } = this.buildMergeJoin({
             nodeId: COMPOSE_MERGE_JOIN_NODE_ID,
@@ -16696,6 +16745,8 @@ export class AsyncQueryService extends ProjectService {
             invalidateCache,
             plan,
             authority,
+            userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
         });
     }
 
@@ -17785,6 +17836,9 @@ export class AsyncQueryService extends ProjectService {
                 queryUuid,
                 cacheMetadata,
                 fields,
+                userAttributeOverrides: args.userAttributeOverrides,
+                intrinsicUserAttributeOverrides:
+                    args.intrinsicUserAttributeOverrides,
             });
             return { queryUuid, ...results };
         } catch (error) {
@@ -17907,6 +17961,8 @@ export class AsyncQueryService extends ProjectService {
         cacheMetadata,
         fields,
         reader,
+        userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
     }: {
         account: Account;
         projectUuid: string;
@@ -17914,7 +17970,7 @@ export class AsyncQueryService extends ProjectService {
         cacheMetadata: CacheMetadata;
         fields: ItemsMap;
         reader?: QueryResultReader;
-    }): Promise<{
+    } & UserAccessControlOverrides): Promise<{
         rows: Record<string, unknown>[];
         cacheMetadata: CacheMetadata;
         fields: ItemsMap;
@@ -17924,6 +17980,10 @@ export class AsyncQueryService extends ProjectService {
         /** What a live source result leaves out; empty for other queries. */
         liveResultNotices: LiveResultNotice[];
     }> {
+        const accessControlOverrides = {
+            userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
+        };
         const queryHistory = await this.queryHistoryModel.get(
             queryUuid,
             projectUuid,
@@ -17935,6 +17995,8 @@ export class AsyncQueryService extends ProjectService {
             queryHistory,
             false,
             reader,
+            false,
+            accessControlOverrides,
         );
 
         const resultsStream = await this.getProtectedResultsStream(
@@ -17961,6 +18023,8 @@ export class AsyncQueryService extends ProjectService {
                 queryHistory,
                 false,
                 reader,
+                false,
+                accessControlOverrides,
             );
 
         return {
@@ -18271,6 +18335,9 @@ export class AsyncQueryService extends ProjectService {
             queryUuid,
             cacheMetadata,
             fields,
+            userAttributeOverrides: args.userAttributeOverrides,
+            intrinsicUserAttributeOverrides:
+                args.intrinsicUserAttributeOverrides,
         });
         return {
             queryUuid,
@@ -18313,6 +18380,12 @@ export class AsyncQueryService extends ProjectService {
             queryHistory,
             false,
             buildResultReader(account, args.context, args.querySurface ?? null),
+            false,
+            {
+                userAttributeOverrides: args.userAttributeOverrides,
+                intrinsicUserAttributeOverrides:
+                    args.intrinsicUserAttributeOverrides,
+            },
         );
 
         if (!queryHistory.resultsFileName) {
@@ -18401,6 +18474,9 @@ export class AsyncQueryService extends ProjectService {
             queryUuid,
             cacheMetadata,
             fields,
+            userAttributeOverrides: args.userAttributeOverrides,
+            intrinsicUserAttributeOverrides:
+                args.intrinsicUserAttributeOverrides,
         });
         return {
             queryUuid,

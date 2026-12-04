@@ -138,6 +138,8 @@ export class DuckdbQuerySource implements QuerySourceClient {
         pivotConfiguration,
         plan,
         authority,
+        userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
     }: SubmitSourceQueryArgs): Promise<SourceQuerySubmissionResult> {
         const sourceQuery = DuckdbQuerySource.assertSourceQuery(query);
 
@@ -165,6 +167,8 @@ export class DuckdbQuerySource implements QuerySourceClient {
             parameters,
             invalidateCache,
             pivotConfiguration: pivotConfiguration ?? undefined,
+            userAttributeOverrides,
+            intrinsicUserAttributeOverrides,
         };
         const { queryUuid } =
             plan === null

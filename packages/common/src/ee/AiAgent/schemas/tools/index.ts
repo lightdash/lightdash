@@ -68,6 +68,7 @@ export * from './toolListProjectsArgs';
 export * from './toolListWarehouseTablesArgs';
 export * from './toolRunContentQueryArgs';
 export * from './toolRunMetricQueryArgs';
+export * from './toolRenderChartNodeArgs';
 export * from './toolRunQueryArgs';
 export * from './toolRunSavedChartArgs';
 export * from './toolRunSqlArgs';
