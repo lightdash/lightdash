@@ -11,6 +11,7 @@ import {
     ScimUserRole,
 } from '@lightdash/common';
 import { ScimPatch } from 'scim-patch';
+import { GroupsModel } from '../../../models/GroupsModel';
 import { ScimService } from './ScimService';
 import {
     mockOrganizationCustomRole,
@@ -1889,6 +1890,115 @@ describe('ScimService', () => {
                 scimType: 'invalidValue',
             });
         });
+
+        const patchMembers = async (
+            memberUuids: string[],
+            Operations: ScimPatch['Operations'],
+        ) => {
+            const group: GroupWithMembers = {
+                ...mockGroup,
+                memberUuids,
+                members: memberUuids.map((userUuid) => ({
+                    userUuid,
+                    email: `${userUuid}@example.com`,
+                    firstName: 'Test',
+                    lastName: 'User',
+                })),
+            };
+            const groupsModel: Pick<GroupsModel, 'getGroup' | 'updateGroup'> = {
+                getGroup: async () => group,
+                updateGroup: async ({ buildUpdate }) => {
+                    const { members = group.members } = buildUpdate(group);
+                    const kept = members.map((member) => member.userUuid);
+                    const after = {
+                        ...group,
+                        memberUuids: kept,
+                        members: group.members.filter((member) =>
+                            kept.includes(member.userUuid),
+                        ),
+                    };
+                    return { before: group, after };
+                },
+            };
+            const patched = await new ScimService({
+                ...ScimServiceArgumentsMock,
+                groupsModel: groupsModel as GroupsModel,
+            }).updateGroup(
+                mockScimAccount,
+                mockUser.organizationUuid,
+                group.uuid,
+                { schemas: [ScimSchemaType.PATCH], Operations },
+            );
+            return patched.members?.map((member) => member.value);
+        };
+
+        test.each<[string, string[], ScimPatch['Operations'], string[]]>([
+            [
+                'Entra value list',
+                ['a', 'b'],
+                [{ op: 'Remove', path: 'members', value: [{ value: 'a' }] }],
+                ['b'],
+            ],
+            [
+                'Entra value list with a null $ref',
+                ['a', 'b'],
+                [
+                    {
+                        op: 'Remove',
+                        path: 'members',
+                        value: [{ $ref: null, value: 'a' }],
+                    },
+                ],
+                ['b'],
+            ],
+            [
+                'Entra value list naming the last member',
+                ['a'],
+                [{ op: 'Remove', path: 'members', value: [{ value: 'a' }] }],
+                [],
+            ],
+            [
+                'standard path filter',
+                ['a', 'b'],
+                [{ op: 'remove', path: 'members[value eq "a"]' }],
+                ['b'],
+            ],
+            [
+                'standard path filter matching the last member',
+                ['a'],
+                [{ op: 'remove', path: 'members[value eq "a"]' }],
+                [],
+            ],
+            ['no filter', ['a', 'b'], [{ op: 'remove', path: 'members' }], []],
+            [
+                'no filter and a null value',
+                ['a', 'b'],
+                [{ op: 'remove', path: 'members', value: null }],
+                [],
+            ],
+            [
+                'empty value list',
+                ['a', 'b'],
+                [{ op: 'remove', path: 'members', value: [] }],
+                ['a', 'b'],
+            ],
+            [
+                'path filter after the group is already empty',
+                ['a'],
+                [
+                    { op: 'remove', path: 'members' },
+                    { op: 'remove', path: 'members[value eq "a"]' },
+                ],
+                [],
+            ],
+        ])(
+            'should remove members: %s',
+            async (_, memberUuids, operations, expected) => {
+                expect(await patchMembers(memberUuids, operations)).toEqual(
+                    expected,
+                );
+            },
+        );
     });
 
     describe('parseRoleId', () => {

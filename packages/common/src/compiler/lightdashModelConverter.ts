@@ -3,6 +3,7 @@
  * This allows Lightdash models to be processed through the existing translator.ts pipeline
  */
 
+import { isLiveSourceModel } from '../lightdash/liveSourceModels';
 import {
     getLatestSupportedDbtManifestVersion,
     isLightdashYamlModelNode,
@@ -30,6 +31,11 @@ export function convertLightdashModelToDbtModel(
     model: LightdashModel,
     sourcePath?: string,
 ): DbtModelNode {
+    if (isLiveSourceModel(model)) {
+        throw new ParseError(
+            `Lightdash model "${model.name}" reads live source "${model.live_source}", not the warehouse`,
+        );
+    }
     // Generate a unique ID for this model
     const uniqueId = `model.lightdash.${model.name}`;
 

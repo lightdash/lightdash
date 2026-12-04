@@ -54,7 +54,7 @@ const BANNED_PATHS: Record<
         { path: '/contentType', reason: 'contentType is read-only' },
         {
             path: '/dashboardSlug',
-            reason: 'a composer chart stays on its dashboard',
+            reason: 'a fusion query stays on its dashboard',
         },
         { path: '/updatedAt', reason: 'updatedAt is read-only' },
         { path: '/downloadedAt', reason: 'downloadedAt is read-only' },
@@ -104,7 +104,7 @@ const CONTENT_LABELS: Record<ContentType, string> = {
     chart: 'chart',
     dashboard: 'dashboard',
     sql_chart: 'SQL chart',
-    composer_chart: 'composer chart',
+    composer_chart: 'fusion query',
 };
 
 const CHART_CONFIG_SUPPORTED_TYPES = [

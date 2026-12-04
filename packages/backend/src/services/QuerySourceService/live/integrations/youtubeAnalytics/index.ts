@@ -1,7 +1,8 @@
 import { ApiConnectorType, LIVE_INTEGRATION_CATALOG } from '@lightdash/common';
 import { defineLiveIntegration } from '../../sdk';
+import { youtubeAnalyticsCatalog } from './catalog';
 import { youtubeAnalyticsConnection } from './connection';
-import { youtubeAnalyticsModel } from './model';
+import { youtubeAnalyticsModels } from './models';
 import { youtubeAnalyticsQuery } from './query';
 import { youtubeAnalyticsSpec } from './spec';
 
@@ -9,9 +10,9 @@ export const youtubeAnalyticsIntegration = defineLiveIntegration({
     connector: ApiConnectorType.YOUTUBE_ANALYTICS,
     label: LIVE_INTEGRATION_CATALOG[ApiConnectorType.YOUTUBE_ANALYTICS]
         .messageLabel,
-    kind: 'reports',
     connection: youtubeAnalyticsConnection,
-    model: youtubeAnalyticsModel,
+    catalog: youtubeAnalyticsCatalog,
+    models: youtubeAnalyticsModels,
     query: youtubeAnalyticsQuery,
     spec: youtubeAnalyticsSpec,
 });

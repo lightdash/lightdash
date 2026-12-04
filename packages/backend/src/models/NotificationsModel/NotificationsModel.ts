@@ -7,17 +7,23 @@ import {
     LightdashUser,
     NotificationAiCreditAllowance,
     NotificationAiReview,
+    NotificationCategory,
+    NotificationChannelId,
     NotificationContentReview,
     NotificationDashboardComment,
     NotificationInApp,
+    type NotificationEventKey,
+    type UUID,
 } from '@lightdash/common';
 import { Knex } from 'knex';
 import { v5 as uuidV5 } from 'uuid';
 import {
     DbNotificationDashboardTileCommentMetadata,
     DbNotificationResourceType,
+    NotificationMessagesTableName,
     NotificationsTableName,
     type DbInAppNotificationMetadata,
+    type NotificationMessageOutcome,
 } from '../../database/entities/notifications';
 
 type NotificationsModelArguments = {
@@ -26,8 +32,31 @@ type NotificationsModelArguments = {
 
 export type CreateInAppNotification = DbInAppNotificationMetadata & {
     userUuid: string;
-    eventKey: string;
+} & (
+        | { eventKey: string; notificationId?: never }
+        | { notificationId: string; eventKey?: never }
+    );
+
+export type NotificationMessageKey = {
+    organizationUuid: UUID;
+    userUuid: UUID;
+    category: NotificationCategory;
+    type: string;
+    eventKey: NotificationEventKey;
+    channel: NotificationChannelId;
 };
+
+const getMessageNotificationUuid = ({
+    organizationUuid,
+    userUuid,
+    category,
+    type,
+    eventKey,
+}: NotificationMessageKey): string =>
+    uuidV5(
+        JSON.stringify([userUuid, category, type, eventKey]),
+        organizationUuid,
+    );
 
 export class NotificationsModel {
     private readonly database: Knex;
@@ -174,15 +203,17 @@ export class NotificationsModel {
     async createInAppNotification({
         userUuid,
         eventKey,
+        notificationId,
         ...metadata
     }: CreateInAppNotification): Promise<void> {
-        const notificationId = uuidV5(
-            JSON.stringify([userUuid, eventKey]),
-            metadata.organizationUuid,
-        );
         await this.database(NotificationsTableName)
             .insert({
-                notification_id: notificationId,
+                notification_id:
+                    notificationId ??
+                    uuidV5(
+                        JSON.stringify([userUuid, eventKey]),
+                        metadata.organizationUuid,
+                    ),
                 user_uuid: userUuid,
                 resource_uuid: null,
                 resource_type: DbNotificationResourceType.InApp,
@@ -222,6 +253,39 @@ export class NotificationsModel {
                 metadata: { title, severity },
             };
         });
+    }
+
+    /** Returns false when an earlier run already claimed the message. */
+    async claimMessage(message: NotificationMessageKey): Promise<boolean> {
+        const claimed = await this.database(NotificationMessagesTableName)
+            .insert({
+                notification_uuid: getMessageNotificationUuid(message),
+                channel: message.channel,
+                organization_uuid: message.organizationUuid,
+                user_uuid: message.userUuid,
+                status: 'sending',
+                status_reason: null,
+            })
+            .onConflict(['notification_uuid', 'channel'])
+            .ignore()
+            .returning('notification_uuid');
+        return claimed.length > 0;
+    }
+
+    async recordMessageOutcome(
+        message: NotificationMessageKey,
+        outcome: NotificationMessageOutcome,
+    ): Promise<void> {
+        await this.database(NotificationMessagesTableName)
+            .where({
+                notification_uuid: getMessageNotificationUuid(message),
+                channel: message.channel,
+            })
+            .update({
+                status: outcome.status,
+                status_reason:
+                    outcome.status === 'sent' ? null : outcome.reason,
+            });
     }
 
     async updateNotification(

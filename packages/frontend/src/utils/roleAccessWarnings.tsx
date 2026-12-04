@@ -8,8 +8,8 @@ import {
     type ScopeName,
 } from '@lightdash/common';
 import { Text } from '@mantine/core';
-import { startCase } from 'es-toolkit/compat';
 import { Fragment, type ReactNode } from 'react';
+import { formatScopeName } from '../ee/features/customRoles/utils/scopeUtils';
 
 export const systemRolesOrder: string[] = Object.values(OrganizationMemberRole);
 
@@ -30,15 +30,15 @@ export interface AccessWarningParams {
 }
 
 /** e.g. "manage:Dashboard@space" -> "Manage Dashboard" */
-const formatScopeName = (scopeName: string): string =>
-    startCase(scopeName.split('@')[0].replace(':', ' '));
+const formatScopeExample = (scopeName: string): string =>
+    formatScopeName(scopeName.split('@')[0]);
 
 const formatScopeExamples = (scopeNames: ScopeName[]): string => {
     // Lead with the most meaningful permissions (manage/create over view)
     const sorted = [...scopeNames].sort(
         (a, b) => Number(a.startsWith('view:')) - Number(b.startsWith('view:')),
     );
-    const displayNames = [...new Set(sorted.map(formatScopeName))];
+    const displayNames = [...new Set(sorted.map(formatScopeExample))];
     const examples = displayNames.slice(0, 3).join(', ');
     const remaining = displayNames.length - 3;
     return remaining > 0 ? `${examples} and ${remaining} more` : examples;

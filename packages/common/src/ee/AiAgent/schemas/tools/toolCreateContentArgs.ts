@@ -9,12 +9,12 @@ export const SQL_CHART_CREATE_GUIDANCE =
     'A SQL chart (type sql_chart) saves raw warehouse SQL: it needs the SQL chart save permission and, in agent threads, SQL mode and user approval of its SQL. Create SQL charts before the dashboard that references them.';
 
 export const COMPOSER_CHART_CREATE_GUIDANCE =
-    'A composer chart (type composer_chart) is saved into a space or onto an existing dashboard, from a query node (from: "node") or from full pipeline and chart JSON (from: "json"); the composer-chart-reference skill resource has both shapes and when each needs SQL approval.';
+    'A fusion query (type composer_chart) is saved into a space or onto an existing dashboard, from a query node (from: "node") or from full pipeline and chart JSON (from: "json"); the composer-chart-reference skill resource has both shapes and when each needs SQL approval.';
 
 export const TOOL_CREATE_CONTENT_DESCRIPTION = ({
     runtime,
 }: ToolDescriptionContext): string =>
-    `Create a dashboard, chart, SQL chart or composer chart from its JSON; the developing-in-lightdash skill has the shapes. Save into a space whose canEdit is true in ${toolNameFor(
+    `Create a dashboard, chart, SQL chart or fusion query from its JSON; the developing-in-lightdash skill has the shapes. Save into a space whose canEdit is true in ${toolNameFor(
         'findContent',
         runtime,
     )} or ${toolNameFor(
@@ -135,7 +135,7 @@ export const toolComposerChartFromNodeSchema = z
             ),
         vizConfig: composerChartVizConfigSchema,
     })
-    .describe('Composer chart built from a query node.');
+    .describe('Fusion query built from a query node.');
 
 export type ToolComposerChartFromNode = z.infer<
     typeof toolComposerChartFromNodeSchema
@@ -150,7 +150,7 @@ export const toolComposerChartAsCodeContentSchema = z
     })
     // Accepts a readContent composer_chart result as it is; its slug is not kept.
     .passthrough()
-    .describe('Composer chart from full pipeline and chart JSON.');
+    .describe('Fusion query from full pipeline and chart JSON.');
 
 export type ToolComposerChartAsCodeContent = z.infer<
     typeof toolComposerChartAsCodeContentSchema
@@ -178,7 +178,13 @@ export const toolCreateContentArgsSchema = z.object({
                 chartConfig: z.unknown().optional(),
                 pivotConfig: z.unknown().optional(),
                 tableConfig: z.unknown().optional(),
-                dashboardSlug: z.string(),
+                dashboardSlug: z
+                    .string()
+                    .nullable()
+                    .optional()
+                    .describe(
+                        'The dashboard that owns the chart. Null or left out saves the chart into spaceSlug.',
+                    ),
                 parameters: z.unknown().optional(),
             })
             .passthrough()

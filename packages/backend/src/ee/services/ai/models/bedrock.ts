@@ -92,8 +92,10 @@ export const getBedrockModel = (
     const reasoningEnabled =
         options?.enableReasoning && preset.supportsReasoning;
 
-    const reasoningStyle = preset.reasoningStyle ?? 'budget';
-    const effort = options?.reasoningEffort ?? 'medium';
+    const acceptsEffort =
+        preset.supportsReasoning && preset.reasoningStyle === 'adaptive';
+    const effort =
+        options?.reasoningEffort ?? (reasoningEnabled ? 'high' : 'medium');
 
     return {
         model,
@@ -110,28 +112,26 @@ export const getBedrockModel = (
         providerOptions: {
             [PROVIDER]: {
                 ...(preset.providerOptions || {}),
+                // Omitting the effort would leave it to the model's own default.
+                ...(acceptsEffort && {
+                    reasoningConfig: {
+                        // Claude 4.7+ models reject `budget_tokens` and
+                        // require adaptive thinking.
+                        ...(reasoningEnabled && { type: 'adaptive' as const }),
+                        maxReasoningEffort: effort,
+                        ...preset.providerOptions?.reasoningConfig,
+                    },
+                }),
                 ...(reasoningEnabled &&
-                    (reasoningStyle === 'adaptive'
-                        ? {
-                              // Claude 4.7+ models reject `budget_tokens` and
-                              // require adaptive thinking with an effort level.
-                              // @ai-sdk/amazon-bedrock maps this to
-                              // `thinking.type: 'adaptive'` + `output_config.effort`
-                              // for Anthropic models from 4.0.148+.
-                              reasoningConfig: {
-                                  type: 'adaptive' as const,
-                                  maxReasoningEffort: effort,
-                              },
-                          }
-                        : {
-                              reasoningConfig: {
-                                  type: 'enabled' as const,
-                                  budgetTokens:
-                                      effort === 'xhigh'
-                                          ? XHIGH_THINKING_BUDGET_TOKENS
-                                          : 2048,
-                              },
-                          })),
+                    !acceptsEffort && {
+                        reasoningConfig: {
+                            type: 'enabled' as const,
+                            budgetTokens:
+                                effort === 'xhigh'
+                                    ? XHIGH_THINKING_BUDGET_TOKENS
+                                    : 2048,
+                        },
+                    }),
             },
         },
     };

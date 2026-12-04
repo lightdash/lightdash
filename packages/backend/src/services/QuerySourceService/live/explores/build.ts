@@ -447,7 +447,7 @@ const compareValues = (left: unknown, right: unknown): number => {
     return String(left).localeCompare(String(right));
 };
 
-const sortRows = (rows: Record<string, unknown>[], sorts: SortField[]) =>
+export const sortRows = (rows: Record<string, unknown>[], sorts: SortField[]) =>
     sorts.length === 0
         ? rows
         : [...rows].sort((left, right) => {

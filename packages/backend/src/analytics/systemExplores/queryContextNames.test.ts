@@ -25,9 +25,8 @@ describe('plain names for where a query ran from', () => {
             embed: 'Embed',
             scheduledDelivery: 'Scheduled delivery',
             csvDownload: 'CSV download',
-            // Named after what emits them: the compose SQL endpoint, the data app generator reading
-            // sample rows, and requests from the desktop app
-            composeSqlRunner: 'Compose SQL query',
+            // Named after what emits them: the data app generator reading sample rows, and requests
+            // from the desktop app
             dataAppSample: 'Data app builder sample',
             desktop: 'Desktop app',
             preAggregateMaterialization: 'Pre-aggregate build',

@@ -4,6 +4,7 @@ import {
     buildCartesianLegendState,
     CARTESIAN_HOVER_EMPHASIS,
     getAxisTypeFromField,
+    isWrappingCartesianLegend,
     type LegendValues,
 } from '@lightdash/visualization/editor';
 import { useMemo } from 'react';
@@ -26,6 +27,7 @@ const useEchartsCartesianConfig = (
     validCartesianConfigLegend?: LegendValues,
     isInDashboard?: boolean,
     chartWidth: number | null = null,
+    chartHeight: number | null = null,
 ) => {
     const { isTouchDevice } = useVisualizationServices();
     const visualizationConfig = useVisualizationConfig();
@@ -51,7 +53,7 @@ const useEchartsCartesianConfig = (
 
     // Three memo stages, like the hook's memo chain before the option moved
     // into @lightdash/visualization: a legend toggle re-runs the last two and
-    // a resize (SimpleChart updates chartWidth on every frame) only the last.
+    // a resize (SimpleChart updates the chart size on every frame) only the last.
     const chartData = useMemo(
         () =>
             buildCartesianChartData({
@@ -92,21 +94,24 @@ const useEchartsCartesianConfig = (
         [chartData, validCartesianConfigLegend],
     );
 
-    // The width only sizes outside-legend labels; ignore it otherwise so a
-    // resize doesn't rebuild the option at all.
-    const legendPlacement =
-        validCartesianConfig?.eChartsConfig.legend?.placement;
+    // The size only sizes outside-legend labels and wrapped legends; ignore
+    // it otherwise so a resize doesn't rebuild the option at all.
+    const legend = validCartesianConfig?.eChartsConfig.legend;
+    const isOutsideLegend =
+        legend?.placement === 'outsideLeft' ||
+        legend?.placement === 'outsideRight';
+    const isWrappingLegend = isWrappingCartesianLegend(legend);
     const legendChartWidth =
-        legendPlacement === 'outsideLeft' || legendPlacement === 'outsideRight'
-            ? chartWidth
-            : null;
+        isOutsideLegend || isWrappingLegend ? chartWidth : null;
+    const legendChartHeight = isWrappingLegend ? chartHeight : null;
 
     return useMemo(
         () =>
             buildCartesianEchartsOptionFromData(legendState, {
                 chartWidth: legendChartWidth,
+                chartHeight: legendChartHeight,
             }),
-        [legendState, legendChartWidth],
+        [legendState, legendChartWidth, legendChartHeight],
     );
 };
 

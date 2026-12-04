@@ -63,7 +63,7 @@ const getTerminalNode = (pipeline: ComposerChartPipeline) => {
     );
     if (!node) {
         throw new Error(
-            `Composer chart has no terminal node "${pipeline.terminalNodeId}"`,
+            `Fusion query has no terminal node "${pipeline.terminalNodeId}"`,
         );
     }
     return node;

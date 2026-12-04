@@ -4,6 +4,10 @@ import {
     CommercialFeatureFlags,
     DbtProjectType,
     FeatureFlags,
+    LightdashMode,
+    NOTIFICATION_SETTINGS_PATH,
+    NotificationCategory,
+    NotificationChannelId,
     ProjectType,
     SpaceMemberRole,
     type LightdashUserWithAbilityRules,
@@ -51,6 +55,7 @@ const renderSettings = (
     cold = false,
     isAnalyticsProject = false,
     isChartStudioAvailable = false,
+    isDemoMode = false,
 ) => {
     const queryClient = new QueryClient({
         defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -73,7 +78,19 @@ const renderSettings = (
         name: 'Test organization',
         defaultProjectUuid: projectUuid,
     });
-    queryClient.setQueryData(['projects'], []);
+    queryClient.setQueryData(
+        ['projects'],
+        // All projects sends an organization with no projects to setup.
+        isDemoMode
+            ? [
+                  {
+                      projectUuid,
+                      name: 'Test project',
+                      type: ProjectType.DEFAULT,
+                  },
+              ]
+            : [],
+    );
     queryClient.setQueryData(['ai-organization-runtime-settings'], aiSettings);
     if (seedAdminSettings)
         queryClient.setQueryData(
@@ -143,6 +160,7 @@ const renderSettings = (
         </QueryClientProvider>,
         {
             health: {
+                ...(isDemoMode ? { mode: LightdashMode.DEMO } : {}),
                 hasManagedAnalytics: isAnalyticsProject,
                 softDelete: { enabled: isSoftDeleteEnabled, retentionDays: 30 },
                 dataApps: {
@@ -628,6 +646,197 @@ describe('Mobile settings route', () => {
         ).toHaveTextContent('/generalSettings/mobile');
         expect(
             screen.queryByRole('heading', { name: 'Profile' }),
+        ).not.toBeInTheDocument();
+    });
+});
+
+describe('Demo mode settings routes', () => {
+    let viewport: ReturnType<typeof mockViewport>;
+    beforeEach(() => {
+        localStorage.clear();
+        viewport = mockViewport(1280);
+    });
+    afterEach(() => viewport.restore());
+
+    const notice = 'This is a public demo. Settings are shown read-only.';
+    // What the public demo's visitor holds that matters to these routes.
+    const visitorRules = [
+        viewProject,
+        { action: 'manage', subject: 'PersonalAccessToken' },
+    ] satisfies LightdashUserWithAbilityRules['abilityRules'];
+    const renderDemoSettings = (initialPath: string, isDemoMode = true) =>
+        renderSettings(
+            '',
+            visitorRules,
+            true,
+            initialPath,
+            false,
+            { isCopilotEnabled: false, isTrial: false },
+            true,
+            false,
+            false,
+            false,
+            isDemoMode,
+        );
+
+    it.each([
+        '/generalSettings',
+        '/generalSettings/profile',
+        '/generalSettings/password',
+        '/generalSettings/myWarehouseConnections',
+        '/generalSettings/myAgentConnections',
+        '/generalSettings/personalAccessTokens',
+        '/generalSettings/mobile',
+        '/generalSettings/organization',
+        '/generalSettings/notASettingsPage',
+    ])('sends a demo visitor from %s to All projects', async (path) => {
+        renderDemoSettings(path);
+
+        expect(
+            await screen.findByRole('heading', { name: 'All projects' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('status', { name: 'Current URL' }),
+        ).toHaveTextContent('/generalSettings/projectManagement');
+    });
+
+    it('shows the notice once and lists only the pages a demo visitor can open', async () => {
+        renderDemoSettings('/generalSettings');
+
+        expect(await screen.findAllByText(notice)).toHaveLength(1);
+        expect(
+            screen.getByRole('link', { name: 'All projects' }),
+        ).toBeVisible();
+        expect(screen.getByRole('link', { name: 'Appearance' })).toBeVisible();
+        expect(
+            screen.queryByRole('heading', { name: 'Your settings' }),
+        ).not.toBeInTheDocument();
+        [
+            'Profile',
+            'My warehouse connections',
+            'Personal access tokens',
+            'Mobile',
+        ].forEach((name) =>
+            expect(
+                screen.queryByRole('link', { name }),
+            ).not.toBeInTheDocument(),
+        );
+    });
+
+    it('opens Appearance for a demo visitor with the notice above it', async () => {
+        renderDemoSettings('/generalSettings/appearance');
+
+        expect(
+            await screen.findByRole('heading', { name: 'Appearance' }),
+        ).toBeInTheDocument();
+        expect(screen.getByText(notice)).toBeVisible();
+    });
+
+    it('keeps Profile as the landing page with no notice outside demo mode', async () => {
+        renderDemoSettings('/generalSettings', false);
+
+        expect(
+            await screen.findByRole('heading', { name: 'Profile' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('status', { name: 'Current URL' }),
+        ).toHaveTextContent('/generalSettings/profile');
+        expect(
+            screen.getByRole('heading', { name: 'Your settings' }),
+        ).toBeInTheDocument();
+        expect(screen.queryByText(notice)).not.toBeInTheDocument();
+        expect(
+            screen.queryByRole('link', { name: 'Appearance' }),
+        ).not.toBeInTheDocument();
+    });
+});
+
+describe('Notifications settings route', () => {
+    let viewport: ReturnType<typeof mockViewport>;
+    beforeEach(() => {
+        localStorage.clear();
+        viewport = mockViewport(1280);
+    });
+    afterEach(() => viewport.restore());
+
+    it('opens the Notifications page for organization admins', async () => {
+        nock(BASE_API_URL)
+            .get('/api/v1/org/notification-preferences')
+            .reply(200, {
+                status: 'ok',
+                results: [
+                    {
+                        category: NotificationCategory.COMMENTS,
+                        channel: NotificationChannelId.EMAIL,
+                        enabled: false,
+                        available: true,
+                    },
+                ],
+            });
+        renderSettings(
+            '',
+            [
+                viewProject,
+                {
+                    action: 'manage',
+                    subject: 'Organization',
+                    conditions: { organizationUuid: 'org' },
+                },
+            ],
+            true,
+            '/generalSettings/organizationNotifications',
+        );
+
+        expect(
+            await screen.findByRole('heading', { name: 'Notifications' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: 'Notifications' }),
+        ).toHaveAttribute('href', '/generalSettings/organizationNotifications');
+        expect(
+            await screen.findByRole('switch', { name: 'Email for comments' }),
+        ).toBeInTheDocument();
+    });
+
+    it('opens My notifications for everyone', async () => {
+        nock(BASE_API_URL)
+            .get('/api/v1/user/me/notification-preferences')
+            .reply(200, {
+                status: 'ok',
+                results: [
+                    {
+                        category: NotificationCategory.COMMENTS,
+                        channel: NotificationChannelId.EMAIL,
+                        status: 'on',
+                    },
+                ],
+            });
+        renderSettings('', [viewProject], true, NOTIFICATION_SETTINGS_PATH);
+
+        expect(
+            await screen.findByRole('heading', { name: 'My notifications' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: 'My notifications' }),
+        ).toHaveAttribute('href', NOTIFICATION_SETTINGS_PATH);
+        expect(
+            await screen.findByRole('switch', { name: 'Email for comments' }),
+        ).toBeChecked();
+    });
+
+    it('sends everyone else to Profile', async () => {
+        renderSettings(
+            '',
+            [viewProject],
+            true,
+            '/generalSettings/organizationNotifications',
+        );
+
+        expect(
+            await screen.findByRole('heading', { name: 'Profile' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('link', { name: 'Notifications' }),
         ).not.toBeInTheDocument();
     });
 });

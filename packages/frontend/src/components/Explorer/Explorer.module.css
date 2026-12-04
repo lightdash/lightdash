@@ -5,6 +5,24 @@
     background-color: var(--mantine-color-body);
     /* Sticky table layers stay under the sidebar's resize line */
     isolation: isolate;
+    /* One left grid: chevrons and row numbers share a gutter, and section
+       titles start where the table's first column does */
+    --explorer-gutter: 40px;
+    --explorer-cell-inset: 8.5px;
+}
+
+.stack > :global(.mantine-Card-root) > [data-collapsable-card-heading] {
+    /* The card sets these inline, per instance */
+    gap: 0 !important;
+}
+
+.stack
+    > :global(.mantine-Card-root)
+    > [data-collapsable-card-heading]
+    > :global(.mantine-Button-root) {
+    width: var(--explorer-gutter) !important;
+    margin-left: calc(-1 * var(--mantine-spacing-xxs));
+    margin-right: var(--explorer-cell-inset);
 }
 
 .stack > :global(.mantine-Card-root) {
@@ -15,9 +33,26 @@
     box-shadow: none;
 }
 
+/* A section header is a tinted bar, so it never reads as a row of the table */
+.stack > :global(.mantine-Card-root):has(> [data-collapsable-card-heading]) {
+    background-color: color-mix(
+        in srgb,
+        var(--mantine-color-ldGray-1) 60%,
+        var(--mantine-color-body)
+    );
+}
+
 /* Section content runs edge to edge, past the card's inset */
 .stack > :global(.mantine-Card-root)[data-open] > :not(:first-child) {
     margin-inline: calc(-1 * var(--mantine-spacing-xxs));
+}
+
+.stack
+    > :global(.mantine-Card-root)[data-open]
+    > [data-collapsable-card-heading]
+    ~ * {
+    margin-bottom: calc(-1 * var(--mantine-spacing-xxs));
+    background-color: var(--mantine-color-body);
 }
 
 /* An open section is a header sitting on its content */
@@ -30,6 +65,14 @@
     > :first-child
     :global(.mantine-Title-root) {
     font-weight: 600;
+}
+
+/* A closed section steps back; the open ones carry the page */
+.stack
+    > :global(.mantine-Card-root):not([data-open])
+    > :first-child
+    :global(.mantine-Title-root) {
+    color: var(--mantine-color-ldGray-7);
 }
 
 /* Sections that cannot open yet stay quiet */

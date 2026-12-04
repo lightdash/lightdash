@@ -127,6 +127,7 @@ import {
     type PossibleAbilities,
     type Project,
     type ProjectDbtSource,
+    type ProjectMemberProfile,
     type ProjectSummary,
     type RegisteredAccount,
     type SchedulerIndexCatalogJobPayload,
@@ -447,6 +448,7 @@ const projectModel = {
     ),
     updateExpiresAt: vi.fn(async () => undefined),
     getSummary: vi.fn(async (_projectUuid: string) => projectSummary),
+    getProjectAccess: vi.fn<ProjectModel['getProjectAccess']>(async () => []),
     getDbtSourceIdentity: vi.fn(async () => ({
         dbtSourceUuid: 'primary-source-uuid',
         dbtSourceName: 'dbt_project',
@@ -2404,6 +2406,50 @@ describe('ProjectService', () => {
                     },
                 }),
             ).rejects.toThrow(ForbiddenError);
+        });
+    });
+
+    describe('getProjectAccess', () => {
+        const member: ProjectMemberProfile = {
+            userUuid: 'member-uuid',
+            projectUuid,
+            role: ProjectMemberRole.ADMIN,
+            roleUuid: undefined,
+            email: 'member@example.com',
+            firstName: 'Project',
+            lastName: 'Member',
+        };
+
+        test('leaves out member emails for users who can only view the project', async () => {
+            projectModel.getProjectAccess.mockResolvedValueOnce([member]);
+
+            const result = await service.getProjectAccess(
+                {
+                    ...user,
+                    ability: new Ability<PossibleAbilities>([
+                        { subject: 'Project', action: 'view' },
+                    ]),
+                },
+                projectUuid,
+            );
+
+            expect(result).toEqual([{ ...member, email: '' }]);
+        });
+
+        test('returns member emails to users who manage project access', async () => {
+            projectModel.getProjectAccess.mockResolvedValueOnce([member]);
+
+            const result = await service.getProjectAccess(
+                {
+                    ...user,
+                    ability: new Ability<PossibleAbilities>([
+                        { subject: 'Project', action: ['manage', 'view'] },
+                    ]),
+                },
+                projectUuid,
+            );
+
+            expect(result).toEqual([member]);
         });
     });
 

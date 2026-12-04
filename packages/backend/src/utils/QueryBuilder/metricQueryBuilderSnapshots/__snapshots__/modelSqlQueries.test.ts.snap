@@ -1,0 +1,341 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`user attributes and parameters in model SQL on athena > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."tenant_1"."open" AS "table1"
+
+WHERE ((region IN ('EMEA', 'Côte d''Ivoire')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('a', '100%')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY "table1_metric1" DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on athena > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."tenant_1"."open" AS "table1"
+
+WHERE ((region IN ('A <--> B', '$$')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('C /* d */ E', '{{ x }}')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY "table1_metric1" DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on bigquery > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS \`table1_shared\`,
+  MAX("table1".number_column) AS \`table1_metric1\`
+FROM "db"."tenant_1"."open" AS \`table1\`
+
+WHERE ((region IN ('EMEA', 'Côte d\\'Ivoire')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('a', '100%')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY \`table1_metric1\` DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on bigquery > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS \`table1_shared\`,
+  MAX("table1".number_column) AS \`table1_metric1\`
+FROM "db"."tenant_1"."open" AS \`table1\`
+
+WHERE ((region IN ('A <--> B', '$$')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('C /* d */ E', '{{ x }}')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY \`table1_metric1\` DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on clickhouse > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."tenant_1"."open" AS "table1"
+
+WHERE ((region IN ('EMEA', 'Côte d''Ivoire')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('a', '100%')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY "table1_metric1" DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on clickhouse > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."tenant_1"."open" AS "table1"
+
+WHERE ((region IN ('A <--> B', '$$')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('C /* d */ E', '{{ x }}')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY "table1_metric1" DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on databricks > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS \`table1_shared\`,
+  MAX("table1".number_column) AS \`table1_metric1\`
+FROM "db"."tenant_1"."open" AS \`table1\`
+
+WHERE ((region IN ('EMEA', 'Côte d\\'Ivoire')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('a', '100%')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY \`table1_metric1\` DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on databricks > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS \`table1_shared\`,
+  MAX("table1".number_column) AS \`table1_metric1\`
+FROM "db"."tenant_1"."open" AS \`table1\`
+
+WHERE ((region IN ('A <--> B', '$$')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('C /* d */ E', '{{ x }}')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY \`table1_metric1\` DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on duckdb > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."tenant_1"."open" AS "table1"
+
+WHERE ((region IN ('EMEA', 'Côte d''Ivoire')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('a', '100%')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY "table1_metric1" DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on duckdb > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."tenant_1"."open" AS "table1"
+
+WHERE ((region IN ('A <--> B', '$$')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('C /* d */ E', '{{ x }}')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY "table1_metric1" DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on postgres > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."tenant_1"."open" AS "table1"
+
+WHERE ((region IN ('EMEA', 'Côte d''Ivoire')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('a', '100%')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY "table1_metric1" DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on postgres > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."tenant_1"."open" AS "table1"
+
+WHERE ((region IN ('A <--> B', '$$')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('C /* d */ E', '{{ x }}')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY "table1_metric1" DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on redshift > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."tenant_1"."open" AS "table1"
+
+WHERE ((region IN ('EMEA', 'Côte d''Ivoire')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('a', '100%')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY "table1_metric1" DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on redshift > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."tenant_1"."open" AS "table1"
+
+WHERE ((region IN ('A <--> B', '$$')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('C /* d */ E', '{{ x }}')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY "table1_metric1" DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on snowflake > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."tenant_1"."open" AS "table1"
+
+WHERE ((region IN ('EMEA', 'Côte d''Ivoire')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('a', '100%')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY "table1_metric1" DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on snowflake > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."tenant_1"."open" AS "table1"
+
+WHERE ((region IN ('A <--> B', '$$')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('C /* d */ E', '{{ x }}')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY "table1_metric1" DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on spark > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS \`table1_shared\`,
+  MAX("table1".number_column) AS \`table1_metric1\`
+FROM "db"."tenant_1"."open" AS \`table1\`
+
+WHERE ((region IN ('EMEA', 'Côte d\\'Ivoire')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('a', '100%')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY \`table1_metric1\` DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on spark > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS \`table1_shared\`,
+  MAX("table1".number_column) AS \`table1_metric1\`
+FROM "db"."tenant_1"."open" AS \`table1\`
+
+WHERE ((region IN ('A <--> B', '$$')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('C /* d */ E', '{{ x }}')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY \`table1_metric1\` DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on trino > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."tenant_1"."open" AS "table1"
+
+WHERE ((region IN ('EMEA', 'Côte d''Ivoire')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('a', '100%')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY "table1_metric1" DESC
+LIMIT 10"
+`;
+
+exports[`user attributes and parameters in model SQL on trino > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."tenant_1"."open" AS "table1"
+
+WHERE ((region IN ('A <--> B', '$$')
+AND owner = 'demo@lightdash.com'
+AND status = 'open'
+AND tag IN ('C /* d */ E', '{{ x }}')
+AND amount > 5
+AND day > CAST('2026-01-31' AS DATE)))
+GROUP BY 1
+ORDER BY "table1_metric1" DESC
+LIMIT 10"
+`;

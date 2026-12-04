@@ -4,9 +4,7 @@ import {
 } from '@lightdash/common';
 import { describe, expect, it, vi } from 'vitest';
 import Logger from '../../../../logging/logger';
-import { stripMemoryBlocks } from '../utils/memoryBlock';
 import { getLoadProjectContext } from './loadProjectContext';
-import type { ProjectContextSearchEntry } from './memoryProjectContext';
 
 vi.mock('@sentry/node', () => ({
     captureException: vi.fn(),
@@ -51,31 +49,14 @@ const entries: ProjectContextEntry[] = [
     },
 ];
 
-const memoryEntry: ProjectContextSearchEntry = {
-    id: 'completed-order-revenue',
-    kind: 'context',
-    content: 'Use completed orders for recognized revenue.',
-    terms: ['recognized revenue'],
-    objects: [],
-    source: 'memory',
-    memoryScope: 'user',
-    memoryAgeDays: 2,
-};
-
 const run = async (
     patterns?: string[],
     options: {
-        getDocument?: () => Promise<ProjectContextSearchEntry[]>;
-        includeMemories?: boolean;
-        onEntriesLoaded?: (
-            loaded: ProjectContextSearchEntry[],
-        ) => Promise<void>;
+        getDocument?: () => Promise<ProjectContextEntry[]>;
     } = {},
 ) => {
     const tool = getLoadProjectContext({
         getDocument: options.getDocument ?? (async () => entries),
-        includeMemories: options.includeMemories,
-        onEntriesLoaded: options.onEntriesLoaded,
     });
     if (!tool.execute) throw new Error('tool has no execute');
     const output = await tool.execute(
@@ -215,96 +196,6 @@ describe('loadProjectContext tool', () => {
         });
         expect(toolLoadProjectContextOutputSchema.safeParse(res).success).toBe(
             true,
-        );
-    });
-
-    it('labels memory hits and records only selected entries', async () => {
-        const onEntriesLoaded = vi.fn().mockResolvedValue(undefined);
-        const res = await run(['recognized revenue'], {
-            getDocument: async () => [
-                { ...entries[2], source: 'context' },
-                memoryEntry,
-            ],
-            includeMemories: true,
-            onEntriesLoaded,
-        });
-
-        expect(res.result).toContain(
-            '<ld-memory id="completed-order-revenue" scope="user" age_days="2"',
-        );
-        expect(onEntriesLoaded).toHaveBeenCalledWith([memoryEntry]);
-        expect(res.structuredContent).toEqual({
-            outcome: 'loaded',
-            truncationNote: null,
-            entries: [
-                {
-                    id: 'completed-order-revenue',
-                    source: 'memory',
-                    scope: 'user',
-                    ageDays: 2,
-                    objects: [],
-                    content: 'Use completed orders for recognized revenue.',
-                },
-            ],
-        });
-        expect(toolLoadProjectContextOutputSchema.safeParse(res).success).toBe(
-            true,
-        );
-    });
-
-    it('fences memory metadata in the no-match inventory', async () => {
-        const res = await run(['no-match'], {
-            getDocument: async () => [
-                { ...entries[0], source: 'context' },
-                memoryEntry,
-            ],
-            includeMemories: true,
-        });
-
-        expect(res.result).toContain('<ld-memory id="completed-order-revenue"');
-        expect(stripMemoryBlocks(res.result)).not.toContain(
-            'completed-order-revenue',
-        );
-        expect(stripMemoryBlocks(res.result)).not.toContain(
-            'recognized revenue',
-        );
-        expect(res.structuredContent).toEqual({
-            outcome: 'no_match',
-            truncationNote: null,
-            totalEntries: 2,
-            available: [
-                {
-                    id: 'arr-def',
-                    source: 'context',
-                    kind: 'context',
-                    terms: ['arr', 'revenue'],
-                },
-                {
-                    id: 'completed-order-revenue',
-                    source: 'memory',
-                    scope: 'user',
-                    ageDays: 2,
-                    objects: [],
-                    terms: ['recognized revenue'],
-                },
-            ],
-        });
-    });
-
-    it('returns entries when pull telemetry fails', async () => {
-        const warn = vi.spyOn(Logger, 'warn').mockImplementation(() => Logger);
-        const res = await run(['revenue'], {
-            includeMemories: true,
-            onEntriesLoaded: vi
-                .fn()
-                .mockRejectedValue(new Error('telemetry failed')),
-        });
-
-        expect(res.result).toContain('ARR means annual recurring revenue');
-        expect(res.metadata).toMatchObject({ entryIds: ['arr-def'] });
-        expect(warn).toHaveBeenCalledWith(
-            '[ProjectContext] failed to record loaded entries',
-            expect.any(Error),
         );
     });
 

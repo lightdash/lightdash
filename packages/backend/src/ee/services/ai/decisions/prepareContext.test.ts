@@ -752,7 +752,6 @@ describe('context preloading', () => {
         result.args.availableSkills = [];
         result.args.knowledgeDocuments = [];
         result.args.projectContextEnabled = true;
-        result.args.aiAgentMemoryEnabled = false;
         result.args.projectContext = [
             {
                 id: 'net-revenue',
@@ -784,7 +783,7 @@ describe('context preloading', () => {
         return result;
     };
 
-    it('preloads complete relevant rules and their object references without loading memory', async () => {
+    it('preloads complete relevant rules and their object references', async () => {
         const { args, dependencies, request } = setupProject();
         const context = await prepareRelevantContext(
             args,
@@ -797,7 +796,6 @@ describe('context preloading', () => {
         expect(context?.content).toContain('partial selection');
         expect(context?.content).not.toContain('Support SLAs');
         expect(request).toHaveBeenCalledTimes(1);
-        expect(args.aiAgentMemoryEnabled).toBe(false);
     });
 
     it.each(['disabled', 'restricted', 'missing-runtime'] as const)(

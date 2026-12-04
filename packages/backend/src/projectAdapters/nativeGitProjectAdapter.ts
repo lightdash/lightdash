@@ -221,9 +221,11 @@ export class NativeGitProjectAdapter implements ProjectAdapter {
         if (signal) await this.checkout.refresh(signal);
         else await this.checkout.refresh();
         await this.assertWithinCheckout(this.dbtProjectDir);
-        const models = await loadLightdashModels(this.dbtProjectDir, {
-            skipDirectoriesWithoutModels: withOtherSources,
-        });
+        const models = await loadLightdashModels(
+            this.dbtProjectDir,
+            {},
+            { skipDirectoriesWithoutModels: withOtherSources },
+        );
         if (models.length === 0) {
             throw new ParseError(
                 withOtherSources

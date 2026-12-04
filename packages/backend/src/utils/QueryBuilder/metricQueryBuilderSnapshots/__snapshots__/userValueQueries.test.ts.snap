@@ -1,0 +1,811 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`user-typed values on athena > SQL runner query with comments 1`] = `
+"SELECT 'a -- b' AS "x /* y */" FROM t
+LIMIT 5"
+`;
+
+exports[`user-typed values on athena > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\') THEN 'completed'
+WHEN ("table1".shared = 'O''Brien' OR "table1".shared LIKE 'O''Brien%' ESCAPE '\\') THEN 'O''Brien'
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\%%' ESCAPE '\\') THEN '100%'
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\') THEN '{"a": 1}'
+ELSE 'Other'
+            END AS "group",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\') THEN 0
+WHEN ("table1".shared = 'O''Brien' OR "table1".shared LIKE 'O''Brien%' ESCAPE '\\') THEN 1
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\%%' ESCAPE '\\') THEN 2
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\') THEN 3
+ELSE 4
+            END AS "group_order",
+  COUNT(CASE WHEN ((("table1".shared) LIKE '%completed%'
+  OR
+  ("table1".shared) LIKE '%O''Brien%'
+  OR
+  ("table1".shared) LIKE '%100%%'
+  OR
+  ("table1".shared) LIKE '%{"a": 1}%')) THEN ("table1".shared) ELSE NULL END) AS "table1_custom"
+FROM "db"."schema"."table1" AS "table1"
+
+WHERE ((
+  ("table1".shared) IN ('completed','O''Brien','100%','{"a": 1}','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY "table1_custom" DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on athena > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\') THEN 'A <--> B'
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\') THEN 'C /* d */ E'
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\') THEN '{{ x }}'
+WHEN ("table1".shared = 'C:\\dir' OR "table1".shared LIKE 'C:\\\\dir%' ESCAPE '\\') THEN 'C:\\dir'
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\') THEN '$$'
+ELSE 'Other'
+            END AS "group",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\') THEN 0
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\') THEN 1
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\') THEN 2
+WHEN ("table1".shared = 'C:\\dir' OR "table1".shared LIKE 'C:\\\\dir%' ESCAPE '\\') THEN 3
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\') THEN 4
+ELSE 5
+            END AS "group_order",
+  COUNT(CASE WHEN ((("table1".shared) LIKE '%A <--> B%'
+  OR
+  ("table1".shared) LIKE '%C /* d */ E%'
+  OR
+  ("table1".shared) LIKE '%{{ x }}%'
+  OR
+  ("table1".shared) LIKE '%C:\\\\dir%'
+  OR
+  ("table1".shared) LIKE '%$$%')) THEN ("table1".shared) ELSE NULL END) AS "table1_custom"
+FROM "db"."schema"."table1" AS "table1"
+
+WHERE ((
+  ("table1".shared) IN ('A <--> B','C /* d */ E','{{ x }}','C:\\\\dir','$$','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY "table1_custom" DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on bigquery > SQL runner query with comments 1`] = `
+"SELECT 'a -- b' AS "x /* y */" FROM t
+LIMIT 5"
+`;
+
+exports[`user-typed values on bigquery > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS \`table1_shared\`,
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\\\') THEN 'completed'
+WHEN ("table1".shared = 'O\\'Brien' OR "table1".shared LIKE 'O\\'Brien%' ESCAPE '\\\\') THEN 'O\\'Brien'
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\\\%%' ESCAPE '\\\\') THEN '100%'
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\\\') THEN '{"a": 1}'
+ELSE 'Other'
+            END AS \`group\`,
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\\\') THEN 0
+WHEN ("table1".shared = 'O\\'Brien' OR "table1".shared LIKE 'O\\'Brien%' ESCAPE '\\\\') THEN 1
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\\\%%' ESCAPE '\\\\') THEN 2
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\\\') THEN 3
+ELSE 4
+            END AS \`group_order\`,
+  COUNT(CASE WHEN (((\`table1\`.shared) LIKE '%completed%'
+  OR
+  (\`table1\`.shared) LIKE '%O\\'Brien%'
+  OR
+  (\`table1\`.shared) LIKE '%100%%'
+  OR
+  (\`table1\`.shared) LIKE '%{\\"a\\": 1}%')) THEN (\`table1\`.shared) ELSE NULL END) AS \`table1_custom\`
+FROM "db"."schema"."table1" AS \`table1\`
+
+WHERE ((
+  ("table1".shared) IN ('completed','O\\'Brien','100%','{\\"a\\": 1}','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY \`table1_custom\` DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on bigquery > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS \`table1_shared\`,
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\\\') THEN 'A <--> B'
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\\\') THEN 'C /* d */ E'
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\\\') THEN '{{ x }}'
+WHEN ("table1".shared = 'C:\\\\dir' OR "table1".shared LIKE 'C:\\\\\\\\dir%' ESCAPE '\\\\') THEN 'C:\\\\dir'
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\\\') THEN '$$'
+ELSE 'Other'
+            END AS \`group\`,
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\\\') THEN 0
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\\\') THEN 1
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\\\') THEN 2
+WHEN ("table1".shared = 'C:\\\\dir' OR "table1".shared LIKE 'C:\\\\\\\\dir%' ESCAPE '\\\\') THEN 3
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\\\') THEN 4
+ELSE 5
+            END AS \`group_order\`,
+  COUNT(CASE WHEN (((\`table1\`.shared) LIKE '%A <--> B%'
+  OR
+  (\`table1\`.shared) LIKE '%C /* d */ E%'
+  OR
+  (\`table1\`.shared) LIKE '%{{ x }}%'
+  OR
+  (\`table1\`.shared) LIKE '%C:\\\\dir%'
+  OR
+  (\`table1\`.shared) LIKE '%$$%')) THEN (\`table1\`.shared) ELSE NULL END) AS \`table1_custom\`
+FROM "db"."schema"."table1" AS \`table1\`
+
+WHERE ((
+  ("table1".shared) IN ('A <--> B','C /* d */ E','{{ x }}','C:\\\\dir','$$','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY \`table1_custom\` DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on clickhouse > SQL runner query with comments 1`] = `
+"SELECT 'a -- b' AS "x /* y */" FROM t
+LIMIT 5"
+`;
+
+exports[`user-typed values on clickhouse > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\\\') THEN 'completed'
+WHEN ("table1".shared = 'O\\'Brien' OR "table1".shared LIKE 'O\\'Brien%' ESCAPE '\\\\') THEN 'O\\'Brien'
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\\\%%' ESCAPE '\\\\') THEN '100%'
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\\\') THEN '{"a": 1}'
+ELSE 'Other'
+            END AS "group",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\\\') THEN 0
+WHEN ("table1".shared = 'O\\'Brien' OR "table1".shared LIKE 'O\\'Brien%' ESCAPE '\\\\') THEN 1
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\\\%%' ESCAPE '\\\\') THEN 2
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\\\') THEN 3
+ELSE 4
+            END AS "group_order",
+  COUNT(CASE WHEN ((("table1".shared) LIKE '%completed%'
+  OR
+  ("table1".shared) LIKE '%O''Brien%'
+  OR
+  ("table1".shared) LIKE '%100%%'
+  OR
+  ("table1".shared) LIKE '%{"a": 1}%')) THEN ("table1".shared) ELSE NULL END) AS "table1_custom"
+FROM "db"."schema"."table1" AS "table1"
+
+WHERE ((
+  ("table1".shared) IN ('completed','O''Brien','100%','{"a": 1}','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY "table1_custom" DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on clickhouse > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\\\') THEN 'A <--> B'
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\\\') THEN 'C /* d */ E'
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\\\') THEN '{{ x }}'
+WHEN ("table1".shared = 'C:\\\\dir' OR "table1".shared LIKE 'C:\\\\\\\\dir%' ESCAPE '\\\\') THEN 'C:\\\\dir'
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\\\') THEN '$$'
+ELSE 'Other'
+            END AS "group",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\\\') THEN 0
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\\\') THEN 1
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\\\') THEN 2
+WHEN ("table1".shared = 'C:\\\\dir' OR "table1".shared LIKE 'C:\\\\\\\\dir%' ESCAPE '\\\\') THEN 3
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\\\') THEN 4
+ELSE 5
+            END AS "group_order",
+  COUNT(CASE WHEN ((("table1".shared) LIKE '%A <--> B%'
+  OR
+  ("table1".shared) LIKE '%C /* d */ E%'
+  OR
+  ("table1".shared) LIKE '%{{ x }}%'
+  OR
+  ("table1".shared) LIKE '%C:\\\\dir%'
+  OR
+  ("table1".shared) LIKE '%$$%')) THEN ("table1".shared) ELSE NULL END) AS "table1_custom"
+FROM "db"."schema"."table1" AS "table1"
+
+WHERE ((
+  ("table1".shared) IN ('A <--> B','C /* d */ E','{{ x }}','C:\\\\dir','$$','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY "table1_custom" DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on databricks > SQL runner query with comments 1`] = `
+"SELECT 'a -- b' AS "x /* y */" FROM t
+LIMIT 5"
+`;
+
+exports[`user-typed values on databricks > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS \`table1_shared\`,
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\\\') THEN 'completed'
+WHEN ("table1".shared = 'O\\'Brien' OR "table1".shared LIKE 'O\\'Brien%' ESCAPE '\\\\') THEN 'O\\'Brien'
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\\\%%' ESCAPE '\\\\') THEN '100%'
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\\\') THEN '{"a": 1}'
+ELSE 'Other'
+            END AS \`group\`,
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\\\') THEN 0
+WHEN ("table1".shared = 'O\\'Brien' OR "table1".shared LIKE 'O\\'Brien%' ESCAPE '\\\\') THEN 1
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\\\%%' ESCAPE '\\\\') THEN 2
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\\\') THEN 3
+ELSE 4
+            END AS \`group_order\`,
+  COUNT(CASE WHEN (((\`table1\`.shared) LIKE '%completed%'
+  OR
+  (\`table1\`.shared) LIKE '%O\\'Brien%'
+  OR
+  (\`table1\`.shared) LIKE '%100%%'
+  OR
+  (\`table1\`.shared) LIKE '%{\\"a\\": 1}%')) THEN (\`table1\`.shared) ELSE NULL END) AS \`table1_custom\`
+FROM "db"."schema"."table1" AS \`table1\`
+
+WHERE ((
+  ("table1".shared) IN ('completed','O\\'Brien','100%','{\\"a\\": 1}','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY \`table1_custom\` DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on databricks > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS \`table1_shared\`,
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\\\') THEN 'A <--> B'
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\\\') THEN 'C /* d */ E'
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\\\') THEN '{{ x }}'
+WHEN ("table1".shared = 'C:\\\\dir' OR "table1".shared LIKE 'C:\\\\\\\\dir%' ESCAPE '\\\\') THEN 'C:\\\\dir'
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\\\') THEN '$$'
+ELSE 'Other'
+            END AS \`group\`,
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\\\') THEN 0
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\\\') THEN 1
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\\\') THEN 2
+WHEN ("table1".shared = 'C:\\\\dir' OR "table1".shared LIKE 'C:\\\\\\\\dir%' ESCAPE '\\\\') THEN 3
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\\\') THEN 4
+ELSE 5
+            END AS \`group_order\`,
+  COUNT(CASE WHEN (((\`table1\`.shared) LIKE '%A <--> B%'
+  OR
+  (\`table1\`.shared) LIKE '%C /* d */ E%'
+  OR
+  (\`table1\`.shared) LIKE '%{{ x }}%'
+  OR
+  (\`table1\`.shared) LIKE '%C:\\\\dir%'
+  OR
+  (\`table1\`.shared) LIKE '%$$%')) THEN (\`table1\`.shared) ELSE NULL END) AS \`table1_custom\`
+FROM "db"."schema"."table1" AS \`table1\`
+
+WHERE ((
+  ("table1".shared) IN ('A <--> B','C /* d */ E','{{ x }}','C:\\\\dir','$$','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY \`table1_custom\` DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on duckdb > SQL runner query with comments 1`] = `
+"SELECT 'a -- b' AS "x /* y */" FROM t
+LIMIT 5"
+`;
+
+exports[`user-typed values on duckdb > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\') THEN 'completed'
+WHEN ("table1".shared = 'O''Brien' OR "table1".shared LIKE 'O''Brien%' ESCAPE '\\') THEN 'O''Brien'
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\%%' ESCAPE '\\') THEN '100%'
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\') THEN '{"a": 1}'
+ELSE 'Other'
+            END AS "group",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\') THEN 0
+WHEN ("table1".shared = 'O''Brien' OR "table1".shared LIKE 'O''Brien%' ESCAPE '\\') THEN 1
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\%%' ESCAPE '\\') THEN 2
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\') THEN 3
+ELSE 4
+            END AS "group_order",
+  COUNT(CASE WHEN ((("table1".shared) LIKE '%completed%'
+  OR
+  ("table1".shared) LIKE '%O''Brien%'
+  OR
+  ("table1".shared) LIKE '%100%%'
+  OR
+  ("table1".shared) LIKE '%{"a": 1}%')) THEN ("table1".shared) ELSE NULL END) AS "table1_custom"
+FROM "db"."schema"."table1" AS "table1"
+
+WHERE ((
+  ("table1".shared) IN ('completed','O''Brien','100%','{"a": 1}','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY "table1_custom" DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on duckdb > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\') THEN 'A <--> B'
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\') THEN 'C /* d */ E'
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\') THEN '{{ x }}'
+WHEN ("table1".shared = 'C:\\dir' OR "table1".shared LIKE 'C:\\\\dir%' ESCAPE '\\') THEN 'C:\\dir'
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\') THEN '$$'
+ELSE 'Other'
+            END AS "group",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\') THEN 0
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\') THEN 1
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\') THEN 2
+WHEN ("table1".shared = 'C:\\dir' OR "table1".shared LIKE 'C:\\\\dir%' ESCAPE '\\') THEN 3
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\') THEN 4
+ELSE 5
+            END AS "group_order",
+  COUNT(CASE WHEN ((("table1".shared) LIKE '%A <--> B%'
+  OR
+  ("table1".shared) LIKE '%C /* d */ E%'
+  OR
+  ("table1".shared) LIKE '%{{ x }}%'
+  OR
+  ("table1".shared) LIKE '%C:\\\\dir%'
+  OR
+  ("table1".shared) LIKE '%$$%')) THEN ("table1".shared) ELSE NULL END) AS "table1_custom"
+FROM "db"."schema"."table1" AS "table1"
+
+WHERE ((
+  ("table1".shared) IN ('A <--> B','C /* d */ E','{{ x }}','C:\\\\dir','$$','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY "table1_custom" DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on postgres > SQL runner query with comments 1`] = `
+"SELECT 'a -- b' AS "x /* y */" FROM t
+LIMIT 5"
+`;
+
+exports[`user-typed values on postgres > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\') THEN 'completed'
+WHEN ("table1".shared = 'O''Brien' OR "table1".shared LIKE 'O''Brien%' ESCAPE '\\') THEN 'O''Brien'
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\%%' ESCAPE '\\') THEN '100%'
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\') THEN '{"a": 1}'
+ELSE 'Other'
+            END AS "group",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\') THEN 0
+WHEN ("table1".shared = 'O''Brien' OR "table1".shared LIKE 'O''Brien%' ESCAPE '\\') THEN 1
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\%%' ESCAPE '\\') THEN 2
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\') THEN 3
+ELSE 4
+            END AS "group_order",
+  COUNT(CASE WHEN ((("table1".shared) LIKE '%completed%'
+  OR
+  ("table1".shared) LIKE '%O''Brien%'
+  OR
+  ("table1".shared) LIKE '%100%%'
+  OR
+  ("table1".shared) LIKE '%{"a": 1}%')) THEN ("table1".shared) ELSE NULL END) AS "table1_custom"
+FROM "db"."schema"."table1" AS "table1"
+
+WHERE ((
+  ("table1".shared) IN ('completed','O''Brien','100%','{"a": 1}','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY "table1_custom" DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on postgres > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\') THEN 'A <--> B'
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\') THEN 'C /* d */ E'
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\') THEN '{{ x }}'
+WHEN ("table1".shared = 'C:\\dir' OR "table1".shared LIKE 'C:\\\\dir%' ESCAPE '\\') THEN 'C:\\dir'
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\') THEN '$$'
+ELSE 'Other'
+            END AS "group",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\') THEN 0
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\') THEN 1
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\') THEN 2
+WHEN ("table1".shared = 'C:\\dir' OR "table1".shared LIKE 'C:\\\\dir%' ESCAPE '\\') THEN 3
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\') THEN 4
+ELSE 5
+            END AS "group_order",
+  COUNT(CASE WHEN ((("table1".shared) LIKE '%A <--> B%'
+  OR
+  ("table1".shared) LIKE '%C /* d */ E%'
+  OR
+  ("table1".shared) LIKE '%{{ x }}%'
+  OR
+  ("table1".shared) LIKE '%C:\\\\dir%'
+  OR
+  ("table1".shared) LIKE '%$$%')) THEN ("table1".shared) ELSE NULL END) AS "table1_custom"
+FROM "db"."schema"."table1" AS "table1"
+
+WHERE ((
+  ("table1".shared) IN ('A <--> B','C /* d */ E','{{ x }}','C:\\\\dir','$$','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY "table1_custom" DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on redshift > SQL runner query with comments 1`] = `
+"SELECT 'a -- b' AS "x /* y */" FROM t
+LIMIT 5"
+`;
+
+exports[`user-typed values on redshift > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\\\') THEN 'completed'
+WHEN ("table1".shared = 'O\\'Brien' OR "table1".shared LIKE 'O\\'Brien%' ESCAPE '\\\\') THEN 'O\\'Brien'
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\\\%%' ESCAPE '\\\\') THEN '100%'
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\\\') THEN '{"a": 1}'
+ELSE 'Other'
+            END AS "group",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\\\') THEN 0
+WHEN ("table1".shared = 'O\\'Brien' OR "table1".shared LIKE 'O\\'Brien%' ESCAPE '\\\\') THEN 1
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\\\%%' ESCAPE '\\\\') THEN 2
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\\\') THEN 3
+ELSE 4
+            END AS "group_order",
+  COUNT(CASE WHEN ((("table1".shared) LIKE '%completed%'
+  OR
+  ("table1".shared) LIKE '%O''Brien%'
+  OR
+  ("table1".shared) LIKE '%100%%'
+  OR
+  ("table1".shared) LIKE '%{"a": 1}%')) THEN ("table1".shared) ELSE NULL END) AS "table1_custom"
+FROM "db"."schema"."table1" AS "table1"
+
+WHERE ((
+  ("table1".shared) IN ('completed','O''Brien','100%','{"a": 1}','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY "table1_custom" DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on redshift > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\\\') THEN 'A <--> B'
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\\\') THEN 'C /* d */ E'
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\\\') THEN '{{ x }}'
+WHEN ("table1".shared = 'C:\\\\dir' OR "table1".shared LIKE 'C:\\\\\\\\dir%' ESCAPE '\\\\') THEN 'C:\\\\dir'
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\\\') THEN '$$'
+ELSE 'Other'
+            END AS "group",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\\\') THEN 0
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\\\') THEN 1
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\\\') THEN 2
+WHEN ("table1".shared = 'C:\\\\dir' OR "table1".shared LIKE 'C:\\\\\\\\dir%' ESCAPE '\\\\') THEN 3
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\\\') THEN 4
+ELSE 5
+            END AS "group_order",
+  COUNT(CASE WHEN ((("table1".shared) LIKE '%A <--> B%'
+  OR
+  ("table1".shared) LIKE '%C /* d */ E%'
+  OR
+  ("table1".shared) LIKE '%{{ x }}%'
+  OR
+  ("table1".shared) LIKE '%C:\\\\dir%'
+  OR
+  ("table1".shared) LIKE '%$$%')) THEN ("table1".shared) ELSE NULL END) AS "table1_custom"
+FROM "db"."schema"."table1" AS "table1"
+
+WHERE ((
+  ("table1".shared) IN ('A <--> B','C /* d */ E','{{ x }}','C:\\\\dir','$$','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY "table1_custom" DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on snowflake > SQL runner query with comments 1`] = `
+"SELECT 'a -- b' AS "x /* y */" FROM t
+LIMIT 5"
+`;
+
+exports[`user-typed values on snowflake > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\\\') THEN 'completed'
+WHEN ("table1".shared = 'O\\'Brien' OR "table1".shared LIKE 'O\\'Brien%' ESCAPE '\\\\') THEN 'O\\'Brien'
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\\\%%' ESCAPE '\\\\') THEN '100%'
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\\\') THEN '{"a": 1}'
+ELSE 'Other'
+            END AS "group",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\\\') THEN 0
+WHEN ("table1".shared = 'O\\'Brien' OR "table1".shared LIKE 'O\\'Brien%' ESCAPE '\\\\') THEN 1
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\\\%%' ESCAPE '\\\\') THEN 2
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\\\') THEN 3
+ELSE 4
+            END AS "group_order",
+  COUNT(CASE WHEN ((("table1".shared) LIKE '%completed%'
+  OR
+  ("table1".shared) LIKE '%O''Brien%'
+  OR
+  ("table1".shared) LIKE '%100%%'
+  OR
+  ("table1".shared) LIKE '%{"a": 1}%')) THEN ("table1".shared) ELSE NULL END) AS "table1_custom"
+FROM "db"."schema"."table1" AS "table1"
+
+WHERE ((
+  ("table1".shared) IN ('completed','O''Brien','100%','{"a": 1}','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY "table1_custom" DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on snowflake > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\\\') THEN 'A <--> B'
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\\\') THEN 'C /* d */ E'
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\\\') THEN '{{ x }}'
+WHEN ("table1".shared = 'C:\\\\dir' OR "table1".shared LIKE 'C:\\\\\\\\dir%' ESCAPE '\\\\') THEN 'C:\\\\dir'
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\\\') THEN '$$'
+ELSE 'Other'
+            END AS "group",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\\\') THEN 0
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\\\') THEN 1
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\\\') THEN 2
+WHEN ("table1".shared = 'C:\\\\dir' OR "table1".shared LIKE 'C:\\\\\\\\dir%' ESCAPE '\\\\') THEN 3
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\\\') THEN 4
+ELSE 5
+            END AS "group_order",
+  COUNT(CASE WHEN ((("table1".shared) LIKE '%A <--> B%'
+  OR
+  ("table1".shared) LIKE '%C /* d */ E%'
+  OR
+  ("table1".shared) LIKE '%{{ x }}%'
+  OR
+  ("table1".shared) LIKE '%C:\\\\dir%'
+  OR
+  ("table1".shared) LIKE '%$$%')) THEN ("table1".shared) ELSE NULL END) AS "table1_custom"
+FROM "db"."schema"."table1" AS "table1"
+
+WHERE ((
+  ("table1".shared) IN ('A <--> B','C /* d */ E','{{ x }}','C:\\\\dir','$$','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY "table1_custom" DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on spark > SQL runner query with comments 1`] = `
+"SELECT 'a -- b' AS "x /* y */" FROM t
+LIMIT 5"
+`;
+
+exports[`user-typed values on spark > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS \`table1_shared\`,
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\\\') THEN 'completed'
+WHEN ("table1".shared = 'O\\'Brien' OR "table1".shared LIKE 'O\\'Brien%' ESCAPE '\\\\') THEN 'O\\'Brien'
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\\\%%' ESCAPE '\\\\') THEN '100%'
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\\\') THEN '{"a": 1}'
+ELSE 'Other'
+            END AS \`group\`,
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\\\') THEN 0
+WHEN ("table1".shared = 'O\\'Brien' OR "table1".shared LIKE 'O\\'Brien%' ESCAPE '\\\\') THEN 1
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\\\%%' ESCAPE '\\\\') THEN 2
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\\\') THEN 3
+ELSE 4
+            END AS \`group_order\`,
+  COUNT(CASE WHEN (((\`table1\`.shared) LIKE '%completed%'
+  OR
+  (\`table1\`.shared) LIKE '%O\\'Brien%'
+  OR
+  (\`table1\`.shared) LIKE '%100%%'
+  OR
+  (\`table1\`.shared) LIKE '%{\\"a\\": 1}%')) THEN (\`table1\`.shared) ELSE NULL END) AS \`table1_custom\`
+FROM "db"."schema"."table1" AS \`table1\`
+
+WHERE ((
+  ("table1".shared) IN ('completed','O\\'Brien','100%','{\\"a\\": 1}','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY \`table1_custom\` DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on spark > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS \`table1_shared\`,
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\\\') THEN 'A <--> B'
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\\\') THEN 'C /* d */ E'
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\\\') THEN '{{ x }}'
+WHEN ("table1".shared = 'C:\\\\dir' OR "table1".shared LIKE 'C:\\\\\\\\dir%' ESCAPE '\\\\') THEN 'C:\\\\dir'
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\\\') THEN '$$'
+ELSE 'Other'
+            END AS \`group\`,
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\\\') THEN 0
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\\\') THEN 1
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\\\') THEN 2
+WHEN ("table1".shared = 'C:\\\\dir' OR "table1".shared LIKE 'C:\\\\\\\\dir%' ESCAPE '\\\\') THEN 3
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\\\') THEN 4
+ELSE 5
+            END AS \`group_order\`,
+  COUNT(CASE WHEN (((\`table1\`.shared) LIKE '%A <--> B%'
+  OR
+  (\`table1\`.shared) LIKE '%C /* d */ E%'
+  OR
+  (\`table1\`.shared) LIKE '%{{ x }}%'
+  OR
+  (\`table1\`.shared) LIKE '%C:\\\\dir%'
+  OR
+  (\`table1\`.shared) LIKE '%$$%')) THEN (\`table1\`.shared) ELSE NULL END) AS \`table1_custom\`
+FROM "db"."schema"."table1" AS \`table1\`
+
+WHERE ((
+  ("table1".shared) IN ('A <--> B','C /* d */ E','{{ x }}','C:\\\\dir','$$','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY \`table1_custom\` DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on trino > SQL runner query with comments 1`] = `
+"SELECT 'a -- b' AS "x /* y */" FROM t
+LIMIT 5"
+`;
+
+exports[`user-typed values on trino > ordinary values 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\') THEN 'completed'
+WHEN ("table1".shared = 'O''Brien' OR "table1".shared LIKE 'O''Brien%' ESCAPE '\\') THEN 'O''Brien'
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\%%' ESCAPE '\\') THEN '100%'
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\') THEN '{"a": 1}'
+ELSE 'Other'
+            END AS "group",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'completed' OR "table1".shared LIKE 'completed%' ESCAPE '\\') THEN 0
+WHEN ("table1".shared = 'O''Brien' OR "table1".shared LIKE 'O''Brien%' ESCAPE '\\') THEN 1
+WHEN ("table1".shared = '100%' OR "table1".shared LIKE '100\\%%' ESCAPE '\\') THEN 2
+WHEN ("table1".shared = '{"a": 1}' OR "table1".shared LIKE '{"a": 1}%' ESCAPE '\\') THEN 3
+ELSE 4
+            END AS "group_order",
+  COUNT(CASE WHEN ((("table1".shared) LIKE '%completed%'
+  OR
+  ("table1".shared) LIKE '%O''Brien%'
+  OR
+  ("table1".shared) LIKE '%100%%'
+  OR
+  ("table1".shared) LIKE '%{"a": 1}%')) THEN ("table1".shared) ELSE NULL END) AS "table1_custom"
+FROM "db"."schema"."table1" AS "table1"
+
+WHERE ((
+  ("table1".shared) IN ('completed','O''Brien','100%','{"a": 1}','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY "table1_custom" DESC
+LIMIT 10"
+`;
+
+exports[`user-typed values on trino > values that look like SQL comments or templates 1`] = `
+"SELECT
+  "table1".shared AS "table1_shared",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\') THEN 'A <--> B'
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\') THEN 'C /* d */ E'
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\') THEN '{{ x }}'
+WHEN ("table1".shared = 'C:\\dir' OR "table1".shared LIKE 'C:\\\\dir%' ESCAPE '\\') THEN 'C:\\dir'
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\') THEN '$$'
+ELSE 'Other'
+            END AS "group",
+CASE
+            WHEN "table1".shared IS NULL THEN NULL
+WHEN ("table1".shared = 'A <--> B' OR "table1".shared LIKE 'A <--> B%' ESCAPE '\\') THEN 0
+WHEN ("table1".shared = 'C /* d */ E' OR "table1".shared LIKE 'C /* d */ E%' ESCAPE '\\') THEN 1
+WHEN ("table1".shared = '{{ x }}' OR "table1".shared LIKE '{{ x }}%' ESCAPE '\\') THEN 2
+WHEN ("table1".shared = 'C:\\dir' OR "table1".shared LIKE 'C:\\\\dir%' ESCAPE '\\') THEN 3
+WHEN ("table1".shared = '$$' OR "table1".shared LIKE '$$%' ESCAPE '\\') THEN 4
+ELSE 5
+            END AS "group_order",
+  COUNT(CASE WHEN ((("table1".shared) LIKE '%A <--> B%'
+  OR
+  ("table1".shared) LIKE '%C /* d */ E%'
+  OR
+  ("table1".shared) LIKE '%{{ x }}%'
+  OR
+  ("table1".shared) LIKE '%C:\\\\dir%'
+  OR
+  ("table1".shared) LIKE '%$$%')) THEN ("table1".shared) ELSE NULL END) AS "table1_custom"
+FROM "db"."schema"."table1" AS "table1"
+
+WHERE ((
+  ("table1".shared) IN ('A <--> B','C /* d */ E','{{ x }}','C:\\\\dir','$$','from parameter')
+))
+GROUP BY 1,2,3
+ORDER BY "table1_custom" DESC
+LIMIT 10"
+`;

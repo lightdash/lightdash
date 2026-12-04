@@ -5,6 +5,7 @@ import {
     ExploreType,
     FilterOperator,
     MetricQuery,
+    MetricType,
     PivotConfiguration,
     SortByDirection,
     SupportedDbtAdapter,
@@ -43,6 +44,51 @@ const CONTEXT: QueryComposerContext = {
     columnTimezone: undefined,
     applyDateZoomToFilters: undefined,
 };
+
+test.each([
+    ['number', { p: 7 }, "IN ('7')"],
+    ['string', { p: 'a' }, "IN ('${ld.parameters.p}')"],
+] as const)(
+    'custom metric filter referencing a %s parameter',
+    (type, parameters, expected) => {
+        const compile = (values: QueryComposerContext['parameters']) =>
+            new QueryComposer(
+                {
+                    metricQuery: {
+                        ...METRIC_QUERY,
+                        dimensions: [],
+                        metrics: ['table1_custom'],
+                        sorts: [],
+                        tableCalculations: [],
+                        additionalMetrics: [
+                            {
+                                name: 'custom',
+                                table: 'table1',
+                                type: MetricType.COUNT,
+                                sql: '${TABLE}.shared',
+                                filters: [
+                                    {
+                                        id: 'filter',
+                                        target: { fieldRef: 'table1.shared' },
+                                        operator: FilterOperator.EQUALS,
+                                        values: ['${ld.parameters.p}'],
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                },
+                {
+                    ...CONTEXT,
+                    availableParameterDefinitions: { p: { label: 'p', type } },
+                    parameters: values,
+                },
+            ).compile();
+
+        expect(compile(parameters).query).toContain(expected);
+        expect([...compile({}).missingParameterReferences]).toEqual(['p']);
+    },
+);
 
 const PIVOT_CONFIGURATION: PivotConfiguration = {
     indexColumn: [{ reference: 'table1_dim1', type: VizIndexType.CATEGORY }],

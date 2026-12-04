@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
     buildProjectTree,
     findNode,
+    isLiveNode,
     pageNodes,
     refExists,
     resolveRef,
@@ -419,5 +420,37 @@ describe('pageNodes', () => {
         const shop = project([warehouse], [explore('orders', 'warehouse')]);
         const tree = buildProjectTree(shop);
         expect(pageNodes(shop, tree, null)).toBe(tree.nodes);
+    });
+});
+
+describe('isLiveNode', () => {
+    it('is true for the live sources kind and everything under a live source', () => {
+        const shop = project(
+            [warehouse, posthog],
+            [explore('orders', 'warehouse'), explore('events', 'posthog')],
+        );
+        expect(isLiveNode(shop, { type: 'kind', kind: 'live' })).toBe(true);
+        expect(isLiveNode(shop, { type: 'source', sourceId: 'posthog' })).toBe(
+            true,
+        );
+        expect(
+            isLiveNode(shop, { type: 'group', sourceId: 'posthog', path: [] }),
+        ).toBe(true);
+        expect(isLiveNode(shop, { type: 'explore', exploreId: 'events' })).toBe(
+            true,
+        );
+        expect(
+            isLiveNode(shop, {
+                type: 'field',
+                exploreId: 'events',
+                fieldId: 'plan',
+            }),
+        ).toBe(true);
+        expect(isLiveNode(shop, { type: 'kind', kind: 'modelled' })).toBe(
+            false,
+        );
+        expect(isLiveNode(shop, { type: 'explore', exploreId: 'orders' })).toBe(
+            false,
+        );
     });
 });

@@ -193,9 +193,6 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.ReadDiscover,
     ],
     'AiAgentAdminController.getAllAgents': [AgentCapability.ReadDiscover],
-    'AiAgentAdminController.getAllAiAgentMemories': [
-        AgentCapability.ReadDiscover,
-    ],
     'AiAgentAdminController.getAllEvals': [AgentCapability.ReadDiscover],
     'AiAgentAdminController.getAllThreads': [AgentCapability.ReadDiscover],
     'AiAgentAdminController.getEmbedToken': [
@@ -347,7 +344,6 @@ export const REST_OPERATION_CAPABILITIES = {
     'AiAgentController.getAgentThreadPullRequest': [
         AgentCapability.ReadDiscover,
     ],
-    'AiAgentController.getAiAgentMemory': [AgentCapability.ReadDiscover],
     'AiAgentController.getArtifact': [AgentCapability.ReadDiscover],
     'AiAgentController.getArtifactQueryResults': [AgentCapability.ReadDiscover],
     'AiAgentController.getArtifactVersion': [AgentCapability.ReadDiscover],
@@ -437,19 +433,6 @@ export const REST_OPERATION_CAPABILITIES = {
     ],
     'AiAgentLiveActivityController.revokeLiveActivity': [
         AgentCapability.Administration,
-    ],
-    'AiAgentMemoryController.getAiAgentMemoryBySlug': [
-        AgentCapability.ReadDiscover,
-    ],
-    'AiAgentMemoryController.getMyAiAgentMemories': [
-        AgentCapability.ReadDiscover,
-    ],
-    'AiAgentMemoryController.promoteAiAgentMemory': [AgentCapability.Publish],
-    'AiAgentMemoryController.triggerAiAgentMemoryDistill': [
-        AgentCapability.Administration,
-    ],
-    'AiAgentMemoryController.updateAiAgentMemoryStatus': [
-        AgentCapability.ContentWrite,
     ],
     'AiAgentScopedDocumentController.createDocument': [
         AgentCapability.Administration,
@@ -945,6 +928,9 @@ export const REST_OPERATION_CAPABILITIES = {
     'ExternalConnectionController.getLiveSourceFields': [
         AgentCapability.Administration,
     ],
+    'ExternalConnectionController.getLiveSourceModels': [
+        AgentCapability.Administration,
+    ],
     'ExternalConnectionController.linkAppExternalConnection': [
         AgentCapability.Administration,
     ],
@@ -972,6 +958,9 @@ export const REST_OPERATION_CAPABILITIES = {
     'ExternalConnectionController.reattachLiveSource': [
         AgentCapability.Administration,
     ],
+    'ExternalConnectionController.resetLiveSourceModel': [
+        AgentCapability.Administration,
+    ],
     'ExternalConnectionController.refreshExternalConnectionExplores': [
         AgentCapability.Administration,
     ],
@@ -979,6 +968,9 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.Administration,
     ],
     'ExternalConnectionController.saveExternalConnectionSample': [
+        AgentCapability.Administration,
+    ],
+    'ExternalConnectionController.saveLiveSourceModel': [
         AgentCapability.Administration,
     ],
     'ExternalConnectionController.testExternalConnection': [
@@ -1428,6 +1420,12 @@ export const REST_OPERATION_CAPABILITIES = {
     'OrganizationHomepageSettingsController.updateSettings': [
         AgentCapability.Administration,
     ],
+    'OrganizationNotificationPreferencesController.getPreferences': [
+        AgentCapability.ReadDiscover,
+    ],
+    'OrganizationNotificationPreferencesController.updatePreference': [
+        AgentCapability.Administration,
+    ],
     'OrganizationRolesController.duplicateRole': [
         AgentCapability.Administration,
     ],
@@ -1555,6 +1553,9 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.ReadDiscover,
     ],
     'ProjectCoderController.getHomepagesAsCode': [AgentCapability.ReadDiscover],
+    'ProjectCoderController.getLiveSourcesAsCode': [
+        AgentCapability.ReadDiscover,
+    ],
     'ProjectCoderController.getScheduledDeliveriesAsCode': [
         AgentCapability.ReadDiscover,
     ],
@@ -1667,6 +1668,9 @@ export const REST_OPERATION_CAPABILITIES = {
     ],
     'ProjectCoderController.upsertHomepageAsCode': [
         AgentCapability.ContentWrite,
+    ],
+    'ProjectCoderController.upsertLiveSourceAsCode': [
+        AgentCapability.Administration,
     ],
     'ProjectCoderController.upsertScheduledDeliveryAsCode': [
         AgentCapability.ContentWrite,
@@ -2231,6 +2235,12 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.Administration,
     ],
     'UserController.updateWarehouseCredentials': [
+        AgentCapability.Administration,
+    ],
+    'UserNotificationPreferencesController.getPreferences': [
+        AgentCapability.ReadDiscover,
+    ],
+    'UserNotificationPreferencesController.updatePreference': [
         AgentCapability.Administration,
     ],
     'UserService.verifyEmail': [AgentCapability.Administration],

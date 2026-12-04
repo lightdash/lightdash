@@ -208,6 +208,8 @@ export type CreateDatabricksCredentials = {
     token?: string; // Access token for OAuth, has a low expiry time (1 hour)
     oauthClientId?: string; // OAuth M2M client ID (Service Principal)
     oauthClientSecret?: string; // OAuth M2M client secret (Service Principal)
+    // Public OAuth app (PKCE, no secret) users sign in with on this project
+    userOauthClientId?: string;
     requireUserCredentials?: boolean;
     startOfWeek?: WeekDay | null;
     dataTimezone?: string;

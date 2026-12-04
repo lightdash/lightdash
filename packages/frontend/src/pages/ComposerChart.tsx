@@ -11,7 +11,7 @@ import { useProjectUuid } from '../hooks/useProjectUuid';
 const NOT_FOUND: ApiErrorDetail = {
     name: 'NotFoundError',
     statusCode: 404,
-    message: 'Composer chart not found',
+    message: 'Fusion query not found',
     data: {},
 };
 

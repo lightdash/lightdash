@@ -256,7 +256,6 @@ const buildAgentTools = (overrides: Partial<AiAgentArgs>) => {
         enableReadPinnedThread: true,
         enableFilterExpressions: true,
         projectContextEnabled: true,
-        aiAgentMemoryEnabled: true,
         decisions: new AiDecisionClient({
             apiKey: null,
             model: 'test',

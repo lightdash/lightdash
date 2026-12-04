@@ -275,6 +275,9 @@ export class HealthService extends BaseService {
                     enabled:
                         !!this.lightdashConfig.auth.databricks.clientId &&
                         this.isEnterpriseEnabled(),
+                    // Not isEnterpriseEnabled(): that is true without a license.
+                    allowProjectOauthClient:
+                        !!this.lightdashConfig.license.licenseKey,
                 },
                 mobileLogin: {
                     loginExperienceVersion: 1,

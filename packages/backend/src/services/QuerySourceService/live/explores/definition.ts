@@ -33,6 +33,8 @@ type ApiSourceFieldDefinition = {
     /** Stable within the explore: saved charts reference it forever, so never rename it. */
     name: string;
     apiName: string;
+    /** The key of the catalog column the field reads, for integrations with a catalog. */
+    column?: string;
     label: string;
     description?: string;
     filterOperators: FilterOperator[];
@@ -78,6 +80,8 @@ export type LiveExploreDefinition = {
      * rename.
      */
     name: string;
+    /** The catalog table the explore reads, for integrations with a catalog. */
+    table?: string;
     /**
      * The vendor's stable id of what the explore reads, e.g. Salesforce
      * `Invoice__c`, when a request needs it. The built explore carries it

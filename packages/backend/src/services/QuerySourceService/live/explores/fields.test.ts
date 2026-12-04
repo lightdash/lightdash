@@ -1,5 +1,5 @@
 import { ApiConnectorType, DimensionType } from '@lightdash/common';
-import { HYDRA_USERS_EXPLORE } from '../integrations/hydra/model';
+import { HYDRA_USERS_EXPLORE } from '../integrations/hydra/models';
 import { getLiveBaseLayer } from './build';
 import { type LiveExploreDefinition } from './definition';
 import {

@@ -5,13 +5,14 @@ import {
     parameterRegex,
     renderLiquidSql,
     UnexpectedServerError,
+    unmarkBraces,
     type EscapedParameterValue,
     type FieldsContext,
     type ParameterDefinitions,
     type ParametersValuesMap,
     type WarehouseSqlBuilder,
 } from '@lightdash/common';
-import { replaceLightdashValues } from './utils';
+import { replaceLightdashValues, withValuesMarkedAsData } from './utils';
 
 const validateAndSanitizeNumber = (value: unknown): number => {
     const num = Number(value);
@@ -78,6 +79,16 @@ const escapeParameterValues = (
     return escapedParameters;
 };
 
+// An empty reserved value (e.g. no date zoom applied) is a valid value, not missing.
+// Non-reserved empty params stay missing.
+const getEmptyReservedKeys = (parameterValuesMap: ParametersValuesMap) =>
+    new Set(
+        Object.keys(parameterValuesMap).filter(
+            (key) =>
+                isReservedParameterName(key) && parameterValuesMap[key] === '',
+        ),
+    );
+
 export const safeReplaceParameters = ({
     sql,
     parameterValuesMap,
@@ -130,26 +141,38 @@ export const safeReplaceParametersWithSqlBuilder = (
     });
 
 /**
+ * Whether a reference to the parameter can stay in a quoted filter value: text
+ * would close the quotes, while a missing value still has to be reported.
+ */
+export const isSafeInsideQuotes = (
+    name: string,
+    values: ParametersValuesMap,
+    definitions: ParameterDefinitions = {},
+): boolean => {
+    const value = values[name];
+    if (definitions[name]?.type === 'number') return true;
+    if (value === '') return !isReservedParameterName(name);
+    return [value].flat().every((item) => typeof item !== 'string');
+};
+
+/**
  * **Warning:** this function does not wrap the parameter values in quotes.
  * Use it only when you are sure that the parameters are safe. E.g. when in used in filter string compiler it get's wrapped in quotes.
  */
 export const unsafeReplaceParametersAsRaw = (
     sql: string,
     parameterValuesMap: ParametersValuesMap,
-    sqlBuilder: WarehouseSqlBuilder,
 ) =>
     replaceLightdashValues(
         parameterRegex,
         sql,
-        escapeParameterValues(
-            parameterValuesMap,
-            sqlBuilder.escapeString.bind(sqlBuilder),
-        ),
+        escapeParameterValues(parameterValuesMap, (value) => value),
         '',
         '',
         {
             replacementName: 'parameter',
             throwOnMissing: false,
+            allowEmptyKeys: getEmptyReservedKeys(parameterValuesMap),
         },
     );
 
@@ -172,6 +195,8 @@ export const safeReplaceParametersWithTypes = ({
     wrapChar?: string;
     fieldsContext?: FieldsContext;
 }) => {
+    const { escapeString } = withValuesMarkedAsData(sqlBuilder);
+
     // Render Liquid template blocks ({% if %}/{% elsif %}/{% else %}/{% endif %})
     // before parameter substitution. This evaluates conditional SQL based on parameter values
     // and query context (field introspection via ld.query.fields/filters).
@@ -182,22 +207,14 @@ export const safeReplaceParametersWithTypes = ({
         sqlBuilder.escapeString.bind(sqlBuilder),
     );
 
-    // An empty reserved value (e.g. no date zoom applied) is a valid value, not missing:
-    // allow-list these keys so an empty string substitutes as a quoted empty value rather
-    // than being treated as missing. Non-reserved empty params stay missing.
-    const allowEmptyKeys = new Set(
-        Object.keys(parameterValuesMap).filter(
-            (key) =>
-                isReservedParameterName(key) && parameterValuesMap[key] === '',
-        ),
-    );
+    const allowEmptyKeys = getEmptyReservedKeys(parameterValuesMap);
 
     // First, get all parameter references from the original SQL using the standard function
     // This ensures we capture ALL parameter references, not just the ones we have values for
     const allParametersResult = safeReplaceParameters({
         sql: liquidRenderedSql,
         parameterValuesMap,
-        escapeString: sqlBuilder.escapeString.bind(sqlBuilder),
+        escapeString,
         quoteChar: sqlBuilder.getStringQuoteChar(),
         wrapChar,
         allowEmptyKeys,
@@ -213,7 +230,10 @@ export const safeReplaceParametersWithTypes = ({
 
     // If no parameter definitions are provided, use the standard replacement
     if (!parameterDefinitions) {
-        return allParametersResult;
+        return {
+            ...allParametersResult,
+            replacedSql: unmarkBraces(allParametersResult.replacedSql),
+        };
     }
 
     // Split parameters by type
@@ -252,7 +272,7 @@ export const safeReplaceParametersWithTypes = ({
         const stringResult = safeReplaceParameters({
             sql: processedSql,
             parameterValuesMap: stringParameters,
-            escapeString: sqlBuilder.escapeString.bind(sqlBuilder),
+            escapeString,
             quoteChar: sqlBuilder.getStringQuoteChar(),
             wrapChar,
             allowEmptyKeys,
@@ -265,7 +285,7 @@ export const safeReplaceParametersWithTypes = ({
         const dateResult = safeReplaceParameters({
             sql: processedSql,
             parameterValuesMap: dateParameters,
-            escapeString: sqlBuilder.escapeString.bind(sqlBuilder),
+            escapeString,
             quoteChar: sqlBuilder.getStringQuoteChar(),
             wrapChar,
             cast: 'DATE',
@@ -278,14 +298,13 @@ export const safeReplaceParametersWithTypes = ({
         const numberResult = unsafeReplaceParametersAsRaw(
             processedSql,
             numberParameters,
-            sqlBuilder,
         );
         processedSql = numberResult.replacedSql;
     }
 
     // Return the processed SQL but use the original references from the full parameter scan
     return {
-        replacedSql: processedSql,
+        replacedSql: unmarkBraces(processedSql),
         references: allParametersResult.references,
         missingReferences: allParametersResult.missingReferences,
     };

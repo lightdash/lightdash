@@ -108,7 +108,8 @@ ${sqlRunnerEnabled ? COMPOSER_RAW_SQL_WORKFLOW_GUIDANCE : ''}0. \`get_context\`:
 3. \`search_field_values\`: find valid filter values.
 4. \`query\`: query governed metrics, then combine and transform them.
 5. \`get_query_result\`: poll a running query instead of resubmitting it.
-6. \`list_content\` and \`find_content\`: browse and search dashboards, charts, ${documentsEnabled ? 'Data Apps, and Documents' : 'and Data Apps'}.
+6. \`render_chart\`: to chart a query result, pass one of its saved nodes as \`node: { sessionId, nodeId, vizConfig }\`. Never rerun the question to chart it.
+7. \`list_content\` and \`find_content\`: browse and search dashboards, charts, ${documentsEnabled ? 'Data Apps, and Documents' : 'and Data Apps'}.
 
 ## Rules
 

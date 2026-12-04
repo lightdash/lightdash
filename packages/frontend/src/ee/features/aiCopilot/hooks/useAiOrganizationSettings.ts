@@ -19,15 +19,6 @@ import useToaster from '../../../../hooks/toaster/useToaster';
 import { useLightdashApi } from '../../../../providers/LightdashApi/useLightdashApi';
 import useIsEmbedded from '../../../providers/Embed/useIsEmbedded';
 
-const resolveAiAgentMemoryEnabled = (
-    settings:
-        | Pick<
-              ApiAiOrganizationRuntimeSettingsResponse['results'],
-              'aiAgentMemoryEnabled'
-          >
-        | undefined,
-): boolean => settings?.aiAgentMemoryEnabled ?? false;
-
 const getAiOrganizationSettings = async (lightdashApi: LightdashApi) => {
     return lightdashApi<ApiAiOrganizationRuntimeSettingsResponse['results']>({
         url: `/aiAgents/settings`,
@@ -90,11 +81,6 @@ export const useAiOrganizationAdminSettings = (
         keepPreviousData: true,
         ...queryOptions,
     });
-};
-
-export const useAiAgentMemoryEnabled = (): boolean => {
-    const { data: settings } = useAiOrganizationSettings();
-    return resolveAiAgentMemoryEnabled(settings);
 };
 
 const updateAiOrganizationSettings = async (

@@ -21,6 +21,7 @@ export const COMPOSER_QUERY_STAGES = {
         'queue_wait',
         'wait_references',
         'bind_references',
+        'download_references',
         'resolve_columns',
         'execute',
         'upload',

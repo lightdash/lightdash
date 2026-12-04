@@ -236,6 +236,7 @@ export const createWarehouseValueValidators: Record<
             'OAuth Client Secret',
             databricksAuthIs(DatabricksAuthenticationType.OAUTH_M2M),
         ),
+        userOauthClientId: hasNoWhiteSpaces('OAuth client ID for user sign-in'),
     },
     [WarehouseTypes.POSTGRES]: {
         schema: required('Schema', hasNoWhiteSpaces),

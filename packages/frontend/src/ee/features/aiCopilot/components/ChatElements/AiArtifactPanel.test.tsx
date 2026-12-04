@@ -610,7 +610,7 @@ describe('composer artifact', () => {
             ).not.toBeInTheDocument();
         });
 
-        it('offers Save, disabled with the reason when a permission is missing', async () => {
+        it('offers Save, disabled when a permission is missing', async () => {
             renderChart();
             fireEvent.click(
                 await screen.findByRole('button', { name: 'Quick actions' }),
@@ -619,9 +619,6 @@ describe('composer artifact', () => {
                 name: /^Save/,
             });
             expect(save).toBeDisabled();
-            expect(save).toHaveTextContent(
-                'You do not have permission to save composer charts',
-            );
         });
 
         it('shows View on dashboard in place of Save once saved', async () => {

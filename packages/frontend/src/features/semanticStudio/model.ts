@@ -237,6 +237,29 @@ export type NodeRef =
     | { type: 'explore'; exploreId: string }
     | { type: 'field'; exploreId: string; fieldId: string };
 
+/** Whether a node belongs to the project's live sources. */
+export const isLiveNode = (project: Project, ref: NodeRef): boolean => {
+    switch (ref.type) {
+        case 'kind':
+            return ref.kind === 'live';
+        case 'source':
+        case 'group':
+            return getSource(project, ref.sourceId).kind === 'live';
+        case 'explore':
+        case 'field': {
+            const explore = project.explores.find(
+                ({ id }) => id === ref.exploreId,
+            );
+            return (
+                explore !== undefined &&
+                getSource(project, explore.sourceId).kind === 'live'
+            );
+        }
+        default:
+            return false;
+    }
+};
+
 export type TreeNode = {
     key: string;
     ref: NodeRef;

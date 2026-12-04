@@ -10,8 +10,9 @@ This guide explains how to run integration tests for the Lightdash backend.
     # Required for Enterprise Edition features
     LIGHTDASH_LICENSE_KEY=your-license-key
 
-    # Required for AI agent tests
+    # Set the API key for the configured provider to run the live-source agent suite
     OPENAI_API_KEY=your-openai-api-key
+    ANTHROPIC_API_KEY=your-anthropic-api-key
 
     # PostgreSQL connection string
     PGCONNECTIONURI=postgresql://user:password@localhost:5432/lightdash
@@ -64,6 +65,6 @@ Integration tests should:
 3. **License key errors**
     - Ensure `LIGHTDASH_LICENSE_KEY` is set in your environment
 
-4. **OpenAI API errors**
-    - Tests requiring OpenAI will skip if `OPENAI_API_KEY` is not set
-    - Set a valid API key to run AI agent tests
+4. **Live-source agent suite skips or reports provider errors**
+    - The suite skips when neither `OPENAI_API_KEY` nor `ANTHROPIC_API_KEY` is set
+    - Set a valid API key for the provider selected by `AI_DEFAULT_PROVIDER`

@@ -17,7 +17,7 @@ import { findAccessRule } from '../../integration';
 import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpRequest, type LiveHttpResponse } from '../../types';
 import { compilePylonQuery } from './compile';
-import { PYLON_EXPLORES, PYLON_ISSUES_EXPLORE } from './model';
+import { PYLON_EXPLORES, PYLON_ISSUES_EXPLORE } from './models';
 import {
     PYLON_ACCOUNT_CUSTOM_FIELDS,
     PYLON_ISSUE_CUSTOM_FIELDS,
@@ -155,7 +155,7 @@ describe('Pylon custom fields', () => {
                 })),
         ).toEqual([
             {
-                name: 'product_area',
+                name: 'custom_fields_product_area',
                 apiName: 'custom_fields.product_area',
                 label: 'Product Area',
                 type: DimensionType.STRING,
@@ -167,12 +167,12 @@ describe('Pylon custom fields', () => {
                 ],
             },
             expect.objectContaining({
-                name: 'chat_widget_os',
+                name: 'custom_fields_chat_widget_os',
                 apiName: 'custom_fields.chat_widget.os',
                 type: DimensionType.STRING,
             }),
             expect.objectContaining({
-                name: 'bot_replies',
+                name: 'custom_fields_bot_replies',
                 type: DimensionType.NUMBER,
                 filterOperators: [
                     FilterOperator.GREATER_THAN,
@@ -182,16 +182,16 @@ describe('Pylon custom fields', () => {
                 ],
             }),
             expect.objectContaining({
-                name: 'escalated',
+                name: 'custom_fields_escalated',
                 type: DimensionType.BOOLEAN,
                 filterOperators: [FilterOperator.EQUALS],
             }),
             expect.objectContaining({
-                name: 'last_bot_reply_at',
+                name: 'custom_fields_last_bot_reply_at',
                 type: DimensionType.DATE,
             }),
             expect.objectContaining({
-                name: 'field_title',
+                name: 'custom_fields_title',
                 apiName: 'custom_fields.title',
                 label: 'Title (custom)',
             }),
@@ -200,8 +200,9 @@ describe('Pylon custom fields', () => {
             issues.dimensions.filter(({ name }) => name === 'priority'),
         ).toHaveLength(1);
         expect(
-            issues.dimensions.find(({ name }) => name === 'product_area')
-                ?.aiHint,
+            issues.dimensions.find(
+                ({ name }) => name === 'custom_fields_product_area',
+            )?.aiHint,
         ).toBe(
             'Several values are joined with commas; "is" keeps records with any of them. Filter by option slug: charts (Charts), dashboards (Dashboards).',
         );
@@ -210,8 +211,8 @@ describe('Pylon custom fields', () => {
                 .dimensions.slice(-2)
                 .map(({ name, type }) => [name, type]),
         ).toEqual([
-            ['attio_tier', DimensionType.STRING],
-            ['calendar_next_meeting_date', DimensionType.DATE],
+            ['custom_fields_attio_tier', DimensionType.STRING],
+            ['custom_fields_calendar_next_meeting_date', DimensionType.DATE],
         ]);
         expect(findExplore(explores, 'contacts').dimensions).toEqual(
             findExplore(PYLON_EXPLORES as never, 'contacts').dimensions,
@@ -300,7 +301,7 @@ describe('Pylon custom fields', () => {
             findExplore(explores, 'contacts')
                 .dimensions.slice(-2)
                 .map(({ name }) => name),
-        ).toEqual(['tier', 'region']);
+        ).toEqual(['custom_fields_tier', 'custom_fields_region']);
         expect(
             send.mock.calls
                 .map(([call]) => call.query)
@@ -329,9 +330,7 @@ describe('Pylon custom fields', () => {
             customObjects: [],
         });
 
-        expect(extension.fields?.issues?.dimensions).toEqual(
-            PYLON_ISSUES_EXPLORE.dimensions,
-        );
+        expect(extension.fields?.issues?.dimensions).toEqual([]);
     });
 
     it('lets a Refresh list custom fields, and nothing under them', () => {
@@ -361,37 +360,37 @@ describe('Pylon custom fields', () => {
             metricQuery: query(issues.name, {
                 dimensions: [
                     'pylon_issues_number',
-                    'pylon_issues_bot_replies',
-                    'pylon_issues_escalated',
-                    'pylon_issues_last_bot_reply_at',
-                    'pylon_issues_product_area',
+                    'pylon_issues_custom_fields_bot_replies',
+                    'pylon_issues_custom_fields_escalated',
+                    'pylon_issues_custom_fields_last_bot_reply_at',
+                    'pylon_issues_custom_fields_product_area',
                 ],
                 filters: {
                     dimensions: {
                         id: 'root',
                         and: [
                             rule(
-                                'pylon_issues_product_area',
+                                'pylon_issues_custom_fields_product_area',
                                 FilterOperator.EQUALS,
                                 ['charts'],
                             ),
                             rule(
-                                'pylon_issues_bot_replies',
+                                'pylon_issues_custom_fields_bot_replies',
                                 FilterOperator.GREATER_THAN,
                                 [-1],
                             ),
                             rule(
-                                'pylon_issues_escalated',
+                                'pylon_issues_custom_fields_escalated',
                                 FilterOperator.EQUALS,
                                 [true],
                             ),
                             rule(
-                                'pylon_issues_last_bot_reply_at',
+                                'pylon_issues_custom_fields_last_bot_reply_at',
                                 FilterOperator.IN_BETWEEN,
                                 ['2026-11-01', '2026-11-10'],
                             ),
                             rule(
-                                'pylon_issues_chat_widget_os',
+                                'pylon_issues_custom_fields_chat_widget_os',
                                 FilterOperator.NULL,
                                 [],
                             ),

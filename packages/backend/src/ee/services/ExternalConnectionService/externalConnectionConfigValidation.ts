@@ -125,6 +125,11 @@ const assertBoundedInt = (
 export function validateExternalConnectionConfig(
     config: ValidatableExternalConnectionConfig,
     hasSecretAfter: boolean,
+    /**
+     * A live source made from code waits for someone to sign in, which
+     * sets the instance's own OAuth client and token URL.
+     */
+    { awaitingSignIn = false }: { awaitingSignIn?: boolean } = {},
 ): void {
     // --- origin: https, bare host only ---
     let url: URL;
@@ -417,7 +422,10 @@ export function validateExternalConnectionConfig(
                     'type "oauth_authorization_code" must not set an api key name or location',
                 );
             }
-            if (!config.oauthClientId?.trim() || !config.oauthTokenUrl) {
+            if (
+                !awaitingSignIn &&
+                (!config.oauthClientId?.trim() || !config.oauthTokenUrl)
+            ) {
                 throw new ParameterError(
                     'type "oauth_authorization_code" requires a client ID and token URL',
                 );

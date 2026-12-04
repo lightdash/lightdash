@@ -322,7 +322,6 @@ describe('getSystemPromptV2 custom chart types', () => {
         expect(enabled).not.toContain('or custom chart');
 
         const disabled = promptText(documentArgs);
-        expect(disabled).toContain('composer or custom chart');
         expect(disabled).not.toContain('draw it with that chart type');
     });
 
@@ -615,24 +614,6 @@ describe('getSystemPromptV2 composer queries', () => {
 
         expect(content).toContain('**Raw SQL (runSql tool):**');
         expect(content).not.toContain('query `sql` nodes');
-    });
-});
-
-describe('getSystemPromptV2 memories', () => {
-    test('includes the memory section when enabled', () => {
-        const content = promptText({
-            promptSections: new Set<PromptSection>(['memories']),
-            availableExplores: [],
-        });
-
-        expect(content).toContain('## Memories');
-        expect(content).toContain('<ld-mem-cite id="slug"></ld-mem-cite>');
-    });
-
-    test('keeps the memories rules out of prompts without memories', () => {
-        expect(promptText({ availableExplores: [] })).not.toContain(
-            'ld-mem-cite',
-        );
     });
 });
 

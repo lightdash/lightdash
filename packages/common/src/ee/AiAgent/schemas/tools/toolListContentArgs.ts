@@ -57,7 +57,7 @@ const toolListContentChartItemSchema = z.object({
     chartSource: z
         .enum(['saved', 'sql', 'composer'])
         .describe(
-            '"saved" for explore charts (type chart), "sql" for SQL Runner charts (type sql_chart), "composer" for composer charts (type composer_chart).',
+            '"saved" for explore charts (type chart), "sql" for SQL Runner charts (type sql_chart), "composer" for fusion queries (type composer_chart).',
         ),
 });
 

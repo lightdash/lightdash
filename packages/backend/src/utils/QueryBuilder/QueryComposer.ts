@@ -24,6 +24,7 @@ import { compileMetricQuery } from '../../queryCompiler';
 import { wrapSentryTransactionSync } from '../../utils';
 import { updateExploreWithDateZoom } from './dateZoom';
 import { CompiledQuery, MetricQueryBuilder } from './MetricQueryBuilder';
+import { isSafeInsideQuotes } from './parameters';
 import { PivotQueryBuilder } from './PivotQueryBuilder';
 import { buildSemanticQueryUsage } from './semanticQueryUsage';
 import { TotalConfiguration } from './utils';
@@ -188,6 +189,12 @@ export class QueryComposer {
             metricQuery,
             warehouseSqlBuilder,
             availableParameters,
+            isLiveParameter: (name) =>
+                isSafeInsideQuotes(
+                    name,
+                    parametersWithReserved,
+                    parameterDefinitionsWithReserved,
+                ),
         });
 
         this.queryBuilder = new MetricQueryBuilder({

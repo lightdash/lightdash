@@ -2,6 +2,7 @@ import { Ability } from '@casl/ability';
 import { LightdashMode, type Project } from '@lightdash/common';
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { filterSettingsNavigation } from './filterSettingsNavigation';
 import { type LimitedProjectSettingsPage } from './projectSettingsAccess';
 import { type SettingsContext } from './types';
 import { useSettingsNavigation } from './useSettingsNavigation';
@@ -196,9 +197,131 @@ describe('Mobile settings navigation', () => {
             mode: LightdashMode.DEMO,
             externalSources: { engineAvailable: false },
         } as SettingsContext['health']);
-        expect(labels).toContain('Personal access tokens');
-        expect(labels).not.toContain('Mobile');
+        expect(labels ?? []).not.toContain('Mobile');
     });
+});
+
+describe('Demo mode settings navigation', () => {
+    const demoHealth = {
+        mode: LightdashMode.DEMO,
+        externalSources: { engineAvailable: false },
+    } as SettingsContext['health'];
+    const defaultHealth = {
+        mode: LightdashMode.DEFAULT,
+        externalSources: { engineAvailable: false },
+    } as SettingsContext['health'];
+
+    const navigation = (
+        health: SettingsContext['health'],
+        rules: { action: string; subject: string }[],
+    ) => {
+        const { result } = renderHook(() =>
+            useSettingsNavigation(
+                settingsContext({
+                    health,
+                    allowPasswordAuthentication: true,
+                    showMyAgentConnections: true,
+                    isAiCopilotEnabledOrTrial: false,
+                    organization: {
+                        organizationUuid: 'org',
+                        needsProject: false,
+                    } as SettingsContext['organization'],
+                    user: {
+                        ability: new Ability(rules),
+                    } as unknown as SettingsContext['user'],
+                }),
+            ),
+        );
+        return result.current;
+    };
+    const labels = (
+        sections: ReturnType<typeof navigation>,
+        id: 'your-settings' | 'organization',
+    ) =>
+        sections
+            .find((section) => section.id === id)
+            ?.items.map(({ label }) => label);
+
+    // What the public demo's visitor holds that matters to these pages.
+    const visitorRules = [
+        { action: 'view', subject: 'Project' },
+        { action: 'manage', subject: 'PersonalAccessToken' },
+    ];
+
+    it('hides the personal pages and the empty heading from a demo visitor', () => {
+        const sections = navigation(demoHealth, visitorRules);
+
+        expect(sections.map(({ id }) => id)).toEqual(['organization']);
+    });
+
+    it('lists All projects, Appearance, and MCP for a demo visitor', () => {
+        const sections = navigation(demoHealth, visitorRules);
+
+        expect(labels(sections, 'organization')).toEqual([
+            'Appearance',
+            'All projects',
+            'MCP',
+        ]);
+    });
+
+    it('keeps a page that is not personal under Your settings in demo mode', () => {
+        const sections = navigation(demoHealth, [
+            ...visitorRules,
+            { action: 'create', subject: 'ScheduledDeliveries' },
+        ]);
+
+        expect(labels(sections, 'your-settings')).toEqual([
+            'My scheduled deliveries',
+        ]);
+    });
+
+    it('changes nothing outside demo mode', () => {
+        const sections = navigation(defaultHealth, visitorRules);
+
+        expect(labels(sections, 'your-settings')).toEqual([
+            'Profile',
+            'Password',
+            'My notifications',
+            'My warehouse connections',
+            'My agent identity',
+            'Personal access tokens',
+            'Mobile',
+        ]);
+        expect(labels(sections, 'organization')).toEqual([
+            'All projects',
+            'MCP',
+        ]);
+    });
+});
+
+describe('Notifications settings navigation', () => {
+    it.each(['notifications', 'email', 'organization'])(
+        'finds Notifications under Organization settings when searching for "%s"',
+        (query) => {
+            const { result } = renderHook(() =>
+                useSettingsNavigation(
+                    settingsContext({
+                        user: {
+                            ability: new Ability([
+                                { action: 'manage', subject: 'Organization' },
+                            ]),
+                        } as unknown as SettingsContext['user'],
+                    }),
+                ),
+            );
+
+            const found = filterSettingsNavigation(result.current, query);
+
+            expect(
+                found.find(({ id }) => id === 'organization')?.items,
+            ).toContainEqual(
+                expect.objectContaining({
+                    label: 'Notifications',
+                    to: '/generalSettings/organizationNotifications',
+                }),
+            );
+        },
+    );
 });
 
 describe('Data apps settings navigation', () => {

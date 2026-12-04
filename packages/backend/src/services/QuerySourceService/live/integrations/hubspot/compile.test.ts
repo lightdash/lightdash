@@ -12,22 +12,41 @@ import {
 import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { hubspotIntegration } from '.';
 import { compileLiveMetricQuery } from '../../explores/build';
-import { buildLiveExplore } from '../../explores/definition';
+import {
+    buildLiveExplore,
+    type LiveExploreDefinition,
+} from '../../explores/definition';
 import { HUBSPOT_MAX_ROWS } from './api';
+import {
+    isHubspotSystemProperty,
+    toHubspotOwnerLabels,
+    toHubspotPropertyColumns,
+} from './catalog';
 import { compileHubspotQuery } from './compile';
 import {
     HUBSPOT_DEAL_PROPERTIES,
     HUBSPOT_OWNER_PROPERTIES,
     HUBSPOT_OWNERS,
 } from './hubspot.fixtures';
-import {
-    HUBSPOT_EXPLORES,
-    isHubspotSystemField,
-    toHubspotOwnerLabels,
-    withHubspotPropertyFields,
-} from './model';
+import { HUBSPOT_EXPLORES } from './models';
 
 const [DEALS_EXPLORE] = HUBSPOT_EXPLORES;
+
+/** The object's explore as a Refresh that read `properties` and `owners` builds it. */
+const withHubspotPropertyFields = (
+    definition: LiveExploreDefinition,
+    properties: unknown,
+    owners?: unknown[],
+): LiveExploreDefinition => {
+    const extra = hubspotIntegration.model.extend?.({
+        properties: { [definition.name]: properties },
+        ...(owners ? { owners } : {}),
+    }).fields?.[definition.name];
+    return {
+        ...definition,
+        dimensions: [...definition.dimensions, ...(extra?.dimensions ?? [])],
+    };
+};
 
 const DEFINITION = withHubspotPropertyFields(
     DEALS_EXPLORE,
@@ -101,10 +120,53 @@ describe('HubSpot fields', () => {
             'contract_date',
             'deal_tags',
             'hs_is_closed_won',
-            // A property can't take Count's name
-            'property_count',
+            // The declared Count has its name, so the core adds a suffix
+            'count_2',
             'hs_analytics_latest_source_data_1',
         ]);
+    });
+
+    it('keeps every readable property as a column, keyed uniquely', () => {
+        const keys = toHubspotPropertyColumns(
+            {
+                results: [
+                    { name: 'id', label: 'ID', type: 'string' },
+                    { name: 'count', label: 'Count', type: 'number' },
+                    {
+                        name: 'stage',
+                        label: 'Stage',
+                        type: 'enumeration',
+                        options: [{ value: 'a', label: 'A' }],
+                    },
+                    { name: 'stage_label', label: 'Label', type: 'string' },
+                ],
+            },
+            undefined,
+            ['id', 'created_at', 'updated_at', 'total'],
+        ).map(({ key, vendorKey }) => [key, vendorKey]);
+        expect(keys).toEqual([
+            ['id_2', 'id'],
+            ['count', 'count'],
+            ['stage', 'stage'],
+            ['stage_label_2', 'stage:label'],
+            ['stage_label', 'stage_label'],
+        ]);
+    });
+
+    it('states what HubSpot says of a property: checkboxes hold several values, labels derive from their property', () => {
+        const byKey = Object.fromEntries(
+            toHubspotPropertyColumns(HUBSPOT_DEAL_PROPERTIES).map((col) => [
+                col.key,
+                col,
+            ]),
+        );
+        expect(byKey.deal_tags.multiple).toBe(true);
+        expect(byKey.hs_is_closed_won.multiple).toBeUndefined();
+        expect(byKey.dealstage_label).toMatchObject({
+            label: 'Deal Stage',
+            derived: { from: 'dealstage', as: 'label' },
+        });
+        expect(byKey.hs_analytics_latest_source_data_1.system).toBe(true);
     });
 
     it('types properties and lists option values for agents', () => {
@@ -118,21 +180,16 @@ describe('HubSpot fields', () => {
         expect(byName.closedate.type).toBe('timestamp');
         expect(byName.contract_date.type).toBe('date');
         expect(byName.hs_is_closed_won.type).toBe('boolean');
-        expect(byName.dealstage.description).toBe(
-            'The Deal Stage property in HubSpot.',
-        );
+        expect(byName.dealstage.description).toBeUndefined();
         expect(byName.dealstage.aiHint).toBe(
             "Values are HubSpot's internal option names: appointmentscheduled (Appointment Scheduled), closedwon (Closed Won).",
         );
         expect(byName.deal_tags.aiHint).toContain('semicolons');
-        expect(byName.dealname.description).toBe(
-            'The name given to this deal.',
-        );
+        expect(byName.dealname.description).toBe('The name given to this deal');
         expect(byName.dealname.aiHint).toBe(
             "Text 'contains' matches whole words or part of one word.",
         );
         expect(byName.amount.aiHint).toBeUndefined();
-        expect(byName.property_count.apiName).toBe('count');
     });
 
     it('adds a label field next to a dropdown whose labels differ from its values', () => {
@@ -155,9 +212,6 @@ describe('HubSpot fields', () => {
                 closedwon: 'Closed Won',
             },
         });
-        expect(byName.dealstage_label.description).toBe(
-            "Deal Stage as HubSpot shows it, using the option's label rather than its internal value.",
-        );
         expect(byName.dealstage_label.aiHint).toContain(
             'Filter with these labels: Appointment Scheduled, Closed Won.',
         );
@@ -177,13 +231,12 @@ describe('HubSpot fields', () => {
     });
 
     it('keeps most hs_ properties out of the default list', () => {
-        expect(isHubspotSystemField('hs_pipeline_stage:label')).toBe(false);
-        expect(isHubspotSystemField('hs_secret_thing:label')).toBe(true);
-        expect(isHubspotSystemField('hs_analytics_latest_source_data_1')).toBe(
-            true,
-        );
-        expect(isHubspotSystemField('hs_is_closed_won')).toBe(false);
-        expect(isHubspotSystemField('dealname')).toBe(false);
+        expect(isHubspotSystemProperty('hs_secret_thing')).toBe(true);
+        expect(
+            isHubspotSystemProperty('hs_analytics_latest_source_data_1'),
+        ).toBe(true);
+        expect(isHubspotSystemProperty('hs_is_closed_won')).toBe(false);
+        expect(isHubspotSystemProperty('dealname')).toBe(false);
     });
 
     it('builds one explore per object, tickets and leads included', () => {
@@ -200,9 +253,9 @@ describe('HubSpot fields', () => {
     });
 
     it('shows ticket pipeline and stage by default', () => {
-        expect(isHubspotSystemField('hs_pipeline')).toBe(false);
-        expect(isHubspotSystemField('hs_pipeline_stage')).toBe(false);
-        expect(isHubspotSystemField('hs_ticket_priority')).toBe(false);
+        expect(isHubspotSystemProperty('hs_pipeline')).toBe(false);
+        expect(isHubspotSystemProperty('hs_pipeline_stage')).toBe(false);
+        expect(isHubspotSystemProperty('hs_ticket_priority')).toBe(false);
     });
 
     it('lists every pipeline stage with its label, past the usual cap', () => {
@@ -256,7 +309,7 @@ describe('HubSpot fields', () => {
             withHubspotPropertyFields(
                 DEALS_EXPLORE,
                 HUBSPOT_OWNER_PROPERTIES,
-                toHubspotOwnerLabels(HUBSPOT_OWNERS),
+                HUBSPOT_OWNERS,
             ).dimensions.map((dimension) => [dimension.name, dimension]),
         );
         expect(byName.hubspot_owner_id).toMatchObject({
@@ -264,13 +317,11 @@ describe('HubSpot fields', () => {
             label: 'Deal owner (internal value)',
         });
         expect(byName.hubspot_owner_id.aiHint).toBe(
-            'Values are HubSpot owner IDs; the "Deal owner" field shows names.',
+            'Values are HubSpot IDs; the "Deal owner" field shows names.',
         );
         expect(byName.hubspot_owner_id_label).toMatchObject({
             apiName: 'hubspot_owner_id:label',
             label: 'Deal owner',
-            description:
-                'Deal owner as HubSpot shows it, using the name rather than the ID.',
             valueLabels: toHubspotOwnerLabels(HUBSPOT_OWNERS).owners,
         });
         expect(byName.hubspot_owner_id_label.aiHint).toContain(
@@ -297,7 +348,7 @@ describe('HubSpot fields', () => {
     });
 
     it('keeps the declared fields when the list is unreadable', () => {
-        expect(withHubspotPropertyFields(DEALS_EXPLORE, {})).toBe(
+        expect(withHubspotPropertyFields(DEALS_EXPLORE, {})).toEqual(
             DEALS_EXPLORE,
         );
     });

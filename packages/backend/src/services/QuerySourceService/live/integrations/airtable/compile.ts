@@ -22,7 +22,7 @@ import {
     AIRTABLE_RECORD_COLUMNS,
     AIRTABLE_RECORD_ID,
     AIRTABLE_TABLE_COLUMNS,
-} from './model';
+} from './catalog';
 import { type AirtableRequest } from './run';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { describeBlocker, deploysWithCli } from './studioBlocker';
+import {
+    describeBlocker,
+    deploysWithCli,
+    showsBlockedNotice,
+} from './studioBlocker';
 
 describe('deploysWithCli', () => {
     it('offers the CLI only where a deploy would land for this person', () => {
@@ -19,5 +23,25 @@ describe('describeBlocker', () => {
         expect(describeBlocker('models_in_sources')).toBe(
             "Read-only. This page can edit only a project's own repository for now. This project's models are in its model sources.",
         );
+    });
+});
+
+describe('showsBlockedNotice', () => {
+    it("leaves the project's read-only notice off a live source's explore", () => {
+        expect(
+            showsBlockedNotice({
+                blocker: 'unsupported_connection',
+                isLiveExplore: false,
+            }),
+        ).toBe(true);
+        expect(
+            showsBlockedNotice({
+                blocker: 'unsupported_connection',
+                isLiveExplore: true,
+            }),
+        ).toBe(false);
+        expect(
+            showsBlockedNotice({ blocker: null, isLiveExplore: false }),
+        ).toBe(false);
     });
 });

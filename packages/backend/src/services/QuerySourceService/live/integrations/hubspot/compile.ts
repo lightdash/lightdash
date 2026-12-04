@@ -33,7 +33,7 @@ import {
     toHubspotSearchObject,
     type HubspotPipelineColumn,
 } from './api';
-import { toHubspotPropertyName } from './model';
+import { toHubspotPropertyName } from './catalog';
 import { type HubspotFilter, type HubspotRequest } from './run';
 
 // Placeholder for the open side of a one-sided date filter; never sent
@@ -418,7 +418,12 @@ export const compileHubspotQuery = ({
         metricQuery.filters.dimensions,
     ).flatMap((rule) =>
         toFilters({
-            rule: toPropertyRule(rule, valueLabelsOf(rule.target.fieldId)),
+            rule: toPropertyRule(
+                rule,
+                isLabelField(rule.target.fieldId)
+                    ? valueLabelsOf(rule.target.fieldId)
+                    : undefined,
+            ),
             propertyName: toHubspotPropertyName(apiName(rule.target.fieldId)),
             type: typeOf(rule.target.fieldId),
             today,

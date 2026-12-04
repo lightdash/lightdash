@@ -198,6 +198,8 @@ patchedDependencies:
   # These installers still use tar's v7 stream API.
   '@mapbox/node-pre-gyp@2.0.3': patches/@mapbox__node-pre-gyp@2.0.3.patch
   '@modelcontextprotocol/sdk@1.32.0': patches/@modelcontextprotocol__sdk@1.32.0.patch
+  # Time zone rules 2026f; moment-timezone releases with them also change date arithmetic.
+  moment-timezone@0.5.48: patches/moment-timezone@0.5.48.patch
   node-gyp@9.4.1: patches/node-gyp@9.4.1.patch
   scim-patch@0.9.3: patches/scim-patch@0.9.3.patch
   vega-lite@6.4.1: patches/vega-lite@6.4.1.patch

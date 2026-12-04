@@ -12,7 +12,7 @@ import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpResponse } from '../../types';
 import { ATTIO_DEAL_ATTRIBUTES, attioDeal } from './attio.fixtures';
 import { compileAttioQuery } from './compile';
-import { ATTIO_EXPLORES } from './model';
+import { ATTIO_EXPLORES } from './models';
 
 const SETTINGS = { connector: ApiConnectorType.ATTIO } as const;
 
@@ -83,8 +83,19 @@ describe('Attio custom objects', () => {
             name: 'organizations',
             apiName: 'organizations',
             label: 'Organizations',
+            description:
+                'Organizations records in Attio (a custom object of the workspace), one row per record, with their attributes.',
             onByDefault: false,
         });
+        expect(
+            organizations.dimensions
+                .slice(0, 3)
+                .map(({ label, description }) => [label, description]),
+        ).toEqual([
+            ['Record ID', "Attio's ID for the record."],
+            ['URL', 'Link to open the record in Attio.'],
+            ['Created', 'Day the record was created, in UTC.'],
+        ]);
         expect(
             organizations.dimensions.map(({ name, onByDefault }) => [
                 name,
@@ -96,12 +107,12 @@ describe('Attio custom objects', () => {
                 ['web_url', true],
                 ['created_at', true],
                 ['name', true],
-                ['stage', true],
-                ['stage__entered_at', true],
-                ['owner__name', true],
+                ['stage_status', true],
+                ['stage_active_from', true],
+                ['owner_member_name', true],
                 // Reference ids start hidden, as on the standard objects
-                ['associated_company', false],
-                ['owner', false],
+                ['associated_company_target_record_id', false],
+                ['owner_referenced_actor_id', false],
             ]),
         );
     });

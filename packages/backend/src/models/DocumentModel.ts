@@ -40,6 +40,7 @@ import { ProjectTableName } from '../database/entities/projects';
 import { SpaceTableName } from '../database/entities/spaces';
 import { UserAvatarsTableName } from '../database/entities/userAvatars';
 import { UserTableName } from '../database/entities/users';
+import { BoltSearchService } from '../services/BoltSearchService/BoltSearchService';
 import {
     acquireProjectSlugLock,
     generateUniqueSlugScopedToProject,
@@ -206,8 +207,15 @@ const toUserDisplay = (row: UserDisplayRow): Document['createdBy'] =>
 export class DocumentModel {
     private readonly database: Knex;
 
-    constructor({ database }: { database: Knex }) {
-        this.database = database;
+    private readonly boltSearchService: BoltSearchService;
+
+    constructor(args: {
+        database: Knex;
+        boltSearchService?: BoltSearchService;
+    }) {
+        this.database = args.database;
+        this.boltSearchService =
+            args.boltSearchService ?? new BoltSearchService();
     }
 
     private documents(database: Knex, projectUuid: string) {
@@ -380,6 +388,12 @@ export class DocumentModel {
                 [documentUuid],
             );
         });
+
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [{ kind: 'document', uuid: documentUuid }],
+            source: 'DocumentModel.permanentDelete',
+        });
     }
 
     async listSpaceUuids(projectUuid: string): Promise<string[]> {
@@ -537,7 +551,7 @@ export class DocumentModel {
         },
         { tx = this.database }: { tx?: Knex } = {},
     ): Promise<Document> {
-        return tx.transaction(async (trx) => {
+        const moved = await tx.transaction(async (trx) => {
             const spaces = await trx(SpaceTableName)
                 .join(
                     ProjectTableName,
@@ -584,6 +598,15 @@ export class DocumentModel {
                 .update({ space_id: target.space_id, updated_at: new Date() });
             return this.getWithDatabase(trx, projectUuid, documentUuid);
         });
+
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [{ kind: 'document', uuid: documentUuid }],
+            source: 'DocumentModel.moveToSpace',
+            trx: tx,
+        });
+
+        return moved;
     }
 
     private async getWithDatabase(
@@ -843,7 +866,7 @@ export class DocumentModel {
             parseDocumentContent(DOCUMENT_SCHEMA_VERSION, input.content),
             1,
         );
-        return this.database.transaction(async (transaction) => {
+        const created = await this.database.transaction(async (transaction) => {
             const findSpaceId = async (spaceUuid: string) => {
                 const space = await transaction(SpaceTableName)
                     .join(
@@ -931,6 +954,14 @@ export class DocumentModel {
                 document.document_uuid,
             );
         });
+
+        await this.boltSearchService.index({
+            projectUuid: input.projectUuid,
+            items: [{ kind: 'document', uuid: created.documentUuid }],
+            source: 'DocumentModel.create',
+        });
+
+        return created;
     }
 
     async updateContent(
@@ -943,7 +974,7 @@ export class DocumentModel {
         agentIdentity: AgentIdentityClaim | null = null,
         onVersionCreated?: OnContentVersionCreated,
     ): Promise<Document> {
-        return this.database.transaction(async (transaction) => {
+        const updated = await this.database.transaction(async (transaction) => {
             const row = await this.activeDocuments(transaction, projectUuid)
                 .where('documents.document_uuid', documentUuid)
                 .forUpdate('documents')
@@ -1006,6 +1037,14 @@ export class DocumentModel {
             );
             return this.getWithDatabase(transaction, projectUuid, documentUuid);
         });
+
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [{ kind: 'document', uuid: documentUuid }],
+            source: 'DocumentModel.updateContent',
+        });
+
+        return updated;
     }
 
     async updateMetadata(
@@ -1023,7 +1062,7 @@ export class DocumentModel {
             input.name !== undefined ||
             input.slug !== undefined ||
             input.description !== undefined;
-        return this.database.transaction(async (transaction) => {
+        const updated = await this.database.transaction(async (transaction) => {
             if (input.slug !== undefined) {
                 await acquireProjectSlugLock(
                     transaction,
@@ -1066,5 +1105,13 @@ export class DocumentModel {
                 });
             return this.getWithDatabase(transaction, projectUuid, documentUuid);
         });
+
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [{ kind: 'document', uuid: documentUuid }],
+            source: 'DocumentModel.updateMetadata',
+        });
+
+        return updated;
     }
 }

@@ -28,5 +28,6 @@
     "AI_VERIFIED_ANSWER_SIMILARITY_THRESHOLD": "Self-hosted operators set it to tune how closely a question had to match an AI agent verified answer. The feature is removed, so nothing reads it and leaving it set has no effect.",
     "OPENAI_EMBEDDING_MODEL": "Self-hosted operators set it to pick the OpenAI embedding model for AI agent verified answers. The feature and its embeddings are removed; chat models keep using OPENAI_MODEL_NAME, so leaving it set has no effect.",
     "AZURE_EMBEDDING_DEPLOYMENT_NAME": "Self-hosted operators set it to name the Azure embedding deployment for AI agent verified answers. The feature and its embeddings are removed; chat keeps using AZURE_AI_DEPLOYMENT_NAME, so leaving it set has no effect.",
-    "BEDROCK_EMBEDDING_MODEL": "Self-hosted operators set it to pick the Bedrock embedding model for AI agent verified answers. The feature and its embeddings are removed; chat keeps using BEDROCK_MODEL_NAME, so leaving it set has no effect."
+    "BEDROCK_EMBEDDING_MODEL": "Self-hosted operators set it to pick the Bedrock embedding model for AI agent verified answers. The feature and its embeddings are removed; chat keeps using BEDROCK_MODEL_NAME, so leaving it set has no effect.",
+    "AI_AGENT_MEMORY_CONSOLIDATION_DRY_RUN": "Developers used this undocumented variable to preview consolidation for the AI agent memory experiment. The consolidation worker is removed, so the variable can be left set or deleted."
 }

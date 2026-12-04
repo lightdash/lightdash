@@ -498,9 +498,7 @@ describe('upsertSettings model validation', () => {
                 findMcpEnabled,
                 upsert,
             },
-            organizationModel: {
-                getAiAgentMemoryEnabled: async () => false,
-            },
+            organizationModel: {},
             commercialFeatureFlagModel: {
                 get: async () => ({ enabled: true }),
             },
@@ -1706,42 +1704,6 @@ describe('legacy Bedrock adoption', () => {
                 },
             },
         });
-    });
-});
-
-describe('isAiAgentMemoryEnabled', () => {
-    const buildService = (settingEnabled: boolean | null) =>
-        new AiOrganizationSettingsService({
-            featureFlagModel: {
-                get: vi.fn().mockResolvedValue({ enabled: true }),
-            } as Pick<FeatureFlagModel, 'get'> as FeatureFlagModel,
-            organizationModel: {
-                getAiAgentMemoryEnabled: vi
-                    .fn()
-                    .mockResolvedValue(settingEnabled),
-            },
-        } as never);
-
-    it.each([
-        [null, false],
-        [false, false],
-        [true, true],
-    ])('resolves persisted=%s as %s', async (settingEnabled, expected) => {
-        await expect(
-            buildService(settingEnabled).isAiAgentMemoryEnabled({
-                organizationUuid: 'org-uuid',
-                userUuid: 'user-uuid',
-            }),
-        ).resolves.toBe(expected);
-    });
-
-    it('is disabled for a user without an organization', async () => {
-        await expect(
-            buildService(true).isAiAgentMemoryEnabled({
-                organizationUuid: undefined,
-                userUuid: 'user-uuid',
-            }),
-        ).resolves.toBe(false);
     });
 });
 

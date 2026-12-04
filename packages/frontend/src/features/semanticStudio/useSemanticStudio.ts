@@ -37,6 +37,9 @@ export type SemanticStudioProps = {
     onNavigate: (route: StudioRoute, options?: { replace?: boolean }) => void;
 };
 
+const isLiveKindRef = (ref: NodeRef | null) =>
+    ref?.type === 'kind' && ref.kind === 'live';
+
 const draftKey = (explore: Explore, field: Field) =>
     `${explore.id}:${field.id}`;
 
@@ -50,8 +53,10 @@ export const useSemanticStudio = ({
 }: SemanticStudioProps) => {
     const tree = useMemo(() => buildProjectTree(project), [project]);
     // A link to something that no longer exists opens the project root.
+    // Live sources keep their page with none yet, where it offers to add one.
     const isStale =
         !keepsKindPage(permissions, route.ref) &&
+        !(isLiveAvailable && isLiveKindRef(route.ref)) &&
         !refExists(project, route.ref);
     const selected = isStale
         ? null

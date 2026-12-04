@@ -444,6 +444,39 @@ describe('AiRouterService', () => {
         );
     });
 
+    it('validates tagged agents with the per-user access check so admin-only agents can be tagged', async () => {
+        const { service, aiRouterModel, aiAgentService } = makeService({
+            candidates: [
+                { uuid: 'agent-1' },
+                { uuid: 'agent-2' },
+            ] as AiAgentWithContext[],
+        });
+        const createInstructionVersion = vi.fn().mockResolvedValue({});
+        Object.assign(aiRouterModel, { createInstructionVersion });
+
+        await service.upsertInstruction(account, projectUuid, {
+            instruction: 'Route finance to the finance agent',
+            taggedAgentUuids: ['agent-2'],
+        });
+
+        expect(aiAgentService.getAvailableAgents).toHaveBeenCalledWith(
+            organizationUuid,
+            userUuid,
+            { aiRequireOAuth: true },
+            { projectFilter: { projectUuid } },
+        );
+        expect(createInstructionVersion).toHaveBeenCalled();
+
+        await expect(
+            service.upsertInstruction(account, projectUuid, {
+                instruction: 'Route to @[Stranger](agent-from-another-project)',
+                taggedAgentUuids: ['agent-from-another-project'],
+            }),
+        ).rejects.toThrow(
+            'Tagged agents are no longer available in this project: Stranger. Remove the tag and tag the agent again.',
+        );
+    });
+
     describe('permission guards', () => {
         const candidates = [
             createCandidate({ uuid: 'agent-1', name: 'General' }),

@@ -20,7 +20,7 @@ import {
     toSalesforceError,
 } from './api';
 import { summarizeSalesforceTest } from './connection';
-import { SALESFORCE_EXPLORES } from './model';
+import { SALESFORCE_EXPLORES } from './models';
 import {
     AGGREGATE_RESPONSE,
     LIMITS_RESPONSE,

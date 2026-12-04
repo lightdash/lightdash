@@ -364,6 +364,13 @@ const runCell = async (
             results = { batchNumber: 0, exploreCount: 1 };
         else if (url.endsWith('/finalize'))
             results = { exploreCount: 1, status: 'completed' };
+        else if (url.includes('/code/liveSources?'))
+            results = {
+                liveSources: [],
+                missingExplorePrefixes: [],
+                offset: 0,
+                total: 0,
+            };
         else if (url.includes('/code/charts?'))
             results = {
                 charts: [],

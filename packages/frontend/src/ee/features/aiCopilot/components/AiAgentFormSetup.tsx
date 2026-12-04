@@ -79,7 +79,10 @@ import { AgentSettingsSubsection } from './AgentSettingsSubsection';
 import AiAgentAsCodeModal from './AiAgentAsCodeModal';
 import classes from './AiAgentFormSetup.module.css';
 import { AiAgentKnowledgeFilesSection } from './AiAgentKnowledgeFilesSection';
-import { AiAgentMcpServersInput } from './AiAgentMcpServersInput';
+import {
+    AiAgentMcpServersInput,
+    AiAgentMcpServersReadOnlyList,
+} from './AiAgentMcpServersInput';
 import { AiAgentSkillsSection } from './AiAgentSkillsSection';
 import { DeprecatedModelNotice } from './DeprecatedModelNotice';
 import { InstructionsGuidelines } from './InstructionsSupport';
@@ -192,6 +195,7 @@ export const AiAgentFormSetup = ({
     onAvatarModeChange,
     onAvatarRemove,
     onAvatarRevert,
+    readOnly = false,
 }: {
     mode: 'create' | 'edit';
     form: UseFormReturnType<z.infer<typeof formSchema>>;
@@ -209,6 +213,8 @@ export const AiAgentFormSetup = ({
     onAvatarModeChange: (mode: 'upload' | 'link') => void;
     onAvatarRemove: () => void;
     onAvatarRevert: (() => void) | null;
+    /** Can view the agent but not manage it: every setting is disabled. */
+    readOnly?: boolean;
 }) => {
     const { data: aiOrganizationSettings } = useAiOrganizationSettings();
     const modelOptions = aiOrganizationSettings?.defaultAiAgentModelOptions;
@@ -409,13 +415,16 @@ export const AiAgentFormSetup = ({
                 <Stack gap="sm">
                     <AgentSettingsSection
                         id="identity"
+                        disabled={readOnly}
                         icon={IconId}
                         title="Identity"
                         description="How this agent introduces itself wherever it appears."
                         action={
                             mode === 'edit' &&
                             agentUuid &&
-                            canViewContentAsCode ? (
+                            canViewContentAsCode &&
+                            // The as-code download needs manage access to the agent
+                            !readOnly ? (
                                 <Button
                                     variant="default"
                                     size="xs"
@@ -567,6 +576,7 @@ export const AiAgentFormSetup = ({
 
                     <AgentSettingsSection
                         id="behaviour"
+                        disabled={readOnly}
                         icon={IconSparkles}
                         title="Behaviour"
                         description="How the agent acts on every request, the workflows it can follow, and the model it thinks with."
@@ -773,6 +783,7 @@ export const AiAgentFormSetup = ({
                                     agentUuid={agentUuid}
                                     projectUuid={projectUuid}
                                     withHeading={false}
+                                    readOnly={readOnly}
                                 />
                             ) : (
                                 <Paper variant="dotted" p="sm">
@@ -788,6 +799,7 @@ export const AiAgentFormSetup = ({
 
                         <AgentSettingsSubsection
                             title="Explores"
+                            disabled={readOnly}
                             description={
                                 <>
                                     Limit which explores, metrics and dimensions
@@ -875,11 +887,13 @@ export const AiAgentFormSetup = ({
 
                         <AgentSettingsSubsection
                             title="Spaces"
+                            disabled={readOnly}
                             description="Restrict which saved charts and dashboards the agent can read. Empty selection means all spaces."
                         >
                             <SpaceAccessSelect
                                 projectUuid={projectUuid}
                                 value={form.values.spaceAccess}
+                                readOnly={readOnly}
                                 onChange={(value) => {
                                     form.setFieldValue('spaceAccess', value);
                                 }}
@@ -889,6 +903,7 @@ export const AiAgentFormSetup = ({
 
                     <AgentSettingsSection
                         id="capabilities"
+                        disabled={readOnly}
                         icon={IconBolt}
                         title="Capabilities"
                         description="What the agent may do with your data."
@@ -1001,12 +1016,12 @@ export const AiAgentFormSetup = ({
                                     variant="subtle"
                                     label={
                                         <SwitchLabel
-                                            text="Composer queries"
+                                            text="Fusion queries"
                                             help="Requires reading rows to be enabled."
                                             badge={<BetaBadge />}
                                         />
                                     }
-                                    description="Queries run through the composer pipeline instead of the classic query tools."
+                                    description="Queries run through the fusion query engine instead of the classic query tools."
                                     {...form.getInputProps(
                                         'enableComposerQueries',
                                         {
@@ -1021,6 +1036,7 @@ export const AiAgentFormSetup = ({
 
                     <AgentSettingsSection
                         id="access-and-privacy"
+                        disabled={readOnly}
                         icon={IconLock}
                         title="Access & privacy"
                         description="What the agent knows about the person asking, how long threads are kept, and who can use it."
@@ -1184,6 +1200,7 @@ export const AiAgentFormSetup = ({
                     >
                         <AgentSettingsSubsection
                             title="Slack"
+                            disabled={readOnly}
                             description="Channels where people can talk to this agent."
                             action={
                                 <Group
@@ -1295,20 +1312,31 @@ export const AiAgentFormSetup = ({
 
                         <Divider />
 
-                        <AiAgentMcpServersInput
-                            agentUuid={agentUuid}
-                            isSavingAgent={isSavingAgent}
-                            onPersistedChange={handlePersistedMcpServerChange}
-                            persistedMcpServerUuids={persistedMcpServerUuids}
-                            projectUuid={projectUuid}
-                            value={form.values.mcpServerUuids}
-                            onChange={(value) => {
-                                form.setFieldValue('mcpServerUuids', value);
-                            }}
-                        />
+                        {readOnly ? (
+                            <AiAgentMcpServersReadOnlyList
+                                agentUuid={agentUuid}
+                                projectUuid={projectUuid}
+                            />
+                        ) : (
+                            <AiAgentMcpServersInput
+                                agentUuid={agentUuid}
+                                isSavingAgent={isSavingAgent}
+                                onPersistedChange={
+                                    handlePersistedMcpServerChange
+                                }
+                                persistedMcpServerUuids={
+                                    persistedMcpServerUuids
+                                }
+                                projectUuid={projectUuid}
+                                value={form.values.mcpServerUuids}
+                                onChange={(value) => {
+                                    form.setFieldValue('mcpServerUuids', value);
+                                }}
+                            />
+                        )}
                     </AgentSettingsSection>
 
-                    {mode === 'edit' && (
+                    {mode === 'edit' && !readOnly && (
                         <AgentSettingsSection
                             id="danger-zone"
                             icon={IconAlertTriangle}

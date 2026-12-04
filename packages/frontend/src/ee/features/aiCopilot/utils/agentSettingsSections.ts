@@ -28,9 +28,13 @@ const SECTIONS: AgentSettingsSectionMeta[] = [
     { id: 'danger-zone', label: 'Danger zone', editOnly: true },
 ];
 
+/** `readOnly`: can view the agent but not manage it, so no danger zone. */
 export const getAgentSettingsSections = (
     mode: 'create' | 'edit',
+    readOnly = false,
 ): AgentSettingsSectionMeta[] =>
-    mode === 'edit'
-        ? SECTIONS
-        : SECTIONS.filter((section) => !section.editOnly);
+    SECTIONS.filter(
+        (section) =>
+            (mode === 'edit' || !section.editOnly) &&
+            !(readOnly && section.id === 'danger-zone'),
+    );

@@ -30,10 +30,16 @@
 }
 
 .list > * + *,
-.footer {
+.footer,
+.settings {
     border-top: 1px solid var(--mantine-color-default-border);
 }
 
-.footer {
+.settings {
+    border-radius: 0;
+}
+
+.footer,
+.settings {
     padding: var(--mantine-spacing-xs) var(--mantine-spacing-md);
 }

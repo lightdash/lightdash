@@ -22,16 +22,22 @@ import {
 } from '../database/entities/savedCharts';
 import { SpaceTableName } from '../database/entities/spaces';
 import { UserTableName } from '../database/entities/users';
+import { BoltSearchService } from '../services/BoltSearchService/BoltSearchService';
 
 type ContentVerificationModelArguments = {
     database: Knex;
+    boltSearchService?: BoltSearchService;
 };
 
 export class ContentVerificationModel {
     private readonly database: Knex;
 
-    constructor({ database }: ContentVerificationModelArguments) {
-        this.database = database;
+    private readonly boltSearchService: BoltSearchService;
+
+    constructor(args: ContentVerificationModelArguments) {
+        this.database = args.database;
+        this.boltSearchService =
+            args.boltSearchService ?? new BoltSearchService();
     }
 
     async getByContent(
@@ -126,6 +132,14 @@ export class ContentVerificationModel {
                 verified_by_user_uuid: userUuid,
                 verified_at: this.database.fn.now(),
             });
+
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [
+                { kind: contentType as `${ContentType}`, uuid: contentUuid },
+            ],
+            source: 'ContentVerificationModel.verify',
+        });
     }
 
     async unverify(
@@ -138,7 +152,17 @@ export class ContentVerificationModel {
                 content_uuid: contentUuid,
             })
             .delete();
-        return deleted > 0;
+
+        if (deleted === 0) return false;
+
+        await this.boltSearchService.index({
+            items: [
+                { kind: contentType as `${ContentType}`, uuid: contentUuid },
+            ],
+            source: 'ContentVerificationModel.unverify',
+        });
+
+        return true;
     }
 
     async getAllForProject(

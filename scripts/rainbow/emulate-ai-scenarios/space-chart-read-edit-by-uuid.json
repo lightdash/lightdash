@@ -3,7 +3,7 @@
     "agent": "Emulated scenarios agent",
     "composerCharts": "default",
     "decision": null,
-    "title": "Agent reads and renames a space-owned composer chart by its uuid",
+    "title": "Agent reads and renames a space-owned fusion query by its uuid",
     "covers": [
       "#33619",
       "#33622"

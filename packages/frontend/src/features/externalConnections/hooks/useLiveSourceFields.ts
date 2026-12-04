@@ -4,6 +4,7 @@ import {
     type LiveSourceExploreChange,
     type LiveSourceFieldChange,
     type LiveSourceFields,
+    type LiveSourceModelFile,
     type LiveSourceRefreshSummary,
 } from '@lightdash/common';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -40,10 +41,35 @@ export const useLiveSourceFields = ({
     });
 };
 
+const getModelsQueryKey = ({ projectUuid, connectionUuid }: LiveSourceParams) =>
+    ['live-source-models', projectUuid, connectionUuid] as const;
+
+/** The live source's explores in use as model YAML, one file each. */
+export const useLiveSourceModelFiles = ({
+    enabled = true,
+    ...params
+}: LiveSourceParams & { enabled?: boolean }) => {
+    const lightdashApi = useLightdashApi();
+    return useQuery<LiveSourceModelFile[], ApiError>({
+        queryKey: getModelsQueryKey(params),
+        enabled,
+        queryFn: () =>
+            lightdashApi<LiveSourceModelFile[]>({
+                url: `/ee/projects/${params.projectUuid}/external-connections/${params.connectionUuid}/models`,
+                method: 'GET',
+                body: undefined,
+            }),
+    });
+};
+
 const useApplyFields = (params: LiveSourceParams) => {
     const queryClient = useQueryClient();
     return async (fields: LiveSourceFields) => {
         queryClient.setQueryData(getFieldsQueryKey(params), fields);
+        // The YAML renders the same edits
+        void queryClient.invalidateQueries({
+            queryKey: getModelsQueryKey(params),
+        });
         // Explores were rebuilt, so the explorer and agents see the new fields
         await queryClient.invalidateQueries({ queryKey: ['tables'] });
     };

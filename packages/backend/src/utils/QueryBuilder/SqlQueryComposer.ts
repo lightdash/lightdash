@@ -5,6 +5,7 @@ import {
     getDashboardFilterRulesForTileAndReferences,
     getItemMap,
     quoteFieldReference,
+    unmarkBraces,
     type DashboardFilters,
     type DimensionType,
     type Explore,
@@ -29,7 +30,7 @@ export type SqlQueryColumn = { name: string; type: DimensionType };
 
 /** Raw inputs the SQL composer builds everything from. */
 export type SqlQueryComposerArguments = {
-    /** User SQL with user attributes already replaced. */
+    /** User SQL with user attributes already replaced and marked as data. */
     userSql: string;
     columns: SqlQueryColumn[];
     warehouseClient: WarehouseClient;
@@ -128,7 +129,7 @@ export class SqlQueryComposer extends QueryComposer {
 
         const virtualView = createVirtualView(
             SQL_QUERY_MOCK_EXPLORER_NAME,
-            userSql,
+            unmarkBraces(userSql),
             vizColumns,
             warehouseClient,
         );

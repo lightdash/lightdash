@@ -5,6 +5,7 @@ import {
     SEED_ORG_1,
     SEED_ORG_1_ADMIN,
     SEED_PROJECT,
+    type SchedulerPauseNotice,
     type SheetsFailureNotice,
     type SheetsFailureNoticePayload,
 } from '@lightdash/common';
@@ -17,6 +18,10 @@ import {
     SchedulerTableName,
 } from '../../database/entities/scheduler';
 import { SheetsFailureAction } from '../../scheduler/SchedulerDeliveryError';
+import { notifySchedulerFailure } from '../../services/SchedulerService/SchedulerNotifications';
+import { EmailModel } from '../EmailModel';
+import { NotificationsModel } from '../NotificationsModel/NotificationsModel';
+import { OrganizationMemberProfileModel } from '../OrganizationMemberProfileModel';
 import { SchedulerModel } from './index';
 
 describe('SchedulerModel automatically disabled deliveries', () => {
@@ -48,6 +53,17 @@ describe('SchedulerModel automatically disabled deliveries', () => {
             .first('dashboard_uuid');
         if (!dashboard) throw new Error('Seeded Jaffle dashboard is missing');
         dashboardUuid = dashboard.dashboard_uuid;
+    });
+
+    beforeAll(async () => {
+        const pool = new Pool({
+            connectionString: process.env.PGCONNECTIONURI,
+        });
+        try {
+            await runGraphileMigrations({ pgPool: pool });
+        } finally {
+            await pool.end();
+        }
     });
 
     beforeEach(async () => {
@@ -178,19 +194,137 @@ describe('SchedulerModel automatically disabled deliveries', () => {
         expect((await getPage(1)).data).toEqual([]);
     });
 
+    describe('empty scheduled deliveries', () => {
+        const getNotices = (schedulerUuid: string) =>
+            transaction('graphile_worker.jobs')
+                .where(
+                    'task_identifier',
+                    SCHEDULER_TASKS.NOTIFY_SCHEDULER_PAUSE_IN_APP,
+                )
+                .whereRaw("payload->>'schedulerUuid' = ?", [schedulerUuid])
+                .pluck<SchedulerPauseNotice[]>('payload');
+
+        it('persists one actionable bell item and one pause per transition', async () => {
+            const scheduler = await createScheduler('no destinations');
+            const { schedulerUuid } = scheduler;
+            const due = new Date();
+            await model.pauseDeliveryWithoutTargets(schedulerUuid, due);
+            await model.pauseDeliveryWithoutTargets(schedulerUuid, due);
+            const notices = await getNotices(schedulerUuid);
+            expect(notices).toHaveLength(1);
+            const reason = 'The delivery has no recipients or destinations.';
+            expect((await getPage(1)).data).toMatchObject([
+                {
+                    schedulerUuid,
+                    enabled: false,
+                    automaticallyDisabledReason: reason,
+                },
+            ]);
+
+            const notificationsModel = new NotificationsModel({
+                database: transaction,
+            });
+            const deps = {
+                notificationsModel,
+                organizationMemberProfileModel:
+                    new OrganizationMemberProfileModel({
+                        database: transaction,
+                    }),
+                emailModel: new EmailModel({ database: transaction }),
+                serviceAccountModel: undefined,
+                emailClient: {
+                    canSendEmail: vi.fn(),
+                    sendGenericNotificationEmail: vi.fn(),
+                },
+                slackClient: {
+                    isEnabled: false,
+                    getNotificationChannel: vi.fn(),
+                    postMessage: vi.fn(),
+                },
+            };
+            const path = `/projects/${SEED_PROJECT.project_uuid}/dashboards/${dashboardUuid}/view?scheduler_uuid=${schedulerUuid}`;
+            const notice = {
+                ...notices[0],
+                organizationUuid: SEED_ORG_1.organization_uuid,
+                ownerUuid: scheduler.createdBy,
+                schedulerName: scheduler.name,
+                deliveryUrl: path,
+            };
+            await notifySchedulerFailure(deps, notice, 'inApp');
+            await notifySchedulerFailure(deps, notice, 'inApp');
+            const inbox = await notificationsModel.getInAppNotifications({
+                userUuid: scheduler.createdBy,
+                organizationUuid: notice.organizationUuid,
+            });
+            expect(
+                inbox.filter(
+                    (item) =>
+                        item.notificationId === notice.event.notificationId,
+                ),
+            ).toMatchObject([
+                { message: expect.stringContaining(reason), url: path },
+            ]);
+            expect(
+                deps.emailClient.sendGenericNotificationEmail,
+            ).not.toHaveBeenCalled();
+            expect(deps.slackClient.postMessage).not.toHaveBeenCalled();
+
+            await model.setSchedulerEnabled(schedulerUuid, true);
+            await model.pauseDeliveryWithoutTargets(schedulerUuid, due);
+            expect((await model.getScheduler(schedulerUuid)).enabled).toBe(
+                true,
+            );
+            await model.pauseDeliveryWithoutTargets(schedulerUuid, new Date());
+            expect(await getNotices(schedulerUuid)).toHaveLength(2);
+        });
+
+        it('pauses on removal of the final destination and preserves partial removals and manual pauses', async () => {
+            const scheduler = await createScheduler('edited destinations');
+            const { schedulerUuid } = scheduler;
+            await model.updateScheduler({
+                ...scheduler,
+                targets: [
+                    { channel: 'channel' },
+                    { recipient: 'test@example.org' },
+                ],
+            });
+            await model.updateScheduler({
+                ...scheduler,
+                targets: [{ recipient: 'test@example.org' }],
+            });
+            await model.pauseDeliveryWithoutTargets(schedulerUuid, new Date());
+            expect((await model.getScheduler(schedulerUuid)).enabled).toBe(
+                true,
+            );
+            expect(await getNotices(schedulerUuid)).toHaveLength(0);
+
+            expect(
+                (await model.updateScheduler({ ...scheduler, targets: [] }))
+                    .enabled,
+            ).toBe(false);
+            expect(await getNotices(schedulerUuid)).toHaveLength(1);
+            await model.setSchedulerEnabled(schedulerUuid, false);
+            await model.pauseDeliveryWithoutTargets(schedulerUuid, new Date());
+            expect((await getPage(1)).data).toEqual([]);
+            expect(await getNotices(schedulerUuid)).toHaveLength(1);
+        });
+
+        it('leaves Google Sheets enabled with empty destination tables', async () => {
+            const { schedulerUuid } = await createScheduler(
+                'sheet',
+                SchedulerFormat.GSHEETS,
+            );
+            await model.pauseDeliveryWithoutTargets(schedulerUuid, new Date());
+            expect((await model.getScheduler(schedulerUuid)).enabled).toBe(
+                true,
+            );
+            expect(await getNotices(schedulerUuid)).toHaveLength(0);
+        });
+    });
+
     describe('permanent Google Sheets errors', () => {
         const reason =
             'Configuration required by this Google Sheets sync is missing.';
-        beforeAll(async () => {
-            const pool = new Pool({
-                connectionString: process.env.PGCONNECTIONURI,
-            });
-            try {
-                await runGraphileMigrations({ pgPool: pool });
-            } finally {
-                await pool.end();
-            }
-        });
         const getNotices = async (schedulerUuid: string) => {
             const { rows } = await transaction.raw<{
                 rows: Array<{

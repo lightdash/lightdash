@@ -19,7 +19,6 @@ import {
     ApiAiAgentEvaluationSummaryListResponse,
     ApiAiAgentExploreAccessSummaryResponse,
     ApiAiAgentMcpServerToolListResponse,
-    ApiAiAgentMemoryResponse,
     ApiAiAgentModelOptionsResponse,
     ApiAiAgentNodeCitationPipelineResponse,
     ApiAiAgentPageToolResultRequest,
@@ -121,7 +120,6 @@ import { type ApiGetAsyncQueryResultsResponse } from '../../controllers/v2/Query
 import { compressResultsPage } from '../../middlewares/responseCompression/responseCompression';
 import { parseLightdashClient } from '../../utils/clientHeader';
 import { type AiAgentCoderService } from '../services/AiAgentCoderService/AiAgentCoderService';
-import { type AiAgentMemoryService } from '../services/AiAgentMemoryService/AiAgentMemoryService';
 import { type AiAgentService } from '../services/AiAgentService/AiAgentService';
 import { getAppThreadCreatedFrom } from '../services/AiAgentService/threadOrigin';
 import { pipeAgentResponseStream } from './pipeAgentResponseStream';
@@ -709,30 +707,6 @@ export class AiAgentController extends BaseController {
         return {
             status: 'ok',
             results: agent,
-        };
-    }
-
-    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
-    @SuccessResponse('200', 'Success')
-    @Get('/{agentUuid}/memories/{slug}')
-    @OperationId('getAiAgentMemory')
-    async getAiAgentMemory(
-        @Request() req: express.Request,
-        @Path() projectUuid: UUID,
-        @Path() agentUuid: UUID,
-        @Path() slug: string,
-    ): Promise<ApiAiAgentMemoryResponse> {
-        assertRegisteredAccount(req.account);
-        this.setStatus(200);
-        void agentUuid;
-
-        return {
-            status: 'ok',
-            results: await this.getAiAgentMemoryService().getMemory(
-                toSessionUser(req.account),
-                projectUuid,
-                slug,
-            ),
         };
     }
 
@@ -2839,10 +2813,6 @@ export class AiAgentController extends BaseController {
 
     protected getAiAgentService() {
         return this.services.getAiAgentService<AiAgentService>();
-    }
-
-    protected getAiAgentMemoryService() {
-        return this.services.getAiAgentMemoryService<AiAgentMemoryService>();
     }
 
     protected getAiAgentCoderService() {

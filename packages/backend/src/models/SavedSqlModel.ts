@@ -31,6 +31,7 @@ import {
 } from '../database/entities/savedSql';
 import { DbSpace, SpaceTableName } from '../database/entities/spaces';
 import { UserTableName } from '../database/entities/users';
+import { BoltSearchService } from '../services/BoltSearchService/BoltSearchService';
 import {
     acquireProjectSlugLock,
     generateUniqueSlugScopedToProject,
@@ -98,9 +99,17 @@ export class SavedSqlModel {
 
     private lightdashConfig: LightdashConfig;
 
-    constructor(args: { database: Knex; lightdashConfig: LightdashConfig }) {
+    private readonly boltSearchService: BoltSearchService;
+
+    constructor(args: {
+        database: Knex;
+        lightdashConfig: LightdashConfig;
+        boltSearchService?: BoltSearchService;
+    }) {
         this.database = args.database;
         this.lightdashConfig = args.lightdashConfig;
+        this.boltSearchService =
+            args.boltSearchService ?? new BoltSearchService();
     }
 
     /**
@@ -483,6 +492,14 @@ export class SavedSqlModel {
                     savedSqlVersionUuid,
                     savedSqlUuid,
                 );
+
+                await this.boltSearchService.index({
+                    projectUuid,
+                    items: [{ kind: 'sql_chart', uuid: savedSqlUuid }],
+                    source: 'SavedSqlModel.create',
+                    trx,
+                });
+
                 return { savedSqlUuid, slug, savedSqlVersionUuid };
             })
             .catch((error: unknown) => {
@@ -532,6 +549,13 @@ export class SavedSqlModel {
                 savedSqlVersionUuid,
                 data.savedSqlUuid,
             );
+
+            await this.boltSearchService.index({
+                items: [{ kind: 'sql_chart', uuid: data.savedSqlUuid }],
+                source: 'SavedSqlModel.update',
+                trx,
+            });
+
             return { savedSqlUuid: data.savedSqlUuid, savedSqlVersionUuid };
         });
     }
@@ -540,6 +564,11 @@ export class SavedSqlModel {
         await this.database(SavedSqlTableName)
             .where('saved_sql_uuid', uuid)
             .delete();
+
+        await this.boltSearchService.index({
+            items: [{ kind: 'sql_chart', uuid }],
+            source: 'SavedSqlModel.delete',
+        });
     }
 
     async softDelete(savedSqlUuid: string, userUuid: string): Promise<void> {
@@ -577,6 +606,11 @@ export class SavedSqlModel {
         await this.database(SavedSqlTableName)
             .where('saved_sql_uuid', savedSqlUuid)
             .delete();
+
+        await this.boltSearchService.index({
+            items: [{ kind: 'sql_chart', uuid: savedSqlUuid }],
+            source: 'SavedSqlModel.permanentDelete',
+        });
     }
 
     async moveToSpace(
@@ -603,5 +637,12 @@ export class SavedSqlModel {
         if (updateCount !== 1) {
             throw new Error('Failed to move saved sql to space');
         }
+
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [{ kind: 'sql_chart', uuid: savedSqlUuid }],
+            source: 'SavedSqlModel.moveToSpace',
+            trx: tx,
+        });
     }
 }

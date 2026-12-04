@@ -3047,7 +3047,7 @@ export class PromoteService extends BaseService {
                 )
             ) {
                 throw new ForbiddenError(
-                    "Failed to promote dashboard: you don't have access to save its composer charts in the upstream project.",
+                    "Failed to promote dashboard: you don't have access to save its fusion queries in the upstream project.",
                 );
             }
         } finally {
@@ -3119,7 +3119,7 @@ export class PromoteService extends BaseService {
             )
         ) {
             throw new ForbiddenError(
-                "Failed to promote dashboard: you don't have access to save its composer charts in the upstream project.",
+                "Failed to promote dashboard: you don't have access to save its fusion queries in the upstream project.",
             );
         }
         await this.assertCanPromoteSourceComposerCharts(account, sourceOwners);

@@ -110,7 +110,7 @@ const ThirdPartyServicesEnabledProvider: FC<React.PropsWithChildren<{}>> = ({
             apiBase={health.data?.intercom.apiBase || ''}
             autoBoot
         >
-            <Intercom />
+            {health.data?.intercom.appId && <Intercom />}
             <Clarity />
             {children}
         </IntercomProvider>

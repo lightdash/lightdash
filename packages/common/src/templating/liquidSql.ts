@@ -2,6 +2,13 @@ import { Liquid } from 'liquidjs';
 import { CompileError } from '../types/errors';
 import { escapeParameterValue, type ParameterValue } from '../types/parameters';
 
+// `escapeString` strips NUL from values, so `{\0` marks a brace as data that
+// later template passes (Liquid, `${...}`) must not read.
+export const markBracesAsData = (value: string): string =>
+    value.replaceAll('{', '{\0');
+
+export const unmarkBraces = (sql: string): string => sql.replaceAll('\0', '');
+
 /**
  * Liquid template engine for SQL rendering.
  * Uses default Liquid delimiters ({% %} for tags, {{ }} for output)
@@ -181,7 +188,17 @@ export const renderLiquidSql = (
             fieldsContext,
             escapeString,
         );
-        return liquidSqlEngine.parseAndRenderSync(sql, context);
+        // `$\0{` sets the template's own references apart from any `${` that
+        // Liquid emits from a value, which must stay data.
+        const rendered = String(
+            liquidSqlEngine.parseAndRenderSync(
+                sql.replace(/\{%[\s\S]*?%\}|\{\{[\s\S]*?\}\}|\$\{/g, (match) =>
+                    match === '${' ? '$\0{' : match,
+                ),
+                context,
+            ),
+        );
+        return rendered.replaceAll('${', '${\0').replaceAll('$\0{', '${');
     } catch (error) {
         if (error instanceof CompileError) {
             throw error;

@@ -1163,6 +1163,7 @@ export default class EmailClient {
         title: string,
         message: string,
         attachments?: Mail.Attachment[],
+        text = `${title}\n\n${message}`,
     ) {
         return this.sendEmail({
             to,
@@ -1173,7 +1174,7 @@ export default class EmailClient {
                 message: sanitizeHtml(marked(message)),
                 host: this.lightdashConfig.siteUrl,
             },
-            text: `${title}\n\n${message}`,
+            text,
             attachments,
         });
     }

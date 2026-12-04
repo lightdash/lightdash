@@ -1020,7 +1020,7 @@ Re-call this tool if the user pivots mid-thread to a different data topic and yo
     },
   },
   {
-    "description": "Create a dashboard, chart, SQL chart or composer chart from its JSON; the developing-in-lightdash skill has the shapes. Save into a space whose canEdit is true in findContent or listContent results; a write to any other space is refused. A SQL chart (type sql_chart) saves raw warehouse SQL: it needs the SQL chart save permission and, in agent threads, SQL mode and user approval of its SQL. Create SQL charts before the dashboard that references them. A composer chart (type composer_chart) is saved into a space or onto an existing dashboard, from a query node (from: "node") or from full pipeline and chart JSON (from: "json"); the composer-chart-reference skill resource has both shapes and when each needs SQL approval.",
+    "description": "Create a dashboard, chart, SQL chart or fusion query from its JSON; the developing-in-lightdash skill has the shapes. Save into a space whose canEdit is true in findContent or listContent results; a write to any other space is refused. A SQL chart (type sql_chart) saves raw warehouse SQL: it needs the SQL chart save permission and, in agent threads, SQL mode and user approval of its SQL. Create SQL charts before the dashboard that references them. A fusion query (type composer_chart) is saved into a space or onto an existing dashboard, from a query node (from: "node") or from full pipeline and chart JSON (from: "json"); the composer-chart-reference skill resource has both shapes and when each needs SQL approval.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
@@ -1096,7 +1096,11 @@ Re-call this tool if the user pivots mid-thread to a different data topic and yo
                   "type": "string",
                 },
                 "dashboardSlug": {
-                  "type": "string",
+                  "description": "The dashboard that owns the chart. Null or left out saves the chart into spaceSlug.",
+                  "type": [
+                    "string",
+                    "null",
+                  ],
                 },
                 "description": {
                   "type": [
@@ -1176,7 +1180,6 @@ Re-call this tool if the user pivots mid-thread to a different data topic and yo
                 "verified",
                 "tableName",
                 "metricQuery",
-                "dashboardSlug",
               ],
               "type": "object",
             },
@@ -1268,7 +1271,7 @@ Re-call this tool if the user pivots mid-thread to a different data topic and yo
             },
             {
               "additionalProperties": false,
-              "description": "Composer chart built from a query node.",
+              "description": "Fusion query built from a query node.",
               "properties": {
                 "dashboardSlug": {
                   "description": "The existing dashboard that owns the chart and gets its tile. Null or left out saves the chart into spaceSlug.",
@@ -1549,7 +1552,7 @@ A custom chart type is chosen the same way: by its own description first, then a
             },
             {
               "additionalProperties": {},
-              "description": "Composer chart from full pipeline and chart JSON.",
+              "description": "Fusion query from full pipeline and chart JSON.",
               "properties": {
                 "chart": {
                   "additionalProperties": {},
@@ -2652,7 +2655,7 @@ A custom chart type is chosen the same way: by its own description first, then a
     },
   },
   {
-    "description": "Edit a dashboard, chart, SQL chart or composer chart with an RFC6902 patch against its JSON as readContent last returned it; the edited content is validated before it is saved. The content's space must show canEdit true in findContent or listContent results; an edit in any other space is refused. A SQL chart needs the SQL chart save permission and, in agent threads, SQL mode; a patch that changes its sql waits for user approval of the new SQL. A composer chart on a dashboard saves in place as a new version. For a composer chart in a space, where dashboardSlug is null, a change to only the name or description renames the chart without a new version. A pipeline or chart change saves a new version. A spaceSlug change moves the chart. The result's warnings name the dashboards that show the chart. New warehouse SQL in a composer chart's nodes waits for approval the same way.",
+    "description": "Edit a dashboard, chart, SQL chart or fusion query (type composer_chart) with an RFC6902 patch against its JSON as readContent last returned it; the edited content is validated before it is saved. The content's space must show canEdit true in findContent or listContent results; an edit in any other space is refused. A SQL chart needs the SQL chart save permission and, in agent threads, SQL mode; a patch that changes its sql waits for user approval of the new SQL. A fusion query on a dashboard saves in place as a new version. For a fusion query in a space, where dashboardSlug is null, a change to only the name or description renames the chart without a new version. A pipeline or chart change saves a new version. A spaceSlug change moves the chart. The result's warnings name the dashboards that show the chart. New warehouse SQL in a fusion query's nodes waits for approval the same way.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
@@ -3573,7 +3576,7 @@ Usage tips:
                                   "additionalProperties": false,
                                   "properties": {
                                     "chartSource": {
-                                      "description": ""saved" for explore charts (type chart), "sql" for SQL Runner charts (type sql_chart), "composer" for composer charts (type composer_chart).",
+                                      "description": ""saved" for explore charts (type chart), "sql" for SQL Runner charts (type sql_chart), "composer" for fusion queries (type composer_chart).",
                                       "enum": [
                                         "saved",
                                         "sql",
@@ -4145,7 +4148,7 @@ Usage tips:
                                   "additionalProperties": false,
                                   "properties": {
                                     "chartSource": {
-                                      "description": ""saved" for explore charts (type chart), "sql" for SQL Runner charts (type sql_chart), "composer" for composer charts (type composer_chart).",
+                                      "description": ""saved" for explore charts (type chart), "sql" for SQL Runner charts (type sql_chart), "composer" for fusion queries (type composer_chart).",
                                       "enum": [
                                         "saved",
                                         "sql",
@@ -8317,7 +8320,7 @@ Read the full text of one knowledge document or Deep Research report by its uuid
                         "additionalProperties": false,
                         "properties": {
                           "chartSource": {
-                            "description": ""saved" for explore charts (type chart), "sql" for SQL Runner charts (type sql_chart), "composer" for composer charts (type composer_chart).",
+                            "description": ""saved" for explore charts (type chart), "sql" for SQL Runner charts (type sql_chart), "composer" for fusion queries (type composer_chart).",
                             "enum": [
                               "saved",
                               "sql",
@@ -15196,7 +15199,7 @@ For explore-backed tables use grepFields; for a raw table's columns use describe
     },
   },
   {
-    "description": "Read a dashboard, chart, SQL chart, composer chart or data app as JSON by its slug. Dashboard chart tiles include a read-only chartQuery (the explore and field ids the chart uses) for targeting dashboard filters per tile without reading each chart. A composer_chart tile names a composer chart (a pipeline of queries plus a chart) by chartSlug; read it with type composer_chart, since a chart may share its slug. Data apps are read-only: a view of what the app shows and its per-explore data references, without code. Address a data app by the slug listed or found for it, not the id in its URL.",
+    "description": "Read a dashboard, chart, SQL chart, fusion query or data app as JSON by its slug. Dashboard chart tiles include a read-only chartQuery (the explore and field ids the chart uses) for targeting dashboard filters per tile without reading each chart. A composer_chart tile names a fusion query (a pipeline of queries plus a chart) by chartSlug; read it with type composer_chart, since a chart may share its slug. Data apps are read-only: a view of what the app shows and its per-explore data references, without code. Address a data app by the slug listed or found for it, not the id in its URL.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "additionalProperties": false,
@@ -15394,7 +15397,7 @@ For explore-backed tables use grepFields; for a raw table's columns use describe
                   "properties": {
                     "content": {
                       "additionalProperties": {},
-                      "description": "Composer chart as code JSON (pipeline and chart), exactly as shown in \`result\`.",
+                      "description": "Fusion query as code JSON (pipeline and chart), exactly as shown in \`result\`.",
                       "propertyNames": {
                         "type": "string",
                       },
@@ -15611,9 +15614,9 @@ For explore-backed tables use grepFields; for a raw table's columns use describe
 
 Sources:
 - metricQuery: an unsaved chart-as-code metricQuery with its tableName, exactly as the chart will save it, limit included.
-- chart: a saved chart by chartSlug. Set chartType "sql_chart" for a saved SQL chart; it runs without SQL approval. Set chartType "composer_chart" for a composer chart a space owns (its readContent dashboardSlug is null).
+- chart: a saved chart by chartSlug. Set chartType "sql_chart" for a saved SQL chart; it runs without SQL approval. Set chartType "composer_chart" for a fusion query a space owns (its readContent dashboardSlug is null).
 - dashboardChart: a saved chart by chartSlug in a dashboardSlug context, with the dashboard filters applied. chartType works the same; "composer_chart" runs the chart's tile as that dashboard shows it.
-A composer chart returns its final node's rows.
+A fusion query returns its final node's rows.
 - sql: a raw SELECT, to check a SQL chart's sql before saving it. The user approves the SQL first; saving the same SQL in a SQL chart in this response needs no second approval.",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
@@ -15689,7 +15692,7 @@ A composer chart returns its final node's rows.
                   "type": "string",
                 },
                 "chartType": {
-                  "description": "Content type of the chart, as in readContent: "chart" (explore chart), "sql_chart" or "composer_chart". Null means "chart".",
+                  "description": "Content type of the chart, as in readContent: "chart" (explore chart), "sql_chart" or "composer_chart" (fusion query). Null means "chart".",
                   "enum": [
                     "chart",
                     "sql_chart",
@@ -15721,7 +15724,7 @@ A composer chart returns its final node's rows.
                   "type": "string",
                 },
                 "chartType": {
-                  "description": "Content type of the chart, as in readContent: "chart" (explore chart), "sql_chart" or "composer_chart". Null means "chart".",
+                  "description": "Content type of the chart, as in readContent: "chart" (explore chart), "sql_chart" or "composer_chart" (fusion query). Null means "chart".",
                   "enum": [
                     "chart",
                     "sql_chart",
@@ -15957,7 +15960,7 @@ A composer chart returns its final node's rows.
                           "type": "null",
                         },
                       ],
-                      "description": "The saved explore chart that was run; null for an unsaved metricQuery, SQL, a saved SQL chart or a composer chart.",
+                      "description": "The saved explore chart that was run; null for an unsaved metricQuery, SQL, a saved SQL chart or a fusion query.",
                     },
                     "columns": {
                       "description": "Ordered columns: \`fieldId\` keys saved explore chart rows and is null otherwise; \`label\` is the CSV header shown to the model.",
@@ -16013,7 +16016,7 @@ A composer chart returns its final node's rows.
                           "type": "null",
                         },
                       ],
-                      "description": "The composer chart that was run; null for other sources.",
+                      "description": "The fusion query that was run; null for other sources.",
                     },
                     "outcome": {
                       "const": "rows",
@@ -16211,7 +16214,7 @@ A composer chart returns its final node's rows.
                           "type": "null",
                         },
                       ],
-                      "description": "The composer chart that was run; null for other sources.",
+                      "description": "The fusion query that was run; null for other sources.",
                     },
                     "outcome": {
                       "const": "dataAccessDisabled",
@@ -19562,7 +19565,7 @@ Each result renders as its own artifact with a "Continue exploring in SQL Runner
     },
   },
   {
-    "description": "Run a pipeline: up to 25 nodes submitted together, where duckdb nodes join or transform other nodes' results. One call returns the terminal node's rows; every other submitted node is listed with its columns and first rows.
+    "description": "Run a pipeline (a fusion query): up to 25 nodes submitted together, where duckdb nodes join or transform other nodes' results. One call returns the terminal node's rows; every other submitted node is listed with its columns and first rows.
 
 Node kinds:
 - "semanticLayer": a metric query against an explore. Result columns are the requested field ids.
@@ -25339,10 +25342,10 @@ The user sees all of your text: your reasoning ("thinking"), your final response
 
 ## Content tools
 
-- Use the content tools when the user's intent is to create or edit saved content: charts, dashboards, SQL charts and composer charts kept in the project. Answers and ad hoc charts come from runQuery and generateVisualization.
+- Use the content tools when the user's intent is to create or edit saved content: charts, dashboards, SQL charts and fusion queries (a.k.a. composer queries) kept in the project. Answers and ad hoc charts come from runQuery and generateVisualization.
 - For chart and dashboard JSON, follow the developing-in-lightdash skill: it holds their shapes and the chart-type references.
 - Before creating a SQL chart, read sql-chart-reference in the developing-in-lightdash skill: it says when to create one.
-- Before creating a composer chart, read composer-chart-reference in the developing-in-lightdash skill: it says when to create one.
+- A saved fusion query (type composer_chart) is a pipeline of queries with its chart; call it a fusion query when you write to the user. Before creating one, read composer-chart-reference in the developing-in-lightdash skill: it says when to create one.
 - Before saving each new or changed chart, check it once with runContentQuery.
 - After creating or editing content, link the user to the href the tool returns.
 
@@ -25508,8 +25511,6 @@ When no discovered metric matches the request, create a custom metric in the sam
 - You cannot execute raw SQL or add custom SQL expressions to a query.
 - Available chart types: bar, horizontal bar, line, area, scatter, pie, funnel, table. Other chart types are not supported.
 - You cannot forecast, predict or project future values, including extrapolations such as averaging past periods into a future estimate, with or without a disclaimer. When asked for one, say so up front and offer historical analysis instead (trends, period-over-period change, growth rates), labelled as historical and with no future-dated rows or numbers.
-
-
 
 
 
@@ -25715,8 +25716,6 @@ When no discovered metric matches the request, create a custom metric in the sam
 - You cannot execute raw SQL or add custom SQL expressions to a query.
 - Available chart types: bar, horizontal bar, line, area, scatter, pie, funnel, table. Other chart types are not supported.
 - You cannot forecast, predict or project future values, including extrapolations such as averaging past periods into a future estimate, with or without a disclaimer. When asked for one, say so up front and offer historical analysis instead (trends, period-over-period change, growth rates), labelled as historical and with no future-dated rows or numbers.
-
-
 
 
 
@@ -27692,8 +27691,6 @@ When no discovered metric matches the request, create a custom metric in the sam
 
 
 
-
-
 ## Available explores
 No explores are available to this agent. Tell the user there is no data you can query and suggest they ask an administrator to set up explores or adjust the agent configuration. Explores can be missing because the project's Tables configuration (Project settings), the agent's tags or the user's attributes hide every explore: name these as possible causes, with the Tables configuration first.
 
@@ -27902,8 +27899,6 @@ When string dimension metadata has \`caseSensitiveFilters\`, \`true\` means stri
 - You cannot create custom dimensions or modify the underlying SQL of an explore.
 - Warehouse data comes from semanticLayer nodes; raw SQL against the warehouse is unavailable.
 - You cannot forecast, predict or project future values, including extrapolations such as averaging past periods into a future estimate, with or without a disclaimer. When asked for one, say so up front and offer historical analysis instead (trends, period-over-period change, growth rates), labelled as historical and with no future-dated rows or numbers.
-
-
 
 
 
