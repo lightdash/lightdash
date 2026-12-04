@@ -1,3 +1,10 @@
+# [3.523.0](https://github.com/lightdash/lightdash/compare/3.522.0...3.523.0) (2026-12-04)
+
+
+### Features
+
+* **comments:** let admins turn mention emails on in settings ([#34042](https://github.com/lightdash/lightdash/issues/34042)) ([c1c6345](https://github.com/lightdash/lightdash/commit/c1c63453d3e0b252ee56e678d7c96d7617e5d3e4))
+
 # [3.522.0](https://github.com/lightdash/lightdash/compare/3.521.2...3.522.0) (2026-12-04)
 
 
