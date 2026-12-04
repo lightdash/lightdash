@@ -25,24 +25,41 @@ const Chevron: FC<{ isOpen: boolean }> = ({ isOpen }) => (
     />
 );
 
-const SubHeading: FC<{ label: string; count: number }> = ({ label, count }) => (
-    <Box className={classes.row} data-depth={2} data-quiet data-static>
-        <Text fz={11} fw={500} inherit flex={1}>
+/** A source's Models or Tables, which open and close as the warehouse's do. */
+const SectionRow: FC<{
+    label: string;
+    count: number | null;
+    isOpen: boolean;
+    onToggle: () => void;
+}> = ({ label, count, isOpen, onToggle }) => (
+    <button
+        type="button"
+        className={classes.row}
+        data-depth={2}
+        aria-expanded={isOpen}
+        onClick={onToggle}
+    >
+        <Chevron isOpen={isOpen} />
+        <Text fz={12} fw={500} inherit flex={1}>
             {label}
         </Text>
-        <Text fz={11} c="dimmed">
-            {count}
-        </Text>
-    </Box>
+        {count === null ? null : (
+            <Text fz={11} c="dimmed">
+                {count}
+            </Text>
+        )}
+    </button>
 );
 
-/** A live source's catalog tables, read when the source is opened. */
+/** A live source's catalog tables, read once the source is open. */
 const LiveSourceTables: FC<{
     project: Project;
     source: Source;
     explores: Explore[];
+    isOpen: boolean;
+    onToggle: () => void;
     onOpenExplore: (explore: Explore) => void;
-}> = ({ project, source, explores, onOpenExplore }) => {
+}> = ({ project, source, explores, isOpen, onToggle, onOpenExplore }) => {
     const { data, isError } = useLiveSourceFields({
         projectUuid: project.id,
         connectionUuid: source.connectionUuid ?? '',
@@ -52,8 +69,13 @@ const LiveSourceTables: FC<{
     const tables = data?.tables ?? [];
     return (
         <>
-            <SubHeading label="Tables" count={tables.length} />
-            {data === undefined ? (
+            <SectionRow
+                label="Tables"
+                count={data === undefined ? null : tables.length}
+                isOpen={isOpen}
+                onToggle={onToggle}
+            />
+            {isOpen && data === undefined ? (
                 <Box
                     className={classes.row}
                     data-depth={3}
@@ -65,7 +87,7 @@ const LiveSourceTables: FC<{
                     </Text>
                 </Box>
             ) : null}
-            {tables.map((table) => {
+            {(isOpen ? tables : []).map((table) => {
                 // A table opens the explore in use that reads it
                 const explore = explores.find(({ name }) =>
                     table.exploreNames.includes(name),
@@ -183,6 +205,11 @@ export const LiveSourcesRail: FC<{
                           key,
                           openSource === source.id,
                       );
+                      // Like a warehouse with one schema, both lists start open
+                      const modelsKey = `${key}:models`;
+                      const tablesKey = `${key}:tables`;
+                      const areModelsOpen = isOpen(modelsKey, true);
+                      const areTablesOpen = isOpen(tablesKey, true);
                       return (
                           <Box key={source.id}>
                               <button
@@ -217,45 +244,61 @@ export const LiveSourcesRail: FC<{
                               </button>
                               {isSourceOpen ? (
                                   <>
-                                      <SubHeading
+                                      <SectionRow
                                           label="Models"
                                           count={explores.length}
+                                          isOpen={areModelsOpen}
+                                          onToggle={() =>
+                                              onToggle(
+                                                  modelsKey,
+                                                  !areModelsOpen,
+                                              )
+                                          }
                                       />
-                                      {explores.map((explore) => (
-                                          <button
-                                              key={explore.id}
-                                              type="button"
-                                              className={classes.row}
-                                              data-depth={3}
-                                              data-selected={
-                                                  explore.id === openExplore
-                                              }
-                                              onClick={() =>
-                                                  onOpenExplore(explore)
-                                              }
-                                          >
-                                              <NodeIcon
-                                                  project={project}
-                                                  nodeRef={{
-                                                      type: 'explore',
-                                                      exploreId: explore.id,
-                                                  }}
-                                                  size={14}
-                                              />
-                                              <TruncatedText
-                                                  fz={13}
-                                                  maxWidth="100%"
-                                                  inherit
-                                                  miw={0}
+                                      {(areModelsOpen ? explores : []).map(
+                                          (explore) => (
+                                              <button
+                                                  key={explore.id}
+                                                  type="button"
+                                                  className={classes.row}
+                                                  data-depth={3}
+                                                  data-selected={
+                                                      explore.id === openExplore
+                                                  }
+                                                  onClick={() =>
+                                                      onOpenExplore(explore)
+                                                  }
                                               >
-                                                  {explore.label}
-                                              </TruncatedText>
-                                          </button>
-                                      ))}
+                                                  <NodeIcon
+                                                      project={project}
+                                                      nodeRef={{
+                                                          type: 'explore',
+                                                          exploreId: explore.id,
+                                                      }}
+                                                      size={14}
+                                                  />
+                                                  <TruncatedText
+                                                      fz={13}
+                                                      maxWidth="100%"
+                                                      inherit
+                                                      miw={0}
+                                                  >
+                                                      {explore.label}
+                                                  </TruncatedText>
+                                              </button>
+                                          ),
+                                      )}
                                       <LiveSourceTables
                                           project={project}
                                           source={source}
                                           explores={explores}
+                                          isOpen={areTablesOpen}
+                                          onToggle={() =>
+                                              onToggle(
+                                                  tablesKey,
+                                                  !areTablesOpen,
+                                              )
+                                          }
                                           onOpenExplore={onOpenExplore}
                                       />
                                   </>
