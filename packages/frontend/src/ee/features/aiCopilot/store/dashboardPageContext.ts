@@ -150,22 +150,18 @@ export const addControlsToDashboardRuntimeOverrides = ({
         runtimeGranularities: controlGranularities,
         tiles: tileRefs,
     });
-    const parametersByTileUuid = getParametersByTileUuid(
-        parameterControlInputs,
-    );
-    const unpickedParametersByTileUuid = getParametersByTileUuid(
-        parameterControlInputs &&
-            parameterControls && {
-                ...parameterControlInputs,
-                controls: parameterControls,
-                overrides: {},
-                tilePicks: {},
-            },
-    );
     const tileParameters = getAiDashboardTileParameters({
         tiles: tileRefs.filter((tile) => queryTileUuids.includes(tile.uuid)),
-        parametersByTileUuid,
-        unpickedParametersByTileUuid,
+        parametersByTileUuid: getParametersByTileUuid(parameterControlInputs),
+        unpickedParametersByTileUuid: getParametersByTileUuid(
+            parameterControlInputs &&
+                parameterControls && {
+                    ...parameterControlInputs,
+                    controls: parameterControls,
+                    overrides: {},
+                    tilePicks: {},
+                },
+        ),
     });
     if (!dateZoomControls && !tileParameters) return runtimeOverrides;
     return {
