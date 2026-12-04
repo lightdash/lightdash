@@ -115,8 +115,8 @@ export const validateParameterReferences = (
         // but a model-prefixed parameter does (e.g. `model.attribution_source`),
         // surface the correct full reference so the user knows what to write.
         const hints = missingParameters.reduce<string[]>((acc, missing) => {
-            const parts = availableParameters.filter((p) =>
-                p.startsWith(`${missing}.`),
+            const parts = [`${missing}.start`, `${missing}.end`].filter((p) =>
+                availableParameters.includes(p),
             );
             if (parts.length > 0) {
                 acc.push(

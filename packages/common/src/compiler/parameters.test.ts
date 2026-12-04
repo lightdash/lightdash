@@ -886,6 +886,14 @@ describe('date_range parameter references', () => {
         );
     });
 
+    it('keeps the plain message for a model name used as a parameter', () => {
+        expect(() =>
+            validateParameterReferences('orders', ['orders'], available),
+        ).toThrow(
+            /^Failed to compile explore "orders"\. Missing parameters: orders\.$/,
+        );
+    });
+
     it('rejects .start or .end on a parameter that is not a date_range', () => {
         expect(() =>
             validateParameterReferences('orders', ['country.end'], available),
