@@ -3441,8 +3441,8 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             'SELECT json_serialize_sql($1::VARCHAR)::VARCHAR AS ast',
             [sql],
         );
-        const rows = await result.getRowObjects();
-        if (rows.some(({ ast }) => !ast.startsWith('{"error":false'))) {
+        const [row] = await result.getRowObjects();
+        if (!row?.ast.startsWith('{"error":false')) {
             throw new Error(
                 'SQL validation error: only SELECT statements are allowed',
             );
@@ -3461,28 +3461,27 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 );
             }
             if (/^histogram(?:_values)?$/i.test(call.function_name)) {
-                // These take a table name, and split it again at dots and quotes
+                // These take a table name, and split it again at its dots
                 const source =
                     call.children.find(({ alias }: AnyType) =>
                         /^source$/i.test(alias),
                     ) ??
                     call.children.find(({ alias }: AnyType) => alias === '');
-                const name: string[] = source?.column_names ?? [];
-                return (
-                    name.length > 0 &&
-                    !name.some((part) => /[".]/.test(part)) &&
-                    !isFile(name) &&
-                    !isSettingsView(name)
-                );
+                const text: unknown =
+                    source?.column_names?.join('.') ?? source?.value?.value;
+                if (typeof text !== 'string' || text.includes('"'))
+                    return false;
+                const name = text.split('.').filter(Boolean);
+                return !isFile(name) && !isSettingsView(name);
             }
             return DUCKLAKE_TABLE_FUNCTION_PATTERN.test(call.function_name);
         };
         // DuckDB writes an infinite number as bare Infinity
         let nodes: AnyType[];
         try {
-            nodes = rows.map(({ ast }) =>
-                JSON.parse(ast.replace(/("value":)-?Infinity/g, '$1null')),
-            );
+            nodes = [
+                JSON.parse(row.ast.replace(/("value":)-?Infinity/g, '$1null')),
+            ];
         } catch {
             throw new Error(
                 'SQL validation error: the query cannot be checked',
@@ -3497,8 +3496,9 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                     node.function_name,
                 )
             ) {
+                const { function_name: name } = node.function ?? node;
                 throw new Error(
-                    'SQL validation error: this query uses a function that is not allowed',
+                    `SQL validation error: function '${name}' is not allowed`,
                 );
             }
             if (node.type === 'BASE_TABLE') {

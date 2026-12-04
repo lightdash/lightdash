@@ -1347,7 +1347,9 @@ describe('DuckdbWarehouseClient', () => {
                         [DUCKDB_TYPE_IDS.INTEGER],
                     ),
                 ),
-                vi.fn().mockResolvedValue({ getRowObjects: async () => [] }),
+                vi.fn().mockResolvedValue({
+                    getRowObjects: async () => [{ ast: '{"error":false}' }],
+                }),
             );
 
         it('keeps embedded playground databases on direct read-only sessions', async () => {
@@ -3897,7 +3899,7 @@ describe('DuckdbWarehouseClient', () => {
     describe('DuckLake bootstrap', () => {
         const captureRunMock = () =>
             vi.fn().mockResolvedValue({
-                getRowObjects: async () => [],
+                getRowObjects: async () => [{ ast: '{"error":false}' }],
             });
 
         const collectStatements = (runMock: Mock): string[] =>
