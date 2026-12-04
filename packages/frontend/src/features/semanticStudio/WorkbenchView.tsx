@@ -690,7 +690,8 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
         if (isSources) return 'sources';
         if (isChanges) return 'changes';
         if (isReviewingDraft) return 'review';
-        return isEmpty ? 'empty' : 'browse';
+        // The Live sources page opens even before there is anything to browse
+        return isEmpty && !view.selected ? 'empty' : 'browse';
     })();
     const showsChat = isChatOpen;
     const { track } = useTracking();
