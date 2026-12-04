@@ -10,15 +10,36 @@ import {
     type Metric,
     type SortField,
 } from '@lightdash/common';
-import { sortRows } from '../explores/build';
+import { compareValues, sortRows } from '../explores/build';
 import { getLiveExplore } from '../explores/definition';
 import { refuseLiveQuery } from '../query/refuse';
 import { toLiveBin, toNumber } from './bins';
 import type { LiveRows } from './pipeline';
 
+/** A metric the composer step computes from records, by its SQL function. */
+export type LiveRowAggregate =
+    | 'count'
+    | 'count_distinct'
+    | 'sum'
+    | 'min'
+    | 'max'
+    | 'average';
+
 /** How the composer step combines one metric's values when rows regroup. */
 export type LiveRegroupMetric =
     | { fieldId: FieldId; combine: 'sum' }
+    /**
+     * Computed from the records' values of `reads`, as the metric's SQL
+     * function would: the vendor sends rows, not totals.
+     */
+    | {
+          fieldId: FieldId;
+          combine: 'aggregate';
+          aggregate: LiveRowAggregate;
+          reads: FieldId;
+          /** The result column's type: the read field's for min and max. */
+          type: DimensionType;
+      }
     /** The grain doesn't change: every group is one row. */
     | { fieldId: FieldId; combine: 'only' }
     /** sum(numerator) / sum(denominator), read from the fetch's rows. */
@@ -124,11 +145,16 @@ export const toLiveRegroupMetrics = ({
 
 /** Fields the regroup reads from the fetch's rows besides its output. */
 export const getLiveRegroupParts = (metrics: LiveRegroupMetric[]): FieldId[] =>
-    metrics.flatMap((metric) =>
-        metric.combine === 'ratio'
-            ? [metric.numerator, metric.denominator]
-            : [],
-    );
+    metrics.flatMap((metric) => {
+        switch (metric.combine) {
+            case 'ratio':
+                return [metric.numerator, metric.denominator];
+            case 'aggregate':
+                return [metric.reads];
+            default:
+                return [];
+        }
+    });
 
 /** The sum of the values present, or null when none is. */
 const sum = (values: unknown[]): number | null =>
@@ -140,6 +166,59 @@ const sum = (values: unknown[]): number | null =>
         );
 
 const toOrderId = (fieldId: FieldId) => `${fieldId}__order`;
+
+const isPresent = <T>(value: T | null | undefined): value is T =>
+    value !== null && value !== undefined;
+
+/** The extreme value present, numbers compared as numbers; null when none is. */
+const extreme = (
+    values: unknown[],
+    type: DimensionType,
+    sign: 1 | -1,
+): unknown => {
+    const present =
+        type === DimensionType.NUMBER
+            ? values.map(toNumber).filter(isPresent)
+            : values.filter(isPresent);
+    return present.reduce<unknown>(
+        (best, value) =>
+            best === null || sign * compareValues(value, best) > 0
+                ? value
+                : best,
+        null,
+    );
+};
+
+/** What the metric's SQL function returns over the records' values. */
+const aggregate = (
+    kind: LiveRowAggregate,
+    values: unknown[],
+    type: DimensionType,
+): unknown => {
+    switch (kind) {
+        case 'count':
+            return values.filter(isPresent).length;
+        case 'count_distinct':
+            return new Set(
+                values.filter(isPresent).map((value) => JSON.stringify(value)),
+            ).size;
+        case 'sum':
+            return sum(values);
+        case 'average': {
+            const numbers = values.map(toNumber).filter(isPresent);
+            return numbers.length === 0
+                ? null
+                : numbers.reduce((total, value) => total + value, 0) /
+                      numbers.length;
+        }
+        case 'min':
+            return extreme(values, type, -1);
+        case 'max':
+            return extreme(values, type, 1);
+        default:
+            return assertUnreachable(kind, 'Unknown row aggregate');
+    }
+};
 
 const combine = (
     metric: LiveRegroupMetric,
@@ -163,14 +242,21 @@ const combine = (
                 );
             }
             return group[0][metric.fieldId] ?? null;
+        case 'aggregate':
+            return aggregate(
+                metric.aggregate,
+                values(metric.reads),
+                metric.type,
+            );
         default:
             return assertUnreachable(metric, 'Unknown regroup combine');
     }
 };
 
 /**
- * Regroups a fetch's rows by `groupBy`, after binning: additive metrics sum
- * and ratios recompute from their summed parts. Then sorts (a bin by its
+ * Regroups a fetch's rows by `groupBy`, after binning: additive metrics sum,
+ * ratios recompute from their summed parts and metrics over records run
+ * their SQL function on the records' values. Then sorts (a bin by its
  * place among the bins) and limits the regrouped rows; fields the query
  * didn't ask for are dropped.
  */
@@ -197,6 +283,15 @@ export const regroupLiveRows = (
         if (group) group.push(row);
         else groups.set(key, [row]);
     });
+    // Metrics over no records still answer one row, as SQL's do: a count of 0
+    if (
+        groupBy.length === 0 &&
+        groups.size === 0 &&
+        metrics.length > 0 &&
+        metrics.every(({ combine: kind }) => kind === 'aggregate')
+    ) {
+        groups.set('[]', []);
+    }
     const binIds = new Set(bins.map(({ id }) => id));
     const regrouped = [...groups.values()].map((group) =>
         Object.fromEntries([
@@ -234,6 +329,16 @@ export const regroupLiveRows = (
                             fieldId,
                             { reference: fieldId, type: DimensionType.STRING },
                         ],
+                    ];
+                }
+                const computed = metrics.find(
+                    (metric) =>
+                        metric.fieldId === fieldId &&
+                        metric.combine === 'aggregate',
+                );
+                if (computed?.combine === 'aggregate') {
+                    return [
+                        [fieldId, { reference: fieldId, type: computed.type }],
                     ];
                 }
                 return columns[fieldId] ? [[fieldId, columns[fieldId]]] : [];
