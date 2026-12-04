@@ -10616,9 +10616,37 @@ export class ProjectService
         _account: Account,
         _projectUuid: string,
         _queryUuid: string,
-    ): Promise<{ metricQuery: MetricQuery; fields: ItemsMap }> {
+    ): Promise<{
+        metricQuery: MetricQuery;
+        fields: ItemsMap;
+        resolvedDateRanges: ResolvedDateRanges;
+    }> {
         throw new ParameterError(
             'Merging existing query results is not available on this endpoint',
+        );
+    }
+
+    /**
+     * The dates every source agrees on for each range. shortcut: a range two
+     * sources resolved differently is dropped, so its formats fall back to
+     * plain values; per-column dates would keep each source's own.
+     */
+    private static mergeSourceDateRanges(
+        rangesBySource: ResolvedDateRanges[],
+    ): ResolvedDateRanges {
+        const names = new Set(rangesBySource.flatMap(Object.keys));
+        return Object.fromEntries(
+            Array.from(names).flatMap((name) => {
+                const ranges = rangesBySource.flatMap((sourceRanges) =>
+                    sourceRanges[name] ? [sourceRanges[name]] : [],
+                );
+                return ranges.every(
+                    ({ start, end }) =>
+                        start === ranges[0].start && end === ranges[0].end,
+                )
+                    ? [[name, ranges[0]]]
+                    : [];
+            }),
         );
     }
 
@@ -10828,6 +10856,7 @@ export class ProjectService
                             metricQuery: stored.metricQuery,
                             itemMap: stored.fields,
                             explore: null,
+                            resolvedDateRanges: stored.resolvedDateRanges,
                         };
                     } catch (e) {
                         // Access denial surfaces as the same 403 that fetching the results would
@@ -10872,6 +10901,7 @@ export class ProjectService
                     ),
                     itemMap,
                     explore,
+                    resolvedDateRanges: {},
                 };
             }),
         );
@@ -10912,6 +10942,12 @@ export class ProjectService
         );
         const itemMapBySourceId = Object.fromEntries(
             resolvedSources.map((source) => [source.id, source.itemMap]),
+        );
+        const storedDateRangesBySourceId = Object.fromEntries(
+            resolvedSources.map((source) => [
+                source.id,
+                source.resolvedDateRanges,
+            ]),
         );
         // The resolved form: every source metric-query-shaped, so the checks
         // a result source defers from the shared validator run here.
@@ -11041,7 +11077,8 @@ export class ProjectService
                         missingParameters: [],
                         parameterReferences: [],
                         usedParametersValues: {},
-                        resolvedDateRanges: {},
+                        resolvedDateRanges:
+                            storedDateRangesBySourceId[source.id],
                         originBySourceColumn,
                     };
                 }
@@ -11158,9 +11195,8 @@ export class ProjectService
             {},
             ...sources.map((source) => source.usedParametersValues),
         );
-        const resolvedDateRanges: ResolvedDateRanges = Object.assign(
-            {},
-            ...sources.map((source) => source.resolvedDateRanges),
+        const resolvedDateRanges = ProjectService.mergeSourceDateRanges(
+            sources.map((source) => source.resolvedDateRanges),
         );
         const legs: MergeCompiledLeg[] = sources.map((source) => ({
             sourceId: source.id,

@@ -46,6 +46,7 @@ import {
     getCustomSqlFieldKey,
     getDbtManifestVersion,
     getItemId,
+    getItemMap,
     getModelsFromManifest,
     getPreAggregateExploreName,
     getUserAbilityBuilder,
@@ -16508,6 +16509,74 @@ describe('ProjectService', () => {
             tableCalculations: [],
             limit: 500,
             ...overrides,
+        });
+
+        test('omits a range two sources resolved to different dates', async () => {
+            const compileQuery = service.compileQuery.bind(service);
+            const rangesBySource: ResolvedDateRanges[] = [
+                {
+                    period: { start: '2026-11-30', end: '2026-12-06' },
+                    quarter: { start: '2026-10-01', end: '2026-12-31' },
+                },
+                {
+                    period: { start: '2026-11-29', end: '2026-12-05' },
+                    quarter: { start: '2026-10-01', end: '2026-12-31' },
+                },
+            ];
+            const spy = vi
+                .spyOn(service, 'compileQuery')
+                .mockImplementation(async (args) => {
+                    // Sources compile in parallel: take the index before awaiting
+                    const resolvedDateRanges =
+                        rangesBySource[spy.mock.calls.length - 1] ?? {};
+                    return {
+                        ...(await compileQuery(args)),
+                        resolvedDateRanges,
+                    };
+                });
+
+            const result = await service.compileMergeQuery({
+                account: sessionAccount,
+                projectUuid,
+                mergeQuery: mergeQuery(),
+            });
+            spy.mockRestore();
+
+            expect(result.errors).toEqual([]);
+            expect(result.resolvedDateRanges).toEqual({
+                quarter: { start: '2026-10-01', end: '2026-12-31' },
+            });
+        });
+
+        test('reads the range dates of a source that reuses a result', async () => {
+            const stored = source('b');
+            const storedDates: ResolvedDateRanges = {
+                period: { start: '2026-11-27', end: '2026-12-03' },
+            };
+            const metadata = vi
+                .spyOn(
+                    service as unknown as {
+                        getMergeResultSourceMetadata: () => Promise<unknown>;
+                    },
+                    'getMergeResultSourceMetadata',
+                )
+                .mockResolvedValue({
+                    metricQuery: stored.metricQuery,
+                    fields: getItemMap(validExplore),
+                    resolvedDateRanges: storedDates,
+                });
+
+            const result = await service.compileMergeQuery({
+                account: sessionAccount,
+                projectUuid,
+                mergeQuery: mergeQuery({
+                    sources: [source('a'), { id: 'b', queryUuid: 'q-b' }],
+                }),
+            });
+            metadata.mockRestore();
+
+            expect(result.errors).toEqual([]);
+            expect(result.resolvedDateRanges).toEqual(storedDates);
         });
 
         test('reports the range dates every source resolved', async () => {

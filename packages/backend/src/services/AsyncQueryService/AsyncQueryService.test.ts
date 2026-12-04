@@ -20291,6 +20291,28 @@ describe('saved chart query result access', () => {
         expect(getChart).toHaveBeenCalled();
     });
 
+    it('reads the range dates a merged result ran with from its history row', async () => {
+        const { account, service, history, resolveAccess } = buildFixture();
+        resolveAccess.mockResolvedValue({
+            inheritsFromOrgOrProject: false,
+            access: [{ userUuid: account.user.id, role: 'viewer' }],
+        });
+        const resolvedDateRanges = {
+            period: { start: '2026-11-27', end: '2026-12-03' },
+        };
+        history.requestParameters = {
+            ...history.requestParameters,
+            resolvedDateRanges,
+        };
+        await expect(
+            service['getMergeResultSourceMetadata'](
+                account,
+                projectUuid,
+                'source-query-uuid',
+            ),
+        ).resolves.toEqual(expect.objectContaining({ resolvedDateRanges }));
+    });
+
     it('denies merge metadata for a revoked saved-chart result', async () => {
         const { account, service } = buildFixture();
         await expect(

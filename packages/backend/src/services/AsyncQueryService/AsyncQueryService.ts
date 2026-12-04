@@ -17052,7 +17052,11 @@ export class AsyncQueryService extends ProjectService {
         account: Account,
         projectUuid: string,
         queryUuid: string,
-    ): Promise<{ metricQuery: MetricQuery; fields: ItemsMap }> {
+    ): Promise<{
+        metricQuery: MetricQuery;
+        fields: ItemsMap;
+        resolvedDateRanges: ResolvedDateRanges;
+    }> {
         const queryHistory = await this.getSubmissionQueryHistory(
             account,
             projectUuid,
@@ -17098,6 +17102,8 @@ export class AsyncQueryService extends ProjectService {
         return {
             metricQuery: queryHistory.metricQuery,
             fields: queryHistory.fields,
+            resolvedDateRanges:
+                queryHistory.requestParameters.resolvedDateRanges ?? {},
         };
     }
 
