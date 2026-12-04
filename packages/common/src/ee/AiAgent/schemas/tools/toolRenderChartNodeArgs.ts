@@ -87,19 +87,16 @@ export const toolRenderChartComposerArgsSchemaTransformed =
                 });
             }
         })
-        .transform(
-            ({ node, ...args }): ToolRenderChartTarget =>
-                node
-                    ? {
-                          source: 'node',
-                          node,
-                          title: args.title ?? null,
-                          description: args.description ?? '',
-                      }
-                    : {
-                          source: 'query',
-                          args: toolRenderChartArgsSchemaTransformed.parse(
-                              args,
-                          ),
-                      },
+        .transform(({ node, ...args }): ToolRenderChartTarget =>
+            node
+                ? {
+                      source: 'node',
+                      node,
+                      title: args.title ?? null,
+                      description: args.description ?? '',
+                  }
+                : {
+                      source: 'query',
+                      args: toolRenderChartArgsSchemaTransformed.parse(args),
+                  },
         );
