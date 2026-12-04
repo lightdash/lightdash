@@ -31,10 +31,19 @@ const CURRENT_PERIOD_UNITS = DATE_RANGE_UNITS.filter(
 const isDateRangeUnit = (unit: unknown): unit is DateRangeUnit =>
     typeof unit === 'string' && DATE_RANGE_UNITS.includes(unit);
 
+// Years a custom range accepts, so no warehouse sees a date it can't cast
+const MIN_CUSTOM_YEAR = 1900;
+const MAX_CUSTOM_YEAR = 2999;
+
 const toIsoDate = (value: unknown): string | null => {
     if (typeof value !== 'string') return null;
     const date = value.slice(0, 10);
-    return moment.utc(date, 'YYYY-MM-DD', true).isValid() ? date : null;
+    const parsed = moment.utc(date, 'YYYY-MM-DD', true);
+    return parsed.isValid() &&
+        parsed.year() >= MIN_CUSTOM_YEAR &&
+        parsed.year() <= MAX_CUSTOM_YEAR
+        ? date
+        : null;
 };
 
 // Keeps resolved dates within a century of today
@@ -98,7 +107,7 @@ const getDateRangeValueError = (value: unknown): string | null => {
                 toIsoDate(start) !== start ||
                 toIsoDate(end) !== end
             ) {
-                return 'a custom range takes two YYYY-MM-DD dates';
+                return `a custom range takes two YYYY-MM-DD dates from ${MIN_CUSTOM_YEAR} to ${MAX_CUSTOM_YEAR}`;
             }
             return (start as string) <= (end as string)
                 ? null

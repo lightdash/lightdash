@@ -296,6 +296,28 @@ describe('validateDateRangeParameterValues', () => {
             'two YYYY-MM-DD dates',
         ],
         [
+            'a custom date before 1900',
+            {
+                period: {
+                    operator: FilterOperator.IN_BETWEEN,
+                    values: ['0000-01-01', '2026-03-01'],
+                    settings: null,
+                },
+            },
+            'dates from 1900 to 2999',
+        ],
+        [
+            'a custom date after 2999',
+            {
+                period: {
+                    operator: FilterOperator.IN_BETWEEN,
+                    values: ['2026-03-01', '9999-12-31'],
+                    settings: null,
+                },
+            },
+            'dates from 1900 to 2999',
+        ],
+        [
             'a custom range without dates',
             {
                 period: {
