@@ -83,6 +83,7 @@ const projectModel = {
     updateDbtSourceName: vi.fn(async () => undefined),
     removeDbtSourceAndItsExplores: vi.fn(async () => undefined),
     hasPrimaryExploreNameAllocations: vi.fn(async () => false),
+    countCachedExploresForDbtSource: vi.fn(async () => 0),
     runInDbtSourceWriteLock: vi.fn(
         async (_projectUuid: string, writes: () => Promise<unknown>) =>
             writes(),
@@ -3093,6 +3094,96 @@ describe('ProjectDbtSourcesService', () => {
                     projectDbtSourcesModel.updateSource,
                 ).not.toHaveBeenCalled();
             });
+        });
+    });
+
+    describe('explores that the Lightdash CLI deployed to the project itself', () => {
+        const withoutProjectDbtConnection = () =>
+            projectModel.get.mockResolvedValue({
+                projectUuid,
+                dbtConnection: { type: DbtProjectType.NONE },
+            } as never);
+        const noAccessAccount = fromSession(
+            {
+                ...adminSessionUser,
+                ability: new Ability<PossibleAbilities>([]),
+            },
+            'session-cookie',
+        );
+
+        beforeEach(() => {
+            projectModel.countCachedExploresForDbtSource.mockResolvedValue(3);
+        });
+
+        describe('with individual dbt source compile on', () => {
+            beforeEach(() => {
+                individualDbtSourceCompile.enabled = true;
+            });
+
+            it('counts the explores of the project own source when the project has no dbt connection', async () => {
+                withoutProjectDbtConnection();
+
+                await expect(
+                    getService().getCliDeployedExplores(
+                        viewerAccount,
+                        projectUuid,
+                    ),
+                ).resolves.toEqual({ exploreCount: 3 });
+                expect(
+                    projectModel.countCachedExploresForDbtSource,
+                ).toHaveBeenCalledWith(projectUuid, primarySourceUuid);
+            });
+
+            it('gives nothing when the project own source has no explores', async () => {
+                withoutProjectDbtConnection();
+                projectModel.countCachedExploresForDbtSource.mockResolvedValue(
+                    0,
+                );
+
+                await expect(
+                    getService().getCliDeployedExplores(
+                        adminAccount,
+                        projectUuid,
+                    ),
+                ).resolves.toBeNull();
+            });
+
+            it('gives nothing when the project has its own dbt connection', async () => {
+                await expect(
+                    getService().getCliDeployedExplores(
+                        adminAccount,
+                        projectUuid,
+                    ),
+                ).resolves.toBeNull();
+                expect(
+                    projectModel.countCachedExploresForDbtSource,
+                ).not.toHaveBeenCalled();
+            });
+
+            it('refuses an account that cannot view the project', async () => {
+                withoutProjectDbtConnection();
+
+                await expect(
+                    getService().getCliDeployedExplores(
+                        noAccessAccount,
+                        projectUuid,
+                    ),
+                ).rejects.toThrow(ForbiddenError);
+                expect(
+                    projectModel.countCachedExploresForDbtSource,
+                ).not.toHaveBeenCalled();
+            });
+        });
+
+        it('gives nothing with individual dbt source compile off', async () => {
+            withoutProjectDbtConnection();
+
+            await expect(
+                getService().getCliDeployedExplores(adminAccount, projectUuid),
+            ).resolves.toBeNull();
+            expect(
+                projectModel.countCachedExploresForDbtSource,
+            ).not.toHaveBeenCalled();
         });
     });
 });

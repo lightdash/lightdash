@@ -420,6 +420,27 @@ describe('DbtSourcesPanel', () => {
         expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
     });
 
+    it('does not ask for the explores that the CLI deployed', async () => {
+        renderInRouter(
+            <DbtSourcesPanel
+                project={singleProject}
+                primaryEditor={<div>Project dbt form</div>}
+            />,
+        );
+
+        await panelFor('Settings for dbt_project');
+        expect(
+            mockApi.mock.calls.filter(([request]) =>
+                request.url.endsWith('/cli-deployed-explores'),
+            ),
+        ).toHaveLength(0);
+        expect(
+            screen.queryByRole('tab', {
+                name: 'Deployed with the Lightdash CLI',
+            }),
+        ).not.toBeInTheDocument();
+    });
+
     it('rejects the same legacy value when it is an actual rename', async () => {
         routeApi('analytics');
         const { dialog, user } = await openEditSourceModal('analytics');

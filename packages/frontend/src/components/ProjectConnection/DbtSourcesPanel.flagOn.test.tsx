@@ -34,6 +34,8 @@ vi.mock('../../hooks/useRefreshServer', () => ({
 
 const mockApi = sharedLightdashApi as unknown as Mock;
 const sourcesUrl = '/projects/project-uuid/dbt-sources';
+const cliDeployedExploresUrl = `${sourcesUrl}/cli-deployed-explores`;
+const CLI_DEPLOYED_ROW = 'Deployed with the Lightdash CLI';
 
 const project = {
     projectUuid: 'project-uuid',
@@ -336,6 +338,100 @@ describe('DbtSourcesPanel with individual source compile on', () => {
         expect(
             screen.queryByText('This project has no model sources yet.'),
         ).not.toBeInTheDocument();
+    });
+
+    describe('explores that the CLI deployed to the project itself', () => {
+        const withCliDeployedExplores = (
+            exploreCount: number,
+            sources: ProjectDbtSourceSummary[] = [],
+        ) =>
+            routeApi(() => sources, {
+                [`GET ${cliDeployedExploresUrl}`]: () => ({ exploreCount }),
+            });
+
+        it('shows a read-only row instead of the empty state on a CLI project with no source', async () => {
+            withCliDeployedExplores(3);
+            renderPanel();
+
+            const panel = await openRow(CLI_DEPLOYED_ROW);
+            expect(
+                screen.getByRole('tab', { name: CLI_DEPLOYED_ROW }),
+            ).toHaveAccessibleDescription('3 explores');
+            expect(panel).toHaveTextContent(
+                '3 explores of this project come from the Lightdash CLI. They change each time someone runs lightdash deploy.',
+            );
+            expect(
+                within(panel).getByRole('link', { name: 'lightdash deploy' }),
+            ).toBeInTheDocument();
+            expect(
+                screen.queryByText('This project has no model sources yet.'),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.queryByRole('button', { name: 'Remove source' }),
+            ).not.toBeInTheDocument();
+            expect(
+                within(panel).queryByRole('textbox'),
+            ).not.toBeInTheDocument();
+            expect(
+                screen.getByRole('button', { name: 'Add source' }),
+            ).toBeEnabled();
+        });
+
+        it('names one explore in the singular', async () => {
+            withCliDeployedExplores(1);
+            renderPanel();
+
+            expect(
+                await screen.findByRole('tab', { name: CLI_DEPLOYED_ROW }),
+            ).toHaveAccessibleDescription('1 explore');
+        });
+
+        it('lists the row before the sources of a CLI project with a source', async () => {
+            withCliDeployedExplores(68, [
+                summary('addon-uuid', 'addon', false),
+            ]);
+            renderPanel();
+
+            await screen.findByRole('tab', { name: CLI_DEPLOYED_ROW });
+            expect(
+                screen.getAllByRole('tab').map((tab) => tab.textContent),
+            ).toEqual([
+                expect.stringContaining(CLI_DEPLOYED_ROW),
+                expect.stringContaining('addon'),
+            ]);
+            const panel = await openRow('addon');
+            expect(
+                await within(panel).findByRole('button', {
+                    name: 'Save and compile',
+                }),
+            ).toBeInTheDocument();
+        });
+
+        it('shows no row when the project has no such explores', async () => {
+            routeApi(() => [summary('marketing-uuid', 'marketing', false)], {
+                [`GET ${cliDeployedExploresUrl}`]: () => null,
+            });
+            renderPanel();
+
+            await openRow('marketing');
+            expect(
+                screen.queryByRole('tab', { name: CLI_DEPLOYED_ROW }),
+            ).not.toBeInTheDocument();
+        });
+
+        it('shows the empty state when the project has no source and no such explores', async () => {
+            routeApi(() => [], {
+                [`GET ${cliDeployedExploresUrl}`]: () => null,
+            });
+            renderPanel();
+
+            expect(
+                await screen.findByText(
+                    'This project has no model sources yet.',
+                ),
+            ).toBeInTheDocument();
+            expect(screen.queryByRole('tab')).not.toBeInTheDocument();
+        });
     });
 
     it('offers to remove the first source and says the other sources stay', async () => {
