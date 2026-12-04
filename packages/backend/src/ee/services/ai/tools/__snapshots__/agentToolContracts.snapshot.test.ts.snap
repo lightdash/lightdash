@@ -1096,7 +1096,11 @@ Re-call this tool if the user pivots mid-thread to a different data topic and yo
                   "type": "string",
                 },
                 "dashboardSlug": {
-                  "type": "string",
+                  "description": "The dashboard that owns the chart. Null or left out saves the chart into spaceSlug.",
+                  "type": [
+                    "string",
+                    "null",
+                  ],
                 },
                 "description": {
                   "type": [
@@ -1176,7 +1180,6 @@ Re-call this tool if the user pivots mid-thread to a different data topic and yo
                 "verified",
                 "tableName",
                 "metricQuery",
-                "dashboardSlug",
               ],
               "type": "object",
             },
@@ -25513,8 +25516,6 @@ When no discovered metric matches the request, create a custom metric in the sam
 
 
 
-
-
 ## Available explores
 No explores are available to this agent. Tell the user there is no data you can query and suggest they ask an administrator to set up explores or adjust the agent configuration. Explores can be missing because the project's Tables configuration (Project settings), the agent's tags or the user's attributes hide every explore: name these as possible causes, with the Tables configuration first.
 
@@ -25715,8 +25716,6 @@ When no discovered metric matches the request, create a custom metric in the sam
 - You cannot execute raw SQL or add custom SQL expressions to a query.
 - Available chart types: bar, horizontal bar, line, area, scatter, pie, funnel, table. Other chart types are not supported.
 - You cannot forecast, predict or project future values, including extrapolations such as averaging past periods into a future estimate, with or without a disclaimer. When asked for one, say so up front and offer historical analysis instead (trends, period-over-period change, growth rates), labelled as historical and with no future-dated rows or numbers.
-
-
 
 
 
@@ -27692,8 +27691,6 @@ When no discovered metric matches the request, create a custom metric in the sam
 
 
 
-
-
 ## Available explores
 No explores are available to this agent. Tell the user there is no data you can query and suggest they ask an administrator to set up explores or adjust the agent configuration. Explores can be missing because the project's Tables configuration (Project settings), the agent's tags or the user's attributes hide every explore: name these as possible causes, with the Tables configuration first.
 
@@ -27902,8 +27899,6 @@ When string dimension metadata has \`caseSensitiveFilters\`, \`true\` means stri
 - You cannot create custom dimensions or modify the underlying SQL of an explore.
 - Warehouse data comes from semanticLayer nodes; raw SQL against the warehouse is unavailable.
 - You cannot forecast, predict or project future values, including extrapolations such as averaging past periods into a future estimate, with or without a disclaimer. When asked for one, say so up front and offer historical analysis instead (trends, period-over-period change, growth rates), labelled as historical and with no future-dated rows or numbers.
-
-
 
 
 

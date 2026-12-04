@@ -164,6 +164,13 @@ export interface SessionUser extends LightdashUserWithAbilityRules {
         userAgent?: string;
         requestId?: string;
     };
+    /**
+     * Set only in demo mode, where every visitor is the same user: a SHA-256
+     * hash of the request's session id, worked out by the auth middleware on
+     * each request. Tells one visitor's AI agent threads from another's.
+     * Never read from the client and never persisted on the user.
+     */
+    demoVisitorKey?: string;
     /* Set only when an admin is impersonating this user via session auth */
     impersonation?: ImpersonationContext;
     /**

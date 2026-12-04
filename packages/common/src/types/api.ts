@@ -10,7 +10,6 @@ import type {
     ApiAiAgentAdminConversationsResponse,
     ApiAiAgentAdminEvalPromptsResponse,
     ApiAiAgentAdminEvalsResponse,
-    ApiAiAgentAdminMemoriesResponse,
     ApiAiAgentAdminPromptActivityResponse,
     ApiAiAgentArtifactResponse,
     ApiAiAgentArtifactVizQueryResponse,
@@ -19,7 +18,6 @@ import type {
     ApiAiAgentEvaluationRunResultsResponse,
     ApiAiAgentEvaluationRunSummaryListResponse,
     ApiAiAgentEvaluationSummaryListResponse,
-    ApiAiAgentMemoryResponse,
     ApiAiAgentNodeCitationPipelineResponse,
     ApiAiAgentProjectThreadSummaryListResponse,
     ApiAiAgentReviewItemActivityResponse,
@@ -42,7 +40,6 @@ import type {
     ApiAiAgentThreadShareResponse,
     ApiAiAgentThreadSummaryListResponse,
     ApiAiAgentThreadWorkstreamsResponse,
-    ApiAiAgentUserMemoriesResponse,
     ApiAiCreditDailyUsageResponse,
     ApiAiCreditUsageResponse,
     ApiAiGenerateChartMetadataResponse,
@@ -112,7 +109,6 @@ import type {
     ApiProjectAiCredentialResponse,
     ApiProjectHomepageOrNullResponse,
     ApiProjectHomepageResponse,
-    ApiPromoteAiAgentMemoryResponse,
     ApiPromoteAppDiffResponse,
     ApiPromoteAppResponse,
     ApiReattachableLiveSourcesResponse,
@@ -1812,9 +1808,6 @@ type ApiResults =
     | ApiDownloadAsyncQueryResults
     | ApiDownloadAsyncQueryResultsAsXlsx
     | ApiAiAgentThreadResponse['results']
-    | ApiAiAgentMemoryResponse['results']
-    | ApiPromoteAiAgentMemoryResponse['results']
-    | ApiAiAgentUserMemoriesResponse['results']
     | ApiAiAgentThreadMessageVizResponse['results']
     | ApiAiAgentThreadMessageVizQueryResponse['results']
     | ApiAiAgentArtifactVizQueryResponse['results']
@@ -1838,7 +1831,6 @@ type ApiResults =
     | ApiAiAgentThreadDumpResponse['results']
     | ApiAiAgentAdminEvalPromptsResponse['results']
     | ApiAiAgentAdminEvalsResponse['results']
-    | ApiAiAgentAdminMemoriesResponse['results']
     | ApiAiAgentAdminPromptActivityResponse['results']
     | ApiMcpActivityResponse['results']
     | ApiMcpActivityStatsResponse['results']

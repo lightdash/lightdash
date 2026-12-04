@@ -10,16 +10,16 @@ import {
 import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { airtableIntegration } from '.';
 import { buildLiveExplore } from '../../explores/definition';
+import { buildLiveModel } from '../../integration';
 import { TABLE_ID, TICKETS_TABLE } from './airtable.fixtures';
+import { airtableCatalog } from './catalog';
 import { compileAirtableQuery, toFieldReference } from './compile';
-import {
-    AIRTABLE_TABLES_EXPLORE,
-    readAirtableTables,
-    toAirtableTableExplore,
-} from './model';
+import { AIRTABLE_TABLES_EXPLORE, airtableModels } from './models';
 
-const [TICKETS] = readAirtableTables([TICKETS_TABLE]);
-const DEFINITION = toAirtableTableExplore(TICKETS);
+const [DEFINITION] =
+    buildLiveModel(airtableCatalog, airtableModels).extend?.({
+        tables: [TICKETS_TABLE],
+    }).explores ?? [];
 
 const EXPLORE = buildLiveExplore({
     definition: DEFINITION,
@@ -77,7 +77,7 @@ describe('Airtable fields', () => {
                 type,
             ]),
         ).toEqual([
-            ['record_id', '$id', 'string'],
+            ['id', '$id', 'string'],
             ['created_time', '$createdTime', 'timestamp'],
             ['name', 'Name', 'string'],
             ['status', 'Status', 'string'],
@@ -91,6 +91,28 @@ describe('Airtable fields', () => {
             ['age_days', 'Age (days)', 'number'],
             ['name_2', 'Name', 'string'],
         ]);
+    });
+
+    it('labels and describes the fields as Airtable does', () => {
+        expect(
+            DEFINITION.dimensions
+                .filter(({ name }) => ['id', 'name', 'name_2'].includes(name))
+                .map(({ label, description }) => [label, description]),
+        ).toEqual([
+            [
+                'Record ID',
+                "The record's Airtable id, rec followed by 14 characters.",
+            ],
+            ['Name', undefined],
+            ['Name', 'A second field that reads as Name'],
+        ]);
+    });
+
+    it('describes a table Airtable has no description of', () => {
+        expect(DEFINITION.description).toBe(
+            'Records of the Tickets table in an Airtable base, read live through the Airtable Web API, one row per record.',
+        );
+        expect(DEFINITION.aiHint).toContain('one row per record');
     });
 });
 
@@ -208,7 +230,7 @@ describe('compileAirtableQuery', () => {
                         id: 'nested',
                         and: [
                             rule('resolved', FilterOperator.EQUALS, [true]),
-                            rule('record_id', FilterOperator.EQUALS, [
+                            rule('id', FilterOperator.EQUALS, [
                                 'recAbCdEfGhIjKlMn',
                             ]),
                         ],

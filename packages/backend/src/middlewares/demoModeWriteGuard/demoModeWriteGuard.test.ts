@@ -59,6 +59,29 @@ describe('createDemoModeWriteGuard', () => {
         expect(next).toHaveBeenCalledWith();
     });
 
+    test.each(['runMetricTotal', 'runMetricSeries', 'compileMetricTotalQuery'])(
+        'lets the metrics explorer %s read through in demo mode',
+        (action) => {
+            const next = callGuard(
+                LightdashMode.DEMO,
+                'POST',
+                `/api/v1/projects/${projectUuid}/metricsExplorer/orders/total_revenue/${action}`,
+            );
+
+            expect(next).toHaveBeenCalledWith();
+        },
+    );
+
+    test('still refuses raw SQL queries in demo mode', () => {
+        const next = callGuard(
+            LightdashMode.DEMO,
+            'POST',
+            `/api/v2/projects/${projectUuid}/query/sql`,
+        );
+
+        expect(next.mock.calls[0][0]).toBeInstanceOf(AuthorizationError);
+    });
+
     test.each(
         Object.values(LightdashMode).filter(
             (mode) => mode !== LightdashMode.DEMO,

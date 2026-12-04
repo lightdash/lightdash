@@ -71,7 +71,6 @@ const studioInput: LoadoutInput = {
     enablePageTools: false,
     customSkills: [],
     projectContextEnabled: true,
-    aiAgentMemoryEnabled: false,
     requestingUser: null,
     mcpToolNames: [],
     attachedMcpServerCount: 0,
@@ -101,7 +100,6 @@ describe('Semantic Studio prompt names only what its loadout offers', () => {
             {
                 studio: { ...studioMode, keepsContext: true },
                 projectContextEnabled: false,
-                aiAgentMemoryEnabled: true,
             },
         ],
         ['a draft project without data access', { enableDataAccess: false }],

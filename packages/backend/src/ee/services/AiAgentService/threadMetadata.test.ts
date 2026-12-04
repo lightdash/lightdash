@@ -4,7 +4,11 @@ import {
     AI_THREAD_METADATA_VALUE_MAX_LENGTH,
     ParameterError,
 } from '@lightdash/common';
-import { parseThreadMetadata } from './threadMetadata';
+import {
+    DEMO_VISITOR_KEY_METADATA_KEY,
+    parseThreadMetadata,
+    withDemoVisitorKey,
+} from './threadMetadata';
 
 const withKeys = (count: number) =>
     Object.fromEntries(
@@ -45,5 +49,54 @@ describe('parseThreadMetadata', () => {
         ['a NUL character', { user: 'a\u0000b' }],
     ])('rejects %s', (_, metadata) => {
         expect(() => parseThreadMetadata(metadata)).toThrow(ParameterError);
+    });
+});
+
+describe('withDemoVisitorKey', () => {
+    it('drops a caller-supplied visitor key when the server has none to set', () => {
+        expect(
+            withDemoVisitorKey(
+                { team: 'growth', [DEMO_VISITOR_KEY_METADATA_KEY]: 'forged' },
+                null,
+            ),
+        ).toEqual({ team: 'growth' });
+        expect(
+            withDemoVisitorKey(
+                { [DEMO_VISITOR_KEY_METADATA_KEY]: 'forged' },
+                null,
+            ),
+        ).toBeNull();
+    });
+
+    it('replaces a caller-supplied visitor key with the server one', () => {
+        expect(
+            withDemoVisitorKey(
+                { team: 'growth', [DEMO_VISITOR_KEY_METADATA_KEY]: 'forged' },
+                'server-key',
+            ),
+        ).toEqual({
+            team: 'growth',
+            [DEMO_VISITOR_KEY_METADATA_KEY]: 'server-key',
+        });
+    });
+
+    it('adds the server key to empty metadata and leaves other metadata alone', () => {
+        expect(withDemoVisitorKey(null, 'server-key')).toEqual({
+            [DEMO_VISITOR_KEY_METADATA_KEY]: 'server-key',
+        });
+        expect(withDemoVisitorKey(null, null)).toBeNull();
+        expect(withDemoVisitorKey({ team: 'growth' }, null)).toEqual({
+            team: 'growth',
+        });
+    });
+
+    it('does not count the server key against the caller key limit', () => {
+        const full = withKeys(AI_THREAD_METADATA_MAX_KEYS);
+        expect(
+            Object.keys(
+                withDemoVisitorKey(parseThreadMetadata(full), 'server-key') ??
+                    {},
+            ),
+        ).toHaveLength(AI_THREAD_METADATA_MAX_KEYS + 1);
     });
 });

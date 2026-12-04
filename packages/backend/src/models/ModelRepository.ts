@@ -2,6 +2,7 @@ import { Knex } from 'knex';
 import { LightdashConfig } from '../config/parseConfig';
 import { PreAggregateDailyStatsModel } from '../ee/models/PreAggregateDailyStatsModel';
 import { PreAggregateModel } from '../ee/models/PreAggregateModel';
+import { BoltSearchService } from '../services/BoltSearchService/BoltSearchService';
 import { type UtilRepository } from '../utils/UtilRepository';
 import { AgentActionLogModel } from './AgentActionLogModel';
 import { AgentCapabilityPolicyModel } from './AgentCapabilityPolicyModel';
@@ -184,6 +185,7 @@ export type ModelManifest = {
     savedChartModel: SavedChartModel;
     schedulerModel: SchedulerModel;
     searchModel: SearchModel;
+    boltSearchService: BoltSearchService;
     sessionModel: SessionModel;
     shareModel: ShareModel;
     slackAuthenticationModel: SlackAuthenticationModel;
@@ -239,7 +241,6 @@ export type ModelManifest = {
     /** An implementation signature for these models are not available at this stage */
     releaseHighlightsModel: unknown;
     externalSourceModel: unknown;
-    aiAgentMemoryModel: unknown;
     aiAgentModel: unknown;
     homepageRecommendedActionSkipsModel: unknown;
     projectModelDocumentModel: unknown;
@@ -422,6 +423,7 @@ export class ModelRepository
             () =>
                 new AppModel({
                     database: this.database,
+                    boltSearchService: this.getBoltSearchService(),
                     dataAppCodingAgent:
                         this.lightdashConfig.appRuntime.dataAppCodingAgent,
                 }),
@@ -441,6 +443,7 @@ export class ModelRepository
             () =>
                 new DashboardModel({
                     database: this.database,
+                    boltSearchService: this.getBoltSearchService(),
                     contentVerificationModel:
                         this.getContentVerificationModel(),
                 }),
@@ -485,7 +488,11 @@ export class ModelRepository
     public getDocumentModel(): DocumentModel {
         return this.getModel(
             'documentModel',
-            () => new DocumentModel({ database: this.database }),
+            () =>
+                new DocumentModel({
+                    database: this.database,
+                    boltSearchService: this.getBoltSearchService(),
+                }),
         );
     }
 
@@ -859,6 +866,7 @@ export class ModelRepository
             () =>
                 new ProjectModel({
                     database: this.database,
+                    boltSearchService: this.getBoltSearchService(),
                     lightdashConfig: this.lightdashConfig,
                     encryptionUtil: this.utils.getEncryptionUtil(),
                 }),
@@ -907,6 +915,7 @@ export class ModelRepository
             () =>
                 new SavedChartModel({
                     database: this.database,
+                    boltSearchService: this.getBoltSearchService(),
                     lightdashConfig: this.lightdashConfig,
                     contentVerificationModel:
                         this.getContentVerificationModel(),
@@ -918,6 +927,14 @@ export class ModelRepository
         return this.getModel(
             'schedulerModel',
             () => new SchedulerModel({ database: this.database }),
+        );
+    }
+
+    /** Passed into the content models, so it must never depend on a model. */
+    public getBoltSearchService(): BoltSearchService {
+        return this.getModel(
+            'boltSearchService',
+            () => new BoltSearchService(),
         );
     }
 
@@ -971,7 +988,11 @@ export class ModelRepository
     public getSpaceModel(): SpaceModel {
         return this.getModel(
             'spaceModel',
-            () => new SpaceModel({ database: this.database }),
+            () =>
+                new SpaceModel({
+                    database: this.database,
+                    boltSearchService: this.getBoltSearchService(),
+                }),
         );
     }
 
@@ -1182,7 +1203,11 @@ export class ModelRepository
     public getComposerChartModel(): ComposerChartModel {
         return this.getModel(
             'composerChartModel',
-            () => new ComposerChartModel({ database: this.database }),
+            () =>
+                new ComposerChartModel({
+                    database: this.database,
+                    boltSearchService: this.getBoltSearchService(),
+                }),
         );
     }
 
@@ -1192,6 +1217,7 @@ export class ModelRepository
             () =>
                 new SavedSqlModel({
                     database: this.database,
+                    boltSearchService: this.getBoltSearchService(),
                     lightdashConfig: this.lightdashConfig,
                 }),
         );
@@ -1252,7 +1278,11 @@ export class ModelRepository
     public getContentVerificationModel(): ContentVerificationModel {
         return this.getModel(
             'contentVerificationModel',
-            () => new ContentVerificationModel({ database: this.database }),
+            () =>
+                new ContentVerificationModel({
+                    database: this.database,
+                    boltSearchService: this.getBoltSearchService(),
+                }),
         );
     }
 
@@ -1273,10 +1303,6 @@ export class ModelRepository
 
     public getMobilePushNotificationModel<ModelImplT>(): ModelImplT {
         return this.getModel('mobilePushNotificationModel');
-    }
-
-    public getAiAgentMemoryModel<ModelImplT>(): ModelImplT {
-        return this.getModel('aiAgentMemoryModel');
     }
 
     public getExternalSourceModel<ModelImplT>(): ModelImplT {

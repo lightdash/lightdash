@@ -178,7 +178,13 @@ export const toolCreateContentArgsSchema = z.object({
                 chartConfig: z.unknown().optional(),
                 pivotConfig: z.unknown().optional(),
                 tableConfig: z.unknown().optional(),
-                dashboardSlug: z.string(),
+                dashboardSlug: z
+                    .string()
+                    .nullable()
+                    .optional()
+                    .describe(
+                        'The dashboard that owns the chart. Null or left out saves the chart into spaceSlug.',
+                    ),
                 parameters: z.unknown().optional(),
             })
             .passthrough()

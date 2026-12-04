@@ -18,12 +18,15 @@ type SpaceAccessSelectProps = {
     projectUuid: string;
     value: string[];
     onChange: (value: string[]) => void;
+    /** The tree can still be opened and read, but not changed. */
+    readOnly?: boolean;
 };
 
 export const SpaceAccessSelect: FC<SpaceAccessSelectProps> = ({
     projectUuid,
     value,
     onChange,
+    readOnly = false,
 }) => {
     const { data: spaces = [], isLoading: isLoadingSpaces } = useSpaceSummaries(
         projectUuid,
@@ -120,7 +123,9 @@ export const SpaceAccessSelect: FC<SpaceAccessSelectProps> = ({
                                         isExpanded={isExpanded}
                                         data={spaces}
                                         values={value}
-                                        onChangeMultiple={onChange}
+                                        onChangeMultiple={
+                                            readOnly ? () => {} : onChange
+                                        }
                                         withRootSelectable={true}
                                     />
                                 )}

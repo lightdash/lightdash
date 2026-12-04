@@ -193,9 +193,6 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.ReadDiscover,
     ],
     'AiAgentAdminController.getAllAgents': [AgentCapability.ReadDiscover],
-    'AiAgentAdminController.getAllAiAgentMemories': [
-        AgentCapability.ReadDiscover,
-    ],
     'AiAgentAdminController.getAllEvals': [AgentCapability.ReadDiscover],
     'AiAgentAdminController.getAllThreads': [AgentCapability.ReadDiscover],
     'AiAgentAdminController.getEmbedToken': [
@@ -347,7 +344,6 @@ export const REST_OPERATION_CAPABILITIES = {
     'AiAgentController.getAgentThreadPullRequest': [
         AgentCapability.ReadDiscover,
     ],
-    'AiAgentController.getAiAgentMemory': [AgentCapability.ReadDiscover],
     'AiAgentController.getArtifact': [AgentCapability.ReadDiscover],
     'AiAgentController.getArtifactQueryResults': [AgentCapability.ReadDiscover],
     'AiAgentController.getArtifactVersion': [AgentCapability.ReadDiscover],
@@ -437,19 +433,6 @@ export const REST_OPERATION_CAPABILITIES = {
     ],
     'AiAgentLiveActivityController.revokeLiveActivity': [
         AgentCapability.Administration,
-    ],
-    'AiAgentMemoryController.getAiAgentMemoryBySlug': [
-        AgentCapability.ReadDiscover,
-    ],
-    'AiAgentMemoryController.getMyAiAgentMemories': [
-        AgentCapability.ReadDiscover,
-    ],
-    'AiAgentMemoryController.promoteAiAgentMemory': [AgentCapability.Publish],
-    'AiAgentMemoryController.triggerAiAgentMemoryDistill': [
-        AgentCapability.Administration,
-    ],
-    'AiAgentMemoryController.updateAiAgentMemoryStatus': [
-        AgentCapability.ContentWrite,
     ],
     'AiAgentScopedDocumentController.createDocument': [
         AgentCapability.Administration,

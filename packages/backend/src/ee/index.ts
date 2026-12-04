@@ -38,7 +38,6 @@ import { GithubReleaseNotesClient } from './clients/GithubReleaseNotes/GithubRel
 import LicenseClient from './clients/License/LicenseClient';
 import { CommercialSlackClient } from './clients/Slack/SlackClient';
 import { AiAgentDocumentModel } from './models/AiAgentDocumentModel';
-import { AiAgentMemoryModel } from './models/AiAgentMemoryModel';
 import { AiAgentModel } from './models/AiAgentModel';
 import { AiAgentReviewClassifierModel } from './models/AiAgentReviewClassifierModel';
 import { AiAgentReviewNotificationModel } from './models/AiAgentReviewNotificationModel';
@@ -92,7 +91,6 @@ import { AiAgentContentValidation } from './services/ai/utils/AiAgentContentVali
 import { AiAgentAdminService } from './services/AiAgentAdminService';
 import { AiAgentCoderService } from './services/AiAgentCoderService/AiAgentCoderService';
 import { AiAgentDocumentService } from './services/AiAgentDocumentService';
-import { AiAgentMemoryService } from './services/AiAgentMemoryService/AiAgentMemoryService';
 import { AiAgentReviewClassifierService } from './services/AiAgentReviewClassifierService';
 import { AiAgentReviewNotificationService } from './services/AiAgentReviewNotificationService';
 import { AiAgentService } from './services/AiAgentService/AiAgentService';
@@ -349,44 +347,6 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                         ),
                 });
             },
-            aiAgentMemoryService: ({
-                models,
-                clients,
-                context,
-                repository,
-                prometheusMetrics,
-            }) =>
-                new AiAgentMemoryService({
-                    analytics: context.lightdashAnalytics,
-                    aiAgentMemoryModel:
-                        models.getAiAgentMemoryModel<AiAgentMemoryModel>(),
-                    aiAgentReviewClassifierModel:
-                        models.getAiAgentReviewClassifierModel(),
-                    aiAgentModel: models.getAiAgentModel(),
-                    groupsModel: models.getGroupsModel(),
-                    projectModel: models.getProjectModel(),
-                    projectContextModel: models.getProjectContextModel(),
-                    userModel: models.getUserModel(),
-                    featureFlagService: repository.getFeatureFlagService(),
-                    aiOrganizationSettingsService:
-                        repository.getAiOrganizationSettingsService(),
-                    schedulerClient:
-                        clients.getSchedulerClient() as CommercialSchedulerClient,
-                    consolidationDryRun:
-                        context.lightdashConfig.ai.agentMemory
-                            .consolidationDryRun,
-                    prometheusMetrics,
-                    orgAiCopilotConfigResolver: new OrgAiCopilotConfigResolver({
-                        lightdashConfig: context.lightdashConfig,
-                        featureFlagModel: models.getFeatureFlagModel(),
-                        aiOrganizationSettingsModel:
-                            models.getAiOrganizationSettingsModel(),
-                        aiOrganizationProviderCredentialModel:
-                            models.getAiOrganizationProviderCredentialModel(),
-                        aiModelCatalog,
-                    }),
-                    lightdashConfig: context.lightdashConfig,
-                }),
             projectHomepageService: ({
                 models,
                 repository,
@@ -952,8 +912,6 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                         models.getOrganizationDesignModel(),
                     appGenerateService:
                         repository.getAppGenerateService<AppGenerateService>(),
-                    aiAgentMemoryModel:
-                        models.getAiAgentMemoryModel<AiAgentMemoryModel>(),
                     aiAgentDocumentModel:
                         models.getAiAgentDocumentModel<AiAgentDocumentModel>(),
                     aiAgentSkillModel:
@@ -1054,8 +1012,6 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                 new AiAgentAdminService({
                     analytics: context.lightdashAnalytics,
                     aiAgentModel: models.getAiAgentModel(),
-                    aiAgentMemoryModel:
-                        models.getAiAgentMemoryModel<AiAgentMemoryModel>(),
                     aiAgentReviewClassifierModel:
                         models.getAiAgentReviewClassifierModel<AiAgentReviewClassifierModel>(),
                     aiAgentReviewNotificationModel:
@@ -1942,8 +1898,6 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     encryptionUtil: utils.getEncryptionUtil(),
                     aiThreadFileModel: new AiThreadFileModel({ database }),
                 }),
-            aiAgentMemoryModel: ({ database }) =>
-                new AiAgentMemoryModel({ database }),
             aiAgentDocumentModel: ({ database }) =>
                 new AiAgentDocumentModel({ database }),
             aiThreadFileModel: ({ database }) =>
@@ -2088,8 +2042,6 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     context.serviceRepository.getIncrementalDbtCompileService<IncrementalDbtCompileService>(),
                 dataAppAnalysisService:
                     context.serviceRepository.getDataAppAnalysisService<DataAppAnalysisService>(),
-                aiAgentMemoryService:
-                    context.serviceRepository.getAiAgentMemoryService<AiAgentMemoryService>(),
                 aiWritebackService:
                     context.serviceRepository.getAiWritebackService<AiWritebackService>(),
                 aiDeepResearchService:

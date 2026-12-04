@@ -30,7 +30,7 @@ import {
     type HubspotRecordColumn,
     type HubspotSearchObject,
 } from './api';
-import { toHubspotPropertyName } from './model';
+import { toHubspotPropertyName } from './catalog';
 
 const PROPERTY_NAME = /^[a-z][a-z0-9_]*$/;
 

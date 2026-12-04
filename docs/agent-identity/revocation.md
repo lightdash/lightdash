@@ -419,7 +419,7 @@ mid-job, a real NATS broker, or a materialization refused after its query finish
 - Long-running agent pipelines (data apps, deep research, onboarding), and the
   compile job that a person-marker writeback preview queues. The connection
   compile checks above do not establish coverage for that person-marker path.
-- Agent memory jobs and the background jobs that generate artifacts (the delivery
+- Background jobs that generate artifacts (the delivery
   of chart images to Slack is covered).
 - Queries and exports that an agent starts, where they are not already checked
   against a grant.

@@ -101,7 +101,6 @@
         "@langchain/**",
         "@mastra/**",
         "ai",
-        "autoevals",
         "e2b"
       ]
     },

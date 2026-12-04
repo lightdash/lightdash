@@ -4,17 +4,17 @@ import {
     TimeFrames,
 } from '@lightdash/common';
 import {
-    ALL_PUSHDOWN_REFUSED,
     getIsoDateInTimeZone,
+    REPORTS_PUSHDOWN,
     type LiveQuery,
 } from '../../sdk';
 import { toGoogleApiError } from '../google/errors';
-import { compileGa4Query, GA4_PERIOD_FORMATS } from './compile';
 import {
     GA4_DATE_FILTERS,
     GA4_METRIC_FILTERS,
     GA4_STRING_FILTERS,
-} from './model';
+} from './catalog';
+import { compileGa4Query, GA4_PERIOD_FORMATS } from './compile';
 import {
     GA4_MAX_QUERY_ROWS,
     ga4RequestSchema,
@@ -61,7 +61,7 @@ export const ga4Query: LiveQuery<ApiConnectorType.GA4, Ga4Request> = {
             ],
             timezone: 'fixed',
         },
-        pushdown: ALL_PUSHDOWN_REFUSED,
+        pushdown: REPORTS_PUSHDOWN,
     },
     limits: {
         timeoutMs: 30_000,

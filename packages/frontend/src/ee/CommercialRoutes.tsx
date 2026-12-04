@@ -234,10 +234,6 @@ const COMMERCIAL_AI_AGENTS_ROUTES: RouteObject[] = [
         element: <Navigate to="/generalSettings/ai/agents" replace />,
     },
     {
-        path: '/ai-agents/admin/memories',
-        element: <Navigate to="/generalSettings/ai/memories" replace />,
-    },
-    {
         path: '/ai-agents/admin/reviews',
         element: <Navigate to="/generalSettings/ai/issues" replace />,
     },
@@ -325,16 +321,6 @@ const COMMERCIAL_AI_AGENTS_ROUTES: RouteObject[] = [
                 },
             },
             {
-                path: 'memories/:slug',
-                lazy: async () => {
-                    const AiAgentMemoryPage = await loadLazyRouteDefault(
-                        './pages/AiAgents/AiAgentMemoryPage',
-                        () => import('./pages/AiAgents/AiAgentMemoryPage'),
-                    );
-                    return { Component: AiAgentMemoryPage };
-                },
-            },
-            {
                 path: 'deep-research/:runUuid',
                 lazy: async () => {
                     const DeepResearchRunRedirectPage =
@@ -344,16 +330,6 @@ const COMMERCIAL_AI_AGENTS_ROUTES: RouteObject[] = [
                                 import('./pages/AiAgents/DeepResearchRunRedirectPage'),
                         );
                     return { Component: DeepResearchRunRedirectPage };
-                },
-            },
-            {
-                path: ':agentUuid/memories/:slug',
-                lazy: async () => {
-                    const AiAgentMemoryPage = await loadLazyRouteDefault(
-                        './pages/AiAgents/AiAgentMemoryPage',
-                        () => import('./pages/AiAgents/AiAgentMemoryPage'),
-                    );
-                    return { Component: AiAgentMemoryPage };
                 },
             },
             {

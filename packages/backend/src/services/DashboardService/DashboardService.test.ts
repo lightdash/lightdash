@@ -25,6 +25,7 @@ import {
     type DashboardControlRef,
     type DashboardFilterRule,
     type DashboardParameterControl,
+    type DashboardTile,
     type Explore,
     type UpdateDashboard,
 } from '@lightdash/common';
@@ -912,6 +913,96 @@ describe('DashboardService', () => {
                     { projectUuid: dashboard.projectUuid },
                 ),
             ).rejects.toThrowError(ForbiddenError);
+        });
+    });
+
+    describe('saves on a dashboard with a composer chart tile', () => {
+        const embedWriteAccount = {
+            isJwtUser: () => true,
+            embedWriteUser: user,
+            authentication: {
+                type: 'jwt',
+                data: {
+                    content: { type: 'dashboard' },
+                    writeActions: { spaceUuid: dashboard.spaceUuid },
+                },
+            },
+        } as unknown as Account;
+        const composerTile: DashboardTile = {
+            uuid: 'composer-tile',
+            type: DashboardTileTypes.COMPOSER_CHART,
+            x: 6,
+            y: 12,
+            h: 9,
+            w: 15,
+            tabUuid: 'tab-2',
+            properties: {
+                title: 'Renamed',
+                hideTitle: true,
+                composerChartUuid: 'composer-chart',
+                chartName: 'Composer chart',
+            },
+        };
+        const dashboardWithComposerTile = {
+            ...dashboard,
+            tiles: [...dashboard.tiles, composerTile],
+        };
+        const saveWithoutComposerTile = (
+            account: Account,
+            clientShowsComposerChartTiles: boolean,
+        ) =>
+            service.updateFromAccount(
+                account,
+                dashboard.uuid,
+                {
+                    tiles: dashboard.tiles,
+                    filters: dashboard.filters,
+                    tabs: [{ uuid: 'tab-2', name: 'Tab 2', order: 0 }],
+                },
+                {
+                    projectUuid: dashboard.projectUuid,
+                    clientShowsComposerChartTiles,
+                },
+            );
+        const getSavedTiles = () =>
+            (
+                dashboardModel.addVersion.mock.calls as unknown as [
+                    string,
+                    { tiles: DashboardTile[] },
+                ][]
+            )[0][1].tiles;
+
+        beforeEach(() => {
+            dashboardModel.getByIdOrSlug.mockResolvedValue(
+                dashboardWithComposerTile,
+            );
+        });
+        afterEach(() => {
+            dashboardModel.getByIdOrSlug.mockImplementation(
+                async () => dashboard,
+            );
+        });
+
+        test('keeps the tile a client was not shown, and leaves it out of the response', async () => {
+            const saved = await saveWithoutComposerTile(
+                embedWriteAccount,
+                false,
+            );
+
+            expect(getSavedTiles()).toEqual(dashboardWithComposerTile.tiles);
+            expect(saved.tiles).toEqual(dashboard.tiles);
+        });
+
+        test('removes the tile when the client was shown it', async () => {
+            await saveWithoutComposerTile(embedWriteAccount, true);
+
+            expect(getSavedTiles()).toEqual(dashboard.tiles);
+        });
+
+        test('removes the tile on a save outside an embed, whatever the client', async () => {
+            await saveWithoutComposerTile(fromSession(user, 'session'), false);
+
+            expect(getSavedTiles()).toEqual(dashboard.tiles);
         });
     });
 

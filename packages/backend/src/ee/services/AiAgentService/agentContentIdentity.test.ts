@@ -19,9 +19,7 @@ describe('in-app runtime content identity', () => {
             const getFlag = vi.fn().mockResolvedValue({ enabled });
             const service = new AiAgentService({
                 lightdashConfig: { ai: {} },
-                aiOrganizationSettingsService: {
-                    isAiAgentMemoryEnabled: vi.fn().mockResolvedValue(false),
-                },
+                aiOrganizationSettingsService: {},
                 featureFlagService: { get: getFlag },
                 agentPermissionService: {
                     loadRequest: vi.fn().mockResolvedValue({

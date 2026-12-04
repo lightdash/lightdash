@@ -217,6 +217,10 @@ import {
     lockCompilePublication,
     markCompilePublished,
 } from '../../scheduler/compileShutdown';
+import {
+    BoltSearchService,
+    countExploreIndexRows,
+} from '../../services/BoltSearchService/BoltSearchService';
 import { type StoredPreAggregateRefresh } from '../../services/ProjectService/preAggregateRefresh';
 import { wrapSentryTransaction, wrapSentryTransactionSync } from '../../utils';
 import { AwsWebIdentityResolver } from '../../utils/awsWebIdentity/AwsWebIdentityResolver';
@@ -333,6 +337,7 @@ export type ProjectModelArguments = {
     lightdashConfig: LightdashConfig;
     encryptionUtil: EncryptionUtil;
     googleIdentityTokenSource?: GoogleIdentityTokenSource;
+    boltSearchService?: BoltSearchService;
 };
 
 const CACHED_EXPLORES_PG_LOCK_NAMESPACE = 1;
@@ -610,8 +615,12 @@ export class ProjectModel {
     readonly awsWebIdentity: AwsWebIdentityResolver;
     readonly bigqueryWorkloadIdentity: BigqueryWorkloadIdentityResolver;
 
+    private readonly boltSearchService: BoltSearchService;
+
     constructor(args: ProjectModelArguments) {
         this.database = args.database;
+        this.boltSearchService =
+            args.boltSearchService ?? new BoltSearchService();
         this.lightdashConfig = args.lightdashConfig;
         this.encryptionUtil = args.encryptionUtil;
         this.connectionRouter = new WarehouseConnectionRouter({
@@ -1502,7 +1511,7 @@ export class ProjectModel {
         if (orgs.length === 0) {
             throw new NotFoundError('Cannot find organization');
         }
-        return this.database.transaction(async (trx) => {
+        const projectUuid = await this.database.transaction(async (trx) => {
             const projectSlug = await generateUniqueProjectSlug(
                 trx,
                 orgs[0].organization_id,
@@ -1597,6 +1606,13 @@ export class ProjectModel {
 
             return project.project_uuid;
         });
+
+        await this.boltSearchService.indexAsync({
+            projectUuid,
+            source: 'ProjectModel.createWithOptionalCredentials',
+        });
+
+        return projectUuid;
     }
 
     async updateProjectDefaults(
@@ -4082,6 +4098,14 @@ export class ProjectModel {
                         individualCachedExplores.push(...saved);
                     }
 
+                    await this.boltSearchService.indexAsync({
+                        projectUuid,
+                        kinds: ['explore', 'field'],
+                        source: 'ProjectModel.saveExploresToCache',
+                        rows: countExploreIndexRows(exploresToSave),
+                        trx,
+                    });
+
                     if (playgroundBundleVersion !== undefined) {
                         await trx(ProjectTableName)
                             .where('project_uuid', projectUuid)
@@ -4224,8 +4248,10 @@ export class ProjectModel {
                     let savedBytes = 0;
                     const stagedNames = new Set<string>();
                     const stagedNameOrder: string[] = [];
+                    let indexRows = 0;
                     const sizedRows = async function* sizedRowsGenerator() {
                         for await (const explore of explores) {
+                            indexRows += countExploreIndexRows([explore]);
                             if (!stagedNames.has(explore.name)) {
                                 stagedNames.add(explore.name);
                                 stagedNameOrder.push(explore.name);
@@ -4378,6 +4404,14 @@ export class ProjectModel {
                             };
                         });
                     markCompilePublished();
+
+                    await this.boltSearchService.indexAsync({
+                        projectUuid,
+                        kinds: ['explore', 'field'],
+                        source: 'ProjectModel.saveExploreStreamToCache',
+                        rows: indexRows,
+                    });
+
                     const swapDurationMs = Math.round(
                         performance.now() - swapStartedAt,
                     );
@@ -4623,11 +4657,13 @@ export class ProjectModel {
                     const stagedNameOrder: string[] = [];
                     const stagedPositions = new Map<string, number>();
                     let stagedCount = 0;
+                    let indexRows = 0;
                     const sizedRows = async function* sizedRowsGenerator() {
                         for await (const {
                             explore,
                             warehouseConnectionUuid,
                         } of explores) {
+                            indexRows += countExploreIndexRows([explore]);
                             const stagedBinding = stagedBindings.get(
                                 explore.name,
                             );
@@ -4885,6 +4921,14 @@ export class ProjectModel {
                         naming.onPublished?.(namedExplores);
                     }
                     markCompilePublished();
+
+                    await this.boltSearchService.indexAsync({
+                        projectUuid,
+                        kinds: ['explore', 'field'],
+                        source: 'ProjectModel.saveMultiConnectionExplores',
+                        rows: indexRows,
+                    });
+
                     const cachedExploreUuidsByName = new Map(
                         promotedRows.map(
                             ({
@@ -7377,7 +7421,7 @@ export class ProjectModel {
             `Copying content from ${projectUuid} to ${previewProjectUuid}`,
         );
 
-        return this.database.transaction(async (trx) => {
+        const duplicated = await this.database.transaction(async (trx) => {
             const [previewProject] = await trx('projects').where(
                 'project_uuid',
                 previewProjectUuid,
@@ -8777,6 +8821,13 @@ export class ProjectModel {
                 })),
             };
         });
+
+        await this.boltSearchService.indexAsync({
+            projectUuid: previewProjectUuid,
+            source: 'ProjectModel.duplicateContent',
+        });
+
+        return duplicated;
     }
 
     async getPreviewAiAgentUuid({
@@ -8963,6 +9014,13 @@ export class ProjectModel {
             });
         });
 
+        await this.boltSearchService.indexAsync({
+            projectUuid,
+            kinds: ['explore', 'field'],
+            source: 'ProjectModel.createVirtualView',
+            rows: countExploreIndexRows([virtualView]),
+        });
+
         return virtualView;
     }
 
@@ -9014,6 +9072,13 @@ export class ProjectModel {
                 .andWhere('name', exploreName);
         });
 
+        await this.boltSearchService.indexAsync({
+            projectUuid,
+            kinds: ['explore', 'field'],
+            source: 'ProjectModel.updateVirtualView',
+            rows: countExploreIndexRows([translatedToExplore]),
+        });
+
         return translatedToExplore;
     }
 
@@ -9025,6 +9090,12 @@ export class ProjectModel {
                 .whereRaw("explore->>'type' = ?", [ExploreType.VIRTUAL])
                 .andWhere('name', name)
                 .delete();
+        });
+
+        await this.boltSearchService.indexAsync({
+            projectUuid,
+            kinds: ['explore', 'field'],
+            source: 'ProjectModel.deleteVirtualView',
         });
     }
 
@@ -9071,6 +9142,13 @@ export class ProjectModel {
                 });
             }
         });
+
+        await this.boltSearchService.indexAsync({
+            projectUuid,
+            kinds: ['explore', 'field'],
+            source: 'ProjectModel.saveExternalSourceExplore',
+            rows: countExploreIndexRows([explore]),
+        });
     }
 
     async deleteExternalSourceExplores(
@@ -9085,6 +9163,12 @@ export class ProjectModel {
                 .whereRaw("explore->>'type' = ?", [ExploreType.EXTERNAL_SOURCE])
                 .whereIn('name', names)
                 .delete();
+        });
+
+        await this.boltSearchService.indexAsync({
+            projectUuid,
+            kinds: ['explore', 'field'],
+            source: 'ProjectModel.deleteExternalSourceExplores',
         });
     }
 
@@ -9137,6 +9221,14 @@ export class ProjectModel {
         await (outerTrx
             ? replace(outerTrx)
             : this.database.transaction(replace));
+
+        await this.boltSearchService.indexAsync({
+            projectUuid,
+            kinds: ['explore', 'field'],
+            source: 'ProjectModel.replaceApiSourceExplores',
+            rows: countExploreIndexRows(explores),
+            trx: outerTrx,
+        });
     }
 
     /** Which of these explore names belong to something other than this live source. */
@@ -9260,6 +9352,12 @@ export class ProjectModel {
                 ])
                 .delete();
         });
+
+        await this.boltSearchService.indexAsync({
+            projectUuid,
+            kinds: ['explore', 'field'],
+            source: 'ProjectModel.deleteCachedExplores',
+        });
     }
 
     async deleteApiSourceExplores(
@@ -9273,6 +9371,12 @@ export class ProjectModel {
                 projectUuid,
                 connectionUuid,
             );
+        });
+
+        await this.boltSearchService.indexAsync({
+            projectUuid,
+            kinds: ['explore', 'field'],
+            source: 'ProjectModel.deleteApiSourceExplores',
         });
     }
 

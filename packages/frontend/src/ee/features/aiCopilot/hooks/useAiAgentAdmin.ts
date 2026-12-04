@@ -2,8 +2,6 @@ import {
     isApiError,
     type AiAgentAdminEvalFilters,
     type AiAgentAdminFilters,
-    type AiAgentAdminMemoryFilters,
-    type AiAgentAdminMemorySort,
     type AiAgentAdminSort,
     type AiAgentReviewItemSummary,
     type AiAgentReviewItemStatus,
@@ -11,7 +9,6 @@ import {
     type ApiAiAgentAdminConversationsResponse,
     type ApiAiAgentAdminEvalPromptsResponse,
     type ApiAiAgentAdminEvalsResponse,
-    type ApiAiAgentAdminMemoriesResponse,
     type ApiAiAgentAdminPromptActivityResponse,
     type ApiAiAgentReviewItemActivityResponse,
     type ApiAiAgentReviewItemPrDiffResponse,
@@ -197,67 +194,6 @@ export const useAiAgentAdminEvalPrompts = (evalUuid: string | undefined) => {
         queryFn: () => getAiAgentAdminEvalPrompts(lightdashApi, evalUuid!),
         enabled: !!evalUuid,
         staleTime: 30 * 1000,
-    });
-};
-
-export type AiAgentAdminMemoriesArgs = {
-    filters: AiAgentAdminMemoryFilters;
-    sort: AiAgentAdminMemorySort;
-    pagination: {
-        pageSize?: number;
-        page?: number;
-    };
-};
-
-const getAiAgentAdminMemories = async (
-    lightdashApi: LightdashApi,
-    args: AiAgentAdminMemoryFilters & {
-        sortField: AiAgentAdminMemorySort['field'];
-        sortDirection: AiAgentAdminMemorySort['direction'];
-    } & {
-        pageSize?: number;
-        page?: number;
-    },
-) => {
-    const params = createQueryString(args);
-    return lightdashApi<ApiAiAgentAdminMemoriesResponse['results']>({
-        version: 'v1',
-        url: `/aiAgents/admin/memories?${params}`,
-        method: 'GET',
-        body: undefined,
-    });
-};
-
-export const useInfiniteAiAgentAdminMemories = (
-    args: AiAgentAdminMemoriesArgs,
-    infinityQueryOpts: UseInfiniteQueryOptions<
-        ApiAiAgentAdminMemoriesResponse['results'],
-        ApiError
-    > = {},
-) => {
-    const lightdashApi = useLightdashApi();
-    return useInfiniteQuery<
-        ApiAiAgentAdminMemoriesResponse['results'],
-        ApiError
-    >({
-        queryKey: ['ai-agent-admin-memories', args],
-        queryFn: ({ pageParam }) =>
-            getAiAgentAdminMemories(lightdashApi, {
-                ...args.filters,
-                sortField: args.sort.field,
-                sortDirection: args.sort.direction,
-                ...args.pagination,
-                page: (pageParam as number) ?? 1,
-            }),
-        getNextPageParam: (lastPage) => {
-            if (lastPage.pagination) {
-                return lastPage.pagination.page <
-                    lastPage.pagination.totalPageCount
-                    ? lastPage.pagination.page + 1
-                    : undefined;
-            }
-        },
-        ...infinityQueryOpts,
     });
 };
 

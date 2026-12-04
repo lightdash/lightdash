@@ -50,9 +50,6 @@ import {
     type AgentActorSurface,
     type AgentSuggestionsResponseSource,
     type AgentSuggestionsSource,
-    type AiAgentMemoryConsolidationTrigger,
-    type AiAgentMemoryScope,
-    type AiAgentMemoryStatus,
     type AiAgentReviewItemStatus,
     type AiAgentReviewItemWritebackBlockedReason,
     type AiAgentReviewItemWritebackStrategy,
@@ -4517,153 +4514,6 @@ export type AiAgentReviewEvent =
     | AiAgentReviewItemWritebackCompletedEvent
     | AiAgentReviewItemWritebackFailedEvent;
 
-export type AiAgentMemoryGeneratedEvent = BaseTrack & {
-    event: 'ai_agent_memory.generated';
-    anonymousId: string;
-    properties: {
-        organizationId: string;
-        projectId: string;
-        agentId: string | null;
-        memoryId: string;
-        channel: 'web' | 'slack';
-        isRedistill: boolean;
-        scope: AiAgentMemoryScope;
-        objectCount: number;
-        unresolvedObjectCount: number;
-    };
-};
-
-export type AiAgentMemoryGenerationFailedEvent = BaseTrack & {
-    event: 'ai_agent_memory.generation_failed';
-    anonymousId: string;
-    properties: {
-        organizationId: string;
-        projectId: string;
-        agentId: string | null;
-        channel: 'web' | 'slack';
-        failureStage: 'distillation' | 'persistence';
-        errorType: string;
-    };
-};
-
-export type AiAgentMemoryPromotionNominatedEvent = BaseTrack & {
-    event: 'ai_agent_memory.promotion_nominated';
-    userId: string;
-    properties: {
-        organizationId: string;
-        projectId: string;
-        memoryId: string;
-    };
-};
-
-export type AiAgentMemoryPromotionAuthoringFailedEvent = BaseTrack & {
-    event: 'ai_agent_memory.promotion_authoring_failed';
-    userId: string;
-    properties: {
-        organizationId: string;
-        projectId: string;
-        memoryId: string;
-        attempts: number;
-        reasons: string[];
-    };
-};
-
-export type AiAgentMemoryCitedEvent = BaseTrack & {
-    event: 'ai_agent_memory.cited';
-    userId: string;
-    properties: {
-        organizationId: string;
-        projectId: string;
-        agentId: string;
-        memoryId: string;
-        citationCount: number;
-        channel: 'web' | 'slack';
-    };
-};
-
-export type AiAgentMemoryViewedEvent = BaseTrack & {
-    event: 'ai_agent_memory.viewed';
-    userId: string;
-    properties: {
-        organizationId: string;
-        projectId: string;
-        agentId: string | null;
-        memoryId: string;
-        status: AiAgentMemoryStatus;
-        provenanceType: 'source_thread' | 'consolidated';
-    };
-};
-
-/**
- * The consolidation pass is scheduled work, so the organization is the actor.
- * Memory text, titles, terms, object names, slugs and operation reasons never
- * leave the process: only identifiers, counts and closed enumerations do.
- */
-export type AiAgentMemoryConsolidatedEvent = BaseTrack & {
-    event: 'ai_agent_memory.consolidated';
-    anonymousId: string;
-    properties: {
-        organizationId: string;
-        projectId: string;
-        ownerUserId: string;
-        trigger: AiAgentMemoryConsolidationTrigger;
-        // `applied` is impossible on a dry run, so a query that counts curation
-        // stays correct even if it ignores `dryRun`.
-        outcome: 'applied' | 'proposed' | 'no_operations';
-        dryRun: boolean;
-        inputCount: number;
-        mergeCount: number;
-        promoteCount: number;
-        supersedeCount: number;
-        retireCount: number;
-        rejectedCount: number;
-        // Promotion nominations: how many `project`-scope rows curation saw, how
-        // many merges kept that scope, and how many merges silently dropped it.
-        projectScopeInputCount: number;
-        projectScopeMergeCount: number;
-        scopeDowngradedMergeCount: number;
-    };
-};
-
-export type AiAgentMemoryConsolidationFailedEvent = BaseTrack & {
-    event: 'ai_agent_memory.consolidation_failed';
-    anonymousId: string;
-    properties: {
-        organizationId: string;
-        projectId: string;
-        ownerUserId: string;
-        trigger: AiAgentMemoryConsolidationTrigger;
-        dryRun: boolean;
-        failureStage: 'selection' | 'consolidation' | 'persistence';
-        errorType: string;
-    };
-};
-
-/** A partition that never reached the curator, kept apart from an empty run. */
-export type AiAgentMemoryConsolidationSkippedEvent = BaseTrack & {
-    event: 'ai_agent_memory.consolidation_skipped';
-    anonymousId: string;
-    properties: {
-        organizationId: string;
-        projectId: string;
-        ownerUserId: string;
-        trigger: AiAgentMemoryConsolidationTrigger;
-        reason: 'clean' | 'catalog_unavailable' | 'objects_unresolved';
-        inputCount: number;
-    };
-};
-
-export type AiAgentMemoryEvent =
-    | AiAgentMemoryGeneratedEvent
-    | AiAgentMemoryGenerationFailedEvent
-    | AiAgentMemoryPromotionNominatedEvent
-    | AiAgentMemoryPromotionAuthoringFailedEvent
-    | AiAgentMemoryCitedEvent
-    | AiAgentMemoryViewedEvent
-    | AiAgentMemoryConsolidatedEvent
-    | AiAgentMemoryConsolidationFailedEvent
-    | AiAgentMemoryConsolidationSkippedEvent;
-
 export type AiRouterConfigUpdatedEvent = BaseTrack & {
     event: 'ai_router.config_updated';
     userId: string;
@@ -5332,7 +5182,6 @@ type TypedEvent =
     | AiAgentReviewEvent
     | AiAgentThreadDumpDownloadedEvent
     | AiAgentPromptInputRequestClassifiedEvent
-    | AiAgentMemoryEvent
     | AiRouterConfigUpdatedEvent
     | AiRouterInstructionsUpdatedEvent
     | AiRouterMessageRoutedEvent

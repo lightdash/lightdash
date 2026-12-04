@@ -5,9 +5,15 @@ import {
     type ExternalConnectionApiSource,
     type MetricQuery,
 } from '@lightdash/common';
+import { toLiveColumnKey } from './catalog/catalog';
 import { buildLiveExplores, compileLiveMetricQuery } from './explores/build';
-import { getLiveSourceModels } from './explores/source';
+import { getLiveSourceCatalog, getLiveSourceModels } from './explores/source';
 import { extendLiveModel, findAccessRule } from './integration';
+import {
+    HUBSPOT_DEAL_PROPERTIES,
+    HUBSPOT_OWNER_PROPERTIES,
+    HUBSPOT_OWNERS,
+} from './integrations/hubspot/hubspot.fixtures';
 import { connectLiveSource } from './liveSource.mock';
 import {
     getLiveIntegration,
@@ -31,6 +37,49 @@ const SAMPLE_METADATA: Partial<Record<ApiConnectorType, unknown>> = {
                 id: 'tblAbCdEfGhIjKlMn',
                 name: 'Tickets',
                 fields: [{ id: 'fld1', name: 'Name', type: 'singleLineText' }],
+            },
+        ],
+    },
+};
+
+/** What a Refresh stores for an integration whose scan adds to its catalog. */
+const CATALOG_METADATA: Partial<Record<ApiConnectorType, unknown>> = {
+    [ApiConnectorType.HYDRA]: {
+        objects: [
+            {
+                id: 'Invoice',
+                label: 'Invoices',
+                recordIdField: 'id',
+                fields: [
+                    { id: 'id', label: 'ID', type: 'string', system: false },
+                    {
+                        id: 'AmountUsd',
+                        label: 'Amount',
+                        type: 'number',
+                        system: false,
+                    },
+                    {
+                        id: 'record_count',
+                        label: 'Record count',
+                        type: 'string',
+                        system: false,
+                    },
+                ],
+            },
+        ],
+    },
+    [ApiConnectorType.HUBSPOT]: {
+        properties: {
+            deals: HUBSPOT_DEAL_PROPERTIES,
+            contacts: HUBSPOT_OWNER_PROPERTIES,
+        },
+        owners: HUBSPOT_OWNERS,
+        customObjects: [
+            {
+                objectTypeId: '2-123456',
+                name: 'subscriptions',
+                label: 'Subscriptions',
+                properties: HUBSPOT_DEAL_PROPERTIES,
             },
         ],
     },
@@ -161,6 +210,57 @@ describe.each(Object.values(SAMPLE_SETTINGS))(
                 expect(integration.model.extend).toBeDefined();
             }
             expect(new Set(names).size).toBe(names.length);
+        });
+
+        test('builds its explores from its catalog, keyed by the vendor key', () => {
+            const { catalog } = integration.model;
+            expect(catalog.kind).toBe(integration.catalog.kind);
+            const metadata =
+                CATALOG_METADATA[settings.connector] ??
+                SAMPLE_METADATA[settings.connector];
+            const state = {
+                scan: metadata
+                    ? { at: '2026-11-06T12:00:00Z', metadata }
+                    : null,
+            };
+            const sourceCatalog = getLiveSourceCatalog(
+                settings.connector,
+                state,
+            );
+            const tableNames = sourceCatalog.tables.map(({ name }) => name);
+            expect(new Set(tableNames).size).toBe(tableNames.length);
+            sourceCatalog.tables.forEach((table) => {
+                const keys = table.columns.map(({ key }) => key);
+                expect(new Set(keys).size).toBe(keys.length);
+                // Mechanical normalization only, plus a suffix on a collision
+                table.columns.forEach(({ key, vendorKey }) => {
+                    expect(key).toMatch(
+                        new RegExp(`^${toLiveColumnKey(vendorKey)}(_\\d+)?$`),
+                    );
+                });
+            });
+            if (CATALOG_METADATA[settings.connector]) {
+                expect(sourceCatalog.tables.length).toBeGreaterThan(
+                    catalog.tables.length,
+                );
+            }
+            const models = getLiveSourceModels(settings.connector, state);
+            expect(models.length).toBeGreaterThan(0);
+            models.forEach(({ definition }) => {
+                const table = sourceCatalog.tables.find(
+                    ({ name }) => name === definition.table,
+                );
+                expect(table).toBeDefined();
+                [...definition.dimensions, ...definition.metrics].forEach(
+                    (field) => {
+                        expect(
+                            table?.columns.find(
+                                ({ key }) => key === field.column,
+                            )?.vendorKey,
+                        ).toBe(field.apiName);
+                    },
+                );
+            });
         });
 
         test('refuses a limit that is not a positive number before calling', async () => {

@@ -52,6 +52,7 @@ const setup = ({
     const thread = { uuid: THREAD_UUID, user: { uuid: owner.userUuid } };
     const ai = {
         getIsCopilotEnabled: vi.fn(async () => copilotEnabled),
+        assertDemoVisitorThreadAccess: vi.fn(async () => undefined),
         getThreadForAuthorized: vi.fn(),
         createThreadForAgent: vi.fn(),
         createMessageForAuthorized: vi.fn(),
@@ -201,6 +202,20 @@ describe('SemanticStudioChatService', () => {
     });
 
     describe('who may use a conversation', () => {
+        it('refuses another demo visitor before reading the thread', async () => {
+            const { service, ai } = setup();
+            const notFound = new NotFoundError('Thread not found');
+            ai.assertDemoVisitorThreadAccess.mockRejectedValueOnce(notFound);
+
+            await expect(service.getThread(owner, ref)).rejects.toBe(notFound);
+            expect(ai.assertDemoVisitorThreadAccess).toHaveBeenCalledWith(
+                owner,
+                'agent-uuid',
+                THREAD_UUID,
+            );
+            expect(ai.getThreadForAuthorized).not.toHaveBeenCalled();
+        });
+
         it('lets its owner in when they can use Studio', async () => {
             const { service, ai, authorized } = setup();
 

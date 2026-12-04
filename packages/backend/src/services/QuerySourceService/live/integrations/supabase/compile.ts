@@ -21,7 +21,7 @@ import {
     toAbsoluteDateRange,
     type LiveCompiledRequest,
 } from '../../sdk';
-import { SUPABASE_SET_FILTERS } from './model';
+import { SUPABASE_SET_FILTERS } from './catalog';
 import { type SupabaseFilter, type SupabaseRequest } from './run';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
