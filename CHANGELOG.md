@@ -1,3 +1,16 @@
+# [3.519.0](https://github.com/lightdash/lightdash/compare/3.518.6...3.519.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **visualization:** keep top and bottom legends off the plot and axis title ([#34128](https://github.com/lightdash/lightdash/issues/34128)) ([0e45a2a](https://github.com/lightdash/lightdash/commit/0e45a2af31d1131a520c06c83dc53cd53d8cbb7f))
+
+
+### Features
+
+* **visualization:** chevrons for the scrolling legend page arrows ([#34130](https://github.com/lightdash/lightdash/issues/34130)) ([9f38fe1](https://github.com/lightdash/lightdash/commit/9f38fe170e13f8e22cca976462d696510b5dd57e))
+* **visualization:** dashed grid lines on line, area and scatter charts ([#34129](https://github.com/lightdash/lightdash/issues/34129)) ([cfa1e2b](https://github.com/lightdash/lightdash/commit/cfa1e2b2ce08d69112626e40c37537fa3b845673))
+
 ## [3.518.6](https://github.com/lightdash/lightdash/compare/3.518.5...3.518.6) (2026-12-04)
 
 
