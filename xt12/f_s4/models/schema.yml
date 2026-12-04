@@ -2,7 +2,6 @@ version: 2
 models:
   - name: f4_plan
     description: f_s4 f4_plan (reads jaffle.plan)
-    meta:
     columns:
       - name: id
         meta:

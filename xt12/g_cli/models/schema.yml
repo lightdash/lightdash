@@ -28,7 +28,6 @@ models:
             total_amount: { type: sum }
   - name: customers
     description: g_cli customers (reads jaffle.customers)
-    meta:
     columns:
       - name: customer_id
         meta:
