@@ -1,14 +1,18 @@
 import { z } from 'zod';
 import {
     AIRTABLE_BASE_ID,
+    AMPLITUDE_AUTH_HEADER,
     getHubspotReadScopes,
     HUBSPOT_CUSTOM_OBJECT_SCOPES,
     HUBSPOT_OBJECTS,
     HUBSPOT_OWNERS_SCOPE,
     isPylonCustomObjectType,
     isSentrySlug,
+    MIXPANEL_AUTH_HEADER,
     PYLON_MAX_CUSTOM_OBJECT_TYPES,
     SENTRY_MAX_PROJECTS,
+    STATSIG_API_KEY_HEADER,
+    SUPABASE_AUTH_HEADER,
     type ApiSourceOf,
     type ExternalConnectionApiSource,
 } from '../ee/externalConnections/types';
@@ -44,6 +48,11 @@ type LiveIntegrationCatalogFields<C extends ApiConnectorType> = {
     scopes?: readonly string[];
     /** Scopes a key can add for more, and what they unlock. */
     optionalScopes?: { scopes: readonly string[]; unlocks: string };
+    /**
+     * The header an `api_key` source sends its key in. Sources created
+     * without the app's form, such as from code, get it from here.
+     */
+    apiKeyHeader?: string;
     /** The settings a source stores; checked against the API type. */
     settings: z.ZodType<ApiSourceOf<C>>;
     /** What one source reads, shown wherever it is listed. */
@@ -271,6 +280,7 @@ export const LIVE_INTEGRATION_CATALOG: {
         agentLabel: 'Amplitude',
         description: 'Events, active users, funnels, retention and sessions',
         setup: 'amplitude',
+        apiKeyHeader: AMPLITUDE_AUTH_HEADER,
         settings: z.object({
             connector: z.literal(ApiConnectorType.AMPLITUDE),
         }),
@@ -284,6 +294,7 @@ export const LIVE_INTEGRATION_CATALOG: {
         agentLabel: 'Mixpanel',
         description: 'Events, saved funnels and retention',
         setup: 'mixpanel',
+        apiKeyHeader: MIXPANEL_AUTH_HEADER,
         settings: z.object({
             connector: z.literal(ApiConnectorType.MIXPANEL),
             projectId: z.string(),
@@ -321,6 +332,7 @@ export const LIVE_INTEGRATION_CATALOG: {
         agentLabel: 'Supabase',
         description: 'Rows of the tables in a Supabase project',
         setup: 'supabase',
+        apiKeyHeader: SUPABASE_AUTH_HEADER,
         settings: z.object({
             connector: z.literal(ApiConnectorType.SUPABASE),
         }),
@@ -379,6 +391,7 @@ export const LIVE_INTEGRATION_CATALOG: {
         agentLabel: 'Statsig',
         description: 'Experiment results, feature gates and metric values',
         setup: 'token',
+        apiKeyHeader: STATSIG_API_KEY_HEADER,
         settings: z.object({
             connector: z.literal(ApiConnectorType.STATSIG),
         }),

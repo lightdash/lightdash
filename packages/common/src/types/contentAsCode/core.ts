@@ -15,6 +15,7 @@ export enum ContentAsCodeType {
     GOOGLE_SHEETS_SYNC = 'google_sheets_sync',
     VIRTUAL_VIEW = 'virtual_view',
     EXTERNAL_CONNECTION = 'external_connection',
+    LIVE_SOURCE = 'live_source',
 }
 
 /**

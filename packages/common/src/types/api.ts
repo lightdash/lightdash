@@ -92,6 +92,7 @@ import type {
     ApiListDataAppVizsResponse,
     ApiListRegistryChartTypesResponse,
     ApiLiveSourceAccessResponse,
+    ApiLiveSourceAsCodeListResponse,
     ApiLiveSourceContentUsageResponse,
     ApiLiveSourceFieldsResponse,
     ApiLiveSourceRefreshResponse,
@@ -1757,6 +1758,7 @@ type ApiResults =
     | ApiVirtualViewAsCodeUpsertResponse['results']
     | ApiExternalConnectionAsCodeListResponse['results']
     | ApiExternalConnectionAsCodeUpsertResponse['results']
+    | ApiLiveSourceAsCodeListResponse['results']
     | ApiLiveSourceContentUsageResponse['results']
     | ApiLiveSourceFieldsResponse['results']
     | ApiLiveSourceRefreshResponse['results']

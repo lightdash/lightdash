@@ -409,6 +409,7 @@ export type LiveHttpResponse = {
 export type LiveConnectionCheck = {
     type: ExternalConnectionAuthType;
     origin: string;
+    /** Absent until someone signs in, as on a source created from a file. */
     oauthTokenUrl?: string | null;
 };
 

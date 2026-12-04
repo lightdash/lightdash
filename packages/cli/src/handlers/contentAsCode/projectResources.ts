@@ -8,6 +8,7 @@ import {
     type ExternalConnectionAsCode,
     type GoogleSheetsSyncAsCode,
     type HomepageAsCode,
+    type LiveSourceAsCode,
     type ScheduledDeliveryAsCode,
     type VirtualViewAsCode,
 } from '@lightdash/common';
@@ -111,6 +112,47 @@ export const EXTERNAL_CONNECTION_CODE_RESOURCE: CodeResourceDefinition<ExternalC
                 contentType: ContentAsCodeType.EXTERNAL_CONNECTION,
             }),
         sort: (left, right) => left.slug.localeCompare(right.slug),
+    };
+
+/**
+ * Live sources sit with external connections: one file per live source,
+ * named by the explore prefix model files use in `live_source:`.
+ */
+export const LIVE_SOURCE_CODE_RESOURCE: CodeResourceDefinition<LiveSourceAsCode> =
+    {
+        kind: ContentAsCodeType.LIVE_SOURCE,
+        displayLabel: 'live source',
+        identityLabel: 'slug',
+        scope: 'project',
+        folderName: 'live-sources',
+        acceptedExtensions: ['.yml', '.yaml'],
+        fileName: {
+            strategy: 'identity',
+            fallbackPrefix: 'live-source',
+            extension: '.yml',
+        },
+        dependencies: [],
+        identity: ({ slug }) => slug,
+        displayName: ({ name }) => name,
+        parse: (input, source) =>
+            parseVersionedContentAsCodeDocument<LiveSourceAsCode>({
+                input,
+                source,
+                resourceLabel: 'live source',
+                contentType: ContentAsCodeType.LIVE_SOURCE,
+                identityKey: 'slug',
+            }),
+        sort: (left, right) => left.slug.localeCompare(right.slug),
+        leadingKeys: [
+            'contentType',
+            'version',
+            'slug',
+            'name',
+            'integration',
+            'origin',
+            'authType',
+            'settings',
+        ],
     };
 
 const scheduledResource = <Document extends { slug: string; name: string }>({

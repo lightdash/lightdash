@@ -556,3 +556,26 @@ describe('validateExternalConnectionConfig customHeaders', () => {
         ).not.toThrow();
     });
 });
+
+describe('a sign-in source awaiting its first sign-in', () => {
+    const awaitingSignIn: ValidatableExternalConnectionConfig = {
+        ...base,
+        type: 'oauth_authorization_code',
+        oauthTokenUrl: null,
+        oauthClientId: null,
+    };
+
+    it('needs no client ID or token URL until someone signs in', () => {
+        expect(() =>
+            validateExternalConnectionConfig(awaitingSignIn, true, {
+                awaitingSignIn: true,
+            }),
+        ).not.toThrow();
+    });
+
+    it('needs them once it is signed in', () => {
+        expect(() =>
+            validateExternalConnectionConfig(awaitingSignIn, true),
+        ).toThrow('requires a client ID and token URL');
+    });
+});
