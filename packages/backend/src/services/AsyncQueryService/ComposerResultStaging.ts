@@ -1,5 +1,6 @@
+import { once } from 'es-toolkit/compat';
 import { createWriteStream } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
@@ -12,6 +13,35 @@ const DOWNLOAD_TIMEOUT_MS = 30 * 1000;
 export const MAX_STAGED_BYTES = 1024 ** 3;
 let stagedBytes = 0;
 
+const isOtherLiveProcess = (pid: number) => {
+    if (pid === process.pid) return false;
+    try {
+        return process.kill(pid, 0);
+    } catch (error) {
+        return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+    }
+};
+
+/** A killed process leaves its directories behind. Run before creating any. */
+export const removeAbandonedResults = async () => {
+    const names = await readdir(tmpdir());
+    const abandoned = names.filter((name) => {
+        const [, pid] = name.match(/^composer-results-(\d+)-/) ?? [];
+        return pid !== undefined && !isOtherLiveProcess(Number(pid));
+    });
+    await Promise.all(
+        abandoned.map((name) =>
+            rm(join(tmpdir(), name), { recursive: true, force: true }),
+        ),
+    );
+};
+
+const removeAbandonedResultsOnce = once(() =>
+    removeAbandonedResults().catch((error: unknown) => {
+        Logger.warn('Failed to remove abandoned query results', error);
+    }),
+);
+
 export async function stageComposerResults(
     storage: Pick<S3ResultsFileStorageClient, 'getDownloadStream'>,
     keys: readonly string[],
@@ -19,21 +49,24 @@ export async function stageComposerResults(
     localPathByKey: Record<string, string>;
     cleanup: () => Promise<void>;
 }> {
-    const directory = await mkdtemp(join(tmpdir(), 'composer-results-'));
+    await removeAbandonedResultsOnce();
+    const directory = await mkdtemp(
+        join(tmpdir(), `composer-results-${process.pid}-`),
+    );
     let ownBytes = 0;
     const cleanup = async () => {
+        await rm(directory, { recursive: true, force: true, maxRetries: 3 });
         stagedBytes -= ownBytes;
         ownBytes = 0;
-        await rm(directory, { recursive: true, force: true, maxRetries: 3 });
     };
     const withinBudget = async function* withinBudget(
         source: AsyncIterable<Buffer>,
     ) {
         for await (const chunk of source) {
+            if (stagedBytes + chunk.length > MAX_STAGED_BYTES)
+                throw new Error('Local query results are over their size cap');
             ownBytes += chunk.length;
             stagedBytes += chunk.length;
-            if (stagedBytes > MAX_STAGED_BYTES)
-                throw new Error('Local query results are over their size cap');
             yield chunk;
         }
     };
