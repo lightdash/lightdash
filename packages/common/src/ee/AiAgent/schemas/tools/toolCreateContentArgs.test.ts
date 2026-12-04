@@ -59,6 +59,17 @@ describe.each([
         ]);
     });
 
+    test('lists the keys of each shape when the sent keys fit several', () => {
+        const { tableName, metricQuery, chartConfig, ...sharedKeys } = chart;
+        expect(errorFor(sharedKeys)).toEqual([
+            {
+                path: ['content'],
+                message:
+                    'Several shapes fit. Give valid keys for one: (tiles, tabs) or (tableName, metricQuery)',
+            },
+        ]);
+    });
+
     test('rejects a long string without reading each character', () => {
         const start = performance.now();
         expect(errorFor('x'.repeat(5_000_000))).toHaveLength(1);

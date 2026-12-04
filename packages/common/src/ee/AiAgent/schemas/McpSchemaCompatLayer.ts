@@ -1,6 +1,13 @@
 /* eslint-disable class-methods-use-this */
 import { SchemaCompatLayer } from '@mastra/schema-compat';
-import { uniqBy } from 'es-toolkit/compat';
+import {
+    groupBy,
+    intersection,
+    map,
+    truncate,
+    uniq,
+    uniqBy,
+} from 'es-toolkit/compat';
 import { z } from 'zod';
 import { type ZodType as ZodTypeV3 } from 'zod/v3';
 
@@ -53,39 +60,93 @@ const failsInside = (issues: z.core.$ZodIssue[]): boolean =>
             code === 'invalid_union',
     );
 
-/** The issues of the option the caller meant: the one its discriminator names, else the closest. */
-const getMeantIssues = (
+type UnionIssue = Pick<z.core.$ZodIssueInvalidUnion, 'input' | 'errors'>;
+
+/** The issues of each option the caller may have meant: several when the sent keys fit them equally. */
+const getMeantOptions = (
     union: z.ZodUnion,
-    { input, errors }: Pick<z.core.$ZodIssueInvalidUnion, 'input' | 'errors'>,
-): z.core.$ZodIssue[] => {
+    { input, errors }: UnionIssue,
+): z.core.$ZodIssue[][] => {
     if (union instanceof z.ZodDiscriminatedUnion) {
         const isTagIssue = ({ path }: z.core.$ZodIssue) =>
             path[0] === union.def.discriminator;
-        return (
+        return [
             errors.find((issues) => !issues.some(isTagIssue)) ??
-            errors.flat().filter(isTagIssue)
-        );
+                errors.flat().filter(isTagIssue),
+        ];
     }
-    const [closest] = errors
+    const scored = errors
         .map((issues, index) => ({
             issues,
+            option: union.options[index],
             score: scoreOption(union.options[index], input),
         }))
-        .filter(({ issues }) => failsInside(issues))
-        .sort((a, b) => b.score - a.score);
-    return closest?.issues ?? uniqBy(errors.flat(), 'message');
+        .filter(({ issues }) => failsInside(issues));
+    if (scored.length === 0) return [uniqBy(errors.flat(), 'message')];
+    const topScore = Math.max(...scored.map(({ score }) => score));
+    return scored
+        .filter(({ score }) => score === topScore)
+        .flatMap(({ issues, option }) => {
+            const [issue] = issues;
+            return option instanceof z.ZodUnion &&
+                issue.code === 'invalid_union'
+                ? getMeantOptions(option, { input, errors: issue.errors })
+                : [issues];
+        });
 };
+
+type KeyError = { key: string; message: string };
+
+const toKeyErrors = (issue: z.core.$ZodIssue): KeyError[] =>
+    issue.code === 'unrecognized_keys'
+        ? issue.keys.map((key) => ({
+              key: z.core.toDotPath([...issue.path, key]),
+              message: 'Unrecognized key',
+          }))
+        : [{ key: z.core.toDotPath(issue.path), message: issue.message }];
+
+const MAX_LISTED = 20;
+const MAX_ERROR_LENGTH = 1000;
+
+const joinListed = (items: string[], separator: string): string =>
+    items.length > MAX_LISTED
+        ? [
+              ...items.slice(0, MAX_LISTED),
+              `${items.length - MAX_LISTED} more`,
+          ].join(separator)
+        : items.join(separator);
+
+const describeKeyErrors = (keyErrors: KeyError[]): string =>
+    joinListed(
+        Object.entries(groupBy(keyErrors, 'key')).map(([key, group]) => {
+            const message = joinListed(uniq(map(group, 'message')), ', ');
+            return key ? `${key}: ${message}` : message;
+        }),
+        '; ',
+    );
 
 /** MCP clients see one message per union, so it has to name the wrong keys. */
 const describeUnionError = (
     union: z.ZodUnion,
-    issue: Pick<z.core.$ZodIssueInvalidUnion, 'input' | 'errors'>,
-): string | undefined =>
-    getMeantIssues(union, issue)
-        .map(({ path, message }) =>
-            path.length > 0 ? `${z.core.toDotPath(path)}: ${message}` : message,
-        )
-        .join('; ') || undefined;
+    issue: UnionIssue,
+): string | undefined => {
+    const options = getMeantOptions(union, issue).map((issues) =>
+        issues.flatMap(toKeyErrors),
+    );
+    const keysByOption = options.map((option) => uniq(map(option, 'key')));
+    // A key every option refuses is wrong whichever one was meant.
+    const wrongKeys = new Set(intersection(...keysByOption));
+    const text =
+        options.length === 1 || wrongKeys.size > 0
+            ? describeKeyErrors(
+                  options.flat().filter(({ key }) => wrongKeys.has(key)),
+              )
+            : `Several shapes fit. Give valid keys for one: ${joinListed(
+                  keysByOption.map((keys) => `(${joinListed(keys, ', ')})`),
+                  ' or ',
+              )}`;
+    return truncate(text, { length: MAX_ERROR_LENGTH }) || undefined;
+};
 
 export class McpSchemaCompatLayer extends SchemaCompatLayer {
     constructor() {
