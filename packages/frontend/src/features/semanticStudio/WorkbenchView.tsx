@@ -376,6 +376,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
     const hasWarehouse = !!project?.warehouseConnection;
     const {
         hasCodeView,
+        canOpenCode,
         isCode,
         readsStoredModels,
         readsSources,
@@ -727,6 +728,8 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                         },
               );
           };
+    // Offered only where the code view can show: without the chat's rights it would change the address and nothing else
+    const workspaceGoToCode = canOpenCode ? workspaceOpenFiles : null;
     const workspaceOpenTable = (reference: string) =>
         setStudioParams({ view: 'models', [TABLE_PARAM]: reference });
     const workspaceHasModel =
@@ -763,7 +766,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
             onActionsSlot={
                 workspaceHasDock ? ignoreSlot : setWorkspaceActionsSlot
             }
-            onOpenFiles={workspaceOpenFiles}
+            onOpenFiles={workspaceGoToCode}
             openFile={
                 pane === 'sources'
                     ? sourceFile
@@ -1440,7 +1443,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                         (!keepsDraft ||
                             stored === undefined ||
                             files.length > 0)
-                            ? workspaceOpenFiles
+                            ? workspaceGoToCode
                             : null
                     }
                     onModel={() => {

@@ -53,6 +53,8 @@ type FactsInput = {
 
 type WorkflowFacts = {
     hasCodeView: boolean;
+    /** The code view can show, so a control may lead to it; it needs the chat's rights. */
+    canOpenCode: boolean;
     /** The Code tab, on the model YAML kept here. */
     isCode: boolean;
     readsStoredModels: boolean;
@@ -104,6 +106,7 @@ export const DRAFT_WORKFLOW: WorkbenchWorkflow = {
         const isCode = hasChat && view === 'code';
         return {
             hasCodeView: true,
+            canOpenCode: hasChat,
             isCode,
             readsStoredModels: isCode || isReviewingDraft,
             readsSources: false,
@@ -141,12 +144,14 @@ export const DBT_WORKFLOW: WorkbenchWorkflow = {
         proposal,
     }): WorkflowFacts => {
         const development = pullRequest?.state === 'open' ? pullRequest : null;
+        const readsSources = hasChat && isGithubProject;
         return {
             // A dbt project's files are read through GitHub; another host has no Code tab to show.
             hasCodeView: isGithubProject,
+            canOpenCode: readsSources,
             isCode: false,
             readsStoredModels: false,
-            readsSources: hasChat && isGithubProject,
+            readsSources,
             canBuildModels: false,
             chatFollowsWorkspace: true,
             // On a change's own page the bare path shows it; elsewhere it is a view.
