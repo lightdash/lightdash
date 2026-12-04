@@ -1,3 +1,16 @@
+# [3.526.0](https://github.com/lightdash/lightdash/compare/3.525.0...3.526.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **explorer:** section bars and quieter rules so the results table reads in dark mode ([#34160](https://github.com/lightdash/lightdash/issues/34160)) ([668b21a](https://github.com/lightdash/lightdash/commit/668b21a25434720acad65344287d76f0cd5fdb21))
+
+
+### Features
+
+* **comments:** let people turn comment emails off for themselves ([#34158](https://github.com/lightdash/lightdash/issues/34158)) ([3115b95](https://github.com/lightdash/lightdash/commit/3115b956bef2e403e4a0e9d407fc5e2cf28cb0ee))
+* **scheduler:** notify owners when a delivery loses its last destination ([#34033](https://github.com/lightdash/lightdash/issues/34033)) ([cdf3334](https://github.com/lightdash/lightdash/commit/cdf333481da1ef933ed6b35d1751bf389962ba42))
+
 # [3.525.0](https://github.com/lightdash/lightdash/compare/3.524.1...3.525.0) (2026-12-04)
 
 
