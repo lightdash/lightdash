@@ -18,7 +18,6 @@ import MantineIcon from '../components/common/MantineIcon';
 
 type AccessSettings = {
     allowSubscribe: boolean;
-    allowUnsubscribe: boolean;
 };
 
 const AccessToggle = ({
@@ -59,15 +58,14 @@ const AccessToggle = ({
 const meta = {
     title: 'Scheduled Deliveries/Settings',
     parameters: { layout: 'centered' },
-    args: { allowSubscribe: false, allowUnsubscribe: false },
+    args: { allowSubscribe: false },
 } satisfies Meta<AccessSettings>;
 
 export default meta;
 
 export const Access: StoryObj<AccessSettings> = {
     render: function Render() {
-        const [{ allowSubscribe, allowUnsubscribe }, updateArgs] =
-            useArgs<AccessSettings>();
+        const [{ allowSubscribe }, updateArgs] = useArgs<AccessSettings>();
 
         return (
             <Stack w={480} maw="calc(100vw - 2rem)">
@@ -89,16 +87,10 @@ export const Access: StoryObj<AccessSettings> = {
                                         updateArgs({ allowSubscribe: checked })
                                     }
                                 />
-                                <AccessToggle
-                                    label="Allow users to unsubscribe from this delivery"
-                                    help="Recipients can stop future emails from this delivery to their own address. Other recipients continue to receive it."
-                                    checked={allowUnsubscribe}
-                                    onChange={(checked) =>
-                                        updateArgs({
-                                            allowUnsubscribe: checked,
-                                        })
-                                    }
-                                />
+                                <Text size="sm" c="dimmed">
+                                    Recipients can always unsubscribe from this
+                                    delivery.
+                                </Text>
                                 <Anchor
                                     href="https://docs.lightdash.com/explore/create-scheduled-deliveries"
                                     size="sm"
@@ -120,25 +112,21 @@ type RecipientView = AccessSettings & { emailIsOnRecipientList: boolean };
 
 export const ReadOnlyDelivery: StoryObj<RecipientView> = {
     args: {
-        emailIsOnRecipientList: false,
+        emailIsOnRecipientList: true,
         allowSubscribe: true,
-        allowUnsubscribe: false,
     },
     argTypes: {
         emailIsOnRecipientList: { name: 'My email is on the recipient list' },
         allowSubscribe: { name: 'Allow subscribe' },
-        allowUnsubscribe: { name: 'Allow unsubscribe' },
     },
     render: function Render() {
-        const [
-            { emailIsOnRecipientList, allowSubscribe, allowUnsubscribe },
-            updateArgs,
-        ] = useArgs<RecipientView>();
+        const [{ emailIsOnRecipientList, allowSubscribe }, updateArgs] =
+            useArgs<RecipientView>();
 
         return (
             <Stack w={480} maw="calc(100vw - 2rem)">
                 <Title order={3}>Scheduled deliveries</Title>
-                {allowSubscribe || allowUnsubscribe ? (
+                {emailIsOnRecipientList || allowSubscribe ? (
                     <Paper withBorder p="md">
                         <Group justify="space-between">
                             <Text size="sm" fw={500}>
@@ -146,11 +134,6 @@ export const ReadOnlyDelivery: StoryObj<RecipientView> = {
                             </Text>
                             <Button
                                 variant="default"
-                                disabled={
-                                    emailIsOnRecipientList
-                                        ? !allowUnsubscribe
-                                        : !allowSubscribe
-                                }
                                 onClick={() =>
                                     updateArgs({
                                         emailIsOnRecipientList:
