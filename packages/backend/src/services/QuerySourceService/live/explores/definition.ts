@@ -60,7 +60,7 @@ type ApiSourceFieldDefinition = {
      * Stored YAML computes the field from other fields, in the composer
      * step: `sql` references them as `${field name}`. The vendor never sees it.
      */
-    composed?: { sql: string };
+    local?: { sql: string };
 };
 
 export type LiveDimensionDefinition = ApiSourceFieldDefinition & {
@@ -222,7 +222,7 @@ export const buildLiveExplore = ({
         ...(field.missingUpstream !== undefined
             ? { missingUpstream: field.missingUpstream }
             : {}),
-        ...(field.composed ? { composed: field.composed } : {}),
+        ...(field.local ? { local: field.local } : {}),
     });
 
     const explore = new ExploreCompiler(warehouseSqlBuilder).compileExplore({

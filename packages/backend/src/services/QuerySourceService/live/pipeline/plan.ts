@@ -755,22 +755,22 @@ const planRecordsJoins = ({
 
 const FIELD_REF = /\$\{\s*([A-Za-z0-9_]+)\s*\}/g;
 
-const getComposedSql = (explore: Explore, fieldId: FieldId) => {
+const getLocalSql = (explore: Explore, fieldId: FieldId) => {
     const { fields } = getLiveExplore(explore);
     return Object.hasOwn(fields, fieldId)
-        ? fields[fieldId].composed?.sql
+        ? fields[fieldId].local?.sql
         : undefined;
 };
 
 /** Whether the query reads a field stored YAML composes from other fields. */
-const readsComposedFields = (explore: Explore, metricQuery: MetricQuery) =>
+const readsLocalFields = (explore: Explore, metricQuery: MetricQuery) =>
     [
         ...metricQuery.dimensions,
         ...metricQuery.metrics,
         ...getApiSourceLocalBins(getLiveExplore(explore), metricQuery).map(
             ({ dimensionId }) => dimensionId,
         ),
-    ].some((fieldId) => getComposedSql(explore, fieldId) !== undefined);
+    ].some((fieldId) => getLocalSql(explore, fieldId) !== undefined);
 
 /**
  * A query reading fields stored YAML composes from other fields. The
@@ -782,7 +782,7 @@ const readsComposedFields = (explore: Explore, metricQuery: MetricQuery) =>
  * computes the metrics over other metrics. Filters on custom fields were
  * refused by the shared check.
  */
-const planComposedFields = ({
+const planLocalFields = ({
     explore,
     metricQuery,
     timezone,
@@ -842,15 +842,15 @@ const planComposedFields = ({
             if (seen.includes(fieldId)) {
                 throw refuse(owner, `it reads itself through "${name}"`);
             }
-            const composedSql = getComposedSql(explore, fieldId);
+            const localSql = getLocalSql(explore, fieldId);
             if (!isMetric(field)) {
-                if (composedSql === undefined) {
+                if (localSql === undefined) {
                     vendorDimensions.add(fieldId);
                     return toLiveSqlColumnRef(fieldId);
                 }
-                return `(${toRowSql(owner, composedSql, [...seen, fieldId])})`;
+                return `(${toRowSql(owner, localSql, [...seen, fieldId])})`;
             }
-            if (isRecords || composedSql !== undefined) {
+            if (isRecords || localSql !== undefined) {
                 throw refuse(
                     owner,
                     `it reads ${field.label} on every row, which is a metric`,
@@ -861,7 +861,7 @@ const planComposedFields = ({
         });
 
     const deriveDimension = (fieldId: FieldId, seen: FieldId[] = []) => {
-        const sql = getComposedSql(explore, fieldId);
+        const sql = getLocalSql(explore, fieldId);
         if (sql === undefined || derive.has(fieldId)) return;
         derive.set(fieldId, {
             fieldId,
@@ -877,7 +877,7 @@ const planComposedFields = ({
                 `Live explore "${explore.name}" has no metric "${fieldId}"`,
             );
         }
-        const sql = getComposedSql(explore, fieldId);
+        const sql = getLocalSql(explore, fieldId);
         if (sql === undefined) {
             vendorMetrics.add(fieldId);
             return;
@@ -934,7 +934,7 @@ const planComposedFields = ({
                         `it reads itself through ${field.label}`,
                     );
                 }
-                const refSql = getComposedSql(explore, refId);
+                const refSql = getLocalSql(explore, refId);
                 if (refSql !== undefined && !ROW_AGGREGATES[field.type]) {
                     return `(${groupSql(owner, refSql, [...path, refId])})`;
                 }
@@ -1074,14 +1074,14 @@ export const planLiveQuery = ({
     now: Date;
 }): LivePipeline => {
     const joins = getQueriedJoins(explore, metricQuery);
-    if (readsComposedFields(explore, metricQuery)) {
+    if (readsLocalFields(explore, metricQuery)) {
         if (joins.length > 0) {
             throw refuseLiveQuery(
                 'live_source.refused.join',
                 "Custom fields can't be queried with joined tables yet. Remove the custom fields or the joined table's fields.",
             );
         }
-        return planComposedFields({ explore, metricQuery, timezone, now });
+        return planLocalFields({ explore, metricQuery, timezone, now });
     }
     if (joins.length > 0) {
         return planRecordsJoins({ explore, metricQuery, joins, timezone, now });

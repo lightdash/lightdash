@@ -149,7 +149,7 @@ const TABLE_REF = /\$\{\s*TABLE\s*\}\.([A-Za-z0-9_]+)/g;
 const FIELD_REF = /\$\{\s*([A-Za-z0-9_]+)\s*\}/g;
 
 /** The field names a composed field's SQL references. */
-export const getComposedReferences = (sql: string): string[] => [
+export const getLocalReferences = (sql: string): string[] => [
     ...new Set([...sql.matchAll(FIELD_REF)].map(([, name]) => name)),
 ];
 
@@ -160,7 +160,7 @@ export const getComposedReferences = (sql: string): string[] => [
  * whose SQL names a field the explore lacks, or a type the composer step
  * can't compute, is left out (the save check refuses both).
  */
-const buildComposedFields = ({
+const buildLocalFields = ({
     model,
     yamlMetrics,
     columns,
@@ -256,7 +256,7 @@ const buildComposedFields = ({
             ? { sql: rewritten }
             : { sql: rewritten, missingUpstream };
     };
-    const toComposed = <F extends YamlField>(field: F) => {
+    const toLocal = <F extends YamlField>(field: F) => {
         const fieldSql = toFieldSql(field.sql);
         if (!fieldSql) return null;
         return compact({
@@ -269,12 +269,12 @@ const buildComposedFields = ({
             groups: field.groups,
             hidden: field.hidden || undefined,
             missingUpstream: fieldSql.missingUpstream,
-            composed: { sql: fieldSql.sql },
+            local: { sql: fieldSql.sql },
         });
     };
     const dimensions = dimensionCandidates.flatMap(
         (dimension): LiveDimensionDefinition[] => {
-            const field = toComposed(toYamlDimension(dimension));
+            const field = toLocal(toYamlDimension(dimension));
             return field
                 ? [
                       {
@@ -287,7 +287,7 @@ const buildComposedFields = ({
     );
     const metrics = metricCandidates.flatMap(
         (metric): LiveMetricDefinition[] => {
-            const field = toComposed(metric);
+            const field = toLocal(metric);
             return field
                 ? [
                       compact({
@@ -310,8 +310,8 @@ const buildComposedFields = ({
             ...helpers.map(({ name }) => name),
             ...kept.map(({ name }) => name),
         ]);
-        const next = kept.filter(({ composed: field }) =>
-            getComposedReferences(field?.sql ?? '').every((name) =>
+        const next = kept.filter(({ local: field }) =>
+            getLocalReferences(field?.sql ?? '').every((name) =>
                 names.has(name),
             ),
         );
@@ -333,9 +333,9 @@ const buildComposedFields = ({
         seen = new Set<string>(),
     ): string | undefined => {
         if (missingOf.has(field.name)) return missingOf.get(field.name);
-        if (!field.composed || seen.has(field.name)) return undefined;
+        if (!field.local || seen.has(field.name)) return undefined;
         seen.add(field.name);
-        return getComposedReferences(field.composed.sql)
+        return getLocalReferences(field.local.sql)
             .map((name) => {
                 const referenced = [...dimensions, ...metrics].find(
                     (each) => each.name === name,
@@ -598,7 +598,7 @@ export const buildStoredLiveExploreDefinition = ({
     };
     const vendorDimensions = [...dimensions, ...required].filter(isOwnColumn);
     const ownMetrics = vendorMetrics.filter(isOwnColumn);
-    const composed = buildComposedFields({
+    const local = buildLocalFields({
         model,
         yamlMetrics,
         columns,
@@ -606,8 +606,8 @@ export const buildStoredLiveExploreDefinition = ({
         vendorDimensions,
         vendorMetrics: ownMetrics,
     });
-    const allDimensions = [...vendorDimensions, ...composed.dimensions];
-    const metrics = [...ownMetrics, ...composed.metrics];
+    const allDimensions = [...vendorDimensions, ...local.dimensions];
+    const metrics = [...ownMetrics, ...local.metrics];
 
     const fields = [...allDimensions, ...metrics].filter(
         ({ missingUpstream }) => missingUpstream === undefined,

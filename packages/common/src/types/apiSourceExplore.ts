@@ -87,11 +87,11 @@ export type ApiSourceFieldRule = {
     missingUpstream?: string;
     /**
      * A field the stored YAML computes from other fields of the explore,
-     * which the vendor never sees: the composer step runs `sql` over the
-     * fetched rows. References are `${field name}`; columns are read
+     * which the vendor never sees: the live query runs `sql` itself, over
+     * the fetched rows. References are `${field name}`; columns are read
      * through the fields over them.
      */
-    composed?: { sql: string };
+    local?: { sql: string };
 };
 
 /** Fields the API refuses to return in the same query. */

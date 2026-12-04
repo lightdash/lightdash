@@ -173,7 +173,7 @@ describe('live source explores built from stored YAML', () => {
             apiName: 'doubled',
             filterOperators: [],
             regroup: { aggregation: 'non_additive' },
-            composed: { sql: '${sessions} * 2' },
+            local: { sql: '${sessions} * 2' },
         });
     });
 
@@ -193,10 +193,10 @@ describe('live source explores built from stored YAML', () => {
         const [explore] = build(source, sourceName, state, stored);
 
         expect(
-            explore.apiSource?.fields[`${explore.name}_events_again`]?.composed,
+            explore.apiSource?.fields[`${explore.name}_events_again`]?.local,
         ).toEqual({ sql: '${event_count}' });
         expect(
-            explore.apiSource?.fields[`${explore.name}_event_count`]?.composed,
+            explore.apiSource?.fields[`${explore.name}_event_count`]?.local,
         ).toBeUndefined();
     });
 
@@ -219,7 +219,7 @@ describe('live source explores built from stored YAML', () => {
 
         expect(getField(explore, 'city')).toMatchObject({ hidden: true });
         expect(
-            explore.apiSource?.fields[`${explore.name}_city_upper`]?.composed,
+            explore.apiSource?.fields[`${explore.name}_city_upper`]?.local,
         ).toEqual({ sql: 'UPPER(${city})' });
     });
 

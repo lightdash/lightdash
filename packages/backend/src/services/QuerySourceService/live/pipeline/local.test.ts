@@ -152,12 +152,12 @@ describe('custom fields from stored YAML on a Records source', () => {
 
     it('builds the custom fields as composed, reading columns through fields', () => {
         const rules = CHARGES.apiSource!.fields;
-        expect(rules[field('amount_band')].composed?.sql).toBe(
+        expect(rules[field('amount_band')].local?.sql).toBe(
             "CASE WHEN ${amount} >= 20 THEN 'large' ELSE 'small' END",
         );
         // A Records metric of a SQL function over a column stays the vendor's
-        expect(rules[field('charges')].composed).toBeUndefined();
-        expect(rules[field('average_charge')].composed?.sql).toBe(
+        expect(rules[field('charges')].local).toBeUndefined();
+        expect(rules[field('average_charge')].local?.sql).toBe(
             '${doubled_amount} / NULLIF(${charges}, 0) / 2',
         );
     });
@@ -428,7 +428,7 @@ describe('custom fields from stored YAML on a Reports source', async () => {
                     ...REPORT.apiSource!.fields,
                     [field('region')]: {
                         ...REPORT.apiSource!.fields[field('region')],
-                        composed: { sql: 'NOT_A_FUNCTION(${country})' },
+                        local: { sql: 'NOT_A_FUNCTION(${country})' },
                     },
                 },
             },
