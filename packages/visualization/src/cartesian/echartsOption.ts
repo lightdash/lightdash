@@ -21,7 +21,6 @@ import {
     getAxisTickStyle,
     getAxisTitleStyle,
     getBarBorderRadius,
-    getBarChartGridStyle,
     getBarStyle,
     getBarTotalLabelStyle,
     getCustomFormatFromLegacy,
@@ -31,11 +30,11 @@ import {
     getFormattedValue,
     getFormatterTimezone,
     getGranularityMapFromItems,
+    getGridStyle,
     getIndexFromEncode,
     getItemLabelWithoutTableName,
     getItemType,
     getLegendStyle,
-    getLineChartGridStyle,
     getReadableColor,
     getReferenceLineStyle,
     getResultValueArray,
@@ -2065,10 +2064,7 @@ const getEchartAxes = ({
             ? validCartesianConfig.layout.showRightYAxis
             : legacyShowYAxis;
 
-    const hasBarChart = series.some((s) => s.type === CartesianSeriesType.BAR);
-    const gridStyle = hasBarChart
-        ? getBarChartGridStyle()
-        : getLineChartGridStyle();
+    const gridStyle = getGridStyle();
 
     // There is no Top x axis when no flipped
     // Use base field ID for itemsMap lookups (axis formatting).
