@@ -1591,7 +1591,9 @@ const upsertLiveSourceModels = async (
     slug: string,
     changes: Record<string, number>,
     force: boolean,
-    customPath?: string,
+    customPath: string | undefined,
+    /** Created by this upload, so disconnected and without explores yet. */
+    isNew: boolean,
 ): Promise<void> => {
     const folder = getLiveSourceModelsFolder(slug, customPath);
     let fileNames: string[];
@@ -1602,6 +1604,14 @@ const upsertLiveSourceModels = async (
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
         throw error;
+    }
+    if (isNew && fileNames.length > 0) {
+        GlobalState.log(
+            styles.warning(
+                `Skipping the model files of live source "${slug}": connect it in the app and refresh it, then upload again`,
+            ),
+        );
+        return;
     }
     for (const fileName of fileNames) {
         const model = fileName.replace(/\.ya?ml$/, '');
@@ -1846,6 +1856,7 @@ const upsertLiveSources = async (
                 changes,
                 force,
                 customPath,
+                result.action === PromotionAction.CREATE,
             );
         } catch (error) {
             const errorKey = 'live sources with errors';

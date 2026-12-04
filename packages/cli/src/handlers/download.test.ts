@@ -1627,6 +1627,32 @@ describe('live sources as code', () => {
         expect(tickets.url).toContain('/models/tickets?force=false');
     });
 
+    it('skips the model files of a live source the upload creates, which has no explores yet', async () => {
+        const modelsFolder = path.join(tmpDir, 'live-sources', 'hubspot_eu');
+        await fs.mkdir(modelsFolder, { recursive: true });
+        await fs.writeFile(
+            path.join(tmpDir, 'live-sources', 'hubspot_eu.yml'),
+            liveSourceYaml,
+        );
+        await fs.writeFile(path.join(modelsFolder, 'deals.yml'), 'deals yaml');
+        vi.mocked(lightdashApi).mockResolvedValueOnce({
+            action: 'create',
+        } as never);
+
+        const changes = await upsertExternalConnections(
+            'project-uuid',
+            [],
+            {},
+            false,
+            true,
+            true,
+            tmpDir,
+        );
+
+        expect(changes).toEqual({ 'live sources created': 1 });
+        expect(lightdashApi).toHaveBeenCalledTimes(1);
+    });
+
     it('refuses to upload live sources without manage:LiveSource', async () => {
         await fs.mkdir(path.join(tmpDir, 'live-sources'));
         await fs.writeFile(
