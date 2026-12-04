@@ -232,10 +232,6 @@ ENV PATH="/usr/app/node_modules/.bin:$PATH"
 # Increase Node.js heap size for TypeScript compilation
 ENV NODE_OPTIONS="--max-old-space-size=4096"
 
-RUN if [ -n "${SENTRY_AUTH_TOKEN}" ] && [ -n "${SENTRY_ORG}" ] && [ -n "${SENTRY_RELEASE_VERSION}" ]; then \
-    npm install -g @sentry/cli@3.8.2; \
-    fi
-
 # -----------------------------
 # Stage 3: Build packages
 # -----------------------------
@@ -361,45 +357,18 @@ COPY --from=build-backend /usr/app/packages/backend/dist/ ./packages/backend/dis
 COPY --from=build-frontend /usr/app/packages/frontend/build/ ./packages/frontend/build/
 COPY --from=build-cli /usr/app/packages/cli/dist/ ./packages/cli/dist/
 
-# Install Sentry CLI and process sourcemaps if environment variables are set
+# Create the Sentry release and upload sourcemaps if the Sentry build args are set
 ARG SENTRY_AUTH_TOKEN=""
 ARG SENTRY_ORG=""
 ARG SENTRY_RELEASE_VERSION=""
 ARG SENTRY_FRONTEND_PROJECT=""
 ARG SENTRY_BACKEND_PROJECT=""
 ARG SENTRY_ENVIRONMENT=""
+ARG SENTRY_COMMIT=""
+ARG SENTRY_DRY_RUN=""
 
-RUN if [ -n "${SENTRY_AUTH_TOKEN}" ] && [ -n "${SENTRY_ORG}" ] && [ -n "${SENTRY_RELEASE_VERSION}" ] && [ -n "${SENTRY_FRONTEND_PROJECT}" ] && [ -n "${SENTRY_BACKEND_PROJECT}" ] && [ -n "${SENTRY_ENVIRONMENT}" ]; then \
-    npm install -g @sentry/cli@3.8.2; \
-    export PATH="$(npm prefix -g)/bin:${PATH}"; \
-    echo "Creating Sentry releases and processing sourcemaps"; \
-    # Create releases for both projects \
-    sentry-cli releases new "${SENTRY_RELEASE_VERSION}" --project "${SENTRY_FRONTEND_PROJECT}"; \
-    sentry-cli releases new "${SENTRY_RELEASE_VERSION}" --project "${SENTRY_BACKEND_PROJECT}"; \
-    # Set commits for the releases \
-    sentry-cli releases set-commits "${SENTRY_RELEASE_VERSION}" --auto || echo "Could not determine commits automatically"; \
-    # Inject debug IDs into frontend artifacts \
-    echo "Injecting debug IDs into frontend artifacts"; \
-    sentry-cli sourcemaps inject ./packages/frontend/build/assets/; \
-    # Inject rewrites the .js files, so regenerate the precompressed copies browsers are actually served \
-    find ./packages/frontend/build/assets -name '*.js.gzip' | while read -r f; do gzip -9 -n -c "${f%.gzip}" > "$f"; done; \
-    # Upload frontend sourcemaps \
-    echo "Uploading frontend sourcemaps"; \
-    sentry-cli sourcemaps upload --release "${SENTRY_RELEASE_VERSION}" \
-    --url-prefix "~/assets" ./packages/frontend/build/assets/ --project "${SENTRY_FRONTEND_PROJECT}"; \
-    # Inject debug IDs into backend artifacts \
-    echo "Injecting debug IDs into backend artifacts"; \
-    sentry-cli sourcemaps inject ./packages/backend/dist/; \
-    # Upload backend sourcemaps \
-    echo "Uploading backend sourcemaps"; \
-    sentry-cli sourcemaps upload --release "${SENTRY_RELEASE_VERSION}" \
-    --url-prefix "~/" ./packages/backend/dist/ --project "${SENTRY_BACKEND_PROJECT}"; \
-    # Finalize releases \
-    sentry-cli releases finalize "${SENTRY_RELEASE_VERSION}"; \
-    # Create deploys for both projects \
-    sentry-cli releases deploys "${SENTRY_RELEASE_VERSION}" new -e "${SENTRY_ENVIRONMENT}" --project "${SENTRY_FRONTEND_PROJECT}"; \
-    sentry-cli releases deploys "${SENTRY_RELEASE_VERSION}" new -e "${SENTRY_ENVIRONMENT}" --project "${SENTRY_BACKEND_PROJECT}"; \
-    fi
+RUN --mount=type=bind,source=scripts/ci/sentry-release.sh,target=/tmp/sentry-release.sh \
+    sh /tmp/sentry-release.sh
 
 # Cleanup development dependencies
 RUN rm -rf node_modules \
