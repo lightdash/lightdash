@@ -23,7 +23,7 @@ const healthWithGoogleAuth = (enabled: boolean): Partial<HealthState> => ({
         pat: { maxExpirationTimeInDays: undefined },
         snowflake: { enabled: false },
         snowflakeAi: { enabled: false },
-        databricks: { enabled: false },
+        databricks: { enabled: false, allowProjectOauthClient: false },
     },
 });
 

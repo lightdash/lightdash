@@ -7,6 +7,7 @@ import {
     type PostHogOAuthSession,
     type SalesforceOAuthSession,
 } from '../ee/services/ExternalConnectionService/ExternalConnectionService';
+import { type DatabricksOAuthSession } from '../controllers/authentication/strategies/databricksOAuthFlow';
 import { type AgentConnectAttempt } from '../services/AiAccessService/AiAccessService';
 
 declare module 'express-session' {
@@ -48,9 +49,7 @@ declare module 'express-session' {
             googleLiveSource?: GoogleOAuthSession;
             liveSourceReturnTo?: LiveSourceReturnTo;
             isPopup?: boolean | undefined;
-            databricks?: {
-                projectUuid?: string | undefined;
-            };
+            databricks?: DatabricksOAuthSession;
             redshiftAwsSso?: {
                 clientId: string;
                 clientSecret: string;

@@ -65,6 +65,7 @@ export const aiServiceAccountFieldClassification = {
         token: 'identity',
         oauthClientId: 'identity',
         oauthClientSecret: 'identity',
+        userOauthClientId: 'routing',
         authenticationType: 'identity',
         requireUserCredentials: 'identity',
     },

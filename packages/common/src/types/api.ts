@@ -840,7 +840,10 @@ export type HealthState = {
             enabled: boolean;
         };
         databricks: {
+            /** An instance-wide OAuth client is configured */
             enabled: boolean;
+            /** Projects may set their own OAuth client for user sign-in */
+            allowProjectOauthClient: boolean;
         };
         mobileLogin?: {
             loginExperienceVersion: 1;

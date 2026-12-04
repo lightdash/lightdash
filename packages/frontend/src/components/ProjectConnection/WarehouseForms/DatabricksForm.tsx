@@ -10,6 +10,7 @@ import {
     Button,
     ActionIcon,
     Anchor,
+    Code,
     Select,
     PasswordInput,
     Tooltip,
@@ -17,6 +18,7 @@ import {
 import { IconCheck, IconPlus, IconTrash } from '@tabler/icons-react';
 import { type FC, type ReactNode } from 'react';
 import { useToggle } from 'react-use';
+import useHealth from '../../../hooks/health/useHealth';
 import {
     useDatabricksLoginPopup,
     useIsDatabricksAuthenticated,
@@ -117,9 +119,14 @@ const DatabricksForm: FC<{
             ? form.values.warehouse.serverHostName
             : undefined;
     const isServerHostNameProvided = !!serverHostNameForLogin?.trim();
-    const databricksSsoDisabledTooltip = !isServerHostNameProvided
-        ? 'Enter server host name to enable Databricks sign-in'
-        : undefined;
+    const health = useHealth();
+    const isInstanceSsoEnabled = !!health.data?.auth.databricks.enabled;
+    const allowProjectOauthClient =
+        !!health.data?.auth.databricks.allowProjectOauthClient;
+    const userOauthClientId =
+        form.values.warehouse.type === WarehouseTypes.DATABRICKS
+            ? (form.values.warehouse.userOauthClientId ?? '')
+            : '';
 
     const {
         data,
@@ -142,6 +149,7 @@ const DatabricksForm: FC<{
     const isAuthenticated =
         data !== undefined && databricksAuthError === null && isSso;
 
+    // `isSsoEnabled` follows the client ID typed in the form, saved or not
     const { mutate: openLoginPopup, isSsoEnabled } = useDatabricksLoginPopup({
         onLogin: async () => {
             await refetchAuth();
@@ -149,7 +157,16 @@ const DatabricksForm: FC<{
         projectUuid: savedProject?.projectUuid,
         projectName: savedProject?.name || form.values.name,
         serverHostName: serverHostNameForLogin,
+        userOauthClientId,
     });
+    let databricksSsoDisabledTooltip: string | undefined;
+    if (!isServerHostNameProvided) {
+        databricksSsoDisabledTooltip =
+            'Enter server host name to enable Databricks sign-in';
+    } else if (!isSsoEnabled) {
+        databricksSsoDisabledTooltip =
+            'Enter an OAuth client ID for user sign-in to enable Databricks sign-in';
+    }
 
     if (form.values.warehouse?.type !== WarehouseTypes.DATABRICKS) {
         throw new Error(
@@ -164,7 +181,7 @@ const DatabricksForm: FC<{
 
     const defaultAuthType = savedAuthType
         ? savedAuthType
-        : isSsoEnabled
+        : isInstanceSsoEnabled
           ? DatabricksAuthenticationType.OAUTH_U2M
           : DatabricksAuthenticationType.PERSONAL_ACCESS_TOKEN;
 
@@ -175,9 +192,13 @@ const DatabricksForm: FC<{
     const authenticationType: DatabricksAuthenticationType =
         form.values.warehouse.authenticationType ?? defaultAuthType;
 
-    // Build authentication options based on SSO availability
+    // Keep SSO listed for a project already saved with it
+    const showSsoOption =
+        isInstanceSsoEnabled ||
+        allowProjectOauthClient ||
+        savedAuthType === DatabricksAuthenticationType.OAUTH_U2M;
     const authOptions = [
-        ...(isSsoEnabled
+        ...(showSsoOption
             ? [
                   {
                       value: DatabricksAuthenticationType.OAUTH_U2M,
@@ -263,7 +284,7 @@ const DatabricksForm: FC<{
                         defaultValue={defaultAuthType}
                         label="Authentication Type"
                         description={
-                            isSsoEnabled &&
+                            showSsoOption &&
                             isLoadingAuth ? null : isAuthenticated ? (
                                 <Text mt="0" c="gray" fs="xs">
                                     You are connected to Databricks,{' '}
@@ -362,9 +383,32 @@ const DatabricksForm: FC<{
                         // not the project's warehouse config — so it must stay
                         // available even when the rest of the form is locked
                         // (preview projects, missing update permission, mid-save).
-                        disabled={!isServerHostNameProvided}
+                        disabled={!isServerHostNameProvided || !isSsoEnabled}
                         disabledTooltip={databricksSsoDisabledTooltip}
                         openLoginPopup={openLoginPopup}
+                    />
+                )}
+
+                {(allowProjectOauthClient || userOauthClientId !== '') && (
+                    <TextInput
+                        name="warehouse.userOauthClientId"
+                        {...form.getInputProps('warehouse.userOauthClientId')}
+                        label="OAuth client ID for user sign-in"
+                        description={
+                            <Text inherit>
+                                Client ID of a Databricks OAuth app that people
+                                on this project sign in with. Create it without
+                                a client secret and with the redirect URL{' '}
+                                <Code fz="inherit">
+                                    {health.data?.siteUrl}
+                                    /api/v1/oauth/redirect/databricks
+                                </Code>
+                                .
+                                {isInstanceSsoEnabled &&
+                                    ' Leave blank to use the OAuth app configured for this instance.'}
+                            </Text>
+                        }
+                        disabled={disabled}
                     />
                 )}
 

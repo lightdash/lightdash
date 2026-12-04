@@ -108,6 +108,7 @@ export default function mockHealthResponse(
             },
             databricks: {
                 enabled: false,
+                allowProjectOauthClient: false,
             },
         },
         hasEmailClient: false,

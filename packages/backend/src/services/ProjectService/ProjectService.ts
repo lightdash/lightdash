@@ -514,6 +514,7 @@ import { AWS_WEB_IDENTITY_MESSAGES } from '../../utils/awsWebIdentity/messages';
 import { assertValidPersistedBigquerySsoKeyfile } from '../../utils/bigquerySsoCredentials';
 import { buildCacheHash, getCacheUserUuid } from '../../utils/cacheUtils';
 import { metricQueryWithLimit as applyMetricQueryLimit } from '../../utils/csvLimitUtils';
+import { getProjectDatabricksUserOauthClientId } from '../../utils/databricksUserOAuthClient';
 import { omitDbtEnvironment } from '../../utils/dbtProjectConfig';
 import { isExploreOfDisabledLiveIntegration } from '../../utils/disabledLiveIntegrations';
 import { redactExploreSql, redactFieldSql } from '../../utils/embedCompiledSql';
@@ -5109,8 +5110,7 @@ export class ProjectService
     ): Promise<{
         projectName: string;
         serverHostName: string;
-        oauthClientId?: string;
-        oauthClientSecret?: string;
+        userOauthClientId: string | null;
     }> {
         const project = await this.getProject(projectUuid, account);
         const credentials =
@@ -5128,9 +5128,50 @@ export class ProjectService
         return {
             projectName: project.name,
             serverHostName: credentials.serverHostName,
-            oauthClientId: credentials.oauthClientId,
-            oauthClientSecret: credentials.oauthClientSecret,
+            userOauthClientId:
+                getProjectDatabricksUserOauthClientId(credentials),
         };
+    }
+
+    /**
+     * Signing in with an OAuth client that is not saved on the project is how
+     * an admin tries a client out, so it needs the right to configure one.
+     */
+    async assertCanUseUnsavedDatabricksOauthClient(
+        account: Account,
+        projectUuid: string | undefined,
+    ): Promise<void> {
+        assertIsAccountWithOrg(account);
+        const ability = this.createAuditedAbility(account);
+        if (projectUuid === undefined) {
+            if (
+                ability.cannot(
+                    'create',
+                    subject('Project', {
+                        organizationUuid: account.organization.organizationUuid,
+                        type: ProjectType.DEFAULT,
+                    }),
+                )
+            ) {
+                throw new ForbiddenError();
+            }
+            return;
+        }
+        const project = await this.projectModel.getSummary(projectUuid);
+        if (
+            ability.cannot(
+                'update',
+                subject('Project', {
+                    organizationUuid: project.organizationUuid,
+                    projectUuid: project.projectUuid,
+                    upstreamProjectUuid: project.upstreamProjectUuid,
+                    type: project.type,
+                    createdByUserUuid: project.createdByUserUuid,
+                }),
+            )
+        ) {
+            throw new ForbiddenError();
+        }
     }
 
     private async copyPreviewDbtSources({
