@@ -194,7 +194,7 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
                 accessorKey: 'compilationStatus',
                 header: 'Status',
                 enableSorting: false,
-                size: 240,
+                size: 100,
                 Header: ({ column }) => (
                     <Group gap="two" align="flex-start">
                         <MantineIcon icon={IconProgress} color="dimmed" />

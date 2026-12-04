@@ -73,15 +73,14 @@ describe('CompilationStatusCell', () => {
             />,
         );
 
-        expect(screen.getByText('1 source skipped')).toBeInTheDocument();
+        expect(screen.queryByText(/skipped/)).not.toBeInTheDocument();
         expect(screen.getByTestId('compilation-status')).toHaveAttribute(
             'data-status',
             'warning',
         );
         hoverStatus();
-        expect(
-            await screen.findByText(financeSkipped.message),
-        ).toBeInTheDocument();
+        expect(await screen.findByText('1 source skipped')).toBeInTheDocument();
+        expect(screen.getByText(financeSkipped.message)).toBeInTheDocument();
         expect(
             screen.queryByText('Compilation successful'),
         ).not.toBeInTheDocument();
@@ -97,11 +96,11 @@ describe('CompilationStatusCell', () => {
             />,
         );
 
-        expect(screen.getByText('2 sources skipped')).toBeInTheDocument();
         hoverStatus();
         expect(
-            await screen.findByText(financeSkipped.message),
+            await screen.findByText('2 sources skipped'),
         ).toBeInTheDocument();
+        expect(screen.getByText(financeSkipped.message)).toBeInTheDocument();
         expect(screen.getByText(marketingSkipped.message)).toBeInTheDocument();
     });
 
@@ -115,13 +114,11 @@ describe('CompilationStatusCell', () => {
             />,
         );
 
-        expect(
-            screen.getByText('1 source and 1 connection skipped'),
-        ).toBeInTheDocument();
         hoverStatus();
         expect(
-            await screen.findByText(warehouseSkipped.message),
+            await screen.findByText('1 source and 1 connection skipped'),
         ).toBeInTheDocument();
+        expect(screen.getByText(warehouseSkipped.message)).toBeInTheDocument();
     });
 
     test('a refresh with model errors and a skipped source keeps the error state and lists both', async () => {
@@ -152,11 +149,11 @@ describe('CompilationStatusCell', () => {
             'data-status',
             'error',
         );
-        expect(screen.getByText('1 source skipped')).toBeInTheDocument();
         hoverStatus();
         expect(
             await screen.findByText('payments (Unknown column amount)'),
         ).toBeInTheDocument();
+        expect(screen.getByText('1 source skipped')).toBeInTheDocument();
         expect(screen.getByText(financeSkipped.message)).toBeInTheDocument();
     });
 });

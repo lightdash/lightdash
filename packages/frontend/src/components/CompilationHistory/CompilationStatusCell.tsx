@@ -2,7 +2,7 @@ import {
     type CompilationHistoryReport,
     type CompileJobSkippedSource,
 } from '@lightdash/common';
-import { Group, Stack, Text, Tooltip } from '@mantine/core';
+import { Stack, Text, Tooltip } from '@mantine/core';
 import {
     IconAlertCircleFilled,
     IconAlertTriangleFilled,
@@ -57,12 +57,16 @@ const SkippedSourcesTooltip: FC<{
             </Stack>
         )}
         <Text fz="xs" fw={600}>
-            Skipped at this refresh
+            {getSkippedCountLabel(skippedSources)}
         </Text>
         {skippedSources.map((skipped) => (
-            <Text key={`${skipped.kind}-${skipped.name}`} fz="xs">
-                {skipped.message}
-            </Text>
+            <Stack key={`${skipped.kind}-${skipped.name}`} gap={0}>
+                {skipped.message.split('\n').map((line) => (
+                    <Text key={line} fz="xs">
+                        {line}
+                    </Text>
+                ))}
+            </Stack>
         ))}
     </Stack>
 );
@@ -117,17 +121,12 @@ export const CompilationStatusCell: FC<CompilationStatusCellProps> = ({
             multiline
             w={360}
         >
-            <Group
-                gap="xs"
-                wrap="nowrap"
+            <MantineIcon
+                icon={icon}
+                color={color}
                 data-testid="compilation-status"
                 data-status={status}
-            >
-                <MantineIcon icon={icon} color={color} />
-                <Text fz="xs" c="yellow.7">
-                    {getSkippedCountLabel(skippedSources)}
-                </Text>
-            </Group>
+            />
         </Tooltip>
     );
 };
