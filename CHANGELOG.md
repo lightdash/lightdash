@@ -1,3 +1,10 @@
+## [3.518.2](https://github.com/lightdash/lightdash/compare/3.518.1...3.518.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ai-agent:** read embedded agent results with the viewer's attributes ([#34030](https://github.com/lightdash/lightdash/issues/34030)) ([30a5d73](https://github.com/lightdash/lightdash/commit/30a5d73c077690bea3f1864e6a27df10aaa0d942))
+
 ## [3.518.1](https://github.com/lightdash/lightdash/compare/3.518.0...3.518.1) (2026-12-04)
 
 
