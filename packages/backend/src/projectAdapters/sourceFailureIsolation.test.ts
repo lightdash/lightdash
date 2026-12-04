@@ -147,6 +147,13 @@ it('says why a source failed without exposing credentials', async () => {
         ),
     ]);
     expect(onWarning).toHaveBeenCalledWith(isolation.warnings[0]);
+    expect(isolation.skippedSources).toEqual([
+        {
+            kind: 'source',
+            name: 'Broken source',
+            message: isolation.warnings[0],
+        },
+    ]);
     expect(log).toHaveBeenCalledWith(
         expect.stringContaining(
             'Error while running "clone": fatal: unable to access',

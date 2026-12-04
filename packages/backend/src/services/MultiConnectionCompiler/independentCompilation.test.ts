@@ -513,11 +513,18 @@ describe('independent source compilation', () => {
                 };
             },
         );
-        expect(
-            (await sourceFailure.compiler.compile(sourceFailure.input))
-                .warnings,
-        ).toEqual([
+        const sourceCompilation = await sourceFailure.compiler.compile(
+            sourceFailure.input,
+        );
+        expect(sourceCompilation.warnings).toEqual([
             'Source "analytics" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.\nRuntime Error: token ***** was rejected',
+        ]);
+        expect(sourceCompilation.skippedSources).toEqual([
+            {
+                kind: 'source',
+                name: 'analytics',
+                message: sourceCompilation.warnings[0],
+            },
         ]);
 
         const connectionFailure = harness();
@@ -551,6 +558,14 @@ describe('independent source compilation', () => {
         });
         expect(compilation.warnings).toEqual([
             'Connection "Trino (tpch)" failed to compile, so its previous explores are kept: credentials unavailable',
+        ]);
+        expect(compilation.skippedSources).toEqual([
+            {
+                kind: 'connection',
+                name: 'Trino (tpch)',
+                message:
+                    'Connection "Trino (tpch)" failed to compile, so its previous explores are kept: credentials unavailable',
+            },
         ]);
         await compilation.persistArtifacts();
         expect(h.projectModel.upsertMergedManifest).toHaveBeenCalledOnce();

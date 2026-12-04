@@ -98,6 +98,7 @@ import {
     WeekDay,
     type AiExecutionPlan,
     type ChartSummary,
+    type CompileJobSkippedSource,
     type CopyPreviewContentPayload,
     type CreateAthenaCredentials,
     type CreateBigqueryCredentials,
@@ -11086,6 +11087,115 @@ describe('ProjectService', () => {
             );
         });
 
+        test.each([
+            [true, true],
+            [false, false],
+        ])(
+            'lists skipped sources in the job results and fails the CLI refresh only with the flag on (flag %s)',
+            async (flagEnabled, expectedFailRefresh) => {
+                const compileJobUuid = 'compile-job-uuid';
+                const skippedSources = [
+                    {
+                        kind: 'source' as const,
+                        name: 'Finance models',
+                        message:
+                            'Source "Finance models" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.',
+                    },
+                ];
+                vi.spyOn(
+                    (
+                        service as unknown as {
+                            featureFlagModel: FeatureFlagModel;
+                        }
+                    ).featureFlagModel,
+                    'get',
+                ).mockImplementation(async (args) => {
+                    const { featureFlagId } = args as {
+                        featureFlagId: string;
+                    };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            flagEnabled &&
+                            featureFlagId ===
+                                FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                });
+                vi.spyOn(
+                    service as unknown as {
+                        refreshTablesAndProjectConfig: RefreshForTest;
+                    },
+                    'refreshTablesAndProjectConfig',
+                ).mockImplementationOnce(
+                    async (_user, _projectUuid, _method, _jobUuid, consume) =>
+                        (
+                            consume as unknown as (prepared: {
+                                exploreStream: AsyncIterable<Explore>;
+                                lightdashProjectConfig: LightdashProjectConfig;
+                                projectContext: undefined;
+                                connectionWarnings: string[];
+                                skippedSources: typeof skippedSources;
+                            }) => ReturnType<typeof consume>
+                        )({
+                            exploreStream: (async function* stream() {
+                                yield validExplore;
+                            })(),
+                            lightdashProjectConfig: {
+                                spotlight: {
+                                    ...DEFAULT_SPOTLIGHT_CONFIG,
+                                    categories: {},
+                                },
+                                parameters: {},
+                                table_groups: {},
+                            },
+                            projectContext: undefined,
+                            connectionWarnings: [skippedSources[0].message],
+                            skippedSources,
+                        }),
+                );
+
+                await service.compileProject(
+                    compileUser,
+                    projectUuid,
+                    RequestMethod.WEB_APP,
+                    compileJobUuid,
+                );
+
+                expect(jobModel.update).toHaveBeenCalledWith(compileJobUuid, {
+                    jobStatus: JobStatusType.DONE,
+                    jobResults: {
+                        indexCatalogJobUuid: { jobId: 'catalog-job-1' },
+                        errorCount: 0,
+                        total: 1,
+                        connectionWarnings: [skippedSources[0].message],
+                        skippedSources,
+                        skippedSourcesFailRefresh: expectedFailRefresh,
+                    },
+                });
+            },
+        );
+
+        test('adds no skipped source fields to the job results when every source compiles', async () => {
+            const compileJobUuid = 'compile-job-uuid';
+            stubCompile();
+
+            await service.compileProject(
+                compileUser,
+                projectUuid,
+                RequestMethod.WEB_APP,
+                compileJobUuid,
+            );
+
+            expect(jobModel.update).toHaveBeenCalledWith(compileJobUuid, {
+                jobStatus: JobStatusType.DONE,
+                jobResults: {
+                    indexCatalogJobUuid: { jobId: 'catalog-job-1' },
+                    errorCount: 0,
+                    total: 1,
+                },
+            });
+        });
+
         test('queues catalog indexing after direct YAML tags are saved', async () => {
             await service.replaceYamlTags(compileUser, projectUuid, [
                 {
@@ -17336,6 +17446,7 @@ type ResolvedCompileAdapter = {
     failedDbtSourceUuids?: string[];
     stagedMergedManifest?: Buffer;
     connectionWarnings?: string[];
+    skippedSources?: CompileJobSkippedSource[];
     exploreNaming?: {
         refreshedSourceUuids: string[];
         compileSourcesIndividually?: boolean;
@@ -17800,6 +17911,13 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 expect.stringContaining('kept its 2 explores'),
             ],
         });
+        expect(result.skippedSources).toEqual([
+            {
+                kind: 'source',
+                name: 'analytics',
+                message: result.connectionWarnings?.[0],
+            },
+        ]);
         expect(downstream.getDbtManifest).toHaveBeenCalledOnce();
         expect(upstream.getDbtManifest).toHaveBeenCalledOnce();
     });
