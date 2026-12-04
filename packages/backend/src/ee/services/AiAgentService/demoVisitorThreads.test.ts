@@ -333,6 +333,27 @@ describe('AI agent threads in demo mode', () => {
             },
         );
 
+        it('judges a thread by the project it ran in after its agent moved', async () => {
+            const { service, aiAgentModel } = buildService(LightdashMode.DEMO);
+            const moved = { ...agent, projectUuid: 'other-project' };
+            aiAgentModel.getAgent.mockResolvedValue(moved);
+            Object.assign(service, {
+                orgAiCopilotConfigResolver: {
+                    findServingCredentialUuid: async (scope: {
+                        projectUuid: string;
+                    }) => scope.projectUuid,
+                },
+            });
+
+            await expect(
+                service.validateThreadContextAccess(
+                    visitor(VISITOR_A_KEY),
+                    { threadUuid: THREAD_UUID },
+                    moved,
+                ),
+            ).rejects.toBeInstanceOf(ForbiddenError);
+        });
+
         it('refuses suggestions for another visitor thread before reading its messages', async () => {
             const { service, aiAgentModel } = buildService(LightdashMode.DEMO);
             Object.assign(service, {

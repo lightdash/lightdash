@@ -774,6 +774,23 @@ export class OrgAiCopilotConfigResolver {
         return BYO_AI_PROVIDERS.some((provider) => orgKeys?.[provider]);
     }
 
+    /** Uuid of the credential an agent's content belongs on, or null for none. */
+    async findServingCredentialUuid({
+        organizationUuid,
+        projectUuid,
+        credentialUuid,
+    }: {
+        organizationUuid: string;
+        projectUuid: string;
+        credentialUuid: string | null;
+    }): Promise<string | null> {
+        return this.aiOrganizationProviderCredentialModel.findServingCredentialUuid(
+            organizationUuid,
+            projectUuid,
+            credentialUuid,
+        );
+    }
+
     /**
      * The instance decision client for an organization, or undefined when
      * decisions must not run for it: no instance key, or the org brings its
@@ -816,28 +833,6 @@ export class OrgAiCopilotConfigResolver {
     async anyProjectHasOwnCredential(projectUuids: string[]): Promise<boolean> {
         return this.aiOrganizationProviderCredentialModel.anyProjectHasOwnCredential(
             projectUuids,
-        );
-    }
-
-    /**
-     * Uuid of the credential an agent's content is processed on: its own, else
-     * its project's, else the organization default. Null when none applies.
-     */
-    async findServingCredentialUuid({
-        organizationUuid,
-        projectUuid,
-        credentialUuid,
-    }: {
-        organizationUuid: string;
-        projectUuid: string;
-        credentialUuid: string | null;
-    }): Promise<string | null> {
-        return (
-            credentialUuid ??
-            this.aiOrganizationProviderCredentialModel.findProjectServingCredentialUuid(
-                organizationUuid,
-                projectUuid,
-            )
         );
     }
 
