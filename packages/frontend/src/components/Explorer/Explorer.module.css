@@ -15,9 +15,26 @@
     box-shadow: none;
 }
 
+/* A section header is a tinted bar, so it never reads as a row of the table */
+.stack > :global(.mantine-Card-root):has(> [data-collapsable-card-heading]) {
+    background-color: color-mix(
+        in srgb,
+        var(--mantine-color-ldGray-1) 60%,
+        var(--mantine-color-body)
+    );
+}
+
 /* Section content runs edge to edge, past the card's inset */
 .stack > :global(.mantine-Card-root)[data-open] > :not(:first-child) {
     margin-inline: calc(-1 * var(--mantine-spacing-xxs));
+}
+
+.stack
+    > :global(.mantine-Card-root)[data-open]
+    > [data-collapsable-card-heading]
+    ~ * {
+    margin-bottom: calc(-1 * var(--mantine-spacing-xxs));
+    background-color: var(--mantine-color-body);
 }
 
 /* An open section is a header sitting on its content */
@@ -30,6 +47,15 @@
     > :first-child
     :global(.mantine-Title-root) {
     font-weight: 600;
+}
+
+/* A closed section steps back; the open ones carry the page */
+.stack
+    > :global(.mantine-Card-root):not([data-open])
+    > :first-child
+    :global(.mantine-Title-root) {
+    font-weight: 500;
+    color: var(--mantine-color-ldGray-7);
 }
 
 /* Sections that cannot open yet stay quiet */

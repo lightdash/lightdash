@@ -419,7 +419,9 @@ const QueryAFiltersCard: FC = memo(() => {
             rightHeaderElement={
                 isEditMode &&
                 !!tableName &&
-                !isInactive && (
+                !isInactive &&
+                // Open, the form has its own Add filter button
+                !filterIsOpen && (
                     <Tooltip label="Add filter" position="bottom">
                         <ActionIcon
                             {...COLLAPSABLE_CARD_ACTION_ICON_PROPS}
