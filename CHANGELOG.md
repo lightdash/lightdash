@@ -1,3 +1,18 @@
+# [3.517.0](https://github.com/lightdash/lightdash/compare/3.516.0...3.517.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **content:** list data apps above charts in space content ([#34109](https://github.com/lightdash/lightdash/issues/34109)) ([714fdd8](https://github.com/lightdash/lightdash/commit/714fdd8b5081413997e4e8a4a8b744e68e805080))
+* **demo:** keep AI agent threads separate per demo visitor (PROD-13761) ([#34113](https://github.com/lightdash/lightdash/issues/34113)) ([1857340](https://github.com/lightdash/lightdash/commit/18573405d9745ca7f1e1596bd41d77ebbf3c6c9e))
+* leave member emails out of project access list for non-managers (PROD-13811) ([#34110](https://github.com/lightdash/lightdash/issues/34110)) ([9f97ceb](https://github.com/lightdash/lightdash/commit/9f97cebc63f4dc56308ec766353ffb71503a1a49))
+
+
+### Features
+
+* **ai-agents:** read-only agent settings for viewers (PROD-13809) ([#34111](https://github.com/lightdash/lightdash/issues/34111)) ([0552376](https://github.com/lightdash/lightdash/commit/0552376d66059b1814e60dc97064f9b75f827ebd))
+* **demo:** show settings read-only in demo mode and hide personal pages ([#34112](https://github.com/lightdash/lightdash/issues/34112)) ([cca5452](https://github.com/lightdash/lightdash/commit/cca54526c7b37bd43ae560ff1c641a7d8200c870))
+
 # [3.516.0](https://github.com/lightdash/lightdash/compare/3.515.0...3.516.0) (2026-12-03)
 
 
