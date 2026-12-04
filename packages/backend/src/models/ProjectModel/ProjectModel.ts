@@ -1573,7 +1573,7 @@ export class ProjectModel {
             // A preview keeps its upstream project's AI credential. The table
             // only exists on Enterprise Edition installs.
             if (
-                copiedProjects.length === 1 &&
+                project.copied_from_project_uuid &&
                 (await trx.schema.hasTable(ProjectAiSettingsTableName))
             ) {
                 await trx.raw(
@@ -1584,7 +1584,7 @@ export class ProjectModel {
                         ProjectAiSettingsTableName,
                         project.project_uuid,
                         ProjectAiSettingsTableName,
-                        copiedProjects[0].project_uuid,
+                        project.copied_from_project_uuid,
                     ],
                 );
             }
