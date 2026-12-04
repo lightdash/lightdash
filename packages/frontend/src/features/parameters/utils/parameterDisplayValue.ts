@@ -31,6 +31,13 @@ const formatDay = (isoDate: string) => {
     return date ? formatDate(date, TimeFrames.DAY, false) : isoDate;
 };
 
+const formatDays = (
+    start: string,
+    end: string,
+    getUiString: UiStringResolver | undefined,
+) =>
+    `${formatDay(start)} ${resolveUiString('filters.betweenJoiner', getUiString)} ${formatDay(end)}`;
+
 /** The dates a range covers today, in the project timezone; null when that zone is unknown */
 export const getResolvedDateRangeText = (
     value: DateRangeParameterValue,
@@ -42,7 +49,7 @@ export const getResolvedDateRangeText = (
         timezone,
         startOfWeek,
     });
-    return `${formatDay(start)} ${resolveUiString('filters.betweenJoiner', getUiString)} ${formatDay(end)}`;
+    return formatDays(start, end, getUiString);
 };
 
 /** The rule's own label ("in the last 14 days"), then the dates it resolves to */
@@ -53,13 +60,13 @@ const getDateRangeDisplayValue = (
     // Stored values aren't always validated, e.g. scheduler and AI payloads
     if (!isValidDateRangeParameterValue(value))
         return resolveUiString('filters.invalidFilter', context.getUiString);
-    const resolved = getResolvedDateRangeText(value, context);
-    if (value.operator === FilterOperator.IN_BETWEEN) {
-        return (
-            resolved ??
-            `${formatDay(value.values[0])} ${resolveUiString('filters.betweenJoiner', context.getUiString)} ${formatDay(value.values[1])}`
+    if (value.operator === FilterOperator.IN_BETWEEN)
+        return formatDays(
+            value.values[0],
+            value.values[1],
+            context.getUiString,
         );
-    }
+    const resolved = getResolvedDateRangeText(value, context);
     const { operator, value: shownValue } = getConditionalRuleLabel(
         getRuleFromDateRangeValue('range', value),
         FilterType.DATE,

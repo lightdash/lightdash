@@ -3,8 +3,7 @@ import {
     FieldType,
     FilterOperator,
     getFilterRuleFromFieldWithDefaultValue,
-    isDateRangeParameterValue,
-    isValidParameterValueForDefinition,
+    isValidDateRangeParameterValue,
     UnitOfTime,
     type DateFilterRule,
     type DateRangeParameterValue,
@@ -82,10 +81,5 @@ export const getDateRangeValueFromRule = (
                                 completed: !!rule.settings?.completed,
                             },
               };
-    return isValidParameterValueForDefinition(
-        { label: '', type: 'date_range' },
-        candidate,
-    ) && isDateRangeParameterValue(candidate)
-        ? candidate
-        : null;
+    return isValidDateRangeParameterValue(candidate) ? candidate : null;
 };
