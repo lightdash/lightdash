@@ -1332,6 +1332,30 @@ describe('render_chart on a query node', () => {
         expect(harness.runComposerQueriesUntilDeadline).not.toHaveBeenCalled();
     });
 
+    it('says an empty sql node has no rows, though it has no columns either', async () => {
+        const harness = makeService();
+        await createServer(harness.service);
+        const sessionId = await runPipeline(harness);
+        harness.runComposerQueriesUntilDeadline.mockResolvedValueOnce({
+            status: 'success',
+            submissions: [],
+            terminal: {
+                queryUuid: queryUuidFor('totals'),
+                columns: {},
+                rows: [],
+                rowCount: 0,
+            },
+            nodeStatuses: [],
+        });
+
+        const result = await harness.call(McpToolName.RENDER_CHART, {
+            node: { sessionId, nodeId: 'totals', vizConfig: barOfTotals },
+        });
+
+        expect(result.isError).toBeFalsy();
+        expect(textOf(result)).toContain('returned 0 rows');
+    });
+
     it('refuses a node once agents may export but no longer query', async () => {
         const agentCapabilities = [
             AgentCapability.Query,

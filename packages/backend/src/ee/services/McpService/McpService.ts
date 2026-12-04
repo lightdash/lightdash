@@ -2001,11 +2001,15 @@ export class McpService extends BaseService {
             );
         }
         const columns = Object.values(run.terminal.columns);
-        const referenceErrors = getComposerVizConfigReferenceErrors({
-            columns: toComposerNodeColumns(run.terminal.columns),
-            vizConfig,
-            customChartTypeSlots: [],
-        });
+        // An empty sql result reports no columns, so there is nothing to check or draw.
+        const hasColumns = columns.length > 0;
+        const referenceErrors = hasColumns
+            ? getComposerVizConfigReferenceErrors({
+                  columns: toComposerNodeColumns(run.terminal.columns),
+                  vizConfig,
+                  customChartTypeSlots: [],
+              })
+            : [];
         if (referenceErrors.length > 0) {
             throw new ParameterError(
                 `vizConfig does not match node "${nodeId}": ${referenceErrors.join('; ')}. Columns of node "${nodeId}": ${columns
@@ -2016,7 +2020,7 @@ export class McpService extends BaseService {
         const chart = getComposerRunQueryToolChart({
             columns,
             rows: run.terminal.rows,
-            vizConfig,
+            vizConfig: hasColumns ? vizConfig : { ...vizConfig, type: 'table' },
             metadata: {
                 title: title ?? sessionNode.title ?? nodeId,
                 description,
