@@ -1,6 +1,7 @@
 import {
     AiPromptContext,
     FilterOperator,
+    UnitOfTime,
     type DashboardFilters,
 } from '@lightdash/common';
 import { type ResolvedThreadImage } from '../ai/threadImageContext';
@@ -297,7 +298,10 @@ describe('AiAgentService.createPinnedContextMessage review pins', () => {
                         period: {
                             operator: FilterOperator.IN_THE_PAST,
                             values: [1],
-                            settings: { unitOfTime: 'months', completed: true },
+                            settings: {
+                                unitOfTime: UnitOfTime.months,
+                                completed: true,
+                            },
                         },
                     },
                 },

@@ -1240,9 +1240,9 @@ describe('underlying data range parameters', () => {
         });
         vi.spyOn(service, 'combineParameters').mockResolvedValue({
             period: {
-                operator: 'inThePast',
+                operator: FilterOperator.IN_THE_PAST,
                 values: [7],
-                settings: { unitOfTime: 'days', completed: true },
+                settings: { unitOfTime: UnitOfTime.days, completed: true },
             },
         });
         const account = buildAccount();
