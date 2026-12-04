@@ -367,6 +367,52 @@ describe('AiAgentToolsService', () => {
         );
     });
 
+    it('notes the data defaults a raw SQL query ran with', async () => {
+        const service = makeService({
+            asyncQueryService: {
+                executeAsyncSqlQuery: vi.fn().mockResolvedValue({
+                    queryUuid: 'sql',
+                    usedParametersValues: { as_of: '2026-03-03', region: 'US' },
+                }),
+                getAsyncQueryResults: vi.fn().mockResolvedValue({
+                    status: QueryHistoryStatus.READY,
+                    rows: [],
+                    columns: {},
+                }),
+                getQueryExecutionStats: vi.fn().mockResolvedValue(null),
+            },
+        });
+        Object.assign(service, {
+            projectParametersModel: {
+                find: vi.fn().mockResolvedValue([
+                    {
+                        name: 'as_of',
+                        config: {
+                            label: 'As of',
+                            default_from_dimension: {
+                                model: 'orders',
+                                dimension: 'order_date',
+                                aggregate: 'max',
+                            },
+                        },
+                    },
+                    {
+                        name: 'region',
+                        config: { label: 'Region', default: 'US' },
+                    },
+                ]),
+            },
+        });
+
+        const result = await service
+            .createRuntime(makeRuntimeContext())
+            .runSqlJob({ sql: 'select 1', limit: 10 });
+
+        expect(result.appliedParametersNote).toBe(
+            ' Parameter values this query ran with — resolved to defaults: {"as_of":"2026-03-03"}.',
+        );
+    });
+
     it('leaves a stored SQL query error to the report made where it was thrown', async () => {
         const service = makeService({
             asyncQueryService: {

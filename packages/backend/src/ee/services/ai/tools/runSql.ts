@@ -253,17 +253,25 @@ export const getRunSql = ({
                 }
 
                 const effectiveLimit = Math.min(limit, maxQueryLimit);
-                const [{ rows, columns, rowCount, executionStats }, review] =
-                    await Promise.all([
-                        runSqlJob({ sql, limit: effectiveLimit }),
-                        enableDataAccess
-                            ? (reviewQuery?.({
-                                  kind: 'sql',
-                                  sql,
-                                  limit: effectiveLimit,
-                              }) ?? '')
-                            : '',
-                    ]);
+                const [
+                    {
+                        rows,
+                        columns,
+                        rowCount,
+                        executionStats,
+                        appliedParametersNote,
+                    },
+                    review,
+                ] = await Promise.all([
+                    runSqlJob({ sql, limit: effectiveLimit }),
+                    enableDataAccess
+                        ? (reviewQuery?.({
+                              kind: 'sql',
+                              sql,
+                              limit: effectiveLimit,
+                          }) ?? '')
+                        : '',
+                ]);
 
                 if (!isSlack) {
                     await createOrUpdateArtifact({
@@ -279,8 +287,9 @@ export const getRunSql = ({
                     });
                 }
 
-                const executionStatsNote =
-                    getExecutionStatsNote(executionStats);
+                const executionStatsNote = `${getExecutionStatsNote(
+                    executionStats,
+                )}${appliedParametersNote}`;
 
                 if (rowCount === 0) {
                     await renderState({

@@ -263,6 +263,7 @@ import {
     assertAgentKeepsDocumentMerges,
 } from '../ai/utils/agentMergeGuard';
 import { AiAgentContentValidation } from '../ai/utils/AiAgentContentValidation';
+import { renderSqlDataDefaults } from '../ai/utils/appliedParameters';
 import { readWithContentTypeFallback } from '../ai/utils/contentTypeFallback';
 import {
     expandMetricsWithPopAdditionalMetrics,
@@ -5722,7 +5723,7 @@ export class AiAgentToolsService extends BaseService {
                 await this.assertSqlInAgentScope(context, sql);
 
                 await context.onWarehouseQuery?.();
-                const { queryUuid } =
+                const { queryUuid, usedParametersValues } =
                     await this.asyncQueryService.executeAsyncSqlQuery({
                         account: context.account,
                         projectUuid: context.projectUuid,
@@ -5735,7 +5736,23 @@ export class AiAgentToolsService extends BaseService {
                             context.intrinsicUserAttributeOverrides,
                     });
 
-                return this.waitForSqlResults(context, queryUuid, limit);
+                const results = await this.waitForSqlResults(
+                    context,
+                    queryUuid,
+                    limit,
+                );
+                return {
+                    ...results,
+                    appliedParametersNote:
+                        Object.keys(usedParametersValues ?? {}).length === 0
+                            ? ''
+                            : renderSqlDataDefaults(
+                                  await this.getProjectParameterDefinitions(
+                                      context,
+                                  ),
+                                  usedParametersValues,
+                              ),
+                };
             },
         );
     }

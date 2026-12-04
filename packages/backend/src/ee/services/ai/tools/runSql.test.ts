@@ -107,6 +107,7 @@ const makeTool = ({
             columns: ['answer'],
             rowCount: 1,
             executionStats: null,
+            appliedParametersNote: '',
         }),
         getPrompt: vi.fn().mockResolvedValue(prompt),
         sendFile: vi.fn().mockResolvedValue(undefined),
@@ -271,6 +272,7 @@ describe('getRunSql', () => {
             rows: [],
             columns: ['answer'],
             rowCount: 0,
+            appliedParametersNote: '',
         });
 
         const output = await executeRunSql(tool);
@@ -402,6 +404,7 @@ describe('getRunSql', () => {
             columns: ['answer'],
             rowCount: 1,
             executionStats,
+            appliedParametersNote: '',
         });
 
         const output = await executeRunSql(tool);
@@ -412,6 +415,31 @@ describe('getRunSql', () => {
         expect(output.structuredContent).toMatchObject({ executionStats });
         expect(toolRunSqlOutputSchema.safeParse(output).success).toBe(true);
     });
+
+    it.each([
+        ['rows', [{ answer: 1 }]],
+        ['no rows', []],
+    ])(
+        'reports the parameter values a query with %s ran with',
+        async (_, rows) => {
+            const { tool, dependencies } = makeTool({ autoApproveSql: true });
+            const note =
+                ' Parameter values this query ran with — resolved to defaults: {"as_of":"2026-03-03"}.';
+            dependencies.runSqlJob.mockResolvedValueOnce({
+                queryUuid: 'query-uuid',
+                rows,
+                columns: ['answer'],
+                rowCount: rows.length,
+                executionStats: null,
+                appliedParametersNote: note,
+            });
+
+            const output = await executeRunSql(tool);
+
+            expect(output.result).toContain(note);
+            expect(toolRunSqlOutputSchema.safeParse(output).success).toBe(true);
+        },
+    );
 
     it('returns only a summary when data access is disabled', async () => {
         const { tool } = makeTool({
@@ -444,6 +472,7 @@ describe('getRunSql', () => {
             })),
             columns: ['answer'],
             rowCount: 60,
+            appliedParametersNote: '',
         });
 
         const output = await executeRunSql(tool);
@@ -468,6 +497,7 @@ describe('getRunSql', () => {
             rows: [],
             columns: ['answer'],
             rowCount: 0,
+            appliedParametersNote: '',
         });
 
         const output = await executeRunSql(tool);
@@ -684,6 +714,7 @@ describe('getRunSql Slack links only', () => {
         rows: Array.from({ length: 30 }, (_, index) => ({ answer: index })),
         columns: ['answer'],
         rowCount: 30,
+        appliedParametersNote: '',
     };
 
     it('does not upload the full CSV into the Slack thread', async () => {

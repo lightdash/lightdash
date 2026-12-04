@@ -816,7 +816,7 @@ export type SqlQueryRows = {
 export type RunSqlJobFn = (args: {
     sql: string;
     limit: number;
-}) => Promise<SqlQueryRows>;
+}) => Promise<SqlQueryRows & { appliedParametersNote: string }>;
 
 /**
  * Per-node lifecycle event emitted while a composer pipeline executes, so the

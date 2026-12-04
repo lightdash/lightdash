@@ -262,6 +262,7 @@ import {
     getAppliedParameters,
     getQueryTimezoneIfNeeded,
     renderAppliedParameters,
+    renderSqlDataDefaults,
 } from '../ai/utils/appliedParameters';
 import {
     formatFilterExpressionError,
@@ -1308,19 +1309,7 @@ export class McpService extends BaseService {
                 QueryExecutionContext.MCP_RUN_SQL,
             )
         ).getProjectParameterDefinitions();
-        const defaulted = Object.fromEntries(
-            Object.entries(used).filter(
-                ([name]) =>
-                    definitions[name]?.default_from_dimension !== undefined,
-            ),
-        );
-        return Object.keys(defaulted).length === 0
-            ? ''
-            : renderAppliedParameters({
-                  applied: {},
-                  defaulted,
-                  unset: [],
-              }).trim();
+        return renderSqlDataDefaults(definitions, used).trim();
     }
 
     /** The note run_metric_query gives, for a polled query that ran with a data default. */

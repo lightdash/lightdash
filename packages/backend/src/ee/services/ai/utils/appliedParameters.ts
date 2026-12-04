@@ -92,3 +92,18 @@ export const renderAppliedParameters = (
         ? ` Parameter values this query ran with — ${parts.join('; ')}.`
         : '';
 };
+
+/** Notes the looked-up data defaults a SQL query ran with; static defaults stay unreported. */
+export const renderSqlDataDefaults = (
+    definitions: ParameterDefinitions,
+    used: ParametersValuesMap,
+): string => {
+    const defaulted = Object.fromEntries(
+        Object.entries(used).filter(
+            ([name]) => definitions[name]?.default_from_dimension !== undefined,
+        ),
+    );
+    return Object.keys(defaulted).length === 0
+        ? ''
+        : renderAppliedParameters({ applied: {}, defaulted, unset: [] });
+};
