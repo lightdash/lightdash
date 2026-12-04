@@ -1,3 +1,4 @@
+import { isEqual } from 'es-toolkit/compat';
 import assertUnreachable from '../utils/assertUnreachable';
 import { type QueryExecutionContext } from './analytics';
 import { type UUID } from './api/uuid';
@@ -554,10 +555,7 @@ export const getMergeNodeParameters = (
             return merged;
         }
         Object.entries(source.parameters ?? {}).forEach(([name, value]) => {
-            if (
-                name in merged &&
-                JSON.stringify(merged[name]) !== JSON.stringify(value)
-            ) {
+            if (name in merged && !isEqual(merged[name], value)) {
                 throw new ParameterError(
                     `Merge node "${node.nodeId}" reads nodes that set parameter "${name}" differently. Give every source of the merge the same value for it.`,
                 );
