@@ -3,6 +3,7 @@ import {
     FilterType,
     getFilterOptions,
     isDateRangeParameterValue,
+    isValidDateRangeParameterValue,
     resolveParameterDefault,
     UnitOfTime,
     type DateFilterRule,
@@ -71,7 +72,8 @@ const ParameterDateRangeInput: FC<Props> = ({
         new Date(),
         timezone,
     );
-    const rangeValue = isDateRangeParameterValue(value) ? value : null;
+    // A malformed saved value counts as empty
+    const rangeValue = isValidDateRangeParameterValue(value) ? value : null;
     const shown =
         rangeValue ??
         (isDateRangeParameterValue(resolvedDefault) ? resolvedDefault : null);

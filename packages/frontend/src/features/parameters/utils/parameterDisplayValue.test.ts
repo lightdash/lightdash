@@ -148,6 +148,20 @@ describe('getParameterDisplayValue', () => {
             }
         });
 
+        it('shows a malformed saved range as unset instead of crashing', () => {
+            expect(
+                getParameterDisplayValue(
+                    { ...range, default: 'inThePast 30 days' },
+                    {
+                        operator: FilterOperator.IN_THE_PAST,
+                        values: [7],
+                        settings: null,
+                    } as unknown as DateRangeParameterValue,
+                    'UTC',
+                ),
+            ).toMatch(/^in the last 30 days/);
+        });
+
         it('shows the label alone when the project timezone is unknown', () => {
             expect(
                 getParameterDisplayValue(

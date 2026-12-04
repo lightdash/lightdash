@@ -6,7 +6,15 @@ import {
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../testing/testUtils';
+import ParameterDateRangeInput from './ParameterDateRangeInput';
 import { ParameterInput } from './ParameterInput';
+
+const projectTimezone = vi.hoisted(() => ({
+    value: undefined as string | undefined,
+}));
+vi.mock('../hooks/useProjectQueryTimezone', () => ({
+    useProjectQueryTimezone: () => projectTimezone.value,
+}));
 
 const past14: DateRangeParameterValue = {
     operator: FilterOperator.IN_THE_PAST,
@@ -43,6 +51,35 @@ describe('date_range ParameterInput', () => {
         const { getByDisplayValue } = renderRange(null);
         expect(getByDisplayValue('in the last')).toBeInTheDocument();
         expect(getByDisplayValue('30')).toBeInTheDocument();
+    });
+
+    it('shows the default for a malformed saved range instead of crashing', () => {
+        // Resolving dates for display is what a malformed value breaks
+        projectTimezone.value = 'UTC';
+        try {
+            // A dashboard control hands its saved value through as is
+            const { getByDisplayValue } = renderWithProviders(
+                <ParameterDateRangeInput
+                    paramKey="period"
+                    parameter={{
+                        label: 'Period',
+                        type: 'date_range',
+                        default: 'inThePast 30 days',
+                    }}
+                    value={
+                        {
+                            operator: FilterOperator.IN_THE_PAST,
+                            values: [7],
+                            settings: null,
+                        } as unknown as DateRangeParameterValue
+                    }
+                    onParameterChange={vi.fn()}
+                />,
+            );
+            expect(getByDisplayValue('30')).toBeInTheDocument();
+        } finally {
+            projectTimezone.value = undefined;
+        }
     });
 
     it('saves the range as a rule when the operator changes', async () => {

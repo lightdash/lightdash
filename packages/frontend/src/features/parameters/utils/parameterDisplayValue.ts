@@ -5,6 +5,7 @@ import {
     getConditionalRuleLabel,
     isDateRangeParameterValue,
     isLightdashParameterOption,
+    isValidDateRangeParameterValue,
     parseDate,
     resolveDateRange,
     resolveParameterDefault,
@@ -118,7 +119,13 @@ export const getParameterDisplayValue = (
     },
 ): string => {
     const context = { ...rangeContext, timezone };
-    if (value === null || value === undefined || value === '') {
+    if (
+        value === null ||
+        value === undefined ||
+        value === '' ||
+        (isDateRangeParameterValue(value) &&
+            !isValidDateRangeParameterValue(value))
+    ) {
         const defaultVal = resolveParameterDefault(
             parameter,
             new Date(),
