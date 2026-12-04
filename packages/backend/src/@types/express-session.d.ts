@@ -1,4 +1,5 @@
 import 'express-session';
+import { type DatabricksOAuthSession } from '../controllers/authentication/strategies/databricksOAuthFlow';
 import {
     type GoogleOAuthSession,
     type LinkedInAdsOAuthSession,
@@ -7,7 +8,6 @@ import {
     type PostHogOAuthSession,
     type SalesforceOAuthSession,
 } from '../ee/services/ExternalConnectionService/ExternalConnectionService';
-import { type DatabricksOAuthSession } from '../controllers/authentication/strategies/databricksOAuthFlow';
 import { type AgentConnectAttempt } from '../services/AiAccessService/AiAccessService';
 
 declare module 'express-session' {

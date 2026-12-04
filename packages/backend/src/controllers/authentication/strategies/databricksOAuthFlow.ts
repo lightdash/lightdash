@@ -27,7 +27,10 @@ export type DatabricksOAuthFlow = {
 };
 
 type Dependencies = {
-    instance: { clientId: string | undefined; clientSecret: string | undefined };
+    instance: {
+        clientId: string | undefined;
+        clientSecret: string | undefined;
+    };
     getProjectConfig: (projectUuid: string) => Promise<{
         serverHostName: string;
         userOauthClientId: string | null;

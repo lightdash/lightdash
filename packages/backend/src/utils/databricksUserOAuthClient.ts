@@ -68,7 +68,10 @@ export const selectDatabricksBrowserOAuthClient = ({
 }: {
     requestedClientId: string | null;
     projectClientId: string | null;
-    instance: { clientId: string | undefined; clientSecret: string | undefined };
+    instance: {
+        clientId: string | undefined;
+        clientSecret: string | undefined;
+    };
 }): DatabricksBrowserOAuthClient => {
     const clientId = requestedClientId ?? projectClientId ?? instance.clientId;
     if (!clientId) {
