@@ -134,7 +134,7 @@ A duckdb node that only reshapes another duckdb node's result (adds a column, fi
 
 export const getToolComposerQueriesDescription = ({
     enablePythonNodes,
-}: ComposerQueriesDescriptionOptions) => `Run a pipeline: up to ${MAX_SOURCE_QUERIES_PER_SUBMISSION} nodes submitted together, where ${
+}: ComposerQueriesDescriptionOptions) => `Run a pipeline (a fusion query): up to ${MAX_SOURCE_QUERIES_PER_SUBMISSION} nodes submitted together, where ${
     enablePythonNodes ? 'duckdb and python' : 'duckdb'
 } nodes join or transform other nodes' results. One call returns the terminal node's rows; every other submitted node is listed with its columns and first rows.
 
@@ -148,7 +148,7 @@ Earlier nodes: a node id names one node for the whole thread. A node reads a nod
 
 export const MCP_TOOL_QUERY_DESCRIPTION = `${QUERY_PIPELINES_SKILL_POINTER}
 
-Run one query, or a pipeline of up to ${MAX_SOURCE_QUERIES_PER_SUBMISSION} nodes submitted together, where duckdb and python nodes join or transform other nodes' results.
+Run one query, or a pipeline (a fusion query, a.k.a. composer query) of up to ${MAX_SOURCE_QUERIES_PER_SUBMISSION} nodes submitted together, where duckdb and python nodes join or transform other nodes' results.
 
 ${getComposerNodeKindsDescription({
     enablePythonNodes: true,
@@ -1143,7 +1143,7 @@ export const mcpQueryStructuredOutputSchema = z.object({
         .string()
         .nullable()
         .describe(
-            'Composer session holding the ready nodes; pass it as sessionId to read them by node id in a later call. Null when no node was saved and no sessionId was passed.',
+            'Fusion queries session holding the ready nodes; pass it as sessionId to read them by node id in a later call. Null when no node was saved and no sessionId was passed.',
         ),
     status: z
         .enum(['done', 'running'])

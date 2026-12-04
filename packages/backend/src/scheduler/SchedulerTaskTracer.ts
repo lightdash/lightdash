@@ -77,6 +77,10 @@ const getTagsForTask: {
         'user.uuid': payload.userUuid,
         'project.uuid': payload.projectUuid,
     }),
+    [SCHEDULER_TASKS.NOTIFY_SCHEDULER_PAUSE_IN_APP]: (payload) => ({
+        'scheduler.uuid': payload.schedulerUuid,
+        'delivery.channel': 'inApp',
+    }),
     [SCHEDULER_TASKS.NOTIFY_SHEETS_PAUSE_IN_APP]: (payload) => ({
         'scheduler.uuid': payload.schedulerUuid,
         'delivery.channel': 'inApp',

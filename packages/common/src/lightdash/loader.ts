@@ -8,6 +8,10 @@ import {
     type LightdashModel,
     type LightdashModelWithSource,
 } from '../types/lightdashModel';
+import {
+    assertLiveSourceModelBinding,
+    type LiveSourceTables,
+} from './liveSourceModels';
 
 // Lazy compilation keeps importing common safe under browser CSP: Ajv
 // generates code with `new Function`, which a strict policy refuses.
@@ -42,17 +46,31 @@ async function readYaml(filePath: string): Promise<unknown> {
     }
 }
 
-export async function loadLightdashModel(
-    filePath: string,
-): Promise<LightdashModel> {
-    const parsed = await readYaml(filePath);
+/** A parsed YAML document as a Lightdash model, checked against the schema. */
+export function parseLightdashModel(
+    parsed: unknown,
+    where: string,
+): LightdashModel {
     const { ajv, validate } = getModelValidator();
     if (!validate(parsed)) {
         throw new ParseError(
-            `Invalid Lightdash model in ${filePath}: ${ajv.errorsText(validate.errors)}`,
+            `Invalid Lightdash model in ${where}: ${ajv.errorsText(validate.errors)}`,
         );
     }
     return parsed;
+}
+
+/**
+ * A model file, checked against the schema and, when it has `live_source`,
+ * against the live sources the project has: by default none.
+ */
+export async function loadLightdashModel(
+    filePath: string,
+    liveSources: LiveSourceTables = {},
+): Promise<LightdashModel> {
+    const model = parseLightdashModel(await readYaml(filePath), filePath);
+    assertLiveSourceModelBinding(model, liveSources, filePath);
+    return model;
 }
 
 export async function findLightdashModelFiles(
@@ -120,12 +138,13 @@ export async function findLightdashModelFiles(
 
 export async function loadLightdashModels(
     projectDir: string,
+    liveSources: LiveSourceTables = {},
 ): Promise<LightdashModelWithSource[]> {
     const files = await findLightdashModelFiles(projectDir);
     const models: LightdashModelWithSource[] = [];
     const names = new Map<string, string>();
     for await (const filePath of files) {
-        const model = await loadLightdashModel(filePath);
+        const model = await loadLightdashModel(filePath, liveSources);
         const sourcePath = path
             .relative(projectDir, filePath)
             .split(path.sep)

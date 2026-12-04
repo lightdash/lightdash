@@ -29,7 +29,8 @@ type Props = {
     chart: SqlChartToolArgs;
     /** Set while the SQL chart waits for the user to approve its SQL. */
     approval: SqlApprovalTarget | null;
-    contentLabel?: 'SQL chart' | 'composer chart';
+    /** Replaces the SQL chart title. */
+    title?: string;
 };
 
 const CHART_KIND_LABELS: Record<SqlChartKind, string> = {
@@ -48,7 +49,7 @@ export const SqlChartToolCallDescription: FC<Props> = ({
     slug,
     chart,
     approval,
-    contentLabel = 'SQL chart',
+    title: titleOverride,
 }) => {
     const canViewSql = useCanViewAiAgentSql();
     // Whoever approves the SQL has to see it.
@@ -72,9 +73,11 @@ export const SqlChartToolCallDescription: FC<Props> = ({
     ]
         .filter(Boolean)
         .join(' · ');
-    const title = approval
-        ? `${verb} ${contentLabel}`
-        : `${action === 'create' ? 'Created' : 'Edited'} ${contentLabel}`;
+    const title =
+        titleOverride ??
+        (approval
+            ? `${verb} SQL chart`
+            : `${action === 'create' ? 'Created' : 'Edited'} SQL chart`);
     const review: SqlApprovalReview | null =
         showSql && chart.sql
             ? {

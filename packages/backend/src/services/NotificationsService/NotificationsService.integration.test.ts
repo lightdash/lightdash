@@ -7,6 +7,7 @@ import {
     NotificationCategory,
     NotificationChannelId,
     notificationEventKeySchema,
+    ParameterError,
     SEED_ORG_1,
     SEED_ORG_1_ADMIN,
     SEED_ORG_1_EDITOR,
@@ -60,6 +61,12 @@ const accountIn = (
     );
 
 const admin = accountIn(ORGANIZATION, { canManage: true });
+
+const accountOf = (userUuid: string): SessionAccount =>
+    fromSession(
+        { ...defaultSessionUser, organizationUuid: ORGANIZATION, userUuid },
+        'session-cookie',
+    );
 
 const commentEmails = (enabled: boolean) => ({
     category: NotificationCategory.COMMENTS,
@@ -340,6 +347,85 @@ describe('organization notification preferences', () => {
     });
 });
 
+describe('personal notification preferences', () => {
+    const setForEveryone = (enabled: boolean) =>
+        service.updateOrganizationPreference(admin, commentEmails(enabled));
+
+    const statusFor = async (userUuid: string) =>
+        (await service.getUserPreferences(accountOf(userUuid))).map(
+            ({ status }) => status,
+        );
+
+    it('turn comment emails off and on again for one user only', async () => {
+        await setForEveryone(true);
+
+        await service.updateUserPreference(
+            accountOf(EDITOR),
+            commentEmails(false),
+        );
+        expect(await statusFor(EDITOR)).toEqual(['off']);
+        expect(await statusFor(VIEWER)).toEqual(['on']);
+
+        await service.updateUserPreference(
+            accountOf(EDITOR),
+            commentEmails(true),
+        );
+        expect(await statusFor(EDITOR)).toEqual(['on']);
+    });
+
+    it.each([true, false])(
+        'cannot be changed to %s while the organization has it off',
+        async (enabled) => {
+            await expect(
+                service.updateUserPreference(
+                    accountOf(EDITOR),
+                    commentEmails(enabled),
+                ),
+            ).rejects.toThrow(ParameterError);
+
+            await setForEveryone(true);
+            expect(await statusFor(EDITOR)).toEqual(['on']);
+        },
+    );
+
+    it('stay off when an admin turns the organization off and on again', async () => {
+        await setForEveryone(true);
+        await service.updateUserPreference(
+            accountOf(EDITOR),
+            commentEmails(false),
+        );
+
+        await setForEveryone(false);
+        expect(await statusFor(EDITOR)).toEqual(['off_for_organization']);
+        await setForEveryone(true);
+        expect(await statusFor(EDITOR)).toEqual(['off']);
+    });
+
+    it('say when the channel is not available', async () => {
+        await setForEveryone(true);
+        channel.available = false;
+
+        expect(await statusFor(EDITOR)).toEqual(['channel_unavailable']);
+    });
+
+    it('are deleted with the user', async () => {
+        await setForEveryone(true);
+        await service.updateUserPreference(
+            accountOf(EDITOR),
+            commentEmails(false),
+        );
+        const saved = () =>
+            transaction(NotificationPreferencesTableName).where({
+                scope_uuid: EDITOR,
+            });
+        expect(await saved()).toHaveLength(1);
+
+        await transaction(UserTableName).where('user_uuid', EDITOR).delete();
+
+        expect(await saved()).toEqual([]);
+    });
+});
+
 describe('comment notifications', () => {
     const turnOnCommentEmails = () =>
         service.updateOrganizationPreference(admin, commentEmails(true));
@@ -364,6 +450,19 @@ describe('comment notifications', () => {
 
         expect(sentTo()).toEqual([]);
         expect(await storedStatuses()).toEqual({});
+    });
+
+    it('sends nothing to someone who turned it off for themselves', async () => {
+        await turnOnCommentEmails();
+        await service.updateUserPreference(
+            accountOf(EDITOR),
+            commentEmails(false),
+        );
+        await service.raise(commentMentioning(EDITOR, VIEWER));
+        await runQueuedJobs();
+
+        expect(sentTo()).toEqual([VIEWER]);
+        expect(await storedStatuses()).toEqual({ [VIEWER]: 'sent' });
     });
 
     it('sends one message to each mentioned user', async () => {

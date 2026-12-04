@@ -586,7 +586,7 @@ export const buildChartAsCodeSchema = (swagger: SwaggerDoc): JsonObject => {
         $id: 'https://schemas.lightdash.com/lightdash/chart-as-code.json',
         title: 'Lightdash Chart as Code',
         description:
-            'Schema for defining Lightdash charts (semantic layer, SQL and composer charts) in YAML format for version control',
+            'Schema for defining Lightdash charts (semantic layer charts, SQL charts and fusion queries) in YAML format for version control',
         type: 'object',
         if: COMPOSER_CHART_CONDITION,
         // oxlint-disable-next-line unicorn/no-thenable -- JSON Schema keyword
@@ -615,7 +615,7 @@ export const buildChartAsCodeSchema = (swagger: SwaggerDoc): JsonObject => {
                 ) as JsonObject),
                 additionalProperties: false,
                 description:
-                    'A composer chart has a pipeline of nodes and a chart over its result columns. It belongs to a dashboard or a space.',
+                    'A fusion query has a pipeline of nodes and a chart over its result columns. It belongs to a dashboard or a space.',
             },
         },
     };

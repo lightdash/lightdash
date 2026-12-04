@@ -1016,12 +1016,12 @@ export const AiAgentFormSetup = ({
                                     variant="subtle"
                                     label={
                                         <SwitchLabel
-                                            text="Composer queries"
+                                            text="Fusion queries"
                                             help="Requires reading rows to be enabled."
                                             badge={<BetaBadge />}
                                         />
                                     }
-                                    description="Queries run through the composer pipeline instead of the classic query tools."
+                                    description="Queries run through the fusion query engine instead of the classic query tools."
                                     {...form.getInputProps(
                                         'enableComposerQueries',
                                         {

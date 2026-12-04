@@ -247,6 +247,11 @@ export const EE_SCHEDULER_TASKS = {
     SWEEP_MOBILE_PUSH_LIVE_ACTIVITIES: 'sweepMobilePushLiveActivities',
 } as const;
 
+export type SchedulerPauseNotice = {
+    schedulerUuid: string;
+    event: { type: 'deliveryPaused'; notificationId: string; reason: string };
+};
+
 export type SheetsFailureNotice = {
     schedulerUuid: string;
     event: { type: 'paused'; scheduledTime: string; reason: string };
@@ -263,6 +268,7 @@ export type HandleNotificationEventPayload = TraceTaskBase & {
 
 export const SCHEDULER_TASKS = {
     HANDLE_NOTIFICATION_EVENT: 'handleNotificationEvent',
+    NOTIFY_SCHEDULER_PAUSE_IN_APP: 'notifySchedulerPauseInApp',
     NOTIFY_SHEETS_FAILURE: 'notifySheetsFailure',
     NOTIFY_SHEETS_PAUSE_IN_APP: 'notifySheetsPauseInApp',
     HANDLE_SCHEDULED_DELIVERY: 'handleScheduledDelivery',
@@ -339,6 +345,8 @@ export interface TaskPayloadMap {
     [SCHEDULER_TASKS.SEND_EMAIL_BATCH_NOTIFICATION]: EmailBatchNotificationPayload;
     [SCHEDULER_TASKS.SEND_MSTEAMS_BATCH_NOTIFICATION]: MsTeamsBatchNotificationPayload;
     [SCHEDULER_TASKS.SEND_GOOGLE_CHAT_BATCH_NOTIFICATION]: GoogleChatBatchNotificationPayload;
+    [SCHEDULER_TASKS.NOTIFY_SCHEDULER_PAUSE_IN_APP]: SchedulerPauseNotice &
+        Partial<TraceTaskBase>;
     [SCHEDULER_TASKS.NOTIFY_SHEETS_FAILURE]: SheetsFailureNoticePayload;
     [SCHEDULER_TASKS.NOTIFY_SHEETS_PAUSE_IN_APP]: SheetsFailureNotice &
         Partial<TraceTaskBase>;

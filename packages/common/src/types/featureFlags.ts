@@ -290,6 +290,11 @@ export enum FeatureFlags {
      * seeded data, can be added, queried and synced.
      */
     LiveSourceHydra = 'live-source-hydra',
+    /**
+     * Org-scoped, off by default: DuckDB queries over other queries' results
+     * (Composer and merges) start as soon as those finish and read local copies.
+     */
+    FastDuckdbReferences = 'fast-duckdb-references',
 }
 
 export type FeatureFlag = {

@@ -48,6 +48,7 @@ import {
     type WarehouseTypes,
     type XlsxExportContent,
 } from '@lightdash/common';
+import type { S3ResultsFileStorageClient } from '../../clients/ResultsFileStorageClients/S3ResultsFileStorageClient';
 import type { LightdashConfig } from '../../config/parseConfig';
 import type { DbProjectParameter } from '../../database/entities/projectParameters';
 import type { ConnectionRouteWithOriginal } from '../../models/WarehouseConnectionRouter/WarehouseConnectionRouter';
@@ -589,6 +590,12 @@ export type BoundDuckdbQueryReferences = {
     aiSignInCredentialUuid?: string;
     referenceCtes: string[];
     resultFileUris: string[];
+    resultFiles: {
+        tableName: string;
+        key: string;
+        columns: QueryHistory['columns'];
+        storageClient: S3ResultsFileStorageClient;
+    }[];
 };
 
 export type RunDuckdbQueryArgs = {

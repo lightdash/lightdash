@@ -202,7 +202,7 @@ export type SqlSourceQuery = {
 };
 
 /**
- * A DuckDB compose query as a source query. References expose other queries'
+ * DuckDB SQL on the fusion query engine as a source query. References expose other queries'
  * results as named tables the SQL can select from; a referenced result's
  * column names are those of the upstream query's result (field ids for
  * semanticLayer queries, SELECT output names for sql queries).

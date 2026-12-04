@@ -9,7 +9,7 @@ export const NotificationPreferencesTableName = 'notification_preferences';
 
 export type DbNotificationPreference = {
     notification_preference_uuid: string;
-    scope_type: 'organization';
+    scope_type: 'organization' | 'user';
     scope_uuid: string;
     organization_uuid: string;
     category: NotificationCategory;

@@ -3,9 +3,9 @@
 > **Status: partly built.** In-app notifications exist: a shared standard one
 > (see [in-app notifications](../in-app-notifications.md)) and a few
 > feature-specific types. Comment mentions can also arrive by email, once an
-> admin turns the organization default on. Participants, owners, other
-> channels, destinations, digests, user preferences and required categories
-> are not built yet.
+> admin turns the organization default on, and users can turn those emails off
+> for themselves. Participants, owners, other channels, destinations, digests
+> and required categories are not built yet.
 
 Telling people that something happened in the product, on the channels they
 have agreed to. Any feature can raise a notification event; who hears about

@@ -1,13 +1,4 @@
-import {
-    Box,
-    Button,
-    Group,
-    Paper,
-    Stack,
-    Text,
-    Title,
-    Tooltip,
-} from '@mantine/core';
+import { Box, Button, Group, Stack, Text, Tooltip } from '@mantine/core';
 import { IconInfoCircle, IconLock, IconPlus } from '@tabler/icons-react';
 import { type FC, type KeyboardEvent, type ReactNode } from 'react';
 import MantineIcon from '../../../components/common/MantineIcon';
@@ -15,7 +6,9 @@ import tableClasses from '../../../components/common/sourceTable.module.css';
 import { useExternalConnectionApiUsage } from '../hooks/useExternalConnectionApiUsage';
 import { useExternalConnections } from '../hooks/useExternalConnections';
 import { useLiveSourceFields } from '../hooks/useLiveSourceFields';
+import { AddLiveSourcePicker } from './AddLiveSourceModal';
 import { useLiveSourceActions } from './liveSourceActions';
+import { LIVE_SOURCES_PITCH } from './liveSourceCatalog';
 /**
  * Live sources on the Semantic Layer page, for the admins who manage
  * them: the list with each source's usage, and above a source's fields what
@@ -49,29 +42,25 @@ const AccessRuleBadge: FC<{ connection: LiveSourceConnection }> = ({
     );
 };
 
-const EmptyLiveSources: FC = () => {
+/**
+ * With no live source yet, the page offers the integrations right away:
+ * picking one connects it. People who can't add one see why.
+ */
+export const EmptyLiveSources: FC<{ projectUuid: string }> = ({
+    projectUuid,
+}) => {
     const actions = useLiveSourceActions();
     return (
-        <Paper variant="dotted" p="xl">
-            <Stack gap="sm" align="center">
-                <Title order={5}>No live sources</Title>
-                <Text fz="sm" c="dimmed" ta="center" maw={420}>
-                    Connect PostHog, Google Analytics or Search Console so
-                    charts and AI agents can query them alongside your
-                    warehouse.
-                </Text>
-                {actions ? (
-                    <Button
-                        size="xs"
-                        variant="default"
-                        leftSection={<MantineIcon icon={IconPlus} size={14} />}
-                        onClick={actions.add}
-                    >
-                        Add a live source
-                    </Button>
-                ) : null}
-            </Stack>
-        </Paper>
+        <Stack gap="md">
+            <Text fz="sm" c="dimmed">
+                {LIVE_SOURCES_PITCH}
+            </Text>
+            <AddLiveSourcePicker
+                projectUuid={projectUuid}
+                canAdd={actions !== null}
+                onPick={(connector) => actions?.connect(connector)}
+            />
+        </Stack>
     );
 };
 
@@ -124,8 +113,10 @@ export const LiveSourcesTable: FC<{
     const actions = useLiveSourceActions();
     const { data: connections } = useExternalConnections(projectUuid);
     const { data: usage } = useExternalConnectionApiUsage(projectUuid);
-    const rows = toLiveSourceRows(connections ?? [], usage);
-    if (rows.length === 0) return <EmptyLiveSources />;
+    if (!connections) return null;
+    const rows = toLiveSourceRows(connections, usage);
+    if (rows.length === 0)
+        return <EmptyLiveSources projectUuid={projectUuid} />;
     const open = (connectionUuid: string) => () => onOpen(connectionUuid);
     const onKeyDown =
         (connectionUuid: string) => (event: KeyboardEvent<HTMLElement>) => {

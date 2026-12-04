@@ -7,9 +7,9 @@ export const TOOL_RUN_CONTENT_QUERY_DESCRIPTION = `Run a chart-as-code metric qu
 
 Sources:
 - metricQuery: an unsaved chart-as-code metricQuery with its tableName, exactly as the chart will save it, limit included.
-- chart: a saved chart by chartSlug. Set chartType "sql_chart" for a saved SQL chart; it runs without SQL approval. Set chartType "composer_chart" for a composer chart a space owns (its readContent dashboardSlug is null).
+- chart: a saved chart by chartSlug. Set chartType "sql_chart" for a saved SQL chart; it runs without SQL approval. Set chartType "composer_chart" for a fusion query a space owns (its readContent dashboardSlug is null).
 - dashboardChart: a saved chart by chartSlug in a dashboardSlug context, with the dashboard filters applied. chartType works the same; "composer_chart" runs the chart's tile as that dashboard shows it.
-A composer chart returns its final node's rows.
+A fusion query returns its final node's rows.
 - sql: a raw SELECT, to check a SQL chart's sql before saving it. The user approves the SQL first; saving the same SQL in a SQL chart in this response needs no second approval.`;
 
 // Slugs are unique per chart type, so the type picks which chart a slug names.
@@ -18,7 +18,7 @@ const chartTypeSchema = () =>
         .enum(['chart', 'sql_chart', 'composer_chart'])
         .nullable()
         .describe(
-            'Content type of the chart, as in readContent: "chart" (explore chart), "sql_chart" or "composer_chart". Null means "chart".',
+            'Content type of the chart, as in readContent: "chart" (explore chart), "sql_chart" or "composer_chart" (fusion query). Null means "chart".',
         );
 
 export const toolRunContentQueryArgsSchema = createToolSchema()
@@ -99,7 +99,7 @@ const composerChartRunSchema = () =>
                 .describe('The node whose rows are returned.'),
         })
         .nullable()
-        .describe('The composer chart that was run; null for other sources.');
+        .describe('The fusion query that was run; null for other sources.');
 
 const savedChartSpecSchema = savedChartStructureSchema.extend({
     filters: z
@@ -147,7 +147,7 @@ export const toolRunContentQueryStructuredContentSchema = z.discriminatedUnion(
             chart: savedChartSpecSchema
                 .nullable()
                 .describe(
-                    'The saved explore chart that was run; null for an unsaved metricQuery, SQL, a saved SQL chart or a composer chart.',
+                    'The saved explore chart that was run; null for an unsaved metricQuery, SQL, a saved SQL chart or a fusion query.',
                 ),
             sqlChart: savedSqlChartSchema(),
             composerChart: composerChartRunSchema(),

@@ -69,6 +69,7 @@ import {
     type ExternalFetchResponse,
     type GoogleLiveSourceChoice,
     type GoogleLiveSourcePendingChoice,
+    type LightdashModel,
     type LiveSourceAccess,
     type LiveSourceAccessRule,
     type LiveSourceContentUsage,
@@ -77,7 +78,9 @@ import {
     type LiveSourceFieldChange,
     type LiveSourceFieldEditor,
     type LiveSourceFields,
+    type LiveSourceModelFile,
     type LiveSourceRefreshSummary,
+    type LiveSourceStoredModelFile,
     type QuerySourceSchemaTable,
     type ReattachableLiveSource,
     type RegisteredAccount,
@@ -85,10 +88,12 @@ import {
     type SalesforceObject,
     type UpdateExternalConnection,
 } from '@lightdash/common';
+import { parseLightdashModel } from '@lightdash/common/lightdash/loader';
 import { groupBy, isEqual, sortBy, uniqBy } from 'es-toolkit/compat';
 import { type Knex } from 'knex';
 import { createHash, randomBytes } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
+import { parse } from 'yaml';
 import { LightdashAnalytics } from '../../../analytics/LightdashAnalytics';
 import { toSessionUser } from '../../../auth/account';
 import { type LightdashConfig } from '../../../config/parseConfig';
@@ -116,6 +121,10 @@ import {
     getLiveSourceDefinitionHashes,
     getLostLiveFieldIds,
 } from '../../../services/QuerySourceService/live/explores/build';
+import {
+    checkLiveSourceModelYaml,
+    getMissingUpstreamFields,
+} from '../../../services/QuerySourceService/live/explores/check';
 import { type LiveExploreDefinition } from '../../../services/QuerySourceService/live/explores/definition';
 import {
     applyLiveSourceExploreChanges,
@@ -132,6 +141,7 @@ import {
     checkLiveExtension,
     getLiveExtension,
     getLiveRefreshSummary,
+    getLiveSourceCatalog,
     getLiveSourceModels,
     hasLiveRefresh,
     pinBuiltLiveItems,
@@ -139,6 +149,7 @@ import {
     type LiveSourceFieldState,
     type LiveSourceModel,
 } from '../../../services/QuerySourceService/live/explores/source';
+import { renderLiveSourceModels } from '../../../services/QuerySourceService/live/explores/yaml';
 import {
     extendLiveModel,
     findAccessRule,
@@ -2483,6 +2494,182 @@ export class ExternalConnectionService extends BaseService {
         return this.readLiveSourceFields(
             connection,
             ExternalConnectionService.getLiveSourceSettings(connection),
+        );
+    }
+
+    /** Saved model YAML, or null when it no longer parses as a model. */
+    private static parseStoredLiveModel(
+        yaml: string,
+        model: string,
+    ): LightdashModel | null {
+        try {
+            return parseLightdashModel(parse(yaml), `${model}.yml`);
+        } catch {
+            return null;
+        }
+    }
+
+    /**
+     * What a live source's model files are made from: its catalog, its
+     * explores in use with their generated YAML, and the YAML people saved.
+     */
+    private async readLiveSourceModelFiles(connection: ExternalConnection) {
+        const apiSource =
+            ExternalConnectionService.getLiveSourceSettings(connection);
+        const [sourceName, state, stored] = await Promise.all([
+            this.resolveLiveSourceName(connection, apiSource),
+            this.externalConnectionModel.getLiveSourceFieldState(
+                connection.externalConnectionUuid,
+            ),
+            this.externalConnectionModel.getLiveSourceStoredModels(
+                connection.externalConnectionUuid,
+            ),
+        ]);
+        const { connector } = apiSource;
+        const catalog = getLiveSourceCatalog(connector, state);
+        const tables = new Map(
+            getLiveSourceModels(connector, state).map(
+                ({ name, definition }) => [
+                    name,
+                    catalog.tables.find(
+                        (table) => table.name === definition.table,
+                    ),
+                ],
+            ),
+        );
+        const toFile = (
+            generated: LiveSourceModelFile,
+        ): LiveSourceStoredModelFile => {
+            const saved = stored[generated.model];
+            const table = tables.get(generated.model);
+            if (!saved) {
+                return {
+                    ...generated,
+                    stored: false,
+                    lastEdit: null,
+                    missingUpstream: [],
+                };
+            }
+            const model = ExternalConnectionService.parseStoredLiveModel(
+                saved.yaml,
+                generated.model,
+            );
+            return {
+                ...generated,
+                yaml: saved.yaml,
+                stored: true,
+                lastEdit: saved.lastEdit,
+                missingUpstream:
+                    model && table
+                        ? getMissingUpstreamFields(model, table)
+                        : [],
+            };
+        };
+        return {
+            sourceName,
+            kind: catalog.kind,
+            tables,
+            generated: renderLiveSourceModels({ connector, sourceName, state }),
+            toFile,
+        };
+    }
+
+    /**
+     * The live source's explores in use as model YAML, one file each: the
+     * YAML someone saved, or else the generated one with the admin's edits
+     * applied. Admins only, like its fields.
+     */
+    async getLiveSourceModelFiles(
+        account: RegisteredAccount,
+        projectUuid: string,
+        connectionUuid: string,
+    ): Promise<LiveSourceStoredModelFile[]> {
+        const connection = await this.getOwnedConnection(
+            account,
+            projectUuid,
+            connectionUuid,
+        );
+        const { generated, toFile } =
+            await this.readLiveSourceModelFiles(connection);
+        return generated.map(toFile);
+    }
+
+    /**
+     * Saves YAML for one explore in use of a live source, checked against
+     * its catalog: names stay, fields read the table's columns, and on a
+     * Reports table metrics agree with how their columns regroup. Refresh
+     * never changes it.
+     */
+    async saveLiveSourceModelFile(
+        account: RegisteredAccount,
+        projectUuid: string,
+        connectionUuid: string,
+        model: string,
+        yaml: string,
+    ): Promise<LiveSourceStoredModelFile> {
+        const connection = await this.getOwnedConnection(
+            account,
+            projectUuid,
+            connectionUuid,
+        );
+        const { sourceName, kind, tables, generated, toFile } =
+            await this.readLiveSourceModelFiles(connection);
+        const file = generated.find((each) => each.model === model);
+        const table = tables.get(model);
+        if (!file || !table) {
+            throw new NotFoundError(
+                `This live source has no explore in use named "${model}"`,
+            );
+        }
+        const current = toFile(file);
+        checkLiveSourceModelYaml({
+            yaml,
+            exploreName: file.exploreName,
+            sourceName,
+            kind,
+            table,
+            // Saved YAML a later schema no longer reads is replaced as if generated
+            current:
+                ExternalConnectionService.parseStoredLiveModel(
+                    current.yaml,
+                    model,
+                ) ?? parseLightdashModel(parse(file.yaml), `${model}.yml`),
+        });
+        const lastEdit: LiveSourceFieldEditor = {
+            userUuid: account.user.id,
+            userName:
+                `${account.user.firstName ?? ''} ${account.user.lastName ?? ''}`.trim(),
+            at: new Date().toISOString(),
+        };
+        await this.externalConnectionModel.saveLiveSourceStoredModel(
+            connectionUuid,
+            model,
+            { yaml, lastEdit },
+        );
+        return {
+            ...file,
+            yaml,
+            stored: true,
+            lastEdit,
+            missingUpstream: getMissingUpstreamFields(
+                parseLightdashModel(parse(yaml), `${model}.yml`),
+                table,
+            ),
+        };
+    }
+
+    /** Removes an explore's saved YAML, so it uses the generated YAML again. */
+    async resetLiveSourceModelFile(
+        account: RegisteredAccount,
+        projectUuid: string,
+        connectionUuid: string,
+        model: string,
+    ): Promise<void> {
+        await this.getOwnedConnection(account, projectUuid, connectionUuid);
+        await this.externalConnectionModel.saveLiveSourceStoredModel(
+            connectionUuid,
+            model,
+            null,
         );
     }
 

@@ -49,7 +49,7 @@ const battleColors: Record<AiAgentBattleProfile, string> = {
 };
 const loadoutBaseNames: Record<AiAgentLoadoutBase, string> = {
     classic: 'Classic',
-    composer: 'Composer',
+    composer: 'Fusion queries',
     no_data_access: 'No data access',
     deep_research_worker: 'Deep research',
     deep_research_coordinator: 'Deep research',

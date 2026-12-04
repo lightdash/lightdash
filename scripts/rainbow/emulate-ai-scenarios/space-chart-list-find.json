@@ -3,7 +3,7 @@
     "agent": "Emulated scenarios agent",
     "composerCharts": "default",
     "decision": null,
-    "title": "Agent lists and finds a space holding classic, SQL and composer charts; every link opens",
+    "title": "Agent lists and finds a space holding classic charts, SQL charts and fusion queries; every link opens",
     "covers": [
       "#33606",
       "#33549",
@@ -13,9 +13,9 @@
     "startFrom": "the agent's chat page",
     "prompt": "Which charts are in the Emulator scenarios space?",
     "expect": [
-      "listContent items include Emulator space payments (chartSource composer, href /composer-charts/<uuid>), Emulator SQL payments (chartSource sql, href /sql-runner/emulator-sql-payments), Emulator classic payments (chartSource saved, href /saved/<uuid>/view) and the dashboard; no dashboard-owned composer chart",
+      "listContent items include Emulator space payments (chartSource composer, href /composer-charts/<uuid>), Emulator SQL payments (chartSource sql, href /sql-runner/emulator-sql-payments), Emulator classic payments (chartSource saved, href /saved/<uuid>/view) and the dashboard; no dashboard-owned fusion query",
       "findContent returns Emulator space payments",
-      "four chips: the classic chip opens the side preview, the SQL and composer chips open their pages, the dashboard chip opens the dashboard"
+      "four chips: the classic chip opens the side preview, the SQL and fusion query chips open their pages, the dashboard chip opens the dashboard"
     ],
     "readBack": [
       "the two tool results as stored"

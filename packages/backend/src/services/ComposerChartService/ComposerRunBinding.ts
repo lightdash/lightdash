@@ -74,7 +74,7 @@ export class ComposerRunBinding {
             projectUuid !== this.projectUuid
         ) {
             throw new ForbiddenError(
-                'Composer run binding does not match this execution',
+                'Fusion query run binding does not match this execution',
             );
         }
     }

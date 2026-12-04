@@ -574,7 +574,7 @@ it on, a CLI preview on a different Snowflake warehouse than its parent inherits
 the parent's connection settings. It applies when a preview is created or its
 credentials are refreshed from the CLI; saved previews are not changed.
 
-### Composer charts
+### Composer charts (fusion queries)
 
 `composer-charts` is off by default; organisation scope. It gates composer
 charts shown as dashboard tiles.

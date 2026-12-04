@@ -2,6 +2,7 @@ import { Ability } from '@casl/ability';
 import { LightdashMode, type Project } from '@lightdash/common';
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { filterSettingsNavigation } from './filterSettingsNavigation';
 import { type LimitedProjectSettingsPage } from './projectSettingsAccess';
 import { type SettingsContext } from './types';
 import { useSettingsNavigation } from './useSettingsNavigation';
@@ -280,6 +281,7 @@ describe('Demo mode settings navigation', () => {
         expect(labels(sections, 'your-settings')).toEqual([
             'Profile',
             'Password',
+            'My notifications',
             'My warehouse connections',
             'My agent identity',
             'Personal access tokens',
@@ -290,6 +292,36 @@ describe('Demo mode settings navigation', () => {
             'MCP',
         ]);
     });
+});
+
+describe('Notifications settings navigation', () => {
+    it.each(['notifications', 'email', 'organization'])(
+        'finds Notifications under Organization settings when searching for "%s"',
+        (query) => {
+            const { result } = renderHook(() =>
+                useSettingsNavigation(
+                    settingsContext({
+                        user: {
+                            ability: new Ability([
+                                { action: 'manage', subject: 'Organization' },
+                            ]),
+                        } as unknown as SettingsContext['user'],
+                    }),
+                ),
+            );
+
+            const found = filterSettingsNavigation(result.current, query);
+
+            expect(
+                found.find(({ id }) => id === 'organization')?.items,
+            ).toContainEqual(
+                expect.objectContaining({
+                    label: 'Notifications',
+                    to: '/generalSettings/organizationNotifications',
+                }),
+            );
+        },
+    );
 });
 
 describe('Data apps settings navigation', () => {

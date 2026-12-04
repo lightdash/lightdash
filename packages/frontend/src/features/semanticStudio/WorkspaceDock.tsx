@@ -15,6 +15,8 @@ type DockProps = {
     /** The model open in the model view, whose file the code view lands on; null when none is. */
     modelName: string | null;
     onOpenFiles: ((target: FilesTarget) => void) | null;
+    /** A live source explore, whose YAML is made from its settings rather than kept in files. */
+    isLive: boolean;
     onModel: () => void;
     /** Where the draft's actions render: beside the views, in reach from anywhere. */
     onActionsSlot: (element: HTMLElement | null) => void;
@@ -133,7 +135,8 @@ export const WorkspaceDock: FC<DockProps> = (props) => {
     const keepsDraft = useKeepsSemanticLayerDraft(props.projectUuid);
     const { onOpenFiles, modelName } = props;
     const store = useStudioStore();
-    return keepsDraft ? (
+    // A live source explore has no repository files to look for
+    return keepsDraft || props.isLive ? (
         <DockButtons
             view={props.view}
             onModel={props.onModel}

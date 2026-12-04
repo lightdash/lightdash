@@ -1,28 +1,28 @@
 ---
 name: composer-chart-reference
-description: Creating, reading, testing and editing a composer chart (a chart drawn from a pipeline of queries, saved in a space or on a dashboard), and the SQL approval step for its warehouse SQL nodes.
+description: Creating, reading, testing and editing a fusion query (type `composer_chart`, a chart drawn from a pipeline of queries, saved in a space or on a dashboard), and the SQL approval step for its warehouse SQL nodes.
 ---
 
-# Composer Chart Reference
+# Fusion query reference
 
-A composer chart has a pipeline of query nodes and a chart. A space or a dashboard owns it. A space's composer chart opens on its own page, as a chart in a space does. A dashboard's composer chart shows in a `composer_chart` tile that names it by `chartSlug`. You can create, read, run and edit one.
+A fusion query is a pipeline of query nodes. Saved (type `composer_chart`), it also has a chart. A space or a dashboard owns it. A space's fusion query opens on its own page, as a chart in a space does. A dashboard's fusion query shows in a `composer_chart` tile that names it by `chartSlug`. You can create, read, run and edit one.
 
 ## Always state the type
 
-Pass `type: "composer_chart"` to `createContent`, `readContent` and `editContent`. A composer chart can share its slug with a chart or SQL chart, so the type picks which one you mean.
+Pass `type: "composer_chart"` to `createContent`, `readContent` and `editContent`. A fusion query can share its slug with a chart or SQL chart, so the type picks which one you mean.
 
 ## When to create one
 
 A new chart is a chart from explore fields by default. Pick its type with these rules:
 
-- The user asked for a composer chart: create it.
-- The node to chart reads other nodes (a merge, a duckdb or python node): create a composer chart. Judge that node and the nodes it reads, not every node of the `query` call.
+- The user asked for a fusion query: create it. When they only want one run, run it with `query` and save nothing.
+- The node to chart reads other nodes (a merge, a duckdb or python node): create a fusion query. Judge that node and the nodes it reads, not every node of the `query` call.
 - A lone semanticLayer node is saved as a chart that keeps its fields, filters, sorts, custom metrics, period comparisons (`period-over-period-reference`) and parameters; a lone `sql` node follows `sql-chart-reference`.
-- Where the `query` tool is available, one explore cannot produce the chart but a `query` pipeline over explores can (a merge across explores, a duckdb or python step): build it with `query` and save it as a composer chart.
+- Where the `query` tool is available, one explore cannot produce the chart but a `query` pipeline over explores can (a merge across explores, a duckdb or python step): build it with `query` and save it as a fusion query.
 
-When you save a composer chart, tell the user it is a composer chart built from that pipeline. Do not claim a normal chart could not show the result.
+When you save a fusion query, tell the user it is a fusion query built from that pipeline. Do not claim a normal chart could not show the result.
 
-A pipeline with an `external` node cannot be saved. Composer charts already on a dashboard were chosen for those tiles; a new tile there follows these rules too.
+A pipeline with an `external` node cannot be saved. Fusion queries already on a dashboard were chosen for those tiles; a new tile there follows these rules too.
 
 ## Create
 
@@ -40,17 +40,17 @@ Done when the result links the chart's page and `runContentQuery` on the new cha
 3. Patch exactly what you read with `editContent` (`type: "composer_chart"`), as RFC6902 operations on that JSON.
 4. Check the saved chart with `runContentQuery` and `chartType: "composer_chart"`. For a chart on a dashboard, use `source.type: "dashboardChart"` with the dashboard's slug. When the chart's `dashboardSlug` is null, a space owns the chart, so use `source.type: "chart"`. Done when the terminal node's rows show the change you made.
 
-On a dashboard, `editContent` saves the edit in place as a new version of the chart, so the dashboard shows the edit straight away. Restoring an earlier dashboard version restores the chart with it. In a space, where `dashboardSlug` is null, the `editContent` description says how each field saves. Repeat the result's `warnings` to the user. `slug`, `contentType` and `dashboardSlug` cannot change. In a conversation bound to a dashboard, only that dashboard's composer charts can be edited.
+On a dashboard, `editContent` saves the edit in place as a new version of the chart, so the dashboard shows the edit straight away. Restoring an earlier dashboard version restores the chart with it. In a space, where `dashboardSlug` is null, the `editContent` description says how each field saves. Repeat the result's `warnings` to the user. `slug`, `contentType` and `dashboardSlug` cannot change. In a conversation bound to a dashboard, only that dashboard's fusion queries can be edited.
 
 ## Rename
 
-A saved composer tile starts with its `title` set to the chart's `name`, and shows its `title` over the chart's `name`. When you change `name`, update each `composer_chart` tile with this `chartSlug` whose `title` equals the old name: set it to the new name with `editContent` on the dashboard. Leave other titles as they are.
+A saved fusion query tile starts with its `title` set to the chart's `name`, and shows its `title` over the chart's `name`. When you change `name`, update each `composer_chart` tile with this `chartSlug` whose `title` equals the old name: set it to the new name with `editContent` on the dashboard. Leave other titles as they are.
 
 ## Columns
 
 `chart.columns` and `chartConfig` name columns the terminal node returns, so keep them pointing at columns it still returns after the edit.
 
-Dashboard filters reach a composer tile through the fields and SQL columns its nodes return. If an edit drops or renames a column a dashboard filter targets on this tile, that filter stops applying to it without an error. Keep those column names, or tell the user which filter no longer applies.
+Dashboard filters reach a fusion query tile through the fields and SQL columns its nodes return. If an edit drops or renames a column a dashboard filter targets on this tile, that filter stops applying to it without an error. Keep those column names, or tell the user which filter no longer applies.
 
 ## Approval
 

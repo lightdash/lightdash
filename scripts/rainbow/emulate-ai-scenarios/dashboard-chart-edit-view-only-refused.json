@@ -3,7 +3,7 @@
     "agent": "Emulated scenarios agent",
     "composerCharts": "default",
     "decision": null,
-    "title": "Twin: a user who can only view a dashboard's space is refused an edit of its composer chart",
+    "title": "Twin: a user who can only view a dashboard's space is refused an edit of its fusion query",
     "covers": [
       "#33606",
       "#33612 regression"

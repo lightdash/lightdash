@@ -1,7 +1,12 @@
 import { subject } from '@casl/ability';
-import { AGENT_IDENTITY_SETTINGS_PATH, LightdashMode } from '@lightdash/common';
+import {
+    AGENT_IDENTITY_SETTINGS_PATH,
+    LightdashMode,
+    NOTIFICATION_SETTINGS_PATH,
+} from '@lightdash/common';
 import {
     IconApps,
+    IconBell,
     IconBolt,
     IconBook2,
     IconBroadcast,
@@ -146,6 +151,21 @@ export const useSettingsNavigation = (
                 exact: true,
             });
         }
+
+        yourSettings.push({
+            label: 'My notifications',
+            to: NOTIFICATION_SETTINGS_PATH,
+            icon: IconBell,
+            keywords: [
+                'email',
+                'comments',
+                'mentions',
+                'alerts',
+                'unsubscribe',
+            ],
+            children: [],
+            exact: true,
+        });
 
         yourSettings.push({
             label: 'My warehouse connections',
@@ -420,6 +440,31 @@ export const useSettingsNavigation = (
                     exact: true,
                 });
             }
+        }
+
+        if (
+            ability?.can(
+                'manage',
+                subject('Organization', {
+                    organizationUuid: organization?.organizationUuid,
+                }),
+            )
+        ) {
+            organizationItems.push({
+                label: 'Notifications',
+                to: '/generalSettings/organizationNotifications',
+                icon: IconBell,
+                keywords: [
+                    'organization',
+                    'everyone',
+                    'email',
+                    'comments',
+                    'mentions',
+                    'alerts',
+                ],
+                children: [],
+                exact: true,
+            });
         }
 
         if (ability?.can('manage', 'Organization')) {

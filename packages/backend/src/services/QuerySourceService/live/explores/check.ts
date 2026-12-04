@@ -1,0 +1,286 @@
+import {
+    MetricType,
+    ParameterError,
+    ParseError,
+    type LightdashModel,
+} from '@lightdash/common';
+import { parseLightdashModel } from '@lightdash/common/lightdash/loader';
+import { parse } from 'yaml';
+import {
+    type LiveCatalogColumn,
+    type LiveCatalogTable,
+} from '../catalog/catalog';
+import { type LiveIntegrationKind } from '../spec/types';
+
+/**
+ * The save check for a live source's stored model YAML. A stored model
+ * reads only its catalog table's columns, under the names it had, and on a
+ * Reports table each metric agrees with how its column regroups:
+ *
+ * - `sum` or `count` only over a column that adds up
+ * - `number` over `${a} / ${b}` only over two metrics of columns that add up
+ * - anything else only over a vendor-only column
+ *
+ * A column the catalog dropped stays in the YAML, missing upstream, as long
+ * as the file it replaces read it too.
+ */
+
+/** What a field reads: a catalog column, or for a metric, two metrics divided. */
+type FieldSource =
+    | { kind: 'column'; column: string }
+    | { kind: 'ratio'; numerator: string; denominator: string };
+
+type ModelField = {
+    name: string;
+    role: 'dimension' | 'metric';
+    source: FieldSource | null;
+    sql: string | undefined;
+    metricType?: MetricType;
+};
+
+const COLUMN_SQL = /^\$\{TABLE\}\.([A-Za-z0-9_]+)$/;
+const RATIO_SQL =
+    /^\$\{([A-Za-z0-9_]+)\}\s*\/\s*(?:NULLIF\(\s*\$\{([A-Za-z0-9_]+)\}\s*,\s*0\s*\)|\$\{([A-Za-z0-9_]+)\})$/i;
+
+const toSource = (
+    sql: string,
+    role: ModelField['role'],
+): FieldSource | null => {
+    const column = COLUMN_SQL.exec(sql.trim());
+    if (column) return { kind: 'column', column: column[1] };
+    const ratio = role === 'metric' ? RATIO_SQL.exec(sql.trim()) : null;
+    return ratio
+        ? {
+              kind: 'ratio',
+              numerator: ratio[1],
+              denominator: ratio[2] ?? ratio[3],
+          }
+        : null;
+};
+
+/** Every field of a model with what it reads; null when its SQL is neither form. */
+const toFields = (model: LightdashModel): ModelField[] => [
+    ...model.dimensions.flatMap((dimension): ModelField[] => [
+        {
+            name: dimension.name,
+            role: 'dimension',
+            sql: dimension.sql,
+            source: toSource(dimension.sql, 'dimension'),
+        },
+        // A metric on a dimension without SQL of its own reads the dimension's column
+        ...Object.entries(dimension.metrics ?? {}).map(
+            ([name, metric]): ModelField => ({
+                name,
+                role: 'metric',
+                sql: metric.sql ?? dimension.sql,
+                source: toSource(metric.sql ?? dimension.sql, 'metric'),
+                metricType: metric.type,
+            }),
+        ),
+    ]),
+    ...Object.entries(model.metrics ?? {}).map(
+        ([name, metric]): ModelField => ({
+            name,
+            role: 'metric',
+            sql: metric.sql,
+            source: metric.sql ? toSource(metric.sql, 'metric') : null,
+            metricType: metric.type,
+        }),
+    ),
+];
+
+const readColumn = (field: ModelField): string | undefined =>
+    field.source?.kind === 'column' ? field.source.column : undefined;
+
+/** The fields whose column the catalog table no longer has, by name. */
+export const getMissingUpstreamFields = (
+    model: LightdashModel,
+    table: LiveCatalogTable,
+): string[] => {
+    const columns = new Set(table.columns.map(({ key }) => key));
+    return toFields(model)
+        .filter((field) => {
+            const column = readColumn(field);
+            return column !== undefined && !columns.has(column);
+        })
+        .map(({ name }) => name);
+};
+
+const ADDITIVE_TYPES: string[] = [MetricType.SUM, MetricType.COUNT];
+
+const describeRegroup = (column: LiveCatalogColumn): string => {
+    switch (column.regroup?.aggregation) {
+        case 'additive':
+            return `column "${column.key}" adds up, so it allows sum or count`;
+        case 'ratio':
+            return `column "${column.key}" is a ratio of "${column.regroup.numerator}" and "${column.regroup.denominator}", so it allows only type number over the metrics of those two columns, \${a} / \${b}`;
+        default:
+            return `column "${column.key}" is the vendor's value and doesn't add up, so it allows any type but sum or count`;
+    }
+};
+
+/** Reports problems: a metric that disagrees with how its column regroups. */
+const getRegroupProblems = (
+    fields: ModelField[],
+    columns: ReadonlyMap<string, LiveCatalogColumn>,
+): string[] => {
+    const metrics = new Map(
+        fields
+            .filter(({ role }) => role === 'metric')
+            .map((field) => [field.name, field]),
+    );
+    const addsUp = (name: string) => {
+        const metric = metrics.get(name);
+        const column = metric && readColumn(metric);
+        return (
+            metric !== undefined &&
+            ADDITIVE_TYPES.includes(metric.metricType ?? '') &&
+            column !== undefined &&
+            columns.get(column)?.regroup?.aggregation === 'additive'
+        );
+    };
+    return [...metrics.values()].flatMap((metric): string[] => {
+        const { source } = metric;
+        if (source?.kind === 'ratio') {
+            if (metric.metricType !== MetricType.NUMBER) {
+                return [
+                    `metric "${metric.name}" divides two metrics, so it must be type number, not ${metric.metricType}`,
+                ];
+            }
+            return [source.numerator, source.denominator]
+                .filter((part) => !addsUp(part))
+                .map(
+                    (part) =>
+                        `metric "${metric.name}" divides by or into "${part}", which isn't a sum or count over a column that adds up`,
+                );
+        }
+        const column = source ? columns.get(source.column) : undefined;
+        if (!column) return [];
+        const isAdditiveType = ADDITIVE_TYPES.includes(metric.metricType ?? '');
+        const agrees =
+            column.regroup?.aggregation === 'additive'
+                ? isAdditiveType
+                : column.regroup?.aggregation !== 'ratio' && !isAdditiveType;
+        return agrees
+            ? []
+            : [
+                  `metric "${metric.name}" is type ${metric.metricType}, but ${describeRegroup(column)}`,
+              ];
+    });
+};
+
+const UNSUPPORTED_KEYS = [
+    'joins',
+    'explores',
+    'additional_dimensions',
+] as const;
+
+/**
+ * Parses and checks YAML saved for one model of a live source. Returns the
+ * model, or throws a ParameterError listing every problem.
+ */
+export const checkLiveSourceModelYaml = ({
+    yaml,
+    exploreName,
+    sourceName,
+    kind,
+    table,
+    current,
+}: {
+    yaml: string;
+    /** The model's explore name, which saved charts use. */
+    exploreName: string;
+    /** The live source's name in the project. */
+    sourceName: string;
+    kind: LiveIntegrationKind;
+    /** The catalog table the model reads. */
+    table: LiveCatalogTable;
+    /** The model the YAML replaces: the stored one, or else the generated one. */
+    current: LightdashModel;
+}): LightdashModel => {
+    const fail = (problems: string[]): never => {
+        throw new ParameterError(
+            `This YAML can't be saved: ${problems.join('; ')}`,
+        );
+    };
+    let model: LightdashModel;
+    try {
+        model = parseLightdashModel(parse(yaml), `${exploreName}.yml`);
+    } catch (error) {
+        return fail([
+            error instanceof ParseError || error instanceof Error
+                ? error.message
+                : 'it is not valid YAML',
+        ]);
+    }
+
+    const problems: string[] = [];
+    if (model.name !== exploreName) {
+        problems.push(
+            `the model is named "${model.name}", but it must stay "${exploreName}", which saved charts use`,
+        );
+    }
+    if (model.live_source !== sourceName) {
+        problems.push(`live_source must be "${sourceName}"`);
+    }
+    if (model.sql_from !== table.name) {
+        problems.push(`sql_from must be "${table.name}"`);
+    }
+    UNSUPPORTED_KEYS.forEach((key) => {
+        if (model[key] !== undefined) {
+            problems.push(`a live source model can't have ${key}`);
+        }
+    });
+    model.dimensions.forEach((dimension) => {
+        if (dimension.additional_dimensions !== undefined) {
+            problems.push(
+                `dimension "${dimension.name}" can't have additional_dimensions in a live source model`,
+            );
+        }
+    });
+
+    const fields = toFields(model);
+    const currentFields = toFields(current);
+    const columns = new Map(table.columns.map((col) => [col.key, col]));
+    const readBefore = new Set(
+        currentFields.map(readColumn).filter((col) => col !== undefined),
+    );
+    fields.forEach((field) => {
+        if (!field.source) {
+            problems.push(
+                field.role === 'metric'
+                    ? `metric "${field.name}" must read \${TABLE}.<column>, or divide two metrics as \${a} / \${b}`
+                    : `dimension "${field.name}" must read \${TABLE}.<column>`,
+            );
+            return;
+        }
+        const column = readColumn(field);
+        // A column dropped upstream may stay while the replaced file read it
+        if (column && !columns.has(column) && !readBefore.has(column)) {
+            problems.push(
+                `${field.role} "${field.name}" reads "${column}", which table "${table.name}" doesn't have`,
+            );
+        }
+    });
+
+    // A field gone while another of its kind reads its column was renamed
+    const names = new Set(fields.map(({ name, role }) => `${role}:${name}`));
+    currentFields.forEach((before) => {
+        const column = readColumn(before);
+        if (!column || names.has(`${before.role}:${before.name}`)) return;
+        const renamed = fields.find(
+            (field) =>
+                field.role === before.role && readColumn(field) === column,
+        );
+        if (renamed) {
+            problems.push(
+                `${before.role} "${before.name}" is renamed to "${renamed.name}", but field names stay as they are, since saved charts use them`,
+            );
+        }
+    });
+
+    if (kind === 'reports') {
+        problems.push(...getRegroupProblems(fields, columns));
+    }
+    return problems.length > 0 ? fail(problems) : model;
+};

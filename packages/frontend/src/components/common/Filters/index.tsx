@@ -169,14 +169,7 @@ const AddFilterSection: FC<AddFilterSectionProps> = ({
     return (
         <Box pos="relative" className={classes.raised}>
             {!isOpen ? (
-                <Group
-                    align="center"
-                    justify={
-                        totalFilterRules > 0 ? 'space-between' : 'flex-start'
-                    }
-                    gap="xs"
-                    flex={1}
-                >
+                <Group align="center" justify="flex-start" gap="xs" flex={1}>
                     {totalFilterRules === 0 && (
                         <Text fz="xs" c="dimmed">
                             No filters yet.
@@ -195,7 +188,7 @@ const AddFilterSection: FC<AddFilterSectionProps> = ({
                     {totalFilterRules > 0 && (
                         <Tooltip label="Clear all filters" position="bottom">
                             <Button
-                                variant="light"
+                                variant="subtle"
                                 size="xs"
                                 color="gray"
                                 onClick={clearAllFilters}

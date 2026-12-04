@@ -94,18 +94,18 @@ import type { SpacePermissionService } from '../SpaceService/SpacePermissionServ
 import { UserService } from '../UserService';
 import { assertCanReplaceChartFilters } from './chartFilterOverridesAccess';
 import type {
-    SheetsFailureNotification,
-    SheetsNoticeChannel,
-    SheetsNoticeDelivery,
-} from './SheetsFailureNotifications';
+    SchedulerNoticeChannel,
+    SchedulerNoticeDelivery,
+    SchedulerNotification,
+} from './SchedulerNotifications';
 
-type SendSheetsNotice = (
-    notice: SheetsFailureNotification,
-    channel: SheetsNoticeChannel,
+type SendSchedulerNotice = (
+    notice: SchedulerNotification,
+    channel: SchedulerNoticeChannel,
 ) => Promise<void>;
 
 type SchedulerServiceArguments = {
-    sendSheetsNotice: SendSheetsNotice;
+    sendSchedulerNotice: SendSchedulerNotice;
     lightdashConfig: LightdashConfig;
     analytics: LightdashAnalytics;
     schedulerModel: SchedulerModel;
@@ -173,12 +173,12 @@ export class SchedulerService extends BaseService {
 
     spacePermissionService: SpacePermissionService;
 
-    private readonly sendSheetsNotice: SendSheetsNotice;
+    private readonly sendSchedulerNotice: SendSchedulerNotice;
 
     private readonly getAppVersionDataReferences: SchedulerServiceArguments['getAppVersionDataReferences'];
 
     constructor({
-        sendSheetsNotice,
+        sendSchedulerNotice,
         lightdashConfig,
         analytics,
         schedulerModel,
@@ -198,7 +198,7 @@ export class SchedulerService extends BaseService {
         getAppVersionDataReferences,
     }: SchedulerServiceArguments) {
         super();
-        this.sendSheetsNotice = sendSheetsNotice;
+        this.sendSchedulerNotice = sendSchedulerNotice;
         this.lightdashConfig = lightdashConfig;
         this.analytics = analytics;
         this.schedulerModel = schedulerModel;
@@ -1223,11 +1223,11 @@ export class SchedulerService extends BaseService {
         return scheduler;
     }
 
-    async deliverSheetsFailureNotice({
+    async deliverSchedulerNotice({
         schedulerUuid,
         event,
         channel,
-    }: SheetsNoticeDelivery): Promise<void> {
+    }: SchedulerNoticeDelivery): Promise<void> {
         const scheduler = await this.schedulerModel.getScheduler(schedulerUuid);
         const { projectUuid, organizationUuid } = scheduler.projectUuid
             ? await this.projectModel.getSummary(scheduler.projectUuid)
@@ -1245,9 +1245,9 @@ export class SchedulerService extends BaseService {
                 resourceType,
                 resourceId,
             );
-            deliveryUrl = `${path}?scheduler_uuid=${schedulerUuid}&isSync=true`;
+            deliveryUrl = `${path}?scheduler_uuid=${schedulerUuid}${event.type === 'deliveryPaused' ? '' : '&isSync=true'}`;
         }
-        await this.sendSheetsNotice(
+        await this.sendSchedulerNotice(
             {
                 organizationUuid,
                 schedulerUuid,

@@ -18,22 +18,22 @@ This skill is shared with Lightdash's native agent, so its workflows use camelCa
 - Use `generate_hashes` for native `generateHashes`.
 - Replace `runContentQuery` with `run_metric_query` to check a chart's governed semantic-layer `metricQuery`. Where `query` is the only query tool, translate the chart's explore, fields, filters (as filter expressions), sorts, row limit and parameter values into one semanticLayer node; for a chart with custom dimensions, table calculations or filters the expressions cannot state exactly, say the check was skipped and why. Do not use raw SQL for this check.
 - Use `run_sql` where a workflow runs `runContentQuery` with `source.type: "sql"` or `chartType: "sql_chart"`; where `query` is the only query tool, use a sql node if the session has SQL Runner access. For a saved SQL chart, pass the `sql` from `read_content`.
-- Use `query` where a workflow runs `runContentQuery` with `chartType: "composer_chart"`; pass the pipeline from `read_content`.
+- Use `query` where a workflow runs `runContentQuery` on a fusion query (`chartType: "composer_chart"`); pass the pipeline from `read_content`.
 
 ## What You Can Do
 
-| Task                               | Tools/Action                                                      | References                            |
-| ---------------------------------- | ----------------------------------------------------------------- | ------------------------------------- |
-| Read dashboards and charts         | `readContent`                                                     | `dashboard-reference`, chart refs     |
-| Create, read, edit SQL charts      | `createContent` / `readContent` / `editContent`, `sql_chart`      | `sql-chart-reference`                 |
-| Create, read, edit composer charts | `createContent` / `readContent` / `editContent`, `composer_chart` | `composer-chart-reference`            |
-| Read data apps (read-only)         | `readContent` with `type: data_app`                               | manifest-shaped JSON, no source code  |
-| Edit dashboards                    | `editContent` with RFC6902 JSON Patch                             | `dashboard-reference`                 |
-| Edit charts and tiles              | `editContent`, then update referencing dashboards if needed       | Chart refs, `dashboard-reference`     |
-| Create charts                      | `grepFields`, `getMetadata`, `runContentQuery`, `createContent`   | Chart refs                            |
-| Create dashboards                  | `grepFields`, `getMetadata`, `createContent`                      | `dashboard-reference`, best practices |
-| Add period comparisons             | Edit chart `metricQuery` and config                               | `period-over-period-reference`        |
-| Check changed metric queries       | `runContentQuery` with `source.type: "metricQuery"`               | Chart refs                            |
+| Task                              | Tools/Action                                                      | References                            |
+| --------------------------------- | ----------------------------------------------------------------- | ------------------------------------- |
+| Read dashboards and charts        | `readContent`                                                     | `dashboard-reference`, chart refs     |
+| Create, read, edit SQL charts     | `createContent` / `readContent` / `editContent`, `sql_chart`      | `sql-chart-reference`                 |
+| Create, read, edit fusion queries | `createContent` / `readContent` / `editContent`, `composer_chart` | `composer-chart-reference`            |
+| Read data apps (read-only)        | `readContent` with `type: data_app`                               | manifest-shaped JSON, no source code  |
+| Edit dashboards                   | `editContent` with RFC6902 JSON Patch                             | `dashboard-reference`                 |
+| Edit charts and tiles             | `editContent`, then update referencing dashboards if needed       | Chart refs, `dashboard-reference`     |
+| Create charts                     | `grepFields`, `getMetadata`, `runContentQuery`, `createContent`   | Chart refs                            |
+| Create dashboards                 | `grepFields`, `getMetadata`, `createContent`                      | `dashboard-reference`, best practices |
+| Add period comparisons            | Edit chart `metricQuery` and config                               | `period-over-period-reference`        |
+| Check changed metric queries      | `runContentQuery` with `source.type: "metricQuery"`               | Chart refs                            |
 
 Rules:
 
@@ -121,9 +121,9 @@ For a weekly chart of "the last 12 weeks up to today" where every week starts on
 
 Always read `sql-chart-reference` first: it says when to create a SQL chart, and how to save, edit and place one on a dashboard.
 
-### Create and Edit Composer Charts
+### Create and edit fusion queries
 
-Always read `composer-chart-reference` first: it says when to create a composer chart, and how to save, test and edit one.
+Always read `composer-chart-reference` first: it says when to create a fusion query (type `composer_chart`), and how to save, test and edit one.
 
 ## Editing Charts
 
@@ -239,7 +239,7 @@ For period comparisons, read `period-over-period-reference` in addition to the c
 - `custom-viz-reference` - Vega-Lite
 - `period-over-period-reference` - PoP comparisons
 - `sql-chart-reference` - Charts saved from raw warehouse SQL, their approval step, and dashboards built from them
-- `composer-chart-reference` - Creating, reading, testing and editing charts drawn from a pipeline of queries, in a space or on a dashboard
+- `composer-chart-reference` - Creating, reading, testing and editing fusion queries (charts drawn from a pipeline of queries), in a space or on a dashboard
 - `field-formatting-reference` - Chart-level field formatting overrides for metrics and dimensions
 
 ### Dashboards

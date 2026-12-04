@@ -15,6 +15,7 @@ import {
     type PossibleAbilities,
     type UpdateExternalConnection,
 } from '@lightdash/common';
+import { parse, stringify } from 'yaml';
 import { buildAccount } from '../../../auth/account/account.mock';
 import { getLiveSourceDefinitionHashes } from '../../../services/QuerySourceService/live/explores/build';
 import { type LiveSourceFieldEdits } from '../../../services/QuerySourceService/live/explores/fields';
@@ -22,6 +23,10 @@ import {
     parseLiveSourceFieldState,
     type LiveSourceFieldState,
 } from '../../../services/QuerySourceService/live/explores/source';
+import {
+    type LiveSourceStoredModel,
+    type LiveSourceStoredModels,
+} from '../../../services/QuerySourceService/live/explores/stored';
 import { POSTHOG_EVENTS_EXPLORE } from '../../../services/QuerySourceService/live/integrations/postHog/models';
 import { runLiveRequest } from '../../../services/QuerySourceService/live/query/run';
 import { SecureFetchError } from '../../../utils/secureFetch/secureFetch';
@@ -118,6 +123,7 @@ const buildService = ({
     /** Integrations whose feature flag is off for the organization. */
     disabledIntegrations?: ApiConnectorType[];
 } = {}) => {
+    let storedModels: LiveSourceStoredModels = {};
     let fieldState: LiveSourceFieldState = {
         scan: null,
         legacy: null,
@@ -256,6 +262,23 @@ const buildService = ({
         getLiveSourceFieldState: vi
             .fn()
             .mockImplementation(async () => fieldState),
+        getLiveSourceStoredModels: vi
+            .fn()
+            .mockImplementation(async () => storedModels),
+        saveLiveSourceStoredModel: vi
+            .fn()
+            .mockImplementation(
+                async (
+                    _uuid: string,
+                    model: string,
+                    stored: LiveSourceStoredModel | null,
+                ) => {
+                    const { [model]: _replaced, ...others } = storedModels;
+                    storedModels = stored
+                        ? { ...others, [model]: stored }
+                        : others;
+                },
+            ),
         updateLiveSourceEdits: vi
             .fn()
             .mockImplementation(
@@ -2330,6 +2353,169 @@ describe('ExternalConnectionService live source explores', () => {
             const { service } = buildService({ canManage: false });
             await expect(
                 service.getLiveSourceFields(account, 'proj-1', 'conn-1'),
+            ).rejects.toThrow(ForbiddenError);
+        });
+
+        it('renders the explores in use as model YAML with their edits', async () => {
+            const { service } = await createScanned();
+            await service.updateLiveSourceFields(account, 'proj-1', 'conn-1', [
+                { name: 'properties_plan', inUse: true, label: 'Plan' },
+            ]);
+            const files = await service.getLiveSourceModelFiles(
+                account,
+                'proj-1',
+                'conn-1',
+            );
+
+            expect(files.map(({ exploreName }) => exploreName)).toEqual([
+                'product_analytics_events',
+            ]);
+            const model = parse(files[0].yaml);
+            expect(model).toMatchObject({
+                type: 'model',
+                name: 'product_analytics_events',
+                live_source: 'product_analytics',
+            });
+            expect(
+                model.dimensions.find(
+                    ({ name }: { name: string }) => name === 'properties_plan',
+                ),
+            ).toMatchObject({ label: 'Plan' });
+        });
+
+        it('shows the model YAML only to people who manage the source', async () => {
+            const { service } = buildService({ canManage: false });
+            await expect(
+                service.getLiveSourceModelFiles(account, 'proj-1', 'conn-1'),
+            ).rejects.toThrow(ForbiddenError);
+        });
+
+        it("saves an explore's YAML, keeps it through a Refresh, and resets it", async () => {
+            const { service } = await createScanned();
+            const [generated] = await service.getLiveSourceModelFiles(
+                account,
+                'proj-1',
+                'conn-1',
+            );
+            expect(generated).toMatchObject({ stored: false, lastEdit: null });
+            const yaml = stringify({
+                ...parse(generated.yaml),
+                label: 'Product events',
+            });
+
+            const saved = await service.saveLiveSourceModelFile(
+                account,
+                'proj-1',
+                'conn-1',
+                generated.model,
+                yaml,
+            );
+            expect(saved).toMatchObject({
+                yaml,
+                stored: true,
+                lastEdit: { userUuid: account.user.id },
+                missingUpstream: [],
+            });
+            await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
+            const [afterRefresh] = await service.getLiveSourceModelFiles(
+                account,
+                'proj-1',
+                'conn-1',
+            );
+            expect(afterRefresh).toMatchObject({ yaml, stored: true });
+
+            await service.resetLiveSourceModelFile(
+                account,
+                'proj-1',
+                'conn-1',
+                generated.model,
+            );
+            const [reset] = await service.getLiveSourceModelFiles(
+                account,
+                'proj-1',
+                'conn-1',
+            );
+            expect(reset).toMatchObject({
+                yaml: generated.yaml,
+                stored: false,
+            });
+        });
+
+        it('still lists and saves an explore whose saved YAML no longer parses', async () => {
+            const { service, externalConnectionModel } = await createScanned();
+            const [generated] = await service.getLiveSourceModelFiles(
+                account,
+                'proj-1',
+                'conn-1',
+            );
+            await externalConnectionModel.saveLiveSourceStoredModel(
+                'conn-1',
+                generated.model,
+                { yaml: 'type: model\nname: [', lastEdit: null },
+            );
+
+            const [broken] = await service.getLiveSourceModelFiles(
+                account,
+                'proj-1',
+                'conn-1',
+            );
+            expect(broken).toMatchObject({ stored: true, missingUpstream: [] });
+            await expect(
+                service.saveLiveSourceModelFile(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    generated.model,
+                    generated.yaml,
+                ),
+            ).resolves.toMatchObject({ stored: true });
+        });
+
+        it('refuses YAML that renames the explore, and an explore not in use', async () => {
+            const { service } = await createScanned();
+            const [generated] = await service.getLiveSourceModelFiles(
+                account,
+                'proj-1',
+                'conn-1',
+            );
+            await expect(
+                service.saveLiveSourceModelFile(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    generated.model,
+                    stringify({ ...parse(generated.yaml), name: 'events' }),
+                ),
+            ).rejects.toThrow(/it must stay "product_analytics_events"/);
+            await expect(
+                service.saveLiveSourceModelFile(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    'no_such_model',
+                    generated.yaml,
+                ),
+            ).rejects.toThrow(NotFoundError);
+        });
+
+        it('saves model YAML only for people who manage the source', async () => {
+            const { service } = buildService({ canManage: false });
+            await expect(
+                service.saveLiveSourceModelFile(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    'events',
+                    'type: model',
+                ),
+            ).rejects.toThrow(ForbiddenError);
+            await expect(
+                service.resetLiveSourceModelFile(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    'events',
+                ),
             ).rejects.toThrow(ForbiddenError);
         });
 

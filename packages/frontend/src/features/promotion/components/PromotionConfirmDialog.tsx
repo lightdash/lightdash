@@ -390,7 +390,7 @@ export const PromotionConfirmDialog: FC<Props> = ({
                                         icon={BarChartIcon}
                                         color="blue.7"
                                     />
-                                    <Text fw={600}>Composer charts:</Text>
+                                    <Text fw={600}>Fusion queries:</Text>
                                 </Flex>
                                 <PromotionChangesAccordion
                                     type="composerCharts"

@@ -172,8 +172,13 @@ export class S3ResultsFileStorageClient extends S3CacheClient {
     async getDownloadStream(
         cacheKey: string,
         fileExtension = 'jsonl',
+        abortSignal?: AbortSignal,
     ): Promise<Readable> {
-        const results = await this.getResults(cacheKey, fileExtension);
+        const results = await this.getResults(
+            cacheKey,
+            fileExtension,
+            abortSignal,
+        );
         if (!results.Body) {
             throw new ResultsExpiredError();
         }

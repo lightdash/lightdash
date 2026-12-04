@@ -42,8 +42,8 @@ Edit the types in common first, then work through the compiler errors:
 
 Done when tests show a recipient getting the right words and link, and someone who
 lost access getting nothing. The compiler forces the first two steps. The
-organization preferences API lists the category as soon as the enum has it, so ship
-all three together.
+preferences APIs list the category as soon as the enum has it, so ship all three
+together.
 
 ### Event type
 
@@ -71,8 +71,8 @@ all three steps.
 
 Add it to `NotificationChannelId`, implement `NotificationChannel` in `channels/`,
 choose its default in `NotificationPreferencesModel` and register it in
-`ServiceRepository`. Done when its tests show the title, body, link and every
-subject kind, and that markup typed by a user stays text. The compiler does not
+`ServiceRepository`. Done when its tests show the title, body, link, every subject
+kind and a link to `NOTIFICATION_SETTINGS_PATH`, and that markup typed by a user stays text. The compiler does not
 notice a channel that ignores a content field, so check every channel when you add
 one.
 
