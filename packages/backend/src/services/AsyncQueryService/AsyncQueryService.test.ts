@@ -1205,6 +1205,89 @@ describe('underlying data dimension selection', () => {
             );
         },
     );
+
+    it('keeps a dimension whose parameter takes its default from the data', async () => {
+        const explore: Explore = {
+            ...validExplore,
+            joinedTables: [],
+            tables: {
+                a: {
+                    ...validExplore.tables.a,
+                    dimensions: {
+                        dim1: validExplore.tables.a.dimensions.dim1,
+                        fromData: {
+                            ...validExplore.tables.a.dimensions.dim1,
+                            name: 'fromData',
+                            parameterReferences: ['as_of'],
+                        },
+                        missingParameter: {
+                            ...validExplore.tables.a.dimensions.dim1,
+                            name: 'missingParameter',
+                            parameterReferences: ['missing'],
+                        },
+                    },
+                },
+            },
+        };
+        const service = getMockedAsyncQueryService(
+            {
+                ...lightdashConfigMock,
+                natsWorker: {
+                    ...lightdashConfigMock.natsWorker,
+                    enabled: true,
+                },
+            },
+            {
+                projectModel: {
+                    ...projectModel,
+                    findExploresFromCache: vi.fn(async () => ({
+                        [explore.name]: explore,
+                    })),
+                },
+                projectParametersModel: {
+                    find: vi.fn(async () => [
+                        {
+                            name: 'as_of',
+                            config: {
+                                label: 'As of',
+                                allow_custom_values: true,
+                                default_from_dimension: {
+                                    model: 'a',
+                                    dimension: 'dim1',
+                                    aggregate: 'max',
+                                },
+                            },
+                        },
+                    ]),
+                },
+            } as never,
+        );
+        vi.spyOn(
+            service as AnyType,
+            'resolveParameterDataDefaults',
+        ).mockResolvedValue({ as_of: '2026-03-03' });
+        vi.mocked(service.queryHistoryModel.get).mockResolvedValue({
+            queryUuid: 'source-query',
+            metricQuery: metricQueryMock,
+            fields: { a_met1: explore.tables.a.metrics.met1 },
+            requestParameters: {},
+        } as unknown as QueryHistory);
+        const account = buildAccount();
+        account.user.ability = new Ability<PossibleAbilities>([
+            { action: 'manage', subject: 'all' },
+        ]);
+
+        const result = await service.executeAsyncUnderlyingDataQuery({
+            account,
+            projectUuid,
+            underlyingDataSourceQueryUuid: 'source-query',
+            underlyingDataItemId: 'a_met1',
+            context: QueryExecutionContext.VIEW_UNDERLYING_DATA,
+            filters: {},
+        });
+
+        expect(result.metricQuery.dimensions).toEqual(['a_dim1', 'a_fromData']);
+    });
 });
 
 const buildEmbedAccount = () => {

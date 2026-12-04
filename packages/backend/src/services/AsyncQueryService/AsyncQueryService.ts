@@ -11676,11 +11676,30 @@ export class AsyncQueryService extends ProjectService {
         );
 
         // Combine parameters early so we can filter dimensions by parameter availability
+        const projectParameters =
+            await this.projectParametersModel.find(projectUuid);
         const combinedParameters = await this.combineParameters(
             projectUuid,
             explore,
             parameters,
+            undefined,
+            projectParameters,
         );
+        // An unsent data default counts as available; preparation looks it up
+        const availableParameters: ParametersValuesMap = {
+            ...Object.fromEntries(
+                Object.entries(
+                    await this.getAvailableParameters(
+                        projectUuid,
+                        explore,
+                        projectParameters,
+                    ),
+                ).flatMap(([name, definition]) =>
+                    definition.default_from_dimension ? [[name, name]] : [],
+                ),
+            ),
+            ...combinedParameters,
+        };
 
         const underlyingDataItem = underlyingDataItemId
             ? metricQueryFields[underlyingDataItemId]
@@ -11719,7 +11738,7 @@ export class AsyncQueryService extends ProjectService {
                 | CompiledMetric,
         ) =>
             field.parameterReferences?.some(
-                (paramRef) => !combinedParameters[paramRef],
+                (paramRef) => !availableParameters[paramRef],
             ) ?? false;
 
         // Compile custom sql dimensions early so we can filter dimensions by parameter availability
@@ -11732,7 +11751,7 @@ export class AsyncQueryService extends ProjectService {
                             compiler.compileCustomDimension(
                                 dimension,
                                 explore.tables,
-                                Object.keys(combinedParameters),
+                                Object.keys(availableParameters),
                             );
 
                         if (
@@ -11753,7 +11772,7 @@ export class AsyncQueryService extends ProjectService {
 
         const allDimensions = [
             ...availableCustomDimensions,
-            ...getDimensionsWithValidParameters(explore, combinedParameters),
+            ...getDimensionsWithValidParameters(explore, availableParameters),
         ];
 
         const isValidNonCustomDimension = (
@@ -11792,7 +11811,7 @@ export class AsyncQueryService extends ProjectService {
 
         const availableMetrics = getMetricsWithValidParameters(
             explore,
-            combinedParameters,
+            availableParameters,
         ).filter((metric) => {
             const isValid = availableTables.has(metric.table) && !metric.hidden;
             const hasExplicitColumnList =
@@ -11871,6 +11890,7 @@ export class AsyncQueryService extends ProjectService {
             applyDateZoomToFilters: true,
             underlyingDataMetricId: underlyingDataItemId,
             preloadedUserAccessControls,
+            preloadedProjectParameters: projectParameters,
         });
 
         const queryTagsWithUserAttributes =
