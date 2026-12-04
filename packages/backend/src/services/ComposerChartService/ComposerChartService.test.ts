@@ -1006,7 +1006,7 @@ describe('ComposerChartService.run', () => {
             projectUuid,
             'chart-uuid',
             { dashboardUuid, tileUuid: 'tile-uuid', invalidateCache: false },
-            { agentAvailableTags: null },
+            {},
         );
         expect(asyncQueryService.getComposerTileContext).toHaveBeenCalledWith(
             expect.objectContaining({
@@ -1024,12 +1024,11 @@ describe('ComposerChartService.run', () => {
         );
     });
 
-    test("submits an embedded viewer's attributes and an agent's tags with the run", async () => {
+    test("submits an embedded viewer's attributes with the run", async () => {
         const { service, submitComposerRun } = setupRun();
         const viewerIdentity = {
             userAttributeOverrides: { tenant: ['viewer-tenant'] },
             intrinsicUserAttributeOverrides: { email: 'viewer@customer.com' },
-            agentAvailableTags: ['finance'],
         };
         await service.runWithSavedDashboardState(
             viewer(),

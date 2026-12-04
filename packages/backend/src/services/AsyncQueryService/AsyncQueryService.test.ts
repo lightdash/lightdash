@@ -93,6 +93,7 @@ import {
     type Document,
     type DocumentExploreChartContent,
     type DocumentQueryReference,
+    type EmbedContent,
     type Explore,
     type ItemsMap,
     type MemberAbility,
@@ -7784,7 +7785,6 @@ describe('AsyncQueryService', () => {
                               parameters: {},
                               userAttributeOverrides: {},
                               intrinsicUserAttributeOverrides: null,
-                              agentAvailableTags: null,
                               invalidateCache: false,
                               resolvedReferences: {},
                               submission: [],
@@ -21905,7 +21905,6 @@ describe('executeAsyncMergeQuery on the compose engine', () => {
                 parameters: {},
                 userAttributeOverrides: {},
                 intrinsicUserAttributeOverrides: null,
-                agentAvailableTags: null,
                 invalidateCache: false,
                 plans: {},
                 authority: { kind: 'document', context },
@@ -22225,7 +22224,6 @@ describe('query sources carry the execution context', () => {
         parameters: {},
         userAttributeOverrides: {},
         intrinsicUserAttributeOverrides: null,
-        agentAvailableTags: null,
         invalidateCache: false,
         pivotConfiguration: null,
         plan: null,
@@ -36134,42 +36132,55 @@ describe('parameter data defaults', () => {
 
     describe('resolveParameterDataDefaults', () => {
         const definitions = { region: regionFromData.config };
-        const embedAccount = fromJwt({
-            decodedToken: defaultJwtToken,
-            embed: {
-                projectUuid,
-                organization: {
-                    organizationUuid: projectSummary.organizationUuid,
-                    name: 'Test Organization',
-                    createdAt: new Date('2024-01-01'),
+        const embedConfig = {
+            projectUuid,
+            organization: {
+                organizationUuid: projectSummary.organizationUuid,
+                name: 'Test Organization',
+                createdAt: new Date('2024-01-01'),
+            },
+            encodedSecret: 'test-encoded-secret',
+            dashboardUuids: [],
+            allowAllDashboards: true,
+            chartUuids: [],
+            allowAllCharts: true,
+            allowAllApps: false,
+            appUuids: [],
+            createdAt: '2024-01-01',
+            user: null,
+        };
+        const embedAccountFor = (
+            decodedContent: CreateEmbedJwt['content'],
+            content: EmbedContent,
+        ) =>
+            fromJwt({
+                decodedToken: { ...defaultJwtToken, content: decodedContent },
+                embed: embedConfig,
+                source: 'test-jwt-token',
+                content,
+                userAttributes: {
+                    userAttributes: {},
+                    intrinsicUserAttributes: {},
                 },
-                encodedSecret: 'test-encoded-secret',
-                dashboardUuids: [],
-                allowAllDashboards: true,
-                chartUuids: [],
-                allowAllCharts: true,
-                allowAllApps: false,
-                appUuids: [],
-                createdAt: '2024-01-01',
-                user: null,
-            },
-            source: 'test-jwt-token',
-            content: {
-                type: 'dashboard',
-                dashboardUuid: 'test-dashboard-uuid',
-                chartUuids: [],
-                explores: [],
-            },
-            userAttributes: {
-                userAttributes: {},
-                intrinsicUserAttributes: {},
-            },
+            });
+        const embedAccount = embedAccountFor(defaultJwtToken.content, {
+            type: 'dashboard',
+            dashboardUuid: 'test-dashboard-uuid',
+            chartUuids: [],
+            explores: [],
         });
+        const chartEmbedAccount = embedAccountFor(
+            { type: 'chart', contentId: 'chart-uuid' },
+            { type: 'chart', chartUuids: ['chart-uuid'], explores: ['orders'] },
+        );
         const setup = () => {
             const service = getMockedAsyncQueryService(lightdashConfigMock);
+            // Field value search's embed scope: the lookup must not ask it about its source
             const scope = vi
                 .spyOn(service as AnyType, 'getEmbedFieldValueSearchScope')
-                .mockResolvedValue({ dashboardParameterValues: undefined });
+                .mockRejectedValue(
+                    new ForbiddenError('Field a_dim1 is not available'),
+                );
             const runUnchecked = vi
                 .spyOn(
                     service as AnyType,
@@ -36200,22 +36211,19 @@ describe('parameter data defaults', () => {
             return { service, scope, runUnchecked, execute, results, resolve };
         };
 
-        test('an embed reads a source its dashboard can reach', async () => {
+        test.each([
+            ['a dashboard embed, its source on no chart tile', embedAccount],
+            ['a chart embed', chartEmbedAccount],
+        ])('%s reads the source', async (_, account) => {
             const { scope, runUnchecked, execute, resolve } = setup();
 
-            await expect(resolve(embedAccount)).resolves.toEqual({
+            await expect(resolve(account)).resolves.toEqual({
                 region: 'EU',
             });
-            expect(scope).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    table: 'a',
-                    fieldId: 'a_dim1',
-                    savedChartUuid: undefined,
-                }),
-            );
+            expect(scope).not.toHaveBeenCalled();
             expect(runUnchecked).toHaveBeenCalledWith(
                 expect.objectContaining({
-                    account: embedAccount,
+                    account,
                     skipParameterDataDefaults: true,
                 }),
                 projectSummary.organizationUuid,
@@ -36239,79 +36247,45 @@ describe('parameter data defaults', () => {
             );
         });
 
-        test('an embed is denied a source outside its dashboard', async () => {
-            const { scope, runUnchecked, resolve } = setup();
-            scope.mockRejectedValue(
-                new ForbiddenError('Field a_dim1 is not available'),
-            );
-
-            await expect(resolve(embedAccount)).rejects.toThrow(
-                'Couldn\'t load the default value for parameter "region" (max of a.dim1): you don\'t have access to its source',
-            );
-            expect(runUnchecked).not.toHaveBeenCalled();
-        });
-
         test.each([
-            ['inside', ['finance'], 'resolves'],
-            ['outside', ['marketing'], 'rejects'],
-        ])(
-            'an agent reads a source %s its tags',
-            async (_, agentAvailableTags, outcome) => {
-                const { service, runUnchecked, resolve } = setup();
-                const fromCache = vi
-                    .spyOn(service.projectModel, 'getExploreFromCache')
-                    .mockResolvedValue({
-                        ...validExplore,
-                        tags: ['finance'],
-                    });
-                try {
-                    const result = resolve(sessionAccount, {
-                        agentAvailableTags,
-                    });
-                    if (outcome === 'resolves') {
-                        await expect(result).resolves.toEqual({
-                            region: 'EU',
-                        });
-                        expect(runUnchecked).toHaveBeenCalledOnce();
-                    } else {
-                        await expect(result).rejects.toThrow(
-                            "you don't have access to its source",
-                        );
-                        expect(runUnchecked).not.toHaveBeenCalled();
-                    }
-                } finally {
-                    fromCache.mockRestore();
-                }
-            },
-        );
-
-        test('an AI query that carries no tags is refused, so a forgotten call site fails closed', async () => {
+            QueryExecutionContext.AI,
+            QueryExecutionContext.MCP_RUN_METRIC_QUERY,
+        ])('a %s query reads the source with no tags', async (context) => {
             const { runUnchecked, resolve } = setup();
 
-            await expect(
-                resolve(sessionAccount, { context: QueryExecutionContext.AI }),
-            ).rejects.toThrow("you don't have access to its source");
-            expect(runUnchecked).not.toHaveBeenCalled();
-        });
-
-        test('an AI query with no tag restriction reads the source', async () => {
-            const { runUnchecked, resolve } = setup();
-
-            await expect(
-                resolve(sessionAccount, {
-                    context: QueryExecutionContext.AI,
-                    agentAvailableTags: null,
-                }),
-            ).resolves.toEqual({ region: 'EU' });
+            await expect(resolve(sessionAccount, { context })).resolves.toEqual(
+                { region: 'EU' },
+            );
             expect(runUnchecked).toHaveBeenCalledOnce();
         });
 
         test.each([
-            ['has', { region: ['secret'] }, 'resolves'],
-            ['lacks', {}, 'rejects'],
+            [
+                'a caller with it',
+                sessionAccount,
+                { region: ['secret'] },
+                {},
+                'resolves',
+            ],
+            ['a caller without it', sessionAccount, {}, {}, 'rejects'],
+            [
+                'a caller whose per-request override replaces it',
+                sessionAccount,
+                { region: ['secret'] },
+                { userAttributeOverrides: { region: ['other'] } },
+                'rejects',
+            ],
+            [
+                "an agent's query for a user without it",
+                sessionAccount,
+                {},
+                { context: QueryExecutionContext.AI },
+                'rejects',
+            ],
+            ['an embed viewer without it', embedAccount, {}, {}, 'rejects'],
         ])(
-            'a caller who %s the attribute a source dimension requires',
-            async (_, userAttributes, outcome) => {
+            'a source dimension that requires an attribute: %s',
+            async (_, account, userAttributes, extra, outcome) => {
                 const { service, runUnchecked, resolve } = setup();
                 const fromCache = vi
                     .spyOn(service.projectModel, 'getExploreFromCache')
@@ -36339,7 +36313,7 @@ describe('parameter data defaults', () => {
                     intrinsicUserAttributes: {},
                 } as AnyType);
                 try {
-                    const result = resolve(sessionAccount);
+                    const result = resolve(account, extra);
                     if (outcome === 'resolves') {
                         await expect(result).resolves.toEqual({
                             region: 'EU',

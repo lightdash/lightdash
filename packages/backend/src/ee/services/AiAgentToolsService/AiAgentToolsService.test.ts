@@ -387,35 +387,6 @@ describe('AiAgentToolsService', () => {
         expect(isAlreadyReported(error)).toBe(true);
     });
 
-    it("passes the agent's tags to metric queries, so a data default outside them is refused", async () => {
-        const executeMetricQueryAndGetResults = vi
-            .fn()
-            .mockResolvedValue({ queryUuid: 'metric', rows: [] });
-        const service = makeService({
-            explores: {
-                orders: makeExplore({ name: 'orders', tags: ['finance'] }),
-            },
-            asyncQueryService: { executeMetricQueryAndGetResults },
-        });
-        await service
-            .createRuntime(makeRuntimeContext({ tags: ['finance'] }))
-            .runAsyncQuery({
-                exploreName: 'orders',
-                dimensions: [],
-                metrics: [],
-                filters: {},
-                sorts: [],
-                limit: 10,
-                tableCalculations: [],
-                additionalMetrics: [],
-                customMetrics: null,
-            });
-        expect(executeMetricQueryAndGetResults).toHaveBeenCalledWith(
-            expect.objectContaining({ agentAvailableTags: ['finance'] }),
-            expect.anything(),
-        );
-    });
-
     it.each([QuerySurface.SLACK, QuerySurface.API])(
         'forwards %s for SQL, metric and field queries',
         async (querySurface) => {
@@ -495,7 +466,6 @@ describe('AiAgentToolsService', () => {
                 expect.objectContaining({
                     context: QueryExecutionContext.AI,
                     querySurface,
-                    agentAvailableTags: null,
                 }),
             );
             expect(
@@ -2906,7 +2876,6 @@ describe('AiAgentToolsService', () => {
                 limit: 100,
                 context: QueryExecutionContext.AI,
                 querySurface: QuerySurface.SLACK,
-                agentAvailableTags: null,
             },
             undefined,
             onQueryPrepared,
@@ -3231,15 +3200,12 @@ describe('AiAgentToolsService', () => {
             dateZoomControls: [zoomPick(true)],
         };
 
-        it("runs the tile with the embedded viewer's attributes and the agent's tags", async () => {
+        it("runs the tile with the embedded viewer's attributes", async () => {
             const { queryArgs } = await runDashboardChart({
                 chartUuid: 'chart-2',
                 runtimeContext: viewerIdentity,
             });
-            expect(queryArgs).toMatchObject({
-                ...viewerIdentity,
-                agentAvailableTags: null,
-            });
+            expect(queryArgs).toMatchObject(viewerIdentity);
         });
 
         it.each([
@@ -3948,12 +3914,7 @@ describe('AiAgentToolsService', () => {
             });
 
             const result = await service
-                .createRuntime(
-                    makeRuntimeContext({
-                        ...viewerIdentity,
-                        tags: ['finance'],
-                    }),
-                )
+                .createRuntime(makeRuntimeContext(viewerIdentity))
                 .runComposerChartQuery({
                     chartSlug: 'revenue-vs-target',
                     dashboardSlug: null,
@@ -3967,7 +3928,7 @@ describe('AiAgentToolsService', () => {
                     invalidateCache: false,
                 },
                 QueryExecutionContext.AI,
-                { ...viewerIdentity, agentAvailableTags: ['finance'] },
+                viewerIdentity,
             );
             expect(run).not.toHaveBeenCalled();
             expect(result).toMatchObject({
@@ -4078,12 +4039,7 @@ describe('AiAgentToolsService', () => {
                 makeComposerService();
 
             const result = await service
-                .createRuntime(
-                    makeRuntimeContext({
-                        ...viewerIdentity,
-                        tags: ['finance'],
-                    }),
-                )
+                .createRuntime(makeRuntimeContext(viewerIdentity))
                 .runComposerChartQuery({
                     chartSlug: 'revenue-vs-target',
                     dashboardSlug: 'sales',
@@ -4098,7 +4054,7 @@ describe('AiAgentToolsService', () => {
                     tileUuid: 'tile-uuid',
                     invalidateCache: false,
                 },
-                { ...viewerIdentity, agentAvailableTags: ['finance'] },
+                viewerIdentity,
             );
             expect(getAsyncQueryResults).toHaveBeenCalledWith(
                 expect.objectContaining({ queryUuid: 'joined-query' }),
@@ -6684,7 +6640,6 @@ describe('AiAgentToolsService runComposerQueries', () => {
                     agentUuid: 'agent-uuid',
                     threadUuid: 'thread-uuid',
                     promptUuid: 'prompt-uuid',
-                    tags: ['finance'],
                 }),
             )
             .runComposerQueries({
@@ -6703,7 +6658,6 @@ describe('AiAgentToolsService runComposerQueries', () => {
             parameters: {},
             userAttributeOverrides: {},
             intrinsicUserAttributeOverrides: null,
-            agentAvailableTags: ['finance'],
             invalidateCache: false,
             aiAttribution: {
                 aiAgentUuid: 'agent-uuid',
@@ -11028,7 +10982,7 @@ describe('AiAgentToolsService runSqlChartQuery', () => {
             },
         ]);
         const runtime = service.createRuntime(
-            makeRuntimeContext({ ...viewerIdentity, tags: ['finance'] }),
+            makeRuntimeContext(viewerIdentity),
         );
 
         await runtime.runSqlChartQuery({
@@ -11041,16 +10995,10 @@ describe('AiAgentToolsService runSqlChartQuery', () => {
         });
 
         expect(executeAsyncSqlChartQuery).toHaveBeenCalledWith(
-            expect.objectContaining({
-                ...viewerIdentity,
-                agentAvailableTags: ['finance'],
-            }),
+            expect.objectContaining(viewerIdentity),
         );
         expect(executeAsyncDashboardSqlChartQuery).toHaveBeenCalledWith(
-            expect.objectContaining({
-                ...viewerIdentity,
-                agentAvailableTags: ['finance'],
-            }),
+            expect.objectContaining(viewerIdentity),
         );
     });
 

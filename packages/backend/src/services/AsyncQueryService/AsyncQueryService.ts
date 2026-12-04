@@ -45,7 +45,6 @@ import {
     ExternalSourceStatus,
     FeatureFlags,
     FieldType,
-    filterExploreByTags,
     ForbiddenError,
     formatDate,
     formatItemValue,
@@ -6942,7 +6941,6 @@ export class AsyncQueryService extends ProjectService {
         preloadedUserAccessControls,
         preloadedProjectParameters,
         preloadedProjectTimezone,
-        agentAvailableTags,
         skipParameterDataDefaults,
         invalidateCache,
     }: Pick<
@@ -6956,7 +6954,6 @@ export class AsyncQueryService extends ProjectService {
         | 'intrinsicUserAttributeOverrides'
         | 'materializationRole'
         | 'totalConfiguration'
-        | 'agentAvailableTags'
         | 'skipParameterDataDefaults'
         | 'invalidateCache'
     > & {
@@ -7093,7 +7090,6 @@ export class AsyncQueryService extends ProjectService {
                     parameters,
                     userAttributeOverrides,
                     intrinsicUserAttributeOverrides,
-                    agentAvailableTags,
                     invalidateCache,
                 })),
             };
@@ -7154,7 +7150,6 @@ export class AsyncQueryService extends ProjectService {
         parameters,
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
-        agentAvailableTags,
         invalidateCache,
     }: Pick<
         ExecuteAsyncMetricQueryArgs,
@@ -7163,7 +7158,6 @@ export class AsyncQueryService extends ProjectService {
         | 'parameters'
         | 'userAttributeOverrides'
         | 'intrinsicUserAttributeOverrides'
-        | 'agentAvailableTags'
         | 'invalidateCache'
     > & {
         names: string[];
@@ -7217,13 +7211,6 @@ export class AsyncQueryService extends ProjectService {
                 let raw: unknown;
                 let sourceType: DimensionType | undefined;
                 try {
-                    // Fail closed: an agent's query that carries no tags would skip the tag check
-                    if (
-                        agentAvailableTags === undefined &&
-                        isAiAccessQueryContext(context)
-                    ) {
-                        throw new ForbiddenError();
-                    }
                     const explore = await this.projectModel.getExploreFromCache(
                         projectUuid,
                         source.model,
@@ -7233,21 +7220,6 @@ export class AsyncQueryService extends ProjectService {
                         : explore.tables[source.model]?.dimensions[
                               source.dimension
                           ]?.type;
-                    if (agentAvailableTags && agentAvailableTags.length > 0) {
-                        const visible = isExploreError(explore)
-                            ? undefined
-                            : filterExploreByTags({
-                                  explore,
-                                  availableTags: agentAvailableTags,
-                              });
-                        if (
-                            !visible?.tables[source.model]?.dimensions[
-                                source.dimension
-                            ]
-                        ) {
-                            throw new ForbiddenError();
-                        }
-                    }
                     if (
                         !isExploreError(explore) &&
                         exploreHasFilteredAttribute(explore) &&
@@ -7271,18 +7243,22 @@ export class AsyncQueryService extends ProjectService {
                             throw new ForbiddenError();
                         }
                     }
-                    // No custom-SQL check: the one metric aggregates a modelled dimension.
                     const { organizationUuid } =
-                        await this.assertFieldValueSearchAccess({
-                            account,
-                            projectUuid,
-                            table: source.model,
-                            fieldId: getItemId({
-                                table: source.model,
-                                name: source.dimension,
+                        await this.projectModel.getSummary(projectUuid);
+                    // An embed's content was checked where its query started; a chart embed has no plain project view
+                    if (
+                        !isJwtUser(account) &&
+                        this.createAuditedAbility(account).cannot(
+                            'view',
+                            subject('Project', {
+                                organizationUuid,
+                                projectUuid,
                             }),
-                            savedChartUuid: undefined,
-                        });
+                        )
+                    ) {
+                        throw new ForbiddenError();
+                    }
+                    // No custom-SQL check: the one metric aggregates a modelled dimension.
                     const { queryUuid } =
                         await this.runAsyncMetricQueryWithoutPermissionCheck(
                             lookupArgs,
@@ -8714,7 +8690,6 @@ export class AsyncQueryService extends ProjectService {
             dashboardFilters,
             totalConfiguration,
             authority = REQUEST_AUTHORITY,
-            agentAvailableTags,
             skipParameterDataDefaults,
         }: ExecuteAsyncMetricQueryArgs,
         organizationUuid: string,
@@ -8877,7 +8852,6 @@ export class AsyncQueryService extends ProjectService {
             preloadedUserAccessControls,
             preloadedProjectParameters: projectParameters,
             preloadedProjectTimezone: projectTimezone,
-            agentAvailableTags,
             skipParameterDataDefaults,
             invalidateCache,
         });
@@ -9312,7 +9286,6 @@ export class AsyncQueryService extends ProjectService {
             parameters: source.requestParameters.parameters ?? {},
             userAttributeOverrides: {},
             intrinsicUserAttributeOverrides: null,
-            agentAvailableTags: null,
             invalidateCache: invalidateCache ?? false,
             plans: { [totalsNodeId]: plan },
             authority: REQUEST_AUTHORITY,
@@ -9435,57 +9408,6 @@ export class AsyncQueryService extends ProjectService {
         };
     }
 
-    /**
-     * Field value search's access: project view, and an embed only within its
-     * dashboard. Returns the embed dashboard's saved parameter values.
-     */
-    private async assertFieldValueSearchAccess({
-        account,
-        projectUuid,
-        table,
-        fieldId,
-        savedChartUuid,
-    }: {
-        account: Account;
-        projectUuid: string;
-        table: string;
-        fieldId: string;
-        savedChartUuid: string | undefined;
-    }): Promise<{
-        organizationUuid: string;
-        dashboardParameterValues: ParametersValuesMap | undefined;
-    }> {
-        const { organizationUuid } =
-            await this.projectModel.getSummary(projectUuid);
-
-        const auditedAbility = this.createAuditedAbility(account);
-        if (
-            auditedAbility.cannot(
-                'view',
-                subject('Project', {
-                    organizationUuid,
-                    projectUuid,
-                    metadata: { fieldId },
-                }),
-            )
-        ) {
-            throw new ForbiddenError();
-        }
-
-        if (!isJwtUser(account)) {
-            return { organizationUuid, dashboardParameterValues: undefined };
-        }
-        const { dashboardParameterValues } =
-            await this.getEmbedFieldValueSearchScope({
-                account,
-                projectUuid,
-                table,
-                fieldId,
-                savedChartUuid,
-            });
-        return { organizationUuid, dashboardParameterValues };
-    }
-
     async executeAsyncFieldValueSearch({
         account,
         projectUuid,
@@ -9503,20 +9425,42 @@ export class AsyncQueryService extends ProjectService {
     }: ExecuteAsyncFieldValueSearchArgs): Promise<ApiExecuteAsyncFieldValueSearchResults> {
         assertIsAccountWithOrg(account);
 
-        const { organizationUuid, dashboardParameterValues } =
-            await this.assertFieldValueSearchAccess({
-                account,
-                projectUuid,
-                table,
-                fieldId: initialFieldId,
-                savedChartUuid,
-            });
-        // Viewer-supplied parameters are only trusted when the JWT
-        // grants parameter interactivity — parity with the embed
-        // search endpoint.
-        const acceptedParameters = isJwtUser(account)
-            ? getEmbedParameterValues(account.access.parameters, parameters)
-            : parameters;
+        const { organizationUuid } =
+            await this.projectModel.getSummary(projectUuid);
+
+        const auditedAbility = this.createAuditedAbility(account);
+        if (
+            auditedAbility.cannot(
+                'view',
+                subject('Project', {
+                    organizationUuid,
+                    projectUuid,
+                    metadata: { fieldId: initialFieldId },
+                }),
+            )
+        ) {
+            throw new ForbiddenError();
+        }
+
+        let acceptedParameters = parameters;
+        let dashboardParameterValues: ParametersValuesMap | undefined;
+        if (isJwtUser(account)) {
+            ({ dashboardParameterValues } =
+                await this.getEmbedFieldValueSearchScope({
+                    account,
+                    projectUuid,
+                    table,
+                    fieldId: initialFieldId,
+                    savedChartUuid,
+                }));
+            // Viewer-supplied parameters are only trusted when the JWT
+            // grants parameter interactivity — parity with the embed
+            // search endpoint.
+            acceptedParameters = getEmbedParameterValues(
+                account.access.parameters,
+                parameters,
+            );
+        }
 
         const context = QueryExecutionContext.FILTER_AUTOCOMPLETE;
 
@@ -10198,7 +10142,6 @@ export class AsyncQueryService extends ProjectService {
         includeUnpublishedDraft,
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
-        agentAvailableTags,
     }: ExecuteAsyncSavedChartQueryArgs): Promise<ApiExecuteAsyncSavedChartQueryResults> {
         assertIsAccountWithOrg(account);
         const storedChart = await this.getViewableSavedChart({
@@ -10283,7 +10226,6 @@ export class AsyncQueryService extends ProjectService {
                 dashboardFilters,
                 userAttributeOverrides,
                 intrinsicUserAttributeOverrides,
-                agentAvailableTags,
             });
             return {
                 ...AsyncQueryService.assertSavedMergeStarted(outcome),
@@ -10404,7 +10346,6 @@ export class AsyncQueryService extends ProjectService {
             userAttributeOverrides,
             intrinsicUserAttributeOverrides,
             context,
-            agentAvailableTags,
             invalidateCache,
         });
         const fieldsWithOverrides = queryComposer.getFields();
@@ -10742,7 +10683,6 @@ export class AsyncQueryService extends ProjectService {
         dashboardFilters,
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
-        agentAvailableTags,
     }: Pick<
         ExecuteAsyncSavedChartQueryArgs,
         | 'account'
@@ -10757,7 +10697,6 @@ export class AsyncQueryService extends ProjectService {
         | 'dashboardFilters'
         | 'userAttributeOverrides'
         | 'intrinsicUserAttributeOverrides'
-        | 'agentAvailableTags'
     > & {
         savedChart: SavedChartDAO;
         merge: SavedMergeDefinition;
@@ -10812,7 +10751,6 @@ export class AsyncQueryService extends ProjectService {
             parameters: { ...savedChart.parameters, ...parameters },
             userAttributeOverrides,
             intrinsicUserAttributeOverrides,
-            agentAvailableTags,
             mode,
             chart: AsyncQueryService.getSavedMergeChart(
                 savedChart,
@@ -11042,7 +10980,6 @@ export class AsyncQueryService extends ProjectService {
         pivotResults,
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
-        agentAvailableTags,
     }: Pick<
         ExecuteAsyncDashboardChartQueryArgs,
         | 'account'
@@ -11059,7 +10996,6 @@ export class AsyncQueryService extends ProjectService {
         | 'pivotResults'
         | 'userAttributeOverrides'
         | 'intrinsicUserAttributeOverrides'
-        | 'agentAvailableTags'
     > & {
         savedChart: SavedChartDAO;
         merge: SavedMergeDefinition;
@@ -11131,7 +11067,6 @@ export class AsyncQueryService extends ProjectService {
             parameters: tileParameters,
             userAttributeOverrides,
             intrinsicUserAttributeOverrides,
-            agentAvailableTags,
             mode: AsyncQueryService.getSavedMergeExecutionMode(limit),
             chart: AsyncQueryService.getSavedMergeChart(
                 savedChart,
@@ -11219,7 +11154,6 @@ export class AsyncQueryService extends ProjectService {
         preloadedDashboard,
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
-        agentAvailableTags,
     }: ExecuteAsyncDashboardChartQueryArgs): Promise<ApiExecuteAsyncDashboardChartQueryResults> {
         assertIsAccountWithOrg(account);
         // An embed token can call this route directly, so its parameter rules apply here too
@@ -11358,7 +11292,6 @@ export class AsyncQueryService extends ProjectService {
                 pivotResults,
                 userAttributeOverrides,
                 intrinsicUserAttributeOverrides,
-                agentAvailableTags,
             });
         }
 
@@ -11539,7 +11472,6 @@ export class AsyncQueryService extends ProjectService {
             userAttributeOverrides,
             intrinsicUserAttributeOverrides,
             context,
-            agentAvailableTags,
             invalidateCache,
         });
         const fieldsWithOverrides = queryComposer.getFields();
@@ -11996,7 +11928,6 @@ export class AsyncQueryService extends ProjectService {
         intrinsicUserAttributeOverrides,
         warehouseConnectionUuid: requestedConnectionUuid,
         authority = REQUEST_AUTHORITY,
-        agentAvailableTags,
     }: ExecuteAsyncSqlQueryArgs): Promise<ApiExecuteAsyncSqlQueryResults> {
         const { organizationUuid, provisioningSource } =
             await this.projectModel.getSummary(projectUuid);
@@ -12092,7 +12023,6 @@ export class AsyncQueryService extends ProjectService {
             userAttributeOverrides,
             intrinsicUserAttributeOverrides,
             requestedConnectionUuid,
-            agentAvailableTags,
             invalidateCache,
             // A composer tile's SQL node applies its column targets, as a SQL chart tile does
             ...(authority.kind === 'composer' && {
@@ -16621,7 +16551,6 @@ export class AsyncQueryService extends ProjectService {
         pivotInput,
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
-        agentAvailableTags,
         authority = REQUEST_AUTHORITY,
     }: ExecuteMergeQueryInternalArgs): Promise<ApiExecuteAsyncMergeQueryResults> {
         assertIsAccountWithOrg(account);
@@ -16692,7 +16621,6 @@ export class AsyncQueryService extends ProjectService {
             userAttributeOverrides,
             intrinsicUserAttributeOverrides:
                 intrinsicUserAttributeOverrides ?? null,
-            agentAvailableTags: agentAvailableTags ?? null,
             pivotConfiguration,
             compiledMerge,
         });
@@ -16723,7 +16651,6 @@ export class AsyncQueryService extends ProjectService {
         parameters,
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
-        agentAvailableTags,
         pivotConfiguration,
         compiledMerge,
         authority,
@@ -16739,7 +16666,6 @@ export class AsyncQueryService extends ProjectService {
         parameters: ParametersValuesMap | undefined;
         userAttributeOverrides: UserAttributeValueMap | undefined;
         intrinsicUserAttributeOverrides: IntrinsicUserAttributes | null;
-        agentAvailableTags: string[] | null;
         pivotConfiguration: PivotConfiguration | undefined;
         compiledMerge: RunnableCompiledMergeQuery;
     }): Promise<ApiExecuteAsyncMetricQueryResults> {
@@ -16832,7 +16758,6 @@ export class AsyncQueryService extends ProjectService {
                     parameters: parameters ?? {},
                     userAttributeOverrides: userAttributeOverrides ?? {},
                     intrinsicUserAttributeOverrides,
-                    agentAvailableTags,
                     invalidateCache: invalidateCache ?? false,
                     plans: { [joinNodeId]: plan },
                     aiAttribution: null,
@@ -17302,7 +17227,6 @@ export class AsyncQueryService extends ProjectService {
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
         requestedConnectionUuid = null,
-        agentAvailableTags,
         invalidateCache,
     }: {
         account: Account;
@@ -17323,7 +17247,6 @@ export class AsyncQueryService extends ProjectService {
         userAttributeOverrides?: UserAttributeValueMap;
         intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null;
         requestedConnectionUuid?: string | null;
-        agentAvailableTags?: string[] | null;
         invalidateCache?: boolean;
     }) {
         const startTime = performance.now();
@@ -17444,7 +17367,6 @@ export class AsyncQueryService extends ProjectService {
                                 parameters,
                                 userAttributeOverrides,
                                 intrinsicUserAttributeOverrides,
-                                agentAvailableTags,
                                 invalidateCache,
                             })),
                         };
@@ -17641,7 +17563,6 @@ export class AsyncQueryService extends ProjectService {
             userAttributeOverrides: args.userAttributeOverrides,
             intrinsicUserAttributeOverrides:
                 args.intrinsicUserAttributeOverrides,
-            agentAvailableTags: args.agentAvailableTags,
             invalidateCache: args.invalidateCache,
         });
 
@@ -17869,7 +17790,6 @@ export class AsyncQueryService extends ProjectService {
             userAttributeOverrides: args.userAttributeOverrides,
             intrinsicUserAttributeOverrides:
                 args.intrinsicUserAttributeOverrides,
-            agentAvailableTags: args.agentAvailableTags,
             invalidateCache: args.invalidateCache,
         });
 

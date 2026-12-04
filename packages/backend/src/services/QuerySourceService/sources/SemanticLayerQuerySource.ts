@@ -145,7 +145,6 @@ export class SemanticLayerQuerySource implements QuerySourceClient {
         pivotConfiguration,
         dateZoom,
         authority,
-        agentAvailableTags,
     }: SubmitSourceQueryArgs): Promise<{
         queryUuid: string;
         cacheHit: boolean;
@@ -164,7 +163,6 @@ export class SemanticLayerQuerySource implements QuerySourceClient {
             parameters: { ...parameters, ...sourceQuery.parameters },
             userAttributeOverrides,
             intrinsicUserAttributeOverrides,
-            agentAvailableTags,
             invalidateCache,
             pivotConfiguration: pivotConfiguration ?? undefined,
             dateZoom: dateZoom ?? undefined,

@@ -84,7 +84,6 @@ const args = (
     parameters: {},
     userAttributeOverrides: {},
     intrinsicUserAttributeOverrides: null,
-    agentAvailableTags: null,
     invalidateCache: false,
     pivotConfiguration: null,
     plan: null,

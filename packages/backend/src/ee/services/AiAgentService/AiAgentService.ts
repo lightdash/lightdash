@@ -4907,10 +4907,8 @@ export class AiAgentService extends BaseService {
         // Set for custom chart type answers (built from the artifact
         // envelope): pivot derivation follows the type's schema instead of
         // the builtin groupBy path.
-        customChartType: DataAppVizChart | undefined,
-        attributeOverrides: UserAccessControlOverrides & {
-            agentAvailableTags: string[] | null;
-        },
+        customChartType?: DataAppVizChart,
+        attributeOverrides: UserAccessControlOverrides = {},
         account: RegisteredAccount = fromSession(user),
     ) {
         const explore = await this.getExplore(
@@ -5021,9 +5019,7 @@ export class AiAgentService extends BaseService {
         projectUuid: string,
         toolArgs: ToolRunQueryArgsTransformed,
         querySurface: QuerySurface,
-        attributeOverrides: UserAccessControlOverrides & {
-            agentAvailableTags: string[] | null;
-        },
+        attributeOverrides: UserAccessControlOverrides = {},
         account: RegisteredAccount = fromSession(user),
     ) {
         const mergeQuery = await this.buildAiMergeQuery(
@@ -11581,10 +11577,7 @@ export class AiAgentService extends BaseService {
                 projectUuid,
                 parsed,
                 await this.getArtifactQuerySurface(artifact.promptUuid),
-                {
-                    ...AiAgentService.getAttributeOverrides(runtimeOptions),
-                    agentAvailableTags: agent.tags,
-                },
+                AiAgentService.getAttributeOverrides(runtimeOptions),
                 account,
             );
             this.analytics.track({
@@ -11659,7 +11652,6 @@ export class AiAgentService extends BaseService {
                         runtimeOptions?.userAttributeOverrides ?? {},
                     intrinsicUserAttributeOverrides:
                         runtimeOptions?.intrinsicUserAttributeOverrides ?? null,
-                    agentAvailableTags: agent.tags,
                     invalidateCache: false,
                     plans: {},
                     authority: REQUEST_AUTHORITY,
@@ -11752,7 +11744,6 @@ export class AiAgentService extends BaseService {
                 querySurface: await this.getArtifactQuerySurface(
                     artifact.promptUuid,
                 ),
-                agentAvailableTags: agent.tags,
             });
 
             this.analytics.track({
@@ -11815,10 +11806,7 @@ export class AiAgentService extends BaseService {
             parsedVizConfig.parameters,
             await this.getArtifactQuerySurface(artifact.promptUuid),
             customChartType,
-            {
-                ...AiAgentService.getAttributeOverrides(runtimeOptions),
-                agentAvailableTags: agent.tags,
-            },
+            AiAgentService.getAttributeOverrides(runtimeOptions),
             account,
         );
 
@@ -11993,10 +11981,7 @@ export class AiAgentService extends BaseService {
             parsedVizConfig.parameters,
             await this.getArtifactQuerySurface(artifact.promptUuid),
             undefined,
-            {
-                ...AiAgentService.getAttributeOverrides(runtimeOptions),
-                agentAvailableTags: agent.tags,
-            },
+            AiAgentService.getAttributeOverrides(runtimeOptions),
             account,
         );
 
@@ -12356,8 +12341,6 @@ export class AiAgentService extends BaseService {
                         intrinsicUserAttributeOverrides:
                             runtimeOptions?.intrinsicUserAttributeOverrides ??
                             null,
-                        // A cited node reruns as its viewer; the agent isn't loaded here
-                        agentAvailableTags: null,
                         invalidateCache: false,
                         plans: {},
                         authority: REQUEST_AUTHORITY,

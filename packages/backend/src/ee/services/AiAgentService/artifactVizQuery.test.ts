@@ -94,7 +94,6 @@ const buildService = () => {
             organizationUuid: 'org-uuid',
             projectUuid: 'project-uuid',
             spaceAccess: ['space-uuid'],
-            tags: ['ai'],
         }),
         getArtifact: vi.fn().mockResolvedValue({
             threadUuid: 'thread-uuid',
@@ -169,7 +168,7 @@ describe.each([
         };
 
         it.each(['chart', 'dashboard'] as const)(
-            "executes %s charts with viewer user attribute overrides, inside the agent's tags",
+            'executes %s charts with viewer user attribute overrides',
             async (artifactType) => {
                 const { service, aiAgentModel, asyncQueryService } =
                     buildService();
@@ -218,7 +217,6 @@ describe.each([
                         userAttributeOverrides: userAttributes,
                         intrinsicUserAttributeOverrides:
                             intrinsicUserAttributes,
-                        agentAvailableTags: ['ai'],
                     }),
                 );
             },

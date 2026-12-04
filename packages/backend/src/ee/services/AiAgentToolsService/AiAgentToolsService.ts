@@ -5476,7 +5476,6 @@ export class AiAgentToolsService extends BaseService {
                                 context.userAttributeOverrides,
                             intrinsicUserAttributeOverrides:
                                 context.intrinsicUserAttributeOverrides,
-                            agentAvailableTags: context.tags,
                             ...(context.invalidateQueryCache
                                 ? { invalidateCache: true }
                                 : {}),
@@ -5543,7 +5542,6 @@ export class AiAgentToolsService extends BaseService {
                                 context.userAttributeOverrides,
                             intrinsicUserAttributeOverrides:
                                 context.intrinsicUserAttributeOverrides,
-                            agentAvailableTags: context.tags,
                             ...(context.invalidateQueryCache
                                 ? { invalidateCache: true }
                                 : {}),
@@ -5613,7 +5611,6 @@ export class AiAgentToolsService extends BaseService {
                         userAttributeOverrides: context.userAttributeOverrides,
                         intrinsicUserAttributeOverrides:
                             context.intrinsicUserAttributeOverrides,
-                        agentAvailableTags: context.tags,
                         ...(context.invalidateQueryCache
                             ? { invalidateCache: true }
                             : {}),
@@ -5736,7 +5733,6 @@ export class AiAgentToolsService extends BaseService {
                         userAttributeOverrides: context.userAttributeOverrides,
                         intrinsicUserAttributeOverrides:
                             context.intrinsicUserAttributeOverrides,
-                        agentAvailableTags: context.tags,
                     });
 
                 return this.waitForSqlResults(context, queryUuid, limit);
@@ -5799,7 +5795,6 @@ export class AiAgentToolsService extends BaseService {
                     userAttributeOverrides: context.userAttributeOverrides,
                     intrinsicUserAttributeOverrides:
                         context.intrinsicUserAttributeOverrides,
-                    agentAvailableTags: context.tags,
                     ...(context.invalidateQueryCache
                         ? { invalidateCache: true }
                         : {}),
@@ -6009,7 +6004,6 @@ export class AiAgentToolsService extends BaseService {
                     userAttributeOverrides: context.userAttributeOverrides,
                     intrinsicUserAttributeOverrides:
                         context.intrinsicUserAttributeOverrides,
-                    agentAvailableTags: context.tags,
                 };
                 const { queries } =
                     tile === null
@@ -6284,7 +6278,6 @@ export class AiAgentToolsService extends BaseService {
                                 context.userAttributeOverrides ?? {},
                             intrinsicUserAttributeOverrides:
                                 context.intrinsicUserAttributeOverrides ?? null,
-                            agentAvailableTags: context.tags,
                             invalidateCache:
                                 context.invalidateQueryCache ?? false,
                             aiAttribution: {

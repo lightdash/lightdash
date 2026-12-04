@@ -1222,7 +1222,6 @@ export class McpService extends BaseService {
         query: MetricQuery;
         userAttributeOverrides: UserAttributeValueMap | undefined;
         getAppliedParametersNote: (used: ParametersValuesMap) => string;
-        agentAvailableTags: string[] | null;
     }> {
         const toolsRuntime = await this.getToolsRuntime(
             ctx,
@@ -1277,9 +1276,6 @@ export class McpService extends BaseService {
         );
         return {
             query,
-            agentAvailableTags: (
-                await this.getEffectiveScope(ctx, projectUuid, agentUuid)
-            ).tags,
             userAttributeOverrides:
                 await this.getUserAttributeOverridesFromContext(ctx),
             getAppliedParametersNote: (used) =>
@@ -2069,7 +2065,6 @@ export class McpService extends BaseService {
     private async getPivotedChartResults({
         ctx,
         projectUuid,
-        agentUuid,
         sourceQueryHistory,
         pivotConfiguration,
         deadlineMs,
@@ -2078,7 +2073,6 @@ export class McpService extends BaseService {
     }: {
         ctx: McpProtocolContext;
         projectUuid: string;
-        agentUuid: string | undefined;
         sourceQueryHistory: QueryHistory;
         pivotConfiguration: PivotConfiguration;
         deadlineMs: number;
@@ -2096,9 +2090,6 @@ export class McpService extends BaseService {
                 context: QueryExecutionContext.MCP_RUN_METRIC_QUERY,
                 userAttributeOverrides:
                     await this.getUserAttributeOverridesFromContext(ctx),
-                agentAvailableTags: (
-                    await this.getEffectiveScope(ctx, projectUuid, agentUuid)
-                ).tags,
                 parameters: parameters ?? undefined,
                 pivotConfiguration,
             });
@@ -2354,7 +2345,6 @@ export class McpService extends BaseService {
             ? await this.getPivotedChartResults({
                   ctx,
                   projectUuid,
-                  agentUuid,
                   sourceQueryHistory,
                   pivotConfiguration,
                   deadlineMs,
@@ -4923,7 +4913,6 @@ export class McpService extends BaseService {
                             query,
                             userAttributeOverrides,
                             getAppliedParametersNote,
-                            agentAvailableTags,
                         } = await this.buildMcpMetricQuery({
                             ctx,
                             projectUuid,
@@ -4940,7 +4929,6 @@ export class McpService extends BaseService {
                                     context:
                                         QueryExecutionContext.MCP_RUN_METRIC_QUERY,
                                     userAttributeOverrides,
-                                    agentAvailableTags,
                                     parameters:
                                         queryTool.queryConfig.parameters ??
                                         undefined,
@@ -5188,7 +5176,6 @@ export class McpService extends BaseService {
                                 ? await this.getPivotedChartResults({
                                       ctx,
                                       projectUuid,
-                                      agentUuid: args.agentUuid,
                                       sourceQueryHistory: queryHistory,
                                       pivotConfiguration,
                                       deadlineMs,
@@ -5394,8 +5381,6 @@ export class McpService extends BaseService {
                                 sql: args.sql,
                                 limit: args.limit ?? 500,
                                 context: QueryExecutionContext.MCP_RUN_SQL,
-                                // run_sql takes no agent, so no tags apply
-                                agentAvailableTags: null,
                             });
 
                         const queryHistory =

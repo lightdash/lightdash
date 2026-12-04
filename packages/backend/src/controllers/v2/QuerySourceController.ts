@@ -134,7 +134,6 @@ export class QuerySourceController extends BaseController {
                 // HTTP API resolves attributes from the account alone
                 userAttributeOverrides: {},
                 intrinsicUserAttributeOverrides: null,
-                agentAvailableTags: null,
                 invalidateCache: body.invalidateCache ?? false,
                 aiAttribution: null,
             });
