@@ -736,7 +736,13 @@ const PROJECT_LAYOUT_ROUTES: RouteObject[] = [
                 './pages/AppPreviewTest',
                 () => import('./pages/AppPreviewTest'),
             );
-            return { Component: AppPreviewTest };
+            return {
+                Component: () => (
+                    <TrackPage name={PageName.DATA_APP}>
+                        <AppPreviewTest />
+                    </TrackPage>
+                ),
+            };
         },
     },
     {
@@ -746,7 +752,13 @@ const PROJECT_LAYOUT_ROUTES: RouteObject[] = [
                 './pages/AppPreviewTest',
                 () => import('./pages/AppPreviewTest'),
             );
-            return { Component: AppPreviewTest };
+            return {
+                Component: () => (
+                    <TrackPage name={PageName.DATA_APP}>
+                        <AppPreviewTest />
+                    </TrackPage>
+                ),
+            };
         },
     },
     {
