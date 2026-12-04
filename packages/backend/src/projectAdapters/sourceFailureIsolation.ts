@@ -9,6 +9,7 @@ import {
     isSupportedDbtAdapter,
     sensitiveCredentialsFieldNames,
     sensitiveDbtCredentialsFieldNames,
+    WarehouseTypes,
     type CompileJobSkippedSource,
     type CreateWarehouseCredentials,
     type DbtLog,
@@ -16,6 +17,7 @@ import {
     type DbtProjectConfig,
 } from '@lightdash/common';
 import { DbtSourceError } from '../dbt/DbtSourceError';
+import { envVar } from '../dbt/targets/helpers';
 import Logger from '../logging/logger';
 import { type ProjectModel } from '../models/ProjectModel/ProjectModel';
 import {
@@ -89,6 +91,15 @@ const READABLE_KEYFILE_FIELD_NAMES: readonly string[] = [
 
 const READABLE_PROFILE_VARIABLE_SUFFIX = '_USER';
 
+const READABLE_BIGQUERY_PROFILE_VARIABLE_NAMES: ReadonlySet<string> = new Set(
+    READABLE_KEYFILE_FIELD_NAMES.map(envVar),
+);
+
+const withoutSplitCharacter = (text: string): string => {
+    const lastUnit = text.charCodeAt(text.length - 1);
+    return lastUnit >= 0xd800 && lastUnit <= 0xdbff ? text.slice(0, -1) : text;
+};
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -159,11 +170,16 @@ export class CompileSecretValues {
 
     addDbtTarget(target: DbtTargetResult): void {
         if (target.kind !== 'target') return;
+        const isBigquery = target.target.type === WarehouseTypes.BIGQUERY;
         this.#add([
             Object.entries(target.environment)
                 .filter(
                     ([name]) =>
-                        !name.endsWith(READABLE_PROFILE_VARIABLE_SUFFIX),
+                        !name.endsWith(READABLE_PROFILE_VARIABLE_SUFFIX) &&
+                        !(
+                            isBigquery &&
+                            READABLE_BIGQUERY_PROFILE_VARIABLE_NAMES.has(name)
+                        ),
                 )
                 .map(([, value]) => value),
             (target.files ?? []).map((file) => file.content),
@@ -228,7 +244,7 @@ const getFailureReason = (
         secretValues,
     ).trim();
     return reason.length > MAX_FAILURE_REASON_LENGTH
-        ? `${reason.slice(0, MAX_FAILURE_REASON_LENGTH - 1)}…`
+        ? `${withoutSplitCharacter(reason.slice(0, MAX_FAILURE_REASON_LENGTH - 1))}…`
         : reason;
 };
 
