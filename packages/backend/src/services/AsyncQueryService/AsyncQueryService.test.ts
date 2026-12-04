@@ -1985,7 +1985,9 @@ describe('AsyncQueryService', () => {
                         timezone: 'UTC',
                     },
                     warehouseClient: { ...warehouseClientMock, streamQuery },
-                    queryTags: {},
+                    queryTags: {
+                        query_context: QueryExecutionContext.SQL_RUNNER,
+                    },
                 });
                 expect(streamQuery.mock.calls[0][0]).toContain(
                     "day <= CAST('2026-12-04' AS DATE)",

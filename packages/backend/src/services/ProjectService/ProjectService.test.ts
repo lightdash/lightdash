@@ -6484,8 +6484,8 @@ describe('ProjectService', () => {
     });
 
     describe('virtual view date ranges', () => {
-        const period = {
-            operator: 'inBetween',
+        const period: DateRangeParameterValue = {
+            operator: FilterOperator.IN_BETWEEN,
             values: ['2026-01-01', '2026-03-31'],
             settings: null,
         };
