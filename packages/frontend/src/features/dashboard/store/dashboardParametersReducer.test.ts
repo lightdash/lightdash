@@ -1352,3 +1352,70 @@ describe('setParameterControlPick', () => {
         expect(emptied(['EU'])).toEqual({ a: ['EU'] });
     });
 });
+
+describe('reportParameterDataDefaults', () => {
+    const dataDefault = {
+        label: 'As of',
+        type: 'date' as const,
+        allow_custom_values: true,
+        default_from_dimension: {
+            model: 'orders',
+            dimension: 'order_date_day',
+            aggregate: 'max' as const,
+        },
+    };
+    const withDefinitions = stateWith({
+        savedParameters,
+        parameters: savedParameters,
+        parameterDefinitions: {
+            as_of: dataDefault,
+            to: dataDefault,
+            from: dataDefault,
+            status: { label: 'Status' },
+        },
+    });
+    const report = (
+        state: DashboardParametersState,
+        payload: Partial<{
+            sentValues: Record<string, ParameterValue>;
+            excludedKeys: string[];
+        }> = {},
+    ) =>
+        reducer(
+            state,
+            actions.reportParameterDataDefaults({
+                sentValues: {},
+                excludedKeys: [],
+                usedValues: {
+                    as_of: '2026-11-30',
+                    to: '2026-11-01',
+                    from: '2026-10-01',
+                    status: 'Shipped',
+                },
+                ...payload,
+            }),
+        );
+
+    it('keeps the values the server looked up for data defaults the tile sent no value for', () => {
+        const next = report(withDefinitions, {
+            sentValues: { to: '2026-11-01' },
+            excludedKeys: ['from'],
+        });
+        expect(next.dataDefaultParameterValues).toEqual({
+            as_of: '2026-11-30',
+        });
+    });
+
+    it('never touches applied or saved values, nor the changed flag', () => {
+        const next = report(withDefinitions);
+        expect(next.parameters).toBe(withDefinitions.parameters);
+        expect(next.savedParameters).toBe(withDefinitions.savedParameters);
+        expect(next.parameterPicks).toBe(withDefinitions.parameterPicks);
+        expect(next.parametersHaveChanged).toBe(false);
+    });
+
+    it('is a no-op when nothing changed', () => {
+        const next = report(withDefinitions);
+        expect(report(next)).toBe(next);
+    });
+});

@@ -31,6 +31,7 @@ import React, {
 import { formatDisplayValue } from '../../../components/common/Filters/FilterInputs/utils';
 import MantineIcon from '../../../components/common/MantineIcon';
 import { Z_INDEX_FLOATING } from '../../../components/common/Page/constants';
+import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
 import {
     MAX_AUTOCOMPLETE_RESULTS,
     useFieldValuesSafely,
@@ -175,19 +176,22 @@ export const ParameterInput: FC<ParameterInputProps> = ({
     }, [results, shouldFetch]);
 
     const timezone = useProjectQueryTimezone();
+    const getUiString = useUiStrings();
     const placeholder = useMemo(() => {
         const resolvedDefault = resolveParameterDefault(
             parameter,
             new Date(),
             timezone,
         );
+        if (!resolvedDefault && parameter.default_from_dimension)
+            return getUiString('parameters.defaultFromData');
         if (!resolvedDefault) return 'Choose value...';
         const shownDefault =
             parameter.multiple || !Array.isArray(resolvedDefault)
                 ? resolvedDefault
                 : resolvedDefault[0];
         return `${getParameterDisplayValue(parameter, shownDefault, timezone)} (default)`;
-    }, [parameter, timezone]);
+    }, [parameter, timezone, getUiString]);
 
     const currentStringValues = useMemo((): string[] => {
         if (parameter.type !== 'string' || value == null) return [];

@@ -18,6 +18,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 import { type LightdashApi } from '../../api';
 import {
+    dashboardParametersActions,
     selectControlGranularities,
     selectDateZoomGranularity,
     selectInvalidateCache,
@@ -27,6 +28,7 @@ import {
     selectTileChartSorts,
     selectTileParameterReferences,
     useDashboardDateZoomConfig,
+    useDashboardDispatch,
     useDashboardSelector,
     useTileDashboardParameterInputs,
 } from '../../features/dashboard/store';
@@ -109,8 +111,12 @@ export const useDashboardChartReadyQuery = (
     const refreshCounter = useDashboardSelector(selectRefreshCounter);
     const dashboardFilters = useDashboardFiltersForTile(tileUuid);
     const appliedParameterValues = useDashboardSelector(selectParameterValues);
-    const { dashboardValues: parameterValues, excludedParameterKeys } =
-        useTileDashboardParameterInputs(tileUuid, appliedParameterValues);
+    const {
+        dashboardValues: parameterValues,
+        excludedKeys,
+        excludedParameterKeys,
+    } = useTileDashboardParameterInputs(tileUuid, appliedParameterValues);
+    const dispatch = useDashboardDispatch();
     const addParameterReferences = useDashboardContext(
         (c) => c.addParameterReferences,
     );
@@ -507,6 +513,19 @@ export const useDashboardChartReadyQuery = (
         tileUuid,
         queryResult.error,
     ]);
+
+    const usedParametersValues =
+        queryResult.data?.executeQueryResponse?.usedParametersValues;
+    useEffect(() => {
+        if (!usedParametersValues) return;
+        dispatch(
+            dashboardParametersActions.reportParameterDataDefaults({
+                sentValues: parameterValues,
+                excludedKeys,
+                usedValues: usedParametersValues,
+            }),
+        );
+    }, [usedParametersValues, parameterValues, excludedKeys, dispatch]);
 
     return {
         ...queryResult,

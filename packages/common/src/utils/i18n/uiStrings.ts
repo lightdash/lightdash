@@ -176,6 +176,7 @@ export const DEFAULT_UI_STRINGS = {
     'parameters.source.chart': 'from chart',
     'parameters.source.dashboard': 'from dashboard',
     'parameters.source.default': 'default',
+    'parameters.defaultFromData': 'Default from data',
     'filters.summary.dateZoomLabel': 'Date Zoom:',
     'filters.summary.default': 'Default',
     'filters.summary.showFilters': 'Show filters',

@@ -75,6 +75,19 @@ describe('ParameterInput', () => {
         },
     );
 
+    it('says "Default from data" for a default looked up from data', () => {
+        const { getByPlaceholderText } = renderParameter({
+            label: 'Channel',
+            options: ['web'],
+            default_from_dimension: {
+                model: 'orders',
+                dimension: 'channel',
+                aggregate: 'max',
+            },
+        });
+        expect(getByPlaceholderText('Default from data')).toBeInTheDocument();
+    });
+
     it('does not duplicate an existing labelled default option', async () => {
         const { container, getByRole } = renderParameter({
             label: 'Status',

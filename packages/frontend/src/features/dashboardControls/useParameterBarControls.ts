@@ -15,6 +15,7 @@ import {
     selectActiveTabUuid,
     selectControlSections,
     selectDashboardParameterDefinitions,
+    selectDataDefaultParameterValues,
     selectDashboardTabs,
     selectDashboardTiles,
     selectEmbedDashboard,
@@ -97,6 +98,7 @@ export const useBuildParameterBar = (): ParameterBar => {
     const definitions = useDashboardSelector(
         selectDashboardParameterDefinitions,
     );
+    const dataDefaults = useDashboardSelector(selectDataDefaultParameterValues);
     const references = useDashboardSelector(selectTileParameterReferences);
     const missingByTile = useDashboardSelector(selectMissingParametersByTile);
     const tiles = useDashboardSelector(selectDashboardTiles);
@@ -117,7 +119,19 @@ export const useBuildParameterBar = (): ParameterBar => {
         const parametersOf = (keys: string[]) =>
             keys.flatMap((key) => {
                 const definition = definitions[key];
-                return definition === undefined ? [] : [{ key, definition }];
+                if (definition === undefined) return [];
+                // A default from data shows once a tile reports it
+                return dataDefaults[key] === undefined
+                    ? [{ key, definition }]
+                    : [
+                          {
+                              key,
+                              definition: {
+                                  ...definition,
+                                  default: dataDefaults[key],
+                              },
+                          },
+                      ];
             });
         const toEntry = (
             control: DashboardParameterControl,
@@ -325,6 +339,7 @@ export const useBuildParameterBar = (): ParameterBar => {
         controlPicks,
         tilePicks,
         definitions,
+        dataDefaults,
         references,
         missingByTile,
         tiles,

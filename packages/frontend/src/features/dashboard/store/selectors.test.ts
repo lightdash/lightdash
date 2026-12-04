@@ -149,6 +149,27 @@ describe('parameter selectors', () => {
             );
         });
 
+        it('is satisfied by a default from data', () => {
+            expect(
+                selectMissingParametersByTile(
+                    stateWith({
+                        ...base,
+                        parameterDefinitions: {
+                            status: {
+                                label: 'Status',
+                                allow_custom_values: true,
+                                default_from_dimension: {
+                                    model: 'orders',
+                                    dimension: 'status',
+                                    aggregate: 'max',
+                                },
+                            },
+                        },
+                    }),
+                ),
+            ).toEqual({ 'tile-1': [] });
+        });
+
         it("is satisfied by the tile's virtual-view saved value", () => {
             expect(
                 selectMissingParametersByTile(

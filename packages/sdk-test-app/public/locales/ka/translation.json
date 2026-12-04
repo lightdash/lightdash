@@ -144,6 +144,7 @@
         "parameters.source.chart": "დიაგრამიდან",
         "parameters.source.dashboard": "დაფიდან",
         "parameters.source.default": "ნაგულისხმევი",
+        "parameters.defaultFromData": "ნაგულისხმევი მონაცემებიდან",
         "tileMenu.exploreFromHere": "გამოიკვლიეთ აქედან",
         "tileMenu.downloadData": "მონაცემების ჩამოტვირთვა",
         "tileMenu.exportImage": "სურათის ექსპორტი",
