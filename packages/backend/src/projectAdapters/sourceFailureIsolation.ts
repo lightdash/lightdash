@@ -358,9 +358,13 @@ export class SourceFailureIsolation {
         return true;
     }
 
-    everySourceFailedError(): DbtSourceError {
+    everySourceFailedError(otherFailures: string[] = []): DbtSourceError {
         return SourceFailureIsolation.maskedSourceError(
-            ['Every source failed to compile.', ...this.warnings].join('\n'),
+            [
+                'Every source failed to compile.',
+                ...this.warnings,
+                ...otherFailures,
+            ].join('\n'),
             this.firstError,
             (text) => sanitizeFailureReason(text, this.secretValues),
         );

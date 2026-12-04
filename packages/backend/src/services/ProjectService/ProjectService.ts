@@ -488,6 +488,7 @@ import {
     validateDbtSourceManifest,
 } from '../../projectAdapters/sourceFailureIsolation';
 import { readSourceProjectFiles } from '../../projectAdapters/sourceProjectFiles';
+import { UnbuiltProjectAdapter } from '../../projectAdapters/unbuiltProjectAdapter';
 import {
     compileFormulaTableCalculation,
     compileMetricQuery,
@@ -8675,6 +8676,17 @@ export class ProjectService
                 projectUuid,
                 'compileProject',
             );
+        const skipsUnbuiltPrimary =
+            branch === null &&
+            (
+                await this.featureFlagModel.get({
+                    featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
+                    user: {
+                        userUuid: user.userUuid,
+                        organizationUuid: project.organizationUuid,
+                    },
+                })
+            ).enabled;
         return this.warehouseClientFactory.withWarehouseClient(
             { kind: 'compile', projectUuid, credentials: warehouseCredentials },
             connectionContextFromUser(
@@ -8722,7 +8734,10 @@ export class ProjectService
                         policy: dbtTargetPolicy,
                     },
                     this.analytics,
-                );
+                ).catch((error: unknown) => {
+                    if (!skipsUnbuiltPrimary) throw error;
+                    return new UnbuiltProjectAdapter(error);
+                });
                 try {
                     return await fn({
                         adapter,
@@ -9381,12 +9396,19 @@ export class ProjectService
                     'dbt.compile.primarySourceFetched',
                     source.name,
                     async () => {
-                        const result = await withProjectFiles(
-                            primary.adapter,
+                        const manifestResult =
                             await primary.adapter.getDbtManifest({
                                 signal,
                                 ...lightdashYamlOption,
-                            }),
+                            });
+                        if (compileSourcesIndividually)
+                            validateDbtSourceManifest(
+                                manifestResult.manifest,
+                                source.name,
+                            );
+                        const result = await withProjectFiles(
+                            primary.adapter,
+                            manifestResult,
                         );
                         await primary.adapter.releaseDisk({
                             keepProject: true,
@@ -9981,6 +10003,8 @@ export class ProjectService
         manifestFetchAdapters: ProjectAdapter[];
         trackingParams: TrackingParams;
     }): Promise<MultiConnectionCompilation> {
+        if (primary.adapter instanceof UnbuiltProjectAdapter)
+            throw primary.adapter.buildError;
         const { enabled: mixedWarehouseConnectionsEnabled } =
             await this.featureFlagModel.get({
                 featureFlagId: FeatureFlags.MixedWarehouseConnections,
@@ -10274,6 +10298,8 @@ export class ProjectService
         const sources =
             await this.projectDbtSourcesModel.getSources(projectUuid);
         if (sources.length === 0) {
+            if (primary.adapter instanceof UnbuiltProjectAdapter)
+                throw primary.adapter.buildError;
             await this.deleteMergedManifestBestEffort(projectUuid);
             onDbtSourceCount?.(1);
             return {

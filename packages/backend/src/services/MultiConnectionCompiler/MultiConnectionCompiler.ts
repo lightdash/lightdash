@@ -981,7 +981,9 @@ export class MultiConnectionCompiler {
         );
         if (originalMerged === null && compiledExtraGroups.length === 0) {
             throw isolation.failedSourceUuids.length > 0
-                ? isolation.everySourceFailedError()
+                ? isolation.everySourceFailedError(
+                      skippedConnections.map(({ message }) => message),
+                  )
                 : new ParameterError(
                       `No dbt source could be compiled. ${warnings.join(' ')}`,
                   );

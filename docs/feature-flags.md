@@ -827,7 +827,8 @@ characters are left to the credential patterns. Host names, schemas, branches,
 repositories, warehouse user names and the public fields of a service account
 key file stay. The `dbt.compile.sourceSkipped` log line
 carries the same reason. When no source compiles, the error lists each source
-with its reason. This applies with the flag on and off.
+with its reason. On the multi-connection path, it also lists each connection
+that failed, with its reason. This applies with the flag on and off.
 
 The result of a refresh job lists the skipped sources in `skippedSources`. Each
 entry has a `kind` (`source`, or `connection` when the multi-connection compile
@@ -887,7 +888,12 @@ With the flag on, the primary source is no longer special in three places:
   the refresh replaces it with the project context of the sources of the
   compile. With the flag off, the config comes from the primary source only.
 - **Failure.** A primary source that fails to load is skipped like any other
-  source and keeps its explores from the last successful refresh. An explore
+  source and keeps its explores from the last successful refresh. On the
+  single-connection path, this includes a primary source whose dbt connection
+  cannot be set up, for example when the token of a GitHub App installation
+  cannot be made, and a primary manifest that fails the checks of the other
+  sources, for example an unsupported adapter. When the project has no other
+  source, the refresh fails with the error of the primary source. An explore
   of another source that has a join to a model of the failed source also
   keeps its version from the last successful refresh (see the join rules
   above). The compile fails only when no source compiles, but
