@@ -1455,6 +1455,26 @@ const getMissForDef = ({
     return null;
 };
 
+/**
+ * Custom metrics the query actually uses: selected, filtered on or sorted by.
+ * A chart keeps its custom metrics after they are deselected, and the query
+ * builder leaves those out of the SQL, so they must not block a match.
+ */
+const getUsedAdditionalMetrics = (metricQuery: MetricQuery) => {
+    const usedFieldIds = new Set<string>([
+        ...metricQuery.metrics,
+        ...(metricQuery.filters.metrics
+            ? flattenFilterGroup(metricQuery.filters.metrics).map(
+                  (rule) => rule.target.fieldId,
+              )
+            : []),
+        ...metricQuery.sorts.map((sort) => sort.fieldId),
+    ]);
+    return (metricQuery.additionalMetrics ?? []).filter((metric) =>
+        usedFieldIds.has(getItemId(metric)),
+    );
+};
+
 export const findMatch = (
     metricQuery: MetricQuery,
     explore: Explore,
@@ -1472,7 +1492,7 @@ export const findMatch = (
     // Table calculations never block a match: they are compiled on top of the
     // aggregated result and can only reference fields selected in the query,
     // which the per-definition checks below already require to be covered.
-    const firstAdditionalMetric = metricQuery.additionalMetrics?.[0];
+    const firstAdditionalMetric = getUsedAdditionalMetrics(metricQuery)[0];
     if (firstAdditionalMetric) {
         return {
             hit: false,

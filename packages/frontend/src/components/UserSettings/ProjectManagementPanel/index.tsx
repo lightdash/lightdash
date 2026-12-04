@@ -42,6 +42,7 @@ import {
 import clsx from 'clsx';
 import { useCallback, useMemo, useState, type FC } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
+import { DemoReadOnly } from '../../../features/demoMode/DemoReadOnly';
 import {
     useActiveProject,
     useUpdateActiveProjectMutation,
@@ -330,37 +331,41 @@ const ProjectManagementPanel: FC = () => {
                 enableSorting: false,
                 Header: () =>
                     activeFilter === ProjectTypeFilter.PREVIEW ? (
-                        <Center>
-                            <Checkbox
-                                aria-label="Select all projects"
-                                checked={allVisibleSelected}
-                                indeterminate={
-                                    !allVisibleSelected &&
-                                    visibleSelectedProjects.length > 0
-                                }
-                                disabled={selectableProjects.length === 0}
-                                onChange={handleToggleSelectAll}
-                            />
-                        </Center>
+                        <DemoReadOnly>
+                            <Center>
+                                <Checkbox
+                                    aria-label="Select all projects"
+                                    checked={allVisibleSelected}
+                                    indeterminate={
+                                        !allVisibleSelected &&
+                                        visibleSelectedProjects.length > 0
+                                    }
+                                    disabled={selectableProjects.length === 0}
+                                    onChange={handleToggleSelectAll}
+                                />
+                            </Center>
+                        </DemoReadOnly>
                     ) : null,
                 Cell: ({ row }) => {
                     const project = row.original;
                     const canDelete = canDeleteProject(project);
                     return (
-                        <Center>
-                            <Checkbox
-                                checked={selectedProjects.includes(
-                                    project.projectUuid,
-                                )}
-                                disabled={!canDelete}
-                                onChange={(e) =>
-                                    handleSelect(
+                        <DemoReadOnly>
+                            <Center>
+                                <Checkbox
+                                    checked={selectedProjects.includes(
                                         project.projectUuid,
-                                        e.target.checked,
-                                    )
-                                }
-                            />
-                        </Center>
+                                    )}
+                                    disabled={!canDelete}
+                                    onChange={(e) =>
+                                        handleSelect(
+                                            project.projectUuid,
+                                            e.target.checked,
+                                        )
+                                    }
+                                />
+                            </Center>
+                        </DemoReadOnly>
                     );
                 },
             },
@@ -581,19 +586,21 @@ const ProjectManagementPanel: FC = () => {
                                 </Menu.Item>
                                 {canDelete && <Menu.Divider />}
                                 {canDelete && (
-                                    <Menu.Item
-                                        color="red"
-                                        leftSection={
-                                            <MantineIcon icon={IconTrash} />
-                                        }
-                                        onClick={() =>
-                                            setDeletingProjectUuid(
-                                                project.projectUuid,
-                                            )
-                                        }
-                                    >
-                                        Delete
-                                    </Menu.Item>
+                                    <DemoReadOnly>
+                                        <Menu.Item
+                                            color="red"
+                                            leftSection={
+                                                <MantineIcon icon={IconTrash} />
+                                            }
+                                            onClick={() =>
+                                                setDeletingProjectUuid(
+                                                    project.projectUuid,
+                                                )
+                                            }
+                                        >
+                                            Delete
+                                        </Menu.Item>
+                                    </DemoReadOnly>
                                 )}
                             </Menu.Dropdown>
                         </Menu>
@@ -939,7 +946,7 @@ const ProjectManagementPanel: FC = () => {
                         </Tooltip>
                     )}
                     {visibleSelectedProjects.length > 0 && (
-                        <>
+                        <DemoReadOnly>
                             <Text size="sm" c="dimmed">
                                 {visibleSelectedProjects.length} selected
                             </Text>
@@ -952,7 +959,7 @@ const ProjectManagementPanel: FC = () => {
                             >
                                 Delete
                             </Button>
-                        </>
+                        </DemoReadOnly>
                     )}
                 </Group>
             </Group>

@@ -2,13 +2,15 @@ import {
     DimensionType,
     FieldType,
     FilterOperator,
+    type Dashboard,
     type DashboardFilterRule,
     type FilterableDimension,
 } from '@lightdash/common';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useState } from 'react';
+import { createElement, useState, type ComponentProps } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import type FiltersProvider from '../../../../components/common/Filters/FiltersProvider';
 import { createDashboardTestStore } from '../../../../testing/dashboardStore';
 import { DashboardStoreTestProvider } from '../../../../testing/DashboardStoreTestProvider';
 import { renderWithProviders } from '../../../../testing/testUtils';
@@ -70,6 +72,22 @@ vi.mock(
     }),
 );
 
+const filtersProviderProps: ComponentProps<typeof FiltersProvider>[] = [];
+vi.mock(
+    '../../../../components/common/Filters/FiltersProvider',
+    async (importOriginal) => {
+        const actual = await importOriginal<{
+            default: typeof FiltersProvider;
+        }>();
+        return {
+            default: (props: ComponentProps<typeof FiltersProvider>) => {
+                filtersProviderProps.push(props);
+                return createElement(actual.default, props);
+            },
+        };
+    },
+);
+
 vi.mock('../../../../hooks/useProject', () => ({
     useProject: () => ({
         data: { projectUuid: 'project-uuid', warehouseConnection: undefined },
@@ -82,7 +100,9 @@ const Harness = ({
     isEditMode = false,
     savedFilters = [],
     onDraftChange,
+    dashboard,
 }: {
+    dashboard?: Dashboard;
     initialFilters: DashboardFilterRule[] | undefined;
     isEditMode?: boolean;
     savedFilters?: DashboardFilterRule[];
@@ -101,6 +121,7 @@ const Harness = ({
     return (
         <DashboardStoreTestProvider store={store}>
             <SchedulerFormFiltersTab
+                dashboard={dashboard}
                 draftFilters={draftFilters}
                 savedFilters={savedFilters}
                 isEditMode={isEditMode}
@@ -116,6 +137,19 @@ const Harness = ({
 };
 
 describe('SchedulerFormFiltersTab', () => {
+    it('gives the filters the dashboard tiles, for custom dimension value suggestions', () => {
+        const dashboard = {
+            projectUuid: 'project-uuid',
+            tiles: [{ uuid: 'tile-1' }],
+        } as unknown as Dashboard;
+        renderWithProviders(
+            <Harness initialFilters={[]} dashboard={dashboard} />,
+        );
+        expect(filtersProviderProps.at(-1)?.dashboardTiles).toBe(
+            dashboard.tiles,
+        );
+    });
+
     it('shows a changed override on a hidden-field filter and reverts it', async () => {
         dashboardContext.filterableFieldsByTileUuid = {
             'tile-1': [paymentField],

@@ -9,10 +9,8 @@ import {
     useParams,
     useSearchParams,
 } from 'react-router';
-import { GuidedTour } from '../../../components/common/GuidedTour';
 import MantineModal from '../../../components/common/MantineModal';
 import { ShareLinkButton } from '../../../components/common/ShareLinkButton';
-import { useOnboardingTour } from '../../../hooks/useOnboardingTour';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
 import useApp from '../../../providers/App/useApp';
 import useTracking from '../../../providers/Tracking/useTracking';
@@ -24,14 +22,10 @@ import { AiAgentPageLayout } from '../../features/aiCopilot/components/AiAgentPa
 import { NewThreadButton } from '../../features/aiCopilot/components/AiAgentPageLayout/NewThreadButton';
 import { launcherSession } from '../../features/aiCopilot/components/Launcher/launcherSession';
 import { useLauncherDock } from '../../features/aiCopilot/components/Launcher/useLauncherDock';
-import { MyMemoriesModal } from '../../features/aiCopilot/components/MyMemories/MyMemoriesModal';
-import { MEMORY_TOUR_STEPS } from '../../features/aiCopilot/components/MyMemories/onboarding';
 import AiThreadChartEditorModal from '../../features/aiCopilot/components/ThreadChartEditor/AiThreadChartEditorModal';
 import { AiThreadChartEditContext } from '../../features/aiCopilot/components/ThreadChartEditor/useAiThreadChartEdit';
 import { getAiAgentPageBase } from '../../features/aiCopilot/hooks/aiAgentRouting';
-import { useMyAiAgentMemories } from '../../features/aiCopilot/hooks/useAiAgentMemory';
 import { useAiAgentPermission } from '../../features/aiCopilot/hooks/useAiAgentPermission';
-import { useAiAgentMemoryEnabled } from '../../features/aiCopilot/hooks/useAiOrganizationSettings';
 import { EmbedAgentContentEventsEmitter } from '../../features/aiCopilot/hooks/useEmitEmbedAgentContentEvents';
 import {
     useProjectAiAgent as useAiAgent,
@@ -55,8 +49,9 @@ const AgentPage = () => {
     const [searchParams] = useSearchParams();
     const navigate = useNavigate();
     const isEmbed = useIsEmbedded();
-    const canManageAgents = useAiAgentPermission({
-        action: 'manage',
+    // Viewers open the settings read-only; managers can change them.
+    const canViewAgentSettings = useAiAgentPermission({
+        action: 'view',
         projectUuid,
     });
 
@@ -88,23 +83,6 @@ const AgentPage = () => {
         useCreateAgentThreadShareMutation();
     const [isShareModalOpen, setIsShareModalOpen] = useState(false);
     const [shareUrl, setShareUrl] = useState<string | null>(null);
-    const [isMemoriesModalOpen, setIsMemoriesModalOpen] = useState(false);
-    const memoryEnabled = useAiAgentMemoryEnabled();
-
-    const {
-        shouldShow: shouldShowMemoryTour,
-        closeTour: closeMemoryTour,
-        tracking: memoryTourTracking,
-    } = useOnboardingTour({
-        tour: 'memoryTour',
-        enabled: memoryEnabled && !isEmbed,
-    });
-    // The tour is only worth showing once the user has something to look at
-    const { data: myMemories } = useMyAiAgentMemories({
-        projectUuid,
-        enabled: shouldShowMemoryTour,
-    });
-    const hasMemories = (myMemories?.data.memories.length ?? 0) > 0;
 
     const handleMinimize = useCallback(
         (targetUrl?: string, options?: NavigateFromAgentChatOptions) => {
@@ -260,7 +238,7 @@ const AgentPage = () => {
         );
     }
 
-    const agentSettingsHref = canManageAgents
+    const agentSettingsHref = canViewAgentSettings
         ? `/projects/${projectUuid}/ai-agents/${agent.uuid}/edit`
         : undefined;
 
@@ -304,11 +282,6 @@ const AgentPage = () => {
                                     : undefined
                             }
                             isSharing={isCreatingShare}
-                            onOpenMemories={
-                                memoryEnabled
-                                    ? () => setIsMemoriesModalOpen(true)
-                                    : undefined
-                            }
                             onMinimize={() => handleMinimize()}
                             settingsHref={agentSettingsHref}
                             newThreadHref={
@@ -373,20 +346,6 @@ const AgentPage = () => {
                         </Group>
                     </Stack>
                 </MantineModal>
-                <MyMemoriesModal
-                    opened={isMemoriesModalOpen}
-                    onClose={() => setIsMemoriesModalOpen(false)}
-                    projectUuid={projectUuid!}
-                />
-                <GuidedTour
-                    steps={MEMORY_TOUR_STEPS}
-                    opened={shouldShowMemoryTour && hasMemories}
-                    tracking={memoryTourTracking}
-                    onClose={closeMemoryTour}
-                    onStepChange={(stepIndex) =>
-                        setIsMemoriesModalOpen(stepIndex === 1)
-                    }
-                />
                 <AiThreadChartEditorModal
                     chartUuid={editChartUuid}
                     projectUuid={projectUuid}

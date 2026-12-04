@@ -289,12 +289,6 @@ describe('IssueDetailModal', () => {
             ),
         ).toBeInTheDocument();
         expect(screen.getByText('Giorgi Bagdavadze')).toBeInTheDocument();
-        expect(
-            screen.getByRole('link', { name: 'View source memory' }),
-        ).toHaveAttribute(
-            'href',
-            '/projects/project-1/ai-agents/memories/revenue-convention',
-        );
         expect(screen.queryByText('Evidence')).not.toBeInTheDocument();
         expect(
             screen.queryByRole('button', { name: /Read full conversation/i }),

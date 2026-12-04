@@ -1,4 +1,5 @@
 import {
+    type CustomSqlDimension,
     type AdditionalMetric,
     type ApiError,
     type ChartZoomableField,
@@ -84,7 +85,10 @@ export type DashboardContextType = {
     ) => void;
     removeMetricDashboardFilter: (index: number, isTemporary: boolean) => void;
     setHaveFiltersChanged: Dispatch<SetStateAction<boolean>>;
-    allFilterableFieldsMap: Record<string, FilterableDimension>;
+    allFilterableFieldsMap: Record<
+        string,
+        FilterableDimension | CustomSqlDimension
+    >;
     allFilterableMetricsMap: Record<string, Metric>;
     hiddenFilterableFieldIds: ReadonlySet<string>;
     allFilterableFields: FilterableDimension[] | undefined;

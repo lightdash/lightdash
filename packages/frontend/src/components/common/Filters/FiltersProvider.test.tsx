@@ -1,10 +1,13 @@
 import {
+    CustomDimensionType,
+    DashboardTileTypes,
     DimensionType,
     FieldType,
     FilterOperator,
     isField,
     type DashboardFilterRule,
     type DashboardFilterableField,
+    type DashboardTile,
 } from '@lightdash/common';
 import { Text } from '@mantine/core';
 import { screen } from '@testing-library/react';
@@ -79,5 +82,74 @@ describe('dashboard filter field resolution', () => {
         expect(
             screen.getByText('Team at Event A Name at Event A'),
         ).toBeVisible();
+    });
+});
+
+describe('custom dimension value search chart', () => {
+    const tier = {
+        id: 'orders_tier',
+        name: 'tier',
+        table: 'orders',
+        type: CustomDimensionType.SQL,
+        sql: '${orders.amount}',
+        dimensionType: DimensionType.STRING,
+    } as const;
+    const ChartUuid = () => (
+        <Text>
+            {useFiltersContext().getFieldValuesChartUuid?.(tier) ?? 'none'}
+        </Text>
+    );
+    const tiles = [
+        {
+            uuid: 'tile-a',
+            type: DashboardTileTypes.SAVED_CHART,
+            properties: { savedChartUuid: 'chart-a' },
+        },
+        {
+            uuid: 'tile-b',
+            type: DashboardTileTypes.SAVED_CHART,
+            properties: { savedChartUuid: 'chart-b' },
+        },
+    ] as DashboardTile[];
+
+    it('searches on a tile chart that defines the custom dimension', () => {
+        renderWithProviders(
+            <FiltersProvider
+                dashboardTiles={tiles}
+                filterableFieldsByTileUuid={{
+                    'tile-a': [fieldA],
+                    'tile-b': [tier],
+                }}
+            >
+                <ChartUuid />
+            </FiltersProvider>,
+        );
+        expect(screen.getByText('chart-b')).toBeVisible();
+    });
+
+    it('skips a tile whose same-id custom dimension has another type', () => {
+        renderWithProviders(
+            <FiltersProvider
+                dashboardTiles={tiles}
+                filterableFieldsByTileUuid={{
+                    'tile-a': [
+                        { ...tier, dimensionType: DimensionType.NUMBER },
+                    ],
+                    'tile-b': [tier],
+                }}
+            >
+                <ChartUuid />
+            </FiltersProvider>,
+        );
+        expect(screen.getByText('chart-b')).toBeVisible();
+    });
+
+    it('has no chart outside a dashboard', () => {
+        renderWithProviders(
+            <FiltersProvider>
+                <ChartUuid />
+            </FiltersProvider>,
+        );
+        expect(screen.getByText('none')).toBeVisible();
     });
 });

@@ -1,6 +1,6 @@
 {
     "name": "backend",
-    "version": "3.510.0",
+    "version": "3.518.0",
     "private": true,
     "license": "MIT",
     "main": "dist/index",
@@ -120,7 +120,6 @@
         "ajv-formats": "2.1.1",
         "apache-arrow": "16.1.0",
         "archiver": "7.0.1",
-        "autoevals": "0.0.130",
         "bcrypt": "6.0.0",
         "canvas": "3.2.3",
         "chokidar": "4.0.2",

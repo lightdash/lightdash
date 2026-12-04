@@ -33,7 +33,6 @@ const organizationColumns = [
     'default_project_uuid',
     'color_palette_uuid',
     'impersonation_enabled',
-    'ai_agent_memory_enabled',
 ] satisfies (keyof DbOrganization)[];
 
 export const PRESET_COLOR_PALETTES = [
@@ -229,16 +228,6 @@ export class OrganizationModel {
             'organization_uuid',
         );
         return orgs.map((org) => org.organization_uuid);
-    }
-
-    async getAiAgentMemoryEnabled(
-        organizationUuid: string,
-    ): Promise<boolean | null> {
-        const org = await this.database(OrganizationTableName)
-            .select('ai_agent_memory_enabled')
-            .where('organization_uuid', organizationUuid)
-            .first<Pick<DbOrganization, 'ai_agent_memory_enabled'>>();
-        return org?.ai_agent_memory_enabled ?? null;
     }
 
     async get(organizationUuid: string): Promise<Organization> {

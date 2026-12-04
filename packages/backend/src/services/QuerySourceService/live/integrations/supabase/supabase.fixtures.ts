@@ -1,3 +1,6 @@
+import { supabaseIntegration } from '.';
+import { type LiveExploreDefinition } from '../../sdk';
+
 /** The `orders` entry of a Data API OpenAPI description, as PostgREST writes it. */
 export const ORDERS_TABLE = {
     required: ['id'],
@@ -36,4 +39,19 @@ export const OPEN_API = {
             },
         },
     },
+};
+
+/** One table or view as the explore a Refresh builds for it. */
+export const toSupabaseTableExplore = (
+    table: string,
+    definition: object,
+): LiveExploreDefinition => {
+    const extension = supabaseIntegration.model.extend?.({
+        tables: { [table]: definition },
+    });
+    const [explore] = extension?.explores ?? [];
+    if (!explore) {
+        throw new Error(`Supabase built no explore for "${table}"`);
+    }
+    return explore;
 };

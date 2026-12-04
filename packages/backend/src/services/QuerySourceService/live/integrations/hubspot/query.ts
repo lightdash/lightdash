@@ -5,13 +5,13 @@ import {
     type LiveQuery,
 } from '../../sdk';
 import { HUBSPOT_MAX_ROWS, HUBSPOT_PAGE_SIZE, toHubspotError } from './api';
-import { compileHubspotQuery } from './compile';
 import {
     HUBSPOT_BOOLEAN_FILTERS,
     HUBSPOT_DATE_FILTERS,
     HUBSPOT_NUMBER_FILTERS,
     HUBSPOT_TEXT_FILTERS,
-} from './model';
+} from './catalog';
+import { compileHubspotQuery } from './compile';
 import {
     hubspotRequestSchema,
     runHubspotQuery,

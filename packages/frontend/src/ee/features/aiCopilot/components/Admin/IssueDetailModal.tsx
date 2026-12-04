@@ -263,10 +263,7 @@ export const IssueDetailModal: FC<Props> = ({
                                 </Stack>
 
                                 {isMemoryReviewItem(item) && (
-                                    <MemoryProvenance
-                                        item={item}
-                                        projectUuid={projectUuid}
-                                    />
+                                    <MemoryProvenance item={item} />
                                 )}
 
                                 {item.source !== 'memory' &&

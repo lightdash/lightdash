@@ -1,6 +1,5 @@
 import { assertUnreachable } from '@lightdash/common';
 import { generateText, LanguageModel, Output } from 'ai';
-import { JSONDiff, Score } from 'autoevals';
 import { z } from 'zod';
 import {
     emitAiUsage,
@@ -33,25 +32,9 @@ export const meetsFactualityThreshold = (
     requiredScore: FactualityResponse['answer'] = 'A',
 ): boolean => factualityScores[answerScore] >= factualityScores[requiredScore];
 
-export type JsonDiffResponse = Score;
-
 export type ContextRelevancyResponse = {
     score: number;
     reason: string;
-};
-
-export type RunQueryEfficiencyResponse = {
-    score: number;
-    runQueryCount: number;
-};
-
-export const calculateRunQueryEfficiencyScore = (
-    runQueryCount: number,
-): number => {
-    if (runQueryCount === 0) {
-        return 1;
-    }
-    return 1 / 2 ** (runQueryCount - 1);
 };
 
 type LlmJudgeResultBase = {
@@ -68,17 +51,9 @@ export type LlmJudgeResult =
           result: FactualityResponse;
       })
     | (LlmJudgeResultBase & {
-          scorerType: 'jsonDiff';
-          result: JsonDiffResponse;
-      })
-    | (LlmJudgeResultBase & {
           scorerType: 'contextRelevancy';
           context: string[];
           result: ContextRelevancyResponse;
-      })
-    | (LlmJudgeResultBase & {
-          scorerType: 'runQueryEfficiency';
-          result: RunQueryEfficiencyResponse;
       });
 
 type BaseLlmAsJudgeParams = {
@@ -91,7 +66,6 @@ type BaseLlmAsJudgeParams = {
     keyManagement: AiKeyManagement;
     contextRelevancyThreshold?: number; // Threshold for context relevancy (default 0.7)
     factualityThreshold?: 'A' | 'B' | 'C' | 'D' | 'E'; // Minimum acceptable factuality score (default 'A' = subset or better)
-    jsonDiffThreshold?: number; // Threshold for JSON diff score (default 0.9)
     telemetry?: Omit<AiCallAttribution, 'keyManagement'>; // org/project/user attribution for the ai.usage stream
 };
 
@@ -100,13 +74,6 @@ export async function llmAsAJudge(
     params: BaseLlmAsJudgeParams & { scorerType: 'factuality' },
 ): Promise<{
     result: FactualityResponse;
-    meta: LlmJudgeResult;
-}>;
-
-export async function llmAsAJudge(
-    params: BaseLlmAsJudgeParams & { scorerType: 'jsonDiff' },
-): Promise<{
-    result: JsonDiffResponse;
     meta: LlmJudgeResult;
 }>;
 
@@ -138,43 +105,14 @@ export async function llmAsAJudge({
     scorerType,
     contextRelevancyThreshold = 0.7,
     factualityThreshold = 'A',
-    jsonDiffThreshold = 0.9,
     telemetry,
 }: BaseLlmAsJudgeParams & {
-    scorerType: 'factuality' | 'jsonDiff' | 'contextRelevancy';
+    scorerType: 'factuality' | 'contextRelevancy';
 }): Promise<{
-    result: FactualityResponse | JsonDiffResponse | ContextRelevancyResponse;
+    result: FactualityResponse | ContextRelevancyResponse;
     meta: LlmJudgeResult;
 }> {
     switch (scorerType) {
-        case 'jsonDiff': {
-            if (!expectedAnswer) {
-                throw new Error(
-                    'expectedAnswer is required for jsonDiff scorer',
-                );
-            }
-            const diff = await JSONDiff({
-                output: response,
-                expected: expectedAnswer,
-            });
-
-            // Consider passed if score is >= 0.9
-            const passed = (diff.score ?? 0) >= jsonDiffThreshold;
-
-            return {
-                result: diff,
-                meta: {
-                    scorerType,
-                    query,
-                    response,
-                    expectedAnswer,
-                    result: diff,
-                    timestamp: new Date().toISOString(),
-                    passed,
-                },
-            };
-        }
-
         case 'factuality': {
             if (!expectedAnswer) {
                 throw new Error(

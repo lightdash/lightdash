@@ -12,7 +12,7 @@ import {
 } from '../../../../../features/explorer/store';
 import {
     NOT_ON_LIVE_SOURCES,
-    useIsRefusedOnLiveSource,
+    useIsNotNativeOnLiveSource,
 } from '../../../../../features/externalConnections/liveSources/apiSourceExplore';
 import { useProjectUuid } from '../../../../../hooks/useProjectUuid';
 import useApp from '../../../../../providers/App/useApp';
@@ -45,7 +45,9 @@ const VirtualSectionHeaderComponent: FC<VirtualSectionHeaderProps> = ({
     // Get all custom metrics and dimensions for write-back
     const additionalMetrics = useExplorerSelector(selectAdditionalMetrics);
     const allCustomDimensions = useExplorerSelector(selectCustomDimensions);
-    const isCustomDimensionRefused = useIsRefusedOnLiveSource(
+    // This button adds custom SQL dimensions, which only a live source
+    // whose API runs them can take; bins run on Reports sources too
+    const isCustomDimensionRefused = useIsNotNativeOnLiveSource(
         useExplorerSelector(selectTableName),
         'customDimensions',
     );

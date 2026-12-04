@@ -167,6 +167,7 @@ export type ExecuteAsyncFieldValueSearchArgs = CommonAsyncQueryArgs & {
     limit?: number;
     filters?: AndFilterGroup;
     forceRefresh?: boolean;
+    savedChartUuid?: string;
 };
 
 export type ExecuteAsyncMetricQueryArgs = CommonAsyncQueryArgs & {

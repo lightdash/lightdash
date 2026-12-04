@@ -47,6 +47,7 @@ const buildService = () => {
     const findThreadLiveStateSignals =
         vi.fn<AiAgentModel['findThreadLiveStateSignals']>();
     const service = new AiAgentService({
+        lightdashConfig: { mode: 'default' },
         aiAgentModel: { findThreadLiveStateSignals },
     } as unknown as ConstructorParameters<typeof AiAgentService>[0]);
     const listAgents = vi.spyOn(service, 'listAgents');

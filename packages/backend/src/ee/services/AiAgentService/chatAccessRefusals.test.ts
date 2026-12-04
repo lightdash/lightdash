@@ -32,9 +32,7 @@ const setup = (error: Error, phase: 'preparation' | 'generation') => {
         agentPermissionService: {
             assertOperation: vi.fn().mockRejectedValue(error),
         },
-        aiOrganizationSettingsService: {
-            isAiAgentMemoryEnabled: vi.fn().mockResolvedValue(false),
-        },
+        aiOrganizationSettingsService: {},
         featureFlagService: {
             get: vi.fn().mockResolvedValue({ enabled: true }),
         },

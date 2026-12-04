@@ -93,6 +93,7 @@ import {
 } from '../../database/entities/projects';
 import {
     SavedChartAdditionalMetricTableName,
+    SavedChartCustomSqlDimensionsTableName,
     SavedChartsTableName,
     SavedChartTable,
     SavedChartVersionsTableName,
@@ -102,6 +103,7 @@ import { SpaceTableName } from '../../database/entities/spaces';
 import { UserTable, UserTableName } from '../../database/entities/users';
 import { DbValidationTable } from '../../database/entities/validation';
 import Logger from '../../logging/logger';
+import { BoltSearchService } from '../../services/BoltSearchService/BoltSearchService';
 import {
     acquireProjectSlugLock,
     generateUniqueSlugScopedToProject,
@@ -179,6 +181,7 @@ export type GetChartTileQuery = Pick<
 type DashboardModelArguments = {
     database: Knex;
     contentVerificationModel?: ContentVerificationModel;
+    boltSearchService?: BoltSearchService;
 };
 
 type DeletedDashboardSlugOwner = {
@@ -314,9 +317,13 @@ export class DashboardModel {
 
     private contentVerificationModel: ContentVerificationModel | undefined;
 
+    private readonly boltSearchService: BoltSearchService;
+
     constructor(args: DashboardModelArguments) {
         this.database = args.database;
         this.contentVerificationModel = args.contentVerificationModel;
+        this.boltSearchService =
+            args.boltSearchService ?? new BoltSearchService();
     }
 
     private static async createVersion(
@@ -790,6 +797,8 @@ export class DashboardModel {
             filters: DashboardFilters;
             parameters: DashboardParameters | null;
             chartUuids: string[];
+            /** Tile uuid to the custom SQL dimension ids its chart's latest version defines */
+            customDimensionIdsByTile: Record<string, string[]>;
         }>
     > {
         const cteName = 'dashboard_last_version_cte';
@@ -844,6 +853,9 @@ export class DashboardModel {
                     parameters: `${DashboardViewsTableName}.parameters`,
                     chartUuids: this.database.raw(
                         `COALESCE(ARRAY_AGG(DISTINCT ${SavedChartsTableName}.saved_query_uuid) FILTER (WHERE ${SavedChartsTableName}.saved_query_uuid IS NOT NULL), '{}')`,
+                    ),
+                    customDimensionIdsByTile: this.database.raw(
+                        `COALESCE(JSONB_OBJECT_AGG(${DashboardTileChartTableName}.dashboard_tile_uuid, (SELECT COALESCE(JSONB_AGG(cd.id), '[]') FROM ${SavedChartCustomSqlDimensionsTableName} cd WHERE cd.saved_queries_version_id = (SELECT MAX(v.saved_queries_version_id) FROM ${SavedChartVersionsTableName} v WHERE v.saved_query_id = ${SavedChartsTableName}.saved_query_id))) FILTER (WHERE ${SavedChartsTableName}.saved_query_uuid IS NOT NULL), '{}')`,
                     ),
                 })
                 .from(cteName)
@@ -1177,9 +1189,17 @@ export class DashboardModel {
         };
 
         if (transaction) {
-            return rename(transaction);
+            await rename(transaction);
+        } else {
+            await this.database.transaction(rename);
         }
-        return this.database.transaction(rename);
+
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [{ kind: 'dashboard', uuid: dashboardUuid }],
+            source: 'DashboardModel.renameSlug',
+            trx: transaction,
+        });
     }
 
     async getByIdOrSlug(
@@ -2010,6 +2030,13 @@ export class DashboardModel {
             );
             return newDashboard.dashboard_uuid;
         });
+
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [{ kind: 'dashboard', uuid: dashboardId }],
+            source: 'DashboardModel.create',
+        });
+
         return this.getByIdOrSlug(dashboardId);
     }
 
@@ -2096,9 +2123,19 @@ export class DashboardModel {
             .whereNull(`${SpaceTableName}.deleted_at`)
             .whereIn(`${ProjectTableName}.project_uuid`, projectUuids);
 
-        return this.database(DashboardsTableName)
+        const updated = await this.database(DashboardsTableName)
             .update({ owner_user_uuid: toUserUuid })
             .whereIn('dashboard_uuid', dashboardUuids);
+        await Promise.all(
+            projectUuids.map((projectUuid) =>
+                this.boltSearchService.indexAsync({
+                    projectUuid,
+                    kinds: ['dashboard'],
+                    source: 'DashboardModel.updateOwnerByUser',
+                }),
+            ),
+        );
+        return updated;
     }
 
     async update(
@@ -2157,6 +2194,13 @@ export class DashboardModel {
             .whereNull('deleted_at');
 
         await query;
+
+        await this.boltSearchService.index({
+            projectUuid: existingDashboard.projectUuid,
+            items: [{ kind: 'dashboard', uuid: existingDashboard.uuid }],
+            source: 'DashboardModel.update',
+            trx,
+        });
 
         return this.getByIdOrSlug(
             existingDashboard.uuid,
@@ -2229,6 +2273,15 @@ export class DashboardModel {
             );
         });
 
+        await this.boltSearchService.index({
+            projectUuid,
+            items: dashboards.map((dashboard) => ({
+                kind: 'dashboard' as const,
+                uuid: dashboard.uuid,
+            })),
+            source: 'DashboardModel.updateMultiple',
+        });
+
         return Promise.all(
             dashboards.map(async (dashboard) =>
                 this.getByIdOrSlug(dashboard.uuid, { projectUuid }),
@@ -2257,6 +2310,19 @@ export class DashboardModel {
             .where('dashboard_uuid', dashboardUuid)
             .delete();
         await this.dismissContentDrafts(dashboardUuid, ownedChartUuids);
+        // The delete cascades to the charts saved in the dashboard
+        await this.boltSearchService.index({
+            projectUuid: dashboard.projectUuid,
+            items: [
+                { kind: 'dashboard', uuid: dashboardUuid },
+                ...ownedChartUuids.map((uuid) => ({
+                    kind: 'chart' as const,
+                    uuid,
+                })),
+            ],
+            source: 'DashboardModel.permanentDelete',
+        });
+
         return dashboard;
     }
 
@@ -2403,6 +2469,13 @@ export class DashboardModel {
             await this.database.transaction(async (trx) => doWork(trx));
         }
 
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [{ kind: 'dashboard', uuid: dashboardUuid }],
+            source: 'DashboardModel.addVersion',
+            trx: tx,
+        });
+
         // In the caller's transaction, which may hold the dashboard locked
         return this.getByIdOrSlug(dashboardUuid, undefined, tx);
     }
@@ -2470,7 +2543,10 @@ export class DashboardModel {
                 `${DashboardsTableName}.dashboard_id`,
                 `${DashboardVersionsTableName}.dashboard_id`,
             )
-            .select(`${DashboardVersionsTableName}.dashboard_version_id`)
+            .select(
+                `${DashboardVersionsTableName}.dashboard_version_id`,
+                `${DashboardsTableName}.project_uuid`,
+            )
             .where(`${DashboardsTableName}.dashboard_uuid`, dashboardUuid)
             .whereNull(`${DashboardsTableName}.deleted_at`)
             .orderBy(`${DashboardVersionsTableName}.created_at`, 'desc')
@@ -2481,6 +2557,13 @@ export class DashboardModel {
         await db(DashboardVersionsTableName)
             .update({ config })
             .where('dashboard_version_id', latest.dashboard_version_id);
+
+        await this.boltSearchService.index({
+            projectUuid: latest.project_uuid,
+            items: [{ kind: 'dashboard', uuid: dashboardUuid }],
+            source: 'DashboardModel.updateLatestVersionConfig',
+            trx: tx,
+        });
     }
 
     /*
@@ -3387,5 +3470,12 @@ export class DashboardModel {
         if (updateCount !== 1) {
             throw new Error('Failed to move dashboard to space');
         }
+
+        await this.boltSearchService.index({
+            projectUuid,
+            items: [{ kind: 'dashboard', uuid: dashboardUuid }],
+            source: 'DashboardModel.moveToSpace',
+            trx: tx,
+        });
     }
 }

@@ -454,17 +454,6 @@ export class AiOrganizationSettingsService extends BaseService {
         return settings?.requireExplicitSlackChannelLinking ?? false;
     }
 
-    async isAiAgentMemoryEnabled(
-        user: Pick<LightdashUser, 'userUuid' | 'organizationUuid'>,
-    ): Promise<boolean> {
-        if (!user.organizationUuid) return false;
-        const settingEnabled =
-            await this.organizationModel.getAiAgentMemoryEnabled(
-                user.organizationUuid,
-            );
-        return settingEnabled ?? false;
-    }
-
     private async resolveSettings(
         user: SessionUser,
         availability: { isCopilotEnabled: boolean; isTrial: boolean },
@@ -472,18 +461,14 @@ export class AiOrganizationSettingsService extends BaseService {
         const organizationUuid = user.organizationUuid!;
         const { isCopilotEnabled, isTrial } = availability;
 
-        const [
-            settings,
-            aiAgentMemoryEnabled,
-            dataAppAnalysisTextMaxCharsConfigurable,
-        ] = await Promise.all([
-            this.aiOrganizationSettingsModel.findByOrganizationUuid(
-                organizationUuid,
-            ),
-            this.isAiAgentMemoryEnabled(user),
-            // Display-safe: settings must load with an unreadable credential.
-            this.isAmbientKeySelfManaged(organizationUuid, 'display'),
-        ]);
+        const [settings, dataAppAnalysisTextMaxCharsConfigurable] =
+            await Promise.all([
+                this.aiOrganizationSettingsModel.findByOrganizationUuid(
+                    organizationUuid,
+                ),
+                // Display-safe: settings must load with an unreadable credential.
+                this.isAmbientKeySelfManaged(organizationUuid, 'display'),
+            ]);
 
         const [
             {
@@ -516,7 +501,7 @@ export class AiOrganizationSettingsService extends BaseService {
                 isCopilotEnabled,
                 aiAgentsVisible: true,
                 aiAgentReviewsEnabled: false,
-                aiAgentMemoryEnabled,
+                aiAgentMemoryEnabled: false,
                 deepResearchLimits: AI_DEEP_RESEARCH_DEFAULT_LIMITS,
                 deepResearchRawSqlEnabled: false,
                 mcpEnabled: true,
@@ -561,7 +546,7 @@ export class AiOrganizationSettingsService extends BaseService {
 
         return {
             ...settings,
-            aiAgentMemoryEnabled,
+            aiAgentMemoryEnabled: false,
             // Surface the effective visibility (implicit BYOK defaults merged in)
             // so the admin card reflects what users actually see.
             modelVisibility: effectiveModelVisibility,
@@ -1182,10 +1167,7 @@ export class AiOrganizationSettingsService extends BaseService {
             }
         }
 
-        return {
-            ...settings,
-            aiAgentMemoryEnabled: await this.isAiAgentMemoryEnabled(user),
-        };
+        return { ...settings, aiAgentMemoryEnabled: false };
     }
 
     async isAiAgentReviewsEnabled(

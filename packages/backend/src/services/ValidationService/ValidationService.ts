@@ -735,7 +735,19 @@ export class ValidationService extends BaseService {
             );
         const results: CreateDashboardValidation[] =
             dashboardsToValidate.flatMap(
-                ({ name, dashboardUuid: uuid, filters, chartUuids }) => {
+                ({
+                    name,
+                    dashboardUuid: uuid,
+                    filters,
+                    chartUuids,
+                    customDimensionIdsByTile,
+                }) => {
+                    // Filters on a tile chart's custom dimension have no explore field; a model field id stays a model field
+                    const chartCustomDimensionIds = new Set(
+                        Object.values(customDimensionIdsByTile)
+                            .flat()
+                            .filter((id) => !existingFieldIds.has(id)),
+                    );
                     const commonValidation = {
                         name,
                         dashboardUuid: uuid,
@@ -821,10 +833,13 @@ export class ValidationService extends BaseService {
                     >((acc, filter) => {
                         try {
                             if (
-                                isDashboardFieldTarget(filter.target) &&
-                                filter.target.isSqlColumn
+                                (isDashboardFieldTarget(filter.target) &&
+                                    filter.target.isSqlColumn) ||
+                                chartCustomDimensionIds.has(
+                                    filter.target.fieldId,
+                                )
                             ) {
-                                // Skip SQL column targets
+                                // Skip SQL column and chart custom dimension targets
                                 return acc;
                             }
                             const { fieldId } = filter.target;
@@ -876,14 +891,28 @@ export class ValidationService extends BaseService {
                     >((acc, t) => {
                         if (t.tileTargets) {
                             // A merged tile's per-source fields are checked like its own
-                            const targets = Object.values(
+                            const targets = Object.entries(
                                 t.tileTargets,
-                            ).flatMap((target): DashboardTileTarget[] => [
-                                target,
-                                ...Object.values(
-                                    getDashboardTileSources(target) ?? {},
-                                ),
-                            ]);
+                            ).flatMap(
+                                ([tileUuid, target]): DashboardTileTarget[] =>
+                                    [
+                                        target,
+                                        ...Object.values(
+                                            getDashboardTileSources(target) ??
+                                                {},
+                                        ),
+                                    ].filter(
+                                        (tileTarget) =>
+                                            !(
+                                                isDashboardFieldTarget(
+                                                    tileTarget,
+                                                ) &&
+                                                customDimensionIdsByTile[
+                                                    tileUuid
+                                                ]?.includes(tileTarget.fieldId)
+                                            ),
+                                    ),
+                            );
                             return [...acc, ...targets];
                         }
                         return acc;
@@ -898,6 +927,21 @@ export class ValidationService extends BaseService {
                                 !tileTarget.isSqlColumn // Skip SQL column targets
                             ) {
                                 const { fieldId, tableName } = tileTarget;
+
+                                // Another tile's chart defines it, this tile's chart does not
+                                if (chartCustomDimensionIds.has(fieldId)) {
+                                    return [
+                                        ...acc,
+                                        {
+                                            ...commonValidation,
+                                            errorType:
+                                                ValidationErrorType.Filter,
+                                            error: `Filter error: the custom dimension '${fieldId}' is not defined in this tile's chart`,
+                                            fieldName: fieldId,
+                                            tableName,
+                                        },
+                                    ];
+                                }
 
                                 const consistencyError =
                                     checkTableFieldConsistency(

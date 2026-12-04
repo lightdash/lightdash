@@ -21272,6 +21272,17 @@
             },
             "DashboardAvailableFilters": {
                 "properties": {
+                    "savedQueryCustomDimensionFilters": {
+                        "$ref": "#/components/schemas/Record_string.number-Array_",
+                        "description": "Tile uuid to indexes into `allFilterableCustomDimensions`. Absent from older servers."
+                    },
+                    "allFilterableCustomDimensions": {
+                        "items": {
+                            "$ref": "#/components/schemas/CustomSqlDimension"
+                        },
+                        "type": "array",
+                        "description": "Custom SQL dimensions the tiles' own charts define. Absent from older servers."
+                    },
                     "sourcesByTile": {
                         "properties": {},
                         "additionalProperties": {
@@ -33334,6 +33345,10 @@
                     },
                     {
                         "properties": {
+                            "savedChartUuid": {
+                                "type": "string",
+                                "description": "Searches `fieldId` as a custom SQL dimension stored on this chart."
+                            },
                             "forceRefresh": {
                                 "type": "boolean"
                             },
@@ -36655,219 +36670,6 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
-            "AiProjectContextTypedObjectRef": {
-                "anyOf": [
-                    {
-                        "properties": {
-                            "name": {
-                                "type": "string"
-                            },
-                            "type": {
-                                "type": "string",
-                                "enum": ["explore"],
-                                "nullable": false
-                            }
-                        },
-                        "required": ["name", "type"],
-                        "type": "object"
-                    },
-                    {
-                        "properties": {
-                            "fieldId": {
-                                "type": "string"
-                            },
-                            "explore": {
-                                "type": "string"
-                            },
-                            "type": {
-                                "type": "string",
-                                "enum": ["field"],
-                                "nullable": false
-                            }
-                        },
-                        "required": ["fieldId", "explore", "type"],
-                        "type": "object"
-                    }
-                ]
-            },
-            "AiAgentMemoryStatus": {
-                "type": "string",
-                "enum": ["active", "superseded", "retired", "promoted"]
-            },
-            "AiAgentMemoryScope": {
-                "type": "string",
-                "enum": ["user", "project"],
-                "description": "Never affects which memories are recalled: selection, pull, ranking and\naccess all filter on ownership alone. The label IS rendered into the injected\nfence, so it shapes how the agent treats an entry it already has.\n`project` means \"nominate for review\", never \"safe to broadcast\"."
-            },
-            "AiAgentMemorySource": {
-                "properties": {
-                    "threadSummary": {
-                        "type": "string"
-                    },
-                    "threadTitle": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "threadUuid": {
-                        "type": "string"
-                    },
-                    "agentUuid": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "slug": {
-                        "type": "string"
-                    }
-                },
-                "required": [
-                    "threadSummary",
-                    "threadTitle",
-                    "threadUuid",
-                    "agentUuid",
-                    "slug"
-                ],
-                "type": "object"
-            },
-            "AiAgentReviewItemStatus": {
-                "type": "string",
-                "enum": [
-                    "triage",
-                    "open",
-                    "in_progress",
-                    "resolved",
-                    "dismissed",
-                    "duplicate"
-                ]
-            },
-            "AiAgentMemory": {
-                "properties": {
-                    "promotionReviewItem": {
-                        "properties": {
-                            "blocksNewNomination": {
-                                "type": "boolean"
-                            },
-                            "status": {
-                                "$ref": "#/components/schemas/AiAgentReviewItemStatus"
-                            },
-                            "uuid": {
-                                "type": "string"
-                            }
-                        },
-                        "required": ["blocksNewNomination", "status", "uuid"],
-                        "type": "object",
-                        "nullable": true
-                    },
-                    "replacementSlug": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "provenance": {
-                        "anyOf": [
-                            {
-                                "properties": {
-                                    "source": {
-                                        "$ref": "#/components/schemas/AiAgentMemorySource"
-                                    },
-                                    "type": {
-                                        "type": "string",
-                                        "enum": ["source_thread"],
-                                        "nullable": false
-                                    }
-                                },
-                                "required": ["source", "type"],
-                                "type": "object"
-                            },
-                            {
-                                "properties": {
-                                    "sources": {
-                                        "items": {
-                                            "$ref": "#/components/schemas/AiAgentMemorySource"
-                                        },
-                                        "type": "array"
-                                    },
-                                    "type": {
-                                        "type": "string",
-                                        "enum": ["consolidated"],
-                                        "nullable": false
-                                    }
-                                },
-                                "required": ["sources", "type"],
-                                "type": "object"
-                            }
-                        ]
-                    },
-                    "citedCount": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "generatedAt": {
-                        "type": "string"
-                    },
-                    "scope": {
-                        "$ref": "#/components/schemas/AiAgentMemoryScope"
-                    },
-                    "status": {
-                        "$ref": "#/components/schemas/AiAgentMemoryStatus"
-                    },
-                    "objects": {
-                        "items": {
-                            "$ref": "#/components/schemas/AiProjectContextTypedObjectRef"
-                        },
-                        "type": "array"
-                    },
-                    "terms": {
-                        "items": {
-                            "type": "string"
-                        },
-                        "type": "array"
-                    },
-                    "rawMemory": {
-                        "type": "string"
-                    },
-                    "title": {
-                        "type": "string"
-                    },
-                    "slug": {
-                        "type": "string"
-                    },
-                    "uuid": {
-                        "type": "string"
-                    }
-                },
-                "required": [
-                    "promotionReviewItem",
-                    "replacementSlug",
-                    "provenance",
-                    "citedCount",
-                    "generatedAt",
-                    "scope",
-                    "status",
-                    "objects",
-                    "terms",
-                    "rawMemory",
-                    "title",
-                    "slug",
-                    "uuid"
-                ],
-                "type": "object"
-            },
-            "ApiSuccess_AiAgentMemory_": {
-                "properties": {
-                    "results": {
-                        "$ref": "#/components/schemas/AiAgentMemory"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
-            "ApiAiAgentMemoryResponse": {
-                "$ref": "#/components/schemas/ApiSuccess_AiAgentMemory_"
-            },
             "ApiSuccess_AiMcpServer-Array_": {
                 "properties": {
                     "results": {
@@ -37710,6 +37512,41 @@
             "AiAgentReviewItemPrState": {
                 "type": "string",
                 "enum": ["open", "merged", "closed"]
+            },
+            "AiProjectContextTypedObjectRef": {
+                "anyOf": [
+                    {
+                        "properties": {
+                            "name": {
+                                "type": "string"
+                            },
+                            "type": {
+                                "type": "string",
+                                "enum": ["explore"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["name", "type"],
+                        "type": "object"
+                    },
+                    {
+                        "properties": {
+                            "fieldId": {
+                                "type": "string"
+                            },
+                            "explore": {
+                                "type": "string"
+                            },
+                            "type": {
+                                "type": "string",
+                                "enum": ["field"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["fieldId", "explore", "type"],
+                        "type": "object"
+                    }
+                ]
             },
             "AiProjectContextObjectRef": {
                 "anyOf": [
@@ -49759,7 +49596,8 @@
                         "type": "boolean"
                     },
                     "aiAgentMemoryEnabled": {
-                        "type": "boolean"
+                        "type": "boolean",
+                        "deprecated": true
                     },
                     "aiAgentsVisible": {
                         "type": "boolean"
@@ -51001,204 +50839,6 @@
             "ApiAiCreditDailyUsageResponse": {
                 "$ref": "#/components/schemas/ApiSuccess_AiCreditDailyUsage_"
             },
-            "AiAgentUserMemoryItem": {
-                "properties": {
-                    "generatedAt": {
-                        "type": "string"
-                    },
-                    "lastPulledAt": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "pulledCount": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "lastCitedAt": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "citedCount": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "sourceThreadUuid": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "agent": {
-                        "properties": {
-                            "imageUrl": {
-                                "type": "string",
-                                "nullable": true
-                            },
-                            "name": {
-                                "type": "string"
-                            },
-                            "uuid": {
-                                "type": "string"
-                            }
-                        },
-                        "required": ["imageUrl", "name", "uuid"],
-                        "type": "object",
-                        "nullable": true
-                    },
-                    "scope": {
-                        "$ref": "#/components/schemas/AiAgentMemoryScope"
-                    },
-                    "status": {
-                        "$ref": "#/components/schemas/AiAgentMemoryStatus"
-                    },
-                    "summary": {
-                        "type": "string"
-                    },
-                    "title": {
-                        "type": "string"
-                    },
-                    "slug": {
-                        "type": "string"
-                    },
-                    "uuid": {
-                        "type": "string"
-                    }
-                },
-                "required": [
-                    "generatedAt",
-                    "lastPulledAt",
-                    "pulledCount",
-                    "lastCitedAt",
-                    "citedCount",
-                    "sourceThreadUuid",
-                    "agent",
-                    "scope",
-                    "status",
-                    "summary",
-                    "title",
-                    "slug",
-                    "uuid"
-                ],
-                "type": "object",
-                "description": "A memory list row as its owner sees it. Not shared with the admin list row."
-            },
-            "AiAgentUserMemoriesSummary": {
-                "properties": {
-                    "memories": {
-                        "items": {
-                            "$ref": "#/components/schemas/AiAgentUserMemoryItem"
-                        },
-                        "type": "array"
-                    }
-                },
-                "required": ["memories"],
-                "type": "object"
-            },
-            "KnexPaginatedData_AiAgentUserMemoriesSummary_": {
-                "properties": {
-                    "pagination": {
-                        "allOf": [
-                            {
-                                "$ref": "#/components/schemas/KnexPaginateArgs"
-                            },
-                            {
-                                "properties": {
-                                    "totalResults": {
-                                        "type": "number",
-                                        "format": "double"
-                                    },
-                                    "totalPageCount": {
-                                        "type": "number",
-                                        "format": "double"
-                                    }
-                                },
-                                "required": ["totalResults", "totalPageCount"],
-                                "type": "object"
-                            }
-                        ]
-                    },
-                    "data": {
-                        "$ref": "#/components/schemas/AiAgentUserMemoriesSummary"
-                    }
-                },
-                "required": ["data"],
-                "type": "object"
-            },
-            "ApiSuccess_KnexPaginatedData_AiAgentUserMemoriesSummary__": {
-                "properties": {
-                    "results": {
-                        "$ref": "#/components/schemas/KnexPaginatedData_AiAgentUserMemoriesSummary_"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
-            "ApiAiAgentUserMemoriesResponse": {
-                "$ref": "#/components/schemas/ApiSuccess_KnexPaginatedData_AiAgentUserMemoriesSummary__"
-            },
-            "Pick_AiAgentReviewItemSummary.uuid-or-fingerprint-or-status_": {
-                "properties": {
-                    "uuid": {
-                        "type": "string"
-                    },
-                    "status": {
-                        "$ref": "#/components/schemas/AiAgentReviewItemStatus"
-                    },
-                    "fingerprint": {
-                        "type": "string"
-                    }
-                },
-                "required": ["uuid", "status", "fingerprint"],
-                "type": "object",
-                "description": "From T, pick a set of properties whose keys are in the union K"
-            },
-            "ApiSuccess_Pick_AiAgentReviewItemSummary.uuid-or-fingerprint-or-status__": {
-                "properties": {
-                    "results": {
-                        "$ref": "#/components/schemas/Pick_AiAgentReviewItemSummary.uuid-or-fingerprint-or-status_"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
-            "ApiPromoteAiAgentMemoryResponse": {
-                "$ref": "#/components/schemas/ApiSuccess_Pick_AiAgentReviewItemSummary.uuid-or-fingerprint-or-status__"
-            },
-            "PromoteAiAgentMemory": {
-                "properties": {
-                    "reason": {
-                        "type": "string"
-                    }
-                },
-                "type": "object"
-            },
-            "ApiUpdateAiAgentMemoryStatusResponse": {
-                "$ref": "#/components/schemas/ApiSuccessEmpty"
-            },
-            "AiAgentMemoryEditableStatus": {
-                "type": "string",
-                "enum": ["active", "retired"]
-            },
-            "ApiUpdateAiAgentMemoryStatusRequest": {
-                "properties": {
-                    "status": {
-                        "$ref": "#/components/schemas/AiAgentMemoryEditableStatus"
-                    }
-                },
-                "required": ["status"],
-                "type": "object"
-            },
-            "ApiTriggerAiAgentMemoryDistillResponse": {
-                "$ref": "#/components/schemas/ApiSuccess__jobId-string__"
-            },
             "Pick_AiAgentThreadSummary_AiAgentUser-and-_slackUserId-string-or-null--email-string-or-null__.user-or-createdAt-or-createdFrom-or-title-or-uuid-or-metadata_": {
                 "properties": {
                     "title": {
@@ -52399,178 +52039,6 @@
             "ApiAiAgentAdminPromptActivityResponse": {
                 "$ref": "#/components/schemas/ApiSuccess_AiAgentAdminPromptActivityPoint-Array_"
             },
-            "AiAgentAdminMemoryItem": {
-                "properties": {
-                    "generatedAt": {
-                        "type": "string"
-                    },
-                    "lastPulledAt": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "pulledCount": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "lastCitedAt": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "citedCount": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "sourceThreadUuid": {
-                        "type": "string",
-                        "nullable": true
-                    },
-                    "user": {
-                        "properties": {
-                            "email": {
-                                "type": "string",
-                                "nullable": true
-                            },
-                            "name": {
-                                "type": "string"
-                            },
-                            "uuid": {
-                                "type": "string"
-                            }
-                        },
-                        "required": ["email", "name", "uuid"],
-                        "type": "object",
-                        "nullable": true
-                    },
-                    "agent": {
-                        "properties": {
-                            "imageUrl": {
-                                "type": "string",
-                                "nullable": true
-                            },
-                            "name": {
-                                "type": "string"
-                            },
-                            "uuid": {
-                                "type": "string"
-                            }
-                        },
-                        "required": ["imageUrl", "name", "uuid"],
-                        "type": "object",
-                        "nullable": true
-                    },
-                    "project": {
-                        "properties": {
-                            "name": {
-                                "type": "string"
-                            },
-                            "uuid": {
-                                "type": "string"
-                            }
-                        },
-                        "required": ["name", "uuid"],
-                        "type": "object"
-                    },
-                    "scope": {
-                        "$ref": "#/components/schemas/AiAgentMemoryScope"
-                    },
-                    "status": {
-                        "$ref": "#/components/schemas/AiAgentMemoryStatus"
-                    },
-                    "summary": {
-                        "type": "string"
-                    },
-                    "title": {
-                        "type": "string"
-                    },
-                    "slug": {
-                        "type": "string"
-                    },
-                    "uuid": {
-                        "type": "string"
-                    }
-                },
-                "required": [
-                    "generatedAt",
-                    "lastPulledAt",
-                    "pulledCount",
-                    "lastCitedAt",
-                    "citedCount",
-                    "sourceThreadUuid",
-                    "user",
-                    "agent",
-                    "project",
-                    "scope",
-                    "status",
-                    "summary",
-                    "title",
-                    "slug",
-                    "uuid"
-                ],
-                "type": "object"
-            },
-            "AiAgentAdminMemoriesSummary": {
-                "properties": {
-                    "memories": {
-                        "items": {
-                            "$ref": "#/components/schemas/AiAgentAdminMemoryItem"
-                        },
-                        "type": "array"
-                    }
-                },
-                "required": ["memories"],
-                "type": "object"
-            },
-            "KnexPaginatedData_AiAgentAdminMemoriesSummary_": {
-                "properties": {
-                    "pagination": {
-                        "allOf": [
-                            {
-                                "$ref": "#/components/schemas/KnexPaginateArgs"
-                            },
-                            {
-                                "properties": {
-                                    "totalResults": {
-                                        "type": "number",
-                                        "format": "double"
-                                    },
-                                    "totalPageCount": {
-                                        "type": "number",
-                                        "format": "double"
-                                    }
-                                },
-                                "required": ["totalResults", "totalPageCount"],
-                                "type": "object"
-                            }
-                        ]
-                    },
-                    "data": {
-                        "$ref": "#/components/schemas/AiAgentAdminMemoriesSummary"
-                    }
-                },
-                "required": ["data"],
-                "type": "object"
-            },
-            "ApiSuccess_KnexPaginatedData_AiAgentAdminMemoriesSummary__": {
-                "properties": {
-                    "results": {
-                        "$ref": "#/components/schemas/KnexPaginatedData_AiAgentAdminMemoriesSummary_"
-                    },
-                    "status": {
-                        "type": "string",
-                        "enum": ["ok"],
-                        "nullable": false
-                    }
-                },
-                "required": ["results", "status"],
-                "type": "object"
-            },
-            "ApiAiAgentAdminMemoriesResponse": {
-                "$ref": "#/components/schemas/ApiSuccess_KnexPaginatedData_AiAgentAdminMemoriesSummary__"
-            },
-            "AiAgentAdminMemorySortField": {
-                "type": "string",
-                "enum": ["generatedAt", "citedCount"]
-            },
             "AiAgentReviewItemSource": {
                 "type": "string",
                 "enum": ["ai_finding", "manual", "memory"]
@@ -52578,6 +52046,17 @@
             "AiAgentReviewItemPriority": {
                 "type": "string",
                 "enum": ["urgent", "high", "medium", "low", "none"]
+            },
+            "AiAgentReviewItemStatus": {
+                "type": "string",
+                "enum": [
+                    "triage",
+                    "open",
+                    "in_progress",
+                    "resolved",
+                    "dismissed",
+                    "duplicate"
+                ]
             },
             "AiAgentReviewItemDismissedReason": {
                 "type": "string",
@@ -55056,7 +54535,8 @@
                         "$ref": "#/components/schemas/AiDeepResearchLimits"
                     },
                     "aiAgentMemoryEnabled": {
-                        "type": "boolean"
+                        "type": "boolean",
+                        "deprecated": true
                     },
                     "aiAgentReviewsEnabled": {
                         "type": "boolean"
@@ -83155,7 +82635,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.510.0",
+        "version": "3.518.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
@@ -93956,60 +93436,6 @@
                 ]
             }
         },
-        "/api/v1/projects/{projectUuid}/aiAgents/{agentUuid}/memories/{slug}": {
-            "get": {
-                "operationId": "getAiAgentMemory",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiAiAgentMemoryResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "agentUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "slug",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ]
-            }
-        },
         "/api/v1/projects/{projectUuid}/aiAgents/{agentUuid}/mcpServers": {
             "get": {
                 "operationId": "listAgentMcpServers",
@@ -103376,276 +102802,6 @@
                 "parameters": []
             }
         },
-        "/api/v1/projects/{projectUuid}/aiAgentMemories": {
-            "get": {
-                "operationId": "getMyAiAgentMemories",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiAiAgentUserMemoriesResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Lists the active memories the AI agents saved from the requesting user's\nown threads in this project. The owner is always the session user.",
-                "summary": "List my memories",
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "page",
-                        "required": false,
-                        "schema": {
-                            "format": "double",
-                            "type": "number"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "pageSize",
-                        "required": false,
-                        "schema": {
-                            "format": "double",
-                            "type": "number"
-                        }
-                    }
-                ]
-            }
-        },
-        "/api/v1/projects/{projectUuid}/aiAgentMemories/{slug}": {
-            "get": {
-                "operationId": "getAiAgentMemoryBySlug",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiAiAgentMemoryResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Returns one memory the requesting user can read, without going through an\nagent: memories consolidated across agents have no agent to route by.",
-                "summary": "Get a memory",
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "slug",
-                        "required": true,
-                        "schema": {
-                            "type": "string"
-                        }
-                    }
-                ]
-            }
-        },
-        "/api/v1/projects/{projectUuid}/aiAgentMemories/{memoryUuid}/promote": {
-            "post": {
-                "operationId": "promoteAiAgentMemory",
-                "responses": {
-                    "201": {
-                        "description": "Created",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiPromoteAiAgentMemoryResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Nominates a readable memory for project-context review.",
-                "summary": "Promote memory",
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "memoryUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/PromoteAiAgentMemory"
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/v1/projects/{projectUuid}/aiAgentMemories/{memoryUuid}/status": {
-            "patch": {
-                "operationId": "updateAiAgentMemoryStatus",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiUpdateAiAgentMemoryStatusResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Changes whether a memory is available to the AI agent.",
-                "summary": "Update memory status",
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "memoryUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    }
-                ],
-                "requestBody": {
-                    "required": true,
-                    "content": {
-                        "application/json": {
-                            "schema": {
-                                "$ref": "#/components/schemas/ApiUpdateAiAgentMemoryStatusRequest"
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        "/api/v1/projects/{projectUuid}/aiAgentMemories/threads/{threadUuid}/distill": {
-            "post": {
-                "operationId": "triggerAiAgentMemoryDistill",
-                "responses": {
-                    "202": {
-                        "description": "Accepted",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiTriggerAiAgentMemoryDistillResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Queues distillation for one thread immediately, skipping the event\ndebounce and the backfill sweep. Re-distills a thread that is already up\nto date.\nRequires permission to manage AI agents in the project.",
-                "summary": "Distill thread",
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "path",
-                        "name": "projectUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    },
-                    {
-                        "in": "path",
-                        "name": "threadUuid",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/components/schemas/UUID"
-                        }
-                    }
-                ]
-            }
-        },
         "/api/v1/aiAgents/admin/threads": {
             "get": {
                 "operationId": "getAllThreads",
@@ -104348,125 +103504,6 @@
                 "summary": "List AI agents",
                 "security": [],
                 "parameters": []
-            }
-        },
-        "/api/v1/aiAgents/admin/memories": {
-            "get": {
-                "operationId": "getAllAiAgentMemories",
-                "responses": {
-                    "200": {
-                        "description": "Success",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiAiAgentAdminMemoriesResponse"
-                                }
-                            }
-                        }
-                    },
-                    "default": {
-                        "description": "Error",
-                        "content": {
-                            "application/json": {
-                                "schema": {
-                                    "$ref": "#/components/schemas/ApiErrorPayload"
-                                }
-                            }
-                        }
-                    }
-                },
-                "description": "Get all AI agent memories for admin",
-                "summary": "List AI agent memories",
-                "security": [],
-                "parameters": [
-                    {
-                        "in": "query",
-                        "name": "page",
-                        "required": false,
-                        "schema": {
-                            "format": "double",
-                            "type": "number"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "pageSize",
-                        "required": false,
-                        "schema": {
-                            "format": "double",
-                            "type": "number"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "projectUuids",
-                        "required": false,
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "type": "string"
-                            }
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "userUuids",
-                        "required": false,
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "type": "string"
-                            }
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "statuses",
-                        "required": false,
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/components/schemas/AiAgentMemoryStatus"
-                            }
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "scopes",
-                        "required": false,
-                        "schema": {
-                            "type": "array",
-                            "items": {
-                                "$ref": "#/components/schemas/AiAgentMemoryScope"
-                            }
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "search",
-                        "required": false,
-                        "schema": {
-                            "type": "string"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "sortField",
-                        "required": false,
-                        "schema": {
-                            "$ref": "#/components/schemas/AiAgentAdminMemorySortField"
-                        }
-                    },
-                    {
-                        "in": "query",
-                        "name": "sortDirection",
-                        "required": false,
-                        "schema": {
-                            "type": "string",
-                            "enum": ["asc", "desc"]
-                        }
-                    }
-                ]
             }
         },
         "/api/v1/aiAgents/admin/review-items": {
@@ -113159,7 +112196,7 @@
                         }
                     }
                 },
-                "description": "Get access list for a project. This is a list of users that have been explictly granted access to the project.\nThere may be other users that have access to the project via their organization membership.",
+                "description": "Get access list for a project. This is a list of users that have been explictly granted access to the project.\nThere may be other users that have access to the project via their organization membership.\nEmails are only returned to users who can manage the project; for everyone else `email` is an empty string.",
                 "summary": "List project access",
                 "tags": ["Roles & Permissions", "Projects"],
                 "security": [],

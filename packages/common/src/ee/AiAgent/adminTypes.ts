@@ -8,8 +8,6 @@ import type {
 } from '../apps/types';
 import type {
     AiAgentEvaluationRunSummary,
-    AiAgentMemoryScope,
-    AiAgentMemoryStatus,
     AiAgentSummary,
     AiAgentThreadSummary,
     AiAgentUser,
@@ -201,61 +199,6 @@ export type AiAgentAdminEvalPrompt = {
 export type ApiAiAgentAdminEvalPromptsResponse = ApiSuccess<{
     prompts: AiAgentAdminEvalPrompt[];
 }>;
-
-export type AiAgentAdminMemoryFilters = {
-    projectUuids?: string[];
-    userUuids?: string[];
-    statuses?: AiAgentMemoryStatus[];
-    scopes?: AiAgentMemoryScope[];
-    search?: string; // Search by memory title, slug or body
-};
-
-export type AiAgentAdminMemorySortField = 'generatedAt' | 'citedCount';
-
-export type AiAgentAdminMemorySort = {
-    field: AiAgentAdminMemorySortField;
-    direction: 'asc' | 'desc';
-};
-
-// Admin list row. Independent from the owner-facing AiAgentUserMemoryItem:
-// separate API surfaces, free to diverge
-export type AiAgentAdminMemoryItem = {
-    uuid: string;
-    slug: string;
-    title: string;
-    // Memory body, truncated server-side for the list view
-    summary: string;
-    status: AiAgentMemoryStatus;
-    scope: AiAgentMemoryScope;
-    project: {
-        uuid: string;
-        name: string;
-    };
-    agent: {
-        uuid: string;
-        name: string;
-        imageUrl: string | null;
-    } | null;
-    user: {
-        uuid: string;
-        name: string;
-        email: string | null;
-    } | null;
-    sourceThreadUuid: string | null;
-    citedCount: number;
-    lastCitedAt: string | null;
-    pulledCount: number;
-    lastPulledAt: string | null;
-    generatedAt: string;
-};
-
-export type AiAgentAdminMemoriesSummary = {
-    memories: AiAgentAdminMemoryItem[];
-};
-
-export type ApiAiAgentAdminMemoriesResponse = ApiSuccess<
-    KnexPaginatedData<AiAgentAdminMemoriesSummary>
->;
 
 export type AiAgentAdminPromptActivityPoint = {
     date: string;
@@ -626,6 +569,7 @@ export type AiOrganizationSettings = {
     organizationUuid: string;
     aiAgentsVisible: boolean;
     aiAgentReviewsEnabled: boolean;
+    /** @deprecated Always false. */
     aiAgentMemoryEnabled: boolean;
     deepResearchLimits: AiDeepResearchLimits;
     deepResearchRawSqlEnabled: boolean;
@@ -702,6 +646,7 @@ export type AiOrganizationRuntimeSettings = {
     // Available to all members so client setup reflects organization consent.
     mcpEnabled?: boolean;
     aiAgentsVisible: boolean;
+    /** @deprecated Always false. */
     aiAgentMemoryEnabled: boolean;
     aiAgentReviewsEnabled: boolean;
     aiAgentReviewsAvailable: boolean;

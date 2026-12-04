@@ -1,7 +1,7 @@
 import { ApiConnectorType } from '@lightdash/common';
 import {
-    ALL_PUSHDOWN_REFUSED,
     getIsoDateInTimeZone,
+    REPORTS_PUSHDOWN,
     type LiveQuery,
 } from '../../sdk';
 import {
@@ -10,8 +10,8 @@ import {
     STATSIG_PAGE_SIZE,
     toStatsigError,
 } from './api';
+import { STATSIG_DATE_FILTERS, STATSIG_VALUE_FILTERS } from './catalog';
 import { compileStatsigQuery } from './compile';
-import { STATSIG_DATE_FILTERS, STATSIG_VALUE_FILTERS } from './model';
 import {
     runStatsigQuery,
     statsigRequestSchema,
@@ -49,7 +49,7 @@ export const statsigQuery: LiveQuery<ApiConnectorType.STATSIG, StatsigRequest> =
                 grains: [],
                 timezone: 'fixed',
             },
-            pushdown: ALL_PUSHDOWN_REFUSED,
+            pushdown: REPORTS_PUSHDOWN,
         },
         limits: {
             callsPerQuery: STATSIG_CALLS_PER_QUERY,

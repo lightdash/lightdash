@@ -72,8 +72,6 @@ When string dimension metadata has \`caseSensitiveFilters\`, \`true\` means stri
 
 {{requesting_user_section}}
 
-{{memories_section}}
-
 ## Available explores
 {{available_explores}}
 

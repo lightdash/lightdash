@@ -1,3 +1,132 @@
+# [3.518.0](https://github.com/lightdash/lightdash/compare/3.517.2...3.518.0) (2026-12-04)
+
+
+### Features
+
+* **mcp:** render_chart draws a node of a query result ([#33940](https://github.com/lightdash/lightdash/issues/33940)) ([de5ce58](https://github.com/lightdash/lightdash/commit/de5ce586f2218b6979a6eb27faf82ce03a5fd4fd))
+
+## [3.517.2](https://github.com/lightdash/lightdash/compare/3.517.1...3.517.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **embed:** keep dashboards with composer charts working on older React SDKs ([#34034](https://github.com/lightdash/lightdash/issues/34034)) ([209f79c](https://github.com/lightdash/lightdash/commit/209f79c9c80a69d5bc73f9604de3a6f3694ced43))
+
+## [3.517.1](https://github.com/lightdash/lightdash/compare/3.517.0...3.517.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **comments:** only mention users who can read the dashboard's comments ([#34008](https://github.com/lightdash/lightdash/issues/34008)) ([67a7c13](https://github.com/lightdash/lightdash/commit/67a7c138e24ee0a22483e82bd01ef083e7c02646))
+
+# [3.517.0](https://github.com/lightdash/lightdash/compare/3.516.0...3.517.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **content:** list data apps above charts in space content ([#34109](https://github.com/lightdash/lightdash/issues/34109)) ([714fdd8](https://github.com/lightdash/lightdash/commit/714fdd8b5081413997e4e8a4a8b744e68e805080))
+* **demo:** keep AI agent threads separate per demo visitor (PROD-13761) ([#34113](https://github.com/lightdash/lightdash/issues/34113)) ([1857340](https://github.com/lightdash/lightdash/commit/18573405d9745ca7f1e1596bd41d77ebbf3c6c9e))
+* leave member emails out of project access list for non-managers (PROD-13811) ([#34110](https://github.com/lightdash/lightdash/issues/34110)) ([9f97ceb](https://github.com/lightdash/lightdash/commit/9f97cebc63f4dc56308ec766353ffb71503a1a49))
+
+
+### Features
+
+* **ai-agents:** read-only agent settings for viewers (PROD-13809) ([#34111](https://github.com/lightdash/lightdash/issues/34111)) ([0552376](https://github.com/lightdash/lightdash/commit/0552376d66059b1814e60dc97064f9b75f827ebd))
+* **demo:** show settings read-only in demo mode and hide personal pages ([#34112](https://github.com/lightdash/lightdash/issues/34112)) ([cca5452](https://github.com/lightdash/lightdash/commit/cca54526c7b37bd43ae560ff1c641a7d8200c870))
+
+# [3.516.0](https://github.com/lightdash/lightdash/compare/3.515.0...3.516.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **live-sources:** read a Reports integration's kind from its catalog in the capabilities test ([#34114](https://github.com/lightdash/lightdash/issues/34114)) ([1a7f6ca](https://github.com/lightdash/lightdash/commit/1a7f6caa78da7711d57c5b3d5413e98b5c8e4b2a))
+
+
+### Features
+
+* **search:** record search index calls from content writes ([#34108](https://github.com/lightdash/lightdash/issues/34108)) ([cda445e](https://github.com/lightdash/lightdash/commit/cda445ef236b61be44e65f69c21ebe3872050434))
+
+# [3.515.0](https://github.com/lightdash/lightdash/compare/3.514.0...3.515.0) (2026-12-03)
+
+
+### Features
+
+* **live-sources:** add the catalog type, with Hydra and HubSpot declaring catalogs ([#34071](https://github.com/lightdash/lightdash/issues/34071)) ([2ed3219](https://github.com/lightdash/lightdash/commit/2ed321983e3d4dcdaa9d1a709960af73a35d517d))
+* **live-sources:** declare catalogs for every Records integration ([#34095](https://github.com/lightdash/lightdash/issues/34095)) ([40c6f20](https://github.com/lightdash/lightdash/commit/40c6f20130b57486a757cbc119a02ee209162a7c))
+* **live-sources:** declare catalogs for every Reports integration ([#34096](https://github.com/lightdash/lightdash/issues/34096)) ([b114971](https://github.com/lightdash/lightdash/commit/b114971349dd1c8842861f1a870fdf480259312a))
+* **live-sources:** PostHog declares its catalog, and every model has one ([#34097](https://github.com/lightdash/lightdash/issues/34097)) ([df46c4d](https://github.com/lightdash/lightdash/commit/df46c4d712ca1e37de2928a4cc2c06a62206bc1d))
+
+# [3.514.0](https://github.com/lightdash/lightdash/compare/3.513.0...3.514.0) (2026-12-03)
+
+
+### Features
+
+* **live-sources:** composer step regroups rows by metric additivity ([#34099](https://github.com/lightdash/lightdash/issues/34099)) ([aa35789](https://github.com/lightdash/lightdash/commit/aa35789250528dc489afc7f149f5e670b7cf5da6))
+* **live-sources:** integration queries run through a pass-through planner ([#34073](https://github.com/lightdash/lightdash/issues/34073)) ([53296bc](https://github.com/lightdash/lightdash/commit/53296bcdf1c64e5358d4512b2cbff520f81aefad))
+* **live-sources:** live pipelines of api fetch nodes and a composer step ([#34072](https://github.com/lightdash/lightdash/issues/34072)) ([2b54ccf](https://github.com/lightdash/lightdash/commit/2b54ccf6ed923f404d846594044b529b0787cb6b))
+* **live-sources:** refuse a planned query when a fetch it combines is cut short ([#34088](https://github.com/lightdash/lightdash/issues/34088)) ([886b486](https://github.com/lightdash/lightdash/commit/886b486c35e8349f37289ccf3661de93c2b51f09))
+* **live-sources:** Reports sources bin custom dimensions over the vendor's rows ([#34100](https://github.com/lightdash/lightdash/issues/34100)) ([918c66b](https://github.com/lightdash/lightdash/commit/918c66be5aeaacc21e7091c5149797c1cdb22935))
+
+# [3.513.0](https://github.com/lightdash/lightdash/compare/3.512.4...3.513.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* allow metric reads and hide recent-thread chips in demo mode ([#34029](https://github.com/lightdash/lightdash/issues/34029)) ([6201d16](https://github.com/lightdash/lightdash/commit/6201d163e7bf2bb08225f560d58f928aa27e92f9))
+
+
+### Features
+
+* track refused actions and book-a-call clicks in demo mode ([#33989](https://github.com/lightdash/lightdash/issues/33989)) ([2b7cb40](https://github.com/lightdash/lightdash/commit/2b7cb40720c38037fb37b92a6ab0418c6ac54080))
+
+## [3.512.4](https://github.com/lightdash/lightdash/compare/3.512.3...3.512.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* let charts with unselected custom metrics hit pre-aggregates ([#34036](https://github.com/lightdash/lightdash/issues/34036)) ([c2e9f67](https://github.com/lightdash/lightdash/commit/c2e9f6781104dbd77f7d8707f8371ea1bc8e8837))
+
+## [3.512.3](https://github.com/lightdash/lightdash/compare/3.512.2...3.512.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **dashboards:** make the actions menu items respond to clicks ([#34048](https://github.com/lightdash/lightdash/issues/34048)) ([eae8992](https://github.com/lightdash/lightdash/commit/eae89922f5b7f7f6b96a9ca8a15ad90d29f7bc96))
+
+## [3.512.2](https://github.com/lightdash/lightdash/compare/3.512.1...3.512.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **dashboard-controls:** stop filter pills clipping g, p and y ([#34047](https://github.com/lightdash/lightdash/issues/34047)) ([590b5a4](https://github.com/lightdash/lightdash/commit/590b5a4fa58982a1701c762918d89d952f3e1a69))
+
+## [3.512.1](https://github.com/lightdash/lightdash/compare/3.512.0...3.512.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **merge-queries:** keep a chart's merge when its edit page is opened directly ([#34038](https://github.com/lightdash/lightdash/issues/34038)) ([1f9c5c7](https://github.com/lightdash/lightdash/commit/1f9c5c79dfc08dec90d9193ccef22e506149a05e))
+
+# [3.512.0](https://github.com/lightdash/lightdash/compare/3.511.0...3.512.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **agent-identity:** explain why the shared agent account form cannot continue ([#34009](https://github.com/lightdash/lightdash/issues/34009)) ([e6769f5](https://github.com/lightdash/lightdash/commit/e6769f511b801826cb3737a08b8464eb7c63c630))
+
+
+### Features
+
+* **dashboard-filters:** filter dashboards on chart custom SQL dimensions ([#33894](https://github.com/lightdash/lightdash/issues/33894)) ([7faeea5](https://github.com/lightdash/lightdash/commit/7faeea5caf7bd9c98bd4ae206948f581b684df25))
+* **semantic-studio:** refresh the project and open compilation history from the Published menu ([#34040](https://github.com/lightdash/lightdash/issues/34040)) ([d032d2f](https://github.com/lightdash/lightdash/commit/d032d2feddada8e3a327b3f872f4f9c183841984))
+
+# [3.511.0](https://github.com/lightdash/lightdash/compare/3.510.0...3.511.0) (2026-12-03)
+
+
+### Features
+
+* show the book-a-call prompt for every write refused in demo mode ([#33974](https://github.com/lightdash/lightdash/issues/33974)) ([14fb780](https://github.com/lightdash/lightdash/commit/14fb78035245ae52eb16519e8502b5cac1a4f31c))
+
 # [3.510.0](https://github.com/lightdash/lightdash/compare/3.509.2...3.510.0) (2026-12-03)
 
 

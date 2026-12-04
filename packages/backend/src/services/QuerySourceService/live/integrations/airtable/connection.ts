@@ -10,7 +10,7 @@ import {
 } from '@lightdash/common';
 import { z } from 'zod';
 import { readRule, type LiveConnection, type LiveTestSummary } from '../../sdk';
-import { readAirtableTables } from './model';
+import { readAirtableTables } from './catalog';
 
 const CATALOG = LIVE_INTEGRATION_CATALOG[ApiConnectorType.AIRTABLE];
 

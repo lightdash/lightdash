@@ -305,6 +305,7 @@ import {
 import { type AiAgentThreadBindingContext } from '../services/ai/types/aiAgent';
 import { normalizeAiMcpOAuthClientCredentials } from '../services/ai/utils/mcpServerCredentials';
 import { type AiAgentThreadLiveStateSignals } from '../services/AiAgentService/aiAgentThreadLiveStatus';
+import { DEMO_VISITOR_KEY_METADATA_KEY } from '../services/AiAgentService/threadMetadata';
 import { AI_DEEP_RESEARCH_STALE_RUN_THRESHOLD_MINUTES } from '../services/AiDeepResearchService/constants';
 import { AI_AGENT_THREAD_PENDING_TIMEOUT_MS } from './aiAgentConstants';
 import { AiAgentReviewClassifierModel } from './AiAgentReviewClassifierModel';
@@ -3850,12 +3851,14 @@ export class AiAgentModel {
         projectUuid,
         userUuid,
         agentUuids,
+        demoVisitorKey,
     }: {
         organizationUuid: string;
         threadUuids: string[];
         projectUuid: string | null;
         userUuid: string | null;
         agentUuids: string[] | null;
+        demoVisitorKey?: string;
     }): Promise<AiAgentThreadLiveStateSignals[]> {
         if (threadUuids.length === 0) {
             return [];
@@ -3981,6 +3984,14 @@ export class AiAgentModel {
         }
         if (agentUuids !== null) {
             void query.whereIn('live_thread.agent_uuid', agentUuids);
+        }
+        if (demoVisitorKey !== undefined) {
+            void query.whereRaw(
+                ...AiAgentModel.demoVisitorKeyCondition(
+                    'live_thread',
+                    demoVisitorKey,
+                ),
+            );
         }
 
         const rows = await query;
@@ -4122,6 +4133,33 @@ export class AiAgentModel {
         };
     }
 
+    /**
+     * Matches threads whose metadata holds this demo visitor key. Threads
+     * with no metadata, or with another visitor's key, do not match.
+     */
+    private static demoVisitorKeyCondition(
+        threadTable: string,
+        demoVisitorKey: string,
+    ): [string, [string]] {
+        return [
+            `${threadTable}.thread_metadata @> ?::jsonb`,
+            [
+                JSON.stringify({
+                    [DEMO_VISITOR_KEY_METADATA_KEY]: demoVisitorKey,
+                }),
+            ],
+        ];
+    }
+
+    /** The demo visitor a thread belongs to, or null when it has none. */
+    async findThreadDemoVisitorKey(threadUuid: string): Promise<string | null> {
+        const row = await this.database(AiThreadTableName)
+            .select('thread_metadata')
+            .where('ai_thread_uuid', threadUuid)
+            .first();
+        return row?.thread_metadata?.[DEMO_VISITOR_KEY_METADATA_KEY] ?? null;
+    }
+
     async findThreads({
         organizationUuid,
         agentUuid,
@@ -4129,6 +4167,7 @@ export class AiAgentModel {
         userUuid,
         createdFrom,
         embedThreadScope,
+        demoVisitorKey,
     }: {
         organizationUuid: string;
         agentUuid: string;
@@ -4136,6 +4175,7 @@ export class AiAgentModel {
         userUuid?: string;
         createdFrom?: AiThreadCreatedFrom[];
         embedThreadScope?: EmbedThreadScope;
+        demoVisitorKey?: string;
     }): Promise<
         AiAgentThreadSummary<AiAgentUser & { slackUserId: string | null }>[]
     > {
@@ -4169,6 +4209,15 @@ export class AiAgentModel {
             );
         }
 
+        if (demoVisitorKey !== undefined) {
+            void query.whereRaw(
+                ...AiAgentModel.demoVisitorKeyCondition(
+                    AiThreadTableName,
+                    demoVisitorKey,
+                ),
+            );
+        }
+
         const rows = await query;
 
         return rows.map((row) => this.mapThreadSummaryRow(row));
@@ -4182,6 +4231,7 @@ export class AiAgentModel {
         createdFrom,
         search,
         paginateArgs,
+        demoVisitorKey,
     }: {
         organizationUuid: string;
         projectUuid: string;
@@ -4190,6 +4240,7 @@ export class AiAgentModel {
         createdFrom?: AiThreadCreatedFrom[];
         search?: string;
         paginateArgs?: KnexPaginateArgs;
+        demoVisitorKey?: string;
     }): Promise<
         KnexPaginatedData<
             (AiAgentThreadSummary<
@@ -4227,6 +4278,15 @@ export class AiAgentModel {
                 `${AiThreadTableName}.title`,
                 'ILIKE',
                 `%${search}%`,
+            );
+        }
+
+        if (demoVisitorKey !== undefined) {
+            void query.whereRaw(
+                ...AiAgentModel.demoVisitorKeyCondition(
+                    AiThreadTableName,
+                    demoVisitorKey,
+                ),
             );
         }
 

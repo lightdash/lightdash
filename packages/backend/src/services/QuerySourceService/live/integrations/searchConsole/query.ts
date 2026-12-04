@@ -1,15 +1,15 @@
 import { ApiConnectorType, LIVE_INTEGRATION_CATALOG } from '@lightdash/common';
 import {
-    ALL_PUSHDOWN_REFUSED,
     getIsoDateInTimeZone,
+    REPORTS_PUSHDOWN,
     type LiveQuery,
 } from '../../sdk';
 import { toGoogleApiError } from '../google/errors';
-import { compileSearchConsoleQuery } from './compile';
 import {
     SEARCH_CONSOLE_DATE_FILTERS,
     SEARCH_CONSOLE_STRING_FILTERS,
-} from './model';
+} from './catalog';
+import { compileSearchConsoleQuery } from './compile';
 import {
     runSearchConsoleQuery,
     SEARCH_CONSOLE_MAX_QUERY_ROWS,
@@ -57,7 +57,7 @@ export const searchConsoleQuery: LiveQuery<
             grains: [],
             timezone: 'fixed',
         },
-        pushdown: ALL_PUSHDOWN_REFUSED,
+        pushdown: REPORTS_PUSHDOWN,
     },
     limits: {
         timeoutMs: 30_000,

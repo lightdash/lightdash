@@ -1,4 +1,5 @@
 import {
+    getItemLabelWithoutTableName,
     getItemId,
     getParameterControlSetter,
     type DashboardParameterControl,
@@ -64,11 +65,15 @@ export const getLinkDefault = (
     fieldsMap: Record<string, DashboardFilterableField>,
 ): string | null => {
     const ownIds = new Set(getFilterFields(rule, tiles));
-    const label = fieldsMap[rule.target.fieldId]?.label;
+    const labelOf = (fieldId: string) => {
+        const field = fieldsMap[fieldId];
+        return field ? getItemLabelWithoutTableName(field) : undefined;
+    };
+    const label = labelOf(rule.target.fieldId);
     const matches = candidates.filter(
         ({ fieldId }) =>
             ownIds.has(fieldId) ||
-            (label !== undefined && fieldsMap[fieldId]?.label === label),
+            (label !== undefined && labelOf(fieldId) === label),
     );
     return matches.length === 1 ? matches[0].fieldId : null;
 };

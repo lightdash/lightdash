@@ -21,7 +21,7 @@ import {
     SENTRY_ERRORS_EXPLORE,
     SENTRY_ISSUES_EXPLORE,
     SENTRY_SESSIONS_EXPLORE,
-} from './model';
+} from './models';
 import { SENTRY_MAX_QUERY_ROWS } from './run';
 
 const build = (definition: LiveExploreDefinition) =>

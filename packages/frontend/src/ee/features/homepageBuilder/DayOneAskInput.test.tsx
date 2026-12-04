@@ -93,7 +93,12 @@ const { suggestionsState } = vi.hoisted(() => ({
     suggestionsState: {
         current: { data: undefined, isLoading: false } as {
             data:
-                | { chips: { kind: 'prompt'; label: string; tool: string }[] }
+                | {
+                      chips: (
+                          | { kind: 'prompt'; label: string; tool: string }
+                          | { kind: 'navigate'; label: string; url: string }
+                      )[];
+                  }
                 | undefined;
             isLoading: boolean;
         },
@@ -230,6 +235,45 @@ describe('DayOneAskInput suggestion chips', () => {
         renderWithSuggestions(['Only suggestion']);
 
         expect(screen.getAllByRole('button')).toHaveLength(1);
+    });
+
+    it('drops recent-thread chips when hideRecentThreadChips is set', () => {
+        suggestionsState.current = {
+            data: {
+                chips: [
+                    {
+                        kind: 'navigate',
+                        label: 'Continue your revenue analysis',
+                        url: '/projects/project-1/ai-agents/agent-1/threads/t-1',
+                    },
+                    {
+                        kind: 'prompt',
+                        label: 'Revenue by month',
+                        tool: 'generateQuery',
+                    },
+                ],
+            },
+            isLoading: false,
+        };
+        const queryClient = new QueryClient({
+            defaultOptions: { queries: { retry: false } },
+        });
+        queryClient.setQueryData(['ai-router'], { enabled: false });
+        render(
+            <MantineProvider env="test">
+                <QueryClientProvider client={queryClient}>
+                    <DayOneAskInput
+                        projectUuid="project-1"
+                        hideRecentThreadChips
+                    />
+                </QueryClientProvider>
+            </MantineProvider>,
+        );
+
+        expect(
+            screen.queryByText('Continue your revenue analysis'),
+        ).not.toBeInTheDocument();
+        expect(screen.getByText('Revenue by month')).toBeInTheDocument();
     });
 });
 
