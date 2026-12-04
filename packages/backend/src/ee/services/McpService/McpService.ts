@@ -1956,7 +1956,7 @@ export class McpService extends BaseService {
             throw new ParameterError(
                 `Node "${nodeId}" is not a saved node of session "${sessionId}". Saved nodes: ${
                     sessionNodes.map((n) => n.nodeId).join(', ') || 'none'
-                }. A node is saved only when it finished within its query call; for a node polled to completion, build the visual from the rows get_query_result returned.`,
+                }. A query call saves a node only if it finishes before the call returns. If you polled the node to completion, build the visual from the rows get_query_result returned.`,
             );
         }
         const queries = buildComposerArtifactPipeline({
