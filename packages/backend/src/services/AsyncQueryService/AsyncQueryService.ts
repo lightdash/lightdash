@@ -7222,12 +7222,17 @@ export class AsyncQueryService extends ProjectService {
             }
             if (isJwtUser(account)) {
                 if (account.access.content.dashboardUuid) {
+                    // A dashboard without chart tiles has no model that holds the source
                     await this.getEmbedFieldValueSearchScope({
                         account,
                         projectUuid,
                         table: field.table,
                         fieldId,
                         savedChartUuid: undefined,
+                    }).catch((error) => {
+                        throw error instanceof NotFoundError
+                            ? new ForbiddenError()
+                            : error;
                     });
                 } else if (
                     !explore ||

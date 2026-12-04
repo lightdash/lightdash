@@ -4,6 +4,7 @@ import {
     ExploreCompiler,
     FieldType,
     FilterOperator,
+    NotFoundError,
     ParameterError,
     QueryExecutionContext,
     SupportedDbtAdapter,
@@ -760,6 +761,30 @@ describe('parameter defaults from data', () => {
                 ),
             );
             expect(lookups()).toHaveLength(0);
+        });
+
+        it('fails the same way on a dashboard embed with no chart tiles', async () => {
+            const { service, anyService } = buildService();
+            anyService.savedChartModel.getInfoForAvailableFilters = vi.fn(
+                async () => {
+                    throw new NotFoundError('Saved queries not found');
+                },
+            );
+            await expect(
+                runQuery(
+                    service,
+                    dashboardEmbed(),
+                    ordersQuery(['orders_as_of_flag']),
+                ),
+            ).rejects.toThrow(
+                new ParameterError(
+                    failure(
+                        'as_of',
+                        'max of snapshots.snapshot_date',
+                        NO_ACCESS,
+                    ),
+                ),
+            );
         });
 
         it('resolves on a chart embed when the source is in the chart explore', async () => {
