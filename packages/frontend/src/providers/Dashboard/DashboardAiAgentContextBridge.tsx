@@ -12,6 +12,7 @@ import { isCancelledError, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useParams } from 'react-router';
 import { scrollToDashboardTile } from '../../components/common/Dashboard/scrollToDashboardTile';
+import { registerDashboardFiltersHandler } from '../../ee/features/aiCopilot/pageTools/dashboardFiltersHandler';
 import { setCurrentDashboard } from '../../ee/features/aiCopilot/store/aiAgentLauncherSlice';
 import {
     useAiAgentStoreDispatch,
@@ -24,8 +25,14 @@ import {
 } from '../../ee/features/aiCopilot/streaming/useAiAgentThreadStreamQuery';
 import {
     selectActiveTab,
+    selectAllFilterableFieldsMap,
+    selectDashboardFilters,
+    selectDashboardTabs,
     selectDashboardTiles,
+    selectFilterableFieldsByTileUuid,
+    selectRawTemporaryFilters,
     useDashboardSelector,
+    useDashboardStore,
 } from '../../features/dashboard/store';
 import { getDashboard } from '../../hooks/dashboard/useDashboard';
 import { useProjectUuid } from '../../hooks/useProjectUuid';
@@ -37,6 +44,11 @@ import {
     getDashboardTilesForChart,
     planDashboardAiAgentChanges,
 } from './dashboardAiAgentChangePlanner';
+import {
+    describeDashboardFilters,
+    describeFilterOptions,
+    planDashboardViewFilters,
+} from './dashboardViewFilters';
 import { useDashboardAiAgentRuntimeOverrides } from './useDashboardAiAgentRuntimeOverrides';
 import useDashboardContext from './useDashboardContext';
 
@@ -432,6 +444,84 @@ const DashboardAiAgentContextBridge = () => {
             dispatch(setCurrentDashboard(null));
         },
         [dispatch],
+    );
+
+    const dashboardStore = useDashboardStore();
+    const updateDimensionDashboardFilter = useDashboardContext(
+        (c) => c.updateDimensionDashboardFilter,
+    );
+    const addDimensionDashboardFilter = useDashboardContext(
+        (c) => c.addDimensionDashboardFilter,
+    );
+    const activeTabUuid = activeTab?.uuid;
+
+    // Lets Ask AI filter this dashboard for the viewer, the way the filter bar does.
+    useEffect(
+        () =>
+            registerDashboardFiltersHandler({
+                describe: () => {
+                    const state = dashboardStore.getState();
+                    return describeFilterOptions(
+                        selectDashboardFilters(state),
+                        selectRawTemporaryFilters(state),
+                        {},
+                    );
+                },
+                apply: ({ filters }) => {
+                    if (isEditMode) {
+                        return {
+                            ok: false,
+                            error: 'The dashboard is being edited. View filters apply in view mode only.',
+                        };
+                    }
+                    const state = dashboardStore.getState();
+                    const savedFilters = selectDashboardFilters(state);
+                    const temporaryFilters = selectRawTemporaryFilters(state);
+                    const fieldsById = selectAllFilterableFieldsMap(state);
+                    const plan = planDashboardViewFilters({
+                        requested: filters,
+                        savedFilters,
+                        temporaryFilters,
+                        fieldsById,
+                        fieldsByTileUuid:
+                            selectFilterableFieldsByTileUuid(state) ?? {},
+                        activeTabUuid,
+                        hasTabs: (selectDashboardTabs(state)?.length ?? 0) > 0,
+                    });
+                    if (!plan.ok) {
+                        return {
+                            ok: false,
+                            error: `${plan.error}\n${describeFilterOptions(savedFilters, temporaryFilters, fieldsById)}`,
+                        };
+                    }
+                    plan.updates.forEach(({ filter, index, isTemporary }) =>
+                        updateDimensionDashboardFilter(
+                            filter,
+                            index,
+                            isTemporary,
+                            false,
+                        ),
+                    );
+                    plan.additions.forEach((filter) =>
+                        addDimensionDashboardFilter(filter, true),
+                    );
+                    const next = dashboardStore.getState();
+                    return {
+                        ok: true,
+                        summary: describeDashboardFilters(
+                            selectDashboardFilters(next),
+                            selectRawTemporaryFilters(next),
+                        ),
+                    };
+                },
+            }),
+        [
+            activeTabUuid,
+            addDimensionDashboardFilter,
+            dashboardStore,
+            isEditMode,
+            updateDimensionDashboardFilter,
+        ],
     );
 
     useEffect(() => {

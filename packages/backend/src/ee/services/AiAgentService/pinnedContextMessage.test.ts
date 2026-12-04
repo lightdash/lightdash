@@ -38,11 +38,18 @@ describe('AiAgentService.createPinnedContextMessage open page', () => {
                 type: 'page',
                 path: '/projects/p1/dashboards/dashboard-1/view',
                 title: 'Executive dashboard',
-                summary: null,
+                summary:
+                    'Filters this dashboard has:\n- Month (orders_order_date_month) not set',
             },
         ]);
         expect(content).toContain(
             '- The dashboard "Executive dashboard" in this list is the page the person has open now',
+        );
+        expect(content).toContain(
+            'answer it with setDashboardFilters, which saves nothing',
+        );
+        expect(content).toContain(
+            '    - Month (orders_order_date_month) not set',
         );
     });
 
@@ -60,6 +67,7 @@ describe('AiAgentService.createPinnedContextMessage open page', () => {
             'which they have open now: "Saved charts" (path: /projects/p1/saved)',
         );
         expect(content).toContain('    - table (12 rows)');
+        expect(content).not.toContain('setDashboardFilters');
     });
 });
 

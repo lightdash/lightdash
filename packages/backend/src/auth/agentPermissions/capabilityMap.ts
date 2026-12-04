@@ -128,6 +128,7 @@ export const AGENT_TOOL_CAPABILITIES = {
     askUser: [AgentCapability.ReadDiscover],
     readPage: [AgentCapability.ReadDiscover],
     navigateTo: [AgentCapability.ReadDiscover],
+    setDashboardFilters: [AgentCapability.ReadDiscover],
 } as const satisfies Record<
     AgentToolName | 'exportChartAsCode' | 'loadAgentTools',
     RequiredAgentCapabilities

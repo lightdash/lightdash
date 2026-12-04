@@ -144,7 +144,11 @@ import { getLoadMcpTools } from '../tools/loadMcpTools';
 import { getLoadProjectContext } from '../tools/loadProjectContext';
 import { getLoadedSkillKeys, getLoadSkill } from '../tools/loadSkill';
 import { getProjectContextSearchEntries } from '../tools/memoryProjectContext';
-import { getNavigateTo, getReadPage } from '../tools/pageTools';
+import {
+    getNavigateTo,
+    getReadPage,
+    getSetDashboardFilters,
+} from '../tools/pageTools';
 import { getRead } from '../tools/read';
 import { getReadAttachments } from '../tools/readAttachments';
 import { getReadContent } from '../tools/readContent';
@@ -2019,6 +2023,10 @@ export const getAgentTools = (
             }),
         navigateTo: () =>
             getNavigateTo({
+                takePageToolResult: dependencies.takePageToolResult,
+            }),
+        setDashboardFilters: () =>
+            getSetDashboardFilters({
                 takePageToolResult: dependencies.takePageToolResult,
             }),
         readContent: () =>

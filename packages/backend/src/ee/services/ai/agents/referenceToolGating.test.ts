@@ -32,6 +32,7 @@ const tools = () => ({
     loadSkill: tool({ inputSchema: z.object({}) }),
     readPage: tool({ inputSchema: z.object({}) }),
     navigateTo: tool({ inputSchema: z.object({}) }),
+    setDashboardFilters: tool({ inputSchema: z.object({}) }),
 });
 
 describe('intent toolbox', () => {
@@ -192,6 +193,7 @@ describe('turns about the app', () => {
             expect.arrayContaining([
                 'readPage',
                 'navigateTo',
+                'setDashboardFilters',
                 'loadSkill',
                 'loadAgentTools',
             ]),
@@ -207,6 +209,7 @@ describe('turns about the app', () => {
         ).activeTools();
         expect(active).toContain('readPage');
         expect(active).not.toContain('navigateTo');
+        expect(active).not.toContain('setDashboardFilters');
     });
 });
 

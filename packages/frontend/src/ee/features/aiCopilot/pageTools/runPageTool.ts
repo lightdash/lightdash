@@ -1,11 +1,13 @@
 import {
     assertUnreachable,
     toolNavigateToArgsSchema,
+    toolSetDashboardFiltersArgsSchema,
     type PageState,
     type PageToolBrowserResult,
     type PageToolName,
 } from '@lightdash/common';
 import { getPageTitle } from '../../../../components/common/documentTitleStore';
+import { getDashboardFiltersHandler } from './dashboardFiltersHandler';
 import { buildPageOutline } from './pageSnapshot';
 
 export type PageToolCall = { toolName: PageToolName; toolArgs: unknown };
@@ -17,9 +19,12 @@ export type PageToolEnvironment = {
     settle: () => Promise<void>;
 };
 
+// The server refuses a longer error, and then the agent hears nothing at all.
+const MAX_ERROR_LENGTH = 2000;
+
 const failure = (error: string): PageToolBrowserResult => ({
     status: 'error',
-    error,
+    error: error.slice(0, MAX_ERROR_LENGTH),
     page: null,
 });
 
@@ -61,6 +66,13 @@ const waitToLeave = (from: string): Promise<void> =>
         check();
     });
 
+// On a dashboard the agent needs the filters and their field ids to act on them.
+const withDashboardFilters = (outline: string | null): string | null => {
+    const filters = getDashboardFiltersHandler()?.describe() ?? null;
+    if (filters === null) return outline;
+    return outline === null ? filters : `${outline}\n\n${filters}`;
+};
+
 const navigateTo = async (
     toolArgs: unknown,
     environment: PageToolEnvironment,
@@ -73,7 +85,20 @@ const navigateTo = async (
     environment.navigate(parsed.data.path);
     if (parsed.data.path !== from) await waitToLeave(from);
     await environment.settle();
-    return success(null);
+    return success(withDashboardFilters(null));
+};
+
+const setDashboardFilters = (toolArgs: unknown): PageToolBrowserResult => {
+    const parsed = toolSetDashboardFiltersArgsSchema.safeParse(toolArgs);
+    if (!parsed.success) return failure('Invalid filters.');
+    const handler = getDashboardFiltersHandler();
+    if (!handler) {
+        return failure(
+            'The user does not have a dashboard open. Take them to one first.',
+        );
+    }
+    const outcome = handler.apply(parsed.data);
+    return outcome.ok ? success(outcome.summary) : failure(outcome.error);
 };
 
 /** Carries out one page tool call in this tab. */
@@ -84,9 +109,13 @@ export const runPageTool = async (
     try {
         switch (toolName) {
             case 'readPage':
-                return success(buildPageOutline(document.body));
+                return success(
+                    withDashboardFilters(buildPageOutline(document.body)),
+                );
             case 'navigateTo':
                 return await navigateTo(toolArgs, environment);
+            case 'setDashboardFilters':
+                return setDashboardFilters(toolArgs);
             default:
                 return assertUnreachable(toolName, 'Unknown page tool');
         }

@@ -73,6 +73,7 @@
         "runSavedChart",
         "runSql",
         "searchSemanticLayer",
+        "setDashboardFilters",
         "syncDbtProject",
         "updateUserName"
     ],

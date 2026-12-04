@@ -223,9 +223,9 @@ export const ADD_ONS: Record<AddOnName, AddOnDefinition> = {
     },
     pageTools: {
         description:
-            'Read the page the user has open and take them to other pages',
+            'Read the page the user has open, take them to other pages and filter the dashboard they are viewing',
         when: (input) => input.enablePageTools,
-        tools: ['readPage', 'navigateTo'],
+        tools: ['readPage', 'navigateTo', 'setDashboardFilters'],
         section: null,
         skills: ['using-the-app'],
     },
