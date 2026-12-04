@@ -1,3 +1,10 @@
+## [3.526.1](https://github.com/lightdash/lightdash/compare/3.526.0...3.526.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* keep pause warnings visible in delivery summaries ([#34041](https://github.com/lightdash/lightdash/issues/34041)) ([7267a02](https://github.com/lightdash/lightdash/commit/7267a0279fb5a4671dbe84ab91962de9c0dbf400))
+
 # [3.526.0](https://github.com/lightdash/lightdash/compare/3.525.0...3.526.0) (2026-12-04)
 
 
