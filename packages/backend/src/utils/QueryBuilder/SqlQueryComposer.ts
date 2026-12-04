@@ -2,6 +2,7 @@ import {
     addDashboardFiltersToMetricQuery,
     convertFieldRefToFieldId,
     createVirtualView,
+    expandDateRangeParameters,
     getDashboardFilterRulesForTileAndReferences,
     getItemMap,
     quoteFieldReference,
@@ -10,12 +11,14 @@ import {
     type DimensionType,
     type Explore,
     type MetricQuery,
+    type ParameterDefinitions,
     type ParametersValuesMap,
     type PivotConfiguration,
     type SemanticQueryUsage,
     type SortField,
     type UserAccessControls,
     type WarehouseClient,
+    type WarehouseSqlBuilder,
 } from '@lightdash/common';
 import { v4 as uuidv4 } from 'uuid';
 import { CompiledQuery } from './MetricQueryBuilder';
@@ -28,6 +31,12 @@ export const SQL_QUERY_MOCK_EXPLORER_NAME = 'sql_query_explorer';
 /** A column discovered from running the user SQL. */
 export type SqlQueryColumn = { name: string; type: DimensionType };
 
+/** What date_range values resolve against: the project's definitions and query timezone. */
+export type SqlDateRangeContext = {
+    parameterDefinitions: ParameterDefinitions;
+    timezone: string;
+};
+
 /** Raw inputs the SQL composer builds everything from. */
 export type SqlQueryComposerArguments = {
     /** User SQL with user attributes already replaced and marked as data. */
@@ -37,6 +46,8 @@ export type SqlQueryComposerArguments = {
     pivotConfiguration: PivotConfiguration | undefined;
     limit: number | undefined;
     parameters: ParametersValuesMap | undefined;
+    /** Null on paths that don't resolve date ranges: their `.start`/`.end` stay missing. */
+    dateRangeContext: SqlDateRangeContext | null;
     /** Dashboard-tile context, only set on the dashboard SQL-chart path. */
     dashboardFilters: DashboardFilters | undefined;
     tileUuid: string | undefined;
@@ -72,12 +83,30 @@ export class SqlQueryComposer extends QueryComposer {
                 explore: built.virtualView,
                 warehouseSqlBuilder: args.warehouseClient,
                 parameters: args.parameters,
+                availableParameterDefinitions:
+                    args.dateRangeContext?.parameterDefinitions,
                 displayTimezone: null,
                 ...userAccessControls,
             },
         );
         this.sqlQueryBuilder = built.sqlQueryBuilder;
         this.appliedDashboardFilters = built.appliedDashboardFilters;
+    }
+
+    /** Parameter values as the SQL reads them, each date range as its `.start` and `.end` dates. */
+    static resolveParameters(
+        parameters: ParametersValuesMap,
+        dateRangeContext: SqlDateRangeContext | null,
+        warehouseSqlBuilder: WarehouseSqlBuilder,
+    ): ParametersValuesMap {
+        if (!dateRangeContext) return parameters;
+        return expandDateRangeParameters({
+            parameters,
+            definitions: dateRangeContext.parameterDefinitions,
+            now: new Date(),
+            timezone: dateRangeContext.timezone,
+            startOfWeek: warehouseSqlBuilder.getStartOfWeek(),
+        }).parameters;
     }
 
     /** Shape the wrapped user SQL into a CompiledQuery. */
@@ -117,6 +146,7 @@ export class SqlQueryComposer extends QueryComposer {
             warehouseClient,
             limit,
             parameters,
+            dateRangeContext,
             dashboardFilters,
             tileUuid,
             dashboardSorts,
@@ -206,7 +236,13 @@ export class SqlQueryComposer extends QueryComposer {
                           and: appliedDashboardFilters.dimensions,
                       }
                     : undefined,
-                parameters,
+                parameters:
+                    parameters &&
+                    SqlQueryComposer.resolveParameters(
+                        parameters,
+                        dateRangeContext,
+                        warehouseClient,
+                    ),
                 limit,
             },
             {

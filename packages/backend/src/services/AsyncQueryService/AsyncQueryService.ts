@@ -341,6 +341,7 @@ import { QueryComposer } from '../../utils/QueryBuilder/QueryComposer';
 import {
     SQL_QUERY_MOCK_EXPLORER_NAME,
     SqlQueryComposer,
+    type SqlDateRangeContext,
     type SqlQueryColumn,
 } from '../../utils/QueryBuilder/SqlQueryComposer';
 import { TotalQueryBuilder } from '../../utils/QueryBuilder/TotalQueryBuilder';
@@ -14769,6 +14770,7 @@ export class AsyncQueryService extends ProjectService {
             pivotConfiguration: undefined,
             limit,
             parameters: combinedParameters,
+            dateRangeContext: null,
             dashboardFilters: undefined,
             tileUuid: undefined,
             dashboardSorts: undefined,
@@ -14917,6 +14919,7 @@ export class AsyncQueryService extends ProjectService {
             pivotConfiguration,
             limit,
             parameters,
+            dateRangeContext: null,
             dashboardFilters: undefined,
             tileUuid: undefined,
             dashboardSorts: undefined,
@@ -15090,6 +15093,7 @@ export class AsyncQueryService extends ProjectService {
             pivotConfiguration: undefined,
             limit,
             parameters: combinedParameters,
+            dateRangeContext: null,
             dashboardFilters: undefined,
             tileUuid: undefined,
             dashboardSorts: undefined,
@@ -16138,6 +16142,7 @@ export class AsyncQueryService extends ProjectService {
             pivotConfiguration,
             limit,
             parameters,
+            dateRangeContext: null,
             dashboardFilters: undefined,
             tileUuid: undefined,
             dashboardSorts: undefined,
@@ -16926,6 +16931,21 @@ export class AsyncQueryService extends ProjectService {
         };
     }
 
+    private async getSqlDateRangeContext(
+        projectUuid: string,
+    ): Promise<SqlDateRangeContext> {
+        const [definitions, timezone] = await Promise.all([
+            this.projectParametersModel.find(projectUuid),
+            this.getQueryTimezoneForProject(projectUuid),
+        ]);
+        return {
+            parameterDefinitions: Object.fromEntries(
+                definitions.map(({ name, config }) => [name, config]),
+            ),
+            timezone,
+        };
+    }
+
     private async prepareSqlChartAsyncQueryArgs({
         account,
         projectUuid,
@@ -16971,6 +16991,8 @@ export class AsyncQueryService extends ProjectService {
         // These are independent, so load them in parallel.
         const sectionStartWarehouse = performance.now();
         const userAttributesPromise = this.getUserAttributes({ account });
+        const dateRangeContextPromise =
+            this.getSqlDateRangeContext(projectUuid);
         const [result] = await Promise.all([
             this.warehouseClientFactory.withWarehouseClient(
                 {
@@ -17001,6 +17023,7 @@ export class AsyncQueryService extends ProjectService {
                     connectionRoute,
                     aiPlan,
                 }) => {
+                    const dateRangeContext = await dateRangeContextPromise;
                     const { userAttributes, intrinsicUserAttributes } =
                         applyUserAccessControlOverrides(
                             await userAttributesPromise,
@@ -17053,7 +17076,11 @@ export class AsyncQueryService extends ProjectService {
                         missingReferences: columnDiscoveryMissingParameters,
                     } = safeReplaceParametersWithSqlBuilder(
                         sqlWithUserAttributes,
-                        parameters ?? {},
+                        SqlQueryComposer.resolveParameters(
+                            parameters ?? {},
+                            dateRangeContext,
+                            warehouseSqlBuilder,
+                        ),
                         warehouseSqlBuilder,
                     );
 
@@ -17118,6 +17145,7 @@ export class AsyncQueryService extends ProjectService {
                             pivotConfiguration: resolvedPivotConfiguration,
                             limit,
                             parameters,
+                            dateRangeContext,
                             dashboardFilters,
                             tileUuid,
                             dashboardSorts,

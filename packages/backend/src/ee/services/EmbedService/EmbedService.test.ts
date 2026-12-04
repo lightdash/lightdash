@@ -519,6 +519,7 @@ describe('EmbedService', () => {
                     pivotConfiguration: undefined,
                     limit: undefined,
                     parameters: undefined,
+                    dateRangeContext: null,
                     dashboardFilters,
                     tileUuid,
                     dashboardSorts: undefined,
