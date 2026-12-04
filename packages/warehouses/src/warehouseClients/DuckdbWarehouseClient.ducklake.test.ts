@@ -199,6 +199,10 @@ describe('DuckLake sessions', () => {
             'named arguments',
             'FROM histogram(col_name := n, source := lake.orders)',
         ],
+        [
+            'named arguments in table order',
+            'FROM histogram(source := lake.orders, col_name := n)',
+        ],
         ['a macro', 'SELECT lake.parquet_source_metadata(n) FROM lake.orders'],
         ['a table macro', 'FROM lake.read_numbers(2)'],
         [
