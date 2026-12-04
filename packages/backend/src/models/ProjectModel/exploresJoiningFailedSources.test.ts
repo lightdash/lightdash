@@ -14,7 +14,10 @@ import {
     keepExploresJoiningFailedSources,
     keptJoiningExploreWarning,
     planKeptJoiningExplores,
+    writeKeptExploreWarnings,
 } from './exploresJoiningFailedSources';
+
+const keptAt = new Date('2026-12-04T10:00:00.000Z');
 
 const table = (
     name: string,
@@ -421,6 +424,8 @@ describe('exploresJoiningFailedSources', () => {
                 staged: [newPayments, preAggregateOf(newPayments), customers],
                 saved: [savedPayments, preAggregateOf(savedPayments)],
                 failedSources: [failedA],
+                connections: { staged: new Map(), saved: new Map() },
+                keptAt: new Date('2026-12-04T10:00:00.000Z'),
             }),
         ).toEqual({
             kept: [
@@ -429,9 +434,113 @@ describe('exploresJoiningFailedSources', () => {
                     joins: [{ joinName: 'orders', sourceName: 'dbt_project' }],
                 },
             ],
+            keptExplores: [expect.objectContaining({ name: 'payments' })],
+            refusedExplores: [],
             carriedNames: ['payments', 'payments__daily'],
             stagedNames: ['payments', 'payments__daily'],
+            warnings: [
+                'Explore "payments" is kept from the last successful refresh. Join "orders" needs source "dbt_project", which failed in this refresh.',
+            ],
         });
+    });
+});
+
+describe('a kept explore and its warehouse connection', () => {
+    const planWithConnections = (stagedConnection: string | null) =>
+        planKeptJoiningExplores({
+            staged: [explore('payments', [], [skippedOrders])],
+            saved: [
+                explore('payments', [
+                    { table: 'orders', sourceUuid: 'source-a-uuid' },
+                ]),
+            ],
+            failedSources: [failedA],
+            connections: {
+                staged: new Map([['payments', stagedConnection]]),
+                saved: new Map([['payments', 'connection-1-uuid']]),
+            },
+            keptAt: new Date('2026-12-04T10:00:00.000Z'),
+        });
+
+    test('keeps the saved explore when the new compile runs on the connection of the saved explore', () => {
+        expect(
+            planWithConnections('connection-1-uuid').kept.map(
+                ({ name }) => name,
+            ),
+        ).toEqual(['payments']);
+    });
+
+    test.each(['connection-2-uuid', null])(
+        'uses the new explore without the join when the new compile runs on another connection (%s)',
+        (stagedConnection) => {
+            const result = planWithConnections(stagedConnection);
+
+            expect(result.kept).toEqual([]);
+            expect(result.carriedNames).toEqual([]);
+            expect(result.stagedNames).toEqual([]);
+            expect(result.warnings).toEqual([
+                'Explore "payments" is not kept from the last successful refresh because it now runs on another warehouse connection. It is saved without join "orders" until source "dbt_project" compiles again.',
+            ]);
+            expect(result.refusedExplores.map(({ name }) => name)).toEqual([
+                'payments',
+            ]);
+        },
+    );
+});
+
+describe('the warning on a kept explore', () => {
+    const savedPayments = explore('payments', [
+        { table: 'orders', sourceUuid: 'source-a-uuid' },
+    ]);
+    const keptWarning = (since: string) => ({
+        type: InlineErrorType.MISSING_TABLE,
+        message: `Explore "payments" is kept from the last successful refresh before ${since.slice(0, 16).replace('T', ' ')} UTC. Join "orders" needs source "dbt_project", which failed in the last refresh.`,
+        keptFromRefresh: { since },
+    });
+    const planFor = (saved: Explore) =>
+        planKeptJoiningExplores({
+            staged: [explore('payments', [], [skippedOrders])],
+            saved: [saved],
+            failedSources: [failedA],
+            connections: {
+                staged: new Map([['payments', null]]),
+                saved: new Map([['payments', null]]),
+            },
+            keptAt,
+        });
+
+    test('puts a warning with the time of the refresh on the kept explore', () => {
+        expect(planFor(savedPayments).keptExplores).toEqual([
+            {
+                ...savedPayments,
+                warnings: [keptWarning('2026-12-04T10:00:00.000Z')],
+            },
+        ]);
+    });
+
+    test('keeps the time of the first refresh that kept the explore and the other warnings', () => {
+        const fieldWarning = {
+            type: InlineErrorType.FIELD_ERROR,
+            message: 'Dimension "payments.amount" failed to compile.',
+        };
+
+        expect(
+            planFor({
+                ...savedPayments,
+                warnings: [
+                    fieldWarning,
+                    keptWarning('2026-11-20T08:30:00.000Z'),
+                ],
+            }).keptExplores,
+        ).toEqual([
+            {
+                ...savedPayments,
+                warnings: [
+                    fieldWarning,
+                    keptWarning('2026-11-20T08:30:00.000Z'),
+                ],
+            },
+        ]);
     });
 });
 
@@ -453,12 +562,16 @@ describe('keepExploresJoiningFailedSources', () => {
                 'save-uuid',
                 [explore('payments', [], [])],
                 [failedA],
+                new Map(),
+                keptAt,
             ),
         );
 
         expect(result).toEqual({
             carriedNames: [],
             stagedNames: [],
+            keptExplores: [],
+            refusedExplores: [],
             warnings: [],
         });
         expect(tracker.history.all).toEqual([]);
@@ -485,12 +598,16 @@ describe('keepExploresJoiningFailedSources', () => {
                     explore('customers', []),
                 ],
                 [failedA],
+                new Map(),
+                keptAt,
             ),
         );
 
         expect(result).toEqual({
             carriedNames: ['payments'],
             stagedNames: ['payments'],
+            keptExplores: [expect.objectContaining({ name: 'payments' })],
+            refusedExplores: [],
             warnings: [
                 'Explore "payments" is kept from the last successful refresh. Join "orders" needs source "dbt_project", which failed in this refresh.',
             ],
@@ -518,14 +635,109 @@ describe('keepExploresJoiningFailedSources', () => {
                 'save-uuid',
                 [explore('payments', [], [skippedOrders])],
                 [failedA],
+                new Map(),
+                keptAt,
             ),
         );
 
         expect(result).toEqual({
             carriedNames: [],
             stagedNames: [],
+            keptExplores: [],
+            refusedExplores: [],
             warnings: [],
         });
         expect(tracker.history.delete).toEqual([]);
+    });
+
+    test('saves the new explore with the reason when it runs on another connection than the saved explore', async () => {
+        tracker.on.select('cached_explore').response([
+            {
+                name: 'payments',
+                explore: explore('payments', [
+                    { table: 'orders', sourceUuid: 'source-a-uuid' },
+                ]),
+                warehouse_connection_uuid: 'connection-1-uuid',
+            },
+        ]);
+        tracker.on.update('cached_explore_staging').response(1);
+
+        const result = await database.transaction((trx) =>
+            keepExploresJoiningFailedSources(
+                trx,
+                'project-uuid',
+                'save-uuid',
+                [explore('payments', [], [skippedOrders])],
+                [failedA],
+                new Map([['payments', 'connection-2-uuid']]),
+                keptAt,
+            ),
+        );
+
+        const reason =
+            'Explore "payments" is not kept from the last successful refresh because it now runs on another warehouse connection. It is saved without join "orders" until source "dbt_project" compiles again.';
+        expect(result.carriedNames).toEqual([]);
+        expect(result.warnings).toEqual([reason]);
+        expect(tracker.history.select[0].sql).toContain(
+            'warehouse_connection_uuid',
+        );
+        expect(tracker.history.delete).toEqual([]);
+        expect(tracker.history.update).toHaveLength(1);
+        expect(
+            JSON.parse(
+                tracker.history.update[0].bindings.find(
+                    (binding: unknown) =>
+                        typeof binding === 'string' && binding.startsWith('{'),
+                ),
+            ).warnings,
+        ).toContainEqual({
+            type: InlineErrorType.MISSING_TABLE,
+            message: reason,
+        });
+    });
+});
+
+describe('writeKeptExploreWarnings', () => {
+    const database = knex({ client: MockClient, dialect: 'pg' });
+    let tracker: Tracker;
+    beforeAll(() => {
+        tracker = getTracker();
+    });
+    afterEach(() => {
+        tracker.reset();
+    });
+
+    test('writes the kept explore with its warning over the carried row', async () => {
+        tracker.on.update('cached_explore_staging').response(1);
+        const kept = {
+            ...explore('payments', []),
+            warnings: [
+                {
+                    type: InlineErrorType.MISSING_TABLE,
+                    message: 'kept',
+                    keptFromRefresh: { since: keptAt.toISOString() },
+                },
+            ],
+        };
+
+        await database.transaction((trx) =>
+            writeKeptExploreWarnings(
+                trx,
+                'project-uuid',
+                'save-uuid',
+                [kept, { ...kept, name: 'orders' }],
+                ['payments'],
+            ),
+        );
+
+        expect(tracker.history.update).toHaveLength(1);
+        expect(tracker.history.update[0].bindings).toEqual(
+            expect.arrayContaining([
+                JSON.stringify(kept),
+                'save-uuid',
+                'project-uuid',
+                'payments',
+            ]),
+        );
     });
 });
