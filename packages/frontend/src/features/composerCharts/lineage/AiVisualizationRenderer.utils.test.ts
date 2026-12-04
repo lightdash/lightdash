@@ -2,6 +2,7 @@ import {
     AiResultType,
     FilterOperator,
     UnitOfTime,
+    type DateRangeParameterValue,
     type Filters,
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
@@ -89,7 +90,7 @@ describe('AiVisualizationRenderer utils', () => {
 
 describe('getReferencedUsedParameters', () => {
     it('keeps a range its .start and .end references read, and drops unreferenced values', () => {
-        const period = {
+        const period: DateRangeParameterValue = {
             operator: FilterOperator.IN_THE_PAST,
             values: [7],
             settings: { unitOfTime: UnitOfTime.days, completed: false },

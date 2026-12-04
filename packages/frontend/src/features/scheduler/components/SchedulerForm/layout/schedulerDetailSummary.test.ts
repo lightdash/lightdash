@@ -3,6 +3,7 @@ import {
     SchedulerFormat,
     ThresholdOperator,
     UnitOfTime,
+    type DateRangeParameterValue,
     type SchedulerAndTargets,
 } from '@lightdash/common'; // pragma: allowlist secret
 import { describe, expect, it } from 'vitest';
@@ -191,7 +192,7 @@ describe('getSchedulerParameterSummaries', () => {
     });
 
     it('shows a range as its rule, not an object', () => {
-        const period = {
+        const period: DateRangeParameterValue = {
             operator: FilterOperator.IN_THE_PAST,
             values: [7],
             settings: { unitOfTime: UnitOfTime.days, completed: false },
