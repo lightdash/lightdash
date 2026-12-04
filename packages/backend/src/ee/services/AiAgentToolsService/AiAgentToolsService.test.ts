@@ -6684,6 +6684,7 @@ describe('AiAgentToolsService runComposerQueries', () => {
                     agentUuid: 'agent-uuid',
                     threadUuid: 'thread-uuid',
                     promptUuid: 'prompt-uuid',
+                    tags: ['finance'],
                 }),
             )
             .runComposerQueries({
@@ -6702,6 +6703,7 @@ describe('AiAgentToolsService runComposerQueries', () => {
             parameters: {},
             userAttributeOverrides: {},
             intrinsicUserAttributeOverrides: null,
+            agentAvailableTags: ['finance'],
             invalidateCache: false,
             aiAttribution: {
                 aiAgentUuid: 'agent-uuid',

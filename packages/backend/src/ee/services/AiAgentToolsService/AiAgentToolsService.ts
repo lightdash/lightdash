@@ -6284,6 +6284,7 @@ export class AiAgentToolsService extends BaseService {
                                 context.userAttributeOverrides ?? {},
                             intrinsicUserAttributeOverrides:
                                 context.intrinsicUserAttributeOverrides ?? null,
+                            agentAvailableTags: context.tags,
                             invalidateCache:
                                 context.invalidateQueryCache ?? false,
                             aiAttribution: {

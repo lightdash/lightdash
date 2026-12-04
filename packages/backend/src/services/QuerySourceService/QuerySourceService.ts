@@ -460,6 +460,7 @@ export class QuerySourceService extends BaseService {
         parameters,
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
+        agentAvailableTags,
         invalidateCache,
         aiAttribution,
     }: SourceQueryExecutionContext & {
@@ -481,6 +482,7 @@ export class QuerySourceService extends BaseService {
             parameters,
             userAttributeOverrides,
             intrinsicUserAttributeOverrides,
+            agentAvailableTags,
             invalidateCache,
             plans: {},
             authority: REQUEST_AUTHORITY,

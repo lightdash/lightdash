@@ -492,6 +492,7 @@ describe('QuerySourceService', () => {
                 parameters: { region: 'EU' },
                 userAttributeOverrides: { tenant: ['acme'] },
                 intrinsicUserAttributeOverrides: null,
+                agentAvailableTags: ['finance'],
                 invalidateCache: true,
                 aiAttribution: null,
                 queries: [
@@ -515,6 +516,7 @@ describe('QuerySourceService', () => {
             const sharedContext = {
                 parameters: { region: 'EU' },
                 userAttributeOverrides: { tenant: ['acme'] },
+                agentAvailableTags: ['finance'],
                 invalidateCache: true,
             };
             expect(fakes.semanticLayerSource.submitQuery).toHaveBeenCalledWith(
