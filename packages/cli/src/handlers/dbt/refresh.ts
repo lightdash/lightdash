@@ -196,8 +196,10 @@ export const refreshHandler = async (options: RefreshHandlerOptions) => {
         ignoreSourceErrors: options.ignoreSourceErrors ?? false,
     });
     skippedSourcesReport.lines.forEach((line) => console.error(line));
-    if (skippedSourcesReport.failure !== undefined)
-        throw new Error(skippedSourcesReport.failure);
+    if (skippedSourcesReport.failure !== undefined) {
+        console.error(styles.error(skippedSourcesReport.failure));
+        process.exit(1);
+    }
 
     const displayUrl = `${config.context?.serverUrl}/projects/${projectUuid}/home`;
 
