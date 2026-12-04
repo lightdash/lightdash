@@ -274,7 +274,8 @@ describe('ModelCodeView', () => {
 
 describe('LiveSourceCodeView', () => {
     const LIVE = '/ee/projects/project/external-connections/conn/models';
-    const YAML = 'type: model\nname: hydra_report\nlive_source: hydra\n';
+    const YAML =
+        'type: model\nname: google_analytics_report\nlive_source: google_analytics\n';
     const liveCodeOf = (exploreName: string, canManage = true) => (
         <QueryClientProvider client={client}>
             <LiveSourceCodeView
@@ -296,7 +297,7 @@ describe('LiveSourceCodeView', () => {
                     ? [
                           {
                               model: 'report',
-                              exploreName: 'hydra_report',
+                              exploreName: 'google_analytics_report',
                               yaml: YAML,
                           },
                       ]
@@ -306,7 +307,7 @@ describe('LiveSourceCodeView', () => {
     });
 
     it("shows the explore's YAML to read, with no way to edit it", async () => {
-        renderWithProviders(liveCodeOf('hydra_report'));
+        renderWithProviders(liveCodeOf('google_analytics_report'));
 
         expect((await screen.findByTestId('code')).textContent).toBe(YAML);
         expect(screen.getByText(LIVE_SOURCE_CODE_READ_ONLY)).toBeVisible();
@@ -318,7 +319,7 @@ describe('LiveSourceCodeView', () => {
     });
 
     it('says an explore that is switched off has no YAML', async () => {
-        renderWithProviders(liveCodeOf('hydra_other'));
+        renderWithProviders(liveCodeOf('google_analytics_other'));
 
         expect(
             await screen.findByText(
@@ -328,7 +329,7 @@ describe('LiveSourceCodeView', () => {
     });
 
     it("doesn't read the YAML for someone who can't manage the source", () => {
-        renderWithProviders(liveCodeOf('hydra_report', false));
+        renderWithProviders(liveCodeOf('google_analytics_report', false));
 
         expect(
             screen.getByText(
