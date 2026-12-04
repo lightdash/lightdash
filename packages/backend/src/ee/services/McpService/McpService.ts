@@ -50,7 +50,6 @@ import {
     getDataAppBuildStatusResponse,
     getDataAppBuildStatusToolDefinition,
     getErrorMessage,
-    getFormatParameterValues,
     getItemLabelWithoutTableName,
     getItemMap,
     getLightdashVersionToolDefinition,
@@ -2060,21 +2059,6 @@ export class McpService extends BaseService {
         };
     }
 
-    /** What formats read: the run's values plus the range dates it resolved, as chart views do. */
-    private static getFormatParameters(
-        parameters: ParametersValuesMap | null,
-        queryHistory: QueryHistory,
-    ): ParametersValuesMap | null {
-        const resolvedDateRanges =
-            queryHistory.requestParameters?.resolvedDateRanges;
-        return resolvedDateRanges
-            ? getFormatParameterValues(
-                  parameters ?? undefined,
-                  resolvedDateRanges,
-              )
-            : parameters;
-    }
-
     // Runs the chart's source query again with the chart pivot, keeping its parameters and the session's user attribute overrides.
     private async getPivotedChartResults({
         ctx,
@@ -2145,10 +2129,7 @@ export class McpService extends BaseService {
                 rows: results.rows,
                 fieldsMap: results.fields,
                 pivotDetails: results.pivotDetails,
-                parameters: McpService.getFormatParameters(
-                    parameters,
-                    queryHistory,
-                ),
+                parameters,
                 timezone: results.displayTimezone,
             },
         };
@@ -2387,10 +2368,8 @@ export class McpService extends BaseService {
                   rows: results.rows,
                   fields: results.fields,
                   pivotDetails: null,
-                  parameters: McpService.getFormatParameters(
+                  parameters:
                       sourceQueryHistory.requestParameters?.parameters ?? null,
-                      sourceQueryHistory,
-                  ),
                   displayTimezone: results.displayTimezone,
               };
 
