@@ -44,12 +44,6 @@ import type { NotificationLoaders } from './NotificationLoaders';
 
 const HANDLE_EVENT_MAX_ATTEMPTS = 3;
 
-/** Where each reason goes besides in-app, which always gets the notification. */
-const MESSAGE_CHANNELS: Record<NotificationReason, SwitchableChannelId[]> = {
-    mention: [NotificationChannelId.EMAIL],
-    participant: [],
-};
-
 type LoadedNotification = {
     canView(recipient: SessionUser): Promise<boolean>;
     getContent(reason: NotificationReason): NotificationContent;
@@ -70,6 +64,15 @@ type NotificationsServiceArguments = {
 };
 
 export class NotificationsService extends BaseService {
+    /** Where each reason goes besides in-app, which always gets the notification. */
+    private static readonly MESSAGE_CHANNELS: Record<
+        NotificationReason,
+        SwitchableChannelId[]
+    > = {
+        mention: [NotificationChannelId.EMAIL],
+        participant: [],
+    };
+
     private readonly notificationsModel: NotificationsModel;
 
     private readonly notificationPreferencesModel: NotificationPreferencesModel;
@@ -157,8 +160,9 @@ export class NotificationsService extends BaseService {
         const notificationUuid = await this.channels[
             NotificationChannelId.IN_APP
         ].send(recipient, event, reason, content);
+        const messageChannels = NotificationsService.MESSAGE_CHANNELS[reason];
         await Promise.all(
-            MESSAGE_CHANNELS[reason].map(async (channel) => {
+            messageChannels.map(async (channel) => {
                 const recipientAndChannel = {
                     organizationUuid,
                     userUuid,

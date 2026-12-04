@@ -2,8 +2,9 @@
 
 A feature calls `raise` with an event. A worker job loads the content and, for each
 recipient, writes to the in-app channel first and then to the channels that are on.
-Vocabulary is in `docs/notifications/CONTEXT.md`; why channels never see the
-category is in `docs/adr/0002-notification-channels-render-by-subject-kind.md`; why
+Vocabulary is in `docs/notifications/CONTEXT.md`; why channels render by subject
+kind, not category, is in
+`docs/adr/0002-notification-channels-render-by-subject-kind.md`; why
 in-app always comes first is in
 `docs/adr/0003-the-in-app-notification-is-the-record.md`.
 
@@ -81,9 +82,8 @@ excludes it, as it does in-app. Implement `SwitchableChannel` in `channels/`, ch
 its default in `NotificationPreferencesModel` and register it in
 `ServiceRepository`. Done when its tests show the title, body, link, every subject
 kind and a link to `NOTIFICATION_SETTINGS_PATH`, and that markup typed by a user
-stays text. The compiler does not
-notice a channel that ignores a content field, so check every channel when you add
-one.
+stays text. The compiler does not notice a channel that ignores a content field, so
+check every channel when you add one.
 
 ## Changing the event shape
 
