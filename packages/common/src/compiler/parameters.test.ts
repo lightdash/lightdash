@@ -581,6 +581,18 @@ describe('validateParameterConfiguration', () => {
         expect(result.error).toBeNull();
     });
 
+    it('should fail for a date_range parameter with options', () => {
+        const result = validateParameterConfiguration({
+            period: {
+                label: 'Period',
+                type: 'date_range',
+                options: ['inThePast 14 days'],
+            },
+        });
+        expect(result.isValid).toBe(false);
+        expect(result.error).toContain('date_range parameters take no options');
+    });
+
     it('should pass for parameter with options', () => {
         const result = validateParameterConfiguration({
             status: {

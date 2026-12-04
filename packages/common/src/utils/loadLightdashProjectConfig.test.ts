@@ -94,6 +94,17 @@ content_as_code:
         }
     });
 
+    it('rejects options on a date_range parameter', async () => {
+        await expect(
+            loadLightdashProjectConfig(`parameters:
+  period:
+    label: Period
+    type: date_range
+    options: ['inThePast 14 days']
+`),
+        ).rejects.toThrow('date_range parameters take no options');
+    });
+
     it('should load a valid config with parameters', async () => {
         const config = await loadLightdashProjectConfig(
             validConfigWithParameters,
