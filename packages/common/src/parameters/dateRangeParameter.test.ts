@@ -5,6 +5,7 @@ import {
 } from '../types/parameters';
 import { WeekDay } from '../utils/timeFrames';
 import {
+    collapseDateRangeParameterValues,
     expandDateRangeParameters,
     getReferencedParameterName,
     parseDateRangeDefault,
@@ -344,5 +345,22 @@ describe('getReferencedParameterName', () => {
         ['model.param', 'model.param'],
     ])('%s reads %s', (reference, name) => {
         expect(getReferencedParameterName(reference, definitions)).toBe(name);
+    });
+});
+
+describe('collapseDateRangeParameterValues', () => {
+    it('reports a range once by name and leaves other values alone', () => {
+        const period = parseDateRangeDefault('inThePast 7 days')!;
+        expect(
+            collapseDateRangeParameterValues(
+                {
+                    'period.start': '2026-11-27',
+                    'period.end': '2026-12-04',
+                    'orders.start': 'x',
+                    region: 'EU',
+                },
+                { period, 'orders.start': 'x', region: 'EU' },
+            ),
+        ).toEqual({ period, 'orders.start': 'x', region: 'EU' });
     });
 });

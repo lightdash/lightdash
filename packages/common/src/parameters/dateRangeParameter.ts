@@ -335,3 +335,22 @@ export const expandDateRangeParameters = ({
         definitions: expandDateRangeParameterDefinitions(definitions),
     };
 };
+
+/**
+ * Used values as clients see them: a range's resolved `.start`/`.end` dates
+ * reported once, as the range value `parameters` gave the parameter.
+ */
+export const collapseDateRangeParameterValues = (
+    usedParameters: ParametersValuesMap,
+    parameters: ParametersValuesMap,
+): ParametersValuesMap =>
+    Object.entries(usedParameters).reduce<ParametersValuesMap>(
+        (acc, [key, value]) => {
+            const name = /^(.+)\.(?:start|end)$/.exec(key)?.[1];
+            const range = name === undefined ? undefined : parameters[name];
+            return name !== undefined && isDateRangeParameterValue(range)
+                ? { ...acc, [name]: range }
+                : { ...acc, [key]: value };
+        },
+        {},
+    );

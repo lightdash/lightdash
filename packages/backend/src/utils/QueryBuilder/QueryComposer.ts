@@ -1,4 +1,5 @@
 import {
+    collapseDateRangeParameterValues,
     convertVirtualViewTimestampsToUtc,
     expandDateRangeParameters,
     getFieldFormatOverrideProps,
@@ -358,7 +359,14 @@ export class QueryComposer {
         if (this.compiledQuery) {
             return this.compiledQuery;
         }
-        this.compiledQuery = this.computeCompiled();
+        const compiled = this.computeCompiled();
+        this.compiledQuery = {
+            ...compiled,
+            usedParameters: collapseDateRangeParameterValues(
+                compiled.usedParameters,
+                this.context.parameters ?? {},
+            ),
+        };
         return this.compiledQuery;
     }
 

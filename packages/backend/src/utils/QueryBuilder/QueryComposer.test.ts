@@ -2,6 +2,7 @@ import {
     createVirtualView,
     CustomDimensionType,
     CustomFormatType,
+    DateRangeParameterValue,
     DimensionType,
     ExploreType,
     FilterOperator,
@@ -583,6 +584,27 @@ describe('QueryComposer date_range parameters', () => {
         );
         // Liquid dimension
         expect(query).toContain('"table1".dim1 AS "table1_dim1"');
+    });
+
+    it('reports the range itself as a used parameter', () => {
+        const period: DateRangeParameterValue = {
+            operator: FilterOperator.IN_THE_CURRENT,
+            values: [1],
+            settings: { unitOfTime: UnitOfTime.months },
+        };
+        const composer = new QueryComposer(
+            { metricQuery, pivotConfiguration: undefined },
+            {
+                ...CONTEXT,
+                explore,
+                availableParameterDefinitions: {
+                    period: { label: 'Period', type: 'date_range' },
+                },
+                parameters: { period },
+            },
+        );
+        expect(composer.getUsedParameters()).toEqual({ period });
+        expect(composer.compile().usedParameters).toEqual({ period });
     });
 
     it('resolves a relative range in the query timezone', () => {
