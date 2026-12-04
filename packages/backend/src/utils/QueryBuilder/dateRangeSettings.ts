@@ -12,6 +12,9 @@ export type DateRangeSettings = {
     startOfWeek: WeekDay;
 };
 
+/** A query's settings plus the one moment its relative ranges resolve against. */
+export type PinnedDateRangeSettings = DateRangeSettings & { now: Date };
+
 /** The week start date ranges use: the project warehouse's, else that adapter's default, as date filters do. */
 export const getDateRangeStartOfWeek = (warehouse: {
     type: SupportedDbtAdapter | WarehouseTypes;

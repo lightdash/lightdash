@@ -30,7 +30,7 @@ import { compileMetricQuery } from '../../queryCompiler';
 import { wrapSentryTransactionSync } from '../../utils';
 import {
     getDateRangeStartOfWeek,
-    type DateRangeSettings,
+    type PinnedDateRangeSettings,
 } from './dateRangeSettings';
 import { updateExploreWithDateZoom } from './dateZoom';
 import { CompiledQuery, MetricQueryBuilder } from './MetricQueryBuilder';
@@ -71,6 +71,8 @@ export type QueryComposerContext = {
     projectTimezone?: string;
     /** The week start date ranges use when the builder's dialect isn't the project warehouse's (pre-aggregates) */
     dateRangeStartOfWeek?: WeekDay;
+    /** The moment relative ranges resolve against; unset pins it on first read */
+    dateRangeNow?: Date;
     availableParameterDefinitions?: ParameterDefinitions;
     parameters?: ParametersValuesMap;
     dateZoom?: DateZoom;
@@ -119,6 +121,8 @@ export class QueryComposer {
     protected resolvedDateRanges: ResolvedDateRanges = {};
 
     private usedResolvedDateRanges: ResolvedDateRanges = {};
+
+    private dateRangeNow: Date | undefined;
 
     private queryBuilder: MetricQueryBuilder | undefined;
 
@@ -180,7 +184,6 @@ export class QueryComposer {
             definitions: availableParameterDefinitions,
             // compile() refuses a malformed range once the SQL shows it reads it
             references: [],
-            now: new Date(),
             ...this.getDateRangeSettings(),
         });
         this.resolvedDateRanges = dateRanges.resolvedDateRanges;
@@ -319,10 +322,12 @@ export class QueryComposer {
     }
 
     /** What date range values resolve against: also passed to pre-aggregate composers, whose dialect isn't the warehouse's. */
-    getDateRangeSettings(): DateRangeSettings {
+    getDateRangeSettings(): PinnedDateRangeSettings {
         const { projectTimezone, dateRangeStartOfWeek, warehouseSqlBuilder } =
             this.context;
+        this.dateRangeNow ??= this.context.dateRangeNow ?? new Date();
         return {
+            now: this.dateRangeNow,
             timezone: projectTimezone || 'UTC',
             startOfWeek:
                 dateRangeStartOfWeek ??

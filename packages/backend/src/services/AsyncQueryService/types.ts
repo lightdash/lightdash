@@ -189,6 +189,8 @@ export type ExecuteAsyncMetricQueryArgs = CommonAsyncQueryArgs & {
      * Mutually exclusive with `dashboardFilters`.
      */
     totalConfiguration?: TotalConfiguration;
+    /** Pins relative ranges to a caller's moment, e.g. a merge's compile */
+    dateRangeNow?: Date;
 };
 
 export type ExecuteAsyncSavedChartQueryArgs = CommonAsyncQueryArgs & {

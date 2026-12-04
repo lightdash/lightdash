@@ -131,7 +131,11 @@ describe('PreAggregationExternalResolver', () => {
         fieldsMap: {},
         pivotConfiguration: undefined,
         startOfWeek: undefined,
-        dateRangeSettings: { timezone: 'UTC', startOfWeek: WeekDay.MONDAY },
+        dateRangeSettings: {
+            timezone: 'UTC',
+            startOfWeek: WeekDay.MONDAY,
+            now: new Date(),
+        },
         userAccessControls: {
             userAttributes: {},
             intrinsicUserAttributes: {},
@@ -415,8 +419,9 @@ describe('PreAggregationExternalResolver', () => {
         );
     });
 
-    test('resolves a range with the source week start and project timezone', async () => {
-        vi.useFakeTimers().setSystemTime(new Date('2026-12-04T10:00:00Z'));
+    test('resolves a range with the source week start, project timezone and moment', async () => {
+        // The clock has moved on a week; the source query's moment holds
+        vi.useFakeTimers().setSystemTime(new Date('2026-12-11T10:00:00Z'));
         try {
             const { resolver } = getResolver();
             const result = await resolver.resolve({
@@ -449,6 +454,7 @@ describe('PreAggregationExternalResolver', () => {
                 dateRangeSettings: {
                     timezone: 'Pacific/Kiritimati',
                     startOfWeek: WeekDay.SUNDAY,
+                    now: new Date('2026-12-04T10:00:00Z'),
                 },
             });
             if (!result.resolved) throw new Error('unresolved');

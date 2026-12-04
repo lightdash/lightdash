@@ -85,6 +85,8 @@ export type SubmitSourceQueryArgs = SourceQueryExecutionContext & {
      * submissions carry a plan; the public endpoint cannot express one.
      */
     plan: DuckdbQueryPlan | null;
+    /** The moment relative ranges resolve against; unset resolves at execution */
+    dateRangeNow?: Date;
 };
 
 /**

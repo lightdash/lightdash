@@ -176,7 +176,11 @@ const resolveWithSqlFilter = async (sqlWhere: string) => {
         fieldsMap: {},
         pivotConfiguration: undefined,
         startOfWeek: undefined,
-        dateRangeSettings: { timezone: 'UTC', startOfWeek: WeekDay.MONDAY },
+        dateRangeSettings: {
+            timezone: 'UTC',
+            startOfWeek: WeekDay.MONDAY,
+            now: new Date(),
+        },
         userAccessControls: {
             userAttributes: { segment: ['gold'] },
             intrinsicUserAttributes: {},

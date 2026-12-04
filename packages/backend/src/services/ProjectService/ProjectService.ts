@@ -10374,6 +10374,8 @@ export class ProjectService
             /** Saved chart whose custom SQL an embed viewer may compile */
             customSqlProvenanceChartUuid?: UUID;
             dateZoom?: DateZoom;
+            /** The moment relative ranges resolve against; unset resolves now */
+            dateRangeNow?: Date;
         } & ({ exploreName: string } | { explore: Explore }),
     ) {
         const {
@@ -10530,6 +10532,7 @@ export class ProjectService
                 projectTimezone,
                 availableParameterDefinitions,
                 parameters: combinedParameters,
+                dateRangeNow: args.dateRangeNow,
                 dateZoom: args.dateZoom,
                 pivotDimensions,
                 pivotItemsMap: undefined,
@@ -10795,6 +10798,8 @@ export class ProjectService
         sourcesRunAsNodes?: boolean;
         /** Composer only: the date zoom each metric source's leg runs with. */
         dateZoomBySourceId?: Record<string, DateZoom>;
+        /** The moment every source's relative ranges resolve against */
+        dateRangeNow?: Date;
     }): Promise<ApiCompiledMergeQueryResults> {
         const {
             account,
@@ -11140,6 +11145,7 @@ export class ProjectService
                     userAttributeOverrides,
                     intrinsicUserAttributeOverrides,
                     usePreAggregateCache: false,
+                    dateRangeNow: args.dateRangeNow,
                 });
                 // The single-query path refuses to run with an unvalued
                 // parameter; the compile-for-embedding path only warns.

@@ -844,6 +844,51 @@ describe('QueryComposer date_range parameters', () => {
         expect(query).toContain(`"table1".day >= CAST('2026-12-04' AS DATE)`);
     });
 
+    it('resolves at one moment and hands it on, even after midnight passes', () => {
+        const parameters: QueryComposerContext['parameters'] = {
+            period: {
+                operator: FilterOperator.IN_THE_PAST,
+                values: [1],
+                settings: { unitOfTime: UnitOfTime.days, completed: false },
+            },
+        };
+        const definitions = {
+            period: { label: 'Period', type: 'date_range' as const },
+        };
+        vi.setSystemTime(new Date('2026-12-04T23:59:00Z'));
+        const composer = new QueryComposer(
+            { metricQuery, pivotConfiguration: undefined },
+            {
+                ...CONTEXT,
+                explore,
+                availableParameterDefinitions: definitions,
+                parameters,
+            },
+        );
+        const { query } = composer.compile();
+        vi.setSystemTime(new Date('2026-12-05T00:01:00Z'));
+        expect(query).toContain(`"table1".day >= CAST('2026-12-03' AS DATE)`);
+        expect(composer.getResolvedDateRanges()).toEqual({
+            period: { start: '2026-12-03', end: '2026-12-04' },
+        });
+        // Pre-aggregates resolve against the moment the SQL did
+        expect(composer.getDateRangeSettings().now).toEqual(
+            new Date('2026-12-04T23:59:00Z'),
+        );
+        // A caller's moment wins over the clock
+        const { query: pinned } = new QueryComposer(
+            { metricQuery, pivotConfiguration: undefined },
+            {
+                ...CONTEXT,
+                explore,
+                availableParameterDefinitions: definitions,
+                parameters,
+                dateRangeNow: new Date('2026-12-04T23:59:00Z'),
+            },
+        ).compile();
+        expect(pinned).toContain(`"table1".day >= CAST('2026-12-03' AS DATE)`);
+    });
+
     it('ignores a malformed range the query does not read', () => {
         const range = { label: 'Range', type: 'date_range' as const };
         expect(

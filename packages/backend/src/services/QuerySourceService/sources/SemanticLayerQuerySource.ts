@@ -145,6 +145,7 @@ export class SemanticLayerQuerySource implements QuerySourceClient {
         pivotConfiguration,
         dateZoom,
         authority,
+        dateRangeNow,
     }: SubmitSourceQueryArgs): Promise<{
         queryUuid: string;
         cacheHit: boolean;
@@ -166,6 +167,7 @@ export class SemanticLayerQuerySource implements QuerySourceClient {
             invalidateCache,
             pivotConfiguration: pivotConfiguration ?? undefined,
             dateZoom: dateZoom ?? undefined,
+            dateRangeNow,
         });
 
         return {

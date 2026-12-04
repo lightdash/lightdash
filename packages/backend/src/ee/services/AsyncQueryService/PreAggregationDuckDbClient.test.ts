@@ -123,6 +123,7 @@ describe('PreAggregationDuckDbClient', () => {
         dateRangeSettings: {
             timezone: 'Pacific/Kiritimati',
             startOfWeek: WeekDay.SUNDAY,
+            now: new Date('2026-12-04T23:59:00Z'),
         },
         userAccessControls: {
             userAttributes: {},
@@ -354,6 +355,7 @@ describe('PreAggregationDuckDbClient', () => {
                 // Ranges resolve as on the source query, not with DuckDB's week
                 projectTimezone: 'Pacific/Kiritimati',
                 dateRangeStartOfWeek: WeekDay.SUNDAY,
+                dateRangeNow: new Date('2026-12-04T23:59:00Z'),
                 explore: expect.objectContaining({
                     name: '__preagg__valid_explore__rollup',
                     tables: expect.objectContaining({

@@ -130,6 +130,7 @@ export class PreAggregationExternalResolver extends BaseService {
                 timezone: args.timezone,
                 projectTimezone: args.dateRangeSettings.timezone,
                 dateRangeStartOfWeek: args.dateRangeSettings.startOfWeek,
+                dateRangeNow: args.dateRangeSettings.now,
                 availableParameterDefinitions:
                     args.availableParameterDefinitions,
                 parameters: args.parameters,
