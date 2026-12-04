@@ -2190,6 +2190,30 @@ describe('DataAppVizRenderer on an embedded dashboard', () => {
         expect(
             screen.queryByText('View underlying data'),
         ).not.toBeInTheDocument();
+        expect(screen.queryByText('Copy value')).not.toBeInTheDocument();
+    });
+
+    it('opens nothing when only cross-filtering is granted and the point has no filter', () => {
+        const props = renderEmbedded({
+            canViewUnderlyingData: false,
+            canDrillDown: false,
+            canCrossFilter: true,
+        });
+
+        let result: { shown: boolean } | undefined;
+        act(() => {
+            result = props.onVizPointMenuIntent?.(
+                {
+                    row: { orders_count: row.orders_count },
+                    metric: 'value',
+                    x: 10,
+                    y: 20,
+                },
+                null,
+            );
+        });
+
+        expect(result).toEqual({ shown: false });
     });
 
     it('offers no action the token withholds', () => {

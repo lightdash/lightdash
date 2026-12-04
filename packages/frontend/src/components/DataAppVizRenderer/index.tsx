@@ -612,6 +612,8 @@ const DataAppVizRenderer: FC<Props> = ({
                 underlyingDataEnabled: underlyingDataOpenEnabled,
                 dateZoom,
             });
+            // Built-in embed menus offer no Copy value
+            if (embedToken) state.copyValue = undefined;
             const hasAction =
                 state.copyValue !== undefined ||
                 state.underlyingDataConfig !== undefined ||
@@ -629,6 +631,7 @@ const DataAppVizRenderer: FC<Props> = ({
         underlyingDataOpenEnabled,
         dateZoom,
         showDashboardFilters,
+        embedToken,
     ]);
 
     const dataAppVizContext = useMemo<DataAppVizContext | undefined>(() => {
