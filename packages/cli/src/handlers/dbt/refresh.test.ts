@@ -1,10 +1,37 @@
 import {
+    DbtProjectType,
     JobStatusType,
     JobType,
+    ParameterError,
     type CompileJobSkippedSource,
     type Job,
+    type ProjectDbtSourceSummary,
 } from '@lightdash/common';
-import { getSkippedSourcesReport } from './refresh';
+import { getSkippedSourcesReport, refreshHandler } from './refresh';
+
+const api = vi.hoisted(() => ({
+    responses: new Map<string, unknown>(),
+    requests: [] as string[],
+}));
+
+vi.mock('./apiClient', () => ({
+    checkLightdashVersion: vi.fn(async () => undefined),
+    lightdashApi: vi.fn(async ({ method, url }) => {
+        const request = `${method} ${url}`;
+        api.requests.push(request);
+        if (!api.responses.has(request))
+            throw new Error(`Unexpected request ${request}`);
+        return api.responses.get(request);
+    }),
+}));
+vi.mock('../../config', () => ({
+    getConfig: vi.fn(async () => ({
+        context: { project: 'project-uuid', serverUrl: 'http://lightdash' },
+    })),
+}));
+vi.mock('../../analytics/analytics', () => ({
+    LightdashAnalytics: { track: vi.fn(async () => undefined) },
+}));
 
 const stripStyles = (text: string) =>
     text.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g'), '');
@@ -129,5 +156,79 @@ describe('getSkippedSourcesReport', () => {
                 jobResults: { projectUuid: 'project-uuid' },
             } as Job),
         ).toEqual({ lines: [], failure: undefined });
+    });
+});
+
+describe('refreshHandler for a project with no dbt connection of its own', () => {
+    const source = (
+        overrides: Partial<ProjectDbtSourceSummary>,
+    ): ProjectDbtSourceSummary =>
+        ({
+            projectDbtSourceUuid: 'source-uuid',
+            name: 'marketing',
+            isPrimary: false,
+            precedence: 1,
+            type: DbtProjectType.GITHUB,
+            hasCredentialError: false,
+            ...overrides,
+        }) as ProjectDbtSourceSummary;
+    const refused = new ParameterError(
+        'Lightdash project must be connected to a remote repository. eg: GitHub, Gitlab, etc',
+    );
+
+    beforeEach(() => {
+        api.requests.length = 0;
+        api.responses.clear();
+        api.responses.set('GET /api/v1/projects/project-uuid', {
+            dbtConnection: { type: DbtProjectType.NONE },
+        });
+        api.responses.set('POST /api/v1/projects/project-uuid/refresh', {
+            jobUuid: 'job-uuid',
+        });
+        api.responses.set('GET /api/v1/jobs/job-uuid', compileJob(undefined));
+        vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    it('asks the server to refresh when the server compiles a remaining source', async () => {
+        api.responses.set('GET /api/v1/projects/project-uuid/dbt-sources', [
+            source({}),
+        ]);
+
+        await refreshHandler({ verbose: false });
+
+        expect(api.requests).toContain(
+            'POST /api/v1/projects/project-uuid/refresh',
+        );
+    });
+
+    it.each([
+        {
+            name: 'the server lists the empty first source, as it does with the flag off',
+            sources: [
+                source({ isPrimary: true, type: DbtProjectType.NONE }),
+                source({}),
+            ],
+        },
+        {
+            name: 'every source is deployed by the CLI',
+            sources: [source({ type: DbtProjectType.NONE })],
+        },
+        { name: 'the project has no sources', sources: [] },
+    ])('stops before the refresh when $name', async ({ sources }) => {
+        api.responses.set(
+            'GET /api/v1/projects/project-uuid/dbt-sources',
+            sources,
+        );
+
+        await expect(refreshHandler({ verbose: false })).rejects.toThrow(
+            refused,
+        );
+        expect(api.requests).not.toContain(
+            'POST /api/v1/projects/project-uuid/refresh',
+        );
     });
 });
