@@ -1,0 +1,43 @@
+version: 2
+models:
+  - name: invoices
+    description: Invoices for web shop orders.
+    meta:
+      joins:
+        - join: orders
+          sql_on: ${invoices.order_id} = ${orders.order_id}
+    columns:
+      - name: payment_id
+        meta:
+          dimension: { type: number, label: Invoice id }
+          metrics:
+            invoice_count: { type: count_distinct, label: Invoice count }
+      - name: order_id
+        meta:
+          dimension: { type: number }
+      - name: payment_method
+        meta:
+          dimension: { type: string }
+      - name: amount
+        meta:
+          dimension: { type: number, label: Invoice amount }
+          metrics:
+            total_invoiced: { type: sum, label: Total invoiced }
+  - name: customer_revenue
+    description: Revenue per customer and order.
+    meta:
+      joins:
+        - join: customers
+          sql_on: ${customer_revenue.customer_id} = ${customers.customer_id}
+    columns:
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+      - name: order_id
+        meta:
+          dimension: { type: number }
+      - name: payment_amount
+        meta:
+          dimension: { type: number }
+          metrics:
+            revenue: { type: sum, label: Revenue }

@@ -1,0 +1,38 @@
+version: 2
+models:
+  - name: accounts
+    description: Accounts that the sales team manages.
+    columns:
+      - name: account_id
+        meta:
+          dimension: { type: string }
+          metrics:
+            account_count: { type: count_distinct, label: Account count }
+      - name: industry
+        meta:
+          dimension: { type: string }
+      - name: segment
+        meta:
+          dimension: { type: string }
+      - name: estimated_annual_recurring_revenue
+        meta:
+          dimension: { type: number, label: Annual recurring revenue }
+          metrics:
+            total_arr: { type: sum, label: Total annual recurring revenue }
+  - name: customers
+    description: Customers as the CRM team sees them.
+    columns:
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            crm_customer_count: { type: count_distinct, label: CRM customer count }
+      - name: created
+        meta:
+          dimension: { type: timestamp, label: Signed up }
+      - name: number_of_orders
+        meta:
+          dimension: { type: number }
+      - name: days_since_last_order
+        meta:
+          dimension: { type: number }

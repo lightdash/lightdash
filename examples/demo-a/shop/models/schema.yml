@@ -1,0 +1,71 @@
+version: 2
+models:
+  - name: orders
+    description: Orders from the web shop.
+    meta:
+      joins:
+        - join: customers
+          sql_on: ${orders.customer_id} = ${customers.customer_id}
+    columns:
+      - name: order_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            order_count: { type: count_distinct, label: Order count }
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+      - name: order_date
+        meta:
+          dimension: { type: date }
+      - name: status
+        meta:
+          dimension: { type: string }
+  - name: customers
+    description: Customers of the web shop.
+    columns:
+      - name: customer_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            customer_count: { type: count_distinct, label: Customer count }
+      - name: first_name
+        meta:
+          dimension: { type: string }
+      - name: age
+        meta:
+          dimension: { type: number }
+      - name: created
+        meta:
+          dimension: { type: timestamp }
+      - name: number_of_orders
+        meta:
+          dimension: { type: number }
+      - name: customer_lifetime_value
+        meta:
+          dimension: { type: number }
+          metrics:
+            total_lifetime_value: { type: sum, label: Total lifetime value }
+  - name: payments
+    description: Payments for web shop orders.
+    meta:
+      joins:
+        - join: orders
+          sql_on: ${payments.order_id} = ${orders.order_id}
+    columns:
+      - name: payment_id
+        meta:
+          dimension: { type: number }
+          metrics:
+            payment_count: { type: count_distinct, label: Payment count }
+      - name: order_id
+        meta:
+          dimension: { type: number }
+      - name: payment_method
+        meta:
+          dimension: { type: string }
+      - name: amount
+        meta:
+          dimension: { type: number }
+          metrics:
+            total_amount: { type: sum, label: Total amount }
