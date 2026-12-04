@@ -13734,6 +13734,63 @@ describe('AsyncQueryService', () => {
     });
 
     describe('scoped SQL chart preparation', () => {
+        test('keeps parameter references inside user attribute values as text', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock);
+            vi.spyOn(
+                service.warehouseClientFactory,
+                'resolveWarehouseCredentials',
+            ).mockResolvedValue({
+                warehouseCredentials: warehouseCredentialsMock,
+                warehouseConnectionUuid: null,
+                connectionRoute: {
+                    route: 'single',
+                    originalWarehouseConnectionUuid: null,
+                },
+                aiPlan: null,
+                credentialKind: WarehouseCredentialKind.SHARED,
+            });
+            const streamQuery = vi.fn<WarehouseClient['streamQuery']>(
+                async (_sql, callback) => {
+                    await callback({
+                        rows: [],
+                        fields: { value: { type: DimensionType.STRING } },
+                    });
+                },
+            );
+            vi.spyOn(
+                service.warehouseClientFactory,
+                'acquireUnscoped',
+            ).mockResolvedValue({
+                warehouseClient: { ...warehouseClientMock, streamQuery },
+                sshTunnel: {
+                    disconnect: vi.fn(),
+                } as unknown as SshTunnel<CreateWarehouseCredentials>,
+                tunnelConnectMs: null,
+            });
+
+            const { queryComposer } = await service[
+                'prepareSqlChartAsyncQueryArgs'
+            ]({
+                account: sessionAccount,
+                projectUuid,
+                organizationUuid: sessionAccount.organization.organizationUuid!,
+                sql: 'SELECT ${ld.attributes.team} AS value, ${ld.parameters.p} AS p',
+                context: QueryExecutionContext.SQL_RUNNER,
+                parameters: { p: 'x' },
+                userAttributeOverrides: { team: ['${ld.parameters.p}'] },
+            });
+
+            const expectedSql =
+                "SELECT '${ld.parameters.p}' AS value, 'x' AS p";
+            expect(streamQuery.mock.calls[0][0]).toContain(expectedSql);
+            expect(queryComposer.getSql({ columnLimit: 100 })).toContain(
+                expectedSql,
+            );
+            expect(JSON.stringify(queryComposer.getExplore())).not.toContain(
+                '\\u0000',
+            );
+        });
+
         test.each([false, true])(
             'releases column discovery (fails: %s) and returns no connection',
             async (fails) => {

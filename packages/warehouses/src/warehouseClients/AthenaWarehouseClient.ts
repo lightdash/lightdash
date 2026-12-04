@@ -277,9 +277,6 @@ export class AthenaSqlBuilder extends WarehouseBaseSqlBuilder {
                 .replaceAll("'", "''")
                 // Escape backslashes
                 .replaceAll('\\', '\\\\')
-                // Remove SQL comments
-                .replace(/--.*$/gm, '')
-                .replace(/\/\*[\s\S]*?\*\//g, '')
                 // Remove null bytes
                 .replaceAll('\0', '')
         );

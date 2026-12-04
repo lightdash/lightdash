@@ -30,6 +30,7 @@ import {
     type TimestampDomain,
 } from '@lightdash/common';
 import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
+import { compileMetricQuery } from '../../queryCompiler';
 import {
     BuildQueryProps,
     CompiledQuery,
@@ -187,6 +188,35 @@ describe('field compilation errors', () => {
 });
 
 describe('filter compilation errors', () => {
+    it('preserves comment-like filter text inside its SQL literal', () => {
+        const query = buildQuery({
+            explore: EXPLORE,
+            compiledMetricQuery: {
+                ...METRIC_QUERY,
+                dimensions: ['table1_shared'],
+                metrics: [],
+                filters: {
+                    dimensions: {
+                        id: 'root',
+                        and: [
+                            {
+                                id: 'comment-like-filter',
+                                target: { fieldId: 'table1_shared' },
+                                operator: FilterOperator.EQUALS,
+                                values: ['A <--> B /* note */'],
+                            },
+                        ],
+                    },
+                },
+            },
+            warehouseSqlBuilder: warehouseClientMock,
+            intrinsicUserAttributes: {},
+            timezone: QUERY_BUILDER_UTC_TIMEZONE,
+        });
+
+        expect(query.query).toContain("'A <--> B /* note */'");
+    });
+
     it('rejects nested array values before warehouse execution', () => {
         const runQuery = vi.fn(warehouseClientMock.runQuery);
         const executeAsyncQuery = vi.fn(warehouseClientMock.executeAsyncQuery);
@@ -1789,6 +1819,211 @@ LIMIT 10`;
     });
 
     describe('Parameters', () => {
+        test('does not render Liquid in assembled filter values', () => {
+            const value =
+                'A{% assign _x = ld.query.fields %}{{ "raw" }}${ld.parameters.missing}';
+            const result = buildQuery({
+                explore: EXPLORE,
+                compiledMetricQuery: {
+                    ...METRIC_QUERY,
+                    dimensions: ['table1_shared'],
+                    metrics: [],
+                    filters: {
+                        dimensions: {
+                            id: 'root',
+                            and: [
+                                {
+                                    id: 'liquid-filter',
+                                    target: { fieldId: 'table1_shared' },
+                                    operator: FilterOperator.EQUALS,
+                                    values: [value],
+                                },
+                            ],
+                        },
+                    },
+                },
+                warehouseSqlBuilder: warehouseClientMock,
+                intrinsicUserAttributes: {},
+                timezone: QUERY_BUILDER_UTC_TIMEZONE,
+            });
+
+            expect(result.query).toContain(value);
+            expect([...result.missingParameterReferences]).toEqual(['missing']);
+        });
+
+        test.each([
+            [{ operator: FilterOperator.EQUALS }, ['p']],
+            [{ operator: FilterOperator.NULL }, []],
+            [{ operator: FilterOperator.NOT_NULL }, []],
+            [{ operator: FilterOperator.EQUALS, disabled: true }, []],
+        ])(
+            'reports missing parameters only for rendered filter values: %o',
+            (rule, missing) => {
+                const result = buildQuery({
+                    explore: EXPLORE,
+                    compiledMetricQuery: {
+                        ...METRIC_QUERY,
+                        filters: {
+                            dimensions: {
+                                id: 'root',
+                                and: [
+                                    {
+                                        id: 'parameter-filter',
+                                        target: { fieldId: 'table1_shared' },
+                                        values: ['${ld.parameters.p}'],
+                                        ...rule,
+                                    },
+                                    {
+                                        id: 'lookalike-filter',
+                                        target: { fieldId: 'table1_shared' },
+                                        operator: FilterOperator.EQUALS,
+                                        values: ['${ld.parameters.label}'],
+                                    },
+                                ],
+                            },
+                        },
+                    },
+                    warehouseSqlBuilder: warehouseClientMock,
+                    intrinsicUserAttributes: {},
+                    parameters: { label: 'doc.parameters.p}' },
+                    timezone: QUERY_BUILDER_UTC_TIMEZONE,
+                });
+
+                expect([...result.missingParameterReferences]).toEqual(missing);
+            },
+        );
+
+        test('reports missing parameters from the embedded totals source', () => {
+            const result = buildQuery({
+                explore: EXPLORE,
+                compiledMetricQuery: {
+                    ...METRIC_QUERY,
+                    filters: {
+                        tableCalculations: {
+                            id: 'root',
+                            and: [
+                                {
+                                    id: 'parameter-filter',
+                                    target: { fieldId: 'calc3' },
+                                    operator: FilterOperator.EQUALS,
+                                    values: ['${ld.parameters.p}'],
+                                },
+                            ],
+                        },
+                    },
+                },
+                warehouseSqlBuilder: warehouseClientMock,
+                intrinsicUserAttributes: {},
+                timezone: QUERY_BUILDER_UTC_TIMEZONE,
+                totalConfiguration: {
+                    kind: 'columnTotal',
+                    subtotalDimensions: undefined,
+                },
+            });
+
+            expect(result.query).toContain('source_rows AS (');
+            expect([...result.missingParameterReferences]).toEqual(['p']);
+        });
+
+        test('escapes a parameter used as a filter value once', () => {
+            const result = buildQuery({
+                explore: EXPLORE,
+                compiledMetricQuery: {
+                    ...METRIC_QUERY,
+                    dimensions: ['table1_shared'],
+                    metrics: [],
+                    filters: {
+                        dimensions: {
+                            id: 'root',
+                            and: [
+                                {
+                                    id: 'parameter-filter',
+                                    target: { fieldId: 'table1_shared' },
+                                    operator: FilterOperator.EQUALS,
+                                    values: ['${ld.parameters.name}'],
+                                },
+                            ],
+                        },
+                    },
+                },
+                warehouseSqlBuilder: warehouseClientMock,
+                intrinsicUserAttributes: {},
+                parameters: { name: "O'Brien" },
+                timezone: QUERY_BUILDER_UTC_TIMEZONE,
+            });
+
+            expect(result.query).toContain("IN ('O''Brien')");
+        });
+
+        test('does not render Liquid in custom metric filters or formulas', () => {
+            const value = 'A{% assign x = ld.query.fields %}{{ x }}';
+            const result = buildQuery({
+                explore: EXPLORE,
+                compiledMetricQuery: compileMetricQuery({
+                    explore: EXPLORE,
+                    metricQuery: {
+                        ...METRIC_QUERY,
+                        dimensions: ['table1_shared'],
+                        metrics: ['table1_custom'],
+                        sorts: [],
+                        additionalMetrics: [
+                            {
+                                name: 'custom',
+                                table: 'table1',
+                                type: MetricType.COUNT,
+                                sql: '${TABLE}.shared',
+                                filters: [
+                                    {
+                                        id: 'custom-filter',
+                                        target: { fieldRef: 'table1.shared' },
+                                        operator: FilterOperator.EQUALS,
+                                        values: [value],
+                                    },
+                                ],
+                            },
+                        ],
+                        tableCalculations: [
+                            {
+                                name: 'calc',
+                                displayName: 'calc',
+                                formula: `="${value}"`,
+                            },
+                        ],
+                    },
+                    warehouseSqlBuilder: warehouseClientMock,
+                    availableParameters: [],
+                }),
+                warehouseSqlBuilder: warehouseClientMock,
+                intrinsicUserAttributes: {},
+                timezone: QUERY_BUILDER_UTC_TIMEZONE,
+            });
+
+            expect(result.query).toContain(`IN ('${value}')`);
+            expect(result.query).toContain(`'${value}' AS "calc"`);
+        });
+
+        test('compares Liquid parameters as typed', () => {
+            const result = buildQuery({
+                explore: {
+                    ...EXPLORE,
+                    tables: {
+                        ...EXPLORE.tables,
+                        table1: {
+                            ...EXPLORE.tables.table1,
+                            sqlTable: `{% if ld.parameters.status == '{draft}' %}drafts{% else %}published{% endif %}`,
+                        },
+                    },
+                },
+                compiledMetricQuery: METRIC_QUERY,
+                warehouseSqlBuilder: warehouseClientMock,
+                intrinsicUserAttributes: {},
+                parameters: { status: '{draft}' },
+                timezone: QUERY_BUILDER_UTC_TIMEZONE,
+            });
+
+            expect(result.query).toContain('FROM drafts');
+        });
+
         test('Should build query with parameters in dimensions', () => {
             const exploreWithParameterDimension = {
                 ...EXPLORE,
@@ -4028,7 +4263,7 @@ describe('Escaping filters', () => {
                                         id: 'd69d3ba0-6ff5-4437-9ef3-4ed69006ea2e',
                                         target: { fieldId: 'table1_dim1' },
                                         operator: FilterOperator.EQUALS,
-                                        values: ['99) OR (1=1) --'],
+                                        values: ['{99}) OR (1=1) --'],
                                     },
                                 ],
                             },
@@ -4040,7 +4275,7 @@ describe('Escaping filters', () => {
                 }).query,
             ),
         ).toThrow(
-            'Invalid number value in filter: "99) OR (1=1) ". Expected a valid number.',
+            'Invalid number value in filter: "{99}) OR (1=1) --". Expected a valid number.',
         );
     });
 
@@ -4072,7 +4307,7 @@ describe('Escaping filters', () => {
             ),
         ).toContain(
             replaceWhitespace(
-                `WHERE (( ("table1".shared) IN ('\\\\'') OR (1=1) ') ))`,
+                `WHERE (( ("table1".shared) IN ('\\\\'') OR (1=1) --') ))`,
             ),
         );
     });

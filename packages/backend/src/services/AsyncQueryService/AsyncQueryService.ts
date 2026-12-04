@@ -142,6 +142,7 @@ import {
     TimeFrames,
     TrialExpiredError,
     UnexpectedServerError,
+    unmarkBraces,
     UserAccessControls,
     WarehouseClient,
     WarehouseConnectionError,
@@ -346,6 +347,7 @@ import {
     applyLimitToSqlQuery,
     hasBlockingTotalFilters,
     replaceUserAttributesAsStrings,
+    withValuesMarkedAsData,
 } from '../../utils/QueryBuilder/utils';
 import {
     assertQueryConnectionBinding,
@@ -16050,6 +16052,7 @@ export class AsyncQueryService extends ProjectService {
             applyLimitToSqlQuery({
                 sqlQuery: sqlWithParameters,
                 limit: undefined,
+                adapterType: warehouseClient.getAdapterType(),
             }),
             referenceCtes,
         )}`;
@@ -17033,7 +17036,7 @@ export class AsyncQueryService extends ProjectService {
                             sql,
                             intrinsicUserAttributes,
                             userAttributes,
-                            warehouseSqlBuilder,
+                            withValuesMarkedAsData(warehouseSqlBuilder),
                             { noWrap: true },
                         );
 
@@ -17059,7 +17062,7 @@ export class AsyncQueryService extends ProjectService {
 
                     const columns = await discoverColumns({
                         warehouseClient,
-                        sql: columnDiscoverySql,
+                        sql: unmarkBraces(columnDiscoverySql),
                         tags: queryTags,
                         projectUuid,
                         context,

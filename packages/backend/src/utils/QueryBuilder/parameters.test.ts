@@ -76,11 +76,7 @@ describe('replaceParameters', () => {
             'SELECT * FROM users WHERE status = ${lightdash.parameters.status}';
         const parameters = { status: ['active', 'pending'] };
 
-        const result = unsafeReplaceParametersAsRaw(
-            sql,
-            parameters,
-            mockSqlBuilder,
-        );
+        const result = unsafeReplaceParametersAsRaw(sql, parameters);
 
         expect(result.replacedSql).toBe(
             'SELECT * FROM users WHERE status = active, pending',
@@ -164,27 +160,58 @@ describe('safeReplaceParametersWithSqlBuilder', () => {
             mockSqlBuilder,
         );
 
-        // SnowflakeSqlBuilder doubles single quotes and removes SQL comments
         expect(result.replacedSql).toBe(
-            "SELECT * FROM users WHERE status IN ('active', 'pending''; DROP TABLE users; ')",
+            "SELECT * FROM users WHERE status IN ('active', 'pending''; DROP TABLE users; --')",
         );
+    });
+
+    it('does not interpret replacement tokens inside parameter values', () => {
+        const result = safeReplaceParametersWithSqlBuilder(
+            'SELECT ${ld.parameters.value}',
+            { value: "$' suffix" },
+            mockSqlBuilder,
+        );
+
+        expect(result.replacedSql).toBe("SELECT '$'' suffix'");
+    });
+
+    it('does not expand references inside parameter values', () => {
+        const sql = 'SELECT ${ld.parameters.a}, ${ld.parameters.b}';
+        const parameterValuesMap = {
+            a: 'x${ld.parameters.b}${ld.parameters.n}',
+            b: '{{ "y" }}',
+            n: 1,
+        };
+        const expected =
+            "SELECT 'x${ld.parameters.b}${ld.parameters.n}', '{{ \"y\" }}'";
+
+        expect(
+            safeReplaceParametersWithSqlBuilder(
+                sql,
+                parameterValuesMap,
+                mockSqlBuilder,
+            ).replacedSql,
+        ).toBe(expected);
+        expect(
+            safeReplaceParametersWithTypes({
+                sql,
+                parameterValuesMap,
+                parameterDefinitions: { n: { label: 'n', type: 'number' } },
+                sqlBuilder: mockSqlBuilder,
+            }).replacedSql,
+        ).toBe(expected);
     });
 });
 
 describe('unsafeReplaceParametersAsRaw', () => {
-    it('should properly escape parameters when using unsafeReplaceParametersAsRaw', () => {
+    it('leaves escaping to the caller', () => {
         const sql = 'SELECT * FROM users WHERE id = ${lightdash.parameters.id}';
         const parameters = { id: '1; DROP TABLE users; --' };
 
-        const result = unsafeReplaceParametersAsRaw(
-            sql,
-            parameters,
-            mockSqlBuilder,
-        );
+        const result = unsafeReplaceParametersAsRaw(sql, parameters);
 
-        // SnowflakeSqlBuilder removes SQL comments even when not using quotes
         expect(result.replacedSql).toBe(
-            'SELECT * FROM users WHERE id = 1; DROP TABLE users; ',
+            'SELECT * FROM users WHERE id = 1; DROP TABLE users; --',
         );
     });
 });
@@ -204,6 +231,18 @@ describe('safeReplaceParametersWithTypes', () => {
                 sqlBuilder: mockSqlBuilder,
             }),
         ).toThrowError(CompileError);
+    });
+
+    it('compares Liquid values as typed but keeps their output inert', () => {
+        const value = '{draft}${x}';
+        const reference = '${ld.parameters.a}';
+        expect(
+            safeReplaceParametersWithTypes({
+                sql: `{% if ld.parameters.a == '${value}' %}'{{ ld.parameters.b }}{% echo ld.parameters.b %}', ${reference}{% endif %}`,
+                parameterValuesMap: { a: value, b: reference },
+                sqlBuilder: mockSqlBuilder,
+            }).replacedSql,
+        ).toBe(`'${reference}${reference}', '${value}'`);
     });
 
     it('should not wrap number parameters in quotes', () => {

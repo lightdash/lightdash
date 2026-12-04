@@ -32,15 +32,10 @@ const mockWarehouseSqlBuilder = {
     getNullSafeEqualSql: defaultNullSafeEqualSql,
     getNullSafeEqualJoinSql: defaultNullSafeEqualSql,
     getStringQuoteChar: () => "'",
-    // Mirrors WarehouseBaseSqlBuilder.escapeString: double quotes, strip SQL
-    // comments, escape backslashes, drop null bytes.
+    // Mirrors WarehouseBaseSqlBuilder.escapeString: double quotes,
+    // escape backslashes, drop null bytes.
     escapeString: (v: string) =>
-        v
-            .replaceAll("'", "''")
-            .replace(/--.*$/gm, '')
-            .replace(/\/\*[\s\S]*?\*\//g, '')
-            .replaceAll('\\', '\\\\')
-            .replaceAll('\0', ''),
+        v.replaceAll("'", "''").replaceAll('\\', '\\\\').replaceAll('\0', ''),
 } as unknown as WarehouseSqlBuilder;
 
 const replaceWhitespace = (str: string) => str.replace(/\s+/g, ' ').trim();
@@ -1266,8 +1261,7 @@ describe('PivotQueryBuilder', () => {
             );
             const result = builder.toSql();
 
-            // Quote doubled and trailing -- comment stripped: payload is now an inert string literal.
-            expect(result).toContain("'completed''); DROP TABLE x;'");
+            expect(result).toContain("'completed''); DROP TABLE x;--'");
             expect(result).not.toContain("'completed'); DROP TABLE x;--");
         });
 

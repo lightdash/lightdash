@@ -216,10 +216,6 @@ export class ClickhouseSqlBuilder extends WarehouseBaseSqlBuilder {
         return SupportedDbtAdapter.CLICKHOUSE;
     }
 
-    getEscapeStringQuoteChar(): string {
-        return "'";
-    }
-
     getMetricSql(sql: string, metric: Metric): string {
         switch (metric.type) {
             case MetricType.PERCENTILE:
@@ -242,9 +238,6 @@ export class ClickhouseSqlBuilder extends WarehouseBaseSqlBuilder {
                 .replaceAll("'", "''")
                 // Escape backslashes
                 .replaceAll('\\', '\\\\')
-                // Remove SQL comments
-                .replace(/--.*$/gm, '')
-                .replace(/\/\*[\s\S]*?\*\//g, '')
                 // Remove null bytes
                 .replaceAll('\0', '')
         );
