@@ -1,5 +1,6 @@
 import {
     DbtProjectType,
+    WarehouseTypes,
     type DbtProjectConfig,
     type ProjectDbtSourceSummary,
 } from '@lightdash/common';
@@ -15,6 +16,8 @@ const compile = vi.hoisted(() => vi.fn());
 const activeJobState = vi.hoisted(() => ({
     activeJob: undefined as unknown,
     setIsJobsDrawerOpen: vi.fn(),
+    setActiveJobId: vi.fn(),
+    setQuietActiveJobId: vi.fn(),
 }));
 
 vi.mock('../../api');
@@ -284,6 +287,13 @@ const saveAndCompile = async (
     return requestBodies('PATCH', url)[0];
 };
 
+const githubAppInstalled: Record<string, Handler> = {
+    'GET /github/config': () => ({ enabled: true, installationId: '42' }),
+    'GET /github/repos/list': () => [
+        { name: 'analytics', ownerLogin: 'org', fullName: 'org/analytics' },
+    ],
+};
+
 const typeInto = async (
     user: ReturnType<typeof userEvent.setup>,
     field: HTMLElement,
@@ -327,6 +337,104 @@ describe('DbtSourcesPanel with individual source compile on', () => {
         expect(
             screen.queryByText('This project has no model sources yet.'),
         ).not.toBeInTheDocument();
+    });
+
+    describe('Hide refresh button on a project with no dbt connection of its own', () => {
+        const projectUrl = '/projects/project-uuid';
+        const savedProject = (hideRefreshButton: boolean) => ({
+            projectUuid: 'project-uuid',
+            name: 'Jaffle shop',
+            dbtConnection: { type: DbtProjectType.NONE, hideRefreshButton },
+            warehouseConnection: {
+                type: WarehouseTypes.POSTGRES,
+                host: 'warehouse.internal',
+                port: 5432,
+                dbname: 'analytics',
+                schema: 'public',
+            },
+            dbtVersion: 'v1.10',
+        });
+
+        it('shows the switch with the saved value and saves a change', async () => {
+            let saved = savedProject(false);
+            routeApi(() => [summary('marketing-uuid', 'marketing', false)], {
+                [`GET ${projectUrl}`]: () => saved,
+                [`PATCH ${projectUrl}`]: (body) => {
+                    saved = {
+                        ...saved,
+                        dbtConnection: (body as typeof saved).dbtConnection,
+                    };
+                    return { jobUuid: 'job-uuid' };
+                },
+            });
+            const user = userEvent.setup();
+            renderPanel();
+
+            const toggle = await screen.findByRole('switch', {
+                name: /^Hide refresh button in the app/,
+            });
+            expect(toggle).not.toBeChecked();
+
+            await user.click(toggle);
+
+            await waitFor(() =>
+                expect(requestBodies('PATCH', projectUrl)).toHaveLength(1),
+            );
+            expect(requestBodies('PATCH', projectUrl)[0]).toEqual(
+                expect.objectContaining({
+                    name: 'Jaffle shop',
+                    dbtConnection: {
+                        type: DbtProjectType.NONE,
+                        hideRefreshButton: true,
+                    },
+                    dbtVersion: 'v1.10',
+                    warehouseConnection: expect.objectContaining({
+                        type: WarehouseTypes.POSTGRES,
+                        host: 'warehouse.internal',
+                    }),
+                }),
+            );
+            await waitFor(() => expect(toggle).toBeChecked());
+            expect(activeJobState.setQuietActiveJobId).toHaveBeenCalledWith(
+                'job-uuid',
+                'project-uuid',
+            );
+        });
+
+        it('shows the switch on an empty source list', async () => {
+            routeApi(() => [], {
+                [`GET ${projectUrl}`]: () => savedProject(true),
+            });
+            renderPanel();
+
+            expect(
+                await screen.findByRole('switch', {
+                    name: /^Hide refresh button in the app/,
+                }),
+            ).toBeChecked();
+        });
+
+        it('disables the switch on a read-only page', async () => {
+            routeApi(() => [], {
+                [`GET ${projectUrl}`]: () => savedProject(true),
+            });
+            renderWithProviders(
+                <MemoryRouter>
+                    <DbtSourcesPanel
+                        project={project}
+                        primaryEditor={<div>{OLD_PROJECT_FORM}</div>}
+                        primaryConnection={noConnection}
+                        readOnly
+                    />
+                </MemoryRouter>,
+            );
+
+            expect(
+                await screen.findByRole('switch', {
+                    name: /^Hide refresh button in the app/,
+                }),
+            ).toBeDisabled();
+        });
     });
 
     it('shows only the sources when the first source was removed and others remain', async () => {
@@ -616,6 +724,30 @@ describe('DbtSourcesPanel with individual source compile on', () => {
                 within(newRow).getByRole('button', { name: /^dbt$/ }),
             ).toHaveFocus(),
         );
+    });
+
+    it('does not open the repository list by moving focus to it when GitHub is chosen', async () => {
+        routeApi(() => [], githubAppInstalled);
+        const user = userEvent.setup();
+        renderPanel();
+
+        const newRow = await startAdding(user, 'GitHub');
+        await within(newRow).findByRole('textbox', { name: /^Repository/ });
+        await user.click(
+            within(newRow).getByRole('button', { name: 'Change' }),
+        );
+        await user.click(
+            within(newRow).getByRole('button', { name: /^GitHub/ }),
+        );
+        const repository = await within(newRow).findByRole('textbox', {
+            name: /^Repository/,
+        });
+
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        expect(repository).not.toHaveFocus();
+        expect(
+            screen.queryByRole('option', { name: 'org/analytics' }),
+        ).not.toBeInTheDocument();
     });
 });
 
@@ -1302,6 +1434,94 @@ describe('DbtSourcesPanel with a source that the Lightdash CLI deploys', () => {
             ),
         );
         expect(compile).not.toHaveBeenCalled();
+    });
+
+    describe('Enter in a field inside the project form', () => {
+        const submitProject = vi.fn((event: { preventDefault: () => void }) =>
+            event.preventDefault(),
+        );
+
+        const renderPanelInProjectForm = () =>
+            renderWithProviders(
+                <MemoryRouter>
+                    <form onSubmit={submitProject}>
+                        <DbtSourcesPanel
+                            project={project}
+                            primaryEditor={<div>{OLD_PROJECT_FORM}</div>}
+                            primaryConnection={noConnection}
+                            primarySaveLabel="Save and compile"
+                        />
+                    </form>
+                </MemoryRouter>,
+            );
+
+        it('adds the CLI source and does not save the project', async () => {
+            routeApi(() => [], {
+                [`POST ${sourcesUrl}`]: (body) =>
+                    cliSummary('created-uuid', (body as { name: string }).name),
+            });
+            const user = userEvent.setup();
+            renderPanelInProjectForm();
+
+            const newRow = await startAddingCli(user, 'dbt');
+            await user.type(
+                within(newRow).getByLabelText(/^Name/),
+                'cli_models{Enter}',
+            );
+
+            await waitFor(() =>
+                expect(requestBodies('POST', sourcesUrl)).toEqual([
+                    {
+                        name: 'cli_models',
+                        dbtConnection: { type: DbtProjectType.NONE },
+                        warehouseLocation: noLocation,
+                    },
+                ]),
+            );
+            expect(submitProject).not.toHaveBeenCalled();
+        });
+
+        it('renames the CLI source and does not save the project', async () => {
+            const url = `${sourcesUrl}/cli-uuid`;
+            let listed = cliSummary('cli-uuid', 'cli_models');
+            routeApi(() => [listed], {
+                [`PATCH ${url}`]: (body) => {
+                    listed = cliSummary(
+                        'cli-uuid',
+                        (body as { name: string }).name,
+                    );
+                    return listed;
+                },
+            });
+            const user = userEvent.setup();
+            renderPanelInProjectForm();
+
+            const panel = await openRow('cli_models');
+            const name = within(panel).getByLabelText(/^Name/);
+            await user.clear(name);
+            await user.type(name, 'finance_cli{Enter}');
+
+            await waitFor(() =>
+                expect(requestBodies('PATCH', url)).toEqual([
+                    { name: 'finance_cli' },
+                ]),
+            );
+            expect(submitProject).not.toHaveBeenCalled();
+        });
+
+        it('does nothing when the CLI source name did not change', async () => {
+            routeApi(() => [cliSummary('cli-uuid', 'cli_models')]);
+            const user = userEvent.setup();
+            renderPanelInProjectForm();
+
+            const panel = await openRow('cli_models');
+            await user.type(within(panel).getByLabelText(/^Name/), '{Enter}');
+
+            expect(
+                requestBodies('PATCH', `${sourcesUrl}/cli-uuid`),
+            ).toHaveLength(0);
+            expect(submitProject).not.toHaveBeenCalled();
+        });
     });
 
     it('shows the note and the deploy command on a read-only CLI source', async () => {
