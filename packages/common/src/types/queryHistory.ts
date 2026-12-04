@@ -10,6 +10,8 @@ import type { LiveResultNotice } from './liveResultNotices';
 import type { MetricQuery } from './metricQuery';
 import type { ParametersValuesMap } from './parameters';
 import type { WarehouseTypes } from './projects';
+import type { IntrinsicUserAttributes } from './user';
+import type { UserAttributeValueMap } from './userAttributes';
 import type { WarehouseExecutionStats } from './warehouse';
 
 export interface IWarehouseQueryMetadata {
@@ -236,6 +238,16 @@ export type DuckdbExecutionSpec = {
     /** Set when the run was served from another run over the same result files. */
     cacheHit: boolean;
     refusal: { kind: 'row_cap' } | null;
+    /** An embed viewer's attributes the references were run with; absent on rows persisted before it. */
+    accessControlOverrides?: PersistedUserAccessControlOverrides | null;
+};
+
+export type PersistedUserAccessControlOverrides = {
+    userAttributeOverrides: UserAttributeValueMap;
+    /** Entries, so a key set to undefined (null here) survives JSON and fingerprints the same. */
+    intrinsicUserAttributeEntries:
+        | [keyof IntrinsicUserAttributes, string | null][]
+        | null;
 };
 
 /** Dashboard and tile are where the chart was shown, for tracing only; null when run outside a dashboard. */

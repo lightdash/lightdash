@@ -58,6 +58,7 @@ import type {
 import type { ComposerRunBinding } from '../ComposerChartService/ComposerRunBinding';
 import type { DocumentQueryContext } from '../DocumentService/DocumentQueryContext';
 import type { MeteredLiveSource } from '../QuerySourceService/live/calls';
+import type { UserAccessControlOverrides } from '../UserAttributesService/UserAttributeUtils';
 import type { MergedChartRun } from './MergedChartRun';
 import type { QueryPollingSource } from './queryPollingSource';
 
@@ -594,6 +595,8 @@ export type RunDuckdbQueryArgs = {
     authMethod?: QueryResultProducer['authMethod'];
     identityEnabled?: boolean | null;
     resultEntitlementFingerprint?: string | null;
+    /** Applied when its referenced results are checked, as they were run with them. */
+    accessControlOverrides: UserAccessControlOverrides;
     agentIdentity: AgentIdentityClaim | null;
     actor: QueryHistoryActor;
     /** Skip the lookup by result files and run regardless. */

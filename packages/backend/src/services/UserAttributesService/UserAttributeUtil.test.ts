@@ -1,3 +1,4 @@
+import { getResultEntitlementFingerprint } from '../../utils/queryResultProducer';
 import {
     EXPLORE_FILTERED_WITH_ACCESS_LEVEL_1_2,
     EXPLORE_FILTERED_WITH_ACCESS_LEVEL_1_2_3,
@@ -22,6 +23,9 @@ import {
     exploreHasFilteredAttribute,
     getFilteredExplore,
     hasUserAttribute,
+    persistUserAccessControlOverrides,
+    restoreUserAccessControlOverrides,
+    type UserAccessControlOverrides,
 } from './UserAttributeUtils';
 
 describe('doesExploreMatchUserAttributes', () => {
@@ -590,5 +594,49 @@ describe('applyUserAccessControlOverrides', () => {
                 intrinsicUserAttributeOverrides: {},
             }).intrinsicUserAttributes,
         ).toEqual({});
+    });
+});
+
+describe('persisted user access control overrides', () => {
+    const actor = {
+        userAttributes: { region: ['actor'] },
+        intrinsicUserAttributes: { email: 'actor@example.com' },
+    };
+    const roundTrip = (overrides: UserAccessControlOverrides) =>
+        restoreUserAccessControlOverrides(
+            JSON.parse(
+                JSON.stringify(persistUserAccessControlOverrides(overrides)),
+            ),
+        );
+    test.each<{ name: string; overrides: UserAccessControlOverrides }>([
+        { name: 'no overrides', overrides: {} },
+        {
+            name: 'a viewer email',
+            overrides: {
+                userAttributeOverrides: { region: ['viewer'] },
+                intrinsicUserAttributeOverrides: { email: 'v@example.com' },
+            },
+        },
+        {
+            name: 'a token without an email',
+            overrides: {
+                userAttributeOverrides: {},
+                intrinsicUserAttributeOverrides: { email: undefined },
+            },
+        },
+        {
+            name: 'no intrinsic attributes',
+            overrides: { intrinsicUserAttributeOverrides: {} },
+        },
+    ])('fingerprints the same after JSON with $name', ({ overrides }) => {
+        expect(
+            getResultEntitlementFingerprint(
+                applyUserAccessControlOverrides(actor, roundTrip(overrides)),
+            ),
+        ).toBe(
+            getResultEntitlementFingerprint(
+                applyUserAccessControlOverrides(actor, overrides),
+            ),
+        );
     });
 });

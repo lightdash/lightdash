@@ -6120,6 +6120,9 @@ export class AiAgentToolsService extends BaseService {
                     pageSize: limit,
                     // limit is already validated against the AI row limit
                     maxPageSize: limit,
+                    userAttributeOverrides: context.userAttributeOverrides,
+                    intrinsicUserAttributeOverrides:
+                        context.intrinsicUserAttributeOverrides,
                 });
 
             if (queryResults.status === QueryHistoryStatus.READY) {
@@ -6493,6 +6496,9 @@ export class AiAgentToolsService extends BaseService {
             aiAccessOnly: true,
             pageSize,
             maxPageSize: DEFAULT_COMPOSER_QUERY_MAX_LIMIT,
+            userAttributeOverrides: context.userAttributeOverrides,
+            intrinsicUserAttributeOverrides:
+                context.intrinsicUserAttributeOverrides,
         });
     }
 
