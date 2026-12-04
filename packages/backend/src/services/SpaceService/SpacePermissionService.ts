@@ -230,6 +230,18 @@ export class SpacePermissionService extends BaseService {
         );
     }
 
+    async canNonActorView(
+        user: SessionUser,
+        spaceUuid: string,
+    ): Promise<boolean> {
+        const access = await this.resolveAccess(user.userUuid, {
+            type: 'space',
+            spaceUuid,
+        });
+        // eslint-disable-next-line lightdash/no-direct-ability-check -- This user is not the actor, so the audit log must not record them as one
+        return user.ability.can('view', subject('Space', access));
+    }
+
     /**
      * Gets the accessible space uuids for a given action and user
      * @param action - The action to check permissions for

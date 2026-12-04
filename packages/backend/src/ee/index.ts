@@ -2073,6 +2073,8 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                 aiUsageLedgerModel: context.models.getAiUsageLedgerModel(),
                 learnSandboxService:
                     context.serviceRepository.getLearnSandboxService(),
+                notificationsService:
+                    context.serviceRepository.getNotificationService(),
                 composerChartService:
                     context.serviceRepository.getComposerChartService(),
                 managedAgentService:

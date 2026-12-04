@@ -4,6 +4,8 @@ import {
     DashboardDAO,
     ForbiddenError,
     InvalidUser,
+    NotificationCategory,
+    notificationEventKeySchema,
     SessionUser,
     type UUID,
 } from '@lightdash/common';
@@ -15,6 +17,7 @@ import { DashboardModel } from '../../models/DashboardModel/DashboardModel';
 import { NotificationsModel } from '../../models/NotificationsModel/NotificationsModel';
 import { UserModel } from '../../models/UserModel';
 import { BaseService } from '../BaseService';
+import type { NotificationsService } from '../NotificationsService/NotificationsService';
 import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 
 type CommentServiceArguments = {
@@ -23,6 +26,7 @@ type CommentServiceArguments = {
     dashboardModel: DashboardModel;
     commentModel: CommentModel;
     notificationsModel: NotificationsModel;
+    notificationsService: Pick<NotificationsService, 'raise'>;
     userModel: UserModel;
     spacePermissionService: SpacePermissionService;
 };
@@ -38,6 +42,8 @@ export class CommentService extends BaseService {
 
     notificationsModel: NotificationsModel;
 
+    notificationsService: CommentServiceArguments['notificationsService'];
+
     userModel: UserModel;
 
     spacePermissionService: SpacePermissionService;
@@ -48,6 +54,7 @@ export class CommentService extends BaseService {
         dashboardModel,
         commentModel,
         notificationsModel,
+        notificationsService,
         userModel,
         spacePermissionService,
     }: CommentServiceArguments) {
@@ -57,6 +64,7 @@ export class CommentService extends BaseService {
         this.dashboardModel = dashboardModel;
         this.commentModel = commentModel;
         this.notificationsModel = notificationsModel;
+        this.notificationsService = notificationsService;
         this.userModel = userModel;
         this.spacePermissionService = spacePermissionService;
     }
@@ -78,33 +86,39 @@ export class CommentService extends BaseService {
         }
     }
 
+    /** Does not cover the dashboard's space: check that too. */
+    static canNonActorViewComments(
+        user: SessionUser,
+        {
+            organizationUuid,
+            projectUuid,
+        }: { organizationUuid: UUID; projectUuid: UUID },
+    ): boolean {
+        // eslint-disable-next-line lightdash/no-direct-ability-check -- This user is not the actor, so the audit log must not record them as one
+        return user.ability.can(
+            'view',
+            subject('DashboardComments', { organizationUuid, projectUuid }),
+        );
+    }
+
     private async canReadComments(
         userUuid: UUID,
         dashboard: DashboardDAO,
     ): Promise<boolean> {
         try {
-            const { organizationUuid, projectUuid, spaceUuid } = dashboard;
             const user = await this.userModel.findSessionUserAndOrgByUuid(
                 userUuid,
-                organizationUuid,
+                dashboard.organizationUuid,
             );
-            const spaceAccess = await this.spacePermissionService.resolveAccess(
-                userUuid,
-                { type: 'space', spaceUuid },
+            const canViewSpace =
+                await this.spacePermissionService.canNonActorView(
+                    user,
+                    dashboard.spaceUuid,
+                );
+            return (
+                CommentService.canNonActorViewComments(user, dashboard) &&
+                canViewSpace
             );
-
-            /* eslint-disable lightdash/no-direct-ability-check -- This user is not the actor, so the audit log must not record them as one */
-            const canViewComments = user.ability.can(
-                'view',
-                subject('DashboardComments', { organizationUuid, projectUuid }),
-            );
-            const canViewSpace = user.ability.can(
-                'view',
-                subject('Space', spaceAccess),
-            );
-            /* eslint-enable lightdash/no-direct-ability-check */
-
-            return canViewComments && canViewSpace;
         } catch (error) {
             if (error instanceof InvalidUser) return false;
             throw error;
@@ -239,6 +253,24 @@ export class CommentService extends BaseService {
             comment,
             dashboard,
             dashboardTileUuid,
+        });
+
+        await this.notificationsService.raise({
+            category: NotificationCategory.COMMENTS,
+            type: 'created',
+            eventKey: notificationEventKeySchema.parse(comment.commentId),
+            organizationUuid: dashboard.organizationUuid,
+            projectUuid: dashboard.projectUuid,
+            actorUserUuid: user.userUuid,
+            subject: {
+                kind: 'dashboardTile',
+                dashboardUuid: dashboard.uuid,
+                dashboardTileUuid,
+            },
+            source: { commentUuid: comment.commentId },
+            recipients: Object.fromEntries(
+                comment.mentions.map((userUuid) => [userUuid, 'mention']),
+            ),
         });
 
         return comment.commentId;

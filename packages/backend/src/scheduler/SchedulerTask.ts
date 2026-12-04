@@ -233,6 +233,7 @@ import { EmailWhitelabelService } from '../services/EmailWhitelabelService/Email
 import { ExcelService } from '../services/ExcelService/ExcelService';
 import { WorkbookExportHelper } from '../services/ExcelService/WorkbookExportHelper';
 import { LearnSandboxService } from '../services/LearnSandboxService/LearnSandboxService';
+import type { NotificationsService } from '../services/NotificationsService/NotificationsService';
 import { resolveOrganizationExportLimits } from '../services/OrganizationSettingsService/resolveExportLimits';
 import { PersistentDownloadFileService } from '../services/PersistentDownloadFileService/PersistentDownloadFileService';
 import {
@@ -335,6 +336,7 @@ export type SchedulerTaskArguments = {
     agentConnectionApprovalRequestModel: AgentConnectionApprovalRequestModel;
     aiUsageLedgerModel: AiUsageLedgerModel;
     learnSandboxService: LearnSandboxService;
+    notificationsService: NotificationsService;
 };
 
 /**
@@ -672,6 +674,8 @@ export default class SchedulerTask {
 
     protected readonly learnSandboxService: LearnSandboxService;
 
+    protected readonly notificationsService: NotificationsService;
+
     protected readonly composerChartService: ComposerChartService;
 
     private readonly getAgentConnectionGrantService: SchedulerTaskArguments['getAgentConnectionGrantService'];
@@ -716,6 +720,7 @@ export default class SchedulerTask {
             args.agentConnectionApprovalRequestModel;
         this.aiUsageLedgerModel = args.aiUsageLedgerModel;
         this.learnSandboxService = args.learnSandboxService;
+        this.notificationsService = args.notificationsService;
         this.composerChartService = args.composerChartService;
     }
 
