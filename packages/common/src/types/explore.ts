@@ -113,10 +113,15 @@ export type SkippedJoin = {
     sources: SkippedJoinSource[];
 };
 
+export type KeptFromRefresh = {
+    since: string;
+};
+
 export type InlineError = {
     type: InlineErrorType;
     message: string;
     skippedJoin?: SkippedJoin;
+    keptFromRefresh?: KeptFromRefresh;
 };
 
 export type PreAggregateSource = {

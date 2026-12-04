@@ -1,5 +1,6 @@
 import {
     ExploreType,
+    InlineErrorType,
     isExploreError,
     type Explore,
     type ExploreError,
@@ -10,6 +11,7 @@ import {
     CachedExploreStagingTableName,
     CachedExploreTableName,
 } from '../../database/entities/projects';
+import { accessRuleChanges } from './keptExploreAccessRules';
 
 export type FailedDbtSource = {
     sourceUuid: string;
@@ -98,40 +100,78 @@ const preAggregateSourceName = (
         ? explore.preAggregateSource?.sourceExploreName
         : undefined;
 
-export const planKeptJoiningExplores = ({
-    staged,
-    saved,
-    failedSources,
-}: {
-    staged: readonly (Explore | ExploreError)[];
-    saved: readonly (Explore | ExploreError)[];
-    failedSources: readonly FailedDbtSource[];
-}): {
-    kept: KeptJoiningExplore[];
-    carriedNames: string[];
-    stagedNames: string[];
-} => {
-    const kept = exploresToKeepForFailedJoins({
-        compiled: staged,
-        saved: new Map(saved.map((explore) => [explore.name, explore])),
-        failedSources,
-    });
-    const keptNames = new Set(kept.map(({ name }) => name));
-    const isKeptOrItsPreAggregate = (explore: Explore | ExploreError) => {
-        const parentName = preAggregateSourceName(explore);
-        return (
-            keptNames.has(explore.name) ||
-            (parentName !== undefined && keptNames.has(parentName))
-        );
-    };
+export type JoiningExploreConnections = {
+    staged: ReadonlyMap<string, string | null>;
+    saved: ReadonlyMap<string, string | null>;
+};
+
+type RefusedJoiningExplore = KeptJoiningExplore & { reasons: string[] };
+
+const failedJoinsText = (joins: KeptJoiningExplore['joins']): string =>
+    joins
+        .map(
+            ({ joinName, sourceName }) =>
+                `join "${joinName}" until source "${sourceName}" compiles again`,
+        )
+        .join(', ');
+
+export const refusedJoiningExploreWarning = ({
+    name,
+    joins,
+    reasons,
+}: RefusedJoiningExplore): string =>
+    `Explore "${name}" is not kept from the last successful refresh because ${reasons.join(
+        ' and ',
+    )}. It is saved without ${failedJoinsText(joins)}.`;
+
+const refusalReasons = (
+    saved: Explore,
+    compiled: Explore,
+    connections: JoiningExploreConnections,
+): string[] => {
+    const ruleChanges = accessRuleChanges(saved, compiled);
+    return [
+        ...(ruleChanges.length > 0
+            ? [`its access rules changed: ${ruleChanges.join(', ')}`]
+            : []),
+        ...((connections.staged.get(compiled.name) ?? null) !==
+        (connections.saved.get(saved.name) ?? null)
+            ? ['it now runs on another warehouse connection']
+            : []),
+    ];
+};
+
+const keptSinceText = (since: string): string =>
+    `${since.slice(0, 16).replace('T', ' ')} UTC`;
+
+export const withKeptExploreWarning = (
+    { name, joins }: KeptJoiningExplore,
+    saved: Explore,
+    keptAt: Date,
+): Explore => {
+    const since =
+        saved.warnings?.find(({ keptFromRefresh }) => keptFromRefresh)
+            ?.keptFromRefresh?.since ?? keptAt.toISOString();
     return {
-        kept,
-        carriedNames: saved
-            .filter(isKeptOrItsPreAggregate)
-            .map(({ name }) => name),
-        stagedNames: staged
-            .filter(isKeptOrItsPreAggregate)
-            .map(({ name }) => name),
+        ...saved,
+        warnings: [
+            ...(saved.warnings ?? []).filter(
+                ({ keptFromRefresh }) => keptFromRefresh === undefined,
+            ),
+            {
+                type: InlineErrorType.MISSING_TABLE,
+                message: [
+                    `Explore "${name}" is kept from the last successful refresh before ${keptSinceText(
+                        since,
+                    )}.`,
+                    ...joins.map(
+                        ({ joinName, sourceName }) =>
+                            `Join "${joinName}" needs source "${sourceName}", which failed in the last refresh.`,
+                    ),
+                ].join(' '),
+                keptFromRefresh: { since },
+            },
+        ],
     };
 };
 
@@ -147,15 +187,145 @@ export const keptJoiningExploreWarning = ({
         ),
     ].join(' ');
 
+export const planKeptJoiningExplores = ({
+    staged,
+    saved,
+    failedSources,
+    connections,
+    keptAt,
+}: {
+    staged: readonly (Explore | ExploreError)[];
+    saved: readonly (Explore | ExploreError)[];
+    failedSources: readonly FailedDbtSource[];
+    connections: JoiningExploreConnections;
+    keptAt: Date;
+}): {
+    kept: KeptJoiningExplore[];
+    keptExplores: Explore[];
+    refusedExplores: Explore[];
+    carriedNames: string[];
+    stagedNames: string[];
+    warnings: string[];
+} => {
+    const savedByName = new Map(
+        saved.map((explore) => [explore.name, explore]),
+    );
+    const stagedByName = new Map(
+        staged.map((explore) => [explore.name, explore]),
+    );
+    const candidates = exploresToKeepForFailedJoins({
+        compiled: staged,
+        saved: savedByName,
+        failedSources,
+    });
+    const kept: { plan: KeptJoiningExplore; saved: Explore }[] = [];
+    const refused: { plan: RefusedJoiningExplore; compiled: Explore }[] = [];
+    candidates.forEach((candidate) => {
+        const savedExplore = savedByName.get(candidate.name);
+        const compiledExplore = stagedByName.get(candidate.name);
+        if (
+            savedExplore === undefined ||
+            isExploreError(savedExplore) ||
+            compiledExplore === undefined ||
+            isExploreError(compiledExplore)
+        )
+            return;
+        const reasons = refusalReasons(
+            savedExplore,
+            compiledExplore,
+            connections,
+        );
+        if (reasons.length > 0)
+            refused.push({
+                plan: { ...candidate, reasons },
+                compiled: compiledExplore,
+            });
+        else kept.push({ plan: candidate, saved: savedExplore });
+    });
+    const keptNames = new Set(kept.map(({ plan }) => plan.name));
+    const isKeptOrItsPreAggregate = (explore: Explore | ExploreError) => {
+        const parentName = preAggregateSourceName(explore);
+        return (
+            keptNames.has(explore.name) ||
+            (parentName !== undefined && keptNames.has(parentName))
+        );
+    };
+    const refusedWarnings = refused.map(({ plan }) =>
+        refusedJoiningExploreWarning(plan),
+    );
+    return {
+        kept: kept.map(({ plan }) => plan),
+        keptExplores: kept.map(({ plan, saved: savedExplore }) =>
+            withKeptExploreWarning(plan, savedExplore, keptAt),
+        ),
+        refusedExplores: refused.map(({ compiled }, index) => ({
+            ...compiled,
+            warnings: [
+                ...(compiled.warnings ?? []),
+                {
+                    type: InlineErrorType.MISSING_TABLE,
+                    message: refusedWarnings[index],
+                },
+            ],
+        })),
+        carriedNames: saved
+            .filter(isKeptOrItsPreAggregate)
+            .map(({ name }) => name),
+        stagedNames: staged
+            .filter(isKeptOrItsPreAggregate)
+            .map(({ name }) => name),
+        warnings: [
+            ...kept.map(({ plan }) => keptJoiningExploreWarning(plan)),
+            ...refusedWarnings,
+        ],
+    };
+};
+
+const updateStagedExplores = async (
+    trx: Knex.Transaction,
+    projectUuid: string,
+    saveUuid: string,
+    explores: readonly Explore[],
+): Promise<void> => {
+    await explores.reduce(async (previous, explore) => {
+        await previous;
+        await trx(CachedExploreStagingTableName)
+            .where({
+                save_uuid: saveUuid,
+                project_uuid: projectUuid,
+                name: explore.name,
+            })
+            .update({ explore: JSON.stringify(explore) });
+    }, Promise.resolve());
+};
+
+export const writeKeptExploreWarnings = (
+    trx: Knex.Transaction,
+    projectUuid: string,
+    saveUuid: string,
+    keptExplores: readonly Explore[],
+    carriedNames: readonly string[],
+): Promise<void> =>
+    updateStagedExplores(
+        trx,
+        projectUuid,
+        saveUuid,
+        keptExplores.filter(({ name }) => carriedNames.includes(name)),
+    );
+
 export const keepExploresJoiningFailedSources = async (
     trx: Knex.Transaction,
     projectUuid: string,
     saveUuid: string,
     staged: readonly (Explore | ExploreError)[],
     failedSources: readonly FailedDbtSource[],
+    stagedConnections: ReadonlyMap<string, string | null>,
+    keptAt: Date,
 ): Promise<{
     carriedNames: string[];
     stagedNames: string[];
+    keptExplores: Explore[];
+    refusedExplores: Explore[];
     warnings: string[];
 }> => {
     const candidateNames = staged
@@ -165,12 +335,21 @@ export const keepExploresJoiningFailedSources = async (
         )
         .map(({ name }) => name);
     if (candidateNames.length === 0)
-        return { carriedNames: [], stagedNames: [], warnings: [] };
+        return {
+            carriedNames: [],
+            stagedNames: [],
+            keptExplores: [],
+            refusedExplores: [],
+            warnings: [],
+        };
     const savedRows = await trx(CachedExploreTableName)
-        .select<{ name: string; explore: Explore | ExploreError }[]>(
-            'name',
-            'explore',
-        )
+        .select<
+            {
+                name: string;
+                explore: Explore | ExploreError;
+                warehouse_connection_uuid: string | null;
+            }[]
+        >('name', 'explore', 'warehouse_connection_uuid')
         .where('project_uuid', projectUuid)
         .where((query) => {
             void query
@@ -184,15 +363,33 @@ export const keepExploresJoiningFailedSources = async (
         staged,
         saved: savedRows.map(({ name, explore }) => ({ ...explore, name })),
         failedSources,
+        connections: {
+            staged: stagedConnections,
+            saved: new Map(
+                savedRows.map((row) => [
+                    row.name,
+                    row.warehouse_connection_uuid,
+                ]),
+            ),
+        },
+        keptAt,
     });
     if (plan.stagedNames.length > 0)
         await trx(CachedExploreStagingTableName)
             .where({ save_uuid: saveUuid, project_uuid: projectUuid })
             .whereIn('name', plan.stagedNames)
             .delete();
+    await updateStagedExplores(
+        trx,
+        projectUuid,
+        saveUuid,
+        plan.refusedExplores,
+    );
     return {
         carriedNames: plan.carriedNames,
         stagedNames: plan.stagedNames,
-        warnings: plan.kept.map(keptJoiningExploreWarning),
+        keptExplores: plan.keptExplores,
+        refusedExplores: plan.refusedExplores,
+        warnings: plan.warnings,
     };
 };

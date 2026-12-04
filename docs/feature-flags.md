@@ -758,8 +758,21 @@ is also true when the explore has other joins that still work. The refresh
 result gets a warning that names the explore, the join and the failed source,
 and says that the explore is from the last successful refresh. The kept
 explore and its pre-aggregate explores are saved in the same way as the
-explores of the failed source. While the source fails, an edit to the model of
-the kept explore does not show. The first refresh after the source compiles
+explores of the failed source. The kept explore also gets a warning of its own,
+so the Explore page shows it as out of date. The warning gives the time of the
+first refresh that kept the explore, and later refreshes that keep it again
+keep that time. While the source fails, an edit to the model of the kept
+explore does not show, with two exceptions. First, the refresh keeps the saved
+explore only when the rules that limit who reads it and which rows they read
+are the same in the saved explore and in the new compile. These rules are, for
+each table of both explores: the required attributes and any attributes of the
+table and of each of its dimensions and metrics, the SQL filter, the required
+and default filters, the SQL of the table, and the SQL of a field or a join
+condition that reads a user attribute. Second, the refresh keeps the saved
+explore only when the new compile runs on the warehouse connection of the
+saved explore. In both cases the refresh uses the new explore without the
+join, and a warning on the explore and in the refresh result says which rule
+or the connection changed. The first refresh after the source compiles
 again compiles the explore as usual. When no saved explore has the name, or
 the saved explore does not have the join, the refresh uses the new explore
 without the join. The saved join must have the same alias, the same model and

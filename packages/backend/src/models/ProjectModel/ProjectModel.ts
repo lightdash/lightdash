@@ -288,7 +288,10 @@ import {
     type ExploreNaming,
 } from './exploreNameAllocation';
 import { validateExplorePublication } from './explorePublication';
-import { keepExploresJoiningFailedSources } from './exploresJoiningFailedSources';
+import {
+    keepExploresJoiningFailedSources,
+    writeKeptExploreWarnings,
+} from './exploresJoiningFailedSources';
 import { normalizeStoredDbtConnection } from './normalizeStoredDbtConnection';
 import {
     planPlainExploreNameOwners,
@@ -5135,8 +5138,27 @@ export class ProjectModel {
                                       saveUuid,
                                       named.explores,
                                       naming.failedSources,
+                                      stagedBindings,
+                                      new Date(),
                                   )
                                 : null;
+                        if (named && keptJoining?.refusedExplores.length) {
+                            const refusedByName = new Map(
+                                keptJoining.refusedExplores.map((explore) => [
+                                    explore.name,
+                                    explore,
+                                ]),
+                            );
+                            named.explores.splice(
+                                0,
+                                named.explores.length,
+                                ...named.explores.map(
+                                    (explore) =>
+                                        refusedByName.get(explore.name) ??
+                                        explore,
+                                ),
+                            );
+                        }
                         if (named && keptJoining?.stagedNames.length) {
                             const dropped = new Set(keptJoining.stagedNames);
                             const remaining = named.explores.filter(
@@ -5167,6 +5189,14 @@ export class ProjectModel {
                                 named?.activeSourceUuids,
                                 [...carriedSources.keys()],
                                 keptJoining?.carriedNames,
+                            );
+                        if (keptJoining?.keptExplores.length)
+                            await writeKeptExploreWarnings(
+                                trx,
+                                projectUuid,
+                                saveUuid,
+                                keptJoining.keptExplores,
+                                carriedResult,
                             );
                         const managedResult = await trx.raw<{
                             rows: { name: string }[];
