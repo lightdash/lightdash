@@ -113,16 +113,20 @@ describe('DuckLake sessions', () => {
                 `CALL ducklake_add_data_files('lake', 'existing', '${file}')`,
             ]);
         };
-        const read = async () =>
-            (await client.runQuery('SELECT n FROM lake.existing ORDER BY n'))
-                .rows;
+        // The file is opened late, when rows have already been streamed
+        const count = async () => {
+            const { rows } = await client.runQuery(
+                'SELECT i FROM range(500000) t(i) UNION ALL SELECT n FROM lake.existing',
+            );
+            return rows.length;
+        };
         await register(1);
-        expect(await read()).toEqual([{ n: 1 }]);
+        expect(await count()).toBe(500001);
         await register(2);
-        expect(await Promise.all([read(), read(), read()])).toEqual(
-            Array(3).fill([{ n: 1 }, { n: 2 }]),
-        );
-    });
+        expect(await Promise.all([count(), count(), count()])).toEqual([
+            500002, 500002, 500002,
+        ]);
+    }, 60_000);
 
     it('still spills to disk under the memory limit', async () => {
         const { rows } = await createClient(

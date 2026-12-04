@@ -549,15 +549,28 @@ const BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN =
 // Matched against DuckDB's parse tree. These read paths, run SQL held in a
 // string, or write log files. `histogram` is also an aggregate, which stays.
 const BLOCKED_DUCKLAKE_FUNCTION_PATTERN =
-    /"function_name":"(?:sqlite_\w+|postgres_\w+|read_(?:blob|csv|duckdb|json|ndjson|parquet|text)\w*|parquet_(?:scan|schema|bloom_probe|\w*metadata)|sniff_csv|ducklake_add_data_files|query(?:_table)?|json_(?:execute_serialized_sql|serialize_plan)|enable_(?:logging|profiling)|histogram_values)"|"function":\{[^{}]*"function_name":"histogram"/i;
+    /"function_name":"(?:sqlite_\w+|postgres_\w+|read_(?:blob|csv(?:_auto)?|duckdb|(?:nd)?json(?:_auto|_objects(?:_auto)?)?|parquet|text)|parquet_(?:scan|schema|bloom_probe|\w*metadata)|sniff_csv|ducklake_add_data_files|query(?:_table)?|json_(?:execute_serialized_sql|serialize_plan)|enable_(?:logging|profiling)|histogram_values)"|"function":\{[^{}]*"function_name":"histogram"/i;
 
 // Absolute paths and URLs. DuckDB 1.5 does not resolve `..` in URLs when it
 // checks allowed directories.
 const BLOCKED_DUCKLAKE_TABLE_PATTERN =
     /"(?:catalog|schema|table)_name":"(?:\w+:)?\//i;
 
-const DUCKLAKE_FILE_NOT_ALLOWED_PATTERN =
-    /Cannot access file .* disabled by configuration/s;
+// Tables can include existing files from other storage. User SQL cannot name a
+// URL, so these only serve the catalog's own tables.
+const DUCKLAKE_STORAGE_SCHEMES = [
+    's3://',
+    's3a://',
+    's3n://',
+    'r2://',
+    'gs://',
+    'gcs://',
+    'az://',
+    'azure://',
+    'abfss://',
+    'hf://',
+    'https://',
+];
 
 const BLOCKED_USER_SQL_FILE_TABLE_PATTERN = /\b(?:from|join)\s+'[^']*'/i;
 
@@ -672,6 +685,11 @@ const resolveEmbeddedDatabasePath = (
 
 export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMotherduckCredentials> {
     private static readonly sharedInstances = new Map<string, DuckdbInstance>();
+
+    private static readonly sharedInstanceDucklakeFiles = new Map<
+        string,
+        string | null
+    >();
 
     private static readonly sharedInstanceResourceLimits = new Map<
         string,
@@ -1199,38 +1217,61 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         }
     }
 
+    /** Data files that a DuckLake catalog lists by absolute path. */
+    private static registeredDucklakeFilesSql(
+        ducklake: CreateDuckdbDucklakeCredentials,
+    ): string {
+        const metadata = DuckdbWarehouseClient.ducklakeMetadata(ducklake);
+        return `(
+            SELECT data_file_id AS id, path FROM ${metadata}.ducklake_data_file WHERE path_is_relative = false
+            UNION ALL
+            SELECT delete_file_id, path FROM ${metadata}.ducklake_delete_file WHERE path_is_relative = false
+        )`;
+    }
+
+    private static ducklakeMetadata({
+        catalogAlias,
+    }: CreateDuckdbDucklakeCredentials): string {
+        return DuckdbWarehouseClient.quoteIdent(
+            `__ducklake_metadata_${catalogAlias ?? 'ducklake'}`,
+        );
+    }
+
+    private static async getNewestRegisteredDucklakeFile(
+        db: DuckdbConnection,
+        ducklake: CreateDuckdbDucklakeCredentials,
+    ): Promise<string | null> {
+        const result = await db.run(
+            `SELECT max(id)::VARCHAR AS id FROM ${DuckdbWarehouseClient.registeredDucklakeFilesSql(ducklake)}`,
+        );
+        const [row] = await result.getRowObjects();
+        return row?.id ?? null;
+    }
+
     /**
-     * Limit a DuckLake instance to its data path and registered data files,
-     * plus the catalog and temp files DuckDB allows itself. Runs last in
-     * bootstrap.
+     * Limit a DuckLake instance to its data path and registered files, plus
+     * the catalog and temp files DuckDB allows itself. Runs last in bootstrap.
      */
     private static async restrictToDucklake(
         db: DuckdbConnection,
-        { catalogAlias, dataPath }: CreateDuckdbDucklakeCredentials,
+        ducklake: CreateDuckdbDucklakeCredentials,
     ): Promise<void> {
-        const metadata = DuckdbWarehouseClient.quoteIdent(
-            `__ducklake_metadata_${catalogAlias ?? 'ducklake'}`,
-        );
+        const { type } = ducklake.dataPath;
         if (
-            dataPath.type === DucklakeDataPathType.S3 ||
-            dataPath.type === DucklakeDataPathType.GCS
+            type === DucklakeDataPathType.S3 ||
+            type === DucklakeDataPathType.GCS
         ) {
             // A path only names a file; its query string cannot change the secret's settings
             await db.run('SET GLOBAL s3_url_compatibility_mode = true;');
         }
-        // The catalog knows its data path, and the files tables use from elsewhere
         await db.run(
             `SET VARIABLE directories = (
-                SELECT list(value) FROM ${metadata}.ducklake_metadata WHERE key = 'data_path'
-            );`,
+                SELECT list(value) FROM ${DuckdbWarehouseClient.ducklakeMetadata(ducklake)}.ducklake_metadata WHERE key = 'data_path'
+            ) || [${DUCKLAKE_STORAGE_SCHEMES.map((scheme) => `'${scheme}'`).join(', ')}];`,
         );
         await db.run(
             `SET VARIABLE files = (
-                SELECT coalesce(list(DISTINCT path), []) FROM (
-                    SELECT path, path_is_relative FROM ${metadata}.ducklake_data_file
-                    UNION ALL
-                    SELECT path, path_is_relative FROM ${metadata}.ducklake_delete_file
-                ) WHERE NOT path_is_relative
+                SELECT coalesce(list(DISTINCT path), []) FROM ${DuckdbWarehouseClient.registeredDucklakeFilesSql(ducklake)}
             );`,
         );
         await db.run("SET allowed_directories = getvariable('directories');");
@@ -1373,6 +1414,14 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         await DuckdbWarehouseClient.hardenInstance(db);
 
         if (client.ducklakeConfig) {
+            // Read before the file list, so a file added in between is picked up next time
+            DuckdbWarehouseClient.sharedInstanceDucklakeFiles.set(
+                client.getRequiredInstanceCacheKey(),
+                await DuckdbWarehouseClient.getNewestRegisteredDucklakeFile(
+                    db,
+                    client.ducklakeConfig,
+                ),
+            );
             await DuckdbWarehouseClient.restrictToDucklake(
                 db,
                 client.ducklakeConfig,
@@ -2887,7 +2936,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             }
 
             if (this.ducklakeConfig) {
-                return await this.withDucklakeSession(callback, retryable);
+                return await this.withDucklakeSession(
+                    this.ducklakeConfig,
+                    callback,
+                );
             }
 
             if (this.instanceCacheKey) {
@@ -2900,33 +2952,36 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         }
     }
 
-    /** A file registered after the shared instance started needs a new instance. */
+    /**
+     * An instance cannot open local files registered after it started, so a
+     * newer one replaces it first. Errors would be too late: a stream can end
+     * early without one.
+     */
     private async withDucklakeSession<T>(
+        ducklake: CreateDuckdbDucklakeCredentials,
         callback: (db: DuckdbConnection) => Promise<T>,
-        retryable: () => boolean,
     ): Promise<T> {
         const cacheKey = this.getRequiredInstanceCacheKey();
         const instance = DuckdbWarehouseClient.sharedInstances.get(cacheKey);
-        try {
-            return await this.withSharedSession(callback);
-        } catch (error) {
+        if (instance && ducklake.dataPath.type === DucklakeDataPathType.LOCAL) {
+            const newestFile = await this.withSharedSession((db) =>
+                DuckdbWarehouseClient.getNewestRegisteredDucklakeFile(
+                    db,
+                    ducklake,
+                ),
+            );
             if (
-                !instance ||
-                !retryable() ||
-                !DUCKLAKE_FILE_NOT_ALLOWED_PATTERN.test(getErrorMessage(error))
-            ) {
-                throw error;
-            }
-            if (
-                DuckdbWarehouseClient.sharedInstances.get(cacheKey) === instance
-            ) {
-                await DuckdbWarehouseClient.clearSharedInstance(
+                DuckdbWarehouseClient.sharedInstances.get(cacheKey) ===
+                    instance &&
+                DuckdbWarehouseClient.sharedInstanceDucklakeFiles.get(
                     cacheKey,
-                    this.logger,
-                );
+                ) !== newestFile
+            ) {
+                // Not closed: other sessions may still be using it
+                DuckdbWarehouseClient.sharedInstances.delete(cacheKey);
             }
-            return this.withSharedSession(callback);
         }
+        return this.withSharedSession(callback);
     }
 
     private async withMotherduckCachedSession<T>(
