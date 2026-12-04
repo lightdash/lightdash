@@ -15,6 +15,14 @@ import {
 } from './parameters';
 
 describe('getParameterReferences', () => {
+    it('reads a range end compared in a format expression', () => {
+        expect(
+            getParameterReferences(
+                '${ld.parameters.orders.period.start=="2026-01-01"?"$":"€"}0,0',
+            ),
+        ).toEqual(['orders.period.start']);
+    });
+
     describe('Project-level parameters', () => {
         it('should extract project parameter with lightdash.parameters format', () => {
             const sql =
