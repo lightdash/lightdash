@@ -10,6 +10,7 @@ import {
 import {
     getAppliedParameters,
     getQueryTimezoneIfNeeded,
+    type StartOfWeekByExplore,
 } from './appliedParameters';
 
 const explore = {
@@ -51,7 +52,7 @@ describe('getAppliedParameters', () => {
                 },
                 null,
                 'UTC',
-                null,
+                {},
             ),
         ).toBeNull();
     });
@@ -80,7 +81,7 @@ describe('getAppliedParameters', () => {
                 },
                 null,
                 'UTC',
-                null,
+                {},
             ),
         ).toEqual({
             applied: {},
@@ -110,7 +111,7 @@ describe('getAppliedParameters', () => {
                 { ...query, metrics: [] },
                 null,
                 'UTC',
-                null,
+                {},
             ),
         ).toBeNull();
         expect(
@@ -120,7 +121,7 @@ describe('getAppliedParameters', () => {
                 { ...query, metrics: ['orders_in_range_count'] },
                 null,
                 'UTC',
-                null,
+                {},
             )?.defaulted,
         ).toEqual({ 'orders.date_range': 'last 7 days' });
     });
@@ -155,7 +156,7 @@ describe('getAppliedParameters', () => {
                     },
                     null,
                     'Pacific/Auckland',
-                    null,
+                    {},
                 )?.defaulted,
             ).toEqual({ 'orders.date_range': '2026-09-11' });
         } finally {
@@ -245,7 +246,7 @@ describe('getAppliedParameters with date ranges', () => {
                 { dimensions: ['orders_in_range'], metrics: [], filters: {} },
                 { 'orders.period': range },
                 'UTC',
-                null,
+                {},
             ),
         ).toEqual({
             applied: { 'orders.period': range },
@@ -280,7 +281,7 @@ describe('getAppliedParameters with date ranges', () => {
                     },
                 },
             } as unknown as Explore;
-            const defaulted = (startOfWeek: WeekDay | null) =>
+            const defaulted = (startOfWeekByExplore: StartOfWeekByExplore) =>
                 getAppliedParameters(
                     rangeExplore,
                     {},
@@ -291,13 +292,19 @@ describe('getAppliedParameters with date ranges', () => {
                     },
                     null,
                     'UTC',
-                    startOfWeek,
+                    startOfWeekByExplore,
                 )?.defaulted;
-            expect(defaulted(null)).toEqual({
+            expect(defaulted({})).toEqual({
                 'orders.period': '2026-09-13 to 2026-09-19',
             });
-            expect(defaulted(WeekDay.WEDNESDAY)).toEqual({
+            expect(
+                defaulted({ [rangeExplore.name]: WeekDay.WEDNESDAY }),
+            ).toEqual({
                 'orders.period': '2026-09-16 to 2026-09-22',
+            });
+            // Another connection's week start doesn't apply to this explore
+            expect(defaulted({ other: WeekDay.WEDNESDAY })).toEqual({
+                'orders.period': '2026-09-13 to 2026-09-19',
             });
         } finally {
             vi.useRealTimers();

@@ -116,7 +116,6 @@ import {
     type SqlChartAsCode,
     type ToolComposerChartAsCodeContent,
     type ToolComposerChartFromNode,
-    type WeekDay,
 } from '@lightdash/common';
 import { randomUUID } from 'crypto';
 import { isEqual } from 'es-toolkit/compat';
@@ -264,6 +263,7 @@ import {
     assertAgentKeepsDocumentMerges,
 } from '../ai/utils/agentMergeGuard';
 import { AiAgentContentValidation } from '../ai/utils/AiAgentContentValidation';
+import { type StartOfWeekByExplore } from '../ai/utils/appliedParameters';
 import { readWithContentTypeFallback } from '../ai/utils/contentTypeFallback';
 import {
     expandMetricsWithPopAdditionalMetrics,
@@ -413,8 +413,8 @@ export type AiAgentToolsRuntime = {
     listExplores: ListExploresFn;
     getProjectParameterDefinitions: () => Promise<ParameterDefinitions>;
     getQueryTimezone: () => Promise<string>;
-    // The project warehouse's configured week start, null when unset
-    getWarehouseStartOfWeek: () => Promise<WeekDay | null>;
+    // Each explore's connection week start, null when unset or there is no warehouse
+    getStartOfWeekByExplore: () => Promise<StartOfWeekByExplore>;
     getExplore: GetExploreFn;
     findExplores: FindExploresFn;
     listCustomChartTypes: ListCustomChartTypesFn;
@@ -470,7 +470,7 @@ const AGENT_RUNTIME_TOOL_NAMES = {
     listExplores: 'findExplores',
     getProjectParameterDefinitions: 'getProjectInfo',
     getQueryTimezone: 'getProjectInfo',
-    getWarehouseStartOfWeek: 'getProjectInfo',
+    getStartOfWeekByExplore: 'getProjectInfo',
     getExplore: 'findExplores',
     findExplores: 'findExplores',
     listCustomChartTypes: 'findCustomChartTypes',
@@ -1137,13 +1137,10 @@ export class AiAgentToolsService extends BaseService {
                 this.projectService.getQueryTimezoneForProject(
                     context.projectUuid,
                 ),
-            getWarehouseStartOfWeek: async () =>
-                (
-                    await this.projectService.getWarehouseSqlBuilderSettings(
-                        context.projectUuid,
-                        { kind: 'original' },
-                    )
-                ).startOfWeek,
+            getStartOfWeekByExplore: () =>
+                this.projectService.getStartOfWeekByExplore(
+                    context.projectUuid,
+                ),
             getExplore: (args) => this.getExploreForRuntime(context, args),
             findExplores: (args) => this.findExplores(context, args),
             listCustomChartTypes: () => this.listCustomChartTypes(context),

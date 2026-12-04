@@ -81,7 +81,7 @@ const executeWith = async (
         availableExplores,
         projectParameterDefinitions: {},
         queryTimezone: 'UTC',
-        warehouseStartOfWeek: null,
+        startOfWeekByExplore: {},
     });
     if (!tool.execute) throw new Error('getMetadata tool has no execute');
     const output = await tool.execute({ requests }, toolCallOptions);
@@ -373,7 +373,7 @@ describe('getMetadata default time dimensions', () => {
                 availableExplores: [explore],
                 projectParameterDefinitions: {},
                 queryTimezone: 'UTC',
-                warehouseStartOfWeek: null,
+                startOfWeekByExplore: {},
             },
         );
         expect(structured.structuredContent.fields[0]).toMatchObject({
@@ -431,7 +431,7 @@ describe('getMetadata parameters', () => {
                     availableExplores: [explore],
                     projectParameterDefinitions: {},
                     queryTimezone: 'Pacific/Auckland',
-                    warehouseStartOfWeek: null,
+                    startOfWeekByExplore: {},
                 },
             );
             expect(structured.structuredContent.explores[0]).toMatchObject({
@@ -462,7 +462,7 @@ describe('getMetadata parameters', () => {
                         },
                     },
                     queryTimezone: 'Pacific/Auckland',
-                    warehouseStartOfWeek: null,
+                    startOfWeekByExplore: {},
                 },
             );
             expect(structured.structuredContent.explores[0]).toMatchObject({
@@ -489,12 +489,22 @@ describe('getMetadata parameters', () => {
     });
 
     it.each([
-        [SupportedDbtAdapter.POSTGRES, null, '2026-09-14'],
-        [SupportedDbtAdapter.BIGQUERY, null, '2026-09-13'],
-        [SupportedDbtAdapter.BIGQUERY, WeekDay.WEDNESDAY, '2026-09-16'],
+        [SupportedDbtAdapter.POSTGRES, {}, '2026-09-14'],
+        [SupportedDbtAdapter.BIGQUERY, {}, '2026-09-13'],
+        [
+            SupportedDbtAdapter.BIGQUERY,
+            { sales: WeekDay.WEDNESDAY },
+            '2026-09-16',
+        ],
+        // Another connection's week start doesn't apply to this explore
+        [
+            SupportedDbtAdapter.BIGQUERY,
+            { other: WeekDay.WEDNESDAY },
+            '2026-09-13',
+        ],
     ])(
-        'starts a default week on the %s warehouse week (configured: %s)',
-        (targetDatabase, warehouseStartOfWeek, weekStart) => {
+        'starts a default week on the %s warehouse week (configured: %o)',
+        (targetDatabase, startOfWeekByExplore, weekStart) => {
             vi.useFakeTimers({ now: new Date('2026-09-17T12:00:00Z') });
             try {
                 const explore = {
@@ -515,7 +525,7 @@ describe('getMetadata parameters', () => {
                             },
                         },
                         queryTimezone: 'UTC',
-                        warehouseStartOfWeek,
+                        startOfWeekByExplore,
                     },
                 );
                 const explored = structured.structuredContent.explores[0];
@@ -539,7 +549,7 @@ describe('getMetadata parameters', () => {
             availableExplores: [explore],
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
-            warehouseStartOfWeek: null,
+            startOfWeekByExplore: {},
         };
         const full = executeGetMetadata(args, dependencies);
         const compact = executeGetMetadata(args, dependencies, {
@@ -585,7 +595,7 @@ describe('getMetadata parameters', () => {
             {
                 availableExplores: [explore],
                 queryTimezone: 'UTC',
-                warehouseStartOfWeek: null,
+                startOfWeekByExplore: {},
                 projectParameterDefinitions: {
                     region: {
                         label: 'Region',
@@ -641,7 +651,7 @@ describe('getMetadata parameters', () => {
                 availableExplores: [explore],
                 projectParameterDefinitions: {},
                 queryTimezone: 'UTC',
-                warehouseStartOfWeek: null,
+                startOfWeekByExplore: {},
             },
         );
         expect(structured.structuredContent.fields[0]).toMatchObject({
@@ -670,7 +680,7 @@ describe('fast source details', () => {
             availableExplores: [explore],
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
-            warehouseStartOfWeek: null,
+            startOfWeekByExplore: {},
         };
         const legacy = executeGetMetadata(args, dependencies);
         const fast = executeGetMetadata(args, {

@@ -197,7 +197,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
             maxLimit: 500,
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
-            warehouseStartOfWeek: null,
+            startOfWeekByExplore: {},
             maxContextRows: Number.POSITIVE_INFINITY,
             exposeQueryUuid: false,
             runAsyncQuery: noop,
@@ -256,7 +256,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
             waitForSqlApproval: noop,
             projectParameterDefinitions: {},
             queryTimezone: 'UTC',
-            warehouseStartOfWeek: null,
+            startOfWeekByExplore: {},
         }),
         visualize: getVisualize({
             getPrompt: noop,
@@ -285,7 +285,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
             availableExplores: [],
             projectParameterDefinitions: {},
             queryTimezone: null,
-            warehouseStartOfWeek: null,
+            startOfWeekByExplore: {},
         }),
         analyzeFieldImpact: getAnalyzeFieldImpact({
             analyzeFieldImpact: noop,

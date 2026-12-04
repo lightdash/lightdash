@@ -34,7 +34,6 @@ import {
     type ToolRunQueryExpressionRuntimeArgs,
     type ToolRunQueryOutput,
     type ToolRunQueryStructuredContent,
-    type WeekDay,
 } from '@lightdash/common';
 import { tool, type Schema } from 'ai';
 import Logger from '../../../../logging/logger';
@@ -73,6 +72,7 @@ import { anchorStructuredFilterDates } from '../utils/anchorStructuredFilterDate
 import {
     getAppliedParameters,
     summarizeAppliedParameters,
+    type StartOfWeekByExplore,
 } from '../utils/appliedParameters';
 import {
     prepareChartAsCode,
@@ -216,7 +216,7 @@ type Dependencies = {
     projectParameterDefinitions: ParameterDefinitions;
     queryTimezone: string;
     // The warehouse's configured week start; null takes the explore warehouse's default.
-    warehouseStartOfWeek: WeekDay | null;
+    startOfWeekByExplore: StartOfWeekByExplore;
     enableFilterExpressions: boolean;
     // Zone for bare dates on timestamp fields; null reads them in UTC.
     filterTimezone: string | null;
@@ -503,7 +503,7 @@ export const getRunQuery = ({
     slackLinksOnly,
     projectParameterDefinitions,
     queryTimezone,
-    warehouseStartOfWeek,
+    startOfWeekByExplore,
     enableFilterExpressions,
     filterTimezone,
     resolveCustomChartType,
@@ -858,7 +858,7 @@ export const getRunQuery = ({
                     metricQuery,
                     queryTool.queryConfig.parameters,
                     queryTimezone,
-                    warehouseStartOfWeek,
+                    startOfWeekByExplore,
                 );
 
                 // Semantic checks advise the model; they must not reject a
@@ -934,7 +934,7 @@ export const getRunQuery = ({
                                 metricQuery,
                                 queryTool.queryConfig.parameters,
                                 queryTimezone,
-                                warehouseStartOfWeek,
+                                startOfWeekByExplore,
                             ) +
                             getLiveResultNoticesNote(
                                 queryResults.liveResultNotices,
@@ -1063,7 +1063,7 @@ export const getRunQuery = ({
                         metricQuery,
                         queryTool.queryConfig.parameters,
                         queryTimezone,
-                        warehouseStartOfWeek,
+                        startOfWeekByExplore,
                     ) +
                     getExecutionStatsNote(queryResults.executionStats) +
                     getLiveResultNoticesNote(queryResults.liveResultNotices);

@@ -530,6 +530,15 @@ const projectModel = {
         async (): Promise<ProjectDefaults | null> => null,
     ),
 };
+// A live-source-only project: ProjectModel finds no warehouse credentials row
+const noWarehouseProjectModel = {
+    ...projectModel,
+    getWarehouseCredentialsForProject: vi.fn(async () => {
+        throw new NotFoundError(
+            'Cannot find any warehouse credentials for project.',
+        );
+    }),
+};
 const onboardingModel = {
     getByOrganizationUuid: vi.fn(async () => ({
         ranQueryAt: new Date(),
@@ -2142,6 +2151,15 @@ describe('AsyncQueryService', () => {
                 (await contextFor(null, 'Pacific/Kiritimati')).timezone,
             ).toBe('Pacific/Kiritimati');
             expect((await contextFor(null, undefined)).timezone).toBe('UTC');
+        });
+
+        test("uses DuckDB's week when the project has no warehouse", async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                projectModel: noWarehouseProjectModel,
+            } as never);
+            await expect(
+                service['getSqlDateRangeContext']('project-uuid'),
+            ).resolves.toMatchObject({ startOfWeek: WeekDay.MONDAY });
         });
     });
 
@@ -3780,6 +3798,48 @@ describe('AsyncQueryService', () => {
             });
         });
 
+        test('runs a compose SQL query on a project with no warehouse', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                projectModel: noWarehouseProjectModel,
+                featureFlagModel: composeFlags,
+                composeEngineClient: new ComposeEngineClient({
+                    resolveCaCertFile: () =>
+                        '/etc/ssl/certs/ca-certificates.crt',
+                    lightdashConfig: lightdashConfigMock,
+                    createDuckdbWarehouseClient: () => warehouseClientMock,
+                }),
+                queryHistoryModel: inMemoryDuckdbHistory({
+                    queryUuid: 'queryUuid',
+                    account: sessionAccount,
+                    overrides: {
+                        get: vi.fn(async () => referencedQueryHistory),
+                        pollForQueryCompletion: vi.fn(
+                            async () => referencedQueryHistory,
+                        ),
+                    },
+                }),
+                resultsStorageClient: {
+                    isEnabled: true,
+                    configuration: { bucket: 'mock_bucket' },
+                } as unknown as S3ResultsFileStorageClient,
+            } as never);
+            vi.spyOn(service, 'runAsyncWarehouseQuery').mockResolvedValue(
+                undefined,
+            );
+
+            await expect(
+                service.executeAsyncComposeSqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    context: QueryExecutionContext.SQL_RUNNER,
+                    sql: 'SELECT one FROM orders',
+                    references: {
+                        orders: '0b7c9c62-4b6e-4b1a-9c3e-4f6a0c8d2e11',
+                    },
+                }),
+            ).resolves.toMatchObject({ queryUuid: 'queryUuid' });
+        });
+
         test('runs a compose SQL query over referenced results without a license', async () => {
             const createDuckdbWarehouseClient = vi.fn(
                 () => warehouseClientMock,
@@ -4426,6 +4486,48 @@ describe('AsyncQueryService', () => {
                 expect(streamQuery).not.toHaveBeenCalled();
                 expect(service.queryHistoryModel.create).not.toHaveBeenCalled();
             });
+        });
+
+        test('runs external-source SQL on a project with no warehouse', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                projectModel: noWarehouseProjectModel,
+                featureFlagModel: {
+                    get: vi.fn(async ({ featureFlagId }) => ({
+                        id: featureFlagId,
+                        enabled: true,
+                    })),
+                } as unknown as FeatureFlagModel,
+                composeEngineClient: {
+                    createExecutionWarehouseClient: () => warehouseClientMock,
+                } as unknown as ComposeEngineClient,
+                externalSourceTableResolver: vi.fn(async () => ({
+                    external_source_table_uuid: 'table-uuid',
+                    external_source_scope: null,
+                    external_source_created_by_user_uuid: null,
+                    version: 3,
+                    locator: {
+                        storage: 's3',
+                        format: 'parquet',
+                        uri: 's3://mock_preagg_bucket/external-sources/file.parquet',
+                    },
+                    columns: {
+                        one: { reference: 'one', type: DimensionType.NUMBER },
+                    },
+                })),
+            } as never);
+            vi.spyOn(service, 'runAsyncWarehouseQuery').mockResolvedValue(
+                undefined,
+            );
+
+            await expect(
+                service.executeAsyncExternalSqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    context: QueryExecutionContext.AI,
+                    sql: 'SELECT one FROM attachment',
+                    tables: { attachment: 'table-uuid' },
+                }),
+            ).resolves.toBeDefined();
         });
 
         test('reads external-source files on the pre-aggregate bucket session', async () => {
@@ -15193,6 +15295,86 @@ describe('AsyncQueryService', () => {
                     true,
                 );
             });
+        });
+
+        it("resolves range weeks on the bound connection, not the project's original", async () => {
+            vi.useFakeTimers({
+                now: new Date('2026-12-03T12:00:00Z'),
+                toFake: ['Date'],
+            });
+            try {
+                const service = getMockedAsyncQueryService(
+                    lightdashConfigMock,
+                    {
+                        projectModel: {
+                            ...projectModel,
+                            getWarehouseCredentialsForProject: vi.fn(
+                                async () => ({
+                                    ...warehouseClientMock.credentials,
+                                    startOfWeek: WeekDay.WEDNESDAY,
+                                }),
+                            ),
+                        },
+                        projectParametersModel: {
+                            find: vi.fn(async () => [
+                                {
+                                    name: 'period',
+                                    config: {
+                                        label: 'Period',
+                                        type: 'date_range',
+                                        default: 'inTheCurrent week',
+                                    },
+                                },
+                            ]),
+                        } as unknown as ProjectParametersModel,
+                    } as never,
+                );
+                // The original connection is gone; the query binds elsewhere
+                vi.spyOn(
+                    service,
+                    'getWarehouseSqlBuilderSettings',
+                ).mockRejectedValue(
+                    new NotFoundError(
+                        'Cannot find any warehouse credentials for project.',
+                    ),
+                );
+                vi.spyOn(service, 'runAsyncWarehouseQuery').mockResolvedValue(
+                    undefined,
+                );
+                service.getUserAttributes = vi.fn(async () => ({
+                    userAttributes: {},
+                    intrinsicUserAttributes: {},
+                }));
+                let capturedSql = '';
+                service.warehouseClientFactory.acquireUnscoped = vi.fn(
+                    async () => ({
+                        warehouseClient: {
+                            ...warehouseClientMock,
+                            streamQuery: vi.fn(async (sql, callback) => {
+                                capturedSql = sql;
+                                await callback({
+                                    fields: {
+                                        d: { type: DimensionType.DATE },
+                                    },
+                                    rows: [],
+                                });
+                            }),
+                        },
+                        sshTunnel: mockSshTunnel,
+                        tunnelConnectMs: null,
+                    }),
+                );
+
+                await service.executeAsyncSqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    sql: 'SELECT ${ld.parameters.period.start} AS d',
+                    context: QueryExecutionContext.SQL_RUNNER,
+                });
+                expect(capturedSql).toContain('2026-12-02');
+            } finally {
+                vi.useRealTimers();
+            }
         });
 
         describe('column discovery', () => {

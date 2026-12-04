@@ -16,10 +16,12 @@ import {
     type GetMetadataResult,
     type ParameterDefinitions,
     type ToolGetMetadataArgs,
-    type WeekDay,
 } from '@lightdash/common';
 import { tool } from 'ai';
-import { getExploreStartOfWeek } from '../utils/appliedParameters';
+import {
+    getExploreStartOfWeek,
+    type StartOfWeekByExplore,
+} from '../utils/appliedParameters';
 import { getExploreRequiredFilters } from '../utils/requiredFilters';
 import type { ExecuteStructuredToolResult } from '../utils/structuredToolResult';
 import { toolErrorOutput } from '../utils/toolErrorHandler';
@@ -40,7 +42,7 @@ type Dependencies = {
     // Project query timezone for resolving date defaults; null resolves in the caller's local time.
     queryTimezone: string | null;
     // The warehouse's configured week start; null takes each explore warehouse's default.
-    warehouseStartOfWeek: WeekDay | null;
+    startOfWeekByExplore: StartOfWeekByExplore;
 };
 
 const collapse = (text: string, max = 240): string =>
@@ -87,7 +89,7 @@ const getExploreParameters = (
     explore: Explore,
     projectParameterDefinitions: ParameterDefinitions,
     queryTimezone: string | null,
-    warehouseStartOfWeek: WeekDay | null,
+    startOfWeekByExplore: StartOfWeekByExplore,
 ): GetMetadataParameter[] =>
     Object.entries(
         getReferencedExploreParameterDefinitions(
@@ -114,7 +116,7 @@ const getExploreParameters = (
                       timezone: queryTimezone ?? 'UTC',
                       startOfWeek: getExploreStartOfWeek(
                           explore,
-                          warehouseStartOfWeek,
+                          startOfWeekByExplore,
                       ),
                   })
                 : null,
@@ -464,7 +466,7 @@ export const executeGetMetadata = (
         availableExplores,
         projectParameterDefinitions,
         queryTimezone,
-        warehouseStartOfWeek,
+        startOfWeekByExplore,
         includeSourceDetails = false,
     }: Dependencies,
     // Internal preload option; the model-facing tool retains its full inventory.
@@ -494,7 +496,7 @@ export const executeGetMetadata = (
                         explore,
                         projectParameterDefinitions,
                         queryTimezone,
-                        warehouseStartOfWeek,
+                        startOfWeekByExplore,
                     );
                     textBlocks.push(
                         renderExplore(

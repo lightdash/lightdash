@@ -470,7 +470,7 @@ const makeMcpService = ({
             listExplores: vi.fn(listScopedExplores),
             getProjectParameterDefinitions: vi.fn(async () => ({})),
             getQueryTimezone: vi.fn(async () => 'UTC'),
-            getWarehouseStartOfWeek: vi.fn(async () => null),
+            getStartOfWeekByExplore: vi.fn(async () => null),
             getVerifiedFieldUsage: vi.fn(async () => new Map<string, number>()),
             getExplore: vi.fn(async ({ table }: { table: string }) => {
                 const scopedExplores = await listScopedExplores();

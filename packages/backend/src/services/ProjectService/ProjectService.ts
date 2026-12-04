@@ -2382,6 +2382,57 @@ export class ProjectService
         );
     }
 
+    /** Null when the binding reads no warehouse, as on a live-source-only project. */
+    async findWarehouseSqlBuilderSettings(
+        projectUuid: string,
+        binding: ConnectionBinding,
+    ): Promise<WarehouseSqlBuilderSettings | null> {
+        try {
+            return await this.getWarehouseSqlBuilderSettings(
+                projectUuid,
+                binding,
+            );
+        } catch (error) {
+            if (error instanceof NotFoundError) return null;
+            throw error;
+        }
+    }
+
+    /** Each explore's connection week start; null when unset or there is no warehouse. */
+    async getStartOfWeekByExplore(
+        projectUuid: string,
+    ): Promise<Record<string, WeekDay | null>> {
+        const connectionByExplore =
+            await this.projectModel.findAllExploreWarehouseConnectionUuids(
+                projectUuid,
+            );
+        const weekStarts = new Map(
+            await Promise.all(
+                uniq(Object.values(connectionByExplore)).map(
+                    async (warehouseConnectionUuid) =>
+                        [
+                            warehouseConnectionUuid,
+                            (
+                                await this.findWarehouseSqlBuilderSettings(
+                                    projectUuid,
+                                    {
+                                        kind: 'connection',
+                                        warehouseConnectionUuid,
+                                    },
+                                )
+                            )?.startOfWeek ?? null,
+                        ] as const,
+                ),
+            ),
+        );
+        return Object.fromEntries(
+            Object.entries(connectionByExplore).map(([name, uuid]) => [
+                name,
+                weekStarts.get(uuid) ?? null,
+            ]),
+        );
+    }
+
     protected async getExtraConnectionWarehouseCredentials({
         projectUuid,
         warehouseConnectionUuid,

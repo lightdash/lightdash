@@ -11,7 +11,6 @@ import {
     type AiDeepResearchExecutionContextSnapshot,
     type CustomChartTypeLibrary,
     type ParameterDefinitions,
-    type WeekDay,
 } from '@lightdash/common';
 import { trace } from '@opentelemetry/api';
 import * as Sentry from '@sentry/node';
@@ -190,6 +189,7 @@ import type {
 import { toAbsoluteHref } from '../utils/absoluteHref';
 import { AgentContext } from '../utils/AgentContext';
 import { hasBinaryModelInputs } from '../utils/aiCallTelemetry';
+import { type StartOfWeekByExplore } from '../utils/appliedParameters';
 import {
     AiAgentEmptyResponseError,
     AiAgentStepCapReachedError,
@@ -867,7 +867,7 @@ const prepareCandidateSeed = async (
     verifiedFieldUsage: Map<string, number>,
     projectParameterDefinitions: ParameterDefinitions,
     queryTimezone: string,
-    warehouseStartOfWeek: WeekDay | null,
+    startOfWeekByExplore: StartOfWeekByExplore,
 ): Promise<string | undefined> => {
     if (!args.decisions || args.execution.mode !== 'standard') return undefined;
     const query = getAgentQuestion(args);
@@ -900,7 +900,7 @@ const prepareCandidateSeed = async (
         queryTimezone,
         ranked.fieldRanks,
         ranked.exploreRanks,
-        warehouseStartOfWeek,
+        startOfWeekByExplore,
     );
     let carriedFieldContext: string | null = null;
     if (args.chartMutationContext) {
@@ -1854,7 +1854,7 @@ export const getAgentTools = (
     projectParameterDefinitions: ParameterDefinitions,
     queryTimezone: string,
     agentContext: AgentContext,
-    warehouseStartOfWeek: WeekDay | null = null,
+    startOfWeekByExplore: StartOfWeekByExplore = {},
 ): ToolSet => {
     const queryDependencies = withAnswerEvidence(
         dependencies,
@@ -1966,7 +1966,7 @@ export const getAgentTools = (
                 conversation: decisionContext,
                 projectParameterDefinitions,
                 queryTimezone,
-                warehouseStartOfWeek,
+                startOfWeekByExplore,
                 findExplores: dependencies.findExplores,
                 verifiedFieldUsage,
             }),
@@ -1978,7 +1978,7 @@ export const getAgentTools = (
                 availableExplores,
                 projectParameterDefinitions,
                 queryTimezone,
-                warehouseStartOfWeek,
+                startOfWeekByExplore,
             }),
         analyzeFieldImpact: () =>
             getAnalyzeFieldImpact({
@@ -2134,7 +2134,7 @@ export const getAgentTools = (
                 enableDataAccess: args.enableDataAccess,
                 projectParameterDefinitions,
                 queryTimezone,
-                warehouseStartOfWeek,
+                startOfWeekByExplore,
                 slackLinksOnly: args.slackLinksOnly,
                 enableFilterExpressions: args.enableFilterExpressions,
                 filterTimezone: args.filterTimezone,
@@ -2167,7 +2167,7 @@ export const getAgentTools = (
                 enableDataAccess: true,
                 projectParameterDefinitions,
                 queryTimezone,
-                warehouseStartOfWeek,
+                startOfWeekByExplore,
                 slackLinksOnly: args.slackLinksOnly,
                 enableFilterExpressions: args.enableFilterExpressions,
                 filterTimezone: args.filterTimezone,
@@ -2365,7 +2365,7 @@ export const getAgentTools = (
                 useSlackStreamCard: args.useSlackStreamCard,
                 projectParameterDefinitions,
                 queryTimezone,
-                warehouseStartOfWeek,
+                startOfWeekByExplore,
                 filterTimezone: args.filterTimezone,
             }),
         visualize: () =>
@@ -2879,14 +2879,14 @@ const prepareAgentTurn = async ({
         availableExplores,
         projectParameterDefinitions,
         queryTimezone,
-        warehouseStartOfWeek,
+        startOfWeekByExplore,
         customChartTypeLibrary,
         verifiedFieldUsage,
     ] = await Promise.all([
         dependencies.listExplores(),
         dependencies.getProjectParameterDefinitions(),
         dependencies.getQueryTimezone(),
-        dependencies.getWarehouseStartOfWeek(),
+        dependencies.getStartOfWeekByExplore(),
         dependencies.listCustomChartTypes(),
         dependencies
             .getVerifiedFieldUsage()
@@ -2942,7 +2942,7 @@ const prepareAgentTurn = async ({
         projectParameterDefinitions,
         queryTimezone,
         agentContext,
-        warehouseStartOfWeek,
+        startOfWeekByExplore,
     );
     await persistDeepResearchExecutionContext(
         args,
@@ -2966,7 +2966,7 @@ const prepareAgentTurn = async ({
                   verifiedFieldUsage,
                   projectParameterDefinitions,
                   queryTimezone,
-                  warehouseStartOfWeek,
+                  startOfWeekByExplore,
               ),
         fastDataAnswerContext
             ? Promise.resolve(fastDataAnswerContext)

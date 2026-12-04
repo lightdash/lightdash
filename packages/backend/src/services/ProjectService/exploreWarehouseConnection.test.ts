@@ -1,5 +1,6 @@
 import {
     ExploreType,
+    NotFoundError,
     SupportedDbtAdapter,
     WarehouseTypes,
     WeekDay,
@@ -83,4 +84,49 @@ describe('explore response connection metadata', () => {
             ).toBe(WarehouseTypes.DUCKDB);
         },
     );
+});
+
+describe('getStartOfWeekByExplore', () => {
+    it("reads each explore's connection and never throws without a warehouse", async () => {
+        const service = new ProjectService({
+            lightdashConfig: lightdashConfigMock,
+            projectModel: {
+                findAllExploreWarehouseConnectionUuids: vi
+                    .fn()
+                    .mockResolvedValue({ orders: null, events: 'extra' }),
+                resolveWarehouseCredentialRead: vi.fn(
+                    async (
+                        _projectUuid: string,
+                        binding: { warehouseConnectionUuid: string | null },
+                    ) =>
+                        binding.warehouseConnectionUuid === null
+                            ? { kind: 'original' }
+                            : {
+                                  kind: 'extra',
+                                  warehouseConnectionUuid:
+                                      binding.warehouseConnectionUuid,
+                              },
+                ),
+                // A live-source-only project has no warehouse credentials row
+                getWarehouseCredentialsForBinding: vi
+                    .fn()
+                    .mockRejectedValue(
+                        new NotFoundError(
+                            'Cannot find any warehouse credentials for project.',
+                        ),
+                    ),
+            },
+            warehouseConnectionModel: {
+                getProject: vi.fn().mockResolvedValue({ projectUuid: 'p' }),
+                getCredentials: vi.fn().mockResolvedValue({
+                    type: WarehouseTypes.TRINO,
+                    startOfWeek: WeekDay.WEDNESDAY,
+                }),
+            },
+        } as unknown as ConstructorParameters<typeof ProjectService>[0]);
+        await expect(service.getStartOfWeekByExplore('p')).resolves.toEqual({
+            orders: null,
+            events: WeekDay.WEDNESDAY,
+        });
+    });
 });

@@ -2110,14 +2110,14 @@ export class ManagedAgentService extends BaseService {
             availableExplores,
             projectParameterDefinitions,
             queryTimezone,
-            warehouseStartOfWeek,
+            startOfWeekByExplore,
             fastDecisions,
             filterTimezone,
         ] = await Promise.all([
             exploresRead,
             parametersRead,
             runtime.getQueryTimezone(),
-            runtime.getWarehouseStartOfWeek(),
+            runtime.getStartOfWeekByExplore(),
             this.orgAiCopilotConfigResolver.getDecisionClient(
                 organizationUuid,
                 projectUuid,
@@ -2147,7 +2147,7 @@ export class ManagedAgentService extends BaseService {
                 availableExplores,
                 projectParameterDefinitions,
                 queryTimezone,
-                warehouseStartOfWeek,
+                startOfWeekByExplore,
             }),
             findContent: getFindContent({
                 findContent: emptyScope

@@ -16996,22 +16996,36 @@ export class AsyncQueryService extends ProjectService {
         };
     }
 
-    private async getSqlDateRangeContext(
+    private async getSqlDateRangeDefinitions(
         projectUuid: string,
-    ): Promise<SqlDateRangeContext> {
-        const [definitions, timezone, warehouse] = await Promise.all([
+    ): Promise<Omit<SqlDateRangeContext, 'startOfWeek'>> {
+        const [definitions, timezone] = await Promise.all([
             this.projectParametersModel.find(projectUuid),
             this.getQueryTimezoneForProject(projectUuid),
-            this.getWarehouseSqlBuilderSettings(projectUuid, {
-                kind: 'original',
-            }),
         ]);
         return {
             parameterDefinitions: Object.fromEntries(
                 definitions.map(({ name, config }) => [name, config]),
             ),
             timezone,
-            startOfWeek: getDateRangeStartOfWeek(warehouse),
+        };
+    }
+
+    /** DuckDB SQL weeks follow the project warehouse, else DuckDB's default when there is none. */
+    private async getSqlDateRangeContext(
+        projectUuid: string,
+    ): Promise<SqlDateRangeContext> {
+        const [definitions, warehouse] = await Promise.all([
+            this.getSqlDateRangeDefinitions(projectUuid),
+            this.findWarehouseSqlBuilderSettings(projectUuid, {
+                kind: 'original',
+            }),
+        ]);
+        return {
+            ...definitions,
+            startOfWeek: getDateRangeStartOfWeek(
+                warehouse ?? { type: WarehouseTypes.DUCKDB, startOfWeek: null },
+            ),
         };
     }
 
@@ -17060,8 +17074,8 @@ export class AsyncQueryService extends ProjectService {
         // These are independent, so load them in parallel.
         const sectionStartWarehouse = performance.now();
         const userAttributesPromise = this.getUserAttributes({ account });
-        const dateRangeContextPromise =
-            this.getSqlDateRangeContext(projectUuid);
+        const dateRangeDefinitionsPromise =
+            this.getSqlDateRangeDefinitions(projectUuid);
         const [result] = await Promise.all([
             this.warehouseClientFactory.withWarehouseClient(
                 {
@@ -17092,7 +17106,13 @@ export class AsyncQueryService extends ProjectService {
                     connectionRoute,
                     aiPlan,
                 }) => {
-                    const dateRangeContext = await dateRangeContextPromise;
+                    const dateRangeContext: SqlDateRangeContext = {
+                        ...(await dateRangeDefinitionsPromise),
+                        startOfWeek: getDateRangeStartOfWeek({
+                            type: warehouseCredentials.type,
+                            startOfWeek: warehouseCredentials.startOfWeek,
+                        }),
+                    };
                     const { userAttributes, intrinsicUserAttributes } =
                         applyUserAccessControlOverrides(
                             await userAttributesPromise,
@@ -17279,7 +17299,7 @@ export class AsyncQueryService extends ProjectService {
                 },
             ),
             userAttributesPromise,
-            dateRangeContextPromise,
+            dateRangeDefinitionsPromise,
         ]);
         return result;
     }
