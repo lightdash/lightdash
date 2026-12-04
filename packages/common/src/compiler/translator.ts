@@ -102,6 +102,12 @@ import {
     resolveAdditionalTimeIntervals,
     resolveGranularityLabels,
 } from './lightdashProjectConfig';
+import {
+    getAvailableParametersFromTables,
+    getExploreParameterDefinitions,
+    getExploreParameterReferences,
+    getParameterReferences,
+} from './parameters';
 
 const convertTimezone = (
     timestampSql: string,
@@ -1647,6 +1653,56 @@ const yieldToEventLoop = (): Promise<void> =>
         }
     });
 
+const getDataDefaultWarnings = (
+    explore: Explore,
+    tableLookup: Record<string, Table>,
+    projectParameters: LightdashProjectConfig['parameters'],
+): InlineError[] => {
+    const definitions = {
+        ...projectParameters,
+        ...getExploreParameterDefinitions(explore),
+    };
+    return getExploreParameterReferences(explore).flatMap((name) => {
+        const definition = definitions[name];
+        const source = definition?.default_from_dimension;
+        if (!source) return [];
+        const warn = (message: string): InlineError[] => [
+            { type: InlineErrorType.INVALID_PARAMETER, message },
+        ];
+        const sourceName = `"${source.model}.${source.dimension}"`;
+        const table = tableLookup[source.model];
+        if (!table)
+            return warn(
+                `Parameter "${name}" takes its default from model "${source.model}", which does not exist.`,
+            );
+        const dimension = table.dimensions[source.dimension];
+        if (!dimension)
+            return warn(
+                `Parameter "${name}" takes its default from ${sourceName}, which is not a dimension of model "${source.model}".`,
+            );
+        const sourceDefinitions = {
+            ...definitions,
+            ...getAvailableParametersFromTables([table]),
+        };
+        const loop = getParameterReferences(
+            table.sqlTable,
+            table.sqlWhere,
+            dimension.sql,
+        ).find(
+            (reference) => sourceDefinitions[reference]?.default_from_dimension,
+        );
+        if (loop)
+            return warn(
+                `Parameter "${name}" takes its default from ${sourceName}, whose SQL reads parameter "${loop}", which also takes its default from data.`,
+            );
+        if (definition.type === 'date' && dimension.type !== DimensionType.DATE)
+            return warn(
+                `Date parameter "${name}" takes its default from ${sourceName}, which is not a date dimension. Point it at the day interval, for example "${dimension.timeIntervalBaseDimensionName ?? source.dimension}_day".`,
+            );
+        return [];
+    });
+};
+
 export async function* iterateExplores(
     models: DbtModelNode[],
     loadSources: boolean,
@@ -2366,13 +2422,21 @@ export async function* iterateExplores(
                     projectParameters: lightdashProjectConfig.parameters,
                     projectDefaults: lightdashProjectConfig.defaults,
                 });
+                const warnings = [
+                    ...resolutionWarnings,
+                    ...getDataDefaultWarnings(
+                        compiled,
+                        tableLookup,
+                        lightdashProjectConfig.parameters,
+                    ),
+                ];
                 return {
                     ...compiled,
-                    ...(resolutionWarnings.length > 0
+                    ...(warnings.length > 0
                         ? {
                               warnings: [
                                   ...(compiled.warnings ?? []),
-                                  ...resolutionWarnings,
+                                  ...warnings,
                               ],
                           }
                         : {}),

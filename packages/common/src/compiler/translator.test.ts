@@ -5918,3 +5918,129 @@ describe('model-level additional dimensions', () => {
         expect(result[0].tables?.orders.dimensions.order_label).toBeDefined();
     });
 });
+
+describe('data default warnings', () => {
+    const buildModel = (
+        name: string,
+        columns: DbtModelNode['columns'],
+        meta: DbtModelNode['meta'] = {},
+    ): DbtModelNode => ({
+        ...model,
+        unique_id: `model.pkg.${name}`,
+        name,
+        alias: name,
+        relation_name: `analytics.${name}`,
+        columns,
+        meta,
+    });
+    const orders = buildModel('orders', {
+        id: {
+            name: 'id',
+            data_type: DimensionType.NUMBER,
+            meta: { dimension: { sql: '${ld.parameters.as_of}' } },
+        },
+    });
+    const snapshots = (meta: DbtModelNode['meta'] = {}) =>
+        buildModel(
+            'snapshots',
+            {
+                snapshot_date: {
+                    name: 'snapshot_date',
+                    data_type: DimensionType.DATE,
+                    meta: {},
+                },
+                loaded_at: {
+                    name: 'loaded_at',
+                    data_type: DimensionType.TIMESTAMP,
+                    meta: {},
+                },
+                looped: {
+                    name: 'looped',
+                    data_type: DimensionType.DATE,
+                    meta: { dimension: { sql: '${ld.parameters.other}' } },
+                },
+            },
+            meta,
+        );
+    const compile = async (
+        source: { model: string; dimension: string },
+        sourceMeta: DbtModelNode['meta'] = {},
+    ) => {
+        const explores = await convertExplores(
+            [orders, snapshots(sourceMeta)],
+            false,
+            SupportedDbtAdapter.POSTGRES,
+            warehouseClientMock,
+            {
+                spotlight: DEFAULT_SPOTLIGHT_CONFIG,
+                parameters: {
+                    as_of: {
+                        label: 'As of',
+                        type: 'date',
+                        allow_custom_values: true,
+                        default_from_dimension: { ...source, aggregate: 'max' },
+                    },
+                    other: {
+                        label: 'Other',
+                        type: 'date',
+                        allow_custom_values: true,
+                        default_from_dimension: {
+                            model: 'snapshots',
+                            dimension: 'snapshot_date',
+                            aggregate: 'min',
+                        },
+                    },
+                },
+            },
+        );
+        const explore = explores.find((e) => e.name === 'orders') as Explore;
+        return (explore.warnings ?? []).map((warning) => warning.message);
+    };
+
+    it('does not warn for a valid source', async () => {
+        expect(
+            await compile({ model: 'snapshots', dimension: 'snapshot_date' }),
+        ).toEqual([]);
+    });
+
+    it.each([
+        [
+            'an unknown model',
+            { model: 'missing', dimension: 'snapshot_date' },
+            {},
+            'Parameter "as_of" takes its default from model "missing", which does not exist.',
+        ],
+        [
+            'a missing dimension',
+            { model: 'snapshots', dimension: 'nope' },
+            {},
+            'Parameter "as_of" takes its default from "snapshots.nope", which is not a dimension of model "snapshots".',
+        ],
+        [
+            'a dimension whose SQL reads another data-default parameter',
+            { model: 'snapshots', dimension: 'looped' },
+            {},
+            'Parameter "as_of" takes its default from "snapshots.looped", whose SQL reads parameter "other", which also takes its default from data.',
+        ],
+        [
+            'a table whose sql_where reads the parameter itself',
+            { model: 'snapshots', dimension: 'snapshot_date' },
+            { sql_where: '${TABLE}.d <= ${ld.parameters.as_of}' },
+            'Parameter "as_of" takes its default from "snapshots.snapshot_date", whose SQL reads parameter "as_of", which also takes its default from data.',
+        ],
+        [
+            'a date parameter with a timestamp source',
+            { model: 'snapshots', dimension: 'loaded_at' },
+            {},
+            'Date parameter "as_of" takes its default from "snapshots.loaded_at", which is not a date dimension. Point it at the day interval, for example "loaded_at_day".',
+        ],
+    ])('warns for %s', async (_name, source, sourceMeta, message) => {
+        expect(await compile(source, sourceMeta)).toEqual([message]);
+    });
+
+    it('accepts the day interval of a timestamp', async () => {
+        expect(
+            await compile({ model: 'snapshots', dimension: 'loaded_at_day' }),
+        ).toEqual([]);
+    });
+});

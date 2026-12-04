@@ -39,7 +39,20 @@ export type LightdashProjectParameter = {
         model: string;
         dimension: string;
     };
+    default_from_dimension?: {
+        // the default is the max or min of this dimension, looked up at query time
+        model: string;
+        dimension: string;
+        aggregate: 'max' | 'min';
+    };
 };
+
+/** A static default or one looked up from data (`default_from_dimension`). */
+export const hasParameterDefault = (
+    definition: LightdashProjectParameter | undefined,
+): boolean =>
+    definition?.default !== undefined ||
+    definition?.default_from_dimension !== undefined;
 
 /**
  * Warehouse configuration for Lightdash-only projects

@@ -757,3 +757,58 @@ describe('excluded keys', () => {
         ).toEqual(['status']);
     });
 });
+
+describe('a default from data', () => {
+    const definitions: ParameterDefinitions = {
+        status: {
+            label: 'Status',
+            allow_custom_values: true,
+            default_from_dimension: {
+                model: 'orders',
+                dimension: 'status',
+                aggregate: 'max',
+            },
+        },
+    };
+    const resolve = (dashboardValues: Record<string, string>) =>
+        resolveDashboardTileParameters({
+            fallbackSources: fallbackSources({
+                exploreDefinitions: definitions,
+            }),
+            dashboardValues,
+            chartSavedValues: { status: 'Cancelled' },
+            excludedKeys: [],
+        }).status;
+
+    it('leaves the key unset for the server instead of using the chart-saved value', () => {
+        expect(resolve({})).toBeUndefined();
+        expect(
+            canUseChartSavedParameterValue({
+                key: 'status',
+                dashboardValues: {},
+                definitions,
+            }),
+        ).toBe(false);
+    });
+
+    it('lets a dashboard value win', () => {
+        expect(resolve({ status: 'Shipped' })).toBe('Shipped');
+    });
+
+    it('never flags the key as missing', () => {
+        expect(
+            getMissingRequiredDashboardParameters({
+                tiles: [
+                    {
+                        parameterReferences: ['status'],
+                        chartSavedValues: {},
+                        dashboardValues: {},
+                        excludedKeys: [],
+                        virtualViewSavedValues: {},
+                    },
+                ],
+                definitions,
+            }),
+        ).toEqual([]);
+    });
+});

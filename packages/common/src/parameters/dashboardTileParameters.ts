@@ -1,3 +1,4 @@
+import { hasParameterDefault } from '../types/lightdashProjectConfig';
 import {
     type ParameterDefinitions,
     type ParametersValuesMap,
@@ -79,7 +80,7 @@ export const canUseChartSavedParameterValue = ({
     definitions: ParameterDefinitions;
 }): boolean =>
     dashboardValues[key] === undefined &&
-    definitions[key]?.default === undefined;
+    !hasParameterDefault(definitions[key]);
 
 // Targeted key: dashboard value, else chart-saved only when the definition has no default.
 // Excluded key: chart-saved value only.
@@ -201,7 +202,7 @@ const getKeysResolvedPerTile = ({
                 acc.set(key, [
                     ...(acc.get(key) ?? []),
                     overrides[key] !== undefined ||
-                        definitions[key]?.default !== undefined ||
+                        hasParameterDefault(definitions[key]) ||
                         virtualViewValues[key] !== undefined,
                 ]);
             });

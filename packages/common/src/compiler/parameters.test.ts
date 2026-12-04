@@ -558,6 +558,25 @@ describe('getMissingRequiredParameters', () => {
         expect(result).toEqual(['region']);
     });
 
+    it('does not flag a parameter whose default comes from data', () => {
+        const result = getMissingRequiredParameters(
+            ['as_of'],
+            {},
+            {
+                as_of: {
+                    label: 'As of',
+                    allow_custom_values: true,
+                    default_from_dimension: {
+                        model: 'orders',
+                        dimension: 'order_date_day',
+                        aggregate: 'max',
+                    },
+                },
+            },
+        );
+        expect(result).toEqual([]);
+    });
+
     it('never flags a reserved parameter as missing', () => {
         // Reserved parameters are resolved server-side, so never user-required.
         const result = getMissingRequiredParameters(['date_zoom'], {}, {});
@@ -799,5 +818,72 @@ describe('getExploreParameterReferences', () => {
         } as unknown as Explore);
 
         expect(references).toEqual([]);
+    });
+});
+
+describe('default_from_dimension in the model schema', () => {
+    const source = {
+        model: 'orders',
+        dimension: 'order_date_day',
+        aggregate: 'max',
+    };
+    it.each([
+        [
+            'a data default',
+            {
+                label: 'As of',
+                allow_custom_values: true,
+                default_from_dimension: source,
+            },
+            true,
+        ],
+        [
+            'a data default with a static default',
+            {
+                label: 'As of',
+                allow_custom_values: true,
+                default: '2026-01-01',
+                default_from_dimension: source,
+            },
+            false,
+        ],
+        [
+            'a data default as the only setting',
+            { label: 'As of', default_from_dimension: source },
+            false,
+        ],
+        [
+            'an unknown aggregate',
+            {
+                label: 'As of',
+                allow_custom_values: true,
+                default_from_dimension: { ...source, aggregate: 'sum' },
+            },
+            false,
+        ],
+        [
+            'a missing aggregate',
+            {
+                label: 'As of',
+                allow_custom_values: true,
+                default_from_dimension: { model: 'orders', dimension: 'x' },
+            },
+            false,
+        ],
+        [
+            'an extra key',
+            {
+                label: 'As of',
+                allow_custom_values: true,
+                default_from_dimension: { ...source, extra: true },
+            },
+            false,
+        ],
+    ])('validates %s: %s', (_name, parameter, isValid) => {
+        expect(
+            validateParameterConfiguration({
+                as_of: parameter as LightdashProjectParameter,
+            }).isValid,
+        ).toBe(isValid);
     });
 });
