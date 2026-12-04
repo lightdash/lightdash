@@ -1,3 +1,11 @@
+## [3.518.4](https://github.com/lightdash/lightdash/compare/3.518.3...3.518.4) (2026-12-04)
+
+
+### Bug Fixes
+
+* **scim:** empty a group when a PATCH removes its last member ([#34125](https://github.com/lightdash/lightdash/issues/34125)) ([ef2b476](https://github.com/lightdash/lightdash/commit/ef2b4769fe6701d0d01766c02b40419e3922ff64))
+* **scim:** remove group members sent by Entra as a value list ([#34124](https://github.com/lightdash/lightdash/issues/34124)) ([41d43cc](https://github.com/lightdash/lightdash/commit/41d43cc89c38e6c1161a2bb035f3643281565431))
+
 ## [3.518.3](https://github.com/lightdash/lightdash/compare/3.518.2...3.518.3) (2026-12-04)
 
 
