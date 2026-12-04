@@ -13693,6 +13693,7 @@ export class AsyncQueryService extends ProjectService {
             },
             account,
         );
+        this.queryCompletionNotifier.notify(queryUuid);
         this.prometheusMetrics?.trackQueryStateTransition(
             QueryHistoryStatus.PENDING,
             QueryHistoryStatus.READY,

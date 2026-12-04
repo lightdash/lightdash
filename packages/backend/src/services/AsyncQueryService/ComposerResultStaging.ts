@@ -1,7 +1,7 @@
 import { once } from 'es-toolkit/compat';
 import { createWriteStream } from 'node:fs';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { S3ResultsFileStorageClient } from '../../clients/ResultsFileStorageClients/S3ResultsFileStorageClient';
@@ -12,6 +12,9 @@ const DOWNLOAD_TIMEOUT_MS = 30 * 1000;
 /** Shared by every query in the process. */
 export const MAX_STAGED_BYTES = 1024 ** 3;
 let stagedBytes = 0;
+
+/** Hosts can share a temp volume, and their process ids overlap. */
+const HOST_PREFIX = `composer-results-${hostname()}-`;
 
 const isOtherLiveProcess = (pid: number) => {
     if (pid === process.pid) return false;
@@ -25,10 +28,13 @@ const isOtherLiveProcess = (pid: number) => {
 /** A killed process leaves its directories behind. Run before creating any. */
 export const removeAbandonedResults = async () => {
     const names = await readdir(tmpdir());
-    const abandoned = names.filter((name) => {
-        const [, pid] = name.match(/^composer-results-(\d+)-/) ?? [];
-        return pid !== undefined && !isOtherLiveProcess(Number(pid));
-    });
+    const abandoned = names.filter(
+        (name) =>
+            name.startsWith(HOST_PREFIX) &&
+            !isOtherLiveProcess(
+                Number.parseInt(name.slice(HOST_PREFIX.length), 10),
+            ),
+    );
     await Promise.all(
         abandoned.map((name) =>
             rm(join(tmpdir(), name), { recursive: true, force: true }),
@@ -36,11 +42,7 @@ export const removeAbandonedResults = async () => {
     );
 };
 
-const removeAbandonedResultsOnce = once(() =>
-    removeAbandonedResults().catch((error: unknown) => {
-        Logger.warn('Failed to remove abandoned query results', error);
-    }),
-);
+const removeAbandonedResultsOnce = once(removeAbandonedResults);
 
 export async function stageComposerResults(
     storage: Pick<S3ResultsFileStorageClient, 'getDownloadStream'>,
@@ -51,7 +53,7 @@ export async function stageComposerResults(
 }> {
     await removeAbandonedResultsOnce();
     const directory = await mkdtemp(
-        join(tmpdir(), `composer-results-${process.pid}-`),
+        join(tmpdir(), `${HOST_PREFIX}${process.pid}-`),
     );
     let ownBytes = 0;
     const cleanup = async () => {
