@@ -122,6 +122,7 @@ import {
     type LightdashProjectConfig,
     type MergeQuery,
     type MergeQueryMetricSource,
+    type ParametersValuesMap,
     type PossibleAbilities,
     type Project,
     type ProjectDbtSource,
@@ -6532,6 +6533,58 @@ describe('ProjectService', () => {
                     .parameterValues,
             ).toEqual({ period });
         });
+
+        test.each(['create', 'update'] as const)(
+            'refuses to %s a view whose SQL reads a malformed range',
+            async (operation) => {
+                const configured = withPeriod();
+                const virtualViewAccount = buildAccount();
+                virtualViewAccount.user.ability =
+                    new Ability<PossibleAbilities>([
+                        { subject: 'Project', action: 'view' },
+                        { subject: 'VirtualView', action: 'create' },
+                    ]);
+                projectModel.findExploresFromCache.mockResolvedValueOnce(
+                    operation === 'create'
+                        ? []
+                        : [
+                              {
+                                  ...validExplore,
+                                  name: 'orders_view',
+                                  type: ExploreType.VIRTUAL,
+                              },
+                          ],
+                );
+                const payload = {
+                    name: 'orders_view',
+                    sql,
+                    columns: [
+                        { reference: 'order_id', type: DimensionType.NUMBER },
+                    ],
+                    parameterValues: {
+                        period: { operator: FilterOperator.IN_BETWEEN },
+                    } as unknown as ParametersValuesMap,
+                };
+                const save =
+                    operation === 'create'
+                        ? configured.createVirtualView(
+                              virtualViewAccount,
+                              projectUuid,
+                              payload,
+                              true,
+                          )
+                        : configured.updateVirtualView(
+                              virtualViewAccount,
+                              projectUuid,
+                              payload.name,
+                              payload,
+                              true,
+                          );
+                await expect(save).rejects.toThrow(ParameterError);
+                expect(projectModel.createVirtualView).not.toHaveBeenCalled();
+                expect(projectModel.updateVirtualView).not.toHaveBeenCalled();
+            },
+        );
 
         test('accepts .start and .end references to a range as code', async () => {
             await expect(

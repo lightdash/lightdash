@@ -303,6 +303,7 @@ import {
     usesAwsWebIdentity,
     usesBigqueryWorkloadIdentity,
     validateMergeQuery,
+    validateReferencedDateRangeParameterValues,
     VizAggregationOptions,
     VizColumn,
     WarehouseCatalog,
@@ -20972,6 +20973,11 @@ export class ProjectService
             await this.projectParametersModel.find(projectUuid);
         const definitions = Object.fromEntries(
             projectParameters.map((p) => [p.name, p.config]),
+        );
+        validateReferencedDateRangeParameterValues(
+            parameterValues ?? {},
+            definitions,
+            references,
         );
         const referencedParams = references.map((reference) =>
             getReferencedParameterName(reference, definitions),
