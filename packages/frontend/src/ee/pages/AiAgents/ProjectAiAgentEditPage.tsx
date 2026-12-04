@@ -50,7 +50,10 @@ import { useIsDemoMode } from '../../../features/demoMode/useIsDemoMode';
 import { useProjects } from '../../../hooks/useProjects';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
 import useApp from '../../../providers/App/useApp';
-import { AgentSettingsActionBar } from '../../features/aiCopilot/components/AgentSettingsActionBar';
+import {
+    AgentSettingsActionBar,
+    AgentSettingsReadOnlyBar,
+} from '../../features/aiCopilot/components/AgentSettingsActionBar';
 import { AgentSettingsSectionNav } from '../../features/aiCopilot/components/AgentSettingsSectionNav';
 import { AiAgentFormSetup } from '../../features/aiCopilot/components/AiAgentFormSetup';
 import { EvalDetail } from '../../features/aiCopilot/components/Evals/EvalDetail';
@@ -154,6 +157,13 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
         action: 'manage',
         projectUuid,
     });
+    const canViewAgents = useAiAgentPermission({
+        action: 'view',
+        projectUuid,
+    });
+    // People who can view an agent but not manage it see its settings with
+    // every control disabled: no saving, no evals, no danger zone.
+    const isReadOnly = !isCreateMode && !canManageAgents;
     const { data: projects } = useProjects();
     const currentProject = projects?.find(
         (project) => project.projectUuid === projectUuid,
@@ -335,7 +345,8 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
         }
     });
 
-    const hasUnsavedChanges = (form.isDirty() || !!avatarFile) && !isSaving;
+    const hasUnsavedChanges =
+        !isReadOnly && (form.isDirty() || !!avatarFile) && !isSaving;
 
     const blocker = useBlocker(
         ({ currentLocation, nextLocation }) =>
@@ -345,10 +356,27 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
     );
 
     useEffect(() => {
-        if (!canManageAgents) {
+        if (!canManageAgents && (isCreateMode || !canViewAgents)) {
             void navigate(`/projects/${projectUuid}/ai-agents`);
         }
-    }, [canManageAgents, navigate, projectUuid]);
+    }, [canManageAgents, canViewAgents, isCreateMode, navigate, projectUuid]);
+
+    // Evals stay with people who can manage the agent.
+    useEffect(() => {
+        if (isReadOnly && activeTab === 'evals') {
+            void navigate(
+                `/projects/${projectUuid}/ai-agents/${actualAgentUuid}/edit`,
+                { replace: true, state: location.state },
+            );
+        }
+    }, [
+        isReadOnly,
+        activeTab,
+        navigate,
+        projectUuid,
+        actualAgentUuid,
+        location.state,
+    ]);
 
     const navbarHeight =
         NAVBAR_HEIGHT + (isCurrentProjectPreview ? BANNER_HEIGHT : 0);
@@ -453,10 +481,11 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
                         {activeTab === 'setup' && (
                             <AgentSettingsSectionNav
                                 mode={isCreateMode ? 'create' : 'edit'}
+                                readOnly={isReadOnly}
                             />
                         )}
                     </Stack>
-                    {!isCreateMode && (
+                    {!isCreateMode && !isReadOnly && (
                         <Button
                             variant={activeTab === 'evals' ? 'light' : 'subtle'}
                             fullWidth
@@ -471,7 +500,7 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
                             Evals
                         </Button>
                     )}
-                    {!isCreateMode && (
+                    {!isCreateMode && !isReadOnly && (
                         <Button
                             fullWidth
                             variant="subtle"
@@ -522,6 +551,7 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
                                     (mcpServer) => mcpServer.uuid,
                                 )}
                                 userAccessDetails={agent?.userAccessDetails}
+                                readOnly={isReadOnly}
                                 avatarMode={avatarMode}
                                 avatarFileName={avatarFile?.name ?? null}
                                 onAvatarFileChange={(file) => {
@@ -560,7 +590,7 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
                         </Box>
                     )}
 
-                    {activeTab === 'evals' && (
+                    {activeTab === 'evals' && !isReadOnly && (
                         <EvalSectionLayout>
                             {runUuid ? (
                                 <EvalRunDetails
@@ -585,7 +615,10 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
                     )}
                 </Box>
 
-                {activeTab === 'setup' && (
+                {activeTab === 'setup' && isReadOnly && (
+                    <AgentSettingsReadOnlyBar />
+                )}
+                {activeTab === 'setup' && !isReadOnly && (
                     <AgentSettingsActionBar
                         mode={isCreateMode ? 'create' : 'edit'}
                         isDemoMode={isDemoMode}

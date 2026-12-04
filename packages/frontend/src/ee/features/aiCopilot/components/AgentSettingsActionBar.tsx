@@ -73,3 +73,14 @@ export const AgentSettingsActionBar: FC<Props> = ({
         </Group>
     </Box>
 );
+
+/** Shown in place of the action bar to people who can view but not manage. */
+export const AgentSettingsReadOnlyBar: FC = () => (
+    <Box className={classes.root}>
+        <Group className={classes.inner} gap="xs">
+            <Text size="xs" c="dimmed">
+                You can view this agent's settings but not change them
+            </Text>
+        </Group>
+    </Box>
+);
