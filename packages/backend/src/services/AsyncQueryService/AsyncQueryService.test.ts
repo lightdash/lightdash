@@ -35695,6 +35695,81 @@ describe('parameter data defaults', () => {
         );
     });
 
+    test('a number filter value that references a data default is looked up before the query compiles', async () => {
+        const { service, composerOf, executeAsyncQuery, results } = harness([
+            {
+                name: 'threshold',
+                config: {
+                    label: 'Threshold',
+                    type: 'number',
+                    allow_custom_values: true,
+                    default_from_dimension: source,
+                },
+            },
+        ]);
+        results.mockResolvedValue(
+            readyLookup(42, DimensionType.NUMBER) as AnyType,
+        );
+        service.getExploreWithUserAccessControls = vi.fn().mockResolvedValue({
+            explore: {
+                ...attributeScopedExplore,
+                tables: {
+                    ...attributeScopedExplore.tables,
+                    a: {
+                        ...attributeScopedExplore.tables.a,
+                        dimensions: {
+                            ...attributeScopedExplore.tables.a.dimensions,
+                            amount: {
+                                ...attributeScopedExplore.tables.a.dimensions
+                                    .dim1,
+                                name: 'amount',
+                                type: DimensionType.NUMBER,
+                                sql: '${TABLE}.amount',
+                                compiledSql: '"a".amount',
+                            },
+                        },
+                    },
+                },
+            },
+            userAccessControls: {
+                userAttributes: { region: ['base'] },
+                intrinsicUserAttributes: {},
+            },
+        });
+
+        await service.executeAsyncMetricQuery({
+            account: sessionAccount,
+            projectUuid,
+            context: QueryExecutionContext.EXPLORE,
+            parameters: {},
+            metricQuery: {
+                ...metricQueryMock,
+                exploreName: attributeScopedExplore.name,
+                dimensions: ['a_amount'],
+                metrics: [],
+                sorts: [],
+                filters: {
+                    dimensions: {
+                        id: 'root',
+                        and: [
+                            {
+                                id: 'rule',
+                                target: { fieldId: 'a_amount' },
+                                operator: FilterOperator.EQUALS,
+                                values: ['${ld.parameters.threshold}'],
+                            },
+                        ],
+                    },
+                },
+            },
+        });
+
+        expect(executeAsyncQuery).toHaveBeenCalledTimes(2);
+        expect(composerOf(1).getSql({ columnLimit: 100 })).toMatch(
+            /\("a"\.amount\)\s*IN\s*\(42\)|"a"\.amount\)?\s*=\s*42/,
+        );
+    });
+
     test('a failed lookup fails the query with a ParameterError', async () => {
         const { run, poll } = harness([regionFromData]);
         poll.mockRejectedValue(new Error('Missing parameters: other'));
@@ -35838,6 +35913,57 @@ describe('parameter data defaults', () => {
                     const result = resolve(sessionAccount, {
                         agentAvailableTags,
                     });
+                    if (outcome === 'resolves') {
+                        await expect(result).resolves.toEqual({
+                            region: 'EU',
+                        });
+                        expect(runUnchecked).toHaveBeenCalledOnce();
+                    } else {
+                        await expect(result).rejects.toThrow(
+                            "you don't have access to its source",
+                        );
+                        expect(runUnchecked).not.toHaveBeenCalled();
+                    }
+                } finally {
+                    fromCache.mockRestore();
+                }
+            },
+        );
+
+        test.each([
+            ['has', { region: ['secret'] }, 'resolves'],
+            ['lacks', {}, 'rejects'],
+        ])(
+            'a caller who %s the attribute a source dimension requires',
+            async (_, userAttributes, outcome) => {
+                const { service, runUnchecked, resolve } = setup();
+                const fromCache = vi
+                    .spyOn(service.projectModel, 'getExploreFromCache')
+                    .mockResolvedValue({
+                        ...validExplore,
+                        tables: {
+                            ...validExplore.tables,
+                            a: {
+                                ...validExplore.tables.a,
+                                dimensions: {
+                                    ...validExplore.tables.a.dimensions,
+                                    dim1: {
+                                        ...validExplore.tables.a.dimensions
+                                            .dim1,
+                                        requiredAttributes: {
+                                            region: 'secret',
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    });
+                vi.spyOn(service, 'getUserAttributes').mockResolvedValue({
+                    userAttributes,
+                    intrinsicUserAttributes: {},
+                } as AnyType);
+                try {
+                    const result = resolve(sessionAccount);
                     if (outcome === 'resolves') {
                         await expect(result).resolves.toEqual({
                             region: 'EU',

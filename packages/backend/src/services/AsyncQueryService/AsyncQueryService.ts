@@ -72,6 +72,7 @@ import {
     getErrorMessage,
     getFieldFormatOverrideProps,
     getFieldsFromMetricQuery,
+    getFilterRules,
     getItemId,
     getItemMap,
     getLiveSourceErrorOrigin,
@@ -79,6 +80,7 @@ import {
     getMetricOverridesWithPopInheritance,
     getMetrics,
     getMetricsWithValidParameters,
+    getParameterReferences,
     getPivotValueColumnName,
     getQueryCostEstimateSettings,
     getSubtotalDimensionGroups,
@@ -7062,7 +7064,42 @@ export class AsyncQueryService extends ProjectService {
                     queryExecutionContext: context,
                 },
             );
-        const queryComposer = buildComposer(parameters);
+        const hasDataDefaults = Object.values(
+            availableParameterDefinitions,
+        ).some((definition) => definition.default_from_dimension);
+        // Filter values take parameters in the first compile, so their defaults are looked up before it
+        const filterDefaults =
+            hasDataDefaults && !skipParameterDataDefaults
+                ? await this.resolveParameterDataDefaults({
+                      names: [
+                          ...new Set(
+                              getFilterRules(metricQuery.filters).flatMap(
+                                  ({ values }) =>
+                                      getParameterReferences(
+                                          ...(values ?? []).filter(
+                                              (value): value is string =>
+                                                  typeof value === 'string',
+                                          ),
+                                      ),
+                              ),
+                          ),
+                      ].filter((name) => parameters?.[name] === undefined),
+                      definitions: availableParameterDefinitions,
+                      account,
+                      projectUuid,
+                      context,
+                      parameters,
+                      userAttributeOverrides,
+                      intrinsicUserAttributeOverrides,
+                      agentAvailableTags,
+                      invalidateCache,
+                  })
+                : {};
+        const sentParameters =
+            Object.keys(filterDefaults).length > 0
+                ? { ...parameters, ...filterDefaults }
+                : parameters;
+        const queryComposer = buildComposer(sentParameters);
         if (skipParameterDataDefaults) {
             // A lookup can't resolve another default; Liquid would otherwise read it as unset
             const dependency = queryComposer
@@ -7079,19 +7116,14 @@ export class AsyncQueryService extends ProjectService {
                 );
             }
         }
-        if (
-            skipParameterDataDefaults ||
-            !Object.values(availableParameterDefinitions).some(
-                (definition) => definition.default_from_dimension,
-            )
-        ) {
+        if (skipParameterDataDefaults || !hasDataDefaults) {
             return queryComposer;
         }
         // Referenced and not sent: includes Liquid-only references; an explicit empty value is kept
         const dataDefaults = await this.resolveParameterDataDefaults({
             names: queryComposer
                 .getParameterReferences()
-                .filter((name) => parameters?.[name] === undefined),
+                .filter((name) => sentParameters?.[name] === undefined),
             definitions: availableParameterDefinitions,
             account,
             projectUuid,
@@ -7103,7 +7135,7 @@ export class AsyncQueryService extends ProjectService {
             invalidateCache,
         });
         return Object.keys(dataDefaults).length > 0
-            ? buildComposer({ ...parameters, ...dataDefaults })
+            ? buildComposer({ ...sentParameters, ...dataDefaults })
             : queryComposer;
     }
 
@@ -7203,6 +7235,29 @@ export class AsyncQueryService extends ProjectService {
                             !visible?.tables[source.model]?.dimensions[
                                 source.dimension
                             ]
+                        ) {
+                            throw new ForbiddenError();
+                        }
+                    }
+                    if (
+                        !isExploreError(explore) &&
+                        exploreHasFilteredAttribute(explore) &&
+                        explore.tables[source.model]?.dimensions[
+                            source.dimension
+                        ]
+                    ) {
+                        const { userAttributes } =
+                            applyUserAccessControlOverrides(
+                                await this.getUserAttributes({ account }),
+                                {
+                                    userAttributeOverrides,
+                                    intrinsicUserAttributeOverrides,
+                                },
+                            );
+                        if (
+                            !getFilteredExplore(explore, userAttributes).tables[
+                                source.model
+                            ]?.dimensions[source.dimension]
                         ) {
                             throw new ForbiddenError();
                         }
