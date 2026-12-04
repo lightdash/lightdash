@@ -93,6 +93,7 @@ export class WarehouseConnectionCompileModel {
             this.database<DbDbtSourceBinding>(DBT_SOURCES_TABLE)
                 .select('project_dbt_source_uuid', 'warehouse_connection_uuid')
                 .where('project_uuid', projectUuid)
+                .where('is_primary', false)
                 .orderBy('precedence'),
         ]);
         return {
