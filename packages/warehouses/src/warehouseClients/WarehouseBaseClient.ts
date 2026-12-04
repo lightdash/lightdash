@@ -110,21 +110,6 @@ export default abstract class WarehouseBaseClient<
     ): Promise<void>;
 
     async executeAsyncQuery(
-        args: WarehouseExecuteAsyncQueryArgs,
-        resultsStreamCallback?: (
-            rows: WarehouseResults['rows'],
-            fields: WarehouseResults['fields'],
-        ) => void | Promise<void>,
-    ): Promise<WarehouseExecuteAsyncQuery> {
-        return this.executeAsyncQueryWithStream(
-            this.streamQuery.bind(this),
-            args,
-            resultsStreamCallback,
-        );
-    }
-
-    protected async executeAsyncQueryWithStream(
-        streamQuery: WarehouseBaseClient<T>['streamQuery'],
         {
             sql,
             values,
@@ -143,7 +128,7 @@ export default abstract class WarehouseBaseClient<
 
         const phaseTimings: WarehousePhaseTimings = {};
         const startTime = performance.now();
-        await streamQuery(
+        await this.streamQuery(
             sql,
             async ({ rows, fields }) => {
                 rowCount = (rowCount ?? 0) + rows.length;

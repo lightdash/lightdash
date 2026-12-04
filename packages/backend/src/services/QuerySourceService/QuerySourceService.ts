@@ -469,10 +469,8 @@ export class QuerySourceService extends BaseService {
         context: QueryExecutionContext;
         aiAttribution: SourceQueryAiAttribution | null;
     }): Promise<ApiExecuteSourceQueriesResults> {
-        await Promise.all([
-            this.throwIfComposeSqlRunnerDisabled(account),
-            this.throwIfCannotRunQueries(account, projectUuid),
-        ]);
+        await this.throwIfComposeSqlRunnerDisabled(account);
+        await this.throwIfCannotRunQueries(account, projectUuid);
 
         const submitted = await this.submitQueries({
             account,

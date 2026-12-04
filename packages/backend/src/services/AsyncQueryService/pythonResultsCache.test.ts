@@ -99,10 +99,8 @@ const buildHarness = ({
             },
         ),
         get: vi.fn(async (queryUuid: string) => rows.get(queryUuid)),
-        findManyByQueryUuids: vi.fn(async (queryUuids: string[]) =>
-            Object.fromEntries(
-                queryUuids.map((queryUuid) => [queryUuid, rows.get(queryUuid)]),
-            ),
+        pollForQueryCompletion: vi.fn(
+            async ({ queryUuid }: { queryUuid: string }) => rows.get(queryUuid),
         ),
         recordResultProducer: vi.fn(),
         recordCacheOutcome: vi.fn(),

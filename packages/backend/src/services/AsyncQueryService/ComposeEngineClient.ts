@@ -240,27 +240,15 @@ export class ComposeEngineClient {
         }
     }
 
-    createLocalStagedExecutionWarehouseClient({
-        allowedPaths,
-        tempDir,
-    }: {
-        allowedPaths: readonly string[];
-        tempDir: string;
-    }): DuckdbWarehouseClient {
-        return DuckdbWarehouseClient.createForPreAggregate(
-            { type: 'duckdb_local_files', allowedPaths, tempDir },
-            {
-                resourceLimits: {
-                    memoryLimit:
-                        this.sharedResourceLimits?.memoryLimit ??
-                        SCOPED_SESSION_RESOURCE_LIMITS.memoryLimit,
-                    threads:
-                        this.sharedResourceLimits?.threads ??
-                        SCOPED_SESSION_RESOURCE_LIMITS.threads,
-                },
-                logger: Logger,
-            },
-        );
+    /** A session that reads only these local copies of referenced results. */
+    createLocalFilesWarehouseClient(
+        localFiles: readonly string[],
+    ): WarehouseClient {
+        return DuckdbWarehouseClient.createForLocalFiles(localFiles, {
+            resourceLimits:
+                this.sharedResourceLimits ?? SCOPED_SESSION_RESOURCE_LIMITS,
+            logger: Logger,
+        });
     }
 
     /**

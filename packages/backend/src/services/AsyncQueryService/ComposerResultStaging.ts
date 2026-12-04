@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import type { S3ResultsFileStorageClient } from '../../clients/ResultsFileStorageClients/S3ResultsFileStorageClient';
 import Logger from '../../logging/logger';
 
-const stagingTimeoutMs = 2 * 60 * 1000;
+const stagingTimeoutMs = 30 * 1000;
 
 type ResultsStorage = Pick<S3ResultsFileStorageClient, 'getDownloadStream'>;
 

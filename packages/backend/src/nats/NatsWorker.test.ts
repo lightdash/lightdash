@@ -5,7 +5,6 @@ import { type NatsClient } from '../clients/NatsClient';
 import Logger from '../logging/logger';
 import { type QueryHistoryModel } from '../models/QueryHistoryModel/QueryHistoryModel';
 import { type AsyncQueryService } from '../services/AsyncQueryService/AsyncQueryService';
-import { QueryCompletionNotifier } from '../services/AsyncQueryService/QueryCompletionNotifier';
 import { registerPreAggregateStream, STREAM_CONFIGS } from './natsConfig';
 import { NatsWorker } from './NatsWorker';
 
@@ -44,9 +43,7 @@ describe('NatsWorker subject dispatch', () => {
         ),
     };
 
-    const buildWorker = (
-        overrides: Partial<ConstructorParameters<typeof NatsWorker>[0]> = {},
-    ) =>
+    const buildWorker = () =>
         new NatsWorker({
             natsClient: {} as NatsClient,
             asyncQueryService:
@@ -55,8 +52,6 @@ describe('NatsWorker subject dispatch', () => {
                 queryHistoryModel as unknown as QueryHistoryModel,
             streams: [],
             workerConcurrency: 1,
-            queryCompletionNotifier: new QueryCompletionNotifier(),
-            ...overrides,
         });
 
     beforeEach(() => {
@@ -194,34 +189,6 @@ describe('NatsWorker subject dispatch', () => {
         ).not.toHaveBeenCalled();
         expect(message.ack).toHaveBeenCalled();
     });
-
-    it.each(['materialization', 'query', 'externalSource'] as const)(
-        'keeps %s jobs within the worker concurrency while DuckDB queries run',
-        async (kind) => {
-            const { subjects } = STREAM_CONFIGS['pre-aggregate'];
-            const worker = buildWorker();
-            const first = Promise.withResolvers<boolean>();
-            asyncQueryService.runAsyncWarehouseQueryFromHistory.mockReturnValueOnce(
-                first.promise,
-            );
-            const running = worker.handleMessage(
-                jobMessage(subjects.materialization),
-            );
-            const waiting = jobMessage(subjects[kind]);
-            const queued = worker.handleMessage(waiting);
-
-            try {
-                const duckdb = jobMessage(subjects.duckdb);
-                await worker.handleMessage(duckdb);
-                expect(duckdb.ack).toHaveBeenCalledOnce();
-                expect(waiting.ack).not.toHaveBeenCalled();
-            } finally {
-                first.resolve(true);
-                await Promise.all([running, queued]);
-            }
-            expect(waiting.ack).toHaveBeenCalledOnce();
-        },
-    );
 
     it.each(['warehouse', 'duckdb', 'pre-aggregate'] as const)(
         'fails a %s query that failed before its claim and terminates the job',

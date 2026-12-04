@@ -290,6 +290,11 @@ export enum FeatureFlags {
      * seeded data, can be added, queried and synced.
      */
     LiveSourceHydra = 'live-source-hydra',
+    /**
+     * Org-scoped, off by default: Composer DuckDB queries read local copies of
+     * the results they reference instead of reading them from object storage.
+     */
+    ComposerLocalResults = 'composer-local-results',
 }
 
 export type FeatureFlag = {

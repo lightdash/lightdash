@@ -29,7 +29,6 @@ import {
     type ItemsMap,
     type ParametersValuesMap,
     type PreAggregateExecutionEngine,
-    type ProjectSummary,
     type QueryExecutionContext,
     type QueryHistory,
     type QueryResultProducer,
@@ -574,7 +573,6 @@ export type QueryHistoryActor = {
 };
 
 export type ExecuteAsyncDuckdbSourceQueryArgs = CommonAsyncQueryArgs & {
-    projectSummary?: ProjectSummary;
     authority?: RequestAuthority | ComposerAuthority;
     sql: string;
     limit?: number;
@@ -592,10 +590,10 @@ export type BoundDuckdbQueryReferences = {
     referenceCtes: string[];
     resultFileUris: string[];
     resultFiles: {
-        key: string;
         tableName: string;
-        storageClient: S3ResultsFileStorageClient;
+        key: string;
         columns: QueryHistory['columns'];
+        storageClient: S3ResultsFileStorageClient;
     }[];
 };
 
@@ -623,5 +621,4 @@ export type RunDuckdbQueryArgs = {
     queryUsage?: QueryUsageMetadata;
     cacheKey: string;
     context: QueryExecutionContext;
-    claimedHistory?: QueryHistory;
 };
