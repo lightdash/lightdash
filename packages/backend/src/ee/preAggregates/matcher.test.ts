@@ -3242,7 +3242,13 @@ describe('findMatch', () => {
         });
     });
 
-    it('returns custom_metric_present when additional metrics exist', () => {
+    describe('custom metrics', () => {
+        const customMetric = {
+            name: 'custom',
+            table: 'orders',
+            type: MetricType.SUM,
+            sql: '${TABLE}.amount',
+        };
         const explore = {
             ...baseExplore(),
             preAggregates: [
@@ -3253,26 +3259,76 @@ describe('findMatch', () => {
                 },
             ],
         };
-
-        const result = preAggregateUtils.findMatch(
-            makeMetricQuery({
-                dimensions: ['orders_status'],
-                metrics: ['orders_order_count'],
-                additionalMetrics: [
-                    {
-                        name: 'custom',
-                        table: 'orders',
-                        type: MetricType.SUM,
-                        sql: '${TABLE}.amount',
-                    },
-                ],
-            }),
-            explore,
-        );
-
-        expect(result.miss).toStrictEqual({
+        const customMetricMiss = {
             reason: PreAggregateMissReason.CUSTOM_METRIC_PRESENT,
             fieldId: 'orders_custom',
+        };
+
+        it('returns custom_metric_present when a custom metric is selected', () => {
+            const result = preAggregateUtils.findMatch(
+                makeMetricQuery({
+                    dimensions: ['orders_status'],
+                    metrics: ['orders_order_count', 'orders_custom'],
+                    additionalMetrics: [customMetric],
+                }),
+                explore,
+            );
+
+            expect(result.miss).toStrictEqual(customMetricMiss);
+        });
+
+        it('matches when a custom metric is on the chart but not selected', () => {
+            const result = preAggregateUtils.findMatch(
+                makeMetricQuery({
+                    dimensions: ['orders_status'],
+                    metrics: ['orders_order_count'],
+                    additionalMetrics: [customMetric],
+                }),
+                explore,
+            );
+
+            expect(result.hit).toBe(true);
+            expect(result.preAggregateName).toBe('orders_summary');
+        });
+
+        it('returns custom_metric_present when an unselected custom metric is filtered on', () => {
+            const result = preAggregateUtils.findMatch(
+                makeMetricQuery({
+                    dimensions: ['orders_status'],
+                    metrics: ['orders_order_count'],
+                    additionalMetrics: [customMetric],
+                    filters: {
+                        metrics: {
+                            id: 'root',
+                            and: [
+                                {
+                                    id: 'custom-filter',
+                                    target: { fieldId: 'orders_custom' },
+                                    operator: FilterOperator.GREATER_THAN,
+                                    values: [100],
+                                },
+                            ],
+                        },
+                    },
+                }),
+                explore,
+            );
+
+            expect(result.miss).toStrictEqual(customMetricMiss);
+        });
+
+        it('returns custom_metric_present when an unselected custom metric is sorted by', () => {
+            const result = preAggregateUtils.findMatch(
+                makeMetricQuery({
+                    dimensions: ['orders_status'],
+                    metrics: ['orders_order_count'],
+                    additionalMetrics: [customMetric],
+                    sorts: [{ fieldId: 'orders_custom', descending: true }],
+                }),
+                explore,
+            );
+
+            expect(result.miss).toStrictEqual(customMetricMiss);
         });
     });
 

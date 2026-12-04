@@ -1,4 +1,6 @@
 import {
+    CustomDimensionType,
+    DimensionType,
     MergeJoinType,
     SAVED_MERGE_QUERY_SCHEMA_VERSION,
 } from '@lightdash/common';
@@ -55,6 +57,10 @@ describe('SavedChartModel.getInfoForAvailableFilters (PostgreSQL)', () => {
             );
             CREATE TABLE saved_queries_versions (saved_queries_version_id serial PRIMARY KEY, saved_query_id integer, explore_name text);
             CREATE TABLE saved_queries_version_merges (saved_queries_version_id integer PRIMARY KEY, schema_version integer, merge jsonb);
+            CREATE TABLE saved_queries_version_custom_sql_dimensions (
+                saved_queries_version_id integer, id text, name text, "table" text,
+                "order" integer, sql text, dimension_type text
+            );
         `);
         await database<FixtureRow>('organizations').insert({
             organization_id: 1,
@@ -84,7 +90,11 @@ describe('SavedChartModel.getInfoForAvailableFilters (PostgreSQL)', () => {
     });
 
     const addChart = async (
-        versions: { explore: string; merge: unknown }[],
+        versions: {
+            explore: string;
+            merge: unknown;
+            customSqlDimensionIds?: string[];
+        }[],
     ): Promise<string> => {
         const uuid = randomUUID();
         const [{ saved_query_id: chartId }] = await database<FixtureRow>(
@@ -115,6 +125,24 @@ describe('SavedChartModel.getInfoForAvailableFilters (PostgreSQL)', () => {
         );
         if (merges.length > 0) {
             await database('saved_queries_version_merges').insert(merges);
+        }
+        const customSqlDimensions = versions.flatMap(
+            ({ customSqlDimensionIds }, index) =>
+                (customSqlDimensionIds ?? []).map((id, order) => ({
+                    saved_queries_version_id:
+                        versionRows[index].saved_queries_version_id,
+                    id,
+                    name: id,
+                    table: 'orders',
+                    order,
+                    sql: '${orders.status}',
+                    dimension_type: DimensionType.STRING,
+                })),
+        );
+        if (customSqlDimensions.length > 0) {
+            await database<FixtureRow>(
+                'saved_queries_version_custom_sql_dimensions',
+            ).insert(customSqlDimensions);
         }
         return uuid;
     };
@@ -160,6 +188,35 @@ describe('SavedChartModel.getInfoForAvailableFilters (PostgreSQL)', () => {
             [unmerged]: { tableName: 'orders', exploreNames: ['orders'] },
             [selfMerged]: { tableName: 'orders', exploreNames: ['orders'] },
             [unreadable]: { tableName: 'orders', exploreNames: ['orders'] },
+        });
+    });
+
+    it('returns the custom SQL dimensions of each chart latest version', async () => {
+        const chart = await addChart([
+            { explore: 'orders', merge: null, customSqlDimensionIds: ['old'] },
+            {
+                explore: 'orders',
+                merge: null,
+                customSqlDimensionIds: ['first', 'second'],
+            },
+        ]);
+        const without = await addChart([{ explore: 'orders', merge: null }]);
+
+        const charts = await model.getInfoForAvailableFilters([chart, without]);
+
+        expect(
+            Object.fromEntries(
+                charts.map(({ uuid, customSqlDimensions }) => [
+                    uuid,
+                    customSqlDimensions.map(({ id, type }) => ({ id, type })),
+                ]),
+            ),
+        ).toEqual({
+            [chart]: [
+                { id: 'first', type: CustomDimensionType.SQL },
+                { id: 'second', type: CustomDimensionType.SQL },
+            ],
+            [without]: [],
         });
     });
 });

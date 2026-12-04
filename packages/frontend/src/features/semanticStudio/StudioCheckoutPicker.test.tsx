@@ -16,6 +16,7 @@ const api = vi.hoisted(() => vi.fn());
 vi.mock('../../providers/LightdashApi/useLightdashApi', () => ({
     useLightdashApi: () => api,
 }));
+vi.mock('./StudioRefresh', () => ({ StudioRefreshItems: () => null }));
 vi.mock('../../hooks/useServerOrClientFeatureFlag', () => ({
     useServerFeatureFlag: () => ({ data: { enabled: true } }),
 }));

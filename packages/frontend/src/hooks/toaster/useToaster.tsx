@@ -20,6 +20,7 @@ import MantineIcon, {
 } from '../../components/common/MantineIcon';
 import { LightdashEventType } from '../../ee/features/embed/events/types';
 import useEmbed from '../../ee/providers/Embed/useEmbed';
+import { promptInsteadOfDemoRefusalToast } from '../../features/demoMode/demoRefusal';
 import ApiErrorDisplay from './ApiErrorDisplay';
 import MultipleToastBody from './MultipleToastBody';
 import {
@@ -105,6 +106,11 @@ const useToaster = () => {
                 variant === 'error' &&
                 rest.apiError &&
                 shouldSuppressSharedSignInToast(rest.apiError, projectUuid)
+            )
+                return;
+            if (
+                variant === 'error' &&
+                promptInsteadOfDemoRefusalToast(rest.apiError)
             )
                 return;
             if (isSdkEmbed) {
@@ -331,6 +337,8 @@ const useToaster = () => {
                     notificationData.projectUuid,
                 )
             )
+                return;
+            if (promptInsteadOfDemoRefusalToast(notificationData.apiError))
                 return;
             if (isSdkEmbed) {
                 sendSdkNotification('error', notificationData);

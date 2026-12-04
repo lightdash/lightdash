@@ -10,13 +10,16 @@ import { supabaseIntegration } from '.';
 import { findAccessRule } from '../../integration';
 import { connectLiveSource } from '../../liveSource.mock';
 import { type LiveHttpRequest, type LiveHttpResponse } from '../../types';
-import { toSupabaseTableExplore } from './model';
 import {
     SUPABASE_MAX_CALLS,
     SUPABASE_MAX_QUERY_ROWS,
     toSupabaseQuery,
 } from './run';
-import { OPEN_API, ORDERS_TABLE } from './supabase.fixtures';
+import {
+    OPEN_API,
+    ORDERS_TABLE,
+    toSupabaseTableExplore,
+} from './supabase.fixtures';
 
 const response = (
     body: unknown,
@@ -322,8 +325,8 @@ describe('supabaseIntegration discover', () => {
                 description,
             })),
         ).toEqual([
-            { name: 'id', type: 'number', description: 'id (bigint)' },
-            { name: 'name', type: 'string', description: 'name (text)' },
+            { name: 'id', type: 'number', description: undefined },
+            { name: 'name', type: 'string', description: undefined },
         ]);
         expect(send.mock.calls[0][0]).toMatchObject({
             method: 'GET',
@@ -350,7 +353,7 @@ describe('supabaseIntegration access', () => {
         { connector: ApiConnectorType.SUPABASE },
         [
             toSupabaseTableExplore('orders', ORDERS_TABLE),
-            toSupabaseTableExplore('customers', {}),
+            toSupabaseTableExplore('customers', { properties: {} }),
         ],
     );
     const allows = (path: string) =>

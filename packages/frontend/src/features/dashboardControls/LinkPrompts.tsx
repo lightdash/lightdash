@@ -1,4 +1,5 @@
 import {
+    getItemLabelWithoutTableName,
     getItemId,
     type DashboardFieldTarget,
     type DashboardFilterableField,
@@ -491,7 +492,10 @@ export const LinkPrompts: FC = () => {
         true,
     );
     const getLabel = useCallback(
-        (fieldId: string) => fieldsMap[fieldId]?.label ?? fieldId,
+        (fieldId: string) => {
+            const field = fieldsMap[fieldId];
+            return field ? getItemLabelWithoutTableName(field) : fieldId;
+        },
         [fieldsMap],
     );
     // As the bar names its pills, else its first parameter's label

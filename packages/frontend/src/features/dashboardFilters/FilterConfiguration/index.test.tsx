@@ -1,9 +1,12 @@
 import {
+    CustomDimensionType,
     DimensionType,
     DashboardTileTypes,
     FieldType,
     FilterOperator,
+    type CustomSqlDimension,
     type DashboardFilterableField,
+    type FilterableDimension,
     type DashboardFilterRule,
     type DashboardFilters,
     type DashboardTile,
@@ -79,7 +82,7 @@ const mockField = {
     fieldType: FieldType.DIMENSION,
     sql: 'first_name',
     hidden: false,
-} as unknown as DashboardFilterableField;
+} as unknown as FilterableDimension;
 
 const mockTimestampField = {
     ...mockField,
@@ -169,6 +172,57 @@ describe('FilterConfiguration', () => {
             ).not.toBeInTheDocument();
         },
     );
+
+    it('saves a filter on a chart custom SQL dimension with its tile target', async () => {
+        const user = userEvent.setup({ pointerEventsCheck: 0 });
+        const onSave = vi.fn();
+        const customDimension: CustomSqlDimension = {
+            id: 'region_group',
+            name: 'Region group',
+            table: 'customers',
+            type: CustomDimensionType.SQL,
+            sql: '${customers.region}',
+            dimensionType: DimensionType.STRING,
+        };
+        const rule: DashboardFilterRule = {
+            id: 'filter-1',
+            target: { fieldId: 'region_group', tableName: 'customers' },
+            tileTargets: {
+                'tile-1': { fieldId: 'region_group', tableName: 'customers' },
+            },
+            operator: FilterOperator.EQUALS,
+            values: ['north'],
+            disabled: false,
+            label: undefined,
+        };
+
+        renderWithProviders(
+            <FilterConfiguration
+                tiles={[]}
+                tabs={[]}
+                field={customDimension}
+                availableTileFilters={{ 'tile-1': [customDimension] }}
+                defaultFilterRule={rule}
+                onSave={onSave}
+            />,
+        );
+
+        expect(screen.getByText('Region group')).toBeInTheDocument();
+        await user.click(screen.getByRole('button', { name: 'Apply' }));
+
+        await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+        expect(onSave).toHaveBeenCalledWith(
+            expect.objectContaining({
+                target: expect.objectContaining({ fieldId: 'region_group' }),
+                tileTargets: {
+                    'tile-1': {
+                        fieldId: 'region_group',
+                        tableName: 'customers',
+                    },
+                },
+            }),
+        );
+    });
 
     it.each(['pointer', 'keyboard'])(
         'saves a value still being typed once when Apply is activated with %s',

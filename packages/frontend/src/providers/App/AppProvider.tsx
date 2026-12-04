@@ -1,7 +1,9 @@
+import { LightdashMode } from '@lightdash/common';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, type FC } from 'react';
 import { BrandedFaviconSync } from '../../components/common/BrandedFaviconSync';
 import { BrandedAppNameSync } from '../../components/common/DocumentTitle';
+import { setDemoModeActive } from '../../features/demoMode/demoRefusal';
 import { clearDevelopmentView } from '../../features/semanticStudio/developmentView';
 import useHealth from '../../hooks/health/useHealth';
 import { LAST_PROJECT_KEY, LAST_USER_KEY } from '../../hooks/useActiveProject';
@@ -12,6 +14,9 @@ const AppProvider: FC<React.PropsWithChildren<{}>> = ({ children }) => {
     const health = useHealth();
     const user = useUser(!!health?.data?.isAuthenticated);
     const queryClient = useQueryClient();
+
+    const isDemoMode = health.data?.mode === LightdashMode.DEMO;
+    useEffect(() => setDemoModeActive(isDemoMode), [isDemoMode]);
 
     // Central identity-change detector: never let one user's client state leak
     // into another user's session. Two kinds of staleness are handled

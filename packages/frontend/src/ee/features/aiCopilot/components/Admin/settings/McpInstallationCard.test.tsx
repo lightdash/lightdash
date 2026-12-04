@@ -1,3 +1,4 @@
+import { LightdashMode } from '@lightdash/common';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -108,5 +109,25 @@ describe('McpInstallationCard', () => {
             expect(panel).toHaveTextContent(mcpUrl);
             expect(panel).not.toHaveTextContent(/stdio|mcp-remote|\bnpx\b/i);
         }
+    });
+
+    it('keeps the client tabs usable and the steps read-only in demo mode', async () => {
+        const user = userEvent.setup();
+        renderWithProviders(<McpInstallationCard />, {
+            health: { siteUrl, mode: LightdashMode.DEMO },
+        });
+
+        await user.click(
+            await screen.findByRole('tab', { name: 'Claude Code' }),
+        );
+
+        expect(screen.getByRole('tab', { name: 'Claude Code' })).toBeEnabled();
+        await waitFor(() =>
+            expect(
+                screen.getByRole('button', {
+                    name: 'Copy Claude Code configuration',
+                }),
+            ).toBeDisabled(),
+        );
     });
 });

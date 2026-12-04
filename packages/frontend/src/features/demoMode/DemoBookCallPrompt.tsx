@@ -2,6 +2,8 @@ import { Button, Group, Stack, Text } from '@mantine/core';
 import { IconCalendarEvent } from '@tabler/icons-react';
 import { type FC } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
+import { trackOutsideProvider } from '../../providers/Tracking/trackOutsideProvider';
+import { EventName } from '../../types/Events';
 import {
     DEMO_BOOK_CALL_URL,
     DEMO_GATED_ACTION_LABELS,
@@ -10,14 +12,14 @@ import {
 
 /** The body of the book-a-call prompt: what's unavailable and where to go. */
 export const DemoBookCallPrompt: FC<{
-    action: DemoGatedAction;
+    action: DemoGatedAction | null;
     onClose: () => void;
 }> = ({ action, onClose }) => (
     <Stack gap="lg">
         <Text size="sm">
-            {DEMO_GATED_ACTION_LABELS[action]} isn&apos;t available in this
-            public demo. Book a call with the Lightdash team to try it on your
-            own data.
+            {action ? DEMO_GATED_ACTION_LABELS[action] : 'This'} isn&apos;t
+            available in this public demo. Book a call with the Lightdash team
+            to try it on your own data.
         </Text>
         <Group justify="flex-end" gap="xs">
             <Button variant="default" onClick={onClose}>
@@ -29,7 +31,13 @@ export const DemoBookCallPrompt: FC<{
                 target="_blank"
                 rel="noopener noreferrer"
                 leftSection={<MantineIcon icon={IconCalendarEvent} />}
-                onClick={onClose}
+                onClick={() => {
+                    trackOutsideProvider({
+                        name: EventName.DEMO_BOOK_CALL_CLICKED,
+                        properties: { action, path: window.location.pathname },
+                    });
+                    onClose();
+                }}
                 data-testid="DemoBookCallPrompt/BookCall"
             >
                 Book a call

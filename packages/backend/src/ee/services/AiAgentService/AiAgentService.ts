@@ -170,6 +170,7 @@ import {
     isThreadPrompt,
     KnexPaginateArgs,
     KnexPaginatedData,
+    LightdashMode,
     LightdashUser,
     MetricSourcedMergeQuery,
     MetricType,
@@ -820,7 +821,7 @@ import {
     buildDashboardSuggestionContext,
     getPinnedSuggestionContextInput,
 } from './suggestionPinnedContext';
-import { parseThreadMetadata } from './threadMetadata';
+import { parseThreadMetadata, withDemoVisitorKey } from './threadMetadata';
 import {
     getPromptUsageAttribution,
     type AiUsageViewerAttribution,
@@ -2297,6 +2298,7 @@ export class AiAgentService extends BaseService {
             user,
             threadAgent,
             ownership.ownerUserUuid ?? '',
+            item.threadUuid,
         );
         if (!hasAccess) {
             throw new ForbiddenError(
@@ -3602,6 +3604,7 @@ export class AiAgentService extends BaseService {
             user,
             agent,
             thread.user.uuid,
+            thread.uuid,
         );
         if (!hasAccess) {
             throw new ForbiddenError(
@@ -3704,6 +3707,7 @@ export class AiAgentService extends BaseService {
             user,
             agent,
             thread.user.uuid,
+            thread.uuid,
         );
         if (!hasAccess) {
             throw new ForbiddenError(
@@ -3765,11 +3769,56 @@ export class AiAgentService extends BaseService {
         );
     }
 
+    /**
+     * In demo mode every visitor is the same user, so the user checks cannot
+     * tell visitors apart. Undefined outside demo mode (no visitor scoping);
+     * in demo mode the caller's visitor key, or null when the request has no
+     * session and so may see no threads at all.
+     */
+    private getDemoVisitorKey(user: SessionUser): string | null | undefined {
+        if (this.lightdashConfig.mode !== LightdashMode.DEMO) return undefined;
+        return user.demoVisitorKey || null;
+    }
+
+    /**
+     * In demo mode, refuses a thread that was not started in the caller's own
+     * session, with the model's own answer for a thread that does not exist.
+     * Does nothing in any other mode.
+     */
+    async assertDemoVisitorThreadAccess(
+        user: SessionUser,
+        agentUuid: string,
+        threadUuid: string,
+    ): Promise<void> {
+        const demoVisitorKey = this.getDemoVisitorKey(user);
+        if (demoVisitorKey === undefined) return;
+        const threadDemoVisitorKey =
+            demoVisitorKey === null
+                ? null
+                : await this.aiAgentModel.findThreadDemoVisitorKey(threadUuid);
+        if (
+            demoVisitorKey === null ||
+            threadDemoVisitorKey === null ||
+            threadDemoVisitorKey !== demoVisitorKey
+        ) {
+            throw new AiAgentNotFoundError(
+                `AI agent thread not found for uuid: ${agentUuid}/${threadUuid}`,
+            );
+        }
+    }
+
+    /**
+     * The one access check for reading or acting on a thread. Resolves to
+     * false when the user may not use the thread. In demo mode it first
+     * throws not found for a thread from another visitor's session.
+     */
     private async checkAgentThreadAccess(
         user: SessionUser,
         agent: AiAgent,
         threadUserUuid: string,
+        threadUuid: string,
     ): Promise<boolean> {
+        await this.assertDemoVisitorThreadAccess(user, agent.uuid, threadUuid);
         return canAccessAiAgentThread(user, agent, threadUserUuid, {
             auditedAbility: this.createAuditedAbility(user),
             groupsModel: this.groupsModel,
@@ -4182,6 +4231,11 @@ export class AiAgentService extends BaseService {
             if (!thread) {
                 throw new NotFoundError(`Thread not found: ${threadUuid}`);
             }
+            await this.assertDemoVisitorThreadAccess(
+                user,
+                agentUuid,
+                threadUuid,
+            );
 
             if (!canGeneratePostResponseSuggestions(user.userUuid, thread)) {
                 return { chips: [], source: 'none' };
@@ -4247,11 +4301,16 @@ export class AiAgentService extends BaseService {
         let validationCatalog: SuggestionValidationCatalog = {
             exploreNames: new Set(),
         };
+        // Demo visitors share one user: keep one visitor's cached chips,
+        // which draw on their recent conversations, from the next visitor.
+        const demoVisitorKey = this.getDemoVisitorKey(user);
         const cacheKey = buildSuggestionCacheKey({
             organizationUuid,
             projectUuid,
             agentUuid,
-            userUuid: user.userUuid,
+            userUuid: demoVisitorKey
+                ? `${user.userUuid}:${demoVisitorKey}`
+                : user.userUuid,
             enableSqlMode,
             context: context ?? null,
             threadUuid: threadUuid ?? null,
@@ -4305,9 +4364,9 @@ export class AiAgentService extends BaseService {
                 threadUuid || validatedContext
                     ? undefined
                     : await this.fetchSuggestionsRecentConversations({
+                          user,
                           organizationUuid,
                           agentUuid,
-                          userUuid: user.userUuid,
                       });
 
             threadContext = threadMessages
@@ -4728,20 +4787,23 @@ export class AiAgentService extends BaseService {
     }
 
     private async fetchSuggestionsRecentConversations({
+        user,
         organizationUuid,
         agentUuid,
-        userUuid,
     }: {
+        user: SessionUser;
         organizationUuid: string;
         agentUuid: string;
-        userUuid: string;
     }): Promise<SuggestionPromptContext['recentUserConversations']> {
+        const demoVisitorKey = this.getDemoVisitorKey(user);
+        if (demoVisitorKey === null) return [];
         try {
             const threads = await this.aiAgentModel.findThreads({
                 organizationUuid,
                 agentUuid,
-                userUuid,
+                userUuid: user.userUuid,
                 createdFrom: [...AI_USER_THREAD_CREATED_FROM],
+                ...(demoVisitorKey !== undefined && { demoVisitorKey }),
             });
             const sorted = [...threads].sort(
                 (a, b) =>
@@ -5235,12 +5297,18 @@ export class AiAgentService extends BaseService {
             );
         }
 
+        // In demo mode a visitor sees their own session's threads only,
+        // whatever `allUsers` says.
+        const demoVisitorKey = this.getDemoVisitorKey(user);
+        if (demoVisitorKey === null) return [];
+
         const threads = await this.aiAgentModel.findThreads({
             organizationUuid,
             agentUuid,
             // Only filter by userUuid if not requesting all users or if user lacks admin permissions
             userUuid: canViewAllThreads ? undefined : user.userUuid,
             createdFrom: [...AI_USER_THREAD_CREATED_FROM],
+            ...(demoVisitorKey !== undefined && { demoVisitorKey }),
         });
         const liveStatuses = await this.getLiveStatusesForVisibleThreads(
             organizationUuid,
@@ -5334,7 +5402,8 @@ export class AiAgentService extends BaseService {
             );
         }
 
-        if (accessibleAgentUuids.length === 0) {
+        const demoVisitorKey = this.getDemoVisitorKey(user);
+        if (accessibleAgentUuids.length === 0 || demoVisitorKey === null) {
             return {
                 data: [],
                 pagination: paginateArgs
@@ -5356,6 +5425,7 @@ export class AiAgentService extends BaseService {
                     : [...AI_USER_THREAD_CREATED_FROM],
                 search: filters?.search,
                 paginateArgs,
+                ...(demoVisitorKey !== undefined && { demoVisitorKey }),
             });
         const liveStatuses = await this.getLiveStatusesForVisibleThreads(
             organizationUuid,
@@ -5466,7 +5536,8 @@ export class AiAgentService extends BaseService {
         const accessibleAgentUuids = accessibleAgents.map(
             (agent) => agent.uuid,
         );
-        if (accessibleAgentUuids.length === 0) {
+        const demoVisitorKey = this.getDemoVisitorKey(user);
+        if (accessibleAgentUuids.length === 0 || demoVisitorKey === null) {
             return [];
         }
 
@@ -5476,6 +5547,7 @@ export class AiAgentService extends BaseService {
             projectUuid,
             userUuid: user.userUuid,
             agentUuids: accessibleAgentUuids,
+            ...(demoVisitorKey !== undefined && { demoVisitorKey }),
         });
         const now = new Date();
         return signals.map((threadSignals) =>
@@ -5521,6 +5593,7 @@ export class AiAgentService extends BaseService {
             user,
             agent,
             thread.user.uuid,
+            thread.uuid,
         );
         if (!hasAccess) {
             throw new ForbiddenError(
@@ -5669,6 +5742,7 @@ export class AiAgentService extends BaseService {
             user,
             agent,
             thread.user.uuid,
+            thread.uuid,
         );
         if (!hasAccess) {
             throw new ForbiddenError(
@@ -6146,6 +6220,15 @@ export class AiAgentService extends BaseService {
     ) {
         const { organizationUuid, uuid: agentUuid } = agent;
 
+        // In demo mode a thread belongs to the visitor's session. Without a
+        // session nobody could ever read it back, so it is not started.
+        const demoVisitorKey = this.getDemoVisitorKey(user);
+        if (demoVisitorKey === null) {
+            throw new ForbiddenError(
+                'A session is required to start a thread in demo mode',
+            );
+        }
+
         const context = body.prompt
             ? await this.validatePromptContextAccess(
                   user,
@@ -6158,7 +6241,10 @@ export class AiAgentService extends BaseService {
         const threadContext = AiAgentService.parseThreadContext(
             body.threadContext,
         );
-        const metadata = parseThreadMetadata(body.metadata);
+        const metadata = withDemoVisitorKey(
+            parseThreadMetadata(body.metadata),
+            demoVisitorKey ?? null,
+        );
         if (!body.prompt && !body.binding && threadContext === null) {
             throw new ParameterError(
                 'A prompt, binding or thread context is required to create a thread',
@@ -6421,6 +6507,7 @@ export class AiAgentService extends BaseService {
             user,
             agent,
             thread.user.uuid,
+            thread.uuid,
         );
         if (!hasAccess) {
             throw new ForbiddenError(
@@ -6549,6 +6636,7 @@ export class AiAgentService extends BaseService {
             user,
             agent,
             thread.user.uuid,
+            thread.uuid,
         );
         if (!hasAccess) {
             throw new ForbiddenError(
@@ -7473,7 +7561,12 @@ export class AiAgentService extends BaseService {
             !thread ||
             !agent ||
             agent.projectUuid !== projectUuid ||
-            !(await this.checkAgentThreadAccess(user, agent, thread.user.uuid))
+            !(await this.checkAgentThreadAccess(
+                user,
+                agent,
+                thread.user.uuid,
+                thread.uuid,
+            ))
         ) {
             throw new ForbiddenError('Deep Research access was revoked');
         }
@@ -9076,6 +9169,7 @@ export class AiAgentService extends BaseService {
             user,
             agent,
             thread.user.uuid,
+            thread.uuid,
         );
         if (!hasAccess) {
             throw new ForbiddenError(
@@ -9866,6 +9960,7 @@ export class AiAgentService extends BaseService {
             user,
             agent,
             thread.user.uuid,
+            thread.uuid,
         );
         if (!hasAccess) {
             throw new ForbiddenError(
@@ -9976,6 +10071,7 @@ export class AiAgentService extends BaseService {
             user,
             agent,
             thread.user.uuid,
+            thread.uuid,
         );
         if (!hasAccess) {
             throw new ForbiddenError(
@@ -12029,6 +12125,7 @@ export class AiAgentService extends BaseService {
             user,
             agent,
             thread.user.uuid,
+            thread.uuid,
         );
         if (!hasAccess) {
             throw new ForbiddenError(
@@ -12145,6 +12242,7 @@ export class AiAgentService extends BaseService {
             user,
             agent,
             thread.user.uuid,
+            thread.uuid,
         );
         if (!hasAccess) {
             throw new ForbiddenError(
@@ -12195,6 +12293,7 @@ export class AiAgentService extends BaseService {
             user,
             agent,
             thread.user.uuid,
+            thread.uuid,
         );
         if (!hasAccess) {
             throw new ForbiddenError(
@@ -12487,6 +12586,7 @@ export class AiAgentService extends BaseService {
             user,
             agent,
             thread.user.uuid,
+            thread.uuid,
         );
         if (!hasAccess) {
             throw new ForbiddenError(
@@ -12601,6 +12701,7 @@ export class AiAgentService extends BaseService {
             user,
             agent,
             thread.user.uuid,
+            thread.uuid,
         );
         if (!hasAccess) {
             throw new ForbiddenError(
@@ -25291,6 +25392,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
             user,
             agent,
             sourceThread.user.uuid,
+            sourceThread.uuid,
         );
         if (!hasSourceAccess) {
             throw new ForbiddenError(
@@ -25352,6 +25454,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
             user,
             agent,
             sourceThread.user.uuid,
+            sourceThread.uuid,
         );
         if (!hasSourceAccess) {
             throw new ForbiddenError(
@@ -26227,6 +26330,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
             user,
             agent,
             thread.user.uuid,
+            thread.uuid,
         );
         if (!hasAccess) {
             throw new ForbiddenError(

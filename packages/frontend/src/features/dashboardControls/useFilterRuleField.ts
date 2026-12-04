@@ -1,4 +1,5 @@
 import {
+    isCustomSqlDimension,
     isDimension,
     isFilterableDimension,
     isMetric,
@@ -9,17 +10,17 @@ import {
 import { useMemo } from 'react';
 import { useDashboardFilterField } from '../dashboardFilters/FilterRequirements/useDashboardFilterField';
 
-// A dashboard only ever lists dimensions and metrics
+// A dashboard lists dimensions, metrics and its charts' custom SQL dimensions
 const toDashboardFilterableField = (
     item: FilterableItem | undefined,
 ): DashboardFilterableField | null => {
     if (item === undefined) return null;
-    if (isMetric(item)) return item;
+    if (isMetric(item) || isCustomSqlDimension(item)) return item;
     return isDimension(item) && isFilterableDimension(item) ? item : null;
 };
 
-// The field a filter shows, resolved as the shipped bar does: dimensions and
-// metrics, with the labels of the tile it is mapped on. Null for a
+// The field a filter shows, resolved as the shipped bar does: dimensions,
+// metrics and custom SQL dimensions, with the labels of the tile it is mapped on. Null for a
 // placeholder, a SQL column filter and a field that is gone
 export const useFilterRuleField = (
     rule: DashboardFilterRule | null,

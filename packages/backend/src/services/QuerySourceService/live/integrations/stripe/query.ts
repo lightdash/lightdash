@@ -10,12 +10,12 @@ import {
     STRIPE_PAGE_SIZE,
     toStripeError,
 } from './api';
-import { compileStripeQuery } from './compile';
 import {
     STRIPE_BOOLEAN_FILTERS,
     STRIPE_DATE_FILTERS,
     STRIPE_TEXT_FILTERS,
-} from './model';
+} from './catalog';
+import { compileStripeQuery } from './compile';
 import { runStripeQuery, stripeRequestSchema, type StripeRequest } from './run';
 
 export const stripeQuery: LiveQuery<ApiConnectorType.STRIPE, StripeRequest> = {

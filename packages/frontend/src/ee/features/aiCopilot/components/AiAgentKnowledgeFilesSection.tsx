@@ -266,12 +266,15 @@ type Props = {
     projectUuid: string;
     /** Set to false when the surrounding section already carries the heading. */
     withHeading: boolean;
+    /** Can view the agent but not manage it: documents can be read, not changed. */
+    readOnly?: boolean;
 };
 
 export const AiAgentKnowledgeFilesSection = ({
     agentUuid,
     projectUuid,
     withHeading,
+    readOnly = false,
 }: Props) => {
     const { data, isLoading } = useAiAgentDocuments(projectUuid, agentUuid);
     const createDocument = useCreateAiAgentDocument(projectUuid, agentUuid);
@@ -449,7 +452,7 @@ export const AiAgentKnowledgeFilesSection = ({
         !isLoading && pendingUploads.length === 0 && documents.length === 0;
     const fileCount = pendingUploads.length + documents.length;
 
-    const uploadButton = (
+    const uploadButton = readOnly ? null : (
         <FileButton onChange={handleFiles} accept={ACCEPT_ATTR} multiple>
             {(props) => (
                 <Button
@@ -674,44 +677,48 @@ export const AiAgentKnowledgeFilesSection = ({
                                                     >
                                                         Preview
                                                     </Button>
-                                                    <GitBackedActionTooltip
-                                                        managed={
-                                                            selectedDocument.managedByContentAsCode
-                                                        }
-                                                        label="Delete document"
-                                                    >
-                                                        <ActionIcon
-                                                            variant="default"
-                                                            size="input-xs"
-                                                            aria-label="Delete document"
-                                                            {...getGitBackedActionProps(
-                                                                selectedDocument.managedByContentAsCode,
-                                                            )}
-                                                            loading={
-                                                                deleteDocument.isLoading &&
-                                                                deleteDocument.variables ===
-                                                                    selectedDocument.uuid
+                                                    {!readOnly && (
+                                                        <GitBackedActionTooltip
+                                                            managed={
+                                                                selectedDocument.managedByContentAsCode
                                                             }
-                                                            onClick={() => {
-                                                                if (
-                                                                    selectedDocument.managedByContentAsCode
-                                                                )
-                                                                    return;
-                                                                setPendingAction(
-                                                                    {
-                                                                        type: 'delete',
-                                                                        document:
-                                                                            selectedDocument,
-                                                                    },
-                                                                );
-                                                            }}
+                                                            label="Delete document"
                                                         >
-                                                            <MantineIcon
-                                                                icon={IconTrash}
-                                                                color="red"
-                                                            />
-                                                        </ActionIcon>
-                                                    </GitBackedActionTooltip>
+                                                            <ActionIcon
+                                                                variant="default"
+                                                                size="input-xs"
+                                                                aria-label="Delete document"
+                                                                {...getGitBackedActionProps(
+                                                                    selectedDocument.managedByContentAsCode,
+                                                                )}
+                                                                loading={
+                                                                    deleteDocument.isLoading &&
+                                                                    deleteDocument.variables ===
+                                                                        selectedDocument.uuid
+                                                                }
+                                                                onClick={() => {
+                                                                    if (
+                                                                        selectedDocument.managedByContentAsCode
+                                                                    )
+                                                                        return;
+                                                                    setPendingAction(
+                                                                        {
+                                                                            type: 'delete',
+                                                                            document:
+                                                                                selectedDocument,
+                                                                        },
+                                                                    );
+                                                                }}
+                                                            >
+                                                                <MantineIcon
+                                                                    icon={
+                                                                        IconTrash
+                                                                    }
+                                                                    color="red"
+                                                                />
+                                                            </ActionIcon>
+                                                        </GitBackedActionTooltip>
+                                                    )}
                                                 </Group>
                                             )}
                                         </Group>
@@ -797,6 +804,7 @@ export const AiAgentKnowledgeFilesSection = ({
                                                         title="Retrieve when relevant"
                                                         description="Searched only when a question needs it."
                                                         disabled={
+                                                            readOnly ||
                                                             updateDocument.isLoading ||
                                                             selectedDocument.managedByContentAsCode
                                                         }
@@ -809,6 +817,7 @@ export const AiAgentKnowledgeFilesSection = ({
                                                         title="Always include"
                                                         description="Full document added to every session. Uses more tokens."
                                                         disabled={
+                                                            readOnly ||
                                                             updateDocument.isLoading ||
                                                             selectedDocument.managedByContentAsCode
                                                         }
@@ -843,6 +852,7 @@ export const AiAgentKnowledgeFilesSection = ({
                 document={viewingDocument}
                 onClose={() => setViewingDocument(null)}
                 projectUuid={projectUuid}
+                readOnly={readOnly}
             />
             {pendingAction && (
                 <MantineModal

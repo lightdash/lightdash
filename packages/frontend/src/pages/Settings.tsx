@@ -118,6 +118,8 @@ import { AI_ANALYSIS_SETTINGS_PATH } from '../features/apps/analysis/useDataAppA
 import { DataAppGeneralSettingsPage } from '../features/apps/settings/DataAppGeneralSettingsPage';
 import { getDataAppsSettingsLanding } from '../features/apps/settings/dataAppsSettingsLanding';
 import { DataAppActivitySettingsPage } from '../features/dataAppActivity/components/DataAppActivitySettingsPage';
+import { isSettingsRouteHiddenInDemo } from '../features/demoMode/demoSettings';
+import { DemoSettingsNotice } from '../features/demoMode/DemoSettingsNotice';
 import { MobileSettingsPage } from '../features/mobile/MobileSettingsPage';
 import DesignListPage from '../features/organizationDesigns/components/DesignListPage';
 import { canAccessDeepResearchSettings } from '../hooks/settings/deepResearchSettingsAccess';
@@ -951,7 +953,29 @@ const Settings: FC = () => {
             });
         }
 
-        return allowedRoutes;
+        if (health?.mode !== LightdashMode.DEMO) return allowedRoutes;
+
+        // The public demo is one shared login: pages personal to a real user
+        // are not routed, and settings open on All projects instead of
+        // Profile. `/organization` is registered above for anyone who can
+        // hold a personal access token, so it is kept for administrators only.
+        const canManageOrganization =
+            user?.ability.can('manage', 'Organization') ?? false;
+        const demoRoutes = allowedRoutes.filter(
+            ({ path }) =>
+                path !== '*' &&
+                !(path && isSettingsRouteHiddenInDemo(path)) &&
+                (path !== '/organization' || canManageOrganization),
+        );
+        const demoLanding = demoRoutes.some(
+            ({ path }) => path === '/projectManagement',
+        )
+            ? '/generalSettings/projectManagement'
+            : '/generalSettings/mcp/connect';
+        return [
+            ...demoRoutes,
+            { path: '*', element: <Navigate to={demoLanding} replace /> },
+        ];
     }, [
         allowPasswordAuthentication,
         showMyAgentConnections,
@@ -1305,6 +1329,7 @@ const Settings: FC = () => {
                 </Stack>
             }
         >
+            <DemoSettingsNotice />
             {routeElements}
         </Page>
     );

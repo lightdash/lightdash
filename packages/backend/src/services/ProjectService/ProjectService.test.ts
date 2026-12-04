@@ -123,6 +123,7 @@ import {
     type PossibleAbilities,
     type Project,
     type ProjectDbtSource,
+    type ProjectMemberProfile,
     type ProjectSummary,
     type RegisteredAccount,
     type SchedulerIndexCatalogJobPayload,
@@ -428,6 +429,7 @@ const projectModel = {
     ),
     updateExpiresAt: vi.fn(async () => undefined),
     getSummary: vi.fn(async (_projectUuid: string) => projectSummary),
+    getProjectAccess: vi.fn<ProjectModel['getProjectAccess']>(async () => []),
     getDbtSourceIdentity: vi.fn(async () => ({
         dbtSourceUuid: 'primary-source-uuid',
         dbtSourceName: 'dbt_project',
@@ -2366,6 +2368,50 @@ describe('ProjectService', () => {
                     },
                 }),
             ).rejects.toThrow(ForbiddenError);
+        });
+    });
+
+    describe('getProjectAccess', () => {
+        const member: ProjectMemberProfile = {
+            userUuid: 'member-uuid',
+            projectUuid,
+            role: ProjectMemberRole.ADMIN,
+            roleUuid: undefined,
+            email: 'member@example.com',
+            firstName: 'Project',
+            lastName: 'Member',
+        };
+
+        test('leaves out member emails for users who can only view the project', async () => {
+            projectModel.getProjectAccess.mockResolvedValueOnce([member]);
+
+            const result = await service.getProjectAccess(
+                {
+                    ...user,
+                    ability: new Ability<PossibleAbilities>([
+                        { subject: 'Project', action: 'view' },
+                    ]),
+                },
+                projectUuid,
+            );
+
+            expect(result).toEqual([{ ...member, email: '' }]);
+        });
+
+        test('returns member emails to users who manage project access', async () => {
+            projectModel.getProjectAccess.mockResolvedValueOnce([member]);
+
+            const result = await service.getProjectAccess(
+                {
+                    ...user,
+                    ability: new Ability<PossibleAbilities>([
+                        { subject: 'Project', action: ['manage', 'view'] },
+                    ]),
+                },
+                projectUuid,
+            );
+
+            expect(result).toEqual([member]);
         });
     });
 
@@ -21243,6 +21289,99 @@ describe('available filter week boundaries', () => {
 });
 
 describe('dashboard available filters', () => {
+    describe('chart custom SQL dimensions', () => {
+        const customDimension = {
+            id: 'region_group',
+            name: 'Region group',
+            table: 'a',
+            type: CustomDimensionType.SQL as const,
+            sql: '${a.dim1}',
+            dimensionType: DimensionType.STRING,
+        };
+        const charts = [[customDimension], []].map(
+            (customSqlDimensions, index) => ({
+                uuid: `custom-chart-${index}`,
+                name: `Chart ${index}`,
+                tableName: validExplore.name,
+                exploreNames: [validExplore.name],
+                projectUuid: projectSummary.projectUuid,
+                spaceUuid: 'space',
+                dashboardUuid: null,
+                mergeSources: null,
+                customSqlDimensions,
+            }),
+        );
+        const getFilters = async (redactSql: boolean) => {
+            savedChartModel.getInfoForAvailableFilters.mockResolvedValueOnce(
+                charts,
+            );
+            const service = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+                {
+                    spacePermissionService: {
+                        resolveAccessBatch: vi.fn().mockResolvedValue(
+                            charts.map((chart) => ({
+                                target: {
+                                    type: 'chart',
+                                    chartUuid: chart.uuid,
+                                },
+                                context: {
+                                    organizationUuid:
+                                        account.organization.organizationUuid,
+                                    projectUuid: projectSummary.projectUuid,
+                                    inheritsFromOrgOrProject: true,
+                                    access: [],
+                                },
+                            })),
+                        ),
+                    } as unknown as SpacePermissionService,
+                },
+            );
+            vi.spyOn(service, 'findExplores').mockResolvedValue({
+                [validExplore.name]: validExplore,
+            });
+            vi.spyOn(
+                service as unknown as {
+                    cannotViewEmbedCompiledSql: () => boolean;
+                },
+                'cannotViewEmbedCompiledSql',
+            ).mockReturnValue(redactSql);
+            return service.getAvailableFiltersForSavedQueries(
+                {
+                    ...account,
+                    user: {
+                        ...account.user,
+                        ability: new Ability<PossibleAbilities>([
+                            { subject: 'Project', action: 'view' },
+                            { subject: 'SavedChart', action: 'view' },
+                        ]),
+                    },
+                } as typeof account,
+                charts.map((chart, index) => ({
+                    savedChartUuid: chart.uuid,
+                    tileUuid: `tile-${index}`,
+                })),
+            );
+        };
+
+        test('lists them only for the tiles whose chart defines them', async () => {
+            const result = await getFilters(false);
+            expect(result.allFilterableCustomDimensions).toEqual([
+                customDimension,
+            ]);
+            expect(result.savedQueryCustomDimensionFilters).toEqual({
+                'tile-0': [0],
+            });
+        });
+
+        test('redacts their SQL when the viewer cannot see compiled SQL', async () => {
+            const result = await getFilters(true);
+            expect(result.allFilterableCustomDimensions).toEqual([
+                { ...customDimension, sql: '' },
+            ]);
+        });
+    });
+
     test('keeps a field per distinct label set and shares indexes across explores that agree', async () => {
         const filterAccount = {
             ...account,

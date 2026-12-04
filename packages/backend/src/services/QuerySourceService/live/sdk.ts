@@ -8,15 +8,14 @@
 // The contract
 export {
     ALL_PUSHDOWN_REFUSED,
+    REPORTS_PUSHDOWN,
     assertMaxRows,
+    defineLiveCatalog,
     defineLiveIntegration,
-    defineLiveModel,
     formatTestCount,
     jsonRequest,
-    pickLiveFields,
     readRule,
     toLiveModelName,
-    withFieldsOffByDefault,
 } from './integration';
 export type {
     LiveIntegrationSpec,
@@ -28,7 +27,10 @@ export type {
     LiveConnection,
     LiveExtension,
     LiveExtraFields,
+    LiveCatalogExtension,
+    LiveCatalogSource,
     LiveModel,
+    LiveModels,
     LiveQuery,
     LiveHttpRequest,
     LiveHttpResponse,
@@ -39,14 +41,28 @@ export type {
     LiveTestSummary,
 } from './types';
 
-// Explores and fields
+// The catalog and its default models
 export {
     ADDITIVE,
-    dimension,
-    metric,
+    buildLiveExploreDefinition,
+    buildLiveExploreDefinitions,
+    column,
     NON_ADDITIVE,
     ratio,
-} from './explores/declare';
+    toLiveColumnKey,
+    toLiveDefaultFields,
+    toLiveDefaultModel,
+    toUniqueLiveColumnKeys,
+    type LiveCatalog,
+    type LiveCatalogColumn,
+    type LiveCatalogTable,
+    type LiveColumnRegroup,
+    type LiveDefaultModel,
+    type LiveModelDimension,
+    type LiveModelMetric,
+} from './catalog/catalog';
+
+// Explores and fields
 export {
     getActiveFilterRules,
     getApiName,

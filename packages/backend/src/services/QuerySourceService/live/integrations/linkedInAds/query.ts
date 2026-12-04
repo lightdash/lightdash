@@ -1,12 +1,12 @@
 import { ApiConnectorType, TimeFrames } from '@lightdash/common';
 import {
-    ALL_PUSHDOWN_REFUSED,
     getIsoDateInTimeZone,
+    REPORTS_PUSHDOWN,
     type LiveQuery,
 } from '../../sdk';
 import { toLinkedInApiError } from './api';
+import { LINKEDIN_ADS_DATE_FILTERS, LINKEDIN_ADS_ID_FILTERS } from './catalog';
 import { compileLinkedInAdsQuery } from './compile';
-import { LINKEDIN_ADS_DATE_FILTERS, LINKEDIN_ADS_ID_FILTERS } from './model';
 import {
     LINKEDIN_ADS_CALLS_PER_QUERY,
     LINKEDIN_ADS_MAX_QUERY_ROWS,
@@ -52,7 +52,7 @@ export const linkedInAdsQuery: LiveQuery<
             grains: [TimeFrames.DAY, TimeFrames.MONTH, TimeFrames.YEAR],
             timezone: 'fixed',
         },
-        pushdown: ALL_PUSHDOWN_REFUSED,
+        pushdown: REPORTS_PUSHDOWN,
     },
     limits: {
         callsPerQuery: LINKEDIN_ADS_CALLS_PER_QUERY,

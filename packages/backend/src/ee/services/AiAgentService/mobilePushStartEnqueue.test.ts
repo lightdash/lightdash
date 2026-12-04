@@ -23,6 +23,7 @@ const buildService = () => {
     const startLiveActivitiesForPrompt = vi.fn(async () => undefined);
     const enqueueThreadReconciliation = vi.fn(async () => undefined);
     const service = new AiAgentService({
+        lightdashConfig: { mode: 'default' },
         aiAgentModel: {
             getAgent: vi.fn(async () => ({
                 uuid: agentUuid,

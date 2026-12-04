@@ -196,8 +196,99 @@ describe('Mobile settings navigation', () => {
             mode: LightdashMode.DEMO,
             externalSources: { engineAvailable: false },
         } as SettingsContext['health']);
-        expect(labels).toContain('Personal access tokens');
-        expect(labels).not.toContain('Mobile');
+        expect(labels ?? []).not.toContain('Mobile');
+    });
+});
+
+describe('Demo mode settings navigation', () => {
+    const demoHealth = {
+        mode: LightdashMode.DEMO,
+        externalSources: { engineAvailable: false },
+    } as SettingsContext['health'];
+    const defaultHealth = {
+        mode: LightdashMode.DEFAULT,
+        externalSources: { engineAvailable: false },
+    } as SettingsContext['health'];
+
+    const navigation = (
+        health: SettingsContext['health'],
+        rules: { action: string; subject: string }[],
+    ) => {
+        const { result } = renderHook(() =>
+            useSettingsNavigation(
+                settingsContext({
+                    health,
+                    allowPasswordAuthentication: true,
+                    showMyAgentConnections: true,
+                    isAiCopilotEnabledOrTrial: false,
+                    organization: {
+                        organizationUuid: 'org',
+                        needsProject: false,
+                    } as SettingsContext['organization'],
+                    user: {
+                        ability: new Ability(rules),
+                    } as unknown as SettingsContext['user'],
+                }),
+            ),
+        );
+        return result.current;
+    };
+    const labels = (
+        sections: ReturnType<typeof navigation>,
+        id: 'your-settings' | 'organization',
+    ) =>
+        sections
+            .find((section) => section.id === id)
+            ?.items.map(({ label }) => label);
+
+    // What the public demo's visitor holds that matters to these pages.
+    const visitorRules = [
+        { action: 'view', subject: 'Project' },
+        { action: 'manage', subject: 'PersonalAccessToken' },
+    ];
+
+    it('hides the personal pages and the empty heading from a demo visitor', () => {
+        const sections = navigation(demoHealth, visitorRules);
+
+        expect(sections.map(({ id }) => id)).toEqual(['organization']);
+    });
+
+    it('lists All projects, Appearance, and MCP for a demo visitor', () => {
+        const sections = navigation(demoHealth, visitorRules);
+
+        expect(labels(sections, 'organization')).toEqual([
+            'Appearance',
+            'All projects',
+            'MCP',
+        ]);
+    });
+
+    it('keeps a page that is not personal under Your settings in demo mode', () => {
+        const sections = navigation(demoHealth, [
+            ...visitorRules,
+            { action: 'create', subject: 'ScheduledDeliveries' },
+        ]);
+
+        expect(labels(sections, 'your-settings')).toEqual([
+            'My scheduled deliveries',
+        ]);
+    });
+
+    it('changes nothing outside demo mode', () => {
+        const sections = navigation(defaultHealth, visitorRules);
+
+        expect(labels(sections, 'your-settings')).toEqual([
+            'Profile',
+            'Password',
+            'My warehouse connections',
+            'My agent identity',
+            'Personal access tokens',
+            'Mobile',
+        ]);
+        expect(labels(sections, 'organization')).toEqual([
+            'All projects',
+            'MCP',
+        ]);
     });
 });
 

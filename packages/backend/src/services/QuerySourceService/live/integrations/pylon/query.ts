@@ -5,14 +5,14 @@ import {
     type LiveQuery,
 } from '../../sdk';
 import { toPylonError } from './api';
-import { compilePylonQuery } from './compile';
 import {
     PYLON_DATE_FILTERS,
     PYLON_NUMBER_FILTERS,
     PYLON_SET_FILTERS,
     PYLON_TEXT_FILTERS,
     PYLON_VALUE_FILTERS,
-} from './model';
+} from './catalog';
+import { compilePylonQuery } from './compile';
 import {
     PYLON_CALLS_PER_QUERY,
     PYLON_MAX_QUERY_ROWS,

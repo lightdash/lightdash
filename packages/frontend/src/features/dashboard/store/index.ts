@@ -129,6 +129,7 @@ export type {
 export {
     getFilterableFieldsByTileUuid,
     getTemporaryFilterLocks,
+    selectAllFilterableCustomDimensions,
     selectAllFilterableFieldsMap,
     selectDashboard,
     selectEmbedDashboard,

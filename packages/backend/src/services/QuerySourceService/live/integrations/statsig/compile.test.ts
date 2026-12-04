@@ -23,7 +23,7 @@ import {
     STATSIG_GATES_EXPLORE,
     STATSIG_METRIC_VALUES_EXPLORE,
     STATSIG_RECENT_EVENTS_EXPLORE,
-} from './model';
+} from './models';
 import { statsigRequestSchema } from './run';
 
 const build = (definition: LiveExploreDefinition) =>

@@ -3,6 +3,7 @@ import {
     FilterOperator,
     getApiSourceQueryIssues,
     getItemMap,
+    MetricType,
     ParameterError,
     SupportedDbtAdapter,
     TimeFrames,
@@ -13,12 +14,9 @@ import {
 import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { salesforceIntegration } from '.';
 import { buildLiveExplore } from '../../explores/definition';
+import { extendLiveModel } from '../../integration';
 import { compileSalesforceQuery } from './compile';
-import {
-    isSalesforceSystemField,
-    SALESFORCE_EXPLORES,
-    withSalesforceFields,
-} from './model';
+import { SALESFORCE_EXPLORES } from './models';
 import { OPPORTUNITY_DESCRIBE } from './salesforce.fixtures';
 import {
     salesforceRequestSchema,
@@ -27,10 +25,19 @@ import {
 } from './soql';
 
 const [OPPORTUNITIES_DEFINITION] = SALESFORCE_EXPLORES;
-const DEFINITION = withSalesforceFields(
-    OPPORTUNITIES_DEFINITION,
-    OPPORTUNITY_DESCRIBE,
-);
+
+/** The fields a scan adds to opportunities, from the object's describe. */
+const scannedFields = (describeBody: unknown) =>
+    extendLiveModel(salesforceIntegration.model, {
+        objects: { Opportunity: describeBody },
+    })!.fields!.opportunities;
+
+const SCANNED = scannedFields(OPPORTUNITY_DESCRIBE);
+const DEFINITION = {
+    ...OPPORTUNITIES_DEFINITION,
+    dimensions: [...OPPORTUNITIES_DEFINITION.dimensions, ...SCANNED.dimensions],
+    metrics: [...OPPORTUNITIES_DEFINITION.metrics, ...SCANNED.metrics],
+};
 
 const OPPORTUNITIES = buildLiveExplore({
     definition: DEFINITION,
@@ -100,17 +107,17 @@ describe('Salesforce fields', () => {
         const dimensions = DEFINITION.dimensions.map(({ name }) => name);
         expect(dimensions).toEqual(
             expect.arrayContaining([
-                'stagename',
-                'closedate',
-                'closedate__month',
-                'closedate__quarter',
-                'closedate__year',
-                'accountid',
-                'account__name',
-                'owner__name',
+                'stage_name',
+                'close_date',
+                'calendar_month_close_date',
+                'calendar_quarter_close_date',
+                'calendar_year_close_date',
+                'account_id',
+                'account_name',
+                'owner_name',
                 'region__c',
-                'iswon',
-                'lastmodifieddate',
+                'is_won',
+                'day_only_last_modified_date',
             ]),
         );
         // Decimals, long text and hidden fields can't be grouped, so they
@@ -118,35 +125,63 @@ describe('Salesforce fields', () => {
         expect(dimensions).not.toEqual(expect.arrayContaining(['amount']));
         expect(dimensions).not.toContain('description');
         expect(dimensions).not.toContain('legacy__c');
-        expect(dimensions).not.toContain('createddate');
+        expect(dimensions).not.toContain('created_date');
         expect(DEFINITION.metrics.map(({ name }) => name)).toEqual([
             'count',
-            'amount__sum',
-            'amount__avg',
-            'amount__min',
-            'amount__max',
-            'probability__avg',
-            'probability__min',
-            'probability__max',
-            'seats__c__sum',
-            'seats__c__avg',
-            'seats__c__min',
-            'seats__c__max',
+            'sum_amount',
+            'avg_amount',
+            'min_amount',
+            'max_amount',
+            'avg_probability',
+            'min_probability',
+            'max_probability',
+            'sum_seats__c',
+            'avg_seats__c',
+            'min_seats__c',
+            'max_seats__c',
         ]);
     });
 
-    it('lists picklist values and labels for agents, active ones only', () => {
+    it('labels picklist values, and lists the stored ones for agents, active ones only', () => {
         const stage = DEFINITION.dimensions.find(
-            ({ name }) => name === 'stagename',
+            ({ name }) => name === 'stage_name',
         );
-        expect(stage?.description).toContain(
-            'Values: Prospecting, Closed Won, Closed Lost.',
+        expect(stage?.aiHint).toBe(
+            'Stored values: Prospecting, Closed Won, Closed Lost.',
         );
         const region = DEFINITION.dimensions.find(
             ({ name }) => name === 'region__c',
         );
-        expect(region?.description).toBe(
-            'Sales region that owns the deal. Values: EMEA (Europe), AMER.',
+        expect(region).toMatchObject({
+            label: 'Region',
+            description: 'Sales region that owns the deal.',
+            valueLabels: { EMEA: 'Europe', AMER: 'AMER' },
+        });
+    });
+
+    it('labels grains, lookup names and totals after their field', () => {
+        const labels = Object.fromEntries(
+            [...DEFINITION.dimensions, ...DEFINITION.metrics].map(
+                ({ name, label }) => [name, label],
+            ),
+        );
+        expect(labels).toMatchObject({
+            close_date: 'Close Date',
+            calendar_month_close_date: 'Close Date month',
+            owner_name: 'Owner name',
+            sum_amount: 'Amount (sum)',
+            avg_amount: 'Amount (average)',
+        });
+        expect(
+            DEFINITION.metrics.map(({ name, type }) => [name, type]),
+        ).toEqual(
+            expect.arrayContaining([
+                ['count', MetricType.COUNT],
+                ['sum_amount', MetricType.SUM],
+                ['avg_amount', MetricType.AVERAGE],
+                ['min_amount', MetricType.MIN],
+                ['max_amount', MetricType.MAX],
+            ]),
         );
     });
 
@@ -155,11 +190,11 @@ describe('Salesforce fields', () => {
             DEFINITION.dimensions.map(({ name, apiName }) => [name, apiName]),
         );
         expect(apiNames).toMatchObject({
-            closedate: 'CloseDate',
-            closedate__month: 'CALENDAR_MONTH(CloseDate)',
-            lastmodifieddate: 'DAY_ONLY(LastModifiedDate)',
-            lastmodifieddate__year: 'CALENDAR_YEAR(LastModifiedDate)',
-            owner__name: 'Owner.Name',
+            close_date: 'CloseDate',
+            calendar_month_close_date: 'CALENDAR_MONTH(CloseDate)',
+            day_only_last_modified_date: 'DAY_ONLY(LastModifiedDate)',
+            calendar_year_last_modified_date: 'CALENDAR_YEAR(LastModifiedDate)',
+            owner_name: 'Owner.Name',
         });
     });
 
@@ -171,32 +206,36 @@ describe('Salesforce fields', () => {
             ]),
         );
         expect(intervals).toMatchObject({
-            closedate: { base: 'closedate', grain: TimeFrames.DAY },
-            closedate__quarter: {
-                base: 'closedate',
+            close_date: { base: 'close_date', grain: TimeFrames.DAY },
+            calendar_quarter_close_date: {
+                base: 'close_date',
                 grain: TimeFrames.QUARTER,
             },
-            lastmodifieddate__year: {
-                base: 'lastmodifieddate',
+            calendar_year_last_modified_date: {
+                base: 'day_only_last_modified_date',
                 grain: TimeFrames.YEAR,
             },
         });
     });
 
     it('starts system fields and minimums and maximums hidden', () => {
-        expect(isSalesforceSystemField('SystemModstamp')).toBe(true);
-        expect(isSalesforceSystemField('CALENDAR_YEAR(SystemModstamp)')).toBe(
-            true,
+        const starts = Object.fromEntries(
+            [...DEFINITION.dimensions, ...DEFINITION.metrics].map(
+                ({ name, onByDefault }) => [name, onByDefault ?? true],
+            ),
         );
-        expect(isSalesforceSystemField('MAX(Amount)')).toBe(true);
-        expect(isSalesforceSystemField('SUM(Amount)')).toBe(false);
-        expect(isSalesforceSystemField('StageName')).toBe(false);
+        expect(starts).toMatchObject({
+            day_only_system_modstamp: false,
+            calendar_year_system_modstamp: false,
+            is_deleted: false,
+            max_amount: false,
+            sum_amount: true,
+            stage_name: true,
+        });
     });
 
-    it('keeps the declared fields when the describe is unreadable', () => {
-        expect(withSalesforceFields(OPPORTUNITIES_DEFINITION, {})).toBe(
-            OPPORTUNITIES_DEFINITION,
-        );
+    it('adds no fields when the describe is unreadable', () => {
+        expect(scannedFields({})).toEqual({ dimensions: [], metrics: [] });
     });
 });
 
@@ -211,25 +250,28 @@ describe('compileSalesforceQuery: totals computed by Salesforce in one query', (
         expect(
             soqlOf(
                 query({
-                    dimensions: [field('stagename'), field('closedate__month')],
-                    metrics: [field('amount__sum'), field('count')],
+                    dimensions: [
+                        field('stage_name'),
+                        field('calendar_month_close_date'),
+                    ],
+                    metrics: [field('sum_amount'), field('count')],
                     filters: {
                         ...where(
                             rule(
-                                'closedate',
+                                'close_date',
                                 FilterOperator.IN_THE_CURRENT,
                                 [1],
                                 {
                                     unitOfTime: UnitOfTime.years,
                                 },
                             ),
-                            rule('iswon', FilterOperator.EQUALS, [true]),
+                            rule('is_won', FilterOperator.EQUALS, [true]),
                         ),
                         metrics: {
                             id: 'metrics',
                             and: [
                                 rule(
-                                    'amount__sum',
+                                    'sum_amount',
                                     FilterOperator.GREATER_THAN,
                                     [10000],
                                 ),
@@ -237,9 +279,9 @@ describe('compileSalesforceQuery: totals computed by Salesforce in one query', (
                         },
                     },
                     sorts: [
-                        { fieldId: field('amount__sum'), descending: true },
+                        { fieldId: field('sum_amount'), descending: true },
                         {
-                            fieldId: field('closedate__month'),
+                            fieldId: field('calendar_month_close_date'),
                             descending: false,
                         },
                     ],
@@ -261,7 +303,7 @@ describe('compileSalesforceQuery: totals computed by Salesforce in one query', (
         expect(
             soqlOf(
                 query({
-                    dimensions: [field('owner__name'), field('created_at_day')],
+                    dimensions: [field('owner_name'), field('created_at_day')],
                     metrics: [field('count')],
                 }),
             ),
@@ -279,7 +321,7 @@ describe('compileSalesforceQuery: totals computed by Salesforce in one query', (
                         dimensions: {
                             id: 'root',
                             or: [
-                                rule('stagename', FilterOperator.EQUALS, [
+                                rule('stage_name', FilterOperator.EQUALS, [
                                     'Closed Won',
                                     'Closed Lost',
                                 ]),
@@ -332,7 +374,7 @@ describe('compileSalesforceQuery: totals computed by Salesforce in one query', (
                     metrics: [field('count')],
                     filters: where(
                         rule(
-                            'closedate',
+                            'close_date',
                             FilterOperator.GREATER_THAN_OR_EQUAL,
                             ['2026-11-19'],
                         ),
@@ -355,7 +397,7 @@ describe('compileSalesforceQuery: totals computed by Salesforce in one query', (
         ).toThrow(/a date and time\. Use its day, month, quarter or year/);
     });
 
-    it.each(['count', 'amount__sum'])(
+    it.each(['count', 'sum_amount'])(
         'refuses Record ID with %s before any call',
         (metric) => {
             expect(() =>
@@ -401,9 +443,11 @@ describe('compileSalesforceQuery: totals computed by Salesforce in one query', (
                 query({
                     metrics: [field('count')],
                     filters: where(
-                        rule('closedate__month', FilterOperator.EQUALS, [
-                            '2026-01-01',
-                        ]),
+                        rule(
+                            'calendar_month_close_date',
+                            FilterOperator.EQUALS,
+                            ['2026-01-01'],
+                        ),
                     ),
                 }),
             ).map(({ code }) => code),
@@ -418,13 +462,13 @@ describe('compileSalesforceQuery: record lists', () => {
                 query({
                     dimensions: [
                         field('name'),
-                        field('owner__name'),
-                        field('closedate__quarter'),
+                        field('owner_name'),
+                        field('calendar_quarter_close_date'),
                         field('created_at'),
                     ],
                     sorts: [
                         {
-                            fieldId: field('closedate__quarter'),
+                            fieldId: field('calendar_quarter_close_date'),
                             descending: true,
                         },
                     ],

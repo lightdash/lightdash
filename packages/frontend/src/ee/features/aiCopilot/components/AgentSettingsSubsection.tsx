@@ -1,5 +1,6 @@
 import { Group, Stack, Text, Title } from '@mantine/core';
 import { type FC, type ReactNode } from 'react';
+import { DisabledFieldset } from './DisabledFieldset';
 
 type Props = {
     title: string;
@@ -9,6 +10,8 @@ type Props = {
     badge?: ReactNode;
     /** Rendered at the far right of the header, e.g. a secondary button. */
     action?: ReactNode;
+    /** Disables every control in the body; the header action stays usable. */
+    disabled?: boolean;
     children: ReactNode;
 };
 
@@ -17,6 +20,7 @@ export const AgentSettingsSubsection: FC<Props> = ({
     description,
     badge,
     action,
+    disabled = false,
     children,
 }) => (
     <Stack gap="sm">
@@ -36,6 +40,6 @@ export const AgentSettingsSubsection: FC<Props> = ({
             </Stack>
             {action}
         </Group>
-        {children}
+        <DisabledFieldset disabled={disabled}>{children}</DisabledFieldset>
     </Stack>
 );

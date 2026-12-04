@@ -63,6 +63,7 @@ import {
     currentUtcWallClock,
     CustomDimension,
     CustomFormatType,
+    CustomSqlDimension,
     CustomSqlQueryForbiddenError,
     DashboardAvailableFilters,
     DashboardAvailableFiltersTile,
@@ -103,6 +104,7 @@ import {
     formatRows,
     getAccountUserTimezone,
     getAiExecutionCredentialUuid,
+    getAvailableCustomDimensionFilters,
     getAvailableParametersFromTables,
     getBigqueryKeyfileCredentials,
     getCatalogTableNativeTypes,
@@ -110,7 +112,7 @@ import {
     getCompiledModels,
     getCustomSqlFieldKey,
     getDashboardFilterableFieldKey,
-    getDashboardFilterRulesForTables,
+    getDashboardFiltersForExplore,
     getDashboardTileParameterOverrides,
     getDbtEnvironmentVariableKeyError,
     getDefaultStartOfWeek,
@@ -120,7 +122,6 @@ import {
     getDimensions,
     getEffectiveParameterDefinitions,
     getErrorMessage,
-    getExecutableFilterFieldIds,
     getFieldFormatOverrideProps,
     getHandWrittenAdditionalMetrics,
     getHiddenFilterableFieldIds,
@@ -568,8 +569,11 @@ import {
 } from '../MultiConnectionCompiler/MultiConnectionCompiler';
 import { resolveOrganizationExportLimits } from '../OrganizationSettingsService/resolveExportLimits';
 import { type PermissionsService } from '../PermissionsService/PermissionsService';
-import { compileLiveMetricQuery } from '../QuerySourceService/live/explores/build';
 import { assertLiveQuery } from '../QuerySourceService/live/explores/definition';
+import {
+    getSingleLiveFetch,
+    planLiveQuery,
+} from '../QuerySourceService/live/pipeline/plan';
 import { getLiveIntegration } from '../QuerySourceService/live/registry';
 import { resolveCliPreviewDeploy } from '../resolveCliPreviewDeploy';
 import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
@@ -10195,12 +10199,13 @@ export class ProjectService
         assertLiveQuery(explore, metricQuery, {
             isPivoted: !!pivotConfiguration,
         });
-        const { query } = compileLiveMetricQuery({
-            explore,
-            metricQuery,
-            timezone,
-            now: new Date(),
-        });
+        // The vendor's request as the planner sends it: bins become the
+        // dimensions they bin, which the composer step regroups
+        const {
+            compiled: { query },
+        } = getSingleLiveFetch(
+            planLiveQuery({ explore, metricQuery, timezone, now: new Date() }),
+        );
         if (this.cannotViewEmbedCompiledSql(account, projectUuid)) {
             return { query: '', parameterReferences: [] };
         }
@@ -11915,21 +11920,11 @@ export class ProjectService
             dashboardUuid ? { source: 'dashboard', dashboardUuid } : undefined,
         );
 
-        const availableFieldIds = getExecutableFilterFieldIds(explore);
-        const appliedDashboardFilters = {
-            dimensions: getDashboardFilterRulesForTables(
-                availableFieldIds,
-                dashboardFilters.dimensions,
-            ),
-            metrics: getDashboardFilterRulesForTables(
-                availableFieldIds,
-                dashboardFilters.metrics,
-            ),
-            tableCalculations: getDashboardFilterRulesForTables(
-                availableFieldIds,
-                dashboardFilters.tableCalculations,
-            ),
-        };
+        const appliedDashboardFilters = getDashboardFiltersForExplore(
+            explore,
+            dashboardFilters,
+            savedChart.metricQuery.customDimensions,
+        );
 
         const metricQueryWithDashboardOverrides: MetricQuery = {
             ...addDashboardFiltersToMetricQuery(
@@ -17067,6 +17062,7 @@ export class ProjectService
             filters: FilterableDimension[];
             metricFilters: Metric[];
             hiddenFieldIds: string[];
+            customDimensions: CustomSqlDimension[];
             merge: {
                 sources: StoredMergeSources;
                 exploresByName: Record<string, Explore>;
@@ -17078,6 +17074,7 @@ export class ProjectService
         };
 
         let allFilters: ChartFilters[] = [];
+        let shouldRedactSql = false;
 
         allFilters = await traceSpan(
             {
@@ -17168,7 +17165,7 @@ export class ProjectService
                     ),
                     ...composerSources.map(({ uuid }) => [uuid, true] as const),
                 ]);
-                const shouldRedactSql = this.cannotViewEmbedCompiledSql(
+                shouldRedactSql = this.cannotViewEmbedCompiledSql(
                     account,
                     projectUuid,
                 );
@@ -17186,6 +17183,7 @@ export class ProjectService
                                 filters: [],
                                 metricFilters: [],
                                 hiddenFieldIds: [],
+                                customDimensions: [],
                                 merge: null,
                             };
                         }
@@ -17236,6 +17234,9 @@ export class ProjectService
                         const mergeSources =
                             savedChartsByUuid.get(savedChart.uuid)
                                 ?.mergeSources ?? null;
+                        const customDimensions =
+                            savedChartsByUuid.get(savedChart.uuid)
+                                ?.customSqlDimensions ?? [];
 
                         return {
                             uuid: savedChart.uuid,
@@ -17248,6 +17249,7 @@ export class ProjectService
                                 getDashboardFilterableFieldKey,
                             ),
                             hiddenFieldIds,
+                            customDimensions,
                             merge:
                                 mergeSources === null
                                     ? null
@@ -17369,6 +17371,16 @@ export class ProjectService
             allFilterableMetrics,
             savedQueryMetricFilters,
             sourcesByTile,
+            ...getAvailableCustomDimensionFilters(
+                tiles.map((tile) => ({
+                    tileUuid: tile.tileUuid,
+                    customDimensions:
+                        allFilters.find(
+                            (result) => result.uuid === chartUuidOf(tile),
+                        )?.customDimensions ?? [],
+                })),
+                shouldRedactSql,
+            ),
             hiddenFilterableFieldIds: Array.from(
                 new Set(
                     allFilters.flatMap(({ hiddenFieldIds }) => hiddenFieldIds),
@@ -17466,7 +17478,19 @@ export class ProjectService
         ) {
             throw new ForbiddenError();
         }
-        return this.projectModel.getProjectAccess(projectUuid);
+        const members = await this.projectModel.getProjectAccess(projectUuid);
+        // Emails are only for users who manage project access (the same check
+        // as granting, updating and revoking it). Everyone else who can view
+        // the project still gets the list, without emails.
+        if (
+            auditedAbility.can(
+                'manage',
+                subject('Project', { organizationUuid, projectUuid }),
+            )
+        ) {
+            return members;
+        }
+        return members.map((member) => ({ ...member, email: '' }));
     }
 
     async createProjectAccess(
