@@ -866,6 +866,22 @@ describe('getLostLiveFieldIds', () => {
         ).toEqual(['site_contacts_phone']);
     });
 
+    it('allows dropping a field the stored YAML of its explore leaves out', () => {
+        expect(
+            getLostLiveFieldIds({
+                storedFieldIds: [
+                    'site_performance_custom',
+                    'site_contacts_email',
+                ],
+                rebuilt,
+                edits: {},
+                storedModels: ['performance'],
+                sourceName: 'site',
+                firstModel: 'performance',
+            }),
+        ).toEqual(['site_contacts_email']);
+    });
+
     it('allows dropping every field of a switched-off explore, the first one included', () => {
         expect(
             getLostLiveFieldIds({

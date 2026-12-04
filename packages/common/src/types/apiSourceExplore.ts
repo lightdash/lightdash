@@ -74,6 +74,17 @@ export type ApiSourceFieldRule = {
      * option's label: filters on the field turn labels back into values.
      */
     valueLabels?: Record<string, string>;
+    /**
+     * For a metric: how its values regroup, from the catalog column it
+     * reads, never from its type. Ratio parts are metric names. Absent: the
+     * vendor's value, which never regroups.
+     */
+    regroup?: ApiSourceMetricAggregation;
+    /**
+     * The catalog column the field reads, when the live source's catalog no
+     * longer has it: the field stays, and queries using it refuse.
+     */
+    missingUpstream?: string;
 };
 
 /** Fields the API refuses to return in the same query. */

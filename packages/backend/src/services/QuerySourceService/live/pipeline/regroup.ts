@@ -1,9 +1,9 @@
 import {
     assertUnreachable,
     DimensionType,
-    getApiSourceCapabilities,
     getItemId,
     UnexpectedServerError,
+    type ApiSourceMetricAggregation,
     type CustomBinDimension,
     type Explore,
     type FieldId,
@@ -77,10 +77,11 @@ const getExploreMetric = (explore: Explore, name: string): Metric => {
 };
 
 /**
- * How each metric regroups, from its additivity tag: additive metrics sum,
- * ratios recompute from their parts, anything else refuses, because the
- * vendor's value can't be combined. `across` names what the rows regroup
- * across, as the user calls it.
+ * How each metric regroups, from the catalog column it reads (carried on its
+ * field rule), never from its type: additive metrics sum, ratios recompute
+ * from their parts, anything else refuses, because the vendor's value can't
+ * be combined. `across` names what the rows regroup across, as the user
+ * calls it.
  */
 export const toLiveRegroupMetrics = ({
     explore,
@@ -95,9 +96,15 @@ export const toLiveRegroupMetrics = ({
     if (across === null) {
         return metricIds.map((fieldId) => ({ fieldId, combine: 'only' }));
     }
-    const { metrics: aggregations } = getApiSourceCapabilities(
-        getLiveExplore(explore),
-    );
+    const { fields } = getLiveExplore(explore);
+    const getRegroup = (metric: Metric): ApiSourceMetricAggregation => {
+        const fieldId = getItemId(metric);
+        return (
+            (Object.hasOwn(fields, fieldId)
+                ? fields[fieldId].regroup
+                : undefined) ?? { aggregation: 'non_additive' }
+        );
+    };
     const metrics = Object.values(
         explore.tables[explore.baseTable]?.metrics ?? {},
     );
@@ -107,7 +114,7 @@ export const toLiveRegroupMetrics = ({
             `${metric.label} can't be combined across ${across}; use a built-in grain.`,
         );
     const isAdditive = (metric: Metric) =>
-        aggregations[metric.name]?.aggregation === 'additive';
+        getRegroup(metric).aggregation === 'additive';
     return metricIds.map((fieldId): LiveRegroupMetric => {
         const metric = metrics.find((item) => getItemId(item) === fieldId);
         if (!metric) {
@@ -115,9 +122,7 @@ export const toLiveRegroupMetrics = ({
                 `Live explore "${explore.name}" has no metric "${fieldId}"`,
             );
         }
-        const aggregation = aggregations[metric.name] ?? {
-            aggregation: 'non_additive',
-        };
+        const aggregation = getRegroup(metric);
         switch (aggregation.aggregation) {
             case 'additive':
                 return { fieldId, combine: 'sum' };

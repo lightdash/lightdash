@@ -10,6 +10,7 @@ import {
     ParameterError,
     type ApiConnectorType,
     type ApiSourceExplore,
+    type ApiSourceFieldRule,
     type ApiSourceMetricAggregation,
     type ApiSourceQueryContext,
     type ApiSourceQueryIssue,
@@ -51,6 +52,10 @@ type ApiSourceFieldDefinition = {
      * the field from a source that already has it.
      */
     onByDefault?: boolean;
+    /** Built but not shown, like a ratio's part that stored YAML keeps hidden. */
+    hidden?: boolean;
+    /** Stored YAML reads this catalog column, which the catalog no longer has. */
+    missingUpstream?: string;
 };
 
 export type LiveDimensionDefinition = ApiSourceFieldDefinition & {
@@ -154,6 +159,7 @@ export const buildLiveExplore = ({
     const toCuratedProperties = (field: ApiSourceFieldDefinition) => ({
         ...(field.aiHint ? { aiHint: field.aiHint } : {}),
         ...(field.groups ? { groups: field.groups } : {}),
+        ...(field.hidden ? { hidden: true } : {}),
     });
     const intervalBases = new Set(
         definition.dimensions.flatMap(({ timeInterval }) =>
@@ -202,7 +208,16 @@ export const buildLiveExplore = ({
         ...toCuratedProperties(metric),
     }));
     const toFieldId = (name: string) => getItemId({ table: exploreName, name });
-    const fields = [...definition.dimensions, ...definition.metrics];
+    const toFieldRule = (
+        field: ApiSourceFieldDefinition,
+    ): ApiSourceFieldRule => ({
+        apiName: field.apiName,
+        filterOperators: field.filterOperators,
+        ...(field.valueLabels ? { valueLabels: field.valueLabels } : {}),
+        ...(field.missingUpstream !== undefined
+            ? { missingUpstream: field.missingUpstream }
+            : {}),
+    });
 
     const explore = new ExploreCompiler(warehouseSqlBuilder).compileExplore({
         name: exploreName,
@@ -256,18 +271,21 @@ export const buildLiveExplore = ({
                       defaultDays: definition.dateRange.defaultDays,
                   }
                 : null,
-            fields: Object.fromEntries(
-                fields.map((field) => [
+            fields: Object.fromEntries([
+                ...definition.dimensions.map((field) => [
                     toFieldId(field.name),
+                    toFieldRule(field),
+                ]),
+                ...definition.metrics.map((metric) => [
+                    toFieldId(metric.name),
                     {
-                        apiName: field.apiName,
-                        filterOperators: field.filterOperators,
-                        ...(field.valueLabels
-                            ? { valueLabels: field.valueLabels }
-                            : {}),
+                        ...toFieldRule(metric),
+                        regroup: metric.aggregation ?? {
+                            aggregation: 'non_additive',
+                        },
                     },
                 ]),
-            ),
+            ]),
             incompatible: definition.incompatible.map((incompatibility) => ({
                 fields: incompatibility.fields.map(toFieldId),
                 with: incompatibility.with.map(toFieldId),
