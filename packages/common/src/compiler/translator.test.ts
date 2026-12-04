@@ -4250,6 +4250,60 @@ describe('granularity_labels overrides', () => {
     });
 });
 
+describe('parameter data default warnings', () => {
+    const referencingModel = {
+        ...model,
+        columns: {
+            myColumnName: {
+                ...model.columns.myColumnName,
+                meta: {
+                    dimension: { sql: '${lightdash.parameters.as_of}' },
+                },
+            },
+        },
+    };
+    const compileWith = (dimension: string) =>
+        convertExplores(
+            [referencingModel],
+            false,
+            SupportedDbtAdapter.POSTGRES,
+            warehouseClientMock,
+            {
+                spotlight: DEFAULT_SPOTLIGHT_CONFIG,
+                parameters: {
+                    as_of: {
+                        label: 'As of',
+                        type: 'date',
+                        default_from_dimension: {
+                            model: 'myTable',
+                            dimension,
+                            aggregate: 'max',
+                        },
+                    },
+                },
+            },
+        );
+
+    it('warns when the source dimension does not exist', async () => {
+        const [explore] = await compileWith('missing');
+        expect('errors' in explore).toBe(false);
+        expect(explore.warnings).toContainEqual({
+            type: InlineErrorType.FIELD_ERROR,
+            message:
+                'The default of parameter "as_of" (max of myTable.missing) can\'t be loaded: model "myTable" has no dimension "missing".',
+        });
+    });
+
+    it('warns when the source references the parameter itself', async () => {
+        const [explore] = await compileWith('myColumnName');
+        expect(explore.warnings).toContainEqual({
+            type: InlineErrorType.FIELD_ERROR,
+            message:
+                'The default of parameter "as_of" (max of myTable.myColumnName) can\'t be loaded: its SQL references the parameter itself.',
+        });
+    });
+});
+
 describe('iterateExplores', () => {
     const buildStreamingModel = (
         name: string,
