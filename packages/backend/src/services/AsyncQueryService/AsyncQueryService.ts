@@ -44,6 +44,7 @@ import {
     ExternalSourceStatus,
     FeatureFlags,
     FieldType,
+    findFieldByIdInExplore,
     ForbiddenError,
     formatItemValue,
     formatRawDateValue,
@@ -67,6 +68,7 @@ import {
     getEmbedParameterValues,
     getEmbedWriteSpaceUuids,
     getErrorMessage,
+    getExploreParameterReferences,
     getFieldFormatOverrideProps,
     getFieldsFromMetricQuery,
     getItemId,
@@ -76,9 +78,11 @@ import {
     getMetricOverridesWithPopInheritance,
     getMetrics,
     getMetricsWithValidParameters,
+    getParameterReferences,
     getPivotValueColumnName,
     getQueryCostEstimateSettings,
     getSubtotalDimensionGroups,
+    getTotalFilterRules,
     getTruncatedLiveResultNotice,
     getUserAttributeQueryTags,
     hasReservedParameterReference,
@@ -93,6 +97,7 @@ import {
     isDashboardSqlChartTile,
     isDateItem,
     isDateZoomRefusedOnExplore,
+    isDimension,
     isExecuteAsyncChartRequestParams,
     isExploreError,
     isField,
@@ -111,6 +116,7 @@ import {
     MAX_RESULTS_CACHE_TTL_SECONDS,
     MergeQuery,
     MetricQuery,
+    MetricType,
     MissingConfigError,
     normalizeIndexColumns,
     NotFoundError,
@@ -151,6 +157,7 @@ import {
     WarehouseTypes,
     withAgentMarkerTag,
     XlsxExportContent,
+    type AdditionalMetric,
     type AgentIdentityClaim,
     type AiExecutionPlan,
     type ApiCompiledMergeQueryResults,
@@ -204,6 +211,7 @@ import {
     type Organization,
     type ParameterDefinitions,
     type ParametersValuesMap,
+    type ParameterValue,
     type PivotRowTotalsByIndex,
     type PivotValuesColumn,
     type PreAggregateFallbackReason,
@@ -399,6 +407,7 @@ import { developmentView } from '../ProjectService/developmentView';
 import {
     getCustomDimensionFieldValuesMetricQuery,
     getFieldValuesMetricQuery,
+    getVisibleDimensionsForField,
     matchLiveFieldValues,
     type LiveFieldValuesMatch,
 } from '../ProjectService/fieldValuesQueryBuilder';
@@ -6941,6 +6950,8 @@ export class AsyncQueryService extends ProjectService {
         preloadedUserAccessControls,
         preloadedProjectParameters,
         preloadedProjectTimezone,
+        invalidateCache,
+        isDataDefaultLookup,
     }: Pick<
         ExecuteAsyncMetricQueryArgs,
         | 'account'
@@ -6952,6 +6963,8 @@ export class AsyncQueryService extends ProjectService {
         | 'intrinsicUserAttributeOverrides'
         | 'materializationRole'
         | 'totalConfiguration'
+        | 'invalidateCache'
+        | 'isDataDefaultLookup'
     > & {
         warehouseSqlBuilder: WarehouseSqlBuilder;
         explore: Explore;
@@ -6978,7 +6991,7 @@ export class AsyncQueryService extends ProjectService {
         preloadedUserAccessControls?: UserAccessControls;
         preloadedProjectParameters?: DbProjectParameter[];
         preloadedProjectTimezone?: string;
-        context?: QueryExecutionContext;
+        context: QueryExecutionContext;
     }): Promise<QueryComposer> {
         assertIsAccountWithOrg(account);
 
@@ -7029,30 +7042,283 @@ export class AsyncQueryService extends ProjectService {
             preloadedProjectTimezone,
         });
 
-        return new QueryComposer(
-            { metricQuery, pivotConfiguration, totalConfiguration },
-            {
+        const buildQueryComposer = (values: ParametersValuesMap | undefined) =>
+            new QueryComposer(
+                { metricQuery, pivotConfiguration, totalConfiguration },
+                {
+                    explore,
+                    warehouseSqlBuilder,
+                    intrinsicUserAttributes,
+                    userAttributes,
+                    timezone: resolvedTimezone,
+                    availableParameterDefinitions,
+                    // ! TODO: Should validate the parameters to make sure they are valid from the options
+                    parameters: values,
+                    dateZoom,
+                    pivotDimensions:
+                        pivotDimensions ?? metricQuery.pivotDimensions,
+                    skipModelRequiredFilters,
+                    useTimezoneAwareDateTrunc,
+                    columnTimezone,
+                    dataTimezone,
+                    convertTimestampsToUtc,
+                    applyDateZoomToFilters,
+                    underlyingDataMetricId,
+                    displayTimezone,
+                    queryExecutionContext: context,
+                },
+            );
+        if (
+            !Object.values(availableParameterDefinitions).some(
+                (definition) => definition.default_from_dimension,
+            )
+        ) {
+            return buildQueryComposer(parameters);
+        }
+        const lookUpDataDefaults = (
+            references: string[],
+            values: ParametersValuesMap | undefined,
+        ) =>
+            this.resolveParameterDataDefaults({
+                references,
+                values,
+                definitions: availableParameterDefinitions,
                 explore,
-                warehouseSqlBuilder,
-                intrinsicUserAttributes,
                 userAttributes,
-                timezone: resolvedTimezone,
-                availableParameterDefinitions,
-                // ! TODO: Should validate the parameters to make sure they are valid from the options
-                parameters,
-                dateZoom,
-                pivotDimensions: pivotDimensions ?? metricQuery.pivotDimensions,
-                skipModelRequiredFilters,
-                useTimezoneAwareDateTrunc,
-                columnTimezone,
-                dataTimezone,
-                convertTimestampsToUtc,
-                applyDateZoomToFilters,
-                underlyingDataMetricId,
-                displayTimezone,
-                queryExecutionContext: context,
-            },
+                account,
+                projectUuid,
+                context,
+                invalidateCache,
+                userAttributeOverrides,
+                intrinsicUserAttributeOverrides,
+                materializationRole,
+                isDataDefaultLookup,
+            });
+        // Each pass compiles, looks up the unset data defaults it references, and rebuilds
+        const withDataDefaults = async (
+            values: ParametersValuesMap | undefined,
+        ): Promise<QueryComposer> => {
+            const queryComposer = buildQueryComposer(values);
+            const dataDefaults = await lookUpDataDefaults(
+                queryComposer.getParameterReferences(),
+                values,
+            );
+            return Object.keys(dataDefaults).length === 0
+                ? queryComposer
+                : withDataDefaults({ ...values, ...dataDefaults });
+        };
+        // Number filters reject an unreplaced reference at compile time, so filter values go first
+        const filterValueDefaults = await lookUpDataDefaults(
+            getParameterReferences(
+                ...getTotalFilterRules(metricQuery.filters).flatMap((rule) =>
+                    (rule.values ?? []).map(String),
+                ),
+            ),
+            parameters,
         );
+        return withDataDefaults({ ...parameters, ...filterValueDefaults });
+    }
+
+    /**
+     * Looks up `default_from_dimension` values for the referenced parameters that have no
+     * value: the source's max or min, run as the caller with the caller's user attributes.
+     */
+    private async resolveParameterDataDefaults({
+        references,
+        values,
+        definitions,
+        explore,
+        userAttributes,
+        isDataDefaultLookup,
+        ...queryArgs
+    }: Pick<
+        ExecuteAsyncMetricQueryArgs,
+        | 'account'
+        | 'projectUuid'
+        | 'context'
+        | 'invalidateCache'
+        | 'userAttributeOverrides'
+        | 'intrinsicUserAttributeOverrides'
+        | 'materializationRole'
+        | 'isDataDefaultLookup'
+    > & {
+        references: string[];
+        values: ParametersValuesMap | undefined;
+        definitions: ParameterDefinitions;
+        // The query that triggered the lookup; undefined for SQL charts
+        explore: Explore | undefined;
+        userAttributes: UserAttributeValueMap;
+    }): Promise<ParametersValuesMap> {
+        const { account, projectUuid } = queryArgs;
+        assertIsAccountWithOrg(account);
+        const pending = references.flatMap((name) => {
+            const definition = definitions[name];
+            return values?.[name] === undefined &&
+                definition?.default_from_dimension
+                ? [
+                      {
+                          name,
+                          definition,
+                          source: definition.default_from_dimension,
+                      },
+                  ]
+                : [];
+        });
+        if (pending.length > 0 && isDataDefaultLookup) {
+            throw new ParameterError(
+                `its source reads parameter "${pending[0].name}", whose default also comes from data`,
+            );
+        }
+        const lookUp = async (
+            definition: ParameterDefinitions[string],
+            {
+                model,
+                dimension,
+                aggregate,
+            }: NonNullable<
+                ParameterDefinitions[string]['default_from_dimension']
+            >,
+        ): Promise<ParameterValue> => {
+            const sourceExplore =
+                (await this.projectModel.findExploreByTableName(
+                    projectUuid,
+                    model,
+                )) ??
+                (await this.projectModel.findJoinAliasExplore(
+                    projectUuid,
+                    model,
+                ));
+            if (!sourceExplore) {
+                throw new NotFoundError(`model "${model}" has no explore`);
+            }
+            if (isExploreError(sourceExplore)) {
+                throw new NotFoundError(
+                    `the explore of model "${model}" has errors`,
+                );
+            }
+            const fieldId = getItemId({
+                table: sourceExplore.baseTable,
+                name: dimension,
+            });
+            const field = findFieldByIdInExplore(sourceExplore, fieldId);
+            if (!field || !isDimension(field)) {
+                throw new NotFoundError(
+                    `"${dimension}" is not a dimension of model "${model}"`,
+                );
+            }
+            if (
+                !(
+                    fieldId in
+                    getVisibleDimensionsForField(
+                        account,
+                        projectUuid,
+                        sourceExplore,
+                        userAttributes,
+                        fieldId,
+                    )
+                )
+            ) {
+                throw new ForbiddenError();
+            }
+            if (isJwtUser(account)) {
+                if (account.access.content.dashboardUuid) {
+                    await this.getEmbedFieldValueSearchScope({
+                        account,
+                        projectUuid,
+                        table: field.table,
+                        fieldId,
+                        savedChartUuid: undefined,
+                    });
+                } else if (
+                    !explore ||
+                    !(field.table in explore.tables) ||
+                    !(fieldId in getDimensionMapFromTables(explore.tables))
+                ) {
+                    throw new ForbiddenError();
+                }
+            }
+            if (
+                definition.type === 'date' &&
+                field.type !== DimensionType.DATE
+            ) {
+                throw new ParameterError('its source is not a date dimension');
+            }
+            const metric: AdditionalMetric = {
+                name: `${field.name}_default_${aggregate}`,
+                table: field.table,
+                sql: `\${${field.table}.${field.name}}`,
+                type: aggregate === 'max' ? MetricType.MAX : MetricType.MIN,
+                baseDimensionName: field.name,
+            };
+            const metricId = getItemId(metric);
+            const { queryUuid, cacheMetadata, fields } =
+                await this.runAsyncMetricQueryWithoutPermissionCheck(
+                    {
+                        ...queryArgs,
+                        metricQuery: {
+                            exploreName: sourceExplore.name,
+                            dimensions: [],
+                            metrics: [metricId],
+                            filters: {},
+                            sorts: [],
+                            limit: 1,
+                            tableCalculations: [],
+                            additionalMetrics: [metric],
+                        },
+                        isDataDefaultLookup: true,
+                    },
+                    account.organization.organizationUuid,
+                );
+            await this.pollForQueryCompletion({
+                account,
+                projectUuid,
+                queryUuid,
+            });
+            const { rows } = await this.getReadyQueryResults({
+                reader: buildResultReader(account, queryArgs.context, null),
+                account,
+                projectUuid,
+                queryUuid,
+                cacheMetadata,
+                fields,
+                userAttributeOverrides: queryArgs.userAttributeOverrides,
+                intrinsicUserAttributeOverrides:
+                    queryArgs.intrinsicUserAttributeOverrides,
+            });
+            const value = rows[0]?.[metricId];
+            if (value === null || value === undefined) {
+                throw new ParameterError('its source has no value');
+            }
+            const type = definition.type ?? 'string';
+            switch (type) {
+                case 'number':
+                    return Number(value);
+                case 'date':
+                    return String(
+                        formatRawDateValue(value, DimensionType.DATE),
+                    );
+                case 'string':
+                    return String(value);
+                default:
+                    return assertUnreachable(type, 'Unknown parameter type');
+            }
+        };
+        const entries = await Promise.all(
+            pending.map(async ({ name, definition, source }) => {
+                try {
+                    return [name, await lookUp(definition, source)] as const;
+                } catch (error) {
+                    const reason =
+                        error instanceof ForbiddenError
+                            ? "you don't have access to its source"
+                            : getErrorMessage(error);
+                    throw new ParameterError(
+                        `Couldn't load the default value for parameter "${name}" (${source.aggregate} of ${source.model}.${source.dimension}): ${reason}`,
+                    );
+                }
+            }),
+        );
+        return Object.fromEntries(entries);
     }
 
     private async assertOrganizationNotBlocked(
@@ -8416,6 +8682,7 @@ export class AsyncQueryService extends ProjectService {
             dashboardFilters,
             totalConfiguration,
             authority = REQUEST_AUTHORITY,
+            isDataDefaultLookup,
         }: ExecuteAsyncMetricQueryArgs,
         organizationUuid: string,
         sourceQueryHistory?: QueryHistory,
@@ -8567,6 +8834,8 @@ export class AsyncQueryService extends ProjectService {
             intrinsicUserAttributeOverrides,
             materializationRole,
             context,
+            invalidateCache,
+            isDataDefaultLookup,
             ...(context === QueryExecutionContext.PRE_AGGREGATE_MATERIALIZATION
                 ? { skipModelRequiredFilters: true }
                 : {}),
@@ -9461,6 +9730,7 @@ export class AsyncQueryService extends ProjectService {
 
         const queryComposer = await this.prepareMetricQueryAsyncQueryArgs({
             account,
+            context,
             metricQuery,
             explore,
             warehouseSqlBuilder,
@@ -10054,6 +10324,8 @@ export class AsyncQueryService extends ProjectService {
 
         const queryComposer = await this.prepareMetricQueryAsyncQueryArgs({
             account,
+            context,
+            invalidateCache,
             metricQuery: metricQueryWithLimit,
             explore,
             warehouseSqlBuilder,
@@ -11174,6 +11446,8 @@ export class AsyncQueryService extends ProjectService {
 
         const queryComposer = await this.prepareMetricQueryAsyncQueryArgs({
             account,
+            context,
+            invalidateCache,
             metricQuery: metricQueryWithLimit,
             explore,
             dateZoom,
@@ -11392,10 +11666,45 @@ export class AsyncQueryService extends ProjectService {
         );
 
         // Combine parameters early so we can filter dimensions by parameter availability
-        const combinedParameters = await this.combineParameters(
+        const requestCombinedParameters = await this.combineParameters(
             projectUuid,
             explore,
             parameters,
+        );
+        const parameterDefinitions = await this.getAvailableParameters(
+            projectUuid,
+            explore,
+        );
+        // A default that fails to load drops only the fields that read it
+        const dataDefaults = await Promise.all(
+            [
+                ...getExploreParameterReferences(explore),
+                ...getParameterReferences(
+                    ...(metricQuery.customDimensions ?? [])
+                        .filter(isCustomSqlDimension)
+                        .map((dimension) => dimension.sql),
+                ),
+            ].map((name) =>
+                this.resolveParameterDataDefaults({
+                    references: [name],
+                    values: requestCombinedParameters,
+                    definitions: parameterDefinitions,
+                    explore,
+                    userAttributes: preloadedUserAccessControls.userAttributes,
+                    account,
+                    projectUuid,
+                    context,
+                    invalidateCache,
+                }).catch((error) => {
+                    if (error instanceof ParameterError) return {};
+                    throw error;
+                }),
+            ),
+        );
+        const combinedParameters: ParametersValuesMap = Object.assign(
+            {},
+            requestCombinedParameters,
+            ...dataDefaults,
         );
 
         const underlyingDataItem = underlyingDataItemId
@@ -11573,6 +11882,8 @@ export class AsyncQueryService extends ProjectService {
 
         const queryComposer = await this.prepareMetricQueryAsyncQueryArgs({
             account,
+            context,
+            invalidateCache,
             metricQuery: underlyingDataMetricQueryWithLimit,
             explore,
             dateZoom,
@@ -17160,13 +17471,44 @@ export class AsyncQueryService extends ProjectService {
                             { noWrap: true },
                         );
 
+                    const unsetReferences = getParameterReferences(sql).filter(
+                        (name) => parameters?.[name] === undefined,
+                    );
+                    const parametersWithDataDefaults =
+                        unsetReferences.length === 0
+                            ? parameters
+                            : {
+                                  ...parameters,
+                                  ...(await this.resolveParameterDataDefaults({
+                                      references: unsetReferences,
+                                      values: parameters,
+                                      definitions: Object.fromEntries(
+                                          (
+                                              await this.projectParametersModel.find(
+                                                  projectUuid,
+                                              )
+                                          ).map((row) => [
+                                              row.name,
+                                              row.config,
+                                          ]),
+                                      ),
+                                      explore: undefined,
+                                      userAttributes,
+                                      account,
+                                      projectUuid,
+                                      context,
+                                      userAttributeOverrides,
+                                      intrinsicUserAttributeOverrides,
+                                  })),
+                              };
+
                     // Then replace parameters in SQL before running column discovery query
                     const {
                         replacedSql: columnDiscoverySql,
                         missingReferences: columnDiscoveryMissingParameters,
                     } = safeReplaceParametersWithSqlBuilder(
                         sqlWithUserAttributes,
-                        parameters ?? {},
+                        parametersWithDataDefaults ?? {},
                         warehouseSqlBuilder,
                     );
 
@@ -17230,7 +17572,7 @@ export class AsyncQueryService extends ProjectService {
                             warehouseClient,
                             pivotConfiguration: resolvedPivotConfiguration,
                             limit,
-                            parameters,
+                            parameters: parametersWithDataDefaults,
                             dashboardFilters,
                             tileUuid,
                             dashboardSorts,
@@ -18185,6 +18527,8 @@ export class AsyncQueryService extends ProjectService {
 
         const queryComposer = await this.prepareMetricQueryAsyncQueryArgs({
             account,
+            context,
+            invalidateCache,
             metricQuery,
             dateZoom,
             explore,

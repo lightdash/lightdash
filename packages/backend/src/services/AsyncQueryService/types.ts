@@ -188,6 +188,8 @@ export type ExecuteAsyncMetricQueryArgs = CommonAsyncQueryArgs & {
      * Mutually exclusive with `dashboardFilters`.
      */
     totalConfiguration?: TotalConfiguration;
+    /** Set only by a parameter's default lookup, which must never start another. */
+    isDataDefaultLookup?: boolean;
 };
 
 export type ExecuteAsyncSavedChartQueryArgs = CommonAsyncQueryArgs & {
