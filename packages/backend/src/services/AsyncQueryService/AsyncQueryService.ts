@@ -15426,7 +15426,7 @@ export class AsyncQueryService extends ProjectService {
             queryUuid,
             sql,
             references,
-            columns,
+            columns: submittedColumns,
             storedCompiledSql,
             engine,
             queryTags,
@@ -15437,6 +15437,18 @@ export class AsyncQueryService extends ProjectService {
         }: RunDuckdbQueryArgs,
         runSpan: TraceSpan,
     ): Promise<void> {
+        // One moment for the cache key, a cache hit's record and the compile
+        const columns: DuckdbQueryColumns =
+            submittedColumns.mode === 'discover' &&
+            submittedColumns.dateRangeContext
+                ? {
+                      ...submittedColumns,
+                      dateRangeContext: {
+                          ...submittedColumns.dateRangeContext,
+                          now: new Date(),
+                      },
+                  }
+                : submittedColumns;
         // The row's creator, as the model scopes writes: a worker has no
         // session, only what the row records
         const account = {

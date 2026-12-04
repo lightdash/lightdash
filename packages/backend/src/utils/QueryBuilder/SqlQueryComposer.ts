@@ -37,6 +37,8 @@ export type SqlQueryColumn = { name: string; type: DimensionType };
 /** What date_range values resolve against: the project's definitions, timezone and warehouse week start. */
 export type SqlDateRangeContext = DateRangeSettings & {
     parameterDefinitions: ParameterDefinitions;
+    /** Pins relative ranges to one moment across a run; unset resolves at each read. */
+    now?: Date;
 };
 
 /** Raw inputs the SQL composer builds everything from. */
@@ -113,7 +115,7 @@ export class SqlQueryComposer extends QueryComposer {
             parameters,
             definitions: dateRangeContext.parameterDefinitions,
             references: getParameterReferences(sql),
-            now: new Date(),
+            now: dateRangeContext.now ?? new Date(),
             // The SQL may run on DuckDB, so weeks follow the project warehouse
             timezone: dateRangeContext.timezone,
             startOfWeek: dateRangeContext.startOfWeek,

@@ -20980,6 +20980,89 @@ describe('runDuckdbQuery', () => {
         );
     });
 
+    it.each([
+        { outcome: 'miss', cached: null },
+        { outcome: 'hit', cached: cachedResults },
+    ])(
+        'resolves range dates once per run when midnight passes mid-run ($outcome)',
+        async ({ cached }) => {
+            const { warehouseClient } = probingClient({
+                one: { type: DimensionType.NUMBER },
+            });
+            const { service, run, update, lookupCachedResultsFile } =
+                buildService(cached);
+            const recordResolvedDateRanges = vi.mocked(
+                service.queryHistoryModel.recordResolvedDateRanges,
+            );
+            const lookup = lookupCachedResultsFile.getMockImplementation()!;
+            // The key resolves before midnight, the rest of the run after it
+            lookupCachedResultsFile.mockImplementation(async () => {
+                vi.setSystemTime(new Date('2026-12-05T00:01:00Z'));
+                return lookup();
+            });
+            vi.useFakeTimers({ toFake: ['Date'] });
+            vi.setSystemTime(new Date('2026-12-04T23:59:00Z'));
+            try {
+                await run(
+                    baseArgs({
+                        sql: 'SELECT 1 AS one WHERE CURRENT_DATE <= ${ld.parameters.period.end}',
+                        engine: { kind: 'client', warehouseClient },
+                        references: {
+                            kind: 'queries',
+                            references: { orders: 'leg-uuid' },
+                            guard: null,
+                            labelByTable: {},
+                        },
+                        columns: {
+                            mode: 'discover',
+                            limit: undefined,
+                            parameters: {
+                                period: {
+                                    operator: FilterOperator.IN_THE_PAST,
+                                    values: [7],
+                                    settings: {
+                                        unitOfTime: UnitOfTime.days,
+                                        completed: false,
+                                    },
+                                },
+                            },
+                            dateRangeContext: {
+                                parameterDefinitions: {
+                                    period: {
+                                        label: 'Period',
+                                        type: 'date_range',
+                                    },
+                                },
+                                timezone: 'UTC',
+                                startOfWeek: WeekDay.MONDAY,
+                            },
+                            pivotConfiguration: undefined,
+                        },
+                    }),
+                );
+            } finally {
+                vi.useRealTimers();
+            }
+            expect(recordResolvedDateRanges).toHaveBeenCalledWith(
+                'duckdb-query-uuid',
+                projectUuid,
+                expect.anything(),
+                { period: { start: '2026-11-27', end: '2026-12-04' } },
+            );
+            if (cached === null)
+                expect(update).toHaveBeenCalledWith(
+                    'duckdb-query-uuid',
+                    projectUuid,
+                    expect.objectContaining({
+                        compiled_sql: expect.stringContaining(
+                            "CAST('2026-12-04' AS DATE)",
+                        ),
+                    }),
+                    expect.anything(),
+                );
+        },
+    );
+
     // A results file name may contain '--'; the limit's comment stripper
     // must never see the reference CTEs that name it
     it('discover mode describes the user statement with intact reference CTEs', async () => {
