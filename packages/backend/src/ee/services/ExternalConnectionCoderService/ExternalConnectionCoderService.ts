@@ -759,7 +759,6 @@ export class ExternalConnectionCoderService extends BaseService {
         slug: string,
         model: string,
         yaml: string,
-        force = false,
     ): Promise<{
         action: PromotionAction.UPDATE | PromotionAction.NO_CHANGES;
         warnings: string[];
@@ -781,7 +780,6 @@ export class ExternalConnectionCoderService extends BaseService {
             externalConnectionUuid,
             model,
             yaml,
-            force,
         );
     }
 }

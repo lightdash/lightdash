@@ -440,7 +440,6 @@ describe('ExternalConnectionCoderService live source model files', () => {
             'posthog_eu',
             'events',
             'type: model',
-            true,
         );
 
         expect(
@@ -451,7 +450,6 @@ describe('ExternalConnectionCoderService live source model files', () => {
             'conn-uuid-1',
             'events',
             'type: model',
-            true,
         );
     });
 

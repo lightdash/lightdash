@@ -153,7 +153,6 @@ type ExternalConnectionCoder = {
         slug: string,
         model: string,
         yaml: string,
-        force?: boolean,
     ): Promise<ApiLiveSourceModelAsCodeUpsertResponse['results']>;
 };
 
@@ -1475,7 +1474,7 @@ export class ProjectCoderController extends BaseController {
     /**
      * Store one model file of a live source, checked against its catalog
      * and recorded in its history as code. A file that matches the current
-     * one changes nothing. Enterprise only; requires the manage LiveSource
+     * one changes nothing, so there is no force. Enterprise only; requires the manage LiveSource
      * permission.
      * @summary Upsert a live source's model file as code
      */
@@ -1490,7 +1489,6 @@ export class ProjectCoderController extends BaseController {
         @Path() slug: string,
         @Path() model: string,
         @Body() body: ApiLiveSourceModelAsCodeUpsertRequest,
-        @Query() force?: boolean,
     ): Promise<ApiLiveSourceModelAsCodeUpsertResponse> {
         assertRegisteredAccount(req.account);
         this.setStatus(200);
@@ -1503,7 +1501,6 @@ export class ProjectCoderController extends BaseController {
                     slug,
                     model,
                     body.yaml,
-                    force,
                 ),
         );
     }

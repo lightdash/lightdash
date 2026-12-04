@@ -2789,8 +2789,8 @@ export class ExternalConnectionService extends BaseService {
 
     /**
      * Stores YAML uploaded as code for one explore in use, checked as a save
-     * is. YAML that matches the explore's file stores nothing, so a download
-     * uploaded unchanged changes nothing. Warns about fields saved charts use
+     * is. YAML that matches the explore's file stores nothing, even forced:
+     * storing generated YAML would stop it picking up new defaults. Warns about fields saved charts use
      * that the upload removes or redefines, and fields whose column is
      * missing upstream.
      */
@@ -2800,7 +2800,6 @@ export class ExternalConnectionService extends BaseService {
         connectionUuid: string,
         model: string,
         yaml: string,
-        force = false,
     ): Promise<{
         action: PromotionAction.UPDATE | PromotionAction.NO_CHANGES;
         warnings: string[];
@@ -2815,7 +2814,7 @@ export class ExternalConnectionService extends BaseService {
             files,
             model,
         );
-        if (!force && current.yaml.trimEnd() === yaml.trimEnd()) {
+        if (current.yaml.trimEnd() === yaml.trimEnd()) {
             return { action: PromotionAction.NO_CHANGES, warnings: [] };
         }
         const saved = await this.storeLiveSourceModelFile(account, {

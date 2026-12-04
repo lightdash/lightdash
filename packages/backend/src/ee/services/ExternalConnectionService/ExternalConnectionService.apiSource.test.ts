@@ -2889,7 +2889,6 @@ describe('ExternalConnectionService live source explores', () => {
             const upload = (
                 service: ReturnType<typeof buildService>['service'],
                 yaml: string,
-                force?: boolean,
             ) =>
                 service.upsertLiveSourceModelAsCode(
                     account,
@@ -2897,7 +2896,6 @@ describe('ExternalConnectionService live source explores', () => {
                     'conn-1',
                     'events',
                     yaml,
-                    force,
                 );
 
             it('changes nothing when the downloaded YAML comes back unedited', async () => {

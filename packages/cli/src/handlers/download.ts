@@ -1584,13 +1584,12 @@ const downloadLiveSourceModelFiles = async (
  * Uploads `lightdash/live-sources/<slug>/<model>.yml` for each live source
  * uploaded: each file is checked against the source's catalog, stored, and
  * recorded in its history as code. A file that matches the current one
- * changes nothing.
+ * changes nothing, even with --force.
  */
 const upsertLiveSourceModels = async (
     projectId: string,
     slug: string,
     changes: Record<string, number>,
-    force: boolean,
     customPath: string | undefined,
     /** Created by this upload, so disconnected and without explores yet. */
     isNew: boolean,
@@ -1622,7 +1621,7 @@ const upsertLiveSourceModels = async (
                 method: 'POST',
                 url: `/api/v1/projects/${projectId}/code/liveSources/${encodeURIComponent(
                     slug,
-                )}/models/${encodeURIComponent(model)}?force=${force}`,
+                )}/models/${encodeURIComponent(model)}`,
                 body: JSON.stringify({
                     yaml: await fs.readFile(
                         path.join(folder, fileName),
@@ -1854,7 +1853,6 @@ const upsertLiveSources = async (
                 projectId,
                 liveSource.slug,
                 changes,
-                force,
                 customPath,
                 result.action === PromotionAction.CREATE,
             );

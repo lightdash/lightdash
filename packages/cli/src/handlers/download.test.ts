@@ -1619,12 +1619,12 @@ describe('live sources as code', () => {
             .mocked(lightdashApi)
             .mock.calls.map(([request]) => request);
         expect(deals.url).toBe(
-            '/api/v1/projects/project-uuid/code/liveSources/hubspot_eu/models/deals?force=false',
+            '/api/v1/projects/project-uuid/code/liveSources/hubspot_eu/models/deals',
         );
         expect(JSON.parse(deals.body as string)).toEqual({
             yaml: 'deals yaml',
         });
-        expect(tickets.url).toContain('/models/tickets?force=false');
+        expect(tickets.url).toMatch(/\/models\/tickets$/);
     });
 
     it('skips the model files of a live source the upload creates, which has no explores yet', async () => {
