@@ -141,6 +141,7 @@ import {
     getParameterReferences,
     getPersonSignIn,
     getPreAggregateExploreName,
+    getReferencedParameterName,
     getRequestMethod,
     getTimezoneLabel,
     getUnaccountedDimensions,
@@ -20885,13 +20886,23 @@ export class ProjectService
         sql: string,
         parameterValues?: ParametersValuesMap,
     ): Promise<ParametersValuesMap | undefined> {
-        const referencedParams = getParameterReferences(sql);
-        if (referencedParams.length === 0) return undefined;
+        const references = getParameterReferences(sql);
+        if (references.length === 0) return undefined;
 
+        const projectParameters =
+            await this.projectParametersModel.find(projectUuid);
+        const definitions = Object.fromEntries(
+            projectParameters.map((p) => [p.name, p.config]),
+        );
+        const referencedParams = references.map((reference) =>
+            getReferencedParameterName(reference, definitions),
+        );
         const allValues = await this.combineParameters(
             projectUuid,
             undefined,
             parameterValues,
+            undefined,
+            projectParameters,
         );
         const filtered = Object.fromEntries(
             Object.entries(allValues).filter(([key]) =>
@@ -20906,11 +20917,28 @@ export class ProjectService
         sql: string,
         parameterValues?: ParametersValuesMap,
     ): Promise<void> {
-        const references = getParameterReferences(sql);
         const definitions = await this.projectParametersModel.find(projectUuid);
         const definitionsByName = new Map(
             definitions.map((definition) => [definition.name, definition]),
         );
+        const configs = Object.fromEntries(
+            definitions.map(({ name, config }) => [name, config]),
+        );
+        const references = [
+            ...new Set(
+                getParameterReferences(sql).map((reference) =>
+                    getReferencedParameterName(reference, configs),
+                ),
+            ),
+        ];
+        const unusedParameters = Object.keys(parameterValues ?? {}).filter(
+            (name) => !references.includes(name),
+        );
+        if (unusedParameters.length > 0) {
+            throw new ParameterError(
+                `Virtual view contains values for unreferenced parameters: ${unusedParameters.join(', ')}`,
+            );
+        }
         const unknown = references.filter(
             (name) =>
                 !definitionsByName.has(name) && !isReservedParameterName(name),

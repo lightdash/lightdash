@@ -6483,6 +6483,79 @@ describe('ProjectService', () => {
         );
     });
 
+    describe('virtual view date ranges', () => {
+        const period = {
+            operator: 'inBetween',
+            values: ['2026-01-01', '2026-03-31'],
+            settings: null,
+        };
+        const sql =
+            'select * from orders where created >= ${lightdash.parameters.period.start} and created <= ${lightdash.parameters.period.end}';
+        const withPeriod = () => {
+            const configured = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+            );
+            vi.mocked(configured.projectParametersModel.find).mockResolvedValue(
+                [
+                    {
+                        name: 'period',
+                        config: { label: 'Period', type: 'date_range' },
+                    },
+                ] as Awaited<ReturnType<ProjectParametersModel['find']>>,
+            );
+            return configured;
+        };
+
+        test('saves the range value its .start and .end read', async () => {
+            const configured = withPeriod();
+            const virtualViewAccount = buildAccount();
+            virtualViewAccount.user.ability = new Ability<PossibleAbilities>([
+                { subject: 'Project', action: 'view' },
+                { subject: 'VirtualView', action: 'create' },
+            ]);
+            projectModel.findExploresFromCache.mockResolvedValueOnce([]);
+            await configured.createVirtualView(
+                virtualViewAccount,
+                projectUuid,
+                {
+                    name: 'orders_view',
+                    sql,
+                    columns: [
+                        { reference: 'order_id', type: DimensionType.NUMBER },
+                    ],
+                    parameterValues: { period },
+                },
+                true,
+            );
+            expect(
+                projectModel.createVirtualView.mock.calls.at(-1)?.[1]
+                    .parameterValues,
+            ).toEqual({ period });
+        });
+
+        test('accepts .start and .end references to a range as code', async () => {
+            await expect(
+                withPeriod().validateVirtualViewParameterReferences(
+                    projectUuid,
+                    sql,
+                    { period },
+                ),
+            ).resolves.toBeUndefined();
+        });
+
+        test('still refuses a value for a parameter the SQL never reads', async () => {
+            await expect(
+                withPeriod().validateVirtualViewParameterReferences(
+                    projectUuid,
+                    'select 1',
+                    { period },
+                ),
+            ).rejects.toThrow(
+                'Virtual view contains values for unreferenced parameters: period',
+            );
+        });
+    });
+
     describe('scoped query tunnel lifecycle', () => {
         const fileUrl = 'https://example.test/results';
         const adminAccount = {

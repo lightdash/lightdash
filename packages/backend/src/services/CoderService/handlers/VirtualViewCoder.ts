@@ -10,7 +10,6 @@ import {
     Explore,
     ExploreType,
     ForbiddenError,
-    getParameterReferences,
     isExploreError,
     ParameterError,
     PromotionAction,
@@ -275,18 +274,6 @@ export class VirtualViewCoder extends BaseService {
                 'Virtual view columns must use valid types',
             );
         }
-        const parameterReferences = new Set(
-            getParameterReferences(virtualView.sql),
-        );
-        const unusedParameters = Object.keys(
-            virtualView.parameters ?? {},
-        ).filter((name) => !parameterReferences.has(name));
-        if (unusedParameters.length > 0) {
-            throw new ParameterError(
-                `Virtual view contains values for unreferenced parameters: ${unusedParameters.join(', ')}`,
-            );
-        }
-
         const project = await this.projectModel.getSummary(projectUuid);
         const auditedAbility = this.createAuditedAbility(account);
         if (
