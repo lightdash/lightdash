@@ -249,7 +249,7 @@ import {
 } from '@lightdash/warehouses';
 import { trace } from '@opentelemetry/api';
 import * as Sentry from '@sentry/node';
-import { omit } from 'es-toolkit/compat';
+import { isEmpty, omit } from 'es-toolkit/compat';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { Readable, Writable } from 'stream';
@@ -3133,8 +3133,12 @@ export class AsyncQueryService extends ProjectService {
             // Display timezone the SQL was built with; mirrors the
             // execute response's resolvedTimezone.
             resolvedTimezone: displayTimezone,
-            resolvedDateRanges:
-                queryHistory.requestParameters.resolvedDateRanges ?? {},
+            ...(isEmpty(queryHistory.requestParameters.resolvedDateRanges)
+                ? {}
+                : {
+                      resolvedDateRanges:
+                          queryHistory.requestParameters.resolvedDateRanges,
+                  }),
             totalPageCount: pageCount,
             totalResults: totalRowCount ?? 0,
             queryUuid: queryHistory.queryUuid,

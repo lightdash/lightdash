@@ -10599,6 +10599,7 @@ describe('AsyncQueryService', () => {
                 columns: composeColumns,
                 resolvedTimezone: null,
             });
+            expect(result).not.toHaveProperty('resolvedDateRanges');
             // No metadata is added at read time either.
             if (result.status === QueryHistoryStatus.READY) {
                 Object.values(result.columns).forEach((column) => {

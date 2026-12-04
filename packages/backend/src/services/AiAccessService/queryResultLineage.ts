@@ -12,6 +12,7 @@ import {
     type QueryHistory,
     type UserAccessControls,
 } from '@lightdash/common';
+import { isEmpty } from 'es-toolkit/compat';
 import {
     getResultEntitlementFingerprintForms,
     getSqlResultEntitlementFingerprintForms,
@@ -93,8 +94,11 @@ export const getQueryResultRequestParameters = (
     externalSourceReferences: undefined,
     analyticsActivityWindow: undefined,
     composerChartSource: undefined,
-    resolvedDateRanges: undefined,
     ...trusted,
+    // Rows for queries without a range stay as they were before ranges
+    resolvedDateRanges: isEmpty(trusted.resolvedDateRanges)
+        ? undefined
+        : trusted.resolvedDateRanges,
     agentConnectionExecution:
         agentExecutionContext.getStore()?.agentConnectionExecution ?? undefined,
 });
