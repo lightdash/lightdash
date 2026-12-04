@@ -905,7 +905,10 @@ With the flag on, the primary source is no longer special in three places:
   source, except a move back to the original connection. The primary source has a row in `project_dbt_sources` with
   `is_primary` set. The row copies the dbt connection of the `projects` row,
   and its `warehouse_connection_uuid` stores the binding, as for any other
-  source. A compile and a binding write the row. Reads of the additional
+  source. A compile, a binding and a project update write the row. A project
+  update that changes the dbt connection writes the new connection into the
+  row, and an update that sets it to "none" deletes the row, so the row never
+  keeps an old token. Reads of the additional
   sources leave this row out. A connection that the primary source is bound to
   cannot be removed. A CLI deploy to the primary source checks the dbt
   target against the connection that the primary source is bound to, and
@@ -1021,12 +1024,19 @@ for a second connection while other requests wait for it.
 When a source is removed while a CLI deploy to that source runs, the deploy
 is not saved: "The source of this deploy was removed while the deploy ran. The
 deploy was not saved and nothing in the project changed." The removal of the
-first source counts when it sets the project's own dbt connection to "none".
+first source counts when it sets the project's own dbt connection to "none". A
+project update that sets the dbt connection to "none" while a CLI deploy to the
+first source runs also stops that deploy with this message. Run the deploy
+again.
 
-A project update that sets the dbt connection to "none" removes the first
-source in the same way as the removal endpoint. This does not apply to a
-preview project. The removal and the rest of the update are one save: when
-Lightdash refuses the update, the first source and its explores stay.
+A project update that sets the dbt connection to "none" (the "CLI" choice in
+the dbt connection form) does not remove the first source. The project keeps
+every explore, as with the flag off. The Model sources page shows them in the
+"Via CLI" row, a refresh keeps them, and the next `lightdash deploy` replaces
+them. The project keeps the record of the explore names of its first source,
+so a source that is added later and has a model with the same name gets a
+prefixed explore name. Only the remove control on the Model sources page
+deletes the explores of a source.
 
 "Test & deploy" chooses its steps like a refresh. When the project has no dbt
 connection of its own and Lightdash compiles one of its other sources, the
@@ -1093,7 +1103,8 @@ project and not to a CLI source. The row comes before the sources. It gives the
 number of explores and says that they change each time someone runs
 `lightdash deploy`. It has no edit or remove control, and the sources list does
 not include it. A project whose first source was removed has no such explores,
-so it gets no row. `GET /api/v1/projects/{projectUuid}/dbt-sources/cli-deployed-explores`
+so it gets no row. A project whose dbt connection was set to "none" in its
+settings keeps the explores of its first source, so it gets the row. `GET /api/v1/projects/{projectUuid}/dbt-sources/cli-deployed-explores`
 gives the number. It gives null with the flag off, for a project with its own
 dbt connection, and when there are no such explores. The row shows no deploy
 time: the compile log does not record which source a deploy wrote.

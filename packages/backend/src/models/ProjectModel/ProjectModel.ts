@@ -2121,15 +2121,8 @@ export class ProjectModel {
         projectUuid: string,
         data: UpdateProject,
         actorUserUuid: string | null,
-        removedProjectDbtSourceUuid?: string,
     ): Promise<void> {
-        await this.updateProject(
-            projectUuid,
-            data,
-            null,
-            actorUserUuid,
-            removedProjectDbtSourceUuid,
-        );
+        await this.updateProject(projectUuid, data, null, actorUserUuid);
     }
 
     /** Saves a project and, in the same transaction, rewrites each preview's credentials where `pushToPreview` returns new ones. The project's previous credentials are read under a row lock, so concurrent saves see each other's writes. */
@@ -2138,14 +2131,12 @@ export class ProjectModel {
         data: UpdateProject,
         pushToPreview: PushToPreview,
         actorUserUuid: string | null,
-        removedProjectDbtSourceUuid?: string,
     ): Promise<PreviewCredentialsPush> {
         const push = await this.updateProject(
             projectUuid,
             data,
             pushToPreview,
             actorUserUuid,
-            removedProjectDbtSourceUuid,
         );
         warehouseCredentialsCache?.del(projectUuid);
         if (push.kind === 'pushed') {
@@ -2161,12 +2152,7 @@ export class ProjectModel {
         data: UpdateProject,
         pushToPreview: PushToPreview | null,
         actorUserUuid: string | null,
-        removedProjectDbtSourceUuid: string | undefined,
     ): Promise<PreviewCredentialsPush> {
-        const noDbtConnection =
-            removedProjectDbtSourceUuid === undefined
-                ? null
-                : this.encryptNoDbtConnection();
         let previousConnectionString: string | undefined;
         try {
             previousConnectionString = getMotherduckConnectionString(
@@ -2187,14 +2173,6 @@ export class ProjectModel {
             const previousUpstreamCredentials = pushToPreview
                 ? await this.lockStoredWarehouseCredentials(trx, projectUuid)
                 : null;
-
-            if (removedProjectDbtSourceUuid !== undefined)
-                await ProjectModel.removeDbtSourceInTransaction(
-                    trx,
-                    projectUuid,
-                    removedProjectDbtSourceUuid,
-                    noDbtConnection,
-                );
 
             let encryptedCredentials: Buffer;
             try {
@@ -2220,6 +2198,12 @@ export class ProjectModel {
                 throw new UnexpectedServerError('Could not update project.');
             }
             const [project] = projects;
+            await ProjectModel.syncPrimaryDbtSourceConnection(
+                trx,
+                projectUuid,
+                data.dbtConnection.type,
+                encryptedCredentials,
+            );
 
             const extra = await trx('warehouse_connections')
                 .where('project_uuid', projectUuid)
@@ -4454,6 +4438,26 @@ export class ProjectModel {
                 noDbtConnection,
             ),
         );
+    }
+
+    private static async syncPrimaryDbtSourceConnection(
+        trx: Transaction,
+        projectUuid: string,
+        dbtConnectionType: DbtProjectType,
+        encryptedDbtConnection: Buffer,
+    ): Promise<void> {
+        const primarySource = trx(ProjectDbtSourcesTableName)
+            .where('project_uuid', projectUuid)
+            .where('is_primary', true);
+        if (dbtConnectionType === DbtProjectType.NONE) {
+            await primarySource.delete();
+            return;
+        }
+        await primarySource.update({
+            dbt_connection_type: dbtConnectionType,
+            dbt_connection: encryptedDbtConnection,
+            updated_at: new Date(),
+        });
     }
 
     private encryptNoDbtConnection(): Buffer {

@@ -2103,7 +2103,6 @@ export class ProjectService
         savedProject,
         updatedProject,
         actorUserUuid,
-        removedProjectDbtSourceUuid,
     }: {
         projectUuid: string;
         savedProject: Pick<
@@ -2112,22 +2111,16 @@ export class ProjectService
         >;
         updatedProject: UpdateProject;
         actorUserUuid: string | null;
-        removedProjectDbtSourceUuid?: string;
     }): Promise<void> {
         const pushToPreview = await this.getSsoPushToPreviews({
             savedProject,
             updatedProject,
         });
-        const removedSource: [] | [string] =
-            removedProjectDbtSourceUuid === undefined
-                ? []
-                : [removedProjectDbtSourceUuid];
         if (!pushToPreview) {
             await this.projectModel.update(
                 projectUuid,
                 updatedProject,
                 actorUserUuid,
-                ...removedSource,
             );
             return;
         }
@@ -2136,7 +2129,6 @@ export class ProjectService
             updatedProject,
             pushToPreview,
             actorUserUuid,
-            ...removedSource,
         );
         switch (push.kind) {
             case 'skipped':
@@ -7008,13 +7000,19 @@ export class ProjectService
             savedProject,
             updatedProject,
             actorUserUuid: account.user.id,
-            removedProjectDbtSourceUuid:
-                await this.getProjectDbtSourceRemovedByDisconnect(
-                    account.user.id,
-                    savedProject,
-                    updatedProject.dbtConnection.type,
-                ),
         });
+        if (
+            savedProject.dbtConnection.type !== DbtProjectType.NONE &&
+            updatedProject.dbtConnection.type === DbtProjectType.NONE
+        ) {
+            this.logger.info(
+                'Project dbt connection set to "none": its explores stay until the next CLI deploy',
+                {
+                    projectUuid,
+                    previousDbtConnectionType: savedProject.dbtConnection.type,
+                },
+            );
+        }
         if (
             savedProject.type === ProjectType.PREVIEW &&
             savedProject.upstreamProjectUuid
@@ -14600,30 +14598,6 @@ export class ProjectService
                 },
             )) !== 'cli_only'
         );
-    }
-
-    private async getProjectDbtSourceRemovedByDisconnect(
-        userUuid: string,
-        savedProject: Pick<
-            Project,
-            'projectUuid' | 'organizationUuid' | 'type' | 'dbtConnection'
-        >,
-        nextDbtConnectionType: DbtProjectType,
-    ): Promise<string | undefined> {
-        if (
-            savedProject.type === ProjectType.PREVIEW ||
-            savedProject.dbtConnection.type === DbtProjectType.NONE ||
-            nextDbtConnectionType !== DbtProjectType.NONE ||
-            !(await this.isIndividualDbtSourceCompileEnabled(
-                userUuid,
-                savedProject.organizationUuid,
-            ))
-        )
-            return undefined;
-        const { dbtSourceUuid } = await this.projectModel.getDbtSourceIdentity(
-            savedProject.projectUuid,
-        );
-        return dbtSourceUuid;
     }
 
     private async previewCopiesUpstreamExplores(
