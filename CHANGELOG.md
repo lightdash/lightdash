@@ -1,3 +1,10 @@
+# [3.528.0](https://github.com/lightdash/lightdash/compare/3.527.0...3.528.0) (2026-12-04)
+
+
+### Features
+
+* **demo:** open a project picker on a visitor's first landing (PROD-13937) ([#34156](https://github.com/lightdash/lightdash/issues/34156)) ([1300b0b](https://github.com/lightdash/lightdash/commit/1300b0b8929e3a134d49e9dfcf5bb60de71ff1fa))
+
 # [3.527.0](https://github.com/lightdash/lightdash/compare/3.526.2...3.527.0) (2026-12-04)
 
 
