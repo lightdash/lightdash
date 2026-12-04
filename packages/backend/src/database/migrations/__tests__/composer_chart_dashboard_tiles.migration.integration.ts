@@ -1,5 +1,6 @@
 import {
     DashboardTileTypes,
+    NotFoundError,
     type DashboardDAO,
     type DashboardTile,
 } from '@lightdash/common';
@@ -219,7 +220,7 @@ describe('composer chart tiles in DashboardModel on the real schema', () => {
         const foreignSpaceChartUuid = await insertChart(otherProject, null);
         await expect(
             addComposerTile(dashboard, foreignSpaceChartUuid),
-        ).rejects.toThrow(/Composer chart not found/);
+        ).rejects.toThrow(NotFoundError);
     });
 
     it('keeps a trashed space chart only on the tile that showed it', async () => {
@@ -235,7 +236,7 @@ describe('composer chart tiles in DashboardModel on the real schema', () => {
             addComposerTile(created, spaceChartUuid, tileUuid),
         ).resolves.toBeDefined();
         await expect(addComposerTile(created, spaceChartUuid)).rejects.toThrow(
-            /Composer chart not found/,
+            NotFoundError,
         );
     });
 
@@ -250,7 +251,7 @@ describe('composer chart tiles in DashboardModel on the real schema', () => {
 
         await expect(
             addComposerTile(dashboard, foreignChartUuid),
-        ).rejects.toThrow(/Composer chart not found/);
+        ).rejects.toThrow(NotFoundError);
     });
 
     it('refuses a composer tile pointing at a chart another dashboard owns', async () => {
@@ -260,6 +261,6 @@ describe('composer chart tiles in DashboardModel on the real schema', () => {
 
         await expect(
             addComposerTile(dashboard, ownedChartUuid),
-        ).rejects.toThrow(/owned by another dashboard/);
+        ).rejects.toThrow(NotFoundError);
     });
 });
