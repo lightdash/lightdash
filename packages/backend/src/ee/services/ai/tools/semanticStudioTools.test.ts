@@ -251,6 +251,7 @@ describe('getProposeSemanticLayerChange', () => {
                 columns: ['period', 'm0'],
                 rowCount: 1,
                 executionStats: null,
+                appliedParametersNote: '',
             }));
             const runDraftQuery = vi.fn(async () => ({
                 queryUuid: 'draft-query',

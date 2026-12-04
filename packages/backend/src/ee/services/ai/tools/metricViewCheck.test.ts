@@ -50,6 +50,7 @@ const fakeWarehouse = (draftMonths: Month[], viewMonths: Month[]) => {
         columns: ['period', 'm0', 'm1'],
         rowCount: viewMonths.length,
         executionStats: null,
+        appliedParametersNote: '',
     }));
     return { runDraftQuery, runSqlJob };
 };
