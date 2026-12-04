@@ -446,6 +446,7 @@ export const DEFAULT_UI_STRINGS = {
         'Required: set a value to run its tiles',
     'controls.parameter.removeParameter': 'Remove parameter',
     'controls.parameter.isNotSet': 'is not set',
+    'controls.parameter.defaultUnavailable': 'default unavailable',
     'controls.parameter.notSetTooltip':
         "Tiles use their own value or the parameter's default",
     'controls.parameter.project': 'Project',

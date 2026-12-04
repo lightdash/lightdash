@@ -402,7 +402,7 @@ const ParameterPill: FC<{
                                 <Text span c="dimmed">
                                     {getUiString(
                                         isDefaultUnavailable
-                                            ? 'parameters.dataDefaultUnavailable'
+                                            ? 'controls.parameter.defaultUnavailable'
                                             : 'controls.parameter.isNotSet',
                                     )}
                                 </Text>

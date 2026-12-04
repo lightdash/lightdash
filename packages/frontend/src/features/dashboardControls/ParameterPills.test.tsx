@@ -316,11 +316,7 @@ describe('ParameterPills', () => {
 
         it.each([
             ['the value a tile ran with', 'APAC', 'Currency is APAC'],
-            [
-                'when its lookup failed',
-                null,
-                DEFAULT_UI_STRINGS['parameters.dataDefaultUnavailable'],
-            ],
+            ['when its lookup failed', null, 'Currency default unavailable'],
         ])('shows a data default: %s', (_, reported, text) => {
             const { store } = setup({
                 controls: [control('currency')],
