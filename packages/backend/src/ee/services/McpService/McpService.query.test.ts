@@ -1,7 +1,9 @@
 import {
+    AgentCapability,
     COMPOSER_QUERY_PREVIEW_ROW_LIMIT,
     DimensionType,
     FieldType,
+    ForbiddenError,
     mcpQueryStructuredOutputSchema,
     MetricType,
     NotFoundError,
@@ -13,6 +15,7 @@ import {
 } from '@lightdash/common';
 import { v4 as uuidv4 } from 'uuid';
 import { z } from 'zod';
+import { getRequiredAgentCapabilities } from '../../../auth/agentPermissions/capabilityMap';
 import {
     composerSessionScope,
     type ComposerQueryNodeScope,
@@ -221,6 +224,7 @@ const makeService = ({
     composeSqlRunnerEnabled = true,
     canManageSqlRunner = true,
     terminalOutcome = 'success',
+    agentCapabilities = null,
     terminalRows = [
         { orders_status: 'completed', total: 3 },
         { orders_status: 'placed', total: 1 },
@@ -230,6 +234,8 @@ const makeService = ({
     composeSqlRunnerEnabled?: boolean;
     canManageSqlRunner?: boolean;
     terminalOutcome?: 'success' | 'running' | 'failure';
+    /** Null: the caller is a PAT, which agent permissions skip. */
+    agentCapabilities?: AgentCapability[] | null;
     terminalRows?: Record<string, unknown>[];
 } = {}) => {
     const runComposerQueriesUntilDeadline = vi.fn(
@@ -385,6 +391,19 @@ const makeService = ({
             getAiFilterTimezone: vi.fn().mockResolvedValue(null),
         },
     } as unknown as ConstructorParameters<typeof McpService>[0]);
+    const agentPermissionService = {
+        loadRequest: async () => ({ enforcementMode: 'restricted' }),
+        assertOperationWithRequest: async ({
+            operation: { key },
+        }: {
+            operation: { key: string };
+        }) => {
+            const required = getRequiredAgentCapabilities('mcp', key) ?? [];
+            if (!required.every((c) => agentCapabilities?.includes(c))) {
+                throw new ForbiddenError(`Agents may not use ${key}`);
+            }
+        },
+    };
     const extraFor = (callerUuid: string) => ({
         signal: new AbortController().signal,
         requestId: 'request-id',
@@ -396,10 +415,13 @@ const makeService = ({
                 account: {
                     isRegisteredUser: () => true,
                     isServiceAccount: () => false,
-                    authentication: { type: 'pat' },
+                    authentication: {
+                        type: agentCapabilities ? 'oauth' : 'pat',
+                    },
                     user: { id: callerUuid },
                     organization: { organizationUuid },
                 },
+                getAgentPermissionService: () => agentPermissionService,
             },
         },
     });
@@ -1307,6 +1329,26 @@ describe('render_chart on a query node', () => {
 
         expect(result.isError).toBe(true);
         expect(textOf(result)).toContain('orders');
+        expect(harness.runComposerQueriesUntilDeadline).not.toHaveBeenCalled();
+    });
+
+    it('refuses a node once agents may export but no longer query', async () => {
+        const agentCapabilities = [
+            AgentCapability.Query,
+            AgentCapability.Export,
+        ];
+        const harness = makeService({ agentCapabilities });
+        await createServer(harness.service);
+        const sessionId = await runPipeline(harness);
+        agentCapabilities.shift();
+        harness.runComposerQueriesUntilDeadline.mockClear();
+
+        const result = await harness.call(McpToolName.RENDER_CHART, {
+            node: { sessionId, nodeId: 'totals', vizConfig: barOfTotals },
+        });
+
+        expect(result.isError).toBe(true);
+        expect(textOf(result)).toContain('Agents may not use query');
         expect(harness.runComposerQueriesUntilDeadline).not.toHaveBeenCalled();
     });
 

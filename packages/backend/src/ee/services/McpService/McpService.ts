@@ -1929,6 +1929,11 @@ export class McpService extends BaseService {
                 'render_chart does not draw big_number for a node. Give the figure in your answer, or chart the breakdown behind it with another type.',
             );
         }
+        // Runs the node's pipeline, so it needs what query needs, not just export.
+        await this.assertAgentToolAllowed(ctx, McpToolName.QUERY, {
+            projectUuid,
+            agentUuid,
+        });
         const { user, organizationUuid } = McpService.getAccount(ctx);
         await this.assertComposerQueriesEnabled(user, projectUuid, agentUuid);
         if (
