@@ -7063,6 +7063,22 @@ export class AsyncQueryService extends ProjectService {
                 },
             );
         const queryComposer = buildComposer(parameters);
+        if (skipParameterDataDefaults) {
+            // A lookup can't resolve another default; Liquid would otherwise read it as unset
+            const dependency = queryComposer
+                .getParameterReferences()
+                .find(
+                    (name) =>
+                        parameters?.[name] === undefined &&
+                        availableParameterDefinitions[name]
+                            ?.default_from_dimension,
+                );
+            if (dependency) {
+                throw new ParameterError(
+                    `its SQL references parameter "${dependency}", which also takes its default from the data`,
+                );
+            }
+        }
         if (
             skipParameterDataDefaults ||
             !Object.values(availableParameterDefinitions).some(
@@ -11989,6 +12005,7 @@ export class AsyncQueryService extends ProjectService {
             intrinsicUserAttributeOverrides,
             requestedConnectionUuid,
             agentAvailableTags,
+            invalidateCache,
             // A composer tile's SQL node applies its column targets, as a SQL chart tile does
             ...(authority.kind === 'composer' && {
                 dashboardFilters: authority.binding.dashboardFilters,
@@ -17193,6 +17210,7 @@ export class AsyncQueryService extends ProjectService {
         intrinsicUserAttributeOverrides,
         requestedConnectionUuid = null,
         agentAvailableTags,
+        invalidateCache,
     }: {
         account: Account;
         projectUuid: string;
@@ -17213,6 +17231,7 @@ export class AsyncQueryService extends ProjectService {
         intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null;
         requestedConnectionUuid?: string | null;
         agentAvailableTags?: string[] | null;
+        invalidateCache?: boolean;
     }) {
         const startTime = performance.now();
 
@@ -17333,6 +17352,7 @@ export class AsyncQueryService extends ProjectService {
                                 userAttributeOverrides,
                                 intrinsicUserAttributeOverrides,
                                 agentAvailableTags,
+                                invalidateCache,
                             })),
                         };
                         ({
@@ -17529,6 +17549,7 @@ export class AsyncQueryService extends ProjectService {
             intrinsicUserAttributeOverrides:
                 args.intrinsicUserAttributeOverrides,
             agentAvailableTags: args.agentAvailableTags,
+            invalidateCache: args.invalidateCache,
         });
 
         const { queryUuid, cacheMetadata } = await this.executeAsyncQuery(
@@ -17756,6 +17777,7 @@ export class AsyncQueryService extends ProjectService {
             intrinsicUserAttributeOverrides:
                 args.intrinsicUserAttributeOverrides,
             agentAvailableTags: args.agentAvailableTags,
+            invalidateCache: args.invalidateCache,
         });
 
         const { queryUuid, cacheMetadata } = await this.executeAsyncQuery(

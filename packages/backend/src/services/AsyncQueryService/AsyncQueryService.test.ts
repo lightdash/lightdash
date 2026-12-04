@@ -15437,13 +15437,14 @@ describe('AsyncQueryService', () => {
                     projectUuid,
                     sql: sqlWithUnboundParam,
                     context: QueryExecutionContext.SQL_RUNNER,
-                    invalidateCache: false,
+                    invalidateCache: true,
                 });
 
                 expect(resolve).toHaveBeenCalledWith(
                     expect.objectContaining({
                         names: ['no_default_param'],
                         account: sessionAccount,
+                        invalidateCache: true,
                     }),
                 );
                 expect(streamQuery.mock.calls[0][0]).toContain("'shipped'");
@@ -35659,6 +35660,39 @@ describe('parameter data defaults', () => {
 
         expect(executeAsyncQuery).toHaveBeenCalledTimes(2);
         expect(composerOf(1).getSql({ columnLimit: 100 })).toContain("'eu'");
+    });
+
+    test('a source that reads another data default in Liquid fails instead of taking the else branch', async () => {
+        const { service, run } = harness([
+            regionFromData,
+            {
+                name: 'as_of',
+                config: {
+                    label: 'As of',
+                    allow_custom_values: true,
+                    default_from_dimension: source,
+                },
+            },
+        ]);
+        const sqlWhere =
+            '{% if ld.parameters.as_of %}1 = 1{% else %}1 = 0{% endif %}';
+        service.getExploreWithUserAccessControls = vi.fn().mockResolvedValue({
+            explore: {
+                ...attributeScopedExplore,
+                tables: {
+                    ...attributeScopedExplore.tables,
+                    a: { ...attributeScopedExplore.tables.a, sqlWhere },
+                },
+            },
+            userAccessControls: {
+                userAttributes: { region: ['base'] },
+                intrinsicUserAttributes: {},
+            },
+        });
+
+        await expect(run()).rejects.toThrow(
+            'its SQL references parameter "as_of", which also takes its default from the data',
+        );
     });
 
     test('a failed lookup fails the query with a ParameterError', async () => {
