@@ -1,0 +1,5 @@
+manifests:
+  - name: loom_a
+    type: file
+    config:
+      path: ../loom_a/target/manifest.json

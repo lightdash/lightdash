@@ -1,0 +1,40 @@
+version: 2
+models:
+  - name: a_customers
+    description: Customers owned by project A
+    config:
+      access: public
+      meta:
+        label: A customers
+    columns:
+      - name: customer_id
+        description: Customer id
+        config:
+          meta:
+            metrics:
+              a_customer_count:
+                type: count_distinct
+      - name: customer_name
+      - name: tier
+  - name: a_orders
+    description: Orders owned by project A
+    config:
+      access: public
+      meta:
+        joins:
+          - join: a_customers
+            sql_on: ${a_orders.customer_id} = ${a_customers.customer_id}
+    columns:
+      - name: order_id
+      - name: customer_id
+      - name: amount
+        config:
+          meta:
+            metrics:
+              a_total_amount:
+                type: sum
+  - name: a_internal
+    config:
+      access: protected
+    columns:
+      - name: internal_id

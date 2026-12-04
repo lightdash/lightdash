@@ -1,0 +1,8 @@
+name: loom_a
+version: '1.0'
+config-version: 2
+profile: xt10
+model-paths: [models]
+models:
+  loom_a:
+    +materialized: table

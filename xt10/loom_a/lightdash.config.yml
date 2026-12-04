@@ -1,0 +1,5 @@
+parameters:
+  region_a:
+    label: Region A
+    options: ["EMEA", "AMER"]
+    default: EMEA

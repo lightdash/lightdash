@@ -1,0 +1,5 @@
+parameters:
+  region_b:
+    label: Region B
+    options: ["APAC", "LATAM"]
+    default: APAC

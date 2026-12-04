@@ -1,0 +1,23 @@
+version: 2
+models:
+  - name: b_order_facts
+    description: Order facts in project B, built on A's public a_orders
+    config:
+      meta:
+        joins:
+          - join: a_customers
+            sql_on: ${b_order_facts.customer_id} = ${a_customers.customer_id}
+    columns:
+      - name: order_id
+      - name: customer_id
+      - name: amount
+      - name: amount_x2
+        config:
+          meta:
+            metrics:
+              b_total_x2:
+                type: sum
+  - name: b_only
+    columns:
+      - name: b_id
+      - name: b_label
