@@ -237,3 +237,30 @@ describe('getStoredParameterControlValues', () => {
         expect(getStoredParameterControlValues('EU')).toBeUndefined();
     });
 });
+
+describe('date range parameter controls', () => {
+    const range = {
+        operator: 'inThePast',
+        values: [14],
+        settings: { unitOfTime: 'days', completed: false },
+    } as DashboardParameterControl['value'];
+    const rangeControl: DashboardParameterControl = {
+        ...control('period', { period: 'all' }, range),
+        valueType: { type: 'date_range', multiple: false },
+    };
+
+    it('accepts a range value and valueType', () => {
+        expect(getMalformedParameterControlMessages([rangeControl])).toEqual(
+            [],
+        );
+        expect(getParameterMirror([rangeControl])).toEqual({
+            period: { parameterName: 'period', value: range },
+        });
+    });
+
+    it('stores a range delivery value', () => {
+        expect(getStoredParameterControlValues({ period: range })).toEqual({
+            period: range,
+        });
+    });
+});

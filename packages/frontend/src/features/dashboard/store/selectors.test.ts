@@ -33,6 +33,7 @@ import {
     selectOrderedControls,
     selectParameterControlPicks,
     selectParameterValues,
+    selectTileParameterReferences,
 } from './selectors';
 
 const valueType = { type: 'string', multiple: false } as const;
@@ -129,6 +130,24 @@ describe('parameter selectors', () => {
         );
         expect(selectDashboardParameterReferences(state)).toBe(
             selectDashboardParameterReferences(state),
+        );
+    });
+
+    it('selectTileParameterReferences names a range by its parameter, not its parts', () => {
+        const state = stateWith({
+            parameterDefinitions: {
+                period: { label: 'Period', type: 'date_range' },
+                start: { label: 'Start', type: 'date' },
+            },
+            tileParameterReferences: {
+                'tile-1': ['period.start', 'period.end', 'region', 'start'],
+            },
+        });
+        expect(selectTileParameterReferences(state)).toEqual({
+            'tile-1': ['period', 'region', 'start'],
+        });
+        expect(selectDashboardParameterReferences(state)).toEqual(
+            new Set(['period', 'region', 'start']),
         );
     });
 

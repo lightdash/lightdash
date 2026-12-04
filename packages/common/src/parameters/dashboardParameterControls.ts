@@ -5,6 +5,7 @@ import {
 } from '../types/dashboard';
 import { type LightdashProjectParameter } from '../types/lightdashProjectConfig';
 import {
+    isDateRangeParameterValue,
     type DashboardParameters,
     type ParameterDefinitions,
     type ParametersValuesMap,
@@ -43,6 +44,7 @@ const isWellFormedControl = (
                 /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(control.slug))) &&
         (typeof control.label === 'string' || control.label === null) &&
         (control.value === null ||
+            isDateRangeParameterValue(control.value) ||
             typeof control.value === 'string' ||
             typeof control.value === 'number' ||
             (Array.isArray(control.value) &&
@@ -51,7 +53,9 @@ const isWellFormedControl = (
                 ))) &&
         typeof control.valueType === 'object' &&
         control.valueType !== null &&
-        ['string', 'number', 'date'].includes(control.valueType.type) &&
+        ['string', 'number', 'date', 'date_range'].includes(
+            control.valueType.type,
+        ) &&
         typeof control.valueType.multiple === 'boolean' &&
         (control.sectionId === undefined ||
             typeof control.sectionId === 'string') &&
@@ -312,6 +316,7 @@ export const applyParameterControlValues = (
     );
 
 const isSetParameterValue = (value: unknown): value is ParameterValue =>
+    isDateRangeParameterValue(value) ||
     typeof value === 'number' ||
     (typeof value === 'string' && value !== '') ||
     (Array.isArray(value) &&
