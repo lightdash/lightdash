@@ -2631,6 +2631,10 @@ export class ExternalConnectionService extends BaseService {
             current:
                 parseLiveSourceStoredModel(current.yaml, model) ??
                 parseLightdashModel(parse(file.yaml), `${model}.yml`),
+            // Joins name the source's other explores in use
+            joinable: generated
+                .filter((each) => each.model !== model)
+                .map(({ exploreName }) => exploreName),
         });
         const lastEdit: LiveSourceFieldEditor = {
             userUuid: account.user.id,

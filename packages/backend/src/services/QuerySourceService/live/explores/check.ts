@@ -272,11 +272,53 @@ const getCustomSqlProblems = (
     return [...problems, ...loops];
 };
 
-const UNSUPPORTED_KEYS = [
-    'joins',
-    'explores',
-    'additional_dimensions',
-] as const;
+const JOIN_ON =
+    /^\s*\$\{\s*(\w+)\.(\w+)\s*\}\s*=\s*\$\{\s*(\w+)\.(\w+)\s*\}\s*$/;
+
+/**
+ * Problems with joins: each names another model of the live source, by its
+ * explore name, and matches a dimension of this model with a field of it,
+ * `${this.field} = ${other.field}`, as the composer step joins rows.
+ */
+const getJoinProblems = (
+    model: LightdashModel,
+    exploreName: string,
+    joinable: string[] | undefined,
+): string[] =>
+    (model.joins ?? []).flatMap((join): string[] => {
+        const label = `join "${join.join}"`;
+        if (join.join === exploreName)
+            return [`${label} joins the model to itself`];
+        if (joinable && !joinable.includes(join.join)) {
+            return [
+                `${label} must name another model of this live source${
+                    joinable.length > 0 ? `: ${joinable.join(', ')}` : ''
+                }`,
+            ];
+        }
+        if (join.alias !== undefined || join.fields !== undefined) {
+            return [`${label} can't have alias or fields on a live source`];
+        }
+        const match = JOIN_ON.exec(join.sql_on ?? '');
+        const sides = match
+            ? [
+                  { table: match[1], name: match[2] },
+                  { table: match[3], name: match[4] },
+              ]
+            : [];
+        const own = sides.find(({ table }) => table === exploreName);
+        const other = sides.find(({ table }) => table === join.join);
+        if (!own || !other) {
+            return [
+                `${label} must match a field of each model, as \${${exploreName}.<field>} = \${${join.join}.<field>}`,
+            ];
+        }
+        return model.dimensions.some(({ name }) => name === own.name)
+            ? []
+            : [`${label} matches "${own.name}", which the model doesn't have`];
+    });
+
+const UNSUPPORTED_KEYS = ['explores', 'additional_dimensions'] as const;
 
 /**
  * Parses and checks YAML saved for one model of a live source. Returns the
@@ -289,6 +331,7 @@ export const checkLiveSourceModelYaml = ({
     kind,
     table,
     current,
+    joinable,
 }: {
     yaml: string;
     /** The model's explore name, which saved charts use. */
@@ -300,6 +343,8 @@ export const checkLiveSourceModelYaml = ({
     table: LiveCatalogTable;
     /** The model the YAML replaces: the stored one, or else the generated one. */
     current: LightdashModel;
+    /** The explore names of the source's other models, which joins may name. */
+    joinable?: string[];
 }): LightdashModel => {
     const fail = (problems: string[]): never => {
         throw new ParameterError(
@@ -376,6 +421,7 @@ export const checkLiveSourceModelYaml = ({
         }
     });
 
+    problems.push(...getJoinProblems(model, exploreName, joinable));
     if (kind === 'reports') {
         problems.push(...getRegroupProblems(fields, columns));
     }

@@ -308,6 +308,54 @@ describe('live source model YAML save check', () => {
         });
     });
 
+    it('saves a join to another model of the live source, matching a field of each', async () => {
+        const [issues] = (await refreshed('Pylon')).filter(
+            ({ file }) => file.model === 'issues',
+        );
+        if (!issues) throw new Error('No Pylon issues model');
+        const join = (sqlOn: string, target = 'pylon_accounts') =>
+            checkLiveSourceModelYaml({
+                yaml: stringify({
+                    ...issues.current,
+                    joins: [{ join: target, sql_on: sqlOn }],
+                }),
+                exploreName: issues.file.exploreName,
+                sourceName: 'pylon',
+                kind: 'records',
+                table: issues.table,
+                current: issues.current,
+                joinable: ['pylon_accounts'],
+            });
+
+        expect(() =>
+            join('${pylon_issues.account_id} = ${pylon_accounts.id}'),
+        ).not.toThrow();
+        expect(
+            problemOf(() =>
+                join(
+                    '${pylon_issues.account_id} = ${pylon_users.id}',
+                    'pylon_users',
+                ),
+            ),
+        ).toContain(
+            'join "pylon_users" must name another model of this live source: pylon_accounts',
+        );
+        expect(
+            problemOf(() =>
+                join('${pylon_issues.account_id} > ${pylon_accounts.id}'),
+            ),
+        ).toContain(
+            'join "pylon_accounts" must match a field of each model, as ${pylon_issues.<field>} = ${pylon_accounts.<field>}',
+        );
+        expect(
+            problemOf(() =>
+                join('${pylon_issues.nothing} = ${pylon_accounts.id}'),
+            ),
+        ).toContain(
+            'join "pylon_accounts" matches "nothing", which the model doesn\'t have',
+        );
+    });
+
     it('leaves metric types alone on a Records table', async () => {
         const { check } = await firstFile('Salesforce');
         expect(() =>
