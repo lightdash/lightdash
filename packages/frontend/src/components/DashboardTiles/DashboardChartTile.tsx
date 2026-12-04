@@ -70,7 +70,6 @@ import React, {
 import { v4 as uuid4 } from 'uuid';
 import { useProjectColorPalette } from '../../hooks/appearance/useProjectColorPalette';
 import { useContentAuthoringEnabled } from '../../hooks/useContentAuthoringEnabled';
-import { useFormatParameterValues } from '../../hooks/useFormatParameterValues';
 import { type EChartsReact } from '../EChartsReactWrapper';
 import {
     getAppliedTileDateZoom,
@@ -335,11 +334,6 @@ const ValidDashboardChartTile: FC<{
             );
         }, [resultsData, chart, validPivotDimensions, fields]);
 
-        const formatParameterValues = useFormatParameterValues(
-            dashboardChartReadyQuery.executeQueryResponse.usedParametersValues,
-            resultsData.resolvedDateRanges,
-        );
-
         const resultsDataWithQueryData = useMemo(
             () => ({
                 ...resultsData,
@@ -400,7 +394,10 @@ const ValidDashboardChartTile: FC<{
                 colorPalette={colorPalette}
                 setEchartsRef={setEchartsRef}
                 computedSeries={computedSeries}
-                parameters={formatParameterValues}
+                parameters={
+                    dashboardChartReadyQuery.executeQueryResponse
+                        .usedParametersValues
+                }
                 containerWidth={containerWidth}
                 containerHeight={containerHeight}
                 isDashboard
@@ -490,11 +487,6 @@ const ValidDashboardChartTileMinimal: FC<{
         dashboardChartReadyQuery.executeQueryResponse?.fields,
     ]);
 
-    const formatParameterValues = useFormatParameterValues(
-        dashboardChartReadyQuery.executeQueryResponse.usedParametersValues,
-        resultsData.resolvedDateRanges,
-    );
-
     const resultsDataWithQueryData = useMemo(
         () => ({
             ...resultsData,
@@ -554,7 +546,10 @@ const ValidDashboardChartTileMinimal: FC<{
             colorPalette={colorPalette}
             setEchartsRef={setEchartsRef}
             computedSeries={computedSeries}
-            parameters={formatParameterValues}
+            parameters={
+                dashboardChartReadyQuery.executeQueryResponse
+                    .usedParametersValues
+            }
             containerWidth={containerWidth}
             containerHeight={containerHeight}
             isDashboard

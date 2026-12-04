@@ -42,8 +42,13 @@ export const AiChartDownloadModal: FC<Props> = ({
     const lightdashApi = useLightdashApi();
     const visualizationConfig = useVisualizationConfig();
     const chartConfig = useEditedChartConfig();
-    const { columnOrder, itemsMap, parameters, pivotDimensions, resultsData } =
-        useVisualizationInputs();
+    const {
+        columnOrder,
+        itemsMap,
+        queryParameters: parameters,
+        pivotDimensions,
+        resultsData,
+    } = useVisualizationInputs();
 
     const metricQuery = resultsData?.metricQuery;
     const tableConfig = isTableVisualizationConfig(visualizationConfig)

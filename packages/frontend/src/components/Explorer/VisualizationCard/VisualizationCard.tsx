@@ -59,7 +59,6 @@ import {
 import { resolveMergeColumnOrder } from '../../../features/mergeQuery/utils/resolveMergeColumnOrder';
 import { uploadGsheet } from '../../../hooks/gdrive/useGdrive';
 import { useExplore } from '../../../hooks/useExplore';
-import { useFormatParameterValues } from '../../../hooks/useFormatParameterValues';
 import useApp from '../../../providers/App/useApp';
 import { ExplorerSection } from '../../../providers/Explorer/types';
 import useFullscreen from '../../../providers/Fullscreen/useFullscreen';
@@ -179,10 +178,6 @@ const VisualizationCard: FC<Props> = memo((props) => {
         isLoadingQueryResults,
         resultsData,
     } = useExplorerResultsData();
-    const formatParameterValues = useFormatParameterValues(
-        mergeResults?.usedParametersValues ?? query.data?.usedParametersValues,
-        resultsData.resolvedDateRanges,
-    );
 
     // Narrow reads: the chart config is followed by the connected provider
     // below, so edits do not re-render the card
@@ -537,7 +532,10 @@ const VisualizationCard: FC<Props> = memo((props) => {
                 onPivotRowsChange={handleSetPivotRows}
                 colorPalette={colorPalette}
                 tableCalculationsMetadata={tableCalculationsMetadata}
-                parameters={formatParameterValues}
+                parameters={
+                    mergeResults?.usedParametersValues ??
+                    query.data?.usedParametersValues
+                }
                 containerWidth={containerWidth}
                 containerHeight={containerHeight}
                 isDashboard={false}
