@@ -2383,4 +2383,62 @@ describe('project config when sources compile individually on several connection
 
         expect(loadLastSavedProjectConfig).not.toHaveBeenCalled();
     });
+
+    const deployedCliSource = (): CompilableDbtSource => ({
+        ...source('marketing_cli', 3),
+        dbtConnection: { type: DbtProjectType.NONE },
+    });
+
+    it.each([
+        {
+            kind: 'a project with no dbt connection of its own',
+            withPrimary: false,
+            cliSources: [],
+        },
+        {
+            kind: 'a project with a source that the Lightdash CLI deploys',
+            withPrimary: true,
+            cliSources: [deployedCliSource()],
+        },
+    ])(
+        'keeps the deployed config of $kind when every source compiles',
+        async ({ withPrimary, cliSources }) => {
+            const { h, input } = threeConnections();
+            const loadLastSavedProjectConfig = vi.fn(async () => ({
+                spotlight: {
+                    default_visibility: 'show' as const,
+                    categories: {
+                        deployed: { label: 'Deployed', color: 'blue' },
+                    },
+                },
+            }));
+            const listedSources = withPrimary
+                ? input.dbtSources
+                : input.dbtSources.filter((planned) => !planned.isPrimary);
+            if (!withPrimary)
+                h.plans.splice(
+                    0,
+                    h.plans.length,
+                    ...h.plans.map((plan) => ({
+                        ...plan,
+                        sources: plan.sources.filter(
+                            (planned) => !planned.isPrimary,
+                        ),
+                    })),
+                );
+
+            const compilation = await h.compiler.compile({
+                ...input,
+                dbtSources: [...listedSources, ...cliSources],
+                loadLastSavedProjectConfig,
+            });
+            await collect(compilation.exploreStream);
+
+            expect(loadLastSavedProjectConfig).toHaveBeenCalledTimes(1);
+            expect(
+                (await compilation.originalAdapter.getLightdashProjectConfig())
+                    .spotlight.categories?.deployed,
+            ).toEqual({ label: 'Deployed', color: 'blue' });
+        },
+    );
 });

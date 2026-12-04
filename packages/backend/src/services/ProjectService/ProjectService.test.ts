@@ -113,6 +113,7 @@ import {
     type CreateWarehouseCredentials,
     type DbtExploreIdentity,
     type DbtManifest,
+    type DbtProjectConfig,
     type DbtRawModelNode,
     type DownloadFile,
     type EmbedContent,
@@ -19266,6 +19267,279 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
                 }),
             ).rejects.toThrow('dbt ls failed in the primary');
             expect(manifestFetchAdapters).toContain(failingPrimaryAdapter);
+        });
+
+        describe('the project settings that a deploy wrote', () => {
+            const savedAt = new Date('2026-08-16T00:00:00.000Z');
+            const savedParameter = (name: string, label: string) => ({
+                project_uuid: 'project-uuid',
+                name,
+                config: { label },
+                created_at: savedAt,
+            });
+            const deployedSettings = {
+                yamlTags: [
+                    {
+                        tag_uuid: 'finance-tag-uuid',
+                        project_uuid: 'project-uuid',
+                        name: 'Finance',
+                        color: 'blue',
+                        created_by_user_uuid: null,
+                        created_at: savedAt,
+                        yaml_reference: 'finance',
+                    },
+                ],
+                parameters: [
+                    savedParameter('order_status', 'Order status'),
+                    savedParameter('region', 'Region from the deploy'),
+                ],
+                tableGroups: { deployed_group: { label: 'Deployed group' } },
+                defaults: { case_sensitive: false },
+            };
+            const primaryRow = (dbtConnection: DbtProjectConfig) => ({
+                projectDbtSourceUuid: 'primary-source-uuid',
+                projectUuid: 'project-uuid',
+                name: 'dbt_project',
+                isPrimary: true,
+                precedence: 0,
+                dbtConnection,
+                warehouseLocation: EMPTY_WAREHOUSE_LOCATION,
+                hasCredentialError: false,
+                createdAt: savedAt,
+                updatedAt: savedAt,
+                warehouseConnectionUuid: null,
+            });
+            const addedSourceAdapter = (
+                config: Omit<LightdashProjectConfig, 'spotlight'> & {
+                    categories: Record<string, { label: string }>;
+                },
+            ) => {
+                const { categories, ...rest } = config;
+                return {
+                    ...buildAdapterWithManifest(sourceManifest()),
+                    getLightdashProjectConfig: vi.fn(async () => ({
+                        spotlight: { default_visibility: 'show', categories },
+                        ...rest,
+                    })),
+                } as unknown as ProjectAdapter;
+            };
+            const second = () => buildSource('second');
+            const third = () => ({ ...buildSource('third'), precedence: 2 });
+            const cliSource = (): ProjectDbtSource => ({
+                ...buildSource('marketing_cli'),
+                precedence: 3,
+                dbtConnection: { type: DbtProjectType.NONE },
+            });
+            const manifestConnection: DbtProjectConfig = {
+                type: DbtProjectType.MANIFEST,
+                manifest: '{}',
+                hideRefreshButton: false,
+            };
+            const noneProjectAdapter = () =>
+                new DbtNoneCredentialsProjectAdapter({
+                    warehouseClient: warehouseClientMock,
+                });
+            const refresh = async ({
+                flagOn = true,
+                storedPrimary,
+                ownAdapter,
+                sources,
+                saved = deployedSettings,
+            }: {
+                flagOn?: boolean;
+                storedPrimary: ReturnType<typeof primaryRow> | null;
+                ownAdapter: ProjectAdapter;
+                sources: ProjectDbtSource[];
+                saved?: typeof deployedSettings;
+            }) => {
+                const projectService = buildService(2);
+                vi.spyOn(
+                    projectService.featureFlagModel,
+                    'get',
+                ).mockImplementation(async (args) => {
+                    const { featureFlagId } = args as {
+                        featureFlagId: string;
+                    };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            flagOn &&
+                            featureFlagId ===
+                                FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                });
+                const findParameters = vi.fn(async () => saved.parameters);
+                Object.assign(projectService, {
+                    tagsModel: {
+                        ...tagsModel,
+                        getYamlTags: vi.fn(async () => saved.yamlTags),
+                    },
+                    projectParametersModel: {
+                        find: findParameters,
+                        replace: vi.fn(async () => undefined),
+                    },
+                    projectModel: {
+                        ...projectModel,
+                        getTableGroups: vi.fn(async () => saved.tableGroups),
+                        findProjectDefaults: vi.fn(async () => saved.defaults),
+                    },
+                    projectDbtSourcesModel: {
+                        syncPrimarySource: vi.fn(async () => undefined),
+                        getAllSourcesWithBindings: vi.fn(async () =>
+                            storedPrimary === null ? [] : [storedPrimary],
+                        ),
+                    },
+                });
+                const sourceAdapters = new Map<string, ProjectAdapter>([
+                    [
+                        'acme/second',
+                        addedSourceAdapter({
+                            categories: { marketing: { label: 'Marketing' } },
+                            parameters: {
+                                refund_floor: { label: 'Refund floor' },
+                                region: { label: 'Region from second' },
+                            },
+                            table_groups: {
+                                second_group: { label: 'Second group' },
+                            },
+                        }),
+                    ],
+                    [
+                        'acme/third',
+                        addedSourceAdapter({
+                            categories: {},
+                            parameters: { third_param: { label: 'Third' } },
+                        }),
+                    ],
+                ]);
+                vi.spyOn(
+                    projectService,
+                    'buildSourceAdapter',
+                ).mockImplementation(async (dbtConnection) =>
+                    sourceAdapters.get(
+                        (dbtConnection as { repository: string }).repository,
+                    )!,
+                );
+                const resolved =
+                    await projectService.buildMergedManifestAdapter({
+                        ...baseArgs,
+                        primary: { ...primary, adapter: ownAdapter },
+                        sources,
+                    });
+                return {
+                    findParameters,
+                    config: await (
+                        resolved.adapter as DbtBaseProjectAdapter
+                    ).getLightdashProjectConfig(),
+                };
+            };
+
+            it.each([
+                {
+                    kind: 'a CLI project',
+                    storedPrimary: null,
+                    ownAdapter: noneProjectAdapter,
+                    sources: () => [second()],
+                },
+                {
+                    kind: 'a project whose own connection is an uploaded manifest',
+                    storedPrimary: primaryRow(manifestConnection),
+                    ownAdapter: () =>
+                        buildAdapterWithManifest(primaryManifest()),
+                    sources: () => [second()],
+                },
+                {
+                    kind: 'a Lightdash YAML project that the CLI deploys',
+                    storedPrimary: null,
+                    ownAdapter: noneProjectAdapter,
+                    sources: () => [second()],
+                },
+                {
+                    kind: 'a project with a source that the Lightdash CLI deploys',
+                    storedPrimary: primaryRow(
+                        projectWithSensitiveFields.dbtConnection,
+                    ),
+                    ownAdapter: () =>
+                        buildAdapterWithManifest(primaryManifest()),
+                    sources: () => [second(), cliSource()],
+                },
+            ])(
+                'keeps every deployed setting of $kind and merges in the added source',
+                async ({ storedPrimary, ownAdapter, sources }) => {
+                    const { config } = await refresh({
+                        storedPrimary,
+                        ownAdapter: ownAdapter(),
+                        sources: sources(),
+                    });
+
+                    expect(config.spotlight.categories).toEqual({
+                        finance: { label: 'Finance', color: 'blue' },
+                        marketing: { label: 'Marketing' },
+                    });
+                    expect(config.parameters).toEqual({
+                        order_status: { label: 'Order status' },
+                        refund_floor: { label: 'Refund floor' },
+                        region: { label: 'Region from second' },
+                    });
+                    expect(config.table_groups).toEqual({
+                        deployed_group: { label: 'Deployed group' },
+                        second_group: { label: 'Second group' },
+                    });
+                    expect(config.defaults).toEqual({ case_sensitive: false });
+                },
+            );
+
+            it('keeps the settings of a removed source while the refresh keeps a source it cannot read', async () => {
+                const { config } = await refresh({
+                    storedPrimary: null,
+                    ownAdapter: noneProjectAdapter(),
+                    sources: [third()],
+                    saved: {
+                        ...deployedSettings,
+                        parameters: [
+                            ...deployedSettings.parameters,
+                            savedParameter('refund_floor', 'Refund floor'),
+                        ],
+                    },
+                });
+
+                expect(config.parameters).toEqual({
+                    order_status: { label: 'Order status' },
+                    refund_floor: { label: 'Refund floor' },
+                    region: { label: 'Region from the deploy' },
+                    third_param: { label: 'Third' },
+                });
+            });
+
+            it('reads no saved settings when the refresh reads every source', async () => {
+                const { findParameters, config } = await refresh({
+                    storedPrimary: primaryRow(
+                        projectWithSensitiveFields.dbtConnection,
+                    ),
+                    ownAdapter: buildAdapterWithManifest(primaryManifest()),
+                    sources: [second()],
+                });
+
+                expect(findParameters).not.toHaveBeenCalled();
+                expect(config.parameters).toEqual({
+                    refund_floor: { label: 'Refund floor' },
+                    region: { label: 'Region from second' },
+                });
+            });
+
+            it('gives the manifest project no parameters to save with the flag off, so its saved parameters stay', async () => {
+                const { findParameters, config } = await refresh({
+                    flagOn: false,
+                    storedPrimary: primaryRow(manifestConnection),
+                    ownAdapter: buildAdapterWithManifest(primaryManifest()),
+                    sources: [second()],
+                });
+
+                expect(findParameters).not.toHaveBeenCalled();
+                expect(config).toEqual({
+                    spotlight: DEFAULT_SPOTLIGHT_CONFIG,
+                });
+            });
         });
 
         describe('a project with no dbt connection of its own', () => {
