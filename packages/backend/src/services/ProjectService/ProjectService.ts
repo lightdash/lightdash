@@ -89,6 +89,7 @@ import {
     DuckdbConnectionType,
     EnableLearnResults,
     EnsurePlaygroundProjectResults,
+    expandDateRangeParameterDefinitions,
     Explore,
     ExploreError,
     ExploreType,
@@ -10629,7 +10630,9 @@ export class ProjectService
         // As QueryComposer: the reserved parameters, such as date_zoom, are available too
         const availableParameters = Object.keys(
             mergeReservedDefinitions(
-                await this.getAvailableParameters(projectUuid, explore),
+                expandDateRangeParameterDefinitions(
+                    await this.getAvailableParameters(projectUuid, explore),
+                ),
             ),
         );
         return updateExploreWithDateZoom(

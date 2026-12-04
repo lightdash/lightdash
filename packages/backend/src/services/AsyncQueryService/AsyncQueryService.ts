@@ -35,6 +35,7 @@ import {
     DimensionType,
     DownloadFileType,
     DuckdbConnectionType,
+    expandDateRangeParameterDefinitions,
     ExpiredQueryError,
     Explore,
     ExploreCompiler,
@@ -2438,7 +2439,11 @@ export class AsyncQueryService extends ProjectService {
                             explore: filteredExplore,
                             metricQuery: node.metricQuery,
                             warehouseSqlBuilder,
-                            availableParameters: Object.keys(await definitions),
+                            availableParameters: Object.keys(
+                                expandDateRangeParameterDefinitions(
+                                    await definitions,
+                                ),
+                            ),
                         });
                     } catch {
                         throw new ForbiddenError(
@@ -6883,7 +6888,9 @@ export class AsyncQueryService extends ProjectService {
             explore,
             preloadedProjectParameters,
         );
-        const availableParameters = Object.keys(availableParameterDefinitions);
+        const availableParameters = Object.keys(
+            expandDateRangeParameterDefinitions(availableParameterDefinitions),
+        );
 
         const { explore: exploreWithOverride, dateZoomApplied } =
             updateExploreWithDateZoom(

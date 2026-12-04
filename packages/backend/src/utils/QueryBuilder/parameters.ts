@@ -1,6 +1,7 @@
 import {
     escapeParameterValue,
     getParameterReferences,
+    isDateRangeParameterValue,
     isReservedParameterName,
     parameterRegex,
     renderLiquidSql,
@@ -70,6 +71,8 @@ const escapeParameterValues = (
     const escapedParameters: Record<string, EscapedParameterValue> = {};
 
     Object.entries(parameters).forEach(([key, value]) => {
+        // A range is substituted through its resolved `.start`/`.end` keys
+        if (isDateRangeParameterValue(value)) return;
         escapedParameters[key] = escapeParameterValue(value, {
             escapeString,
             allowMixedArrayValues: true,

@@ -1,4 +1,9 @@
-import { CompileError, type ParametersValuesMap } from '@lightdash/common';
+import {
+    CompileError,
+    FilterOperator,
+    UnitOfTime,
+    type ParametersValuesMap,
+} from '@lightdash/common';
 import { warehouseClientMock } from './MetricQueryBuilder.mock';
 import {
     safeReplaceParameters,
@@ -625,5 +630,26 @@ describe('safeReplaceParametersWithTypes', () => {
         });
 
         expect(result.missingReferences.has('region')).toBe(true);
+    });
+});
+
+describe('date range values on paths that do not resolve them', () => {
+    it('leaves .start/.end missing instead of failing on the range value', () => {
+        const result = safeReplaceParametersWithSqlBuilder(
+            'SELECT ${ld.parameters.period.start}, ${ld.parameters.region}',
+            {
+                period: {
+                    operator: FilterOperator.IN_THE_CURRENT,
+                    values: [1],
+                    settings: { unitOfTime: UnitOfTime.months },
+                },
+                region: 'EU',
+            },
+            mockSqlBuilder,
+        );
+        expect(result.replacedSql).toBe(
+            "SELECT ${ld.parameters.period.start}, 'EU'",
+        );
+        expect([...result.missingReferences]).toEqual(['period.start']);
     });
 });

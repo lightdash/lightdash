@@ -1,5 +1,6 @@
 import {
     convertVirtualViewTimestampsToUtc,
+    expandDateRangeParameters,
     getFieldFormatOverrideProps,
     getMetricOverridesWithPopInheritance,
     mergeReservedDefinitions,
@@ -155,8 +156,16 @@ export class QueryComposer {
 
         // Fold reserved definitions in so custom SQL referencing them compiles; a
         // same-named user parameter wins (shadows the reserved one).
+        // Each date range reaches SQL as its `.start` and `.end` dates, resolved per query
+        const dateRanges = expandDateRangeParameters({
+            parameters: parameters ?? {},
+            definitions: availableParameterDefinitions,
+            now: new Date(),
+            timezone: timezone || 'UTC',
+            startOfWeek: warehouseSqlBuilder.getStartOfWeek(),
+        });
         const parameterDefinitionsWithReserved: ParameterDefinitions =
-            mergeReservedDefinitions(availableParameterDefinitions);
+            mergeReservedDefinitions(dateRanges.definitions);
         const availableParameters = Object.keys(
             parameterDefinitionsWithReserved,
         );
@@ -180,7 +189,7 @@ export class QueryComposer {
         // selected grain whenever a zoom reaches the query); a same-named user
         // value wins.
         const parametersWithReserved: ParametersValuesMap = mergeReservedValues(
-            parameters,
+            dateRanges.parameters,
             resolveReservedParameterValues({ dateZoom }),
         );
 

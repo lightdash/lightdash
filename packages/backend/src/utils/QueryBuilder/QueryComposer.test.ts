@@ -1,5 +1,6 @@
 import {
     createVirtualView,
+    CustomDimensionType,
     CustomFormatType,
     DimensionType,
     ExploreType,
@@ -477,5 +478,200 @@ describe('QueryComposer Snowflake virtual view timestamps', () => {
         expect(compile(context)).toBe(
             compile({ ...context, convertTimestampsToUtc: false }),
         );
+    });
+});
+
+describe('QueryComposer date_range parameters', () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-12-04T10:00:00Z'));
+    });
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    const { table1 } = EXPLORE.tables;
+    const explore = {
+        ...EXPLORE,
+        joinedTables: [
+            {
+                ...EXPLORE.joinedTables[0],
+                compiledSqlOn:
+                    '("table1".shared) = ("table2".shared) AND "table2".day <= ${ld.parameters.period.end}',
+            },
+        ],
+        tables: {
+            ...EXPLORE.tables,
+            table1: {
+                ...table1,
+                sqlWhere:
+                    '"table1".day >= ${lightdash.parameters.period.start}',
+                dimensions: {
+                    ...table1.dimensions,
+                    dim1: {
+                        ...table1.dimensions.dim1,
+                        compiledSql:
+                            '{% if ld.parameters.period.start == "2026-11-20" %}"table1".dim1{% else %}0{% endif %}',
+                    },
+                },
+                metrics: {
+                    ...table1.metrics,
+                    metric1: {
+                        ...table1.metrics.metric1,
+                        compiledSql:
+                            'MAX(CASE WHEN "table1".day BETWEEN ${ld.parameters.period.start} AND ${ld.parameters.period.end} THEN "table1".number_column END)',
+                    },
+                },
+            },
+        },
+    };
+    const metricQuery = {
+        ...METRIC_QUERY,
+        dimensions: ['table1_dim1', 'table1_custom', 'table2_dim2'],
+        tableCalculations: [],
+        compiledTableCalculations: [],
+        customDimensions: [
+            {
+                id: 'table1_custom',
+                name: 'custom',
+                table: 'table1',
+                type: CustomDimensionType.SQL as const,
+                sql: '${ld.parameters.period.end}',
+                dimensionType: DimensionType.DATE,
+            },
+        ],
+    };
+    const compile = (
+        parameters: QueryComposerContext['parameters'],
+        definitions: QueryComposerContext['availableParameterDefinitions'],
+    ) =>
+        new QueryComposer(
+            { metricQuery, pivotConfiguration: undefined },
+            {
+                ...CONTEXT,
+                explore,
+                availableParameterDefinitions: definitions,
+                parameters,
+            },
+        ).compile();
+
+    it('substitutes .start and .end as inclusive dates everywhere SQL reads them', () => {
+        const { query, missingParameterReferences } = compile(
+            {
+                period: {
+                    operator: FilterOperator.IN_THE_PAST,
+                    values: [14],
+                    settings: { unitOfTime: UnitOfTime.days, completed: false },
+                },
+            },
+            { period: { label: 'Period', type: 'date_range' } },
+        );
+
+        expect(missingParameterReferences.size).toBe(0);
+        expect(query).not.toContain('parameters.');
+        // sql_filter
+        expect(query).toContain(`"table1".day >= CAST('2026-11-20' AS DATE)`);
+        // join sql_on
+        expect(query).toContain(`"table2".day <= CAST('2026-12-04' AS DATE)`);
+        // metric
+        expect(query).toContain(
+            `BETWEEN CAST('2026-11-20' AS DATE) AND CAST('2026-12-04' AS DATE)`,
+        );
+        // custom SQL dimension
+        expect(query).toContain(
+            `(CAST('2026-12-04' AS DATE)) AS "table1_custom"`,
+        );
+        // Liquid dimension
+        expect(query).toContain('"table1".dim1 AS "table1_dim1"');
+    });
+
+    it('resolves a relative range in the query timezone', () => {
+        const { query } = new QueryComposer(
+            { metricQuery, pivotConfiguration: undefined },
+            {
+                ...CONTEXT,
+                explore,
+                timezone: 'Pacific/Kiritimati',
+                availableParameterDefinitions: {
+                    period: { label: 'Period', type: 'date_range' },
+                },
+                parameters: {
+                    period: {
+                        operator: FilterOperator.IN_THE_CURRENT,
+                        values: [1],
+                        settings: { unitOfTime: UnitOfTime.days },
+                    },
+                },
+            },
+        ).compile();
+        // 10:00 UTC is already the next day at UTC+14
+        expect(query).toContain(`"table1".day >= CAST('2026-12-05' AS DATE)`);
+    });
+
+    it('rejects a wrong-shaped range value', () => {
+        expect(() =>
+            compile(
+                { period: '2026-01-01' },
+                { period: { label: 'Period', type: 'date_range' } },
+            ),
+        ).toThrow(
+            'Invalid value for date range parameter "period": expected a date range.',
+        );
+        expect(() =>
+            compile(
+                {
+                    period: {
+                        operator: FilterOperator.IN_THE_PAST,
+                        values: [99999],
+                        settings: {
+                            unitOfTime: UnitOfTime.years,
+                            completed: false,
+                        },
+                    },
+                },
+                { period: { label: 'Period', type: 'date_range' } },
+            ),
+        ).toThrow('the count must be a whole number from 1 to 100 years');
+    });
+
+    it('rejects a range value for a non-range parameter', () => {
+        expect(() =>
+            compile(
+                {
+                    period: {
+                        operator: FilterOperator.IN_BETWEEN,
+                        values: ['2026-01-01', '2026-01-31'],
+                        settings: null,
+                    },
+                },
+                { period: { label: 'Period', type: 'date' } },
+            ),
+        ).toThrow('only date range parameters take a date range');
+    });
+
+    it('compiles an existing date parameter to the same SQL as before', () => {
+        const dateExplore = {
+            ...EXPLORE,
+            tables: {
+                ...EXPLORE.tables,
+                table1: {
+                    ...table1,
+                    sqlWhere: '"table1".day >= ${ld.parameters.as_of}',
+                },
+            },
+        };
+        const { query } = new QueryComposer(
+            { metricQuery: METRIC_QUERY, pivotConfiguration: undefined },
+            {
+                ...CONTEXT,
+                explore: dateExplore,
+                availableParameterDefinitions: {
+                    as_of: { label: 'As of', type: 'date' },
+                },
+                parameters: { as_of: '2026-01-01' },
+            },
+        ).compile();
+        expect(query).toMatchSnapshot();
+        expect(query).toContain(`"table1".day >= CAST('2026-01-01' AS DATE)`);
     });
 });
