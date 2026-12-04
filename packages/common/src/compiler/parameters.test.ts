@@ -875,13 +875,18 @@ describe('parameters with a default looked up from the data', () => {
             name: string,
             dimensionSql: string,
             parameters?: Table['parameters'],
+            dimensionType = 'string',
         ) =>
             ({
                 name,
                 label: name,
                 sqlTable: `db.${name}`,
                 dimensions: {
-                    order_date: { name: 'order_date', sql: dimensionSql },
+                    order_date: {
+                        name: 'order_date',
+                        sql: dimensionSql,
+                        type: dimensionType,
+                    },
                 },
                 metrics: {},
                 lineageGraph: {},
@@ -955,6 +960,45 @@ describe('parameters with a default looked up from the data', () => {
                 },
             ]);
         });
+
+        it.each([
+            ['string', 'string', true],
+            ['string', 'date', false],
+            ['string', 'boolean', false],
+            ['number', 'number', true],
+            ['number', 'string', false],
+            ['date', 'date', true],
+            ['date', 'timestamp', true],
+            ['date', 'number', false],
+        ] as const)(
+            'a %s parameter from a %s dimension resolves: %s',
+            (parameterType, dimensionType, resolves) => {
+                const warnings = getParameterDataDefaultWarnings(
+                    exploreReferencing('as_of'),
+                    { as_of: { ...definition(), type: parameterType } },
+                    {
+                        orders: table(
+                            'orders',
+                            '${TABLE}.order_date',
+                            undefined,
+                            dimensionType,
+                        ),
+                    },
+                );
+                expect(warnings).toEqual(
+                    resolves
+                        ? []
+                        : [
+                              {
+                                  type: 'FIELD_ERROR',
+                                  message: expect.stringContaining(
+                                      `a ${dimensionType} dimension can't give a ${parameterType} parameter its default`,
+                                  ),
+                              },
+                          ],
+                );
+            },
+        );
 
         it('warns when the source SQL references the parameter itself', () => {
             const [warning] = getParameterDataDefaultWarnings(

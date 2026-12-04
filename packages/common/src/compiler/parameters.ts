@@ -18,6 +18,7 @@ import {
     type InlineError,
     type Table,
 } from '../types/explore';
+import { DimensionType } from '../types/field';
 import {
     isLightdashParameterOption,
     type LightdashProjectParameter,
@@ -281,6 +282,16 @@ export const getReferencedExploreParameterDefinitions = (
         getExploreParameterReferences(explore),
     );
 
+// Max and min return one of the dimension's values, so the dimension must hold the parameter's kind of value
+const dataDefaultDimensionTypes: Record<
+    NonNullable<LightdashProjectParameter['type']>,
+    DimensionType[]
+> = {
+    string: [DimensionType.STRING],
+    number: [DimensionType.NUMBER],
+    date: [DimensionType.DATE, DimensionType.TIMESTAMP],
+};
+
 /** Warnings for data defaults the explore references whose source cannot resolve. */
 export const getParameterDataDefaultWarnings = (
     explore: Explore,
@@ -294,6 +305,7 @@ export const getParameterDataDefaultWarnings = (
     return getExploreParameterReferences(explore).flatMap((name) => {
         const source = definitions[name]?.default_from_dimension;
         if (!source) return [];
+        const parameterType = definitions[name].type ?? 'string';
         const table = tables[source.model];
         const dimension = table?.dimensions[source.dimension];
         const references = dimension
@@ -319,6 +331,10 @@ export const getParameterDataDefaultWarnings = (
             problem = 'its SQL references the parameter itself';
         else if (other)
             problem = `its SQL references parameter "${other}", which also takes its default from the data`;
+        else if (
+            !dataDefaultDimensionTypes[parameterType].includes(dimension.type)
+        )
+            problem = `a ${dimension.type} dimension can't give a ${parameterType} parameter its default`;
         return problem
             ? [
                   {
