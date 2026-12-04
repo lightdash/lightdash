@@ -16872,6 +16872,12 @@ export class AsyncQueryService extends ProjectService {
                 itemsMap: compiledMerge.itemsMap,
                 usedParametersValues: compiledMerge.usedParametersValues,
                 resolvedDateRanges: compiledMerge.resolvedDateRanges,
+                resolvedDateRangesBySourceId: Object.fromEntries(
+                    compiledMerge.legs.map((leg) => [
+                        leg.sourceId,
+                        leg.resolvedDateRanges,
+                    ]),
+                ),
                 legReferenceBySourceId,
             },
         );

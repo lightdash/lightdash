@@ -795,6 +795,8 @@ export type MergeCompiledLeg = {
      * did not select. Null for a result source, which runs nothing.
      */
     metricQuery: MetricQuery | null;
+    /** Dates each date range parameter this source read resolved to, by parameter name. */
+    resolvedDateRanges: ResolvedDateRanges;
 };
 
 /**

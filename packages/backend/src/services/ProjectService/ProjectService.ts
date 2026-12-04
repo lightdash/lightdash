@@ -10627,9 +10627,9 @@ export class ProjectService
     }
 
     /**
-     * The dates every source agrees on for each range. shortcut: a range two
-     * sources resolved differently is dropped, so its formats fall back to
-     * plain values; per-column dates would keep each source's own.
+     * The dates every source agrees on for each range, for columns with no
+     * single source. A range two sources resolved differently is dropped;
+     * each source's own columns format with its leg's dates.
      */
     private static mergeSourceDateRanges(
         rangesBySource: ResolvedDateRanges[],
@@ -11202,6 +11202,7 @@ export class ProjectService
             sourceId: source.id,
             sql: source.sql,
             metricQuery: source.metricQuery,
+            resolvedDateRanges: source.resolvedDateRanges,
         }));
         if (parameterErrors.length > 0) {
             return {

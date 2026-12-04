@@ -49,11 +49,13 @@ describe('AI agent SQL modal', () => {
                         sourceId: 'orders',
                         sql: 'select a, b from orders',
                         metricQuery: null,
+                        resolvedDateRanges: {},
                     },
                     {
                         sourceId: 'payments',
                         sql: 'select a, c from payments',
                         metricQuery: null,
+                        resolvedDateRanges: {},
                     },
                 ],
                 sql: 'select * from merge_source_0 join merge_source_1 using (a)',

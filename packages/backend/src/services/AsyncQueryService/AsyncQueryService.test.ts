@@ -22816,6 +22816,7 @@ describe('executeAsyncMergeQuery on the compose engine', () => {
                 itemsMap,
                 usedParametersValues: {},
                 resolvedDateRanges: {},
+                resolvedDateRangesBySourceId: {},
                 legReferenceBySourceId: legQueryUuidBySourceId,
             }),
         );
@@ -23027,6 +23028,7 @@ describe('executeAsyncMergeQuery on the compose engine', () => {
                 metricQuery: isMergeMetricSource(source)
                     ? { ...source.metricQuery, dimensions: ['a_dim1'] }
                     : null,
+                resolvedDateRanges: {},
             })),
         } as never);
 
@@ -23591,8 +23593,18 @@ describe('executeAsyncMergeQuery over a result source', () => {
         expect(compiled.errors).toEqual([]);
         // A result source contributes rows, never a leg statement
         expect(compiled.legs).toEqual([
-            { sourceId: 'a', sql: null, metricQuery: null },
-            { sourceId: 'b', sql: null, metricQuery: null },
+            {
+                sourceId: 'a',
+                sql: null,
+                metricQuery: null,
+                resolvedDateRanges: {},
+            },
+            {
+                sourceId: 'b',
+                sql: null,
+                metricQuery: null,
+                resolvedDateRanges: {},
+            },
         ]);
         expect(compiled.coreSql).toContain('"merge_source_0"');
         expect(compiled.coreSql).toContain('"merge_source_1"');
