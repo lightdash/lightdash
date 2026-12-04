@@ -184,22 +184,35 @@ describe('getAiDashboardTileParameters', () => {
         ).toBeUndefined();
     });
 
-    it('leaves date range values out of the pinned tile values', () => {
+    it('pins a picked range on its own tile, beside the other values', () => {
         const range: DateRangeParameterValue = {
             operator: FilterOperator.IN_THE_PAST,
             values: [7],
             settings: { unitOfTime: UnitOfTime.days, completed: false },
         };
+        const tileParameters = getAiDashboardTileParameters({
+            tiles,
+            parametersByTileUuid: {
+                ...unpicked,
+                'tile-1': { region: 'EU', period: range },
+            },
+            unpickedParametersByTileUuid: unpicked,
+        });
+        expect(tileParameters).toEqual([
+            {
+                tile: tiles[0],
+                parameters: { region: 'EU' },
+                dateRangeParameters: { period: range },
+            },
+            { tile: tiles[1], parameters: { region: 'EU' } },
+            { tile: tiles[2], parameters: { region: 'EU' } },
+        ]);
         expect(
-            getAiDashboardTileParameters({
-                tiles,
-                parametersByTileUuid: {
-                    ...unpicked,
-                    'tile-1': { region: 'EU', period: range },
-                },
-                unpickedParametersByTileUuid: unpicked,
-            }),
-        ).toBeUndefined();
+            serializeDashboardTileParametersForAiContext(tileParameters!),
+        ).toEqual([
+            { tiles: ['Revenue'], parameters: { region: 'EU', period: range } },
+            { tiles: ['Orders', 'Signups'], parameters: { region: 'EU' } },
+        ]);
     });
 
     it('lists every tile when a pick sets them all alike', () => {

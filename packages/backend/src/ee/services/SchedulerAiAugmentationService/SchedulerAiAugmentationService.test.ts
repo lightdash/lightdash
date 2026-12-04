@@ -471,6 +471,66 @@ describe('scheduled summary dashboard parameters', () => {
         );
     });
 
+    test("pins each tile's delivery range for follow-up questions", async () => {
+        const { service, asyncQueryService } = setup(true);
+        Object.assign(asyncQueryService, {
+            projectParametersModel: { find: vi.fn().mockResolvedValue([]) },
+        });
+        const pastDays = (days: number) => ({
+            operator: 'inThePast',
+            values: [days],
+            settings: { unitOfTime: 'days', completed: false },
+        });
+        const periodControl = (id: string, tileUuid: string) => ({
+            id,
+            label: id,
+            value: pastDays(7),
+            valueType: { type: 'date_range', multiple: false },
+            parameters: { period: { only: [tileUuid] } },
+        });
+        const rangeDashboard = {
+            ...dashboard,
+            config: {
+                parameterControls: [
+                    periodControl('control-a', 'tile-a'),
+                    periodControl('control-b', 'tile-b'),
+                ],
+            },
+        } as unknown as DashboardDAO;
+        const pinned = {
+            savedChartUuid: null,
+            dashboardUuid: dashboard.uuid,
+            selectedTabs: null,
+            parameters: {},
+            parameterControlValues: {
+                'control-a': pastDays(14),
+                'control-b': pastDays(30),
+            },
+        } as unknown as SendNowScheduler;
+
+        expect(
+            SchedulerAiAugmentationService['getDashboardContextOverrides'](
+                rangeDashboard,
+                pinned,
+                await service['getDeliveryTileParameters'](
+                    rangeDashboard,
+                    pinned,
+                ),
+            ).tileParameters,
+        ).toEqual([
+            {
+                tile: { uuid: 'tile-a', name: 'tile-a' },
+                parameters: {},
+                dateRangeParameters: { period: pastDays(14) },
+            },
+            {
+                tile: { uuid: 'tile-b', name: 'tile-b' },
+                parameters: {},
+                dateRangeParameters: { period: pastDays(30) },
+            },
+        ]);
+    });
+
     test("resolves each tile's values once for an agent summary's data and pinned context", async () => {
         const { service, asyncQueryService, aiAgentService } = setup(true);
         const find = vi.fn().mockResolvedValue([]);

@@ -13,6 +13,7 @@ import {
     isTileInSelectedTabs,
     omitDateRangeParameterValues,
     ParameterError,
+    pickDateRangeParameterValues,
     QueryExecutionContext,
     SchedulerAiAugmentation,
     SchedulerAndTargets,
@@ -21,6 +22,7 @@ import {
     type Account,
     type AgentWorkMarker,
     type AiDashboardRuntimeOverrides,
+    type AiDashboardTileParameters,
     type DashboardDAO,
     type ParametersValuesMap,
 } from '@lightdash/common';
@@ -731,20 +733,28 @@ export class SchedulerAiAugmentationService
                     dashboard,
                     scheduler,
                 )
-                    .map((tile) => ({
-                        tile: {
-                            uuid: tile.uuid,
-                            name:
-                                tile.properties.title ||
-                                tile.properties.chartName ||
-                                'Untitled chart',
-                        },
-                        parameters: omitDateRangeParameterValues(
-                            tileParameters(tile.uuid),
-                        ),
-                    }))
+                    .map((tile): AiDashboardTileParameters => {
+                        const values = tileParameters(tile.uuid);
+                        const dateRangeParameters =
+                            pickDateRangeParameterValues(values);
+                        return {
+                            tile: {
+                                uuid: tile.uuid,
+                                name:
+                                    tile.properties.title ||
+                                    tile.properties.chartName ||
+                                    'Untitled chart',
+                            },
+                            parameters: omitDateRangeParameterValues(values),
+                            ...(Object.keys(dateRangeParameters).length > 0 && {
+                                dateRangeParameters,
+                            }),
+                        };
+                    })
                     .filter(
-                        ({ parameters }) => Object.keys(parameters).length > 0,
+                        ({ parameters, dateRangeParameters }) =>
+                            Object.keys(parameters).length > 0 ||
+                            dateRangeParameters !== undefined,
                     ),
         };
     }

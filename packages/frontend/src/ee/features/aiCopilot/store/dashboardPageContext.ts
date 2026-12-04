@@ -15,7 +15,6 @@ import {
     type DashboardTab,
     type DashboardTile,
     type DateGranularity,
-    type DateRangeParameterValue,
     type DateZoom,
     type DateZoomConfig,
     type ParametersValuesMap,
@@ -168,31 +167,11 @@ export const addControlsToDashboardRuntimeOverrides = ({
         parametersByTileUuid,
         unpickedParametersByTileUuid,
     });
-    // Range picks on controls reach the agent as dashboard-wide range values
-    const pickedRanges = Object.entries(parametersByTileUuid ?? {}).reduce<
-        Record<string, DateRangeParameterValue>
-    >((acc, [tileUuid, parameters]) => {
-        const unpicked = unpickedParametersByTileUuid?.[tileUuid] ?? {};
-        Object.entries(pickDateRangeParameterValues(parameters)).forEach(
-            ([name, value]) => {
-                if (!isEqual(unpicked[name], value)) acc[name] = value;
-            },
-        );
-        return acc;
-    }, {});
-    const hasPickedRanges = Object.keys(pickedRanges).length > 0;
-    if (!dateZoomControls && !tileParameters && !hasPickedRanges)
-        return runtimeOverrides;
+    if (!dateZoomControls && !tileParameters) return runtimeOverrides;
     return {
         ...runtimeOverrides,
         ...(dateZoomControls && { dateZoomControls }),
         ...(tileParameters && { tileParameters }),
-        ...(hasPickedRanges && {
-            dashboardDateRangeParameters: {
-                ...runtimeOverrides?.dashboardDateRangeParameters,
-                ...pickedRanges,
-            },
-        }),
     };
 };
 

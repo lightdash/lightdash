@@ -74,6 +74,8 @@ export type AiDashboardDateZoomControl = {
 export type AiDashboardTileParameters = {
     tile: AiDashboardTileRef;
     parameters: PrimitiveParametersValuesMap;
+    /** The date range rules this tile runs with; absent when it reads none */
+    dateRangeParameters?: Record<string, DateRangeParameterValue>;
 };
 
 export type AiDashboardRuntimeOverrides = {

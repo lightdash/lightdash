@@ -3,6 +3,7 @@ import { type DateZoomConfig } from '../../types/dashboard';
 import { type DashboardFilterRule } from '../../types/filter';
 import {
     omitDateRangeParameterValues,
+    pickDateRangeParameterValues,
     type ParametersValuesMap,
 } from '../../types/parameters';
 import { type DateGranularity } from '../../types/timeFrames';
@@ -98,23 +99,28 @@ export const getAiDashboardTileParameters = ({
         unpickedParametersByTileUuid === undefined
     )
         return undefined;
-    const entries = tiles.map((tile) => ({
-        tile,
-        parameters: omitDateRangeParameterValues(
-            parametersByTileUuid[tile.uuid] ?? {},
-        ),
-    }));
-    return entries.every(({ tile, parameters }) =>
+    const entries = tiles.map((tile): AiDashboardTileParameters => {
+        const values = parametersByTileUuid[tile.uuid] ?? {};
+        const dateRangeParameters = pickDateRangeParameterValues(values);
+        return {
+            tile,
+            parameters: omitDateRangeParameterValues(values),
+            ...(Object.keys(dateRangeParameters).length > 0 && {
+                dateRangeParameters,
+            }),
+        };
+    });
+    return entries.every(({ tile }) =>
         isEqual(
-            parameters,
-            omitDateRangeParameterValues(
-                unpickedParametersByTileUuid[tile.uuid] ?? {},
-            ),
+            parametersByTileUuid[tile.uuid] ?? {},
+            unpickedParametersByTileUuid[tile.uuid] ?? {},
         ),
     )
         ? undefined
         : entries.filter(
-              ({ parameters }) => Object.keys(parameters).length > 0,
+              ({ parameters, dateRangeParameters }) =>
+                  Object.keys(parameters).length > 0 ||
+                  dateRangeParameters !== undefined,
           );
 };
 
@@ -135,7 +141,8 @@ export const serializeDashboardTileParametersForAiContext = (
 ) =>
     tileParameters.reduce<
         { tiles: string[]; parameters: ParametersValuesMap }[]
-    >((groups, { tile, parameters }) => {
+    >((groups, { tile, parameters: primitives, dateRangeParameters }) => {
+        const parameters = { ...primitives, ...dateRangeParameters };
         const group = groups.find((candidate) =>
             isEqual(candidate.parameters, parameters),
         );
