@@ -3,7 +3,6 @@ import {
     type NotificationCategory,
     type NotificationReason,
     type NotificationSubject,
-    type UUID,
 } from '@lightdash/common';
 import type { CommentModel } from '../../models/CommentModel/CommentModel';
 import type { UserModel } from '../../models/UserModel';
@@ -17,14 +16,12 @@ const ACTIONS: Record<
     mention: 'mentioned you',
 };
 
-const getCommentsPath = (
-    projectUuid: UUID,
-    {
-        dashboardUuid,
-        dashboardTileUuid,
-        tabUuid,
-    }: NotificationSubject<'dashboardTile'>,
-) => {
+const getCommentsPath = ({
+    projectUuid,
+    dashboardUuid,
+    dashboardTileUuid,
+    tabUuid,
+}: NotificationSubject<'dashboardTile'>) => {
     // Comments only open when the tile's own tab is showing
     const tab = tabUuid ? `/tabs/${tabUuid}` : '';
     return `/projects/${projectUuid}/dashboards/${dashboardUuid}/view${tab}?tileUuid=${dashboardTileUuid}`;
@@ -53,11 +50,11 @@ export const createCommentNotificationLoader =
                     body: comment.text,
                     link: {
                         label: 'View comment',
-                        path: getCommentsPath(event.projectUuid, subject),
+                        path: getCommentsPath(subject),
                     },
                 }),
                 canView: (recipient) =>
-                    canRecipientViewComments(recipient, event),
+                    canRecipientViewComments(recipient, subject),
             };
         } catch (error) {
             if (error instanceof NotFoundError) return null;

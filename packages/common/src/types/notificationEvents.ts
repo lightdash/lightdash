@@ -10,6 +10,8 @@ const subjectKinds = {
             dashboardTileUuid: z.string(),
         }),
         loaded: z.object({
+            organizationUuid: z.string(),
+            projectUuid: z.string(),
             dashboardName: z.string(),
             tileName: z.string().nullable(),
             tabUuid: z.string().nullable(),

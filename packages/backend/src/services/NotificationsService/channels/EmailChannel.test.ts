@@ -46,6 +46,8 @@ const item: NotificationContent = {
     body: 'Is this right?',
     subject: {
         kind: 'dashboardTile',
+        organizationUuid: 'organization',
+        projectUuid: 'project',
         dashboardUuid: 'dashboard',
         dashboardTileUuid: 'tile',
         tabUuid: null,

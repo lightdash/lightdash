@@ -373,6 +373,8 @@ describe('comment notifications', () => {
             body: 'Is this right?',
             subject: {
                 kind: 'dashboardTile',
+                organizationUuid: ORGANIZATION,
+                projectUuid: 'project',
                 dashboardUuid: 'dashboard',
                 dashboardTileUuid: 'tile',
                 dashboardName: 'Weekly revenue',

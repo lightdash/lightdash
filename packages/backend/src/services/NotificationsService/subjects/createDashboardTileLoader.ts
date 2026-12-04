@@ -30,6 +30,8 @@ export const createDashboardTileLoader =
             return {
                 subject: {
                     ...ref,
+                    organizationUuid: dashboard.organizationUuid,
+                    projectUuid: dashboard.projectUuid,
                     dashboardName: dashboard.name,
                     tileName: getTileName(tile),
                     tabUuid: tile.tabUuid ?? null,
