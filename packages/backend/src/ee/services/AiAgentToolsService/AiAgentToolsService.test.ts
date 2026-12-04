@@ -495,6 +495,7 @@ describe('AiAgentToolsService', () => {
                 expect.objectContaining({
                     context: QueryExecutionContext.AI,
                     querySurface,
+                    agentAvailableTags: null,
                 }),
             );
             expect(
@@ -3230,12 +3231,15 @@ describe('AiAgentToolsService', () => {
             dateZoomControls: [zoomPick(true)],
         };
 
-        it("runs the tile with the embedded viewer's attributes", async () => {
+        it("runs the tile with the embedded viewer's attributes and the agent's tags", async () => {
             const { queryArgs } = await runDashboardChart({
                 chartUuid: 'chart-2',
                 runtimeContext: viewerIdentity,
             });
-            expect(queryArgs).toMatchObject(viewerIdentity);
+            expect(queryArgs).toMatchObject({
+                ...viewerIdentity,
+                agentAvailableTags: null,
+            });
         });
 
         it.each([
@@ -11014,7 +11018,7 @@ describe('AiAgentToolsService runSqlChartQuery', () => {
             },
         ]);
         const runtime = service.createRuntime(
-            makeRuntimeContext(viewerIdentity),
+            makeRuntimeContext({ ...viewerIdentity, tags: ['finance'] }),
         );
 
         await runtime.runSqlChartQuery({
@@ -11027,10 +11031,16 @@ describe('AiAgentToolsService runSqlChartQuery', () => {
         });
 
         expect(executeAsyncSqlChartQuery).toHaveBeenCalledWith(
-            expect.objectContaining(viewerIdentity),
+            expect.objectContaining({
+                ...viewerIdentity,
+                agentAvailableTags: ['finance'],
+            }),
         );
         expect(executeAsyncDashboardSqlChartQuery).toHaveBeenCalledWith(
-            expect.objectContaining(viewerIdentity),
+            expect.objectContaining({
+                ...viewerIdentity,
+                agentAvailableTags: ['finance'],
+            }),
         );
     });
 
