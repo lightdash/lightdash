@@ -846,6 +846,7 @@ const getMockedProjectService = (
                 copySources: vi.fn(async () => undefined),
                 getSources: vi.fn(async () => []),
                 hasSources: vi.fn(async () => false),
+                hasServerCompiledSources: vi.fn(async () => false),
                 syncPrimarySource: vi.fn(async () => undefined),
                 getAllSourcesWithBindings: vi.fn(async () => [
                     {
@@ -30489,20 +30490,193 @@ describe('per-source compile state', () => {
         });
     });
 
+    describe('Test & deploy for a project whose first source was removed', () => {
+        const noneProject = {
+            ...projectWithSensitiveFields,
+            dbtConnection: { type: DbtProjectType.NONE as const },
+            warehouseConnection: warehouseClientMock.credentials,
+        };
+        const compileStepReached = new Error('the compile step started');
+        const stepJobModel = () => ({
+            ...jobModel,
+            create: vi.fn(async () => undefined),
+            update: vi.fn(async () => undefined),
+            setPendingJobsToSkipped: vi.fn(async () => undefined),
+            tryJobStep: vi.fn(
+                async <T>(
+                    _jobUuid: string,
+                    stepType: JobStepType,
+                    callback: () => Promise<T>,
+                ) => {
+                    if (stepType === JobStepType.COMPILING)
+                        throw compileStepReached;
+                    return callback();
+                },
+            ),
+        });
+        const serviceFor = ({
+            enabled,
+            hasServerCompiledSources,
+        }: {
+            enabled: boolean;
+            hasServerCompiledSources: boolean;
+        }) => {
+            const steps = stepJobModel();
+            const service = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+                {
+                    featureFlagModel: flagModel(enabled),
+                    jobModel: steps as unknown as JobModel,
+                    projectModel: {
+                        ...projectModel,
+                        getWithSensitiveFields: vi.fn(async () => noneProject),
+                        update: vi.fn(async () => undefined),
+                    } as unknown as ProjectModel,
+                    projectDbtSourcesModel: {
+                        hasSources: vi.fn(async () => hasServerCompiledSources),
+                        hasServerCompiledSources: vi.fn(
+                            async () => hasServerCompiledSources,
+                        ),
+                    } as unknown as ProjectDbtSourcesModel,
+                },
+            );
+            Object.assign(service, {
+                schedulerClient: {
+                    testAndCompileProject: vi.fn(async () => undefined),
+                },
+            });
+            vi.spyOn(
+                service as unknown as {
+                    testProjectAdapter: () => Promise<unknown>;
+                },
+                'testProjectAdapter',
+            ).mockResolvedValue({
+                adapter: { destroy: vi.fn(async () => undefined) },
+                lease: { release: vi.fn(async () => undefined) },
+                warehouseCredentials: warehouseClientMock.credentials,
+                cachedWarehouse: {
+                    warehouseCatalog: undefined,
+                    onWarehouseCatalogChange: vi.fn(),
+                },
+                dbtVersionOption: DefaultSupportedDbtVersion,
+            });
+            return { service, steps };
+        };
+        const runTestAndDeploy = (service: ProjectService) =>
+            service
+                .testAndCompileProject(
+                    {
+                        ...user,
+                        organizationUuid: 'organizationUuid',
+                        organizationName: 'Organization',
+                        organizationCreatedAt: new Date(),
+                    },
+                    noneProject.projectUuid,
+                    RequestMethod.WEB_APP,
+                    'test-and-deploy-job',
+                    'project_connection_form',
+                )
+                .then(
+                    () => undefined,
+                    (error: unknown) => error,
+                );
+        const scheduleTestAndDeploy = (service: ProjectService) =>
+            service.updateAndScheduleAsyncWork(
+                noneProject.projectUuid,
+                developerAccount,
+                {
+                    name: noneProject.name,
+                    dbtConnection: { type: DbtProjectType.NONE },
+                    dbtVersion: noneProject.dbtVersion,
+                    warehouseConnection: warehouseClientMock.credentials,
+                } as never,
+                RequestMethod.WEB_APP,
+            );
+
+        test('compiles the remaining sources with the flag on', async () => {
+            const { service, steps } = serviceFor({
+                enabled: true,
+                hasServerCompiledSources: true,
+            });
+
+            expect(await runTestAndDeploy(service)).toBe(compileStepReached);
+            expect(steps.update).not.toHaveBeenCalledWith(
+                'test-and-deploy-job',
+                expect.objectContaining({ jobStatus: JobStatusType.DONE }),
+            );
+        });
+
+        test('schedules the compile step with the flag on', async () => {
+            const { service, steps } = serviceFor({
+                enabled: true,
+                hasServerCompiledSources: true,
+            });
+
+            await scheduleTestAndDeploy(service);
+
+            expect(steps.create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    steps: [
+                        { stepType: JobStepType.TESTING_ADAPTOR },
+                        { stepType: JobStepType.COMPILING },
+                    ],
+                }),
+                false,
+            );
+        });
+
+        test.each([
+            {
+                name: 'the flag is off',
+                enabled: false,
+                hasServerCompiledSources: true,
+            },
+            {
+                name: 'the project has no source the server compiles',
+                enabled: true,
+                hasServerCompiledSources: false,
+            },
+        ])(
+            'only tests the warehouse when $name',
+            async ({ enabled, hasServerCompiledSources }) => {
+                const first = serviceFor({ enabled, hasServerCompiledSources });
+                expect(await runTestAndDeploy(first.service)).toBeUndefined();
+                expect(first.steps.update).toHaveBeenCalledWith(
+                    'test-and-deploy-job',
+                    {
+                        jobStatus: JobStatusType.DONE,
+                        jobResults: { projectUuid: noneProject.projectUuid },
+                    },
+                );
+
+                const second = serviceFor({
+                    enabled,
+                    hasServerCompiledSources,
+                });
+                await scheduleTestAndDeploy(second.service);
+                expect(second.steps.create).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        steps: [{ stepType: JobStepType.TESTING_ADAPTOR }],
+                    }),
+                    false,
+                );
+            },
+        );
+    });
+
     describe('saving the project with no dbt connection', () => {
         const save = async ({
             enabled,
             savedProject = projectWithSensitiveFields,
+            refusal,
         }: {
             enabled: boolean;
             savedProject?: typeof projectWithSensitiveFields;
+            refusal?: Error;
         }) => {
-            const order: string[] = [];
-            const removeDbtSourceAndItsExplores = vi.fn(async () => {
-                order.push('remove');
-            });
+            const removeDbtSourceAndItsExplores = vi.fn(async () => undefined);
             const update = vi.fn(async () => {
-                order.push('update');
+                if (refusal) throw refusal;
             });
             const service = getMockedProjectService(
                 lightdashConfigWithGoogleOAuthMock,
@@ -30521,31 +30695,55 @@ describe('per-source compile state', () => {
                     testAndCompileProject: vi.fn(async () => undefined),
                 },
             });
-            await service.updateAndScheduleAsyncWork(
-                savedProject.projectUuid,
-                developerAccount,
-                {
-                    name: savedProject.name,
-                    dbtConnection: { type: DbtProjectType.NONE },
-                    dbtVersion: savedProject.dbtVersion,
-                    warehouseConnection: warehouseClientMock.credentials,
-                } as never,
-                RequestMethod.WEB_APP,
-            );
-            return { removeDbtSourceAndItsExplores, order };
+            const result = service
+                .updateAndScheduleAsyncWork(
+                    savedProject.projectUuid,
+                    developerAccount,
+                    {
+                        name: savedProject.name,
+                        dbtConnection: { type: DbtProjectType.NONE },
+                        dbtVersion: savedProject.dbtVersion,
+                        warehouseConnection: warehouseClientMock.credentials,
+                    } as never,
+                    RequestMethod.WEB_APP,
+                )
+                .then(
+                    () => undefined,
+                    (error: unknown) => error,
+                );
+            return {
+                removeDbtSourceAndItsExplores,
+                update,
+                error: await result,
+            };
         };
 
-        test('removes the first source and its explores like the removal endpoint, before the save', async () => {
-            const { removeDbtSourceAndItsExplores, order } = await save({
+        test('removes the first source and its explores in the same save as the project', async () => {
+            const { removeDbtSourceAndItsExplores, update, error } = await save(
+                { enabled: true },
+            );
+
+            expect(error).toBeUndefined();
+            expect(update).toHaveBeenCalledWith(
+                projectWithSensitiveFields.projectUuid,
+                expect.objectContaining({
+                    dbtConnection: { type: DbtProjectType.NONE },
+                }),
+                developerAccount.user.id,
+                'primary-source-uuid',
+            );
+            expect(removeDbtSourceAndItsExplores).not.toHaveBeenCalled();
+        });
+
+        test('removes nothing when the save is refused', async () => {
+            const refusal = new ConflictError('The save is refused');
+            const { removeDbtSourceAndItsExplores, error } = await save({
                 enabled: true,
+                refusal,
             });
 
-            expect(removeDbtSourceAndItsExplores).toHaveBeenCalledWith(
-                projectWithSensitiveFields.projectUuid,
-                'primary-source-uuid',
-                'project',
-            );
-            expect(order).toEqual(['remove', 'update']);
+            expect(error).toBe(refusal);
+            expect(removeDbtSourceAndItsExplores).not.toHaveBeenCalled();
         });
 
         test.each([
@@ -30570,12 +30768,17 @@ describe('per-source compile state', () => {
         ])(
             'keeps the explores when $name',
             async ({ enabled, savedProject }) => {
-                const { removeDbtSourceAndItsExplores } = await save({
+                const { removeDbtSourceAndItsExplores, update } = await save({
                     enabled,
                     savedProject,
                 });
 
                 expect(removeDbtSourceAndItsExplores).not.toHaveBeenCalled();
+                expect(update).toHaveBeenCalledWith(
+                    projectWithSensitiveFields.projectUuid,
+                    expect.anything(),
+                    developerAccount.user.id,
+                );
             },
         );
     });

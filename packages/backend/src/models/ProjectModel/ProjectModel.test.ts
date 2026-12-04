@@ -622,6 +622,122 @@ describe('ProjectModel', () => {
             ).rejects.toThrow(new NotFoundError('Cannot find dbt source'));
         });
     });
+    describe('a project update that removes its own dbt source', () => {
+        const firstSourceUuid = 'first-source';
+        const table = (name: string) => (query: RawQuery) =>
+            query.sql.includes(`"${name}"`);
+        const isProjectSave = (query: RawQuery) =>
+            table(ProjectTableName)(query) && query.sql.includes('"name"');
+        const disconnected = (warehouseType: WarehouseTypes) => ({
+            name: expectedProject.name,
+            dbtConnection: { type: DbtProjectType.NONE as const },
+            dbtVersion: expectedProject.dbtVersion,
+            warehouseConnection: {
+                type: warehouseType,
+            } as CreateWarehouseCredentials,
+        });
+
+        beforeEach(() => {
+            vi.spyOn(
+                model,
+                'getWarehouseCredentialsForProject',
+            ).mockRejectedValue(new NotFoundError('No warehouse credentials'));
+            tracker.on
+                .select((query) =>
+                    query.sql.includes('pg_try_advisory_xact_lock'),
+                )
+                .response({ rows: [{ locked: true }] });
+            tracker.on.insert(table('cached_explores')).response([]);
+            tracker.on.select(table('cached_explores')).response([{}]);
+            tracker.on.select(table(CachedExploreTableName)).response([
+                {
+                    name: 'orders',
+                    sourceUuid: firstSourceUuid,
+                    packageName: null,
+                },
+            ]);
+            tracker.on
+                .select(table(ProjectTableName))
+                .response([{ dbt_source_uuid: firstSourceUuid }]);
+            tracker.on.select(table('project_dbt_sources')).response([]);
+            tracker.on.select(table('dbt_source_ref_catalogs')).response([]);
+            tracker.on.update(isProjectSave).response([{ project_id: 1 }]);
+            tracker.on.update(table(ProjectTableName)).response(1);
+            tracker.on.delete(table('project_dbt_sources')).response(1);
+            tracker.on.delete(table(CachedExploreTableName)).response(1);
+            tracker.on.delete(table('dbt_source_ref_catalogs')).response(1);
+            tracker.on
+                .delete(table(ProjectMergedManifestsTableName))
+                .response(1);
+            tracker.on
+                .select(table('warehouse_connections'))
+                .response({ warehouse_type: WarehouseTypes.SNOWFLAKE });
+            tracker.on
+                .select(table('warehouse_credentials'))
+                .response({ warehouse_type: WarehouseTypes.SNOWFLAKE });
+            tracker.on.insert(table('warehouse_credentials')).response([]);
+        });
+
+        test('removes the source and its explores in the same transaction as the save', async () => {
+            await model.update(
+                projectUuid,
+                disconnected(WarehouseTypes.SNOWFLAKE),
+                null,
+                firstSourceUuid,
+            );
+
+            expect(tracker.history.transactions).toHaveLength(1);
+            expect(tracker.history.transactions[0].state).toBe('committed');
+            const saved = tracker.history.transactions[0].queries.map(
+                ({ method, sql }) => `${method} ${sql.split(' where ')[0]}`,
+            );
+            expect(saved).toEqual(
+                expect.arrayContaining([
+                    'delete delete from "project_dbt_sources"',
+                    'delete delete from "cached_explore"',
+                    expect.stringMatching(
+                        /^update update "projects" set "name"/,
+                    ),
+                ]),
+            );
+        });
+
+        test('removes nothing when the save is refused', async () => {
+            await expect(
+                model.update(
+                    projectUuid,
+                    disconnected(WarehouseTypes.POSTGRES),
+                    null,
+                    firstSourceUuid,
+                ),
+            ).rejects.toThrow(ConflictError);
+
+            expect(tracker.history.transactions).toHaveLength(1);
+            expect(tracker.history.transactions[0].state).toBe('rolled back');
+            expect(
+                tracker.history.delete.every((query) =>
+                    tracker.history.transactions[0].queries.includes(query),
+                ),
+            ).toBe(true);
+            expect(tracker.history.delete.length).toBeGreaterThan(0);
+        });
+
+        test('leaves the sources alone when no source is removed', async () => {
+            await model.update(
+                projectUuid,
+                disconnected(WarehouseTypes.SNOWFLAKE),
+                null,
+            );
+
+            expect(tracker.history.delete).toHaveLength(0);
+            expect(
+                tracker.history.select.some((query) =>
+                    query.sql.includes('pg_try_advisory_xact_lock'),
+                ),
+            ).toBe(false);
+        });
+    });
+
     describe('removeDbtSourceAndItsExplores', () => {
         const firstSourceUuid = 'first-source';
         const marketingSourceUuid = 'marketing-source';
