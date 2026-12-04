@@ -2786,6 +2786,74 @@ describe('MCP async query polling', () => {
         expect(asyncQueryService.getAsyncQueryResults).not.toHaveBeenCalled();
     });
 
+    describe('a polled query that ran with a data default', () => {
+        const asOf = {
+            label: 'As of',
+            type: 'date',
+            default_from_dimension: {
+                model: 'orders',
+                dimension: 'order_date',
+                aggregate: 'max',
+            },
+        };
+        const note =
+            'Parameter values this query ran with — resolved to defaults: {"as_of":"2026-03-03"}.';
+        const setup = (context: QueryExecutionContext) => {
+            const explore = makeExplore();
+            explore.tables.orders.metrics.orders_count = {
+                ...explore.tables.orders.metrics.orders_count,
+                parameterReferences: ['as_of'],
+            } as typeof explore.tables.orders.metrics.orders_count;
+            const mcp = makeMcpService({ explores: { orders: explore } });
+            const createRuntime =
+                mcp.aiAgentToolsService.createRuntime.getMockImplementation()!;
+            mcp.aiAgentToolsService.createRuntime.mockImplementation(
+                (runtimeContext) => ({
+                    ...createRuntime(runtimeContext),
+                    getProjectParameterDefinitions: vi.fn(async () => ({
+                        as_of: asOf,
+                        region: { label: 'Region', default: 'US' },
+                    })),
+                }),
+            );
+            mcp.asyncQueryService.getAsyncQueryHistory.mockResolvedValueOnce({
+                ...makeQueryHistory(QueryHistoryStatus.READY, context),
+                usedParameters: { as_of: '2026-03-03', region: 'US' },
+            });
+            mcp.asyncQueryService.getRawAsyncQueryResults.mockResolvedValue({
+                rows: [{ orders_count: 1 }],
+                fields: {},
+            });
+            mcp.asyncQueryService.getAsyncQueryResults.mockResolvedValue({
+                status: QueryHistoryStatus.READY,
+                rows: [{ one: { value: { raw: 1, formatted: '1' } } }],
+                columns: { one: { reference: 'one' } },
+            });
+            return getToolCallback(McpToolName.GET_QUERY_RESULT)(
+                { queryUuid },
+                extra,
+            );
+        };
+
+        it('carries the applied parameters note from run_metric_query', async () => {
+            const result = await setup(
+                QueryExecutionContext.MCP_RUN_METRIC_QUERY,
+            );
+
+            expect(result).toMatchObject({
+                content: expect.arrayContaining([{ type: 'text', text: note }]),
+            });
+        });
+
+        it('carries the data defaults note from run_sql', async () => {
+            const result = await setup(QueryExecutionContext.MCP_RUN_SQL);
+
+            expect(result).toMatchObject({
+                content: expect.arrayContaining([{ type: 'text', text: note }]),
+            });
+        });
+    });
+
     it('returns terminal errors from get_query_result without waiting', async () => {
         const { asyncQueryService } = makeMcpService();
         asyncQueryService.getAsyncQueryHistory.mockResolvedValue(

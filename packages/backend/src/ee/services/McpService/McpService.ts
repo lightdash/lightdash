@@ -50,6 +50,7 @@ import {
     getDataAppBuildStatusResponse,
     getDataAppBuildStatusToolDefinition,
     getErrorMessage,
+    getExploreParameterDefinitions,
     getItemLabelWithoutTableName,
     getItemMap,
     getLightdashVersionToolDefinition,
@@ -1320,6 +1321,70 @@ export class McpService extends BaseService {
                   defaulted,
                   unset: [],
               }).trim();
+    }
+
+    /** The note run_metric_query gives, for a polled query that ran with a data default. */
+    private async getPolledMetricQueryNote(
+        ctx: McpProtocolContext,
+        projectUuid: string,
+        agentUuid: string | undefined,
+        queryHistory: QueryHistory,
+    ): Promise<string> {
+        const used = queryHistory.usedParameters ?? {};
+        if (Object.keys(used).length === 0) return '';
+        const toolsRuntime = await this.getToolsRuntime(
+            ctx,
+            projectUuid,
+            agentUuid,
+        );
+        const explore = unwrapMcpRuntimeResult(
+            await toolsRuntime.getExplore({
+                table: queryHistory.metricQuery.exploreName,
+            }),
+        );
+        const projectParameterDefinitions =
+            await toolsRuntime.getProjectParameterDefinitions();
+        const definitions = {
+            ...projectParameterDefinitions,
+            ...getExploreParameterDefinitions(explore),
+        };
+        if (
+            !Object.keys(used).some(
+                (name) =>
+                    definitions[name]?.default_from_dimension !== undefined,
+            )
+        ) {
+            return '';
+        }
+        return renderAppliedParameters(
+            getAppliedParameters(
+                explore,
+                projectParameterDefinitions,
+                queryHistory.metricQuery,
+                queryHistory.requestParameters.parameters ?? null,
+                await getQueryTimezoneIfNeeded(
+                    projectParameterDefinitions,
+                    [explore],
+                    toolsRuntime.getQueryTimezone,
+                ),
+                used,
+            ),
+        );
+    }
+
+    private static withNoteAfterRows<
+        T extends { content: { type: 'text'; text: string }[] },
+    >(response: T, note: string): T {
+        return note
+            ? {
+                  ...response,
+                  content: [
+                      response.content[0],
+                      { type: 'text' as const, text: note },
+                      ...response.content.slice(1),
+                  ],
+              }
+            : response;
     }
 
     private async getToolsRuntime(
@@ -5463,19 +5528,10 @@ export class McpService extends BaseService {
                                 projectUuid,
                                 usedParametersValues,
                             );
-                        return appliedParametersNote
-                            ? {
-                                  ...response,
-                                  content: [
-                                      response.content[0],
-                                      {
-                                          type: 'text' as const,
-                                          text: appliedParametersNote,
-                                      },
-                                      ...response.content.slice(1),
-                                  ],
-                              }
-                            : response;
+                        return McpService.withNoteAfterRows(
+                            response,
+                            appliedParametersNote,
+                        );
                     } catch (e) {
                         const errorMessage =
                             e instanceof Error ? e.message : String(e);
@@ -5671,15 +5727,22 @@ export class McpService extends BaseService {
                                   })
                                 : null;
 
-                            return await this.buildSqlQueryResultResponse({
-                                ctx,
-                                queryUuid: args.queryUuid,
-                                projectUuid,
-                                agentUuid: args.agentUuid,
-                                pageSize: sqlRequestParameters?.limit,
-                                includeStatus: true,
-                                sqlRunnerUrl,
-                            });
+                            return McpService.withNoteAfterRows(
+                                await this.buildSqlQueryResultResponse({
+                                    ctx,
+                                    queryUuid: args.queryUuid,
+                                    projectUuid,
+                                    agentUuid: args.agentUuid,
+                                    pageSize: sqlRequestParameters?.limit,
+                                    includeStatus: true,
+                                    sqlRunnerUrl,
+                                }),
+                                await this.getSqlDataDefaultsNote(
+                                    ctx,
+                                    projectUuid,
+                                    queryHistory.usedParameters ?? {},
+                                ),
+                            );
                         }
 
                         if (isMcpComposerQuery) {
@@ -5750,6 +5813,13 @@ export class McpService extends BaseService {
                                 rows: results.rows,
                                 fields: results.fields,
                                 exploreUrl,
+                                appliedParametersNote:
+                                    await this.getPolledMetricQueryNote(
+                                        ctx,
+                                        projectUuid,
+                                        args.agentUuid,
+                                        queryHistory,
+                                    ),
                                 liveResultNotices:
                                     queryHistory.liveResultNotices,
                             });
