@@ -3,8 +3,10 @@ import { IconChevronRight } from '@tabler/icons-react';
 import { type FC } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
 import TruncatedText from '../../components/common/TruncatedText';
+import { AddSourceButton } from './AddSourceButton';
 import { nodeKey, type Explore, type TreeNode } from './model';
-import { NodeIcon } from './shared';
+import { KindIcon, NodeIcon } from './shared';
+import { useAddSource } from './useAddSource';
 import { type ViewModel } from './useSemanticStudio';
 import classes from './Workspace.module.css';
 
@@ -127,5 +129,20 @@ export const LiveSourcesRail: FC<{
                 );
             })}
         </>
+    );
+};
+
+/** With no live source yet, the entry offers to add one where its count would be. */
+export const LiveSourcesAddEntry: FC<{ view: ViewModel }> = ({ view }) => {
+    const { options } = useAddSource(view, 'live');
+    if (options.length === 0) return null;
+    return (
+        <Box className={classes.row} data-static>
+            <KindIcon kind="live" size={14} />
+            <Text truncate inherit fw={500} flex={1}>
+                Live sources
+            </Text>
+            <AddSourceButton view={view} kind="live" />
+        </Box>
     );
 };

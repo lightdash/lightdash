@@ -1069,7 +1069,6 @@
 
 .railPinned {
     flex: none;
-    padding: 0 8px;
 }
 
 /* The open model stays listed when the agent filter would hide it */
@@ -1138,8 +1137,5 @@
 }
 
 .railOthers {
-    flex: none;
-    max-height: 40%;
-    overflow: auto;
-    padding: 0 8px 4px;
+    padding-bottom: 4px;
 }
