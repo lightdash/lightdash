@@ -20873,6 +20873,64 @@ describe('runDuckdbQuery', () => {
         );
     });
 
+    it('records the range dates of a run served from another run cache', async () => {
+        const { warehouseClient } = probingClient({});
+        const { service, run, runWarehouseQuery, markDuckdbCacheHit } =
+            buildService(cachedResults);
+        const recordResolvedDateRanges = vi.mocked(
+            service.queryHistoryModel.recordResolvedDateRanges,
+        );
+        vi.useFakeTimers({ toFake: ['Date'] });
+        // Submitted just before midnight, served from cache just after it
+        vi.setSystemTime(new Date('2026-12-05T00:01:00Z'));
+        try {
+            await run(
+                baseArgs({
+                    sql: 'SELECT 1 AS one WHERE CURRENT_DATE <= ${ld.parameters.period.end}',
+                    engine: { kind: 'client', warehouseClient },
+                    references: {
+                        kind: 'queries',
+                        references: { orders: 'leg-uuid' },
+                        guard: null,
+                        labelByTable: {},
+                    },
+                    columns: {
+                        mode: 'discover',
+                        limit: undefined,
+                        parameters: {
+                            period: {
+                                operator: FilterOperator.IN_THE_PAST,
+                                values: [7],
+                                settings: {
+                                    unitOfTime: UnitOfTime.days,
+                                    completed: false,
+                                },
+                            },
+                        },
+                        dateRangeContext: {
+                            parameterDefinitions: {
+                                period: { label: 'Period', type: 'date_range' },
+                            },
+                            timezone: 'UTC',
+                            startOfWeek: WeekDay.MONDAY,
+                        },
+                        pivotConfiguration: undefined,
+                    },
+                }),
+            );
+        } finally {
+            vi.useRealTimers();
+        }
+        expect(runWarehouseQuery).not.toHaveBeenCalled();
+        expect(markDuckdbCacheHit).toHaveBeenCalledWith('duckdb-query-uuid');
+        expect(recordResolvedDateRanges).toHaveBeenCalledWith(
+            'duckdb-query-uuid',
+            projectUuid,
+            expect.anything(),
+            { period: { start: '2026-11-28', end: '2026-12-05' } },
+        );
+    });
+
     // A results file name may contain '--'; the limit's comment stripper
     // must never see the reference CTEs that name it
     it('discover mode describes the user statement with intact reference CTEs', async () => {

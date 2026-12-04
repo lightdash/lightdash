@@ -15391,6 +15391,21 @@ export class AsyncQueryService extends ProjectService {
         };
     }
 
+    private async recordRanDateRanges(
+        queryUuid: string,
+        projectUuid: string,
+        account: Parameters<QueryHistoryModel['recordResolvedDateRanges']>[2],
+        resolvedDateRanges: ResolvedDateRanges | null,
+    ): Promise<void> {
+        if (resolvedDateRanges && Object.keys(resolvedDateRanges).length > 0)
+            await this.queryHistoryModel.recordResolvedDateRanges(
+                queryUuid,
+                projectUuid,
+                account,
+                resolvedDateRanges,
+            );
+    }
+
     private async runDuckdbQueryInScope(
         {
             identityEnabled: requestedIdentityEnabled = null,
@@ -15546,6 +15561,24 @@ export class AsyncQueryService extends ProjectService {
                 );
                 runSpan.setAttribute('lightdash.cacheHit', cached !== null);
                 if (cached !== null) {
+                    if (columns.mode === 'discover')
+                        await this.recordRanDateRanges(
+                            queryUuid,
+                            projectUuid,
+                            account,
+                            new SqlQueryComposer({
+                                userSql: sql,
+                                columns: [],
+                                warehouseClient,
+                                pivotConfiguration: undefined,
+                                limit: columns.limit,
+                                parameters: columns.parameters,
+                                dateRangeContext: columns.dateRangeContext,
+                                dashboardFilters: undefined,
+                                tileUuid: undefined,
+                                dashboardSorts: undefined,
+                            }).getResolvedDateRanges(),
+                        );
                     await this.landDuckdbCacheHit({
                         actor,
                         account,
@@ -15609,16 +15642,12 @@ export class AsyncQueryService extends ProjectService {
                 account,
             );
             // Discovered SQL resolves its ranges now, maybe a day after submit
-            const ranDateRanges =
-                columns.mode === 'discover'
-                    ? execution.resolvedDateRanges
-                    : null;
-            if (ranDateRanges && Object.keys(ranDateRanges).length > 0)
-                await this.queryHistoryModel.recordResolvedDateRanges(
+            if (columns.mode === 'discover')
+                await this.recordRanDateRanges(
                     queryUuid,
                     projectUuid,
                     account,
-                    ranDateRanges,
+                    execution.resolvedDateRanges,
                 );
 
             // Always with the DuckDB client override, never through the NATS
