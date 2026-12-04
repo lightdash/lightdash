@@ -50,6 +50,9 @@ const getDateRangeDisplayValue = (
     value: DateRangeParameterValue,
     context: DateRangeDisplayContext,
 ): string => {
+    // Stored values aren't always validated, e.g. scheduler and AI payloads
+    if (!isValidDateRangeParameterValue(value))
+        return resolveUiString('filters.invalidFilter', context.getUiString);
     const resolved = getResolvedDateRangeText(value, context);
     if (value.operator === FilterOperator.IN_BETWEEN) {
         return (

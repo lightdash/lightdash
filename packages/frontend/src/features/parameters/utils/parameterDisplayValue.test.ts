@@ -8,7 +8,10 @@ import {
     type DateRangeParameterValue,
 } from '@lightdash/common';
 import { describe, expect, it, vi } from 'vitest';
-import { getParameterDisplayValue } from './parameterDisplayValue';
+import {
+    formatParameterValueText,
+    getParameterDisplayValue,
+} from './parameterDisplayValue';
 
 const shownDate = (iso: string) =>
     formatDate(parseDate(iso, TimeFrames.DAY), TimeFrames.DAY, false);
@@ -203,5 +206,23 @@ describe('getParameterDisplayValue', () => {
                 }),
             ).toBe('dans les 14 days');
         });
+    });
+});
+
+describe('formatParameterValueText', () => {
+    it('labels a range with no dates instead of throwing', () => {
+        const shapeless = {
+            operator: FilterOperator.IN_BETWEEN,
+        } as unknown as DateRangeParameterValue;
+        expect(formatParameterValueText(shapeless)).toBe(
+            DEFAULT_UI_STRINGS['filters.invalidFilter'],
+        );
+        expect(
+            formatParameterValueText(shapeless, {
+                timezone: 'UTC',
+                startOfWeek: undefined,
+                getUiString: undefined,
+            }),
+        ).toBe(DEFAULT_UI_STRINGS['filters.invalidFilter']);
     });
 });
