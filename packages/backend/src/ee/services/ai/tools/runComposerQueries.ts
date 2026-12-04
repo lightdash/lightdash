@@ -304,7 +304,7 @@ export const getRunComposerQueries = ({
                     await renderState({ kind: 'running', sql: approvalSql });
                 }
 
-                await updateProgress('Running Fusion queries...');
+                await updateProgress('Running fusion queries...');
 
                 const [run, review] = await Promise.all([
                     runComposerQueries({

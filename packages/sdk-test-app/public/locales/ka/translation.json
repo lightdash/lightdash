@@ -401,7 +401,7 @@
         "aiAgent.composer.chartNotFound": "Fusion მოთხოვნა ვერ მოიძებნა",
         "aiAgent.composer.saveChart": "Fusion მოთხოვნის შენახვა",
         "aiAgent.composer.updateChart": "Fusion მოთხოვნის განახლება",
-        "aiAgent.composer.engine": "Fusion Query Engine",
+        "aiAgent.composer.engine": "Fusion query engine",
         "aiAgent.composer.resultError": "ამ შედეგის ჩატვირთვა ვერ მოხერხდა",
         "aiAgent.thread.loadError": "ამ საუბრის ჩატვირთვა ვერ მოხერხდა",
         "aiAgent.thread.startNew": "ახალი საუბრის დაწყება",

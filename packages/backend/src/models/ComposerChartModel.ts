@@ -174,7 +174,7 @@ export class ComposerChartModel {
                 .whereNull('deleted_at');
             if (count !== 1) {
                 throw new ConflictError(
-                    'This Fusion query moved or was deleted. Reload and try again.',
+                    'This fusion query moved or was deleted. Reload and try again.',
                 );
             }
         }
@@ -211,7 +211,7 @@ export class ComposerChartModel {
             .whereNull('deleted_at');
         if (count !== 1) {
             throw new ConflictError(
-                'This Fusion query moved or was deleted. Reload and try again.',
+                'This fusion query moved or was deleted. Reload and try again.',
             );
         }
 
@@ -242,7 +242,7 @@ export class ComposerChartModel {
                   });
         if (count !== 1) {
             throw new ConflictError(
-                'This Fusion query moved or was deleted. Reload and try again.',
+                'This fusion query moved or was deleted. Reload and try again.',
             );
         }
 
@@ -284,7 +284,7 @@ export class ComposerChartModel {
             .where(`${ComposerChartsTableName}.composer_chart_uuid`, uuid)
             .whereNotNull(`${ComposerChartsTableName}.deleted_at`)
             .first();
-        if (!row) throw new NotFoundError('Deleted Fusion query not found');
+        if (!row) throw new NotFoundError('Deleted fusion query not found');
         return {
             projectUuid: row.project_uuid,
             organizationUuid: row.organization_uuid,
@@ -311,7 +311,7 @@ export class ComposerChartModel {
                 .first();
             if (!space) {
                 throw new ConflictError(
-                    "This Fusion query's space is deleted. Restore the space first.",
+                    "This fusion query's space is deleted. Restore the space first.",
                 );
             }
             const count = await trx(ComposerChartsTableName)
@@ -322,7 +322,7 @@ export class ComposerChartModel {
                 .update({ deleted_at: null, deleted_by_user_uuid: null });
             if (count !== 1) {
                 throw new ConflictError(
-                    'This Fusion query moved or was restored. Reload and try again.',
+                    'This fusion query moved or was restored. Reload and try again.',
                 );
             }
         });
@@ -342,7 +342,7 @@ export class ComposerChartModel {
             .delete();
         if (count !== 1) {
             throw new ConflictError(
-                'This Fusion query moved or was restored. Reload and try again.',
+                'This fusion query moved or was restored. Reload and try again.',
             );
         }
 
@@ -823,7 +823,7 @@ export class ComposerChartModel {
             chart = parseComposerStoredChart(row.chart);
         } catch (e) {
             throw new UnexpectedServerError(
-                `Stored Fusion query ${uuid} cannot be read: ${
+                `Stored fusion query ${uuid} cannot be read: ${
                     e instanceof Error ? e.message : String(e)
                 }`,
             );
@@ -1078,7 +1078,7 @@ export class ComposerChartModel {
                       .whereNull('deleted_at'));
             if (count !== 1) {
                 throw new ConflictError(
-                    'This Fusion query moved or was deleted. Reload and try again.',
+                    'This fusion query moved or was deleted. Reload and try again.',
                 );
             }
             await trx(ComposerChartVersionsTableName).insert({

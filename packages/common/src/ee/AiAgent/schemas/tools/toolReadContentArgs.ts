@@ -97,7 +97,7 @@ export const READ_CONTENT_TYPE_LABELS: Record<ReadContentType, string> = {
     dashboard: 'dashboard',
     chart: 'chart',
     sql_chart: 'SQL chart',
-    composer_chart: 'Fusion query',
+    composer_chart: 'fusion query',
     data_app: 'data app',
 };
 export type ToolReadContentStructuredContent = z.infer<

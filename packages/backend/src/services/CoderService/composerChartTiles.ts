@@ -65,7 +65,7 @@ export const resolveComposerChartTiles = (
             'chartSlug'
         >;
         if (chartSlug !== null && typeof chartSlug !== 'string') {
-            throw new ParameterError('A Fusion query tile needs a chartSlug');
+            throw new ParameterError('A fusion query tile needs a chartSlug');
         }
         const chart = chartSlug === null ? null : charts.get(chartSlug);
         if (chart === undefined) {
@@ -86,7 +86,7 @@ export const resolveComposerChartTiles = (
             const left = keepable.get(chartUuid) ?? 0;
             if (left === 0) {
                 throw new ForbiddenError(
-                    `Saved Fusion queries are not enabled for this organization, so ${chartSlug === null ? 'a tile whose Fusion query was deleted' : `Fusion query tile "${chartSlug}"`} cannot be added`,
+                    `Saved fusion queries are not enabled for this organization, so ${chartSlug === null ? 'a tile whose fusion query was deleted' : `fusion query tile "${chartSlug}"`} cannot be added`,
                     { featureFlagId: FeatureFlags.ComposerCharts },
                 );
             }

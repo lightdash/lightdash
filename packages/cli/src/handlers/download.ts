@@ -473,7 +473,7 @@ const getSlugTooLongWarning = (
         case 'sqlChart':
             return `Skipped SQL chart "${slug}": the slug is too long to use as a file name.`;
         case 'composerChart':
-            return `Skipped Fusion query "${slug}": the slug is too long to use as a file name.`;
+            return `Skipped fusion query "${slug}": the slug is too long to use as a file name.`;
         default:
             return assertUnreachable(contentType, 'getSlugTooLongWarning');
     }
@@ -1267,7 +1267,7 @@ const downloadComposerCharts = async (
     } catch (error) {
         if (error instanceof LightdashError && error.statusCode === 404) {
             GlobalState.debug(
-                `Fusion Queries are not available: ${getErrorMessage(error)}`,
+                `Fusion queries are not available: ${getErrorMessage(error)}`,
             );
             return null;
         }

@@ -44,7 +44,7 @@ type StoredNode<T> = T & {
     title: string;
 };
 
-/** A node of a stored Fusion query pipeline; kinds a dashboard viewer can run. */
+/** A node of a stored fusion query pipeline; kinds a dashboard viewer can run. */
 export type ComposerChartPipelineNode =
     | StoredNode<SemanticLayerSourceQuery>
     | StoredNode<SqlSourceQuery>
@@ -189,7 +189,7 @@ const pipelineSchema = z.strictObject({
 
 const toParameterError = (document: string, error: z.ZodError) =>
     new ParameterError(
-        `Invalid Fusion query ${document}: ${error.issues
+        `Invalid fusion query ${document}: ${error.issues
             .map((issue) =>
                 issue.path.length > 0
                     ? `${issue.path.join('.')}: ${issue.message}`
@@ -410,13 +410,13 @@ const parseChart = (
         chartConfigNames = getChartConfigNames(chartConfig);
     } catch (e) {
         if (e instanceof ParameterError) throw e;
-        throw new ParameterError('Invalid Fusion query chartConfig');
+        throw new ParameterError('Invalid fusion query chartConfig');
     }
     if (
         !Array.isArray(chartConfigNames) ||
         chartConfigNames.some((name) => typeof name !== 'string')
     ) {
-        throw new ParameterError('Invalid Fusion query chartConfig');
+        throw new ParameterError('Invalid fusion query chartConfig');
     }
     const checkedChartConfigNames: string[] = chartConfigNames.map(String);
     const used: [string, string[]][] = [
@@ -479,10 +479,10 @@ export const getComposerPipelineWriteDeniedReason = (
     const semanticNodes = getSemanticLayerNodes(pipeline);
 
     if (cannotManage('ComposerChart')) {
-        return 'You do not have permission to save Fusion queries';
+        return 'You do not have permission to save fusion queries';
     }
     if (kinds.has(QuerySourceType.SQL) && cannotManage('SqlRunner')) {
-        return 'Saving a Fusion query with a sql node requires SQL runner access';
+        return 'Saving a fusion query with a sql node requires SQL runner access';
     }
     if (
         (kinds.has(QuerySourceType.DUCKDB) ||
@@ -490,10 +490,10 @@ export const getComposerPipelineWriteDeniedReason = (
             kinds.has(QuerySourceType.MERGE)) &&
         cannotManage('Explore')
     ) {
-        return 'Saving a Fusion query with a duckdb, python or merge node requires Explore access';
+        return 'Saving a fusion query with a duckdb, python or merge node requires Explore access';
     }
     if (kinds.has(QuerySourceType.MERGE) && cannotManage('MergeQuery')) {
-        return 'Saving a Fusion query with a merge node requires permission to merge queries';
+        return 'Saving a fusion query with a merge node requires permission to merge queries';
     }
     if (
         semanticNodes.some((node) =>
@@ -501,7 +501,7 @@ export const getComposerPipelineWriteDeniedReason = (
         ) &&
         cannotManage('CustomFields')
     ) {
-        return 'Saving a Fusion query with a custom SQL dimension requires permission to manage custom fields';
+        return 'Saving a fusion query with a custom SQL dimension requires permission to manage custom fields';
     }
     if (
         cannotManage('CustomFields') &&
@@ -515,7 +515,7 @@ export const getComposerPipelineWriteDeniedReason = (
             );
         })
     ) {
-        return 'Saving a Fusion query with a custom metric written in SQL requires permission to manage custom fields';
+        return 'Saving a fusion query with a custom metric written in SQL requires permission to manage custom fields';
     }
     if (
         pipeline.nodes.some((node) => {
@@ -539,7 +539,7 @@ export const getComposerPipelineWriteDeniedReason = (
         }) &&
         cannotManage('CustomSqlTableCalculations')
     ) {
-        return 'Saving a Fusion query with a SQL table calculation requires permission to manage SQL table calculations';
+        return 'Saving a fusion query with a SQL table calculation requires permission to manage SQL table calculations';
     }
     return null;
 };

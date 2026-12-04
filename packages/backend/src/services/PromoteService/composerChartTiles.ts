@@ -49,7 +49,7 @@ const assertCheckedOwner = (
 ) => {
     if (!isEqual(source.owner, sourceOwners.get(source.uuid))) {
         throw new ConflictError(
-            'A Fusion query on this dashboard moved during the promotion. Try again.',
+            'A fusion query on this dashboard moved during the promotion. Try again.',
         );
     }
 };

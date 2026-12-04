@@ -1197,7 +1197,7 @@ const scopes: Scope[] = [
     },
     {
         name: 'manage:ComposerChart',
-        description: 'Save Fusion queries onto dashboards',
+        description: 'Save fusion queries onto dashboards',
         isEnterprise: false,
         group: ScopeGroup.DATA,
         dependencies: [{ name: 'view:Project' }],

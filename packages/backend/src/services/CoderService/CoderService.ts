@@ -3613,7 +3613,7 @@ export class CoderService extends BaseService {
         await this.assertCanDownloadContentAsCode(
             user,
             projectUuid,
-            'You are not allowed to download Fusion queries',
+            'You are not allowed to download fusion queries',
         );
         return this.findComposerChartsAsCode(
             account,
@@ -3787,7 +3787,7 @@ export class CoderService extends BaseService {
             (await this.composerChartModel.isChartUuid(projectUuid, slug))
         ) {
             throw new ParameterError(
-                `Fusion query slug "${slug}" is another Fusion query's uuid, so a link with this slug would open that one. Use a different slug.`,
+                `Fusion query slug "${slug}" is another fusion query's uuid, so a link with this slug would open that one. Use a different slug.`,
             );
         }
         const dashboardSlug = file.dashboardSlug ?? null;
@@ -3825,7 +3825,7 @@ export class CoderService extends BaseService {
             }))
         ) {
             throw new ForbiddenError(
-                `Saved Fusion queries are not enabled for this organization, so "${slug}" cannot be created or changed`,
+                `Saved fusion queries are not enabled for this organization, so "${slug}" cannot be created or changed`,
                 { featureFlagId: FeatureFlags.ComposerCharts },
             );
         }
@@ -4003,7 +4003,7 @@ export class CoderService extends BaseService {
             }
             if (spaces.length > 1) {
                 throw new ParameterError(
-                    `More than one space has the path "${getContentAsCodePathFromLtreePath(spaces[0].path)}", so Fusion query "${slug}" cannot be uploaded to "${file.spaceSlug}". Rename one of those spaces.`,
+                    `More than one space has the path "${getContentAsCodePathFromLtreePath(spaces[0].path)}", so fusion query "${slug}" cannot be uploaded to "${file.spaceSlug}". Rename one of those spaces.`,
                 );
             }
         };

@@ -1993,7 +1993,7 @@ export class AiAgentService extends BaseService {
                     }
                     if (!agent.enableComposerQueries) {
                         throw new ForbiddenError(
-                            'This agent does not have Fusion Queries enabled, so it cannot query attached sources',
+                            'This agent does not have fusion queries enabled, so it cannot query attached sources',
                         );
                     }
                     if (
@@ -2112,7 +2112,7 @@ export class AiAgentService extends BaseService {
                     // Composer charts do not draw in embeds.
                     if (allowedSpaces) {
                         throw new ForbiddenError(
-                            'Fusion Queries are not available in embedded AI',
+                            'Fusion queries are not available in embedded AI',
                         );
                     }
                     if (
@@ -3415,7 +3415,7 @@ export class AiAgentService extends BaseService {
                 });
                 if (!composeSqlRunner.enabled) {
                     throw new ForbiddenError(
-                        'Fusion Queries must be enabled to compare query paths',
+                        'Fusion queries must be enabled to compare query paths',
                     );
                 }
                 if (!agent.enableDataAccess) {
@@ -12642,7 +12642,7 @@ export class AiAgentService extends BaseService {
             artifact.chartConfig.schemaVersion !== 1
         ) {
             throw new ParameterError(
-                'Viz config can only be updated on v1 Fusion query artifacts',
+                'Viz config can only be updated on v1 fusion query artifacts',
             );
         }
 

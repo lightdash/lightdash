@@ -117,7 +117,7 @@ export const assertNotComposerChartFile = (slug: string, body: unknown) => {
         body.contentType === ContentAsCodeType.COMPOSER_CHART
     ) {
         throw new ParameterError(
-            `Chart "${slug}" is a Fusion query file. Upgrade your CLI to ${COMPOSER_CHART_MIN_CLI_VERSION} or later to upload Fusion queries.`,
+            `Chart "${slug}" is a fusion query file. Upgrade your CLI to ${COMPOSER_CHART_MIN_CLI_VERSION} or later to upload fusion queries.`,
         );
     }
 };

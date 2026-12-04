@@ -263,10 +263,10 @@ export class ComposerChartService extends BaseService {
         ) {
             throw new ForbiddenError(
                 {
-                    view: "You don't have permission to view this Fusion query",
-                    create: "You don't have permission to save Fusion queries here",
-                    update: "You don't have permission to save Fusion queries here",
-                    delete: "You don't have permission to delete this Fusion query",
+                    view: "You don't have permission to view this fusion query",
+                    create: "You don't have permission to save fusion queries here",
+                    update: "You don't have permission to save fusion queries here",
+                    delete: "You don't have permission to delete this fusion query",
                 }[action],
             );
         }
@@ -548,7 +548,7 @@ export class ComposerChartService extends BaseService {
             return { type: 'space', spaceUuid };
         }
         throw new ParameterError(
-            'A Fusion query requires a dashboardUuid or a spaceUuid',
+            'A fusion query requires a dashboardUuid or a spaceUuid',
         );
     }
 
@@ -671,7 +671,7 @@ export class ComposerChartService extends BaseService {
             case 'space':
                 if (liveOwner.type === 'dashboard') {
                     throw new NotSupportedError(
-                        'This Fusion query belongs to a space, so a dashboard write cannot change it',
+                        'This fusion query belongs to a space, so a dashboard write cannot change it',
                     );
                 }
                 if (liveOwner.spaceUuid === owner.spaceUuid) return owner;
@@ -680,7 +680,7 @@ export class ComposerChartService extends BaseService {
                 return assertUnreachable(owner, 'Unknown composer chart owner');
         }
         throw new ConflictError(
-            'This Fusion query moved or was deleted. Reload and try again.',
+            'This fusion query moved or was deleted. Reload and try again.',
         );
     }
 
@@ -745,7 +745,7 @@ export class ComposerChartService extends BaseService {
                 return owner.spaceUuid;
             case 'dashboard':
                 throw new ParameterError(
-                    'This Fusion query belongs to a dashboard. Change it from that dashboard.',
+                    'This fusion query belongs to a dashboard. Change it from that dashboard.',
                 );
             default:
                 return assertUnreachable(owner, 'Unknown composer chart owner');
@@ -808,7 +808,7 @@ export class ComposerChartService extends BaseService {
         const deleted =
             await this.composerChartModel.getDeleted(composerChartUuid);
         if (deleted.projectUuid !== projectUuid) {
-            throw new NotFoundError('Deleted Fusion query not found');
+            throw new NotFoundError('Deleted fusion query not found');
         }
         const isAdmin = this.createAuditedAbility(account).can(
             'manage',
@@ -834,7 +834,7 @@ export class ComposerChartService extends BaseService {
                 };
             case 'dashboard':
                 throw new ParameterError(
-                    'This Fusion query belongs to a dashboard. You can only restore or delete it with that dashboard.',
+                    'This fusion query belongs to a dashboard. You can only restore or delete it with that dashboard.',
                 );
             default:
                 return assertUnreachable(
@@ -986,7 +986,7 @@ export class ComposerChartService extends BaseService {
         { tx }: { tx?: Knex } = {},
     ): Promise<void> {
         if (targetSpaceUuid === null) {
-            throw new ParameterError('A Fusion query must stay in a space');
+            throw new ParameterError('A fusion query must stay in a space');
         }
         const sourceSpaceUuid = await this.assertCanMoveToSpace(
             account,
@@ -1328,7 +1328,7 @@ export class ComposerChartService extends BaseService {
                 { projectUuid },
             );
             throw new NotSupportedError(
-                `This Fusion query belongs to the dashboard "${dashboard.name}" (${dashboard.uuid}). Run it through its tile on that dashboard.`,
+                `This fusion query belongs to the dashboard "${dashboard.name}" (${dashboard.uuid}). Run it through its tile on that dashboard.`,
             );
         }
         const chart = await this.composerChartModel.get(composerChartUuid);
@@ -1395,7 +1395,7 @@ export class ComposerChartService extends BaseService {
             throw new FeatureNotEnabledError(FeatureFlags.ComposerCharts);
         }
         const notOnTile = new ForbiddenError(
-            'This Fusion query is not on that dashboard tile',
+            'This fusion query is not on that dashboard tile',
         );
         const dashboard = await this.dashboardModel
             .getByIdOrSlug(request.dashboardUuid, { projectUuid })

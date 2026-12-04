@@ -1,7 +1,7 @@
 # Composer queries
 
-Users know the feature as **Fusion Queries**, a composer chart as a **Fusion
-query** and the compose engine as the **Fusion Query Engine**. Code and
+Users know the feature as **fusion queries**, a composer chart as a **fusion
+query** and the compose engine as the **fusion query engine**. Code and
 identifiers keep the composer names below.
 
 A pipeline of queries across sources, submitted together by the AI agent,
