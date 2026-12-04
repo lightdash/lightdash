@@ -1,3 +1,10 @@
+# [3.521.0](https://github.com/lightdash/lightdash/compare/3.520.0...3.521.0) (2026-12-04)
+
+
+### Features
+
+* **live-sources:** download and upload live sources as code ([#34093](https://github.com/lightdash/lightdash/issues/34093)) ([26a337f](https://github.com/lightdash/lightdash/commit/26a337fcfaed72411cc4fa2a2ab0e438aa842622))
+
 # [3.520.0](https://github.com/lightdash/lightdash/compare/3.519.0...3.520.0) (2026-12-04)
 
 

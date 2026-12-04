@@ -10457,6 +10457,123 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
+            "ContentAsCodeType.LIVE_SOURCE": {
+                "enum": ["live_source"],
+                "type": "string"
+            },
+            "ApiConnectorType": {
+                "description": "The external APIs an api query source can call live.",
+                "enum": [
+                    "posthog",
+                    "search_console",
+                    "ga4",
+                    "meta_ads",
+                    "google_ads",
+                    "youtube_analytics",
+                    "linkedin_ads",
+                    "github",
+                    "pylon",
+                    "attio",
+                    "hubspot",
+                    "salesforce",
+                    "amplitude",
+                    "mixpanel",
+                    "stripe",
+                    "supabase",
+                    "sentry",
+                    "airtable",
+                    "statsig",
+                    "hydra"
+                ],
+                "type": "string"
+            },
+            "LiveSourceAsCode": {
+                "properties": {
+                    "settings": {
+                        "$ref": "#/components/schemas/Record_string.unknown_",
+                        "description": "The integration's own settings, such as the GA4 property."
+                    },
+                    "authType": {
+                        "$ref": "#/components/schemas/ExternalConnectionAuthType",
+                        "description": "How it signs in; the credential itself is added in the app."
+                    },
+                    "origin": {
+                        "type": "string"
+                    },
+                    "integration": {
+                        "$ref": "#/components/schemas/ApiConnectorType"
+                    },
+                    "name": {
+                        "type": "string",
+                        "description": "Mutable display label."
+                    },
+                    "slug": {
+                        "type": "string",
+                        "description": "Immutable project-scoped explore prefix used by downstream content:\nthe app's \"Explore prefix\", and the name model files use in\n`live_source:`."
+                    },
+                    "version": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "contentType": {
+                        "$ref": "#/components/schemas/ContentAsCodeType.LIVE_SOURCE"
+                    }
+                },
+                "required": [
+                    "settings",
+                    "authType",
+                    "origin",
+                    "integration",
+                    "name",
+                    "slug",
+                    "version",
+                    "contentType"
+                ],
+                "type": "object",
+                "description": "Portable document for a live source, stored as\n`lightdash/live-sources/<slug>.yml`. Never carries credentials, tokens\nor OAuth state: an upload that creates the live source leaves it\ndisconnected until someone connects it in the app."
+            },
+            "ApiLiveSourceAsCodeListResponse": {
+                "properties": {
+                    "results": {
+                        "properties": {
+                            "offset": {
+                                "type": "number",
+                                "format": "double"
+                            },
+                            "total": {
+                                "type": "number",
+                                "format": "double"
+                            },
+                            "missingSlugs": {
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array"
+                            },
+                            "liveSources": {
+                                "items": {
+                                    "$ref": "#/components/schemas/LiveSourceAsCode"
+                                },
+                                "type": "array"
+                            }
+                        },
+                        "required": [
+                            "offset",
+                            "total",
+                            "missingSlugs",
+                            "liveSources"
+                        ],
+                        "type": "object"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
             "ApiVirtualViewAsCodeUpsertResponse": {
                 "properties": {
                     "results": {
@@ -12874,6 +12991,46 @@
                 "required": ["connection"],
                 "type": "object",
                 "description": "Deliberately a flat wrapper, NOT `ExternalConnectionAsCode & { secret }`:\nTSOA validates intersection bodies in remove-extras mode, which empties\nRecord<string, string> fields (customHeaders). Same workaround as\nApiTestExternalConnectionConfigRequest."
+            },
+            "ApiLiveSourceAsCodeUpsertResponse": {
+                "properties": {
+                    "results": {
+                        "properties": {
+                            "action": {
+                                "anyOf": [
+                                    {
+                                        "$ref": "#/components/schemas/PromotionAction.CREATE"
+                                    },
+                                    {
+                                        "$ref": "#/components/schemas/PromotionAction.UPDATE"
+                                    },
+                                    {
+                                        "$ref": "#/components/schemas/PromotionAction.NO_CHANGES"
+                                    }
+                                ]
+                            }
+                        },
+                        "required": ["action"],
+                        "type": "object"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ApiLiveSourceAsCodeUpsertRequest": {
+                "properties": {
+                    "liveSource": {
+                        "$ref": "#/components/schemas/LiveSourceAsCode"
+                    }
+                },
+                "required": ["liveSource"],
+                "type": "object",
+                "description": "A flat wrapper, for the same TSOA reason as ApiExternalConnectionAsCodeUpsertRequest."
             },
             "Pick_DocumentSummary.name-or-slug-or-description_": {
                 "properties": {
@@ -16659,32 +16816,6 @@
                     "actionUuid"
                 ],
                 "type": "object"
-            },
-            "ApiConnectorType": {
-                "description": "The external APIs an api query source can call live.",
-                "enum": [
-                    "posthog",
-                    "search_console",
-                    "ga4",
-                    "meta_ads",
-                    "google_ads",
-                    "youtube_analytics",
-                    "linkedin_ads",
-                    "github",
-                    "pylon",
-                    "attio",
-                    "hubspot",
-                    "salesforce",
-                    "amplitude",
-                    "mixpanel",
-                    "stripe",
-                    "supabase",
-                    "sentry",
-                    "airtable",
-                    "statsig",
-                    "hydra"
-                ],
-                "type": "string"
             },
             "GoogleLiveSourceChoice": {
                 "properties": {
@@ -82641,7 +82772,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.520.0",
+        "version": "3.521.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
@@ -84496,6 +84627,67 @@
                 ]
             }
         },
+        "/api/v1/projects/{projectUuid}/code/liveSources": {
+            "get": {
+                "operationId": "getCodeLiveSources",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiLiveSourceAsCodeListResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Get live sources in code representation, one per slug (the live\nsource's explore prefix).\nEnterprise only; requires the manage LiveSource permission.\nCredentials, tokens and OAuth state are never included.",
+                "summary": "List live sources as code",
+                "tags": ["Projects"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "slugs",
+                        "required": false,
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "offset",
+                        "required": false,
+                        "schema": {
+                            "format": "double",
+                            "type": "number"
+                        }
+                    }
+                ]
+            }
+        },
         "/api/v1/projects/{projectUuid}/code/virtualViews/{slug}": {
             "post": {
                 "operationId": "upsertCodeVirtualView",
@@ -85176,6 +85368,73 @@
                         "application/json": {
                             "schema": {
                                 "$ref": "#/components/schemas/ApiExternalConnectionAsCodeUpsertRequest"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/projects/{projectUuid}/code/liveSources/{slug}": {
+            "post": {
+                "operationId": "upsertCodeLiveSource",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiLiveSourceAsCodeUpsertResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Create a missing live source disconnected, or update the name and\nsettings of the one whose explore prefix is this slug. Enterprise only; requires\nthe manage LiveSource permission. It connects in the app.",
+                "summary": "Upsert live source as code",
+                "tags": ["Projects"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "slug",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "query",
+                        "name": "force",
+                        "required": false,
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ApiLiveSourceAsCodeUpsertRequest"
                             }
                         }
                     }
