@@ -33,66 +33,61 @@ import {
     mcpAsyncQueryUuidSchema,
 } from './toolQueryResultSchemas';
 
-const dateRangeUnitSchema = z
-    .union([
-        z.literal(UnitOfTime.days),
-        z.literal(UnitOfTime.weeks),
-        z.literal(UnitOfTime.months),
-        z.literal(UnitOfTime.quarters),
-        z.literal(UnitOfTime.years),
-    ])
-    .describe('Period unit.');
-
-const dateRangeParameterValueSchema = z.union([
-    z
-        .object({
-            operator: z.union([
-                z.literal(FilterOperator.IN_THE_PAST),
-                z.literal(FilterOperator.IN_THE_NEXT),
-            ]),
-            values: z
-                .array(z.number().int().positive())
-                .length(1)
-                .describe('Exactly one number of periods, e.g. [14].'),
-            settings: z
-                .object({
-                    unitOfTime: dateRangeUnitSchema,
-                    completed: z
-                        .boolean()
-                        .describe(
-                            'false for rolling periods counted from today; true for whole periods only, excluding the current one.',
-                        ),
-                })
-                .strict(),
-        })
-        .strict()
-        .describe(
-            `A date_range value for the last or next N periods, e.g. {"operator": "${FilterOperator.IN_THE_PAST}", "values": [14], "settings": {"unitOfTime": "${UnitOfTime.days}", "completed": false}}.`,
-        ),
-    z
-        .object({
-            operator: z.literal(FilterOperator.IN_THE_CURRENT),
-            values: z.array(z.number()).length(1).describe('Always [1].'),
-            settings: z.object({ unitOfTime: dateRangeUnitSchema }).strict(),
-        })
-        .strict()
-        .describe(
-            `A date_range value for the current period, e.g. {"operator": "${FilterOperator.IN_THE_CURRENT}", "values": [1], "settings": {"unitOfTime": "${UnitOfTime.quarters}"}}.`,
-        ),
-    z
-        .object({
-            operator: z.literal(FilterOperator.IN_BETWEEN),
-            values: z
-                .array(z.string())
-                .length(2)
-                .describe('Start and end dates, both included, as YYYY-MM-DD.'),
-            settings: z.null(),
-        })
-        .strict()
-        .describe(
-            `A date_range value between two dates, e.g. {"operator": "${FilterOperator.IN_BETWEEN}", "values": ["2026-01-01", "2026-03-31"], "settings": null}.`,
-        ),
+const dateRangeUnitSchema = z.enum([
+    UnitOfTime.days,
+    UnitOfTime.weeks,
+    UnitOfTime.months,
+    UnitOfTime.quarters,
+    UnitOfTime.years,
 ]);
+
+const dateRangeParameterValueSchema = z
+    .union([
+        z
+            .object({
+                operator: z.enum([
+                    FilterOperator.IN_THE_PAST,
+                    FilterOperator.IN_THE_NEXT,
+                ]),
+                values: z
+                    .array(z.number().int().positive())
+                    .length(1)
+                    .describe('Number of periods.'),
+                settings: z
+                    .object({
+                        unitOfTime: dateRangeUnitSchema,
+                        completed: z
+                            .boolean()
+                            .describe(
+                                'true: whole periods only, excluding the current one.',
+                            ),
+                    })
+                    .strict(),
+            })
+            .strict(),
+        z
+            .object({
+                operator: z.literal(FilterOperator.IN_THE_CURRENT),
+                values: z.array(z.number()).length(1).describe('Always [1].'),
+                settings: z
+                    .object({ unitOfTime: dateRangeUnitSchema })
+                    .strict(),
+            })
+            .strict(),
+        z
+            .object({
+                operator: z.literal(FilterOperator.IN_BETWEEN),
+                values: z
+                    .array(z.string())
+                    .length(2)
+                    .describe('Inclusive start and end, YYYY-MM-DD.'),
+                settings: z.null(),
+            })
+            .strict(),
+    ])
+    .describe(
+        `A date_range value, e.g. {"operator":"${FilterOperator.IN_THE_PAST}","values":[14],"settings":{"unitOfTime":"${UnitOfTime.days}","completed":false}}.`,
+    );
 
 export const parameterValueSchema = z.union([
     z.string(),
@@ -144,7 +139,7 @@ export const queryConfigBaseSchema = z.object({
         .nullable()
         .default(null)
         .describe(
-            'Lightdash parameter values for this query, keyed by parameter name exactly as shown in the explore metadata (e.g. {"orders.metric": "active_users"}). Set them whenever a selected field is marked "requires parameters" and the default does not match what the user asked for: an unset parameter silently resolves to its default, which can return the wrong data. A date_range parameter takes a range object, never a string. null when the explore has no parameters or the defaults are correct.',
+            'Lightdash parameter values for this query, keyed by parameter name exactly as shown in the explore metadata (e.g. {"orders.metric": "active_users"}). Set them whenever a selected field is marked "requires parameters" and the default does not match what the user asked for: an unset parameter silently resolves to its default, which can return the wrong data. null when the explore has no parameters or the defaults are correct.',
         ),
 });
 
