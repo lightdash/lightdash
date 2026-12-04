@@ -1057,7 +1057,10 @@ describe('MCP async query polling', () => {
 
     it('returns running with heartbeatAt from run_sql', async () => {
         const { asyncQueryService } = makeMcpService();
-        asyncQueryService.executeAsyncSqlQuery.mockResolvedValue({ queryUuid });
+        asyncQueryService.executeAsyncSqlQuery.mockResolvedValue({
+            queryUuid,
+            usedParametersValues: {},
+        });
         asyncQueryService.pollQueryHistoryUntilDeadline.mockResolvedValue(
             makeQueryHistory(QueryHistoryStatus.QUEUED),
         );
@@ -1089,7 +1092,10 @@ describe('MCP async query polling', () => {
 
     it('returns sqlRunnerUrl from a completed run_sql result', async () => {
         const { asyncQueryService } = makeMcpService();
-        asyncQueryService.executeAsyncSqlQuery.mockResolvedValue({ queryUuid });
+        asyncQueryService.executeAsyncSqlQuery.mockResolvedValue({
+            queryUuid,
+            usedParametersValues: {},
+        });
         asyncQueryService.pollQueryHistoryUntilDeadline.mockResolvedValue(
             makeQueryHistory(QueryHistoryStatus.READY),
         );
@@ -1116,6 +1122,78 @@ describe('MCP async query polling', () => {
                 },
             },
         });
+    });
+
+    it('reports the data defaults a run_sql query ran with', async () => {
+        const { asyncQueryService, aiAgentToolsService } = makeMcpService();
+        const createRuntime =
+            aiAgentToolsService.createRuntime.getMockImplementation()!;
+        aiAgentToolsService.createRuntime.mockImplementation(
+            (runtimeContext) => ({
+                ...createRuntime(runtimeContext),
+                getProjectParameterDefinitions: vi.fn(async () => ({
+                    as_of: {
+                        label: 'As of',
+                        type: 'date',
+                        default_from_dimension: {
+                            model: 'orders',
+                            dimension: 'order_date',
+                            aggregate: 'max',
+                        },
+                    },
+                    region: { label: 'Region', default: 'US' },
+                })),
+            }),
+        );
+        asyncQueryService.executeAsyncSqlQuery.mockResolvedValue({
+            queryUuid,
+            usedParametersValues: { as_of: '2026-03-03', region: 'US' },
+        });
+        asyncQueryService.pollQueryHistoryUntilDeadline.mockResolvedValue(
+            makeQueryHistory(QueryHistoryStatus.READY),
+        );
+        asyncQueryService.getAsyncQueryResults.mockResolvedValue({
+            status: QueryHistoryStatus.READY,
+            rows: [{ one: { value: { raw: 1, formatted: '1' } } }],
+            columns: { one: { reference: 'one' } },
+        });
+
+        const result = await getToolCallback(McpToolName.RUN_SQL)(
+            { sql: 'select 1', limit: 10 },
+            extra,
+        );
+
+        expect(result.content).toContainEqual({
+            type: 'text',
+            text: 'Parameter values this query ran with — resolved to defaults: {"as_of":"2026-03-03"}.',
+        });
+    });
+
+    it('adds no parameter note to run_sql without data defaults', async () => {
+        const { asyncQueryService } = makeMcpService();
+        asyncQueryService.executeAsyncSqlQuery.mockResolvedValue({
+            queryUuid,
+            usedParametersValues: { region: 'US' },
+        });
+        asyncQueryService.pollQueryHistoryUntilDeadline.mockResolvedValue(
+            makeQueryHistory(QueryHistoryStatus.READY),
+        );
+        asyncQueryService.getAsyncQueryResults.mockResolvedValue({
+            status: QueryHistoryStatus.READY,
+            rows: [{ one: { value: { raw: 1, formatted: '1' } } }],
+            columns: { one: { reference: 'one' } },
+        });
+
+        const result = await getToolCallback(McpToolName.RUN_SQL)(
+            { sql: 'select 1', limit: 10 },
+            extra,
+        );
+
+        expect(
+            result.content.some(({ text }: { text: string }) =>
+                text.includes('Parameter values'),
+            ),
+        ).toBe(false);
     });
 
     it('rejects inaccessible header project overrides', async () => {
@@ -3883,7 +3961,10 @@ test.each(agentActionTestCases)(
                 lightdashConfig: { siteUrl: 'https://lightdash.example' },
             } as unknown as ConstructorParameters<typeof ShareService>[0]),
         });
-        asyncQueryService.executeAsyncSqlQuery.mockResolvedValue({ queryUuid });
+        asyncQueryService.executeAsyncSqlQuery.mockResolvedValue({
+            queryUuid,
+            usedParametersValues: {},
+        });
         asyncQueryService.pollQueryHistoryUntilDeadline.mockResolvedValue(
             makeQueryHistory(QueryHistoryStatus.READY),
         );

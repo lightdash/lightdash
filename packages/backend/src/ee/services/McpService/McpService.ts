@@ -1292,6 +1292,36 @@ export class McpService extends BaseService {
         };
     }
 
+    /** Notes the looked-up data defaults a SQL query ran with; static defaults stay unreported as before. */
+    private async getSqlDataDefaultsNote(
+        ctx: McpProtocolContext,
+        projectUuid: string,
+        used: ParametersValuesMap,
+    ): Promise<string> {
+        if (Object.keys(used).length === 0) return '';
+        const definitions = await (
+            await this.getToolsRuntime(
+                ctx,
+                projectUuid,
+                undefined,
+                QueryExecutionContext.MCP_RUN_SQL,
+            )
+        ).getProjectParameterDefinitions();
+        const defaulted = Object.fromEntries(
+            Object.entries(used).filter(
+                ([name]) =>
+                    definitions[name]?.default_from_dimension !== undefined,
+            ),
+        );
+        return Object.keys(defaulted).length === 0
+            ? ''
+            : renderAppliedParameters({
+                  applied: {},
+                  defaulted,
+                  unset: [],
+              }).trim();
+    }
+
     private async getToolsRuntime(
         context: McpProtocolContext,
         projectUuid: string,
@@ -5374,7 +5404,7 @@ export class McpService extends BaseService {
                     try {
                         const deadlineMs =
                             Date.now() + McpService.getMcpQueryWaitMs(extra);
-                        const { queryUuid } =
+                        const { queryUuid, usedParametersValues } =
                             await this.asyncQueryService.executeAsyncSqlQuery({
                                 account,
                                 projectUuid,
@@ -5417,14 +5447,35 @@ export class McpService extends BaseService {
                             limit: args.limit ?? 500,
                         });
 
-                        return await this.buildSqlQueryResultResponse({
-                            ctx,
-                            queryUuid,
-                            projectUuid,
-                            pageSize: args.limit ?? 500,
-                            includeStatus: false,
-                            sqlRunnerUrl,
-                        });
+                        const response = await this.buildSqlQueryResultResponse(
+                            {
+                                ctx,
+                                queryUuid,
+                                projectUuid,
+                                pageSize: args.limit ?? 500,
+                                includeStatus: false,
+                                sqlRunnerUrl,
+                            },
+                        );
+                        const appliedParametersNote =
+                            await this.getSqlDataDefaultsNote(
+                                ctx,
+                                projectUuid,
+                                usedParametersValues,
+                            );
+                        return appliedParametersNote
+                            ? {
+                                  ...response,
+                                  content: [
+                                      response.content[0],
+                                      {
+                                          type: 'text' as const,
+                                          text: appliedParametersNote,
+                                      },
+                                      ...response.content.slice(1),
+                                  ],
+                              }
+                            : response;
                     } catch (e) {
                         const errorMessage =
                             e instanceof Error ? e.message : String(e);
