@@ -3539,7 +3539,7 @@ describe('CoderService.upsertChart new chart defaults', () => {
         existing:
             | (typeof existingChart & { dashboardUuid?: string })
             | undefined,
-        overrides: object = {},
+        overrides: { access?: AnyType; dashboardSlug?: string | null } = {},
     ) => {
         const create = vi.fn(async () => ({ uuid: 'new-chart-uuid' }));
         const upsertCharts = vi.fn(
@@ -3589,7 +3589,9 @@ describe('CoderService.upsertChart new chart defaults', () => {
                 can: () => true,
                 cannot: () => false,
             })),
-            prepareDirectAccessReplace: vi.fn(async () => []),
+            prepareDirectAccessReplace: vi.fn(
+                async () => overrides.access?.users ?? null,
+            ),
             findAccessibleSpace: vi.fn(async () => ({ uuid: 'space-uuid' })),
             getOrCreateSpace: vi.fn(async () => ({
                 space: { uuid: 'space-uuid' },
@@ -3632,10 +3634,18 @@ describe('CoderService.upsertChart new chart defaults', () => {
         });
     });
 
-    const access = { users: [], groups: [] };
+    const emptyAccess = { users: [], groups: [] };
+    const access = {
+        users: [{ email: 'viewer@example.com', role: 'viewer' }],
+        groups: [],
+    };
+    const dashboardChart = {
+        ...existingChart,
+        dashboardUuid: 'dashboard-uuid',
+    };
 
     it.each([undefined, null, ''])(
-        'accepts an access block on a chart with dashboardSlug %j',
+        'accepts an access block on a new chart with dashboardSlug %j',
         async (dashboardSlug) => {
             const { create } = await upload(undefined, {
                 access,
@@ -3645,13 +3655,16 @@ describe('CoderService.upsertChart new chart defaults', () => {
         },
     );
 
+    it('accepts an empty access block on a chart stored in a dashboard', async () => {
+        const { upsertCharts } = await upload(dashboardChart, {
+            access: emptyAccess,
+        });
+        expect(upsertCharts).toHaveBeenCalledTimes(1);
+    });
+
     it.each([
         ['names a dashboard', undefined, 'sales'],
-        [
-            'is stored in one',
-            { ...existingChart, dashboardUuid: 'dashboard-uuid' },
-            null,
-        ],
+        ['is stored in one', dashboardChart, undefined],
     ])(
         'refuses an access block on a chart that %s',
         async (_, existing, dashboardSlug) => {

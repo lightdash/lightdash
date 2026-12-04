@@ -5046,11 +5046,12 @@ export class CoderService extends BaseService {
             );
         }
         const [chart] = existingCharts;
-        // Dashboard-owned charts are not grantable. A null or empty
-        // dashboardSlug means no dashboard, as when the key is left out.
+        // Dashboard-owned charts are not grantable, but an empty block may
+        // still clear the grants a chart kept from before it moved into one.
         if (
             chartAsCode.access !== undefined &&
-            (chartAsCode.dashboardSlug || chart?.dashboardUuid)
+            (chartAsCode.dashboardSlug ||
+                (chart?.dashboardUuid && directAccessAssignments?.length))
         ) {
             throw new ParameterError(
                 `Chart ${slug} is saved in a dashboard and cannot carry an access block`,
