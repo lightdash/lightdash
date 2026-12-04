@@ -75,12 +75,16 @@ export class EmailChannel implements NotificationChannel {
         return { status: 'sent' };
     }
 
+    private getUrl(path: string): string {
+        return new URL(path, this.siteUrl).href;
+    }
+
     private renderHtml({ subject, body, link }: NotificationContent): string {
         return [
             `<p><strong>${toHtml(getLocation(subject))}</strong></p>`,
             `<blockquote>${toHtml(body)}</blockquote>`,
-            `[${link.label}](${this.siteUrl}${link.path})`,
-            `<small>[Manage notifications](${this.siteUrl}${NOTIFICATION_SETTINGS_PATH})</small>`,
+            `[${link.label}](${this.getUrl(link.path)})`,
+            `<small>[Manage notifications](${this.getUrl(NOTIFICATION_SETTINGS_PATH)})</small>`,
         ].join('\n\n');
     }
 
@@ -94,8 +98,8 @@ export class EmailChannel implements NotificationChannel {
             title,
             getLocation(subject),
             body,
-            `${link.label}: ${this.siteUrl}${link.path}`,
-            `Manage notifications: ${this.siteUrl}${NOTIFICATION_SETTINGS_PATH}`,
+            `${link.label}: ${this.getUrl(link.path)}`,
+            `Manage notifications: ${this.getUrl(NOTIFICATION_SETTINGS_PATH)}`,
         ].join('\n\n');
     }
 }

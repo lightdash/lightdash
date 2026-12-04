@@ -61,7 +61,7 @@ const channel = new EmailChannel({
     emailClient: new EmailClient({
         lightdashConfig: lightdashConfigWithBasicSMTP,
     }),
-    siteUrl: 'https://analytics.example.com',
+    siteUrl: 'https://analytics.example.com/',
 });
 
 const sendAndOpen = async (content: NotificationContent) => {
