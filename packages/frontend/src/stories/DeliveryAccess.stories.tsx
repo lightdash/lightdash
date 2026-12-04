@@ -2,9 +2,12 @@ import {
     Accordion,
     ActionIcon,
     Anchor,
+    Button,
     Group,
+    Paper,
     Stack,
     Switch,
+    Text,
     Title,
     Tooltip,
 } from '@mantine/core';
@@ -108,6 +111,64 @@ export const Access: StoryObj<AccessSettings> = {
                         </Accordion.Panel>
                     </Accordion.Item>
                 </Accordion>
+            </Stack>
+        );
+    },
+};
+
+type RecipientView = AccessSettings & { emailIsOnRecipientList: boolean };
+
+export const ReadOnlyDelivery: StoryObj<RecipientView> = {
+    args: {
+        emailIsOnRecipientList: false,
+        allowSubscribe: true,
+        allowUnsubscribe: false,
+    },
+    argTypes: {
+        emailIsOnRecipientList: { name: 'My email is on the recipient list' },
+        allowSubscribe: { name: 'Allow subscribe' },
+        allowUnsubscribe: { name: 'Allow unsubscribe' },
+    },
+    render: function Render() {
+        const [
+            { emailIsOnRecipientList, allowSubscribe, allowUnsubscribe },
+            updateArgs,
+        ] = useArgs<RecipientView>();
+
+        return (
+            <Stack w={480} maw="calc(100vw - 2rem)">
+                <Title order={3}>Scheduled deliveries</Title>
+                {allowSubscribe || allowUnsubscribe ? (
+                    <Paper withBorder p="md">
+                        <Group justify="space-between">
+                            <Text size="sm" fw={500}>
+                                Weekly sales report
+                            </Text>
+                            <Button
+                                variant="default"
+                                disabled={
+                                    emailIsOnRecipientList
+                                        ? !allowUnsubscribe
+                                        : !allowSubscribe
+                                }
+                                onClick={() =>
+                                    updateArgs({
+                                        emailIsOnRecipientList:
+                                            !emailIsOnRecipientList,
+                                    })
+                                }
+                            >
+                                {emailIsOnRecipientList
+                                    ? 'Unsubscribe'
+                                    : 'Subscribe'}
+                            </Button>
+                        </Group>
+                    </Paper>
+                ) : (
+                    <Text size="sm" c="dimmed">
+                        No deliveries available.
+                    </Text>
+                )}
             </Stack>
         );
     },
