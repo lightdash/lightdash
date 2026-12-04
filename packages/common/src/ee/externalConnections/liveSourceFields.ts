@@ -71,9 +71,27 @@ export type LiveSourceModelFile = {
     yaml: string;
 };
 
+/** A model file as the live source uses it: the saved YAML, or else the generated one. */
+export type LiveSourceStoredModelFile = LiveSourceModelFile & {
+    /** Saved by someone; false, generated from the source's settings. */
+    stored: boolean;
+    lastEdit: LiveSourceFieldEditor | null;
+    /** Fields whose catalog column a Refresh no longer finds, by name. */
+    missingUpstream: string[];
+};
+
 export type ApiLiveSourceModelsResponse = {
     status: 'ok';
-    results: LiveSourceModelFile[];
+    results: LiveSourceStoredModelFile[];
+};
+
+export type ApiSaveLiveSourceModelRequest = {
+    yaml: string;
+};
+
+export type ApiLiveSourceModelResponse = {
+    status: 'ok';
+    results: LiveSourceStoredModelFile;
 };
 
 /** One field change; unset keys stay as they are, null clears an override. */

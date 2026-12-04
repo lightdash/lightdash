@@ -13,6 +13,7 @@ import {
     type ApiLiveSourceAccessResponse,
     type ApiLiveSourceContentUsageResponse,
     type ApiLiveSourceFieldsResponse,
+    type ApiLiveSourceModelResponse,
     type ApiLiveSourceModelsResponse,
     type ApiLiveSourceRefreshResponse,
     type ApiProposeExternalConnectionConfigRequest,
@@ -21,6 +22,7 @@ import {
     type ApiReattachLiveSourceRequest,
     type ApiSaveExternalConnectionSampleRequest,
     type ApiSaveExternalConnectionSampleResponse,
+    type ApiSaveLiveSourceModelRequest,
     type ApiTestExternalConnectionConfigRequest,
     type ApiTestExternalConnectionRequest,
     type ApiTestExternalConnectionResponse,
@@ -551,6 +553,72 @@ export class ExternalConnectionController extends BaseController {
                 connectionUuid,
             ),
         };
+    }
+
+    /**
+     * Save the model YAML of one explore of a live source. It is checked
+     * against the live source's catalog: the explore and field names stay,
+     * every field reads a column of its table, and on a Reports table each
+     * metric agrees with how its column regroups. Refresh never changes it.
+     * Needs the same access as editing the source.
+     * @summary Save a live source explore's model YAML
+     */
+    @Middlewares([
+        allowApiKeyAuthentication,
+        isAuthenticated,
+        unauthorisedInDemo,
+    ])
+    @SuccessResponse('200', 'Success')
+    @Put('external-connections/{connectionUuid}/models/{model}')
+    @OperationId('saveLiveSourceModel')
+    async saveLiveSourceModel(
+        @Request() req: express.Request,
+        @Path() projectUuid: string,
+        @Path() connectionUuid: string,
+        @Path() model: string,
+        @Body() body: ApiSaveLiveSourceModelRequest,
+    ): Promise<ApiLiveSourceModelResponse> {
+        assertRegisteredAccount(req.account);
+        const results = await this.getService().saveLiveSourceModelFile(
+            req.account,
+            projectUuid,
+            connectionUuid,
+            model,
+            body.yaml,
+        );
+        this.setStatus(200);
+        return { status: 'ok', results };
+    }
+
+    /**
+     * Remove the saved model YAML of one explore of a live source, so it
+     * uses the YAML made from the source's settings again. Needs the same
+     * access as editing the source.
+     * @summary Reset a live source explore's model YAML
+     */
+    @Middlewares([
+        allowApiKeyAuthentication,
+        isAuthenticated,
+        unauthorisedInDemo,
+    ])
+    @SuccessResponse('200', 'Success')
+    @Delete('external-connections/{connectionUuid}/models/{model}')
+    @OperationId('resetLiveSourceModel')
+    async resetLiveSourceModel(
+        @Request() req: express.Request,
+        @Path() projectUuid: string,
+        @Path() connectionUuid: string,
+        @Path() model: string,
+    ): Promise<{ status: 'ok'; results: undefined }> {
+        assertRegisteredAccount(req.account);
+        await this.getService().resetLiveSourceModelFile(
+            req.account,
+            projectUuid,
+            connectionUuid,
+            model,
+        );
+        this.setStatus(200);
+        return { status: 'ok', results: undefined };
     }
 
     /**

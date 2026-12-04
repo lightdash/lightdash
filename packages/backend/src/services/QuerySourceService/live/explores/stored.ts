@@ -1,0 +1,41 @@
+import { type LiveSourceFieldEditor } from '@lightdash/common';
+import { z } from 'zod';
+
+/**
+ * The model YAML someone saved for a live source, by model name, kept in
+ * the source's settings under `models`. A model with nothing saved uses the
+ * generated YAML. Refresh never writes it.
+ */
+export type LiveSourceStoredModel = {
+    yaml: string;
+    lastEdit: LiveSourceFieldEditor | null;
+};
+
+export type LiveSourceStoredModels = Record<string, LiveSourceStoredModel>;
+
+const storedModelsSchema = z.object({
+    models: z
+        .record(
+            z.string(),
+            z.object({
+                yaml: z.string(),
+                lastEdit: z
+                    .object({
+                        userUuid: z.string(),
+                        userName: z.string(),
+                        at: z.string(),
+                    })
+                    .nullable()
+                    .catch(null),
+            }),
+        )
+        .nullish()
+        .catch(null),
+});
+
+export const parseLiveSourceStoredModels = (
+    apiSource: unknown,
+): LiveSourceStoredModels => {
+    const parsed = storedModelsSchema.safeParse(apiSource);
+    return (parsed.success && parsed.data.models) || {};
+};
