@@ -52,6 +52,35 @@ describe('DuckLake sessions', () => {
         return client;
     };
 
+    const createCloudClient = async (endpoint: string) => {
+        const catalog = path.join(directory, `cloud-${clients.length}.duckdb`);
+        await write([
+            `ATTACH 'ducklake:${catalog}' AS lake (DATA_PATH 's3://bucket/lake/')`,
+        ]);
+        const client = new DuckdbWarehouseClient(
+            {
+                type: WarehouseTypes.DUCKDB,
+                connectionType: DuckdbConnectionType.DUCKLAKE,
+                schema: 'main',
+                catalogAlias: 'lake',
+                catalog: { type: DucklakeCatalogType.DUCKDB, path: catalog },
+                dataPath: {
+                    type: DucklakeDataPathType.S3,
+                    url: 's3://bucket/lake/',
+                    endpoint,
+                    region: 'us-east-1',
+                    accessKeyId: 'key',
+                    secretAccessKey: 'secret',
+                    forcePathStyle: true,
+                    useSsl: false,
+                },
+            },
+            { sharedResourceLimits: { memoryLimit: '64MB', threads: 2 } },
+        );
+        clients.push(client);
+        return client;
+    };
+
     beforeAll(async () => {
         directory = await fs.mkdtemp(path.join(os.tmpdir(), 'ducklake-test-'));
         await fs.writeFile(path.join(directory, 'rows.jsonl'), '{"n":9}\n');
@@ -83,55 +112,44 @@ describe('DuckLake sessions', () => {
                 'SELECT n FROM lake.orders ORDER BY n',
             );
             expect(rows).toEqual([{ n: 1 }, { n: 2 }]);
-            for (const file of [
-                path.join(directory, 'rows.jsonl'),
-                path.join(directory, '*.jsonl'),
-                `${directory}/data/../rows.jsonl`,
-                `file:${directory}/rows.jsonl`,
+            const file = path.join(directory, 'rows.jsonl');
+            for (const table of [
+                `"${file}"`,
+                `"${path.join(directory, '*.jsonl')}"`,
+                `"${path.relative(process.cwd(), file)}"`,
+                `"${path.relative(process.cwd(), file).replace('.jsonl', '')}".jsonl`,
+                `"file:${file}"`,
+                'package.json',
             ]) {
                 // eslint-disable-next-line no-await-in-loop
                 await expect(
-                    client.runQuery(`SELECT * FROM "${file}"`),
+                    client.runQuery(`SELECT * FROM ${table} AS t("]")`),
                 ).rejects.toThrow(/file table paths are not allowed/);
-                // runSql skips the user SQL checks, so this is the session's own limit
-                // eslint-disable-next-line no-await-in-loop
-                await expect(
-                    client.runSql(`SELECT * FROM "${file}"`),
-                ).rejects.toThrow(/disabled by configuration/);
             }
         },
     );
 
-    it('reads files registered outside the data path, before and after it starts', async () => {
+    it('reads files registered outside the data path after it starts', async () => {
         const client = createClient(DucklakeCatalogType.SQLITE);
-        const register = (n: number) => {
-            const file = path.join(directory, `existing-${n}.parquet`);
-            return write([
-                `ATTACH 'ducklake:sqlite:${directory}/catalog.sqlite' AS lake`,
-                `CREATE TABLE IF NOT EXISTS lake.existing (n INTEGER)`,
-                `COPY (SELECT ${n}::INTEGER AS n) TO '${file}'`,
-                `CALL ducklake_add_data_files('lake', 'existing', '${file}')`,
-            ]);
-        };
-        // The file is opened late, when rows have already been streamed
-        const count = async () => {
-            const { rows } = await client.runQuery(
-                'SELECT i FROM range(500000) t(i) UNION ALL SELECT n FROM lake.existing',
-            );
-            return rows.length;
-        };
-        await register(1);
-        expect(await count()).toBe(500001);
-        await register(2);
-        expect(await Promise.all([count(), count(), count()])).toEqual([
-            500002, 500002, 500002,
+        await client.runQuery('SELECT n FROM lake.orders');
+        const file = path.join(directory, 'existing.parquet');
+        await write([
+            `ATTACH 'ducklake:sqlite:${directory}/catalog.sqlite' AS lake`,
+            'CREATE TABLE lake.existing (n INTEGER)',
+            `COPY (SELECT 3::INTEGER AS n) TO '${file}'`,
+            `CALL ducklake_add_data_files('lake', 'existing', '${file}')`,
         ]);
-    }, 60_000);
+        const { rows } = await client.runQuery('SELECT n FROM lake.existing');
+        expect(rows).toEqual([{ n: 3 }]);
+    });
 
-    it('still spills to disk under the memory limit', async () => {
-        const { rows } = await createClient(
-            DucklakeCatalogType.SQLITE,
-        ).runQuery(
+    it('keeps server files out of a cloud session, which can still spill to disk', async () => {
+        const client = await createCloudClient('127.0.0.1:1');
+        // runSql skips the user SQL checks, so this is the session's own limit
+        await expect(
+            client.runSql(`SELECT * FROM "${directory}/rows.jsonl"`),
+        ).rejects.toThrow(/disabled by configuration/);
+        const { rows } = await client.runQuery(
             'SELECT count(*) AS n FROM (SELECT i, md5(i::VARCHAR) AS h FROM range(1500000) t(i) ORDER BY h)',
         );
         expect(Number(rows[0].n)).toBe(1500000);
@@ -146,6 +164,7 @@ describe('DuckLake sessions', () => {
             `SELECT * FROM query/* /* */ */('FROM sqlite' || '_scan(''${file}'', ''t'')')`,
         (file: string) => `SELECT json_serialize_plan('FROM "${file}"')`,
         (file: string) => `SELECT * FROM histogram('"${file}"', n)`,
+        (file: string) => `SELECT * FROM glob/* /* */ */('${file}')`,
         (file: string) =>
             `SELECT * FROM enable_logging(storage = 'file', storage_path = '${file}')`,
     ])('rejects file functions however they are written', async (toSql) => {
@@ -183,28 +202,7 @@ describe('DuckLake sessions', () => {
                 };
             }),
         );
-        const catalog = path.join(directory, 'remote.duckdb');
-        await write([
-            `ATTACH 'ducklake:${catalog}' AS lake (DATA_PATH 's3://bucket/lake/')`,
-        ]);
-        const client = new DuckdbWarehouseClient({
-            type: WarehouseTypes.DUCKDB,
-            connectionType: DuckdbConnectionType.DUCKLAKE,
-            schema: 'main',
-            catalogAlias: 'lake',
-            catalog: { type: DucklakeCatalogType.DUCKDB, path: catalog },
-            dataPath: {
-                type: DucklakeDataPathType.S3,
-                url: 's3://bucket/lake/',
-                endpoint: own.host,
-                region: 'us-east-1',
-                accessKeyId: 'key',
-                secretAccessKey: 'secret',
-                forcePathStyle: true,
-                useSsl: false,
-            },
-        });
-        clients.push(client);
+        const client = await createCloudClient(own.host);
         try {
             await expect(
                 client.runSql(
