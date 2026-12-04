@@ -24,6 +24,7 @@ import { AddSourceButton } from './AddSourceButton';
 import { DraftMarksContext } from './draftMarks';
 import { agentScopeText, isUsableBy, useAgentLens } from './exposure';
 import { LineCounts } from './LineCounts';
+import { LiveSourcesRail } from './LiveSourcesRail';
 import {
     getExplore,
     getSource,
@@ -501,31 +502,47 @@ const Rail: FC<
             {/* Sources apart from the warehouse sit above it, so they never hide under its lists */}
             {otherSources.length > 0 ? (
                 <Box className={classes.railOthers}>
-                    {otherSources.map((node) => (
-                        <Box key={node.key}>
-                            <button
-                                type="button"
-                                className={classes.row}
-                                data-selected={
-                                    openTable === null &&
-                                    view.selectedKey === node.key
+                    {otherSources.map((node) =>
+                        node.ref.type === 'kind' && node.ref.kind === 'live' ? (
+                            <LiveSourcesRail
+                                key={node.key}
+                                node={node}
+                                view={view}
+                                openExplore={openExplore}
+                                isOpen={(key, byDefault) =>
+                                    toggled[key] ?? (byDefault || query !== '')
                                 }
-                                onClick={() => view.select(node.ref)}
-                            >
-                                <NodeIcon
-                                    project={view.project}
-                                    nodeRef={node.ref}
-                                    size={14}
-                                />
-                                <Text truncate inherit fw={500} flex={1}>
-                                    {node.label}
-                                </Text>
-                                <Text fz={11} c="dimmed">
-                                    {node.exploreCount}
-                                </Text>
-                            </button>
-                        </Box>
-                    ))}
+                                onToggle={(key, isOpen) =>
+                                    setToggled({ ...toggled, [key]: isOpen })
+                                }
+                                onOpenExplore={openModel}
+                            />
+                        ) : (
+                            <Box key={node.key}>
+                                <button
+                                    type="button"
+                                    className={classes.row}
+                                    data-selected={
+                                        openTable === null &&
+                                        view.selectedKey === node.key
+                                    }
+                                    onClick={() => view.select(node.ref)}
+                                >
+                                    <NodeIcon
+                                        project={view.project}
+                                        nodeRef={node.ref}
+                                        size={14}
+                                    />
+                                    <Text truncate inherit fw={500} flex={1}>
+                                        {node.label}
+                                    </Text>
+                                    <Text fz={11} c="dimmed">
+                                        {node.exploreCount}
+                                    </Text>
+                                </button>
+                            </Box>
+                        ),
+                    )}
                 </Box>
             ) : null}
             {/* Pinned, so the warehouse stays in view however long its lists get */}

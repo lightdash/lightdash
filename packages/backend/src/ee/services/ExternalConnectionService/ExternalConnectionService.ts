@@ -2975,12 +2975,26 @@ export class ExternalConnectionService extends BaseService {
         );
         // An integration whose explores all come from extend may have none
         const [first] = explores;
+        const models = getLiveSourceModels(apiSource.connector, state);
+        const tables = getLiveSourceCatalog(
+            apiSource.connector,
+            state,
+        ).tables.map((table) => ({
+            name: table.name,
+            label: table.label ?? table.name,
+            description: table.description ?? '',
+            columnCount: table.columns.length,
+            exploreNames: models
+                .filter(({ definition }) => definition.table === table.name)
+                .map(({ name }) => getLiveExploreName(sourceName, name)),
+        }));
         return {
             exploreName: first?.exploreName ?? '',
             usedByChartCount,
             scannedAt: state.scan?.at ?? state.legacy?.at ?? null,
             fields: first?.fields ?? [],
             explores,
+            tables,
         };
     }
 
