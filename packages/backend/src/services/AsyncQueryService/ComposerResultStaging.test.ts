@@ -1,11 +1,12 @@
 import { ResultsExpiredError } from '@lightdash/common';
-import { mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { PassThrough, Readable } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     MAX_STAGED_BYTES,
+    removeAbandonedResults,
     stageComposerResults,
 } from './ComposerResultStaging';
 
@@ -73,6 +74,20 @@ describe('stageComposerResults', () => {
         ).rejects.toBe(error);
         expect(stalledBody.destroyed).toBe(true);
         expect(await readdir(scratch)).toEqual([]);
+    });
+
+    it('removes only what dead processes left behind', async () => {
+        const live = `composer-results-${process.ppid}-live`;
+        await Promise.all(
+            [
+                live,
+                `composer-results-${process.pid}-restarted`,
+                'composer-results-99999999-dead',
+                'unrelated',
+            ].map((name) => mkdir(join(scratch, name))),
+        );
+        await removeAbandonedResults();
+        expect((await readdir(scratch)).sort()).toEqual([live, 'unrelated']);
     });
 
     it('stops at the deadline', async () => {
