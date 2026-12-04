@@ -15003,11 +15003,7 @@ export class AsyncQueryService extends ProjectService {
         }).getSql({ columnLimit });
     }
 
-    /**
-     * Parameter values as DuckDB results are cached by: each date range as
-     * its resolved dates, so a new day or timezone runs again. Supplied
-     * columns already carry the values their composer resolved.
-     */
+    /** Parameter values DuckDB results are cached by: each range as its resolved dates, so a new day runs again. */
     static getDuckdbCacheParameters(
         columns: DuckdbQueryColumns,
     ): ParametersValuesMap {

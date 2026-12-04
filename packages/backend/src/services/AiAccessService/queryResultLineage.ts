@@ -95,7 +95,7 @@ export const getQueryResultRequestParameters = (
     analyticsActivityWindow: undefined,
     composerChartSource: undefined,
     ...trusted,
-    // Rows for queries without a range stay as they were before ranges
+    // A query without a range stores no resolvedDateRanges key
     resolvedDateRanges: isEmpty(trusted.resolvedDateRanges)
         ? undefined
         : trusted.resolvedDateRanges,

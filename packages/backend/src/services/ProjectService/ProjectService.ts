@@ -2401,11 +2401,7 @@ export class ProjectService
         }
     }
 
-    /**
-     * The week start of each of `explores` a date range can resolve on, from
-     * its own connection. Any read error falls back to the explore's adapter
-     * default instead of failing the caller.
-     */
+    /** The connection week start of each explore a date range can resolve on; a read error falls back to the adapter default. */
     async getStartOfWeekByExplore(
         projectUuid: string,
         explores: Explore[],
@@ -10626,11 +10622,7 @@ export class ProjectService
         );
     }
 
-    /**
-     * The dates every source agrees on for each range, for columns with no
-     * single source. A range two sources resolved differently is dropped;
-     * each source's own columns format with its leg's dates.
-     */
+    /** The dates every source agrees on for each range, for columns with no single source; a conflicting range is dropped. */
     private static mergeSourceDateRanges(
         rangesBySource: ResolvedDateRanges[],
     ): ResolvedDateRanges {

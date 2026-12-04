@@ -413,8 +413,7 @@ export type AiAgentToolsRuntime = {
     listExplores: ListExploresFn;
     getProjectParameterDefinitions: () => Promise<ParameterDefinitions>;
     getQueryTimezone: () => Promise<string>;
-    // Each explore's connection week start, null when unset or there is no warehouse
-    /** Only explores a date range can resolve on get an entry; never throws. */
+    /** Each range explore's connection week start, null when unset; never throws. */
     getStartOfWeekByExplore: (
         explores: Explore[],
     ) => Promise<StartOfWeekByExplore>;

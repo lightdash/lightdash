@@ -28,8 +28,7 @@ import type {
 
 // Regex for SQL parameter substitution - requires the full ${...} syntax.
 // Used by `replaceLightdashValues` to find substitution sites.
-// A third part is only ever a model date_range's `.start`/`.end`
-// (`orders.period.start`); one- and two-part references parse as before.
+// A third part is only ever a model date_range's `.start`/`.end` (`orders.period.start`)
 export const parameterRegex =
     /\$\{(?:lightdash|ld)\.parameters\.(\w+(?:\.\w+)?(?:\.(?:start|end))?)\}/g;
 
