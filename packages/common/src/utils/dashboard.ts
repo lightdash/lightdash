@@ -150,17 +150,15 @@ export const getDashboardLimitViolations = (
             ([tabUuid, count]) =>
                 count > Math.max(maxTilesPerTab, getSavedTileCount(tabUuid)),
         )
-        .map(
-            ([tabUuid, count]): DashboardLimitViolation => ({
-                type: 'tiles',
-                tabUuid,
-                tabName:
-                    dashboard.tabs.find((tab) => tab.uuid === tabUuid)?.name ??
-                    null,
-                count,
-                limit: maxTilesPerTab,
-            }),
-        );
+        .map(([tabUuid, count]): DashboardLimitViolation => ({
+            type: 'tiles',
+            tabUuid,
+            tabName:
+                dashboard.tabs.find((tab) => tab.uuid === tabUuid)?.name ??
+                null,
+            count,
+            limit: maxTilesPerTab,
+        }));
     return [...tabViolations, ...tileViolations];
 };
 

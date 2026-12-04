@@ -4,6 +4,7 @@ import {
     CreateSchedulerAndTargets,
     CreateSchedulerLog,
     generateSlug,
+    getStoredParameterControlValues,
     GsheetExportProgress,
     isAppCreateScheduler,
     isChartCreateScheduler,
@@ -49,9 +50,11 @@ import {
     UpdateSchedulerAndTargets,
     UserSchedulersSummary,
     type SchedulerCronUpdate,
+    type SchedulerPauseNotice,
 } from '@lightdash/common';
 import { getSchedule, stringToArray } from 'cron-converter';
 import { Knex } from 'knex';
+import { randomUUID } from 'node:crypto';
 import { DatabaseError } from 'pg';
 import { AppsTableName } from '../../database/entities/apps';
 import { DashboardsTableName } from '../../database/entities/dashboards';
@@ -179,6 +182,8 @@ export class SchedulerModel {
                 appUuid: null,
                 filters: scheduler.filters ?? undefined,
                 parameters: scheduler.parameters ?? undefined,
+                parameterControlValues:
+                    scheduler.parameter_control_values ?? undefined,
                 customViewportWidth:
                     scheduler.custom_viewport_width ?? undefined,
                 selectedTabs: scheduler.selected_tabs,
@@ -263,6 +268,11 @@ export class SchedulerModel {
                 parameters: SchedulerModel.toJsonColumn(
                     newScheduler.parameters,
                 ),
+                parameter_control_values: SchedulerModel.toJsonColumn(
+                    getStoredParameterControlValues(
+                        newScheduler.parameterControlValues,
+                    ),
+                ),
                 custom_viewport_width: newScheduler.customViewportWidth ?? null,
                 selected_tabs: newScheduler.selectedTabs ?? null,
                 app_state: null,
@@ -279,6 +289,7 @@ export class SchedulerModel {
                 parameters: SchedulerModel.toJsonColumn(
                     newScheduler.parameters,
                 ),
+                parameter_control_values: null,
                 custom_viewport_width: null,
                 selected_tabs: null,
                 app_state: null,
@@ -293,6 +304,7 @@ export class SchedulerModel {
                 app_uuid: null,
                 filters: null,
                 parameters: null,
+                parameter_control_values: null,
                 custom_viewport_width: null,
                 selected_tabs: null,
                 app_state: null,
@@ -307,6 +319,7 @@ export class SchedulerModel {
                 app_uuid: newScheduler.appUuid,
                 filters: null,
                 parameters: null,
+                parameter_control_values: null,
                 custom_viewport_width: null,
                 selected_tabs: null,
                 app_state: SchedulerModel.toJsonColumn(newScheduler.appState),
@@ -1252,7 +1265,7 @@ export class SchedulerModel {
         return this.getSchedulerAndTargets(schedulerUuid);
     }
 
-    private static async removeFutureSheetsJobs(
+    private static async removeFutureScheduledJobs(
         trx: Knex.Transaction,
         schedulerUuid: string,
     ): Promise<void> {
@@ -1367,6 +1380,66 @@ export class SchedulerModel {
         return SheetsFailureAction.PAUSE_SYNC;
     }
 
+    async pauseDeliveryWithoutTargets(
+        schedulerUuid: string,
+        occurrenceTime: Date,
+        database: Knex = this.database,
+    ): Promise<boolean> {
+        return database.transaction(async (trx) => {
+            // Target edits lock the parent before modifying destination rows. Read targets
+            // in a second statement so a concurrent edit that held the lock is visible.
+            const schedule = await trx(SchedulerTableName)
+                .where({ scheduler_uuid: schedulerUuid, enabled: true })
+                .whereNull('deleted_at')
+                .whereNot('format', SchedulerFormat.GSHEETS)
+                .where('updated_at', '<=', occurrenceTime)
+                .forUpdate()
+                .first('thresholds');
+            if (!schedule || schedule.thresholds?.length) return false;
+
+            const empty = trx(SchedulerTableName).where(
+                'scheduler_uuid',
+                schedulerUuid,
+            );
+            for (const table of [
+                SchedulerEmailTargetTableName,
+                SchedulerSlackTargetTableName,
+                SchedulerMsTeamsTargetTableName,
+                SchedulerGoogleChatTargetTableName,
+            ]) {
+                void empty.whereNotExists(
+                    trx(table).where('scheduler_uuid', schedulerUuid),
+                );
+            }
+
+            const reason = 'The delivery has no recipients or destinations.';
+            const paused = await empty.update({
+                enabled: false,
+                automatically_disabled_reason: reason,
+                updated_at: new Date(),
+            });
+            if (!paused) return false;
+
+            const notice: SchedulerPauseNotice = {
+                schedulerUuid,
+                event: {
+                    type: 'deliveryPaused',
+                    notificationId: randomUUID(),
+                    reason,
+                },
+            };
+            await SchedulerModel.removeFutureScheduledJobs(trx, schedulerUuid);
+            await trx.raw(
+                'SELECT graphile_worker.add_job(?, ?::json, max_attempts => 6)',
+                [
+                    SCHEDULER_TASKS.NOTIFY_SCHEDULER_PAUSE_IN_APP,
+                    JSON.stringify(notice),
+                ],
+            );
+            return true;
+        });
+    }
+
     async pauseScheduledSheetsForError({
         schedulerUuid,
         projectUuid,
@@ -1431,7 +1504,7 @@ export class SchedulerModel {
                 updated_at: new Date(),
             });
             if (!updated) return SheetsFailureAction.IGNORE;
-            await SchedulerModel.removeFutureSheetsJobs(trx, schedulerUuid);
+            await SchedulerModel.removeFutureScheduledJobs(trx, schedulerUuid);
             await enqueueSheetsFailureNotice(trx, {
                 schedulerUuid,
                 event: {
@@ -1518,6 +1591,11 @@ export class SchedulerModel {
                     parameters: SchedulerModel.toJsonColumn(
                         scheduler.parameters,
                     ),
+                    parameter_control_values: SchedulerModel.toJsonColumn(
+                        getStoredParameterControlValues(
+                            scheduler.parameterControlValues,
+                        ),
+                    ),
                     app_state: SchedulerModel.toJsonColumn(scheduler.appState),
                     custom_viewport_width:
                         scheduler.customViewportWidth ?? null,
@@ -1543,7 +1621,7 @@ export class SchedulerModel {
                         : acc,
                 [],
             );
-            await trx(SchedulerSlackTargetTableName)
+            const removedSlack = await trx(SchedulerSlackTargetTableName)
                 .delete()
                 .where('scheduler_uuid', scheduler.schedulerUuid)
                 .andWhere(
@@ -1559,7 +1637,7 @@ export class SchedulerModel {
                         : acc,
                 [],
             );
-            await trx(SchedulerMsTeamsTargetTableName)
+            const removedMsTeams = await trx(SchedulerMsTeamsTargetTableName)
                 .delete()
                 .where('scheduler_uuid', scheduler.schedulerUuid)
                 .andWhere(
@@ -1577,7 +1655,9 @@ export class SchedulerModel {
                         : acc,
                 [],
             );
-            await trx(SchedulerGoogleChatTargetTableName)
+            const removedGoogleChat = await trx(
+                SchedulerGoogleChatTargetTableName,
+            )
                 .delete()
                 .where('scheduler_uuid', scheduler.schedulerUuid)
                 .andWhere(
@@ -1594,7 +1674,7 @@ export class SchedulerModel {
                 [],
             );
 
-            await trx(SchedulerEmailTargetTableName)
+            const removedEmail = await trx(SchedulerEmailTargetTableName)
                 .delete()
                 .where('scheduler_uuid', scheduler.schedulerUuid)
                 .andWhere(
@@ -1660,6 +1740,20 @@ export class SchedulerModel {
             });
 
             await Promise.all(targetPromises);
+            if (
+                scheduler.targets.length === 0 &&
+                removedSlack +
+                    removedMsTeams +
+                    removedGoogleChat +
+                    removedEmail >
+                    0
+            ) {
+                await this.pauseDeliveryWithoutTargets(
+                    scheduler.schedulerUuid,
+                    new Date(),
+                    trx,
+                );
+            }
         });
         return this.getSchedulerAndTargets(scheduler.schedulerUuid);
     }
@@ -2242,13 +2336,11 @@ export class SchedulerModel {
         } catch (error) {
             const FOREIGN_KEY_VIOLATION_ERROR_CODE = '23503';
 
-            if (
-                !(
-                    error instanceof DatabaseError &&
-                    error.code === FOREIGN_KEY_VIOLATION_ERROR_CODE &&
-                    error.constraint === 'scheduler_log_scheduler_uuid_foreign'
-                )
-            )
+            if (!(
+                error instanceof DatabaseError &&
+                error.code === FOREIGN_KEY_VIOLATION_ERROR_CODE &&
+                error.constraint === 'scheduler_log_scheduler_uuid_foreign'
+            ))
                 throw error;
         }
     }
@@ -2619,7 +2711,7 @@ export class SchedulerModel {
                     `COALESCE(${SchedulerTableName}.saved_chart_uuid, ${SchedulerTableName}.saved_sql_uuid, ${SchedulerTableName}.app_uuid, ${SchedulerTableName}.dashboard_uuid) as resource_uuid`,
                 ),
                 this.database.raw(
-                    `COALESCE(${SavedChartsTableName}.name, ${SavedSqlTableName}.name, ${DashboardsTableName}.name) as resource_name`,
+                    `COALESCE(${SavedChartsTableName}.name, ${SavedSqlTableName}.name, ${DashboardsTableName}.name, ${AppsTableName}.name) as resource_name`,
                 ),
                 `${SchedulerTableName}.created_by as created_by_user_uuid`,
                 this.database.raw(
@@ -2713,6 +2805,13 @@ export class SchedulerModel {
                     '=',
                     `${SchedulerTableName}.saved_sql_uuid`,
                 ).andOnNull(`${SavedSqlTableName}.deleted_at`);
+            })
+            .leftJoin(AppsTableName, function nonDeletedAppJoin() {
+                this.on(
+                    `${AppsTableName}.app_id`,
+                    '=',
+                    `${SchedulerTableName}.app_uuid`,
+                ).andOnNull(`${AppsTableName}.deleted_at`);
             });
 
         // Wrap runsQuery as a subquery so we can filter/sort on computed columns like run_status
@@ -2874,7 +2973,7 @@ export class SchedulerModel {
                     `COALESCE(${SchedulerTableName}.saved_chart_uuid, ${SchedulerTableName}.saved_sql_uuid, ${SchedulerTableName}.app_uuid, ${SchedulerTableName}.dashboard_uuid) as resource_uuid`,
                 ),
                 this.database.raw(
-                    `COALESCE(${SavedChartsTableName}.name, ${SavedSqlTableName}.name, ${DashboardsTableName}.name) as resource_name`,
+                    `COALESCE(${SavedChartsTableName}.name, ${SavedSqlTableName}.name, ${DashboardsTableName}.name, ${AppsTableName}.name) as resource_name`,
                 ),
                 `${SchedulerTableName}.created_by as created_by_user_uuid`,
                 this.database.raw(
@@ -2911,6 +3010,13 @@ export class SchedulerModel {
                     '=',
                     `${SchedulerTableName}.saved_sql_uuid`,
                 ).andOnNull(`${SavedSqlTableName}.deleted_at`);
+            })
+            .leftJoin(AppsTableName, function nonDeletedAppJoin() {
+                this.on(
+                    `${AppsTableName}.app_id`,
+                    '=',
+                    `${SchedulerTableName}.app_uuid`,
+                ).andOnNull(`${AppsTableName}.deleted_at`);
             })
             .where(`${SchedulerLogTableName}.job_id`, runId)
             .whereRaw(

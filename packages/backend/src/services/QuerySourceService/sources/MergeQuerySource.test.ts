@@ -83,6 +83,7 @@ const args = (
     },
     parameters: {},
     userAttributeOverrides: {},
+    intrinsicUserAttributeOverrides: null,
     invalidateCache: false,
     pivotConfiguration: null,
     plan: null,

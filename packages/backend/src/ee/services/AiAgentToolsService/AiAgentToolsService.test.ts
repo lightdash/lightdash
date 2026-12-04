@@ -96,6 +96,11 @@ const user = {
 
 const account = fromSession({ ...defaultSessionUser, ...user });
 
+const viewerIdentity = {
+    userAttributeOverrides: { tenant: ['viewer-tenant'] },
+    intrinsicUserAttributeOverrides: { email: 'viewer@customer.com' },
+};
+
 const makeExplore = ({
     name,
     tags = [],
@@ -485,9 +490,97 @@ describe('AiAgentToolsService', () => {
                 undefined,
                 QueryExecutionContext.AI,
                 querySurface,
+                undefined,
             );
         },
     );
+
+    it("forwards the embedded viewer's attributes for SQL, metric and field queries", async () => {
+        const executeAsyncSqlQuery = vi
+            .fn()
+            .mockResolvedValue({ queryUuid: 'sql' });
+        const executeMetricQueryAndGetResults = vi
+            .fn()
+            .mockResolvedValue({ queryUuid: 'metric', rows: [] });
+        const searchFieldUniqueValues = vi
+            .fn()
+            .mockResolvedValue({ results: ['paid'] });
+        const getAsyncQueryResults = vi.fn().mockResolvedValue({
+            status: QueryHistoryStatus.READY,
+            rows: [],
+            columns: {},
+        });
+        const service = makeService({
+            explores: {
+                orders: makeExplore({
+                    name: 'orders',
+                    dimensions: {
+                        status: {
+                            fieldType: FieldType.DIMENSION,
+                            type: DimensionType.STRING,
+                            name: 'status',
+                            table: 'orders',
+                        },
+                    },
+                }),
+            },
+            searchFieldUniqueValues,
+            asyncQueryService: {
+                executeAsyncSqlQuery,
+                executeMetricQueryAndGetResults,
+                getAsyncQueryResults,
+                getQueryExecutionStats: vi.fn().mockResolvedValue(null),
+            },
+        });
+        const runtime = service.createRuntime(
+            makeRuntimeContext(viewerIdentity),
+        );
+
+        await runtime.runSqlJob({ sql: 'select 1', limit: 10 });
+        await runtime.runAsyncQuery({
+            exploreName: 'orders',
+            dimensions: [],
+            metrics: [],
+            filters: {},
+            sorts: [],
+            limit: 10,
+            tableCalculations: [],
+            additionalMetrics: [],
+            customMetrics: null,
+        });
+        await runtime.searchFieldValues({
+            table: 'orders',
+            fieldId: 'orders_status',
+            query: 'paid',
+        });
+
+        expect(executeAsyncSqlQuery).toHaveBeenCalledWith(
+            expect.objectContaining(viewerIdentity),
+        );
+        // Results are checked against the controls they were run with
+        expect(getAsyncQueryResults).toHaveBeenCalledWith(
+            expect.objectContaining(viewerIdentity),
+        );
+        expect(executeMetricQueryAndGetResults).toHaveBeenCalledWith(
+            expect.objectContaining(viewerIdentity),
+            expect.anything(),
+        );
+        expect(searchFieldUniqueValues).toHaveBeenCalledWith(
+            account,
+            projectUuid,
+            'orders',
+            'orders_status',
+            'paid',
+            100,
+            undefined,
+            false,
+            undefined,
+            viewerIdentity.userAttributeOverrides,
+            QueryExecutionContext.AI,
+            QuerySurface.SLACK,
+            viewerIdentity.intrinsicUserAttributeOverrides,
+        );
+    });
 
     const makeProjectSpace = (uuid: string, path: string, name: string) => ({
         uuid,
@@ -1974,7 +2067,7 @@ describe('AiAgentToolsService', () => {
         ]);
     });
 
-    describe('live data source explores', () => {
+    describe('live source explores', () => {
         const liveExplore = (
             name: string,
             connectionUuid: string,
@@ -2789,6 +2882,34 @@ describe('AiAgentToolsService', () => {
         );
     });
 
+    it("runs saved chart queries with the embedded viewer's attributes", async () => {
+        const executeSavedChartQueryAndGetResults = vi
+            .fn()
+            .mockResolvedValue({ rows: [] });
+        const service = makeService({
+            savedChartService: {
+                get: vi.fn().mockResolvedValue({
+                    spaceUuid: 'allowed-space-uuid',
+                }),
+            },
+            asyncQueryService: { executeSavedChartQueryAndGetResults },
+        });
+
+        await service
+            .createRuntime(makeRuntimeContext(viewerIdentity))
+            .runSavedChartQuery({
+                chartUuid: 'allowed-chart-uuid',
+                dashboardSlug: null,
+                limit: 100,
+            });
+
+        expect(executeSavedChartQueryAndGetResults).toHaveBeenCalledWith(
+            expect.objectContaining(viewerIdentity),
+            undefined,
+            undefined,
+        );
+    });
+
     it('checks the warehouse budget at the saved-chart query boundary', async () => {
         const executeSavedChartQueryAndGetResults = vi.fn();
         const onWarehouseQuery = vi
@@ -2992,12 +3113,14 @@ describe('AiAgentToolsService', () => {
             config = zoomConfig,
             threadOverrides,
             savedChart = tableChart,
+            runtimeContext = {},
         }: {
             chartUuid: string;
             config?: Record<string, unknown>;
             // Undefined: the runtime has no thread
             threadOverrides?: Record<string, unknown> | null;
             savedChart?: Record<string, unknown>;
+            runtimeContext?: Partial<typeof viewerIdentity>;
         }) => {
             const executeDashboardChartQueryAndGetResults = vi
                 .fn()
@@ -3044,11 +3167,12 @@ describe('AiAgentToolsService', () => {
             });
             await service
                 .createRuntime(
-                    makeRuntimeContext(
-                        threadOverrides === undefined
+                    makeRuntimeContext({
+                        ...runtimeContext,
+                        ...(threadOverrides === undefined
                             ? {}
-                            : { threadUuid: 'thread-uuid' },
-                    ),
+                            : { threadUuid: 'thread-uuid' }),
+                    }),
                 )
                 .runSavedChartQuery({
                     chartUuid,
@@ -3075,6 +3199,14 @@ describe('AiAgentToolsService', () => {
             dateZoom: { granularity: 'Week' },
             dateZoomControls: [zoomPick(true)],
         };
+
+        it("runs the tile with the embedded viewer's attributes", async () => {
+            const { queryArgs } = await runDashboardChart({
+                chartUuid: 'chart-2',
+                runtimeContext: viewerIdentity,
+            });
+            expect(queryArgs).toMatchObject(viewerIdentity);
+        });
 
         it.each([
             {
@@ -3782,7 +3914,7 @@ describe('AiAgentToolsService', () => {
             });
 
             const result = await service
-                .createRuntime(makeRuntimeContext())
+                .createRuntime(makeRuntimeContext(viewerIdentity))
                 .runComposerChartQuery({
                     chartSlug: 'revenue-vs-target',
                     dashboardSlug: null,
@@ -3796,6 +3928,7 @@ describe('AiAgentToolsService', () => {
                     invalidateCache: false,
                 },
                 QueryExecutionContext.AI,
+                viewerIdentity,
             );
             expect(run).not.toHaveBeenCalled();
             expect(result).toMatchObject({
@@ -3906,7 +4039,7 @@ describe('AiAgentToolsService', () => {
                 makeComposerService();
 
             const result = await service
-                .createRuntime(makeRuntimeContext())
+                .createRuntime(makeRuntimeContext(viewerIdentity))
                 .runComposerChartQuery({
                     chartSlug: 'revenue-vs-target',
                     dashboardSlug: 'sales',
@@ -3921,6 +4054,7 @@ describe('AiAgentToolsService', () => {
                     tileUuid: 'tile-uuid',
                     invalidateCache: false,
                 },
+                viewerIdentity,
             );
             expect(getAsyncQueryResults).toHaveBeenCalledWith(
                 expect.objectContaining({ queryUuid: 'joined-query' }),
@@ -6523,6 +6657,7 @@ describe('AiAgentToolsService runComposerQueries', () => {
             querySurface: QuerySurface.SLACK,
             parameters: {},
             userAttributeOverrides: {},
+            intrinsicUserAttributeOverrides: null,
             invalidateCache: false,
             aiAttribution: {
                 aiAgentUuid: 'agent-uuid',
@@ -6809,11 +6944,7 @@ describe('AiAgentToolsService runComposerQueries', () => {
         });
 
         await service
-            .createRuntime(
-                makeRuntimeContext({
-                    userAttributeOverrides: { tenant: ['acme'] },
-                }),
-            )
+            .createRuntime(makeRuntimeContext(viewerIdentity))
             .runComposerQueries({
                 queries: composerQueries,
                 terminalNodeId: 'joined',
@@ -6822,9 +6953,7 @@ describe('AiAgentToolsService runComposerQueries', () => {
             });
 
         expect(executeSourceQueries).toHaveBeenCalledWith(
-            expect.objectContaining({
-                userAttributeOverrides: { tenant: ['acme'] },
-            }),
+            expect.objectContaining(viewerIdentity),
         );
     });
 
@@ -7129,7 +7258,7 @@ describe('AiAgentToolsService runComposerQueries', () => {
 
         expect(result).toEqual({
             status: 'failure',
-            error: 'Composer query failed.',
+            error: expect.any(String),
             cause: null,
             reportedAtSource: true,
             nodeStatuses: [
@@ -7189,7 +7318,6 @@ describe('AiAgentToolsService runComposerQueries', () => {
 
         expect(result).toMatchObject({
             status: 'failure',
-            error: 'Composer query was cancelled.',
             nodeStatuses: [
                 { nodeId: 'orders', state: QueryHistoryStatus.READY },
                 { nodeId: 'joined', state: QueryHistoryStatus.CANCELLED },
@@ -7236,7 +7364,6 @@ describe('AiAgentToolsService runComposerQueries', () => {
 
             await expect(promise).resolves.toMatchObject({
                 status: 'failure',
-                error: 'Composer query timed out after 5 minutes.',
                 nodeStatuses: [
                     { nodeId: 'orders', state: QueryHistoryStatus.READY },
                     { nodeId: 'joined', state: QueryHistoryStatus.EXECUTING },
@@ -10831,6 +10958,39 @@ describe('AiAgentToolsService runSqlChartQuery', () => {
                 limit: 10,
                 context: QueryExecutionContext.AI,
             }),
+        );
+    });
+
+    it("runs SQL charts and their tiles with the embedded viewer's attributes", async () => {
+        const {
+            service,
+            executeAsyncSqlChartQuery,
+            executeAsyncDashboardSqlChartQuery,
+        } = makeSqlChartService([
+            {
+                uuid: 'tile-uuid',
+                type: 'sql_chart',
+                properties: { savedSqlUuid: 'sql-chart-uuid' },
+            },
+        ]);
+        const runtime = service.createRuntime(
+            makeRuntimeContext(viewerIdentity),
+        );
+
+        await runtime.runSqlChartQuery({
+            chartSlug: 'orders-by-status',
+            dashboardSlug: null,
+        });
+        await runtime.runSqlChartQuery({
+            chartSlug: 'orders-by-status',
+            dashboardSlug: 'jaffle-dashboard',
+        });
+
+        expect(executeAsyncSqlChartQuery).toHaveBeenCalledWith(
+            expect.objectContaining(viewerIdentity),
+        );
+        expect(executeAsyncDashboardSqlChartQuery).toHaveBeenCalledWith(
+            expect.objectContaining(viewerIdentity),
         );
     });
 

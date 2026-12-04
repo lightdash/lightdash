@@ -71,7 +71,7 @@ export type DbQueryHistory = {
     request_dashboard_uuid: string | null;
     metric_query_explore_name: string | null;
     warehouse_bytes_billed: number | null;
-    /** What a live data source result leaves out; null for other queries. */
+    /** What a live source result leaves out; null for other queries. */
     live_result_notices: LiveResultNotice[] | null;
 };
 

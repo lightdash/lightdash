@@ -17,16 +17,10 @@ import { CronInternalInputs } from '../../../components/CronInput';
 import { useActiveProjectUuid } from '../../../hooks/useActiveProject';
 import { useProject } from '../../../hooks/useProject';
 import { useIsResultsCacheEnabled } from '../../../hooks/useProjectResultsCacheSettings';
-import { SelectGoogleSheetButton } from './SelectGoogleSheetButton';
-import classes from './SyncModalForm.module.css';
-import {
-    useSyncModalFormContext,
-    type SyncModalFormValues,
-} from './syncModalFormContext';
+import { useSyncModalFormContext } from './syncModalFormContext';
 
 type Props = {
-    id: string;
-    onSubmit: (data: SyncModalFormValues) => void;
+    setup: boolean;
     /** App syncs always write one tab per captured query — there's no single
      *  "first tab" to override, so the tab-name override doesn't apply. */
     isApp?: boolean;
@@ -34,8 +28,7 @@ type Props = {
 };
 
 export const SyncModalForm: FC<Props> = ({
-    id,
-    onSubmit,
+    setup,
     isApp = false,
     supportsFilters = false,
 }) => {
@@ -53,12 +46,8 @@ export const SyncModalForm: FC<Props> = ({
     const form = useSyncModalFormContext();
     const isResultsCacheEnabled = useIsResultsCacheEnabled(activeProjectUuid);
 
-    return (
-        <form
-            id={id}
-            onSubmit={form.onSubmit(onSubmit)}
-            className={classes.form}
-        >
+    if (setup)
+        return (
             <Stack>
                 <TextInput
                     label="Name the Sync"
@@ -93,68 +82,65 @@ export const SyncModalForm: FC<Props> = ({
                         </CronInternalInputs>
                     </Box>
                 </Input.Wrapper>
-
-                <SelectGoogleSheetButton />
-
-                {supportsFilters && (
-                    <Switch
-                        label="Show filters applied"
-                        description="Add a fixed three-row filter summary above the synced data"
-                        {...form.getInputProps('showFilters', {
-                            type: 'checkbox',
-                        })}
-                    />
-                )}
-
-                {!isApp && isResultsCacheEnabled && (
-                    <Switch
-                        label="Use cached results when available"
-                        description="Reuses unexpired results instead of querying your warehouse on every run."
-                        {...form.getInputProps('useCachedResults', {
-                            type: 'checkbox',
-                        })}
-                    />
-                )}
-
-                {isApp && (
-                    <Text size="xs" c="dimmed">
-                        Each query in the app is written to its own tab, named
-                        after the query.
-                    </Text>
-                )}
-
-                {!isApp && (
-                    <>
-                        <Group>
-                            <Switch
-                                label="Save in a new tab"
-                                {...form.getInputProps('saveInNewTab', {
-                                    type: 'checkbox',
-                                })}
-                            ></Switch>
-                            <Tooltip
-                                label={`Type a tab name to save the sync in, instead of overriding the first existing tab in the Google sheet.
-                                This will create a new tab if it doesn't exist. We will still create a tab called metadata with the Sync information.`}
-                                position="right"
-                                maw={400}
-                            >
-                                <MantineIcon
-                                    icon={IconInfoCircle}
-                                    color="dimmed"
-                                />
-                            </Tooltip>
-                        </Group>
-                        {form.values.saveInNewTab && (
-                            <TextInput
-                                required
-                                label="Tab name"
-                                placeholder="Sheet1"
-                                {...form.getInputProps('options.tabName')}
-                            />
-                        )}
-                    </>
-                )}
             </Stack>
-        </form>
+        );
+    return (
+        <Stack>
+            {supportsFilters && (
+                <Switch
+                    label="Show filters applied"
+                    description="Add a fixed three-row filter summary above the synced data"
+                    {...form.getInputProps('showFilters', {
+                        type: 'checkbox',
+                    })}
+                />
+            )}
+
+            {!isApp && isResultsCacheEnabled && (
+                <Switch
+                    label="Use cached results when available"
+                    description="Reuses unexpired results instead of querying your warehouse on every run."
+                    {...form.getInputProps('useCachedResults', {
+                        type: 'checkbox',
+                    })}
+                />
+            )}
+
+            {isApp && (
+                <Text size="xs" c="dimmed">
+                    Each query in the app is written to its own tab, named after
+                    the query.
+                </Text>
+            )}
+
+            {!isApp && (
+                <>
+                    <Group>
+                        <Switch
+                            label="Save in a new tab"
+                            {...form.getInputProps('saveInNewTab', {
+                                type: 'checkbox',
+                            })}
+                        ></Switch>
+                        <Tooltip
+                            label={`Type a tab name to save the sync in, instead of overriding the first existing tab in the Google sheet.
+                                This will create a new tab if it doesn't exist. We will still create a tab called metadata with the Sync information.`}
+                            position="right"
+                            maw={400}
+                        >
+                            <MantineIcon icon={IconInfoCircle} color="dimmed" />
+                        </Tooltip>
+                    </Group>
+                    {form.values.saveInNewTab && (
+                        <TextInput
+                            required
+                            label="Tab name"
+                            placeholder="Sheet1"
+                            {...form.getInputProps('options.tabName')}
+                        />
+                    )}
+                </>
+            )}
+        </Stack>
     );
 };

@@ -5,6 +5,7 @@ import {
     applyEmbedScopeAbilities,
     buildAbilityFromScopes,
     buildAgentIdentityClaim,
+    CustomDimensionType,
     DashboardTileTypes,
     DimensionType,
     FeatureFlags,
@@ -22,6 +23,8 @@ import {
     type AnonymousAccount,
     type AnyType,
     type CreateEmbedJwt,
+    type CustomDimension,
+    type CustomSqlDimension,
     type DashboardDAO,
     type DashboardFilterRule,
     type DashboardFilters,
@@ -110,12 +113,15 @@ describe('EmbedService', () => {
             embedService: EmbedService,
             account: AnonymousAccount,
             overrides?: DashboardFilters,
+            chartCustomDimensions?: CustomDimension[],
+            dashboardToApply: DashboardDAO = dashboard,
         ) =>
             (
                 embedService as unknown as {
                     _getAppliedDashboardFilters(
                         account: AnonymousAccount,
                         explore: Explore,
+                        chartCustomDimensions: CustomDimension[] | undefined,
                         dashboard: DashboardDAO,
                         tileUuid: string,
                         dashboardFilters?: DashboardFilters,
@@ -124,7 +130,8 @@ describe('EmbedService', () => {
             )._getAppliedDashboardFilters(
                 account,
                 hiddenJoinedExplore,
-                dashboard,
+                chartCustomDimensions,
+                dashboardToApply,
                 'tile-uuid',
                 overrides,
             );
@@ -177,6 +184,62 @@ describe('EmbedService', () => {
                 tableCalculations: [],
             });
         });
+
+        describe('on a chart custom SQL dimension', () => {
+            const customDimension: CustomSqlDimension = {
+                id: 'region_group',
+                name: 'Region group',
+                table: 'a',
+                type: CustomDimensionType.SQL,
+                sql: '${a.dim1}',
+                dimensionType: DimensionType.STRING,
+            };
+            const customRule: DashboardFilterRule = {
+                id: 'custom-filter',
+                target: { fieldId: 'region_group', tableName: 'a' },
+                operator: FilterOperator.EQUALS,
+                values: ['north'],
+                label: undefined,
+            };
+            const customDashboard = {
+                ...dashboard,
+                filters: {
+                    dimensions: [customRule],
+                    metrics: [],
+                    tableCalculations: [],
+                },
+            } as unknown as DashboardDAO;
+            const account = {
+                ...mockAccountWithPermission,
+                embed: {
+                    dashboardUuids: ['dashboard-uuid'],
+                    allowAllDashboards: false,
+                },
+                access: { content: { dashboardUuid: 'dashboard-uuid' } },
+            } as unknown as AnonymousAccount;
+
+            test('applies to a tile whose chart defines the dimension', async () => {
+                const applied = await getAppliedDashboardFilters(
+                    service,
+                    account,
+                    undefined,
+                    [customDimension],
+                    customDashboard,
+                );
+                expect(applied.dimensions).toEqual([customRule]);
+            });
+
+            test('is dropped for a tile whose chart lacks the dimension', async () => {
+                const applied = await getAppliedDashboardFilters(
+                    service,
+                    account,
+                    undefined,
+                    [],
+                    customDashboard,
+                );
+                expect(applied.dimensions).toEqual([]);
+            });
+        });
     });
 
     describe('embedded merged tile filters', () => {
@@ -224,6 +287,7 @@ describe('EmbedService', () => {
                             uuid: 'chart-uuid',
                             organizationUuid: 'org-uuid',
                             tableName: validExplore.name,
+                            metricQuery: { customDimensions: [] },
                             merge,
                         }),
                     },
@@ -559,10 +623,8 @@ describe('EmbedService', () => {
         ];
         const buildService = ({
             parameterControls,
-            dashboardControlsEnabled = false,
         }: {
             parameterControls?: DashboardParameterControl[];
-            dashboardControlsEnabled?: boolean;
         } = {}) => {
             const resolveDashboardTileParameters = vi
                 .fn()
@@ -595,12 +657,6 @@ describe('EmbedService', () => {
                     projectParametersModel: {
                         find: vi.fn().mockResolvedValue([]),
                     },
-                },
-                featureFlagModel: {
-                    get: vi.fn().mockResolvedValue({
-                        id: FeatureFlags.DashboardControls,
-                        enabled: dashboardControlsEnabled,
-                    }),
                 },
             } as unknown as ConstructorParameters<typeof EmbedService>[0]);
             const combine = (
@@ -655,10 +711,9 @@ describe('EmbedService', () => {
             });
         });
 
-        test('with the flag on, saved controls set each tile with its own control', async () => {
+        test('saved controls set each tile with its own control', async () => {
             const { combine, resolveDashboardTileParameters } = buildService({
                 parameterControls: sharedStatusControls,
-                dashboardControlsEnabled: true,
             });
 
             await combine('tile-2');
@@ -679,48 +734,8 @@ describe('EmbedService', () => {
             );
         });
 
-        test('with the flag off, saved controls are ignored', async () => {
-            const { combine, resolveDashboardTileParameters } = buildService({
-                parameterControls: sharedStatusControls,
-            });
-
-            await combine('tile-3');
-            expect(resolveDashboardTileParameters).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    dashboardValues: { status: 'Shipped', region: 'US' },
-                    excludedKeys: [],
-                }),
-            );
-        });
-
-        test('with the flag off, the viewer exclusion is ignored', async () => {
-            const { combine, resolveDashboardTileParameters } = buildService({
-                parameterControls: sharedStatusControls,
-            });
-            await combine('tile-3', ['status']);
-            expect(resolveDashboardTileParameters).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    dashboardValues: { status: 'Shipped', region: 'US' },
-                    excludedKeys: [],
-                }),
-            );
-        });
-
-        test('a legacy dashboard ignores viewer exclusions when controls are disabled', async () => {
+        test('a legacy dashboard uses the viewer exclusions', async () => {
             const { combine, resolveDashboardTileParameters } = buildService();
-            await combine('tile-3', ['status']);
-            expect(resolveDashboardTileParameters).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    dashboardValues: { status: 'Shipped', region: 'US' },
-                    excludedKeys: [],
-                }),
-            );
-        });
-
-        test('a legacy dashboard uses the viewer exclusions when controls are enabled', async () => {
-            const { combine, resolveDashboardTileParameters } = buildService({
-                dashboardControlsEnabled: true,
-            });
             await combine('tile-3', ['status']);
             expect(resolveDashboardTileParameters).toHaveBeenCalledWith(
                 expect.objectContaining({
@@ -733,7 +748,6 @@ describe('EmbedService', () => {
         test("the viewer's per-tile resolution stands as sent, so a tile the control excludes takes the viewer's value", async () => {
             const { combine, resolveDashboardTileParameters } = buildService({
                 parameterControls: sharedStatusControls,
-                dashboardControlsEnabled: true,
             });
 
             await combine('tile-3', []);
@@ -911,6 +925,74 @@ describe('EmbedService', () => {
             });
         });
 
+        test.each([false, true])(
+            'offers the custom SQL dimensions of each tile chart (SQL redacted: %s)',
+            async (redactSql) => {
+                const customDimension: CustomSqlDimension = {
+                    id: 'region_group',
+                    name: 'Region group',
+                    table: 'a',
+                    type: CustomDimensionType.SQL,
+                    sql: '${a.dim1}',
+                    dimensionType: DimensionType.STRING,
+                };
+                const charts = [[customDimension], []].map(
+                    (customSqlDimensions, index) => ({
+                        uuid: `chart-${index}`,
+                        tableName: validExplore.name,
+                        exploreNames: [validExplore.name],
+                        projectUuid: mockProjectUuid,
+                        spaceUuid: 'space-uuid',
+                        customSqlDimensions,
+                    }),
+                );
+                const scopedService = new EmbedService({
+                    ...EmbedServiceArgumentsMock,
+                    savedChartModel: {
+                        getInfoForAvailableFilters: vi
+                            .fn()
+                            .mockResolvedValue(charts),
+                    },
+                    projectModel: {
+                        getExploreFromCache: vi
+                            .fn()
+                            .mockResolvedValue(validExplore),
+                    },
+                    projectService: {
+                        getFilterableDimensionsForExplore: vi
+                            .fn()
+                            .mockResolvedValue([]),
+                    },
+                } as unknown as ConstructorParameters<typeof EmbedService>[0]);
+                vi.spyOn(
+                    scopedService as unknown as {
+                        cannotViewEmbedCompiledSql: () => boolean;
+                    },
+                    'cannotViewEmbedCompiledSql',
+                ).mockReturnValue(redactSql);
+
+                const result =
+                    await scopedService.getAvailableFiltersForSavedQueries(
+                        mockProjectUuid,
+                        embedAccount(FilterInteractivityValues.all),
+                        charts.map((chart, index) => ({
+                            savedChartUuid: chart.uuid,
+                            tileUuid: `tile-${index}`,
+                        })),
+                        false,
+                    );
+
+                expect(result.allFilterableCustomDimensions).toEqual([
+                    redactSql
+                        ? { ...customDimension, sql: '' }
+                        : customDimension,
+                ]);
+                expect(result.savedQueryCustomDimensionFilters).toEqual({
+                    'tile-0': [0],
+                });
+            },
+        );
+
         test('keeps per-explore week boundaries and resolves duplicate charts once', async () => {
             const charts = ['native', 'upload', 'upload'].map(
                 (tableName, index) => ({
@@ -1022,6 +1104,105 @@ describe('EmbedService', () => {
                 'payments_dim1',
             ]);
             expect(result.savedQueryFilters).toEqual({ 'tile-uuid': [0, 1] });
+        });
+
+        test("limits merged sources' hidden ids to those saved filters use", async () => {
+            const withHidden = (name: string): Explore => ({
+                ...validExplore,
+                name,
+                tables: {
+                    ...validExplore.tables,
+                    b: {
+                        ...validExplore.tables.b,
+                        dimensions: {
+                            dim1: {
+                                ...validExplore.tables.b.dimensions.dim1,
+                                hidden: true,
+                            },
+                            secret: {
+                                ...validExplore.tables.b.dimensions.dim1,
+                                name: 'secret',
+                                hidden: true,
+                            },
+                        },
+                    },
+                },
+            });
+            const chart = {
+                uuid: 'merged-chart',
+                tableName: 'orders',
+                exploreNames: ['orders', 'payments'],
+                projectUuid: mockProjectUuid,
+                spaceUuid: 'space-uuid',
+                mergeSources: {
+                    sources: [
+                        { id: 'orders', exploreName: 'orders' },
+                        { id: 'payments', exploreName: 'payments' },
+                    ],
+                    joinKey: [],
+                },
+            };
+            const getByIdOrSlug = vi.fn().mockResolvedValue({
+                uuid: 'dashboard-uuid',
+                filters: {
+                    dimensions: [
+                        {
+                            id: 'status',
+                            target: { fieldId: 'a_dim1', tableName: 'a' },
+                            operator: FilterOperator.EQUALS,
+                            values: ['x'],
+                            tileTargets: {
+                                'tile-uuid': {
+                                    fieldId: 'a_dim1',
+                                    tableName: 'a',
+                                    sources: {
+                                        payments: {
+                                            fieldId: 'b_dim1',
+                                            tableName: 'b',
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    ],
+                    metrics: [],
+                    tableCalculations: [],
+                },
+            });
+            const scopedService = new EmbedService({
+                ...EmbedServiceArgumentsMock,
+                dashboardModel: { getByIdOrSlug },
+                savedChartModel: {
+                    getInfoForAvailableFilters: vi
+                        .fn()
+                        .mockResolvedValue([chart]),
+                },
+                projectModel: {
+                    getExploreFromCache: vi.fn(
+                        async (_projectUuid: string, name: string) =>
+                            withHidden(name),
+                    ),
+                },
+                projectService: {
+                    getFilterableDimensionsForExplore: vi
+                        .fn()
+                        .mockResolvedValue([
+                            validExplore.tables.a.dimensions.dim1,
+                        ]),
+                },
+            } as unknown as ConstructorParameters<typeof EmbedService>[0]);
+
+            const result =
+                await scopedService.getAvailableFiltersForSavedQueries(
+                    mockProjectUuid,
+                    embedAccount(FilterInteractivityValues.all),
+                    [{ savedChartUuid: chart.uuid, tileUuid: 'tile-uuid' }],
+                    false,
+                );
+
+            const [, payments] = result.sourcesByTile?.['tile-uuid'] ?? [];
+            expect(payments.hiddenExecutableFieldIds).toContain('b_dim1');
+            expect(payments.hiddenExecutableFieldIds).not.toContain('b_secret');
         });
 
         test('returns no hidden ids when filter interactivity is off', async () => {

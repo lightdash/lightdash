@@ -6,8 +6,6 @@ import {
     type DashboardTab,
     type DashboardTile,
     type Dashboard as IDashboard,
-    type ParametersValuesMap,
-    type ParameterValue,
 } from '@lightdash/common';
 import { Button, Flex, Group, Tabs, Tooltip } from '@mantine/core';
 import { useMergedRef } from '@mantine/hooks';
@@ -41,7 +39,6 @@ import { StickyWithDetection } from '../../components/common/StickyWithDetection
 import EmptyStateNoTiles from '../../components/DashboardTiles/EmptyStateNoTiles';
 import { useIsLauncherMounted } from '../../ee/features/aiCopilot/components/Launcher/useIsLauncherMounted';
 import { useUiStrings } from '../../ee/providers/Embed/useUiStrings';
-import { useActiveTabParameters } from '../../hooks/dashboard/useActiveTabParameters';
 import { useHighlightedTile } from '../../hooks/dashboard/useTileLink';
 import useToaster from '../../hooks/toaster/useToaster';
 import { useProject } from '../../hooks/useProject';
@@ -71,7 +68,6 @@ import { DashboardControlsSummary } from '../dashboardControls/DashboardControls
 import { useParameterBarControls } from '../dashboardControls/useParameterBarControls';
 import { useParameterEditorSelector } from '../dashboardControls/useParameterEditor';
 import addFilterClasses from '../dashboardFilters/AddFilterButton.module.css';
-import { DashboardFiltersBar } from '../dashboardFilters/DashboardFiltersBar';
 import { type EditFiltersVisibility } from '../dashboardFilters/EditFiltersVisibilityControl';
 import GuidedFilterSetupOverlay from '../dashboardFilters/FilterRequirements/GuidedFilterSetupOverlay';
 import {
@@ -108,18 +104,15 @@ import {
     type SnapRest,
     GRID_DESKTOP_COLS,
     EDIT_RESIZE_HANDLES,
-    DEFAULT_RESIZE_HANDLES,
     type ResizeHandle,
     DEFAULT_ROW_HEIGHT,
     EDIT_ACTION_BAR_CLEARANCE,
     FINE_GRID_SCALE,
     FIT_TO_SCREEN_GRID_BOTTOM_PADDING,
     getDashboardLayouts,
-    getLayoutToSaveAfterEdit,
     type DashboardLayouts,
     getResponsiveGridLayoutProps,
     getRowHeightForScale,
-    matchesSavedLayout,
 } from './gridUtils';
 import { ResponsiveGridLayout } from './ResponsiveGridLayout';
 import DraggableTab from './Tab';
@@ -296,18 +289,7 @@ type DashboardTabsProps = {
     isFitToScreenSnapping: boolean;
     gridContainerRef: (element: HTMLDivElement | null) => void;
 
-    // parameters
     hasTilesThatSupportFilters: boolean;
-    parameterValues: ParametersValuesMap;
-    shadowedReservedNames: string[];
-    isParameterLoading: boolean;
-    missingRequiredParameters: string[];
-    pinnedParameters: string[];
-    onParameterChange: (key: string, value: ParameterValue | null) => void;
-    onParameterClearAll: () => void;
-    onParameterPin: (parameterKey: string) => void;
-    parameterOrder: string[];
-    onParameterReorder: (order: string[]) => void;
 };
 
 const DashboardTabs: FC<DashboardTabsProps> = ({
@@ -328,18 +310,7 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
     fitToScreenRowHeight,
     isFitToScreenSnapping,
     gridContainerRef,
-    // parameters
     hasTilesThatSupportFilters,
-    parameterValues,
-    shadowedReservedNames,
-    isParameterLoading,
-    missingRequiredParameters,
-    pinnedParameters,
-    onParameterChange,
-    onParameterClearAll,
-    onParameterPin,
-    parameterOrder,
-    onParameterReorder,
 }) => {
     const gridWrapperRef = useRef<HTMLDivElement>(null);
     const dashboardDispatch = useDashboardDispatch();
@@ -353,20 +324,8 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
     );
     const keepTabsInMemory = dashboardTabsInMemoryFlag?.enabled ?? false;
 
-    const { data: dashboardControlsFlag } = useServerFeatureFlag(
-        FeatureFlags.DashboardControls,
-    );
-    const isDashboardControlsEnabled = dashboardControlsFlag?.enabled === true;
-    const { data: editErgonomicsFlag } = useServerFeatureFlag(
-        FeatureFlags.DashboardEditErgonomics,
-    );
     // Editing gets a grid twice as fine; stored positions stay in base units
-    const isEditErgonomicsFlagOn = editErgonomicsFlag?.enabled === true;
-    const isEditErgonomicsEnabled = isEditMode && isEditErgonomicsFlagOn;
-    const gridScale = isEditErgonomicsEnabled ? FINE_GRID_SCALE : 1;
-    const FiltersBar = isDashboardControlsEnabled
-        ? ControlsBar
-        : DashboardFiltersBar;
+    const gridScale = isEditMode ? FINE_GRID_SCALE : 1;
 
     const [isInteracting, setIsInteracting] = useState(false);
     // Just after a drop, while tiles travel to where the drop put them
@@ -386,21 +345,6 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
             isSnapped,
         );
     }, []);
-
-    const showGridLines =
-        isEditErgonomicsEnabled || (isEditMode && isInteracting);
-
-    const homeRowsRef = useRef(
-        new Map<string, { tabUuid: string | null | undefined; y: number }>(),
-    );
-    useEffect(() => {
-        if (!isEditMode) homeRowsRef.current.clear();
-    }, [isEditMode]);
-
-    const [gridRedraw, setGridRedraw] = useState<{
-        tileUuid: string;
-        layouts: DashboardLayouts;
-    } | null>(null);
 
     const handleUpdateTilesWithScaling = useCallback(
         async (layout: Layout[]) => {
@@ -436,7 +380,7 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
     }, [stopAutoScroll, clearSnapDwell, setShadowSnapped]);
     const handleInteractionStart = useCallback<ItemCallback>(
         (_layout, _before, _after, _placeholder, _event, node) => {
-            if (isEditErgonomicsEnabled) pinGridItem(node);
+            pinGridItem(node);
             setIsInteracting(true);
             startAutoScroll();
             // The grid reports no stop for a press that never moved
@@ -451,7 +395,7 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                 }),
             );
         },
-        [startAutoScroll, endInteraction, isEditErgonomicsEnabled],
+        [startAutoScroll, endInteraction],
     );
     // A press on a tile's drag area that goes nowhere picks the tile
     const handleDragStart = useCallback<ItemCallback>(
@@ -465,7 +409,7 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                 node,
             );
             const pressed = getPointerPosition(event);
-            if (!isEditErgonomicsEnabled || !pressed) return;
+            if (!pressed) return;
             const release = new AbortController();
             const handleRelease = (released: MouseEvent | TouchEvent) => {
                 release.abort();
@@ -484,100 +428,36 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                 signal: release.signal,
             });
         },
-        [handleInteractionStart, isEditErgonomicsEnabled, dashboardDispatch],
+        [handleInteractionStart, dashboardDispatch],
     );
     useEffect(() => {
-        if (!isEditErgonomicsEnabled) {
+        if (!isEditMode) {
             dashboardDispatch(dashboardEditActions.selectTile(null));
         }
-    }, [isEditErgonomicsEnabled, dashboardDispatch]);
+    }, [isEditMode, dashboardDispatch]);
     // The grid reports its whole layout on every stop, with stored overlaps
     // pushed apart, so a gesture that changed nothing must not apply it
     const applyDrop = useCallback(
         (layoutBefore: Layout[], layout: Layout[]) => {
             endInteraction();
             if (!hasLayoutChanged(layoutBefore, layout)) return;
-            if (isEditErgonomicsEnabled) {
-                setSettleMode(
-                    countResizedItems(layoutBefore, layout) <=
-                        MAX_ANIMATED_RESIZES
-                        ? 'positionAndSize'
-                        : 'position',
-                );
-            }
+            setSettleMode(
+                countResizedItems(layoutBefore, layout) <= MAX_ANIMATED_RESIZES
+                    ? 'positionAndSize'
+                    : 'position',
+            );
             void handleUpdateTilesWithScaling(layout);
         },
-        [endInteraction, handleUpdateTilesWithScaling, isEditErgonomicsEnabled],
-    );
-    const settlePushedDrop = useCallback(
-        (layout: Layout[], before: Layout, after: Layout) => {
-            endInteraction();
-            const tiles = dashboardTiles ?? [];
-            const homeRows = homeRowsRef.current;
-            tiles.forEach((tile) => {
-                const homeRow = homeRows.get(tile.uuid);
-                if (!homeRow || homeRow.tabUuid !== tile.tabUuid) {
-                    homeRows.set(tile.uuid, {
-                        tabUuid: tile.tabUuid,
-                        y: tile.y,
-                    });
-                }
-            });
-            const previous = new Map(
-                tiles.map(({ uuid, x, y, w, h }) => [
-                    uuid,
-                    { i: uuid, x, y, w, h },
-                ]),
-            );
-            const layoutToSave = getLayoutToSaveAfterEdit({
-                layout,
-                before,
-                after,
-                gridScale,
-                previous,
-                home: new Map(
-                    [...homeRows].map(([tileUuid, { y }]) => [tileUuid, y]),
-                ),
-            });
-            if (layoutToSave) {
-                const edited = layoutToSave.find((item) => item.i === after.i);
-                if (edited) {
-                    homeRows.set(edited.i, {
-                        tabUuid: tiles.find((tile) => tile.uuid === edited.i)
-                            ?.tabUuid,
-                        y: edited.y,
-                    });
-                }
-                void handleUpdateTiles(layoutToSave);
-                return;
-            }
-            if (
-                !matchesSavedLayout(
-                    convertLayoutToBaseCoordinates(layout, gridScale),
-                    previous,
-                )
-            ) {
-                setGridRedraw({
-                    tileUuid: after.i,
-                    layouts: { lg: layout, md: layout, sm: layout, xs: layout },
-                });
-                requestAnimationFrame(() => setGridRedraw(null));
-            }
-        },
-        [dashboardTiles, endInteraction, gridScale, handleUpdateTiles],
+        [endInteraction, handleUpdateTilesWithScaling],
     );
     const handleResizeStop = useCallback<ItemCallback>(
         (layout, before, after) => {
-            if (!isEditErgonomicsEnabled) {
-                settlePushedDrop(layout, before, after);
-                return;
-            }
             applyDrop(
                 withGridItem(layout, before),
                 resolveDropOverlaps(layout, [after.i], gridScale),
             );
         },
-        [applyDrop, gridScale, isEditErgonomicsEnabled, settlePushedDrop],
+        [applyDrop, gridScale],
     );
     // A slot beside the tile under the pointer, else the empty space under it
     const getDragSnap = useCallback(
@@ -588,7 +468,7 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
             node: HTMLElement,
         ) => {
             const pointer = getPointerPosition(event);
-            if (!isEditErgonomicsEnabled || !pointer) return null;
+            if (!pointer) return null;
             const cols = GRID_DESKTOP_COLS * gridScale;
             const layoutBefore = withGridItem(layout, before);
             const target = getSnapTarget(pointer, before.i);
@@ -613,7 +493,7 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                 }),
             });
         },
-        [isEditErgonomicsEnabled, gridScale],
+        [gridScale],
     );
     // A snap waits for the pointer to rest, so a tile can be dropped as it is
     const getRestedSnap = useCallback<
@@ -739,9 +619,8 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
     const [isFiltersCollapsed, setIsFiltersCollapsed] =
         useState<boolean>(false);
 
-    // Without the edit toolbar there is no visibility switch to stay in sync with
-    const isVisibilitySetByEditToolbar = isEditMode && isEditErgonomicsEnabled;
-    const isFiltersSummaryShown = isVisibilitySetByEditToolbar
+    // In view mode there is no edit toolbar visibility switch to stay in sync with
+    const isFiltersSummaryShown = isEditMode
         ? editFiltersVisibility === 'summary'
         : isFiltersCollapsed;
 
@@ -832,19 +711,16 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
         );
     }, [dashboardTiles, dashboardTabs, isEditMode]);
 
-    const isEditActionBarShown =
-        isEditMode && editErgonomicsFlag?.enabled === true;
     const dashboardGridBottomPadding =
         (fitToScreenRowHeight !== null
             ? FIT_TO_SCREEN_GRID_BOTTOM_PADDING
             : DASHBOARD_GRID_BOTTOM_PADDING +
               scrollToTopBottom -
               SCROLL_TO_TOP_BOTTOM) +
-        (isEditActionBarShown ? EDIT_ACTION_BAR_CLEARANCE : 0);
+        (isEditMode ? EDIT_ACTION_BAR_CLEARANCE : 0);
 
     const canvasZoom = useDashboardSelector(selectCanvasZoom);
     const canvasBackground = useDashboardSelector(selectCanvasBackground);
-    const isCanvasZoomable = isEditMode && editErgonomicsFlag?.enabled === true;
     // Apart from the zoom, so a zoom step keeps the grid's own props stable
     const unzoomedGridProps = useMemo(
         () =>
@@ -863,51 +739,25 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
             ...unzoomedGridProps,
             // Kept at actual size outside editing so leaving edit mode keeps
             // the same grid tree instead of remounting every tile
-            transformScale: isCanvasZoomable
-                ? canvasZoom
-                : editErgonomicsFlag?.enabled === true
-                  ? ACTUAL_SIZE_ZOOM
-                  : undefined,
+            transformScale: isEditMode ? canvasZoom : ACTUAL_SIZE_ZOOM,
             // Only mid-gesture, so the grid still pushes stored overlaps apart
-            allowOverlap: isEditErgonomicsEnabled && isInteracting,
-            resizeHandles: isEditErgonomicsEnabled
-                ? EDIT_RESIZE_HANDLES
-                : DEFAULT_RESIZE_HANDLES,
+            allowOverlap: isEditMode && isInteracting,
+            resizeHandles: EDIT_RESIZE_HANDLES,
         }),
-        [
-            unzoomedGridProps,
-            isCanvasZoomable,
-            canvasZoom,
-            editErgonomicsFlag?.enabled,
-            isEditErgonomicsEnabled,
-            isInteracting,
-        ],
+        [unzoomedGridProps, isEditMode, canvasZoom, isInteracting],
     );
     const layoutsByTab = useMemo(() => {
         const map = new Map<string, DashboardLayouts>();
         for (const [tabUuid, tiles] of tilesByTab) {
-            map.set(
-                tabUuid,
-                gridRedraw &&
-                    tiles.some((tile) => tile.uuid === gridRedraw.tileUuid)
-                    ? gridRedraw.layouts
-                    : getDashboardLayouts(tiles, isEditMode, gridScale),
-            );
+            map.set(tabUuid, getDashboardLayouts(tiles, isEditMode, gridScale));
         }
         return map;
-    }, [tilesByTab, isEditMode, gridScale, gridRedraw]);
+    }, [tilesByTab, isEditMode, gridScale]);
 
     // Layouts for non-tabbed dashboards (single grid with all tiles)
     const allTilesLayouts = useMemo(
-        () =>
-            gridRedraw && !tabsEnabled
-                ? gridRedraw.layouts
-                : getDashboardLayouts(
-                      visibleTiles ?? [],
-                      isEditMode,
-                      gridScale,
-                  ),
-        [visibleTiles, isEditMode, gridScale, gridRedraw, tabsEnabled],
+        () => getDashboardLayouts(visibleTiles ?? [], isEditMode, gridScale),
+        [visibleTiles, isEditMode, gridScale],
     );
 
     const activeLayout =
@@ -1032,34 +882,23 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
         ],
     );
 
-    const activeTiles = useMemo(
-        () => dashboardTiles?.filter(isActiveTile),
-        [dashboardTiles, isActiveTile],
-    );
-    const activeTabParameters = useActiveTabParameters(activeTiles);
-
     // Collapsed summary values
     const totalFiltersCount =
         dashboardFilters.dimensions.length +
         dashboardTemporaryFilters.dimensions.length;
     const parameterBar = useParameterBarControls();
     const isParameterViewer = useParameterEditorSelector((c) => c.isViewer);
-    // With the controls, the pills the bar shows
-    const totalParametersCount = isDashboardControlsEnabled
-        ? parameterBar.entries.filter(
-              ({ control }) => !(isParameterViewer && control.hidden),
-          ).length
-        : Object.keys(activeTabParameters).length;
+    // The pills the bar shows
+    const totalParametersCount = parameterBar.entries.filter(
+        ({ control }) => !(isParameterViewer && control.hidden),
+    ).length;
 
     const currentTabHasTiles = !!dashboardTiles?.some((tile) =>
         isActiveTile(tile),
     );
-    const isCanvasFilled =
-        isEditErgonomicsEnabled && !!hasDashboardTiles && currentTabHasTiles;
     // An empty tab shows its empty state, not a strip of grid above it
-    const isGridDrawn = isEditErgonomicsEnabled
-        ? isCanvasFilled
-        : showGridLines;
+    const isCanvasFilled =
+        isEditMode && !!hasDashboardTiles && currentTabHasTiles;
 
     const handleChangeTab = useCallback(
         (tab: DashboardTab) => {
@@ -1460,9 +1299,6 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                                                 handleToggleTabHidden
                                             }
                                             setDeletingTab={setDeletingTab}
-                                            hasQuietActions={
-                                                isDashboardControlsEnabled
-                                            }
                                         />
                                     ))}
 
@@ -1505,9 +1341,6 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                                 <div className={styles.filtersBar}>
                                     {isFiltersSummaryShown ? (
                                         <DashboardControlsSummary
-                                            isControlsEnabled={
-                                                isDashboardControlsEnabled
-                                            }
                                             filtersCount={totalFiltersCount}
                                             parametersCount={
                                                 totalParametersCount
@@ -1516,8 +1349,7 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                                                 isDateZoomDisabled ||
                                                 isDateZoomRefusedOnAllChartTiles
                                                     ? null
-                                                    : isDashboardControlsEnabled &&
-                                                        !dateZoomGranularity
+                                                    : !dateZoomGranularity
                                                       ? // As the bar's button: the name alone with no grain
                                                         ''
                                                       : getDateZoomSummaryLabel(
@@ -1526,7 +1358,7 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                                                         )
                                             }
                                             onExpand={() =>
-                                                isVisibilitySetByEditToolbar
+                                                isEditMode
                                                     ? onEditFiltersVisibilityChange(
                                                           'all',
                                                       )
@@ -1536,7 +1368,7 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                                             }
                                         />
                                     ) : (
-                                        <FiltersBar
+                                        <ControlsBar
                                             isEditMode={isEditMode}
                                             activeTabUuid={activeTab?.uuid}
                                             hasTilesThatSupportFilters={
@@ -1545,34 +1377,11 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                                             hasDashboardTiles={
                                                 !!hasDashboardTiles
                                             }
-                                            parameters={activeTabParameters}
-                                            shadowedReservedNames={
-                                                shadowedReservedNames
-                                            }
-                                            parameterValues={parameterValues}
-                                            onParameterChange={
-                                                onParameterChange
-                                            }
-                                            onParameterClearAll={
-                                                onParameterClearAll
-                                            }
-                                            isParameterLoading={
-                                                isParameterLoading
-                                            }
-                                            missingRequiredParameters={
-                                                missingRequiredParameters
-                                            }
-                                            pinnedParameters={pinnedParameters}
-                                            onParameterPin={onParameterPin}
-                                            parameterOrder={parameterOrder}
-                                            onParameterReorder={
-                                                onParameterReorder
-                                            }
                                             isDateZoomDisabled={
                                                 isDateZoomDisabled
                                             }
                                             onCollapse={() =>
-                                                isVisibilitySetByEditToolbar
+                                                isEditMode
                                                     ? onEditFiltersVisibilityChange(
                                                           'summary',
                                                       )
@@ -1603,7 +1412,7 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                             ref={mergedGridWrapperRef}
                             className={[
                                 styles.tabGridContainer,
-                                isGridDrawn ? styles.gridLines : undefined,
+                                isCanvasFilled ? styles.gridLines : undefined,
                                 isInteracting
                                     ? styles.gridInteracting
                                     : undefined,
@@ -1622,19 +1431,13 @@ const DashboardTabs: FC<DashboardTabsProps> = ({
                             ]
                                 .filter(Boolean)
                                 .join(' ')}
-                            data-edit-canvas={
-                                isEditErgonomicsEnabled ? true : undefined
-                            }
-                            // In view too, so entering edit moves no tile
-                            data-grip-room={isEditErgonomicsFlagOn || undefined}
+                            data-edit-canvas={isEditMode ? true : undefined}
                             data-canvas-background={
-                                isEditErgonomicsEnabled
-                                    ? canvasBackground
-                                    : undefined
+                                isEditMode ? canvasBackground : undefined
                             }
                             data-fill-window={isCanvasFilled || undefined}
                             // oxlint-disable-next-line lightdash-ui/no-inline-style-prop
-                            style={isGridDrawn ? canvasStyles : undefined}
+                            style={isCanvasFilled ? canvasStyles : undefined}
                         >
                             {tabsEnabled
                                 ? visibleTabs

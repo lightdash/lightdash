@@ -76,6 +76,7 @@ import { BaseService } from '../BaseService';
 import { resolveDataAppVizBinding } from '../CoderService/dataAppVizBinding';
 import type { QuerySourceService } from '../QuerySourceService/QuerySourceService';
 import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
+import type { UserAccessControlOverrides } from '../UserAttributesService/UserAttributeUtils';
 import { ComposerRunBinding } from './ComposerRunBinding';
 import {
     applyCallerParametersToComposerNodes,
@@ -128,6 +129,7 @@ type ComposerTileRunRequest = Pick<
 > & {
     context: ComposerChartRunContext;
     dateZoom: DateZoom | null;
+    attributeOverrides: UserAccessControlOverrides;
     dashboardState:
         | ({ type: 'request' } & Pick<
               ComposerChartRunRequest,
@@ -261,10 +263,10 @@ export class ComposerChartService extends BaseService {
         ) {
             throw new ForbiddenError(
                 {
-                    view: "You don't have permission to view this composer chart",
-                    create: "You don't have permission to save composer charts here",
-                    update: "You don't have permission to save composer charts here",
-                    delete: "You don't have permission to delete this composer chart",
+                    view: "You don't have permission to view this fusion query",
+                    create: "You don't have permission to save fusion queries here",
+                    update: "You don't have permission to save fusion queries here",
+                    delete: "You don't have permission to delete this fusion query",
                 }[action],
             );
         }
@@ -358,7 +360,7 @@ export class ComposerChartService extends BaseService {
             vizSchema === undefined
         ) {
             throw new ParameterError(
-                'Composer chart chartConfig must reference a custom chart type',
+                'Fusion query chartConfig must reference a custom chart type',
             );
         }
         const columnsWith = (fieldType: FieldType) =>
@@ -546,7 +548,7 @@ export class ComposerChartService extends BaseService {
             return { type: 'space', spaceUuid };
         }
         throw new ParameterError(
-            'A composer chart requires a dashboardUuid or a spaceUuid',
+            'A fusion query requires a dashboardUuid or a spaceUuid',
         );
     }
 
@@ -602,7 +604,7 @@ export class ComposerChartService extends BaseService {
             : data.owner;
         if (!owner) {
             throw new ParameterError(
-                `Composer chart "${data.slug}" must belong to a dashboard or a space`,
+                `Fusion query "${data.slug}" must belong to a dashboard or a space`,
             );
         }
         const { pipeline, chart } = await this.authorizeWrite(
@@ -669,7 +671,7 @@ export class ComposerChartService extends BaseService {
             case 'space':
                 if (liveOwner.type === 'dashboard') {
                     throw new NotSupportedError(
-                        'This composer chart belongs to a space, so a dashboard write cannot change it',
+                        'This fusion query belongs to a space, so a dashboard write cannot change it',
                     );
                 }
                 if (liveOwner.spaceUuid === owner.spaceUuid) return owner;
@@ -678,7 +680,7 @@ export class ComposerChartService extends BaseService {
                 return assertUnreachable(owner, 'Unknown composer chart owner');
         }
         throw new ConflictError(
-            'This composer chart moved or was deleted. Reload and try again.',
+            'This fusion query moved or was deleted. Reload and try again.',
         );
     }
 
@@ -691,7 +693,7 @@ export class ComposerChartService extends BaseService {
         const { projectUuid: chartProjectUuid, owner } =
             await this.composerChartModel.getOwner(composerChartUuid);
         if (chartProjectUuid !== projectUuid) {
-            throw new NotFoundError('Composer chart not found');
+            throw new NotFoundError('Fusion query not found');
         }
         const { organizationUuid } = await this.assertChartPermission(
             account,
@@ -702,7 +704,7 @@ export class ComposerChartService extends BaseService {
         ).catch((error: unknown) => {
             // Its space is deleted: a tile shows this, so name no space
             if (error instanceof NotFoundError) {
-                throw new NotFoundError('Composer chart not found');
+                throw new NotFoundError('Fusion query not found');
             }
             throw error;
         });
@@ -729,7 +731,7 @@ export class ComposerChartService extends BaseService {
         const { projectUuid: chartProjectUuid, owner } =
             await this.composerChartModel.getOwner(composerChartUuid);
         if (chartProjectUuid !== projectUuid) {
-            throw new NotFoundError('Composer chart not found');
+            throw new NotFoundError('Fusion query not found');
         }
         await this.assertChartPermission(
             account,
@@ -743,7 +745,7 @@ export class ComposerChartService extends BaseService {
                 return owner.spaceUuid;
             case 'dashboard':
                 throw new ParameterError(
-                    'This composer chart belongs to a dashboard. Change it from that dashboard.',
+                    'This fusion query belongs to a dashboard. Change it from that dashboard.',
                 );
             default:
                 return assertUnreachable(owner, 'Unknown composer chart owner');
@@ -759,7 +761,7 @@ export class ComposerChartService extends BaseService {
     ): Promise<ComposerChart> {
         const name = data.name?.trim();
         if (name === '') {
-            throw new ParameterError('Composer chart name is required');
+            throw new ParameterError('Fusion query name is required');
         }
         const spaceUuid = await this.assertCanWriteSpaceChart(
             account,
@@ -806,7 +808,7 @@ export class ComposerChartService extends BaseService {
         const deleted =
             await this.composerChartModel.getDeleted(composerChartUuid);
         if (deleted.projectUuid !== projectUuid) {
-            throw new NotFoundError('Deleted composer chart not found');
+            throw new NotFoundError('Deleted fusion query not found');
         }
         const isAdmin = this.createAuditedAbility(account).can(
             'manage',
@@ -832,7 +834,7 @@ export class ComposerChartService extends BaseService {
                 };
             case 'dashboard':
                 throw new ParameterError(
-                    'This composer chart belongs to a dashboard. You can only restore or delete it with that dashboard.',
+                    'This fusion query belongs to a dashboard. You can only restore or delete it with that dashboard.',
                 );
             default:
                 return assertUnreachable(
@@ -984,7 +986,7 @@ export class ComposerChartService extends BaseService {
         { tx }: { tx?: Knex } = {},
     ): Promise<void> {
         if (targetSpaceUuid === null) {
-            throw new ParameterError('A composer chart must stay in a space');
+            throw new ParameterError('A fusion query must stay in a space');
         }
         const sourceSpaceUuid = await this.assertCanMoveToSpace(
             account,
@@ -1247,6 +1249,7 @@ export class ComposerChartService extends BaseService {
             invalidateCache: request.invalidateCache,
             context,
             dateZoom: request.dateZoom ?? null,
+            attributeOverrides: {},
             dashboardState: {
                 type: 'request',
                 dashboardFilters: request.dashboardFilters,
@@ -1281,11 +1284,13 @@ export class ComposerChartService extends BaseService {
             ComposerChartRunRequest,
             'dashboardUuid' | 'tileUuid' | 'invalidateCache'
         >,
+        attributeOverrides: UserAccessControlOverrides,
     ): Promise<ComposerChartRunResults> {
         return this.runOnTile(account, projectUuid, composerChartUuid, {
             ...tile,
             context: QueryExecutionContext.AI,
             dateZoom: null,
+            attributeOverrides,
             dashboardState: { type: 'saved' },
         });
     }
@@ -1296,12 +1301,14 @@ export class ComposerChartService extends BaseService {
         projectUuid: UUID,
         body: ExecuteComposerChartRequest,
         context: ComposerChartViewRunContext,
+        attributeOverrides: UserAccessControlOverrides = {},
     ): Promise<ComposerChartRunResults> {
         const request = parseExecuteComposerChartRequest(body);
         return this.runBound(account, projectUuid, {
             resolve: () => this.resolveChartRun(account, projectUuid, request),
             context,
             invalidateCache: request.invalidateCache,
+            attributeOverrides,
         });
     }
 
@@ -1321,7 +1328,7 @@ export class ComposerChartService extends BaseService {
                 { projectUuid },
             );
             throw new NotSupportedError(
-                `This composer chart belongs to the dashboard "${dashboard.name}" (${dashboard.uuid}). Run it through its tile on that dashboard.`,
+                `This fusion query belongs to the dashboard "${dashboard.name}" (${dashboard.uuid}). Run it through its tile on that dashboard.`,
             );
         }
         const chart = await this.composerChartModel.get(composerChartUuid);
@@ -1365,6 +1372,7 @@ export class ComposerChartService extends BaseService {
                 ),
             context: request.context,
             invalidateCache: request.invalidateCache,
+            attributeOverrides: request.attributeOverrides,
         });
     }
 
@@ -1387,7 +1395,7 @@ export class ComposerChartService extends BaseService {
             throw new FeatureNotEnabledError(FeatureFlags.ComposerCharts);
         }
         const notOnTile = new ForbiddenError(
-            'This composer chart is not on that dashboard tile',
+            'This fusion query is not on that dashboard tile',
         );
         const dashboard = await this.dashboardModel
             .getByIdOrSlug(request.dashboardUuid, { projectUuid })
@@ -1469,10 +1477,12 @@ export class ComposerChartService extends BaseService {
             resolve,
             context,
             invalidateCache,
+            attributeOverrides,
         }: {
             resolve: () => Promise<ComposerResolvedRun>;
             context: ComposerBoundRunContext;
             invalidateCache: boolean;
+            attributeOverrides: UserAccessControlOverrides;
         },
     ): Promise<ComposerChartRunResults> {
         // Tagged before resolving so access errors carry the chart kind
@@ -1510,6 +1520,11 @@ export class ComposerChartService extends BaseService {
                     binding,
                     context,
                     invalidateCache,
+                    userAttributeOverrides:
+                        attributeOverrides.userAttributeOverrides ?? {},
+                    intrinsicUserAttributeOverrides:
+                        attributeOverrides.intrinsicUserAttributeOverrides ??
+                        null,
                 }),
         );
         const queryUuidOf = (nodeId: string | null) =>

@@ -1,5 +1,5 @@
 /**
- * The limits an admin can lower on a live data source, as rows of a form from
+ * The limits an admin can lower on a live source, as rows of a form from
  * the smallest span to the largest: concurrency, calls a second where the
  * integration limits it, then one per time window, with a daily one on every
  * integration.

@@ -94,7 +94,7 @@ export const toGithubError = (
     }
     if (response.status === 401) {
         return new WarehouseConnectionError(
-            `GitHub rejected the token${detail}. Create a new personal access token and update this live data source.`,
+            `GitHub rejected the token${detail}. Create a new personal access token and update this live source.`,
         );
     }
     if (response.status === 403 || response.status === 404) {

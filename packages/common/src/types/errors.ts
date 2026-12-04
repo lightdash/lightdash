@@ -1,3 +1,4 @@
+/* eslint-disable max-classes-per-file */
 import {
     AI_ACCESS_REFUSED_CODE,
     getAiAccessRefusalAction,
@@ -6,7 +7,6 @@ import {
     type AiAccessRefusal,
     type AiAccessRefusalReason,
 } from './aiPrincipal';
-/* eslint-disable max-classes-per-file */
 import { type AnyType } from './any';
 import { type DbtLog } from './job';
 import { MOBILE_ORG_DISABLED_CODE } from './mobileSignIn';
@@ -461,7 +461,7 @@ export class ExploreSplitError extends NotFoundError {
     }
 }
 
-/** A saved chart's explore is a live data source explore an admin switched off. */
+/** A saved chart's explore is a live source explore an admin switched off. */
 export class LiveExploreSwitchedOffError extends NotFoundError {
     constructor({
         exploreName,

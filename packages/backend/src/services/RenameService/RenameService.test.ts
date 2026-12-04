@@ -413,9 +413,8 @@ describe('bulk model rename discovery', () => {
                                 filters.exploreNames.includes(c.tableName)),
                     ),
             ),
-            get: vi.fn(
-                async (uuid: string) =>
-                    persistedCharts.find((c) => c.uuid === uuid)!,
+            get: vi.fn(async (uuid: string) =>
+                persistedCharts.find((c) => c.uuid === uuid)!,
             ),
             createVersion: vi.fn(
                 async (uuid: string, updated: SavedChartDAO) => {

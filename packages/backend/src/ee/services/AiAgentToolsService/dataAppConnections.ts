@@ -16,7 +16,7 @@ const describeUnusableSlug = (
         case 'not_found':
             return `"${lookup.slug}" was not found in this project`;
         case 'live_source':
-            return `"${lookup.slug}" is a live data source, which data apps can't use`;
+            return `"${lookup.slug}" is a live source, which data apps can't use`;
         case 'not_linkable':
             return `"${lookup.slug}" is not available for you to link to data apps`;
         default:

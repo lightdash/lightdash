@@ -1,4 +1,3 @@
-import { FeatureFlags } from '@lightdash/common';
 import {
     Box,
     Button,
@@ -21,7 +20,6 @@ import {
 } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
 import { useNavBarMenuProps } from '../../components/NavBar/NavBarPortalContext';
-import { useServerFeatureFlag } from '../../hooks/useServerOrClientFeatureFlag';
 import useTracking from '../../providers/Tracking/useTracking';
 import { EventName } from '../../types/Events';
 import { isSignInIdle, isWaitingForScan } from './isSignInIdle';
@@ -43,6 +41,7 @@ import {
 } from './upsell/getMobileUpsell';
 import { MobileUpsellFrame } from './upsell/MobileUpsellFrame';
 import { type MobilePitchDismissReason } from './upsell/pitchDismiss';
+import { useIsMobileSignInOffered } from './useIsMobileSignInOffered';
 import {
     useMobileSignInCode,
     type MobileSignInPhase,
@@ -266,10 +265,8 @@ export const MobileSignInMenu: FC<{
         focusAfterDismiss.current = focusNext;
         dismiss();
     };
-    const { data: mobileAppAccessFlag } = useServerFeatureFlag(
-        FeatureFlags.MobileAppAccess,
-    );
-    if (!mobileAppAccessFlag?.enabled || dismissed) return null;
+    const isOffered = useIsMobileSignInOffered();
+    if (!isOffered) return null;
     return (
         <MobileSignInPopover
             withLabel={withLabel}

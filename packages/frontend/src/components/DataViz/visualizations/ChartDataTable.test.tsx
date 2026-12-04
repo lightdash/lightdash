@@ -1,9 +1,10 @@
-import { type RawResultRow } from '@lightdash/common';
+import { DimensionType, type RawResultRow } from '@lightdash/common';
 import { ColumnGrouping } from '@tanstack/react-table';
 import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BaseResultsRunner } from '../../../features/queryRunner/BaseResultsRunner';
+import { SqlChartResultsRunner } from '../../../features/sqlRunner/runners/SqlRunnerResultsRunnerFrontend';
 import { renderWithProviders } from '../../../testing/testUtils';
 import { ChartDataTable } from './ChartDataTable';
 import { Table } from './Table';
@@ -36,6 +37,7 @@ describe('wide SQL results', () => {
             if (compact) {
                 const runner = new BaseResultsRunner({
                     fields: [],
+                    columnTypes: {},
                     columnNames,
                     rows,
                     runPivotQuery: vi.fn(),
@@ -112,6 +114,34 @@ describe('wide SQL results', () => {
         expect(table).not.toHaveAttribute('aria-colcount');
         expect(within(table).getByText('value_field_0')).toBeInTheDocument();
         expect(within(table).getByText('value_field_99')).toBeInTheDocument();
+    });
+
+    it('shows date columns without a time and keeps timestamps', () => {
+        const midnight = '2024-05-25T00:00:00.000Z';
+        const runner = new SqlChartResultsRunner({
+            pivotChartData: {
+                queryUuid: undefined,
+                fileUrl: undefined,
+                results: [{ day: midnight, created_at: midnight }],
+                indexColumn: undefined,
+                valuesColumns: [],
+                columns: [],
+                columnCount: undefined,
+            },
+            originalColumns: {
+                day: { reference: 'day', type: DimensionType.DATE },
+                created_at: {
+                    reference: 'created_at',
+                    type: DimensionType.TIMESTAMP,
+                },
+            },
+        });
+        renderWithProviders(
+            <Table resultsRunner={runner} columnsConfig={{}} />,
+        );
+        expect(
+            screen.getAllByRole('cell').map((cell) => cell.textContent),
+        ).toEqual(['2024-05-25', midnight]);
     });
 });
 

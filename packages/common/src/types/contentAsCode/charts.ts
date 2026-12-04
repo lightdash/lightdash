@@ -57,7 +57,9 @@ export type DataAppVizChartConfigAsCode = {
  * TSOA cannot resolve Exclude over object unions, which corrupts the
  * generated chart-as-code JSON schema. Keep in sync with ChartConfig.
  */
-export type ChartAsCodeConfig<CustomChartConfig = DataAppVizChartConfigAsCode> =
+export type ChartAsCodeConfig<
+    CustomChartConfig = DataAppVizChartConfigAsCode,
+> =
     | BigNumberConfig
     | CartesianChartConfig
     | CustomVisConfig

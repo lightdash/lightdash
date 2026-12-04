@@ -10,27 +10,21 @@ import GlobalState from '../../globalState';
 
 const execAsync = promisify(exec);
 
+const openers: Partial<Record<NodeJS.Platform, string>> = {
+    darwin: 'open',
+    win32: 'start',
+};
+
 export const openBrowser = async (url: string): Promise<boolean> => {
     const childEnv =
         getAgentConnectionSelection() !== null
             ? await getAgentConnectionChildEnvironment()
             : null;
     try {
-        const { platform } = process;
-
-        if (platform === 'darwin') {
-            if (childEnv !== null)
-                await execAsync(`open "${url}"`, { env: childEnv });
-            else await execAsync(`open "${url}"`);
-        } else if (platform === 'win32') {
-            if (childEnv !== null)
-                await execAsync(`start "${url}"`, { env: childEnv });
-            else await execAsync(`start "${url}"`);
-        } else {
-            if (childEnv !== null)
-                await execAsync(`xdg-open "${url}"`, { env: childEnv });
-            else await execAsync(`xdg-open "${url}"`);
-        }
+        const opener = openers[process.platform] ?? 'xdg-open';
+        if (childEnv !== null)
+            await execAsync(`${opener} "${url}"`, { env: childEnv });
+        else await execAsync(`${opener} "${url}"`);
         return true;
     } catch (error) {
         GlobalState.debug(`> Could not open browser automatically: ${error}`);

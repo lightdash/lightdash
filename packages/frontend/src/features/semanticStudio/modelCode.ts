@@ -25,7 +25,7 @@ const STUDIO_VIEWS = [
     'workspaces',
 ] as const;
 export type StudioView = (typeof STUDIO_VIEWS)[number];
-export const MODEL_TABS = [
+const MODEL_TABS = [
     'fields',
     'lineage',
     'pre-aggregates',
@@ -81,7 +81,23 @@ export const findFieldLine = (
     return index === -1 ? null : index + 1;
 };
 
-const indentOf = (line: string) => line.length - line.trimStart().length;
+/** How many lines in model YAML could define a field of this name; more than one means the name alone does not say which. */
+export const countFieldLines = (content: string, fieldName: string): number => {
+    const definitions = new Set(
+        [fieldName, `"${fieldName}"`, `'${fieldName}'`].flatMap((name) => [
+            `- name: ${name}`,
+            `name: ${name}`,
+            `${name}:`,
+        ]),
+    );
+    return content
+        .split('\n')
+        .filter(
+            (line) => line !== line.trimStart() && definitions.has(line.trim()),
+        ).length;
+};
+
+export const indentOf = (line: string) => line.length - line.trimStart().length;
 
 /** The 1-based lines of a field's whole definition in model YAML: its line and all nested under it. */
 export const findFieldBlock = (

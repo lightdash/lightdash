@@ -1,18 +1,19 @@
 import { AppShell, Box, Tooltip, UnstyledButton } from '@mantine/core';
+import { useHotkeys } from '@mantine/hooks';
 import { IconSearch } from '@tabler/icons-react';
 import { Fragment, useMemo, useState, type FC } from 'react';
-import { Link, useLocation } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
+import { useAskAiSidebarItem } from '../../ee/features/aiCopilot/hooks/useAskAiSidebarItem';
 import { SidebarSetupGuide } from '../../ee/features/homepageBuilder/blocks/setupGuide/SidebarSetupGuide';
 import { MobileSignInDisclosureContext } from '../../features/mobile/mobileSignInDisclosure';
 import { MobileSignInMenu } from '../../features/mobile/MobileSignInMenu';
 import Omnibar from '../../features/omnibar';
 import { useFavorites } from '../../hooks/favorites/useFavorites';
 import useApp from '../../providers/App/useApp';
-import { useModKeyLabel } from '../common/Dashboard/useShortcutHints';
+import useFullscreen from '../../providers/Fullscreen/useFullscreen';
 import MantineIcon from '../common/MantineIcon';
 import { getActiveFavoriteUuid } from '../NavBar/favoriteItems';
 import HeadwayMenuItem from '../NavBar/HeadwayMenuItem';
-import HelpMenu from '../NavBar/HelpMenu';
 import { NavBarLogo } from '../NavBar/NavBarLogo';
 import { NavBarPortalContext } from '../NavBar/NavBarPortalContext';
 import { NavLayoutContext } from '../NavBar/NavLayoutContext';
@@ -24,6 +25,7 @@ import classes from './AppSidebar.module.css';
 import {
     APP_SIDEBAR_ID,
     getActiveAppSidebarItem,
+    getAppSidebarItemUrl,
 } from './appSidebarNavigation';
 import { SidebarFavorites } from './SidebarFavorites';
 import { SidebarLearnCard } from './SidebarLearnCard';
@@ -31,9 +33,18 @@ import { SidebarMenuTrigger } from './SidebarMenuTrigger';
 import { SidebarNavLink } from './SidebarNavLink';
 import { SidebarSection } from './SidebarSection';
 import { SidebarSettingsLink } from './SidebarSettingsLink';
+import { SidebarShortcutHint } from './SidebarShortcutHint';
+import {
+    formatSidebarShortcutLabel,
+    SIDEBAR_ITEM_SHORTCUTS,
+    SIDEBAR_SHORTCUTS,
+    toSidebarHotkeyItem,
+    useSidebarShortcutLabel,
+} from './sidebarShortcuts';
 import { useAppSidebarSections } from './useAppSidebarSections';
 import { useFoldAnimation } from './useFoldAnimation';
 import { useRelocationAnimation } from './useRelocationAnimation';
+import { useSidebarShortcutHints } from './useSidebarShortcutHints';
 
 type Props = {
     projectUuid: string | undefined;
@@ -66,8 +77,37 @@ export const AppSidebar: FC<Props> = ({
     const footerRef = useRelocationAnimation<HTMLDivElement>(isCollapsed);
     const topRef = useRelocationAnimation<HTMLDivElement>(isCollapsed);
     const fold = useFoldAnimation(isFoldedByPage);
-    const modKey = useModKeyLabel();
-    const searchShortcut = modKey === '⌘' ? '⌘K' : `${modKey} K`;
+    const searchShortcut = formatSidebarShortcutLabel(
+        useSidebarShortcutLabel(SIDEBAR_SHORTCUTS.search),
+    );
+    const { isFullscreen } = useFullscreen();
+    const navigate = useNavigate();
+    const askAi = useAskAiSidebarItem({
+        projectUuid,
+        askAiUrl:
+            projectUuid && projectUrlIdentifier
+                ? getAppSidebarItemUrl('askAi', {
+                      projectUuid,
+                      projectUrlIdentifier,
+                  })
+                : '/',
+    });
+    useSidebarShortcutHints();
+    useHotkeys(
+        sections
+            .flatMap((section) => section.items)
+            .map((item) =>
+                toSidebarHotkeyItem(
+                    SIDEBAR_ITEM_SHORTCUTS[item.key],
+                    item.key === 'askAi'
+                        ? askAi.onShortcut
+                        : () => {
+                              item.onClick?.();
+                              void navigate(item.to);
+                          },
+                ),
+            ),
+    );
     const homeUrl = projectUrlIdentifier
         ? `/projects/${projectUrlIdentifier}/home`
         : '/';
@@ -107,6 +147,13 @@ export const AppSidebar: FC<Props> = ({
                         className={classes.foldAwayCover}
                         aria-hidden
                     />
+                    {/* Fullscreen slides the sidebar away, edge and all. */}
+                    {!isFullscreen && (
+                        <SidebarShortcutHint
+                            shortcut={SIDEBAR_SHORTCUTS.toggleSidebar}
+                            placement="edge"
+                        />
+                    )}
                     <Box ref={fold.content} className={classes.content}>
                         <Box ref={topRef} className={classes.top}>
                             <Box className={classes.header}>
@@ -135,6 +182,9 @@ export const AppSidebar: FC<Props> = ({
                                                     tooltip={`Search (${searchShortcut})`}
                                                     isTooltipShown
                                                     isActive={false}
+                                                    shortcut={
+                                                        SIDEBAR_SHORTCUTS.search
+                                                    }
                                                     label="Search"
                                                     aria-label="Search content and settings"
                                                     data-relocation-key="search"
@@ -164,6 +214,12 @@ export const AppSidebar: FC<Props> = ({
                                                         <MantineIcon
                                                             icon={IconSearch}
                                                         />
+                                                        <SidebarShortcutHint
+                                                            shortcut={
+                                                                SIDEBAR_SHORTCUTS.search
+                                                            }
+                                                            placement="control"
+                                                        />
                                                     </UnstyledButton>
                                                 </Tooltip>
                                             )
@@ -172,7 +228,7 @@ export const AppSidebar: FC<Props> = ({
                                 )}
                             </Box>
                         </Box>
-                        <Box className={classes.scroll}>
+                        <Box className={classes.scroll} data-tour="nav-sidebar">
                             {sections.map((section) => (
                                 <Fragment key={section.key}>
                                     <SidebarSection
@@ -192,12 +248,19 @@ export const AppSidebar: FC<Props> = ({
                                                     isActive={
                                                         item.key === activeItem
                                                     }
+                                                    shortcut={
+                                                        SIDEBAR_ITEM_SHORTCUTS[
+                                                            item.key
+                                                        ]
+                                                    }
                                                     label={item.label}
                                                     leftSection={item.icon}
                                                     rightSection={item.status}
                                                     onClick={
-                                                        item.onClick ??
-                                                        undefined
+                                                        item.key === 'askAi'
+                                                            ? askAi.onClick
+                                                            : (item.onClick ??
+                                                              undefined)
                                                     }
                                                     data-tour-nav={item.tourNav}
                                                 />
@@ -241,17 +304,16 @@ export const AppSidebar: FC<Props> = ({
                                 <SidebarSettingsLink
                                     isSidebarCollapsed={isCollapsed}
                                 />
-                                <HelpMenu />
-                                {isHeadwayEnabled && projectUuid && (
-                                    <HeadwayMenuItem
-                                        projectUuid={projectUuid}
-                                    />
-                                )}
                                 <Box className={classes.account}>
                                     <MobileSignInMenu
                                         sourceProjectUuid={projectUuid ?? null}
                                     />
                                     <UserMenu />
+                                    {isHeadwayEnabled && projectUuid && (
+                                        <HeadwayMenuItem
+                                            projectUuid={projectUuid}
+                                        />
+                                    )}
                                     {projectUuid && (
                                         <NotificationsMenu
                                             projectUuid={projectUuid}

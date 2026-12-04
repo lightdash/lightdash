@@ -146,6 +146,11 @@ describe('ParameterControlPopover', () => {
         ).toBeInTheDocument();
     });
 
+    it("says nothing to a viewer, whose clear goes back to the dashboard's value", () => {
+        render({ isViewer: true });
+        expect(screen.queryByText(/^If cleared,/)).toBeNull();
+    });
+
     it('says each tile keeps its own value when no key has a default', () => {
         render({
             control: control({ label: 'Currency', value: 'EUR' }),
@@ -222,21 +227,69 @@ describe('ParameterControlPopover', () => {
 
     it('gives a viewer the value only: no rename, count or settings', () => {
         render({ isViewer: true });
-        for (const name of [/^Settings/, /^Rename$/])
+        for (const name of [/^Settings/, /^Rename/])
             expect(screen.queryByRole('button', { name })).toBeNull();
         expect(screen.queryByText(/^Sets/)).toBeNull();
+        expect(screen.getByText('Region')).toBeInTheDocument();
+    });
+
+    it('renames from the name itself, with no pencil, and gives it focus back', async () => {
+        const { user } = render();
+        expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+        await user.click(screen.getByRole('button', { name: 'Rename Region' }));
+        expect(screen.getByRole('textbox', { name: 'Name' })).toHaveFocus();
+        await user.keyboard('{Escape}');
+        expect(
+            screen.getByRole('button', { name: 'Rename Region' }),
+        ).toHaveFocus();
+    });
+
+    it("shows the parameter's description as an info icon after the name", () => {
+        render({
+            input: {
+                ...region,
+                definition: {
+                    ...region.definition,
+                    description: 'Sales region',
+                },
+            },
+        });
+        expect(
+            screen.getByRole('button', { name: 'Sales region' }),
+        ).toBeInTheDocument();
+    });
+
+    it('says nothing about being hidden in the header', () => {
+        render({ control: control({ hidden: true }) });
+        expect(screen.queryByText('Hidden from viewers')).toBeNull();
+    });
+
+    it('opens Settings from the header cog, named with its section, and Back focuses it', async () => {
+        const { user } = render({ control: control({ sectionId: 'market' }) });
+        const cog = screen.getByRole('button', { name: 'Settings: Market' });
+        expect(cog).not.toHaveTextContent('Settings');
+        await user.click(cog);
+        expect(screen.getByRole('button', { name: 'Back' })).toHaveFocus();
+        await user.click(screen.getByRole('button', { name: 'Back' }));
+        expect(
+            screen.getByRole('button', { name: 'Settings: Market' }),
+        ).toHaveFocus();
     });
 
     it("renames inline with Enter, a blank name following the parameter's", async () => {
         const { user, onChange } = render({
             control: control({ label: 'Sales region' }),
         });
-        await user.click(screen.getByRole('button', { name: 'Rename' }));
+        await user.click(
+            screen.getByRole('button', { name: 'Rename Sales region' }),
+        );
         await user.keyboard('EMEA region{Enter}');
         expect(onChange).toHaveBeenLastCalledWith(
             expect.objectContaining({ label: 'EMEA region' }),
         );
-        await user.click(screen.getByRole('button', { name: 'Rename' }));
+        await user.click(
+            screen.getByRole('button', { name: 'Rename Sales region' }),
+        );
         await user.keyboard('{Backspace}{Enter}');
         expect(onChange).toHaveBeenLastCalledWith(
             expect.objectContaining({ label: null }),
@@ -247,7 +300,7 @@ describe('ParameterControlPopover', () => {
         const { user, onChange } = render({
             control: control({ label: null }),
         });
-        await user.click(screen.getByRole('button', { name: 'Rename' }));
+        await user.click(screen.getByRole('button', { name: 'Rename Region' }));
         await user.keyboard('{Enter}');
         expect(onChange).not.toHaveBeenCalledWith(
             expect.objectContaining({ label: 'Region' }),

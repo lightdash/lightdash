@@ -67,7 +67,7 @@ describe('invalidating explores after saving a connection', () => {
         vi.clearAllMocks();
     });
 
-    it('refreshes the explore list when a live data source is added', async () => {
+    it('refreshes the explore list when a live source is added', async () => {
         mockSavedConnection('live_source');
         const { result, isInvalidated } = setup(useCreateExternalConnection);
 
@@ -78,7 +78,7 @@ describe('invalidating explores after saving a connection', () => {
         expect(isInvalidated(connectionsKey)).toBe(true);
     });
 
-    it('refreshes explores when a live data source is edited', async () => {
+    it('refreshes explores when a live source is edited', async () => {
         mockSavedConnection('live_source');
         const { result, isInvalidated } = setup(useUpdateExternalConnection);
 

@@ -132,9 +132,14 @@ import {
     DateZoomInfoOnTile,
     DateZoomNotAppliedOnTile,
 } from '../../features/dateZoom';
+import { openDemoBookCallPrompt } from '../../features/demoMode/openDemoBookCallPrompt';
+import { useIsDemoMode } from '../../features/demoMode/useIsDemoMode';
 import { ExportToGoogleSheet } from '../../features/export';
 import { LiveResultNoticesOnTile } from '../../features/externalConnections/liveSources/LiveResultNotices';
-import { getExploreFromHereUrl } from '../../features/mergeQuery/utils/getExploreFromHereUrl';
+import {
+    applyDashboardFiltersToMergedChart,
+    getExploreFromHereUrl,
+} from '../../features/mergeQuery/utils/getExploreFromHereUrl';
 import { computeChartSeries } from '../../hooks/cartesianChartConfig/computeChartSeries';
 import { useDashboardChartDownload } from '../../hooks/dashboard/useDashboardChartDownload';
 import {
@@ -682,6 +687,9 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
             top: number;
         }>();
         const [isMovingChart, setIsMovingChart] = useState(false);
+        // The public demo shows "Move to space" to everyone and opens the
+        // book-a-call prompt in place of the move
+        const isDemoMode = useIsDemoMode();
 
         // State used to only track event on initial load. Excluding lazy load updates for table charts.
         const hasTrackedLoadEvent = useRef(false);
@@ -1173,13 +1181,27 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
             chartWithDashboardFilters.metricQuery?.customDimensions;
 
         // A merged result is not a query the Explorer can open; a merged
-        // chart reopens from its own primary query plus its merge instead.
+        // chart reopens from its sources, each with the filters it ran with.
         const { pathname: chartPathname, search: chartSearch } = useMemo(
             () =>
                 getExploreFromHereUrl(
-                    savedMerge ? chart : chartWithDashboardFilters,
+                    savedMerge
+                        ? applyDashboardFiltersToMergedChart(
+                              { ...chart, parameters: usedParametersValues },
+                              appliedDashboardFiltersBySourceId ?? {},
+                              [explore, additionalExplore],
+                          )
+                        : chartWithDashboardFilters,
                 ),
-            [savedMerge, chart, chartWithDashboardFilters],
+            [
+                savedMerge,
+                chart,
+                usedParametersValues,
+                appliedDashboardFiltersBySourceId,
+                explore,
+                additionalExplore,
+                chartWithDashboardFilters,
+            ],
         );
 
         const [isCommentsMenuOpen, setIsCommentsMenuOpen] = useState(false);
@@ -1361,7 +1383,8 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
                         savedChartUuid !== null &&
                         (userCanViewExplore ||
                             userCanManageChart ||
-                            userCanExportData) && (
+                            userCanExportData ||
+                            isDemoMode) && (
                             <>
                                 {/* TODO: add a create-issue entry point once the issues flow is finalized */}
                                 <Tooltip
@@ -1500,7 +1523,8 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
                                             )}
 
                                         {chart.dashboardUuid &&
-                                            userCanManageChart && (
+                                            (userCanManageChart ||
+                                                isDemoMode) && (
                                                 <Menu.Item
                                                     leftSection={
                                                         <MantineIcon
@@ -1508,7 +1532,13 @@ const DashboardChartTileMain: FC<DashboardChartTileMainProps> = memo(
                                                         />
                                                     }
                                                     onClick={() =>
-                                                        setIsMovingChart(true)
+                                                        isDemoMode
+                                                            ? openDemoBookCallPrompt(
+                                                                  'moveToSpace',
+                                                              )
+                                                            : setIsMovingChart(
+                                                                  true,
+                                                              )
                                                     }
                                                     disabled={isEditMode}
                                                 >
@@ -1807,7 +1837,11 @@ const DashboardChartTileMinimal: FC<DashboardChartTileMinimalProps> = (
     const {
         chart,
         explore,
-        executeQueryResponse: { metricQuery, usedParametersValues },
+        executeQueryResponse: {
+            metricQuery,
+            usedParametersValues,
+            appliedDashboardFiltersBySourceId,
+        },
     } = dashboardChartReadyQuery;
     const pivotColumnLimitMessage = usePivotColumnLimitMessage(
         resultsData.pivotDetails,
@@ -1828,19 +1862,31 @@ const DashboardChartTileMinimal: FC<DashboardChartTileMinimalProps> = (
 
     // Explore what the tile ran: the server merged the applied dashboard
     // filters into this metric query. A merged result is not a query the
-    // Explorer can open, so a merged chart reopens from its own primary query.
+    // Explorer can open, so a merged chart reopens from its sources, each with
+    // the filters it ran with.
     const handleExploreFromHere = useCallback(() => {
         if (!onExplore) return;
         onExplore({
             chart: chart.merge
-                ? chart
+                ? applyDashboardFiltersToMergedChart(
+                      { ...chart, parameters: usedParametersValues },
+                      appliedDashboardFiltersBySourceId ?? {},
+                      [explore],
+                  )
                 : {
                       ...chart,
                       metricQuery,
                       parameters: usedParametersValues,
                   },
         });
-    }, [onExplore, chart, metricQuery, usedParametersValues]);
+    }, [
+        onExplore,
+        chart,
+        metricQuery,
+        usedParametersValues,
+        appliedDashboardFiltersBySourceId,
+        explore,
+    ]);
 
     const canExplore = canViewExploreOverride ?? canViewExplore;
 

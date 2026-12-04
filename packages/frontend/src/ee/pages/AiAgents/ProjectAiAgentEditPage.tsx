@@ -35,6 +35,8 @@ import {
     useParams,
 } from 'react-router';
 import { z } from 'zod';
+import { useFoldAppSidebar } from '../../../components/AppSidebar/appSidebarFold';
+import { useIsLeftNavigationShown } from '../../../components/AppSidebar/useIsLeftNavigationShown';
 import { LightdashUserAvatar } from '../../../components/Avatar';
 import MantineIcon from '../../../components/common/MantineIcon';
 import MantineModal from '../../../components/common/MantineModal';
@@ -43,10 +45,15 @@ import {
     NAVBAR_HEIGHT,
 } from '../../../components/common/Page/constants';
 import sidebarDrawerClasses from '../../../components/common/SidebarDrawer.module.css';
+import { openDemoBookCallPrompt } from '../../../features/demoMode/openDemoBookCallPrompt';
+import { useIsDemoMode } from '../../../features/demoMode/useIsDemoMode';
 import { useProjects } from '../../../hooks/useProjects';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
 import useApp from '../../../providers/App/useApp';
-import { AgentSettingsActionBar } from '../../features/aiCopilot/components/AgentSettingsActionBar';
+import {
+    AgentSettingsActionBar,
+    AgentSettingsReadOnlyBar,
+} from '../../features/aiCopilot/components/AgentSettingsActionBar';
 import { AgentSettingsSectionNav } from '../../features/aiCopilot/components/AgentSettingsSectionNav';
 import { AiAgentFormSetup } from '../../features/aiCopilot/components/AiAgentFormSetup';
 import { EvalDetail } from '../../features/aiCopilot/components/Evals/EvalDetail';
@@ -137,6 +144,10 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
     );
     const [sidebarOpened, setSidebarOpened] = useState(false);
     useEffect(() => setSidebarOpened(false), [compact]);
+    // A shell of its own would share the navigation shell's sizes, so beside
+    // the left navigation the settings list is an ordinary column.
+    const isBesideNavigation = useIsLeftNavigationShown() && !compact;
+    useFoldAppSidebar(isBesideNavigation);
 
     const navigate = useNavigate();
     const { agentUuid, evalUuid, runUuid } = useParams();
@@ -146,6 +157,13 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
         action: 'manage',
         projectUuid,
     });
+    const canViewAgents = useAiAgentPermission({
+        action: 'view',
+        projectUuid,
+    });
+    // People who can view an agent but not manage it see its settings with
+    // every control disabled: no saving, no evals, no danger zone.
+    const isReadOnly = !isCreateMode && !canManageAgents;
     const { data: projects } = useProjects();
     const currentProject = projects?.find(
         (project) => project.projectUuid === projectUuid,
@@ -153,6 +171,7 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
     const isCurrentProjectPreview =
         currentProject?.type === ProjectType.PREVIEW;
     const { user } = useApp();
+    const isDemoMode = useIsDemoMode();
 
     const actualAgentUuid = !isCreateMode && agentUuid ? agentUuid : undefined;
     const { data: agent, isLoading: isLoadingAgent } = useProjectAiAgent(
@@ -326,7 +345,8 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
         }
     });
 
-    const hasUnsavedChanges = (form.isDirty() || !!avatarFile) && !isSaving;
+    const hasUnsavedChanges =
+        !isReadOnly && (form.isDirty() || !!avatarFile) && !isSaving;
 
     const blocker = useBlocker(
         ({ currentLocation, nextLocation }) =>
@@ -336,10 +356,27 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
     );
 
     useEffect(() => {
-        if (!canManageAgents) {
+        if (!canManageAgents && (isCreateMode || !canViewAgents)) {
             void navigate(`/projects/${projectUuid}/ai-agents`);
         }
-    }, [canManageAgents, navigate, projectUuid]);
+    }, [canManageAgents, canViewAgents, isCreateMode, navigate, projectUuid]);
+
+    // Evals stay with people who can manage the agent.
+    useEffect(() => {
+        if (isReadOnly && activeTab === 'evals') {
+            void navigate(
+                `/projects/${projectUuid}/ai-agents/${actualAgentUuid}/edit`,
+                { replace: true, state: location.state },
+            );
+        }
+    }, [
+        isReadOnly,
+        activeTab,
+        navigate,
+        projectUuid,
+        actualAgentUuid,
+        location.state,
+    ]);
 
     const navbarHeight =
         NAVBAR_HEIGHT + (isCurrentProjectPreview ? BANNER_HEIGHT : 0);
@@ -378,7 +415,7 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
 
     const sidebarContent = (
         <>
-            <AppShell.Section>
+            <Box>
                 <Stack gap="md" className={classes.navbarHeader}>
                     <Button
                         variant="subtle"
@@ -418,8 +455,8 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
                         </Stack>
                     </Stack>
                 </Stack>
-            </AppShell.Section>
-            <AppShell.Section grow component={ScrollArea} mt="lg">
+            </Box>
+            <ScrollArea className={classes.navbarSections} mt="lg">
                 <Stack gap="xs">
                     <Stack gap={4}>
                         <Button
@@ -444,10 +481,11 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
                         {activeTab === 'setup' && (
                             <AgentSettingsSectionNav
                                 mode={isCreateMode ? 'create' : 'edit'}
+                                readOnly={isReadOnly}
                             />
                         )}
                     </Stack>
-                    {!isCreateMode && (
+                    {!isCreateMode && !isReadOnly && (
                         <Button
                             variant={activeTab === 'evals' ? 'light' : 'subtle'}
                             fullWidth
@@ -462,7 +500,7 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
                             Evals
                         </Button>
                     )}
-                    {!isCreateMode && (
+                    {!isCreateMode && !isReadOnly && (
                         <Button
                             fullWidth
                             variant="subtle"
@@ -477,9 +515,153 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
                         </Button>
                     )}
                 </Stack>
-            </AppShell.Section>
+            </ScrollArea>
         </>
     );
+
+    const mainContent = (
+        <>
+            {compact && (
+                <Group px="sm" py={6} className={classes.mobileNavigation}>
+                    <Button
+                        variant="default"
+                        onClick={() => setSidebarOpened(true)}
+                        aria-expanded={sidebarOpened}
+                        leftSection={<MantineIcon icon={IconAdjustmentsAlt} />}
+                    >
+                        Agent settings
+                    </Button>
+                </Group>
+            )}
+            <Box
+                className={classes.mainInner}
+                data-with-banner={isCurrentProjectPreview}
+            >
+                <Box className={classes.panel}>
+                    {activeTab === 'setup' && (
+                        <Box className={classes.content}>
+                            <AiAgentFormSetup
+                                mode={isCreateMode ? 'create' : 'edit'}
+                                agentUuid={actualAgentUuid}
+                                form={form}
+                                projectUuid={projectUuid!}
+                                isSavingAgent={isSaving}
+                                onSubmit={handleSubmit}
+                                persistedMcpServerUuids={agentMcpServers?.map(
+                                    (mcpServer) => mcpServer.uuid,
+                                )}
+                                userAccessDetails={agent?.userAccessDetails}
+                                readOnly={isReadOnly}
+                                avatarMode={avatarMode}
+                                avatarFileName={avatarFile?.name ?? null}
+                                onAvatarFileChange={(file) => {
+                                    setAvatarFile(file);
+                                    setAvatarMode('upload');
+                                }}
+                                onAvatarModeChange={(nextMode) => {
+                                    if (nextMode === 'link') {
+                                        setAvatarFile(null);
+                                    }
+                                    setAvatarMode(nextMode);
+                                }}
+                                onAvatarRemove={() => {
+                                    setAvatarFile(null);
+                                    form.setFieldValue('imageUrl', null);
+                                    setAvatarMode('upload');
+                                }}
+                                onAvatarRevert={
+                                    !isCreateMode &&
+                                    (!!avatarFile ||
+                                        (form.values.imageUrl ?? null) !==
+                                            (agent?.imageUrl ?? null))
+                                        ? () => {
+                                              setAvatarFile(null);
+                                              form.setFieldValue(
+                                                  'imageUrl',
+                                                  agent?.imageUrl ?? null,
+                                              );
+                                              setAvatarMode(
+                                                  getAvatarModeForAgent(agent),
+                                              );
+                                          }
+                                        : null
+                                }
+                            />
+                        </Box>
+                    )}
+
+                    {activeTab === 'evals' && !isReadOnly && (
+                        <EvalSectionLayout>
+                            {runUuid ? (
+                                <EvalRunDetails
+                                    projectUuid={projectUuid!}
+                                    agentUuid={actualAgentUuid!}
+                                    evalUuid={evalUuid!}
+                                    runUuid={runUuid}
+                                />
+                            ) : evalUuid ? (
+                                <EvalDetail
+                                    projectUuid={projectUuid!}
+                                    agentUuid={actualAgentUuid!}
+                                    evalUuid={evalUuid}
+                                />
+                            ) : (
+                                <EvalsSetup
+                                    projectUuid={projectUuid!}
+                                    agentUuid={actualAgentUuid!}
+                                />
+                            )}
+                        </EvalSectionLayout>
+                    )}
+                </Box>
+
+                {activeTab === 'setup' && isReadOnly && (
+                    <AgentSettingsReadOnlyBar />
+                )}
+                {activeTab === 'setup' && !isReadOnly && (
+                    <AgentSettingsActionBar
+                        mode={isCreateMode ? 'create' : 'edit'}
+                        isDemoMode={isDemoMode}
+                        hasUnsavedChanges={hasUnsavedChanges}
+                        isSaving={isSaving}
+                        onSave={
+                            isDemoMode
+                                ? () => openDemoBookCallPrompt('createAgent')
+                                : handleSubmit
+                        }
+                        onCancel={() => void navigate(returnTo)}
+                    />
+                )}
+            </Box>
+        </>
+    );
+
+    const discardChangesModal = (
+        <MantineModal
+            opened={blocker.state === 'blocked'}
+            onClose={() => blocker.reset?.()}
+            title="Discard unsaved changes?"
+            icon={IconAdjustmentsAlt}
+            role="alertdialog"
+            size="md"
+            description="Your changes to this agent have not been saved. Leaving now will discard them."
+            confirmLabel="Discard changes"
+            onConfirm={() => blocker.proceed?.()}
+            cancelLabel="Keep editing"
+        />
+    );
+
+    if (isBesideNavigation) {
+        return (
+            <Box className={classes.besideNavigation} bg="ldGray.0">
+                <Box component="aside" className={classes.sidebar}>
+                    {sidebarContent}
+                </Box>
+                <Box className={classes.main}>{mainContent}</Box>
+                {discardChangesModal}
+            </Box>
+        );
+    }
 
     return (
         <AppShell
@@ -519,127 +701,10 @@ const ProjectAiAgentEditPage: FC<Props> = ({ isCreateMode = false }) => {
                 <AppShell.Navbar p="md">{sidebarContent}</AppShell.Navbar>
             )}
             <AppShell.Main pt={0} pr={0} pb={0}>
-                {compact && (
-                    <Group px="sm" py={6} className={classes.mobileNavigation}>
-                        <Button
-                            variant="default"
-                            onClick={() => setSidebarOpened(true)}
-                            aria-expanded={sidebarOpened}
-                            leftSection={
-                                <MantineIcon icon={IconAdjustmentsAlt} />
-                            }
-                        >
-                            Agent settings
-                        </Button>
-                    </Group>
-                )}
-                <Box
-                    className={classes.mainInner}
-                    data-with-banner={isCurrentProjectPreview}
-                >
-                    <Box className={classes.panel}>
-                        {activeTab === 'setup' && (
-                            <Box className={classes.content}>
-                                <AiAgentFormSetup
-                                    mode={isCreateMode ? 'create' : 'edit'}
-                                    agentUuid={actualAgentUuid}
-                                    form={form}
-                                    projectUuid={projectUuid!}
-                                    isSavingAgent={isSaving}
-                                    onSubmit={handleSubmit}
-                                    persistedMcpServerUuids={agentMcpServers?.map(
-                                        (mcpServer) => mcpServer.uuid,
-                                    )}
-                                    userAccessDetails={agent?.userAccessDetails}
-                                    avatarMode={avatarMode}
-                                    avatarFileName={avatarFile?.name ?? null}
-                                    onAvatarFileChange={(file) => {
-                                        setAvatarFile(file);
-                                        setAvatarMode('upload');
-                                    }}
-                                    onAvatarModeChange={(nextMode) => {
-                                        if (nextMode === 'link') {
-                                            setAvatarFile(null);
-                                        }
-                                        setAvatarMode(nextMode);
-                                    }}
-                                    onAvatarRemove={() => {
-                                        setAvatarFile(null);
-                                        form.setFieldValue('imageUrl', null);
-                                        setAvatarMode('upload');
-                                    }}
-                                    onAvatarRevert={
-                                        !isCreateMode &&
-                                        (!!avatarFile ||
-                                            (form.values.imageUrl ?? null) !==
-                                                (agent?.imageUrl ?? null))
-                                            ? () => {
-                                                  setAvatarFile(null);
-                                                  form.setFieldValue(
-                                                      'imageUrl',
-                                                      agent?.imageUrl ?? null,
-                                                  );
-                                                  setAvatarMode(
-                                                      getAvatarModeForAgent(
-                                                          agent,
-                                                      ),
-                                                  );
-                                              }
-                                            : null
-                                    }
-                                />
-                            </Box>
-                        )}
-
-                        {activeTab === 'evals' && (
-                            <EvalSectionLayout>
-                                {runUuid ? (
-                                    <EvalRunDetails
-                                        projectUuid={projectUuid!}
-                                        agentUuid={actualAgentUuid!}
-                                        evalUuid={evalUuid!}
-                                        runUuid={runUuid}
-                                    />
-                                ) : evalUuid ? (
-                                    <EvalDetail
-                                        projectUuid={projectUuid!}
-                                        agentUuid={actualAgentUuid!}
-                                        evalUuid={evalUuid}
-                                    />
-                                ) : (
-                                    <EvalsSetup
-                                        projectUuid={projectUuid!}
-                                        agentUuid={actualAgentUuid!}
-                                    />
-                                )}
-                            </EvalSectionLayout>
-                        )}
-                    </Box>
-
-                    {activeTab === 'setup' && (
-                        <AgentSettingsActionBar
-                            mode={isCreateMode ? 'create' : 'edit'}
-                            hasUnsavedChanges={hasUnsavedChanges}
-                            isSaving={isSaving}
-                            onSave={handleSubmit}
-                            onCancel={() => void navigate(returnTo)}
-                        />
-                    )}
-                </Box>
+                {mainContent}
             </AppShell.Main>
 
-            <MantineModal
-                opened={blocker.state === 'blocked'}
-                onClose={() => blocker.reset?.()}
-                title="Discard unsaved changes?"
-                icon={IconAdjustmentsAlt}
-                role="alertdialog"
-                size="md"
-                description="Your changes to this agent have not been saved. Leaving now will discard them."
-                confirmLabel="Discard changes"
-                onConfirm={() => blocker.proceed?.()}
-                cancelLabel="Keep editing"
-            />
+            {discardChangesModal}
         </AppShell>
     );
 };

@@ -1,3 +1,4 @@
+import { type AiAgentSummary } from '@lightdash/common';
 import { Button, Group, Loader, Select, Stack, Text } from '@mantine/core';
 import { useEffect, useMemo, useState, type FC } from 'react';
 import { useBlocker } from 'react-router';
@@ -24,11 +25,17 @@ const SavedAtLabel: FC<{ savedAt: Date | string }> = ({ savedAt }) => {
     );
 };
 
+const formatNames = (names: string[]): string =>
+    names.length > 1
+        ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+        : names[0];
+
 type FormProps = {
     projectUuid: string;
     initialInstruction: string;
     savedAt: Date | string | null;
     suggestions: SuggestionsItem[];
+    adminOnlyAgents: Pick<AiAgentSummary, 'uuid' | 'name'>[];
     onDirtyChange: (isDirty: boolean) => void;
 };
 
@@ -37,9 +44,16 @@ const AiRouterInstructionsForm: FC<FormProps> = ({
     initialInstruction,
     savedAt,
     suggestions,
+    adminOnlyAgents,
     onDirtyChange,
 }) => {
     const [draft, setDraft] = useState(initialInstruction);
+    const taggedAdminOnlyNames = useMemo(() => {
+        const taggedUuids = new Set(extractTaggedAgentUuids(draft));
+        return adminOnlyAgents
+            .filter((agent) => taggedUuids.has(agent.uuid))
+            .map((agent) => agent.name);
+    }, [draft, adminOnlyAgents]);
     const { mutate: save, isLoading: isSaving } =
         useUpsertAiRouterInstruction(projectUuid);
 
@@ -84,6 +98,14 @@ const AiRouterInstructionsForm: FC<FormProps> = ({
                 disabled={isSaving}
                 onChange={setDraft}
             />
+            {taggedAdminOnlyNames.length > 0 && (
+                <Text c="dimmed" fz="xs">
+                    {formatNames(taggedAdminOnlyNames)}{' '}
+                    {taggedAdminOnlyNames.length > 1 ? 'are' : 'is'} limited to
+                    admins and developers, so other users will not be routed to{' '}
+                    {taggedAdminOnlyNames.length > 1 ? 'them' : 'it'}.
+                </Text>
+            )}
             <Group justify="flex-end" gap="md">
                 {savedAt && <SavedAtLabel savedAt={savedAt} />}
                 <Button
@@ -147,7 +169,14 @@ export const AiRouterInstructionsCard: FC = () => {
                 id: agent.uuid,
                 label: agent.name,
                 disabled: false,
+                description: agent.adminOnly
+                    ? 'Admins and developers only'
+                    : null,
             })),
+        [agentsQuery.data],
+    );
+    const adminOnlyAgents = useMemo(
+        () => (agentsQuery.data ?? []).filter((agent) => agent.adminOnly),
         [agentsQuery.data],
     );
 
@@ -212,6 +241,7 @@ export const AiRouterInstructionsCard: FC = () => {
                     }
                     savedAt={instructionQuery.data?.createdAt ?? null}
                     suggestions={suggestions}
+                    adminOnlyAgents={adminOnlyAgents}
                     onDirtyChange={setIsFormDirty}
                 />
             )}

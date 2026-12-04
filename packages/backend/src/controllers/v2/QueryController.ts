@@ -80,6 +80,7 @@ import {
     allowApiKeyAuthentication,
     getDeprecatedRouteMiddleware,
     isAuthenticated,
+    unauthorisedInDemo,
 } from '../authentication';
 import { BaseController } from '../baseController';
 
@@ -539,6 +540,7 @@ export class QueryController extends BaseController {
                 limit: body.limit,
                 filters: body.filters,
                 forceRefresh: body.forceRefresh,
+                savedChartUuid: body.savedChartUuid,
                 invalidateCache: body.invalidateCache,
                 parameters: body.parameters,
                 context: QueryExecutionContext.FILTER_AUTOCOMPLETE,
@@ -715,7 +717,11 @@ export class QueryController extends BaseController {
      * Executes a raw SQL query asynchronously against your data warehouse for custom queries
      * @summary Execute SQL query
      */
-    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @Middlewares([
+        allowApiKeyAuthentication,
+        isAuthenticated,
+        unauthorisedInDemo,
+    ])
     @SuccessResponse('200', 'Success')
     @Post('/sql')
     @OperationId('executeAsyncSqlQuery')

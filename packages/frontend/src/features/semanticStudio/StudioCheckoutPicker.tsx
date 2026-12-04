@@ -6,12 +6,12 @@ import {
     Loader,
     Menu,
     Text,
-    UnstyledButton,
     VisuallyHidden,
 } from '@mantine/core';
 import {
     IconAlertTriangle,
     IconChevronDown,
+    IconList,
     IconPlus,
 } from '@tabler/icons-react';
 import dayjs from 'dayjs';
@@ -20,6 +20,7 @@ import { type FC, type ReactNode } from 'react';
 import MantineIcon from '../../components/common/MantineIcon';
 import { useStoredStudioThread } from './studioChange';
 import classes from './StudioCheckoutPicker.module.css';
+import { StudioRefreshItems } from './StudioRefresh';
 import { useCheckOut, useStudioCheckout } from './useStudioCheckout';
 import { useStudioWorkspaces } from './useStudioWorkspaces';
 
@@ -46,7 +47,7 @@ const PickerRow: FC<{
         </Text>
         {updatedAt ? (
             <Text fz="xs" c="dimmed" flex="none">
-                {dayjs(updatedAt).fromNow(true)}
+                {dayjs(updatedAt).fromNow()}
             </Text>
         ) : null}
     </Group>
@@ -62,6 +63,8 @@ export const DraftPickerMenu: FC<{
     status: ReactNode;
     /** How the checked-out draft is doing, above the list. */
     header: ReactNode;
+    /** What can be done to the published project, under the list. */
+    footer: ReactNode;
     /** A merged or closed draft is no longer a draft, so the trigger drops its draft dot. */
     isEnded?: boolean;
     onPublished: () => void;
@@ -74,6 +77,7 @@ export const DraftPickerMenu: FC<{
     isBusy,
     status,
     header,
+    footer,
     isEnded = false,
     onPublished,
     onPick,
@@ -101,6 +105,7 @@ export const DraftPickerMenu: FC<{
                     maw={420}
                     className={classes.pickerTitle}
                     aria-busy={isBusy}
+                    title={currentName ?? undefined}
                     aria-label={
                         currentName === null
                             ? 'Published'
@@ -150,23 +155,9 @@ export const DraftPickerMenu: FC<{
                     </Menu.Item>
                 )}
                 {others.length > 0 ? (
-                    <Group
-                        justify="space-between"
-                        wrap="nowrap"
-                        className={classes.pickerSection}
-                    >
-                        <Text fz="xs" c="dimmed">
-                            Your drafts
-                        </Text>
-                        {onShowAll ? (
-                            <UnstyledButton
-                                className={classes.pickerLink}
-                                onClick={onShowAll}
-                            >
-                                View all
-                            </UnstyledButton>
-                        ) : null}
-                    </Group>
+                    <Text fz="xs" c="dimmed" className={classes.pickerSection}>
+                        Your drafts
+                    </Text>
                 ) : null}
                 {others.map((draft) => (
                     <Menu.Item
@@ -193,6 +184,16 @@ export const DraftPickerMenu: FC<{
                 >
                     New draft
                 </Menu.Item>
+                {onShowAll ? (
+                    <Menu.Item
+                        fz="xs"
+                        leftSection={<MantineIcon icon={IconList} size={14} />}
+                        onClick={onShowAll}
+                    >
+                        All drafts
+                    </Menu.Item>
+                ) : null}
+                {footer}
             </Menu.Dropdown>
         </Menu>
     );
@@ -237,6 +238,7 @@ export const StudioCheckoutPicker: FC<{
                     ) : null
                 }
                 header={null}
+                footer={<StudioRefreshItems projectUuid={projectUuid} />}
                 onPublished={() => checkOut(null)}
                 onPick={(id) => {
                     const target = mine.find(

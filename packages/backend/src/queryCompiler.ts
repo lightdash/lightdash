@@ -26,6 +26,7 @@ import {
     isSqlTableCalculation,
     isTemplateTableCalculation,
     lightdashVariablePattern,
+    markBracesAsData,
     MetricQuery,
     MetricType,
     PivotConfiguration,
@@ -33,6 +34,7 @@ import {
     resolveAdditionalMetricsSql,
     TableCalculation,
     TableCalculationTemplate,
+    type Metric,
     type WarehouseSqlBuilder,
 } from '@lightdash/common';
 import {
@@ -42,7 +44,10 @@ import {
 } from '@lightdash/formula';
 import { mapAdapterToFormulaDialect } from './formulaDialectMapper';
 import { compileTableCalculationFromTemplate } from './tableCalculationTemplateQueryCompiler';
-import { getDimensionFromId } from './utils/QueryBuilder/utils';
+import {
+    getDimensionFromId,
+    withValuesMarkedAsData,
+} from './utils/QueryBuilder/utils';
 
 const formatFormulaError = (displayName: string, error: unknown): string => {
     const message = error instanceof Error ? error.message : String(error);
@@ -118,13 +123,6 @@ const compileTableCalculation = (
     sortFields: MetricQuery['sorts'],
     customBinDimensionIds: Set<string>,
 ): CompiledTableCalculation => {
-    if (validFieldIds.includes(tableCalculation.name)) {
-        throw new CompileError(
-            `Table calculation has a name that already exists in the query: ${tableCalculation.name}`,
-            {},
-        );
-    }
-
     // Find dependencies for this table calculation
     const tableDep = dependencyGraph.find(
         (dep) => dep.name === tableCalculation.name,
@@ -237,8 +235,8 @@ const compileTableCalculation = (
 };
 
 // Caller-created identifiers are later rendered inside quoted SQL identifiers.
-// Reject every dialect's field quote chars and backslash before rendering.
-const forbiddenIdentifierChars = /["`\\]/;
+// Reject every dialect's field quote chars, backslash and template syntax before rendering.
+const forbiddenIdentifierChars = /["`\\\0]|[{$]\{|\{%/;
 
 const assertSafeGeneratedIdentifier = (
     value: string,
@@ -246,7 +244,7 @@ const assertSafeGeneratedIdentifier = (
 ): void => {
     if (forbiddenIdentifierChars.test(value)) {
         throw new CompileError(
-            `Invalid ${description} "${value}": identifiers cannot contain quote or backslash characters.`,
+            `The ${description} "${value}" cannot contain quote or backslash characters, or template syntax.`,
         );
     }
 };
@@ -284,6 +282,14 @@ const assertKnownTemplateReferences = (
     );
 };
 
+const assertNoCircularTableCalculations = (graph: DependencyNode[]): void => {
+    try {
+        detectCircularDependencies(graph, 'table calculations');
+    } catch (e) {
+        throw new CompileError(e instanceof Error ? e.message : String(e), {});
+    }
+};
+
 const compileTableCalculations = (
     tableCalculations: TableCalculation[],
     validFieldIds: string[],
@@ -303,18 +309,19 @@ const compileTableCalculations = (
         ),
     );
 
-    // Build dependency graph to check for circular dependencies
     const dependencyGraph =
         buildTableCalculationDependencyGraph(tableCalculations);
-    try {
-        detectCircularDependencies(dependencyGraph, 'table calculations');
-    } catch (e) {
-        throw new CompileError(e instanceof Error ? e.message : String(e), {});
-    }
+    assertNoCircularTableCalculations(dependencyGraph);
 
     const compiledTableCalculations: CompiledTableCalculation[] = [];
 
     for (const tableCalculation of tableCalculations) {
+        if (validFieldIds.includes(tableCalculation.name)) {
+            throw new CompileError(
+                `Table calculation has a name that already exists in the query: ${tableCalculation.name}`,
+                {},
+            );
+        }
         if (isTemplateTableCalculation(tableCalculation)) {
             assertKnownTemplateReferences(
                 tableCalculation.template,
@@ -332,10 +339,104 @@ const compileTableCalculations = (
             sortFields,
             customBinDimensionIds,
         );
-        compiledTableCalculations.push(compiled);
+        compiledTableCalculations.push(
+            isFormulaTableCalculation(tableCalculation)
+                ? {
+                      ...compiled,
+                      compiledSql: markBracesAsData(compiled.compiledSql),
+                  }
+                : compiled,
+        );
     }
 
     return compiledTableCalculations;
+};
+
+const getTableCalculationFieldIds = (metricQuery: MetricQuery): string[] => [
+    ...metricQuery.dimensions,
+    ...metricQuery.metrics,
+    ...(metricQuery.additionalMetrics ?? [])
+        .filter(isPeriodOverPeriodAdditionalMetric)
+        .map(getItemId),
+];
+
+const getCustomBinDimensionIds = (metricQuery: MetricQuery): Set<string> =>
+    new Set(
+        (metricQuery.customDimensions || [])
+            .filter(isCustomBinDimension)
+            .map(getItemId),
+    );
+
+const getDependenciesIgnoringParseErrors = (
+    tableCalculation: TableCalculation,
+): string[] => {
+    try {
+        return buildTableCalculationDependencyGraph([tableCalculation])[0]
+            .dependencies;
+    } catch {
+        return [];
+    }
+};
+
+const getReachableNodes = (
+    startName: string,
+    graph: DependencyNode[],
+): DependencyNode[] => {
+    const reachable = new Map<string, DependencyNode>();
+    const visit = (name: string) => {
+        const node = graph.find((n) => n.name === name);
+        if (!node || reachable.has(name)) return;
+        reachable.set(name, node);
+        node.dependencies.forEach(visit);
+    };
+    visit(startName);
+    return [...reachable.values()];
+};
+
+// Compiles `formula` as the calculation `editedName` (null for a new one), ignoring
+// its saved version. Siblings are referenceable by name; their bodies are not compiled.
+export const compileFormulaTableCalculation = ({
+    formula,
+    editedName,
+    metricQuery,
+    warehouseSqlBuilder,
+}: {
+    formula: string;
+    editedName: string | null;
+    metricQuery: MetricQuery;
+    warehouseSqlBuilder: WarehouseSqlBuilder;
+}): CompiledTableCalculation => {
+    const name = editedName ?? '__formula_validation__';
+    const candidate: TableCalculation = { name, displayName: '', formula };
+    assertSafeGeneratedIdentifier(name, 'table calculation name');
+
+    const fieldIds = getTableCalculationFieldIds(metricQuery);
+    // A reference that names a selected field resolves to the field, not a calc.
+    const dependencyGraph: DependencyNode[] = [
+        ...metricQuery.tableCalculations
+            .filter((calc) => calc.name !== name)
+            .map((calc) => ({
+                name: calc.name,
+                dependencies: getDependenciesIgnoringParseErrors(calc),
+            })),
+        ...buildTableCalculationDependencyGraph([candidate]),
+    ].map((node) => ({
+        ...node,
+        dependencies: node.dependencies.filter(
+            (dependency) => !fieldIds.includes(dependency),
+        ),
+    }));
+    assertNoCircularTableCalculations(getReachableNodes(name, dependencyGraph));
+
+    return compileTableCalculation(
+        candidate,
+        fieldIds,
+        warehouseSqlBuilder.getFieldQuoteChar(),
+        dependencyGraph,
+        warehouseSqlBuilder,
+        metricQuery.sorts,
+        getCustomBinDimensionIds(metricQuery),
+    );
 };
 
 type CompileAdditionalMetricArgs = {
@@ -343,12 +444,14 @@ type CompileAdditionalMetricArgs = {
     explore: Pick<Explore, 'tables' | 'targetDatabase'>;
     warehouseSqlBuilder: WarehouseSqlBuilder;
     availableParameters: string[];
+    isLiveParameter: (name: string) => boolean;
 };
 const compileAdditionalMetric = ({
     additionalMetric,
     explore,
     warehouseSqlBuilder,
     availableParameters,
+    isLiveParameter,
 }: CompileAdditionalMetricArgs): CompiledMetric => {
     const table = explore.tables[additionalMetric.table];
     if (table === undefined) {
@@ -357,7 +460,9 @@ const compileAdditionalMetric = ({
             {},
         );
     }
-    const exploreCompiler = new ExploreCompiler(warehouseSqlBuilder);
+    const exploreCompiler = new ExploreCompiler(
+        withValuesMarkedAsData(warehouseSqlBuilder, isLiveParameter),
+    );
 
     const metric = convertAdditionalMetric({ additionalMetric, table });
     const compiledMetric = exploreCompiler.compileMetricSql(
@@ -365,10 +470,27 @@ const compileAdditionalMetric = ({
         explore.tables,
         availableParameters,
     );
+    // Compiled SQL comes from the compiler only, never from the request, and
+    // custom metrics can't be semi-additive or level of detail metrics.
+    const {
+        compiledValueSql: _compiledValueSql,
+        compiledDistinctKeys: _compiledDistinctKeys,
+        compiledSemiAdditive: _compiledSemiAdditive,
+        compiledLevelOfDetail: _compiledLevelOfDetail,
+        semiAdditive: _semiAdditive,
+        levelOfDetail: _levelOfDetail,
+        ...requestMetric
+    }: Metric & Partial<CompiledMetric> = metric;
     return {
-        ...metric,
+        ...requestMetric,
         compiledSql: compiledMetric.sql,
         tablesReferences: Array.from(compiledMetric.tablesReferences),
+        ...(compiledMetric.compiledDistinctKeys
+            ? {
+                  compiledValueSql: compiledMetric.valueSql,
+                  compiledDistinctKeys: compiledMetric.compiledDistinctKeys,
+              }
+            : {}),
         ...(compiledMetric.compiledRelativeDateFilters
             ? {
                   compiledRelativeDateFilters:
@@ -470,6 +592,7 @@ type CompileMetricQueryArgs = {
     metricQuery: MetricQuery;
     warehouseSqlBuilder: WarehouseSqlBuilder;
     availableParameters: string[];
+    isLiveParameter?: (name: string) => boolean;
 };
 
 const assertSafeSortFieldId = (fieldId: string): void => {
@@ -481,6 +604,7 @@ export const compileMetricQuery = ({
     metricQuery,
     warehouseSqlBuilder,
     availableParameters,
+    isLiveParameter = () => false,
 }: CompileMetricQueryArgs): CompiledMetricQuery => {
     metricQuery.sorts.forEach((sort) => assertSafeSortFieldId(sort.fieldId));
     (metricQuery.customDimensions || []).forEach((customDimension) =>
@@ -504,15 +628,7 @@ export const compileMetricQuery = ({
         ...getReservedParameterNames(),
     ];
 
-    const popMetricIds = (metricQuery.additionalMetrics ?? [])
-        .filter(isPeriodOverPeriodAdditionalMetric)
-        .map(getItemId);
-
-    const validFieldIds = [
-        ...metricQuery.dimensions,
-        ...metricQuery.metrics,
-        ...popMetricIds,
-    ];
+    const validFieldIds = getTableCalculationFieldIds(metricQuery);
 
     const compiler = new ExploreCompiler(warehouseSqlBuilder);
     const compiledCustomDimensions = (metricQuery.customDimensions || []).map(
@@ -556,14 +672,11 @@ export const compileMetricQuery = ({
             explore: { ...explore, tables: metricTables },
             warehouseSqlBuilder,
             availableParameters: availableParametersWithReserved,
+            isLiveParameter,
         }),
     );
 
-    const customBinDimensionIds = new Set(
-        (metricQuery.customDimensions || [])
-            .filter(isCustomBinDimension)
-            .map(getItemId),
-    );
+    const customBinDimensionIds = getCustomBinDimensionIds(metricQuery);
 
     const compiledTableCalculations = compileTableCalculations(
         metricQuery.tableCalculations,

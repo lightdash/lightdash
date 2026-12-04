@@ -2025,11 +2025,231 @@ describe('DataAppVizRenderer point menu', () => {
         expect(screen.queryByText('Copy value')).not.toBeInTheDocument();
     });
 
-    it('embeds push the capability off and install no callback', () => {
+    it('embeds outside a dashboard push the capability off and install no callback', () => {
         mocks.embedToken.current = 'embed-jwt';
         renderRenderer();
         const props = lastIframeProps();
         expect(props.dataAppVizContext?.pointMenu).toEqual({ enabled: false });
+        expect(props.onVizPointMenuIntent).toBeUndefined();
+    });
+});
+
+describe('DataAppVizRenderer on an embedded dashboard', () => {
+    const metricQuery = {
+        exploreName: 'orders',
+        dimensions: ['orders_category'],
+        metrics: ['orders_count'],
+        filters: {},
+        sorts: [],
+        limit: 500,
+        tableCalculations: [],
+    };
+    const row = {
+        orders_category: { value: { raw: 'Hardware', formatted: 'Hardware' } },
+        orders_count: { value: { raw: 12, formatted: '12' } },
+    };
+    const openDrillDownModal = vi.fn();
+
+    const lastIframeProps = () =>
+        (
+            mocks.iframePreview.mock.calls.at(-1) as unknown[] | undefined
+        )?.[0] as {
+            dataAppVizContext?: {
+                underlyingData: { enabled: boolean; openEnabled: boolean };
+                drillDown: { enabled: boolean };
+                pointMenu: { enabled: boolean };
+            };
+            rewriteVizUnderlyingDataRequest?: (intent: unknown) => unknown;
+            onVizUnderlyingDataIntent?: (intent: unknown) => void;
+            onVizDrillDownIntent?: (intent: unknown) => void;
+            onVizPointMenuIntent?: (
+                intent: unknown,
+                iframeRect: DOMRect | null,
+            ) => { shown: boolean };
+        };
+
+    const renderEmbedded = ({
+        canViewUnderlyingData,
+        canDrillDown,
+        canCrossFilter,
+        minimal = true,
+    }: {
+        canViewUnderlyingData: boolean;
+        canDrillDown: boolean;
+        canCrossFilter: boolean;
+        minimal?: boolean;
+    }) => {
+        mocks.canViewUnderlyingData.current = canViewUnderlyingData;
+        mocks.vizContextOverrides.current = {
+            resultsData: {
+                rows: [row],
+                setFetchAll: mocks.setFetchAll,
+                metricQuery,
+                queryUuid: 'source-query-uuid',
+            },
+            minimal,
+            embeddedDashboardInteractivity: { canDrillDown, canCrossFilter },
+        };
+        renderRenderer({ isInDashboard: true });
+        return lastIframeProps();
+    };
+
+    beforeEach(() => {
+        mocks.metadata.current = {
+            ...readyMetadata(),
+            schema: {
+                ...readyMetadata().schema,
+                fields: [
+                    ...readyMetadata().schema.fields,
+                    {
+                        name: 'value',
+                        label: 'Value',
+                        type: 'metric' as const,
+                        required: true,
+                    },
+                ],
+            },
+        };
+        mocks.metadataError.current = undefined;
+        mocks.token.current = 'preview-token';
+        mocks.tokenError.current = undefined;
+        mocks.embedToken.current = 'embed-jwt';
+        mocks.pathname.current = '/embed/project-uuid';
+        mocks.dataAppVizUuid.current = 'viz-uuid';
+        mocks.fieldMapping.current = {
+            category: 'orders_category',
+            value: 'orders_count',
+        };
+        mocks.iframePreview.mockClear();
+        mocks.exploreHook.mockClear();
+        mocks.openUnderlyingDataModal.mockClear();
+        openDrillDownModal.mockClear();
+        mocks.explore.current = { name: 'orders' };
+        mocks.metricQueryData.current = {
+            openUnderlyingDataModal: mocks.openUnderlyingDataModal,
+            openDrillDownModal,
+        };
+    });
+
+    afterEach(() => {
+        mocks.embedToken.current = undefined;
+        mocks.pathname.current = '/projects/project-uuid/saved/chart-uuid';
+        mocks.fieldMapping.current = { category: 'orders_category' };
+        mocks.vizContextOverrides.current = {};
+        mocks.metricQueryData.current = undefined;
+        mocks.canViewUnderlyingData.current = true;
+        mocks.canDrillInto.current = false;
+    });
+
+    it('offers the menu, underlying data and drill-down when the token grants them', () => {
+        const props = renderEmbedded({
+            canViewUnderlyingData: true,
+            canDrillDown: true,
+            canCrossFilter: true,
+        });
+        expect(props.dataAppVizContext).toMatchObject({
+            underlyingData: { enabled: true, openEnabled: true },
+            drillDown: { enabled: true },
+            pointMenu: { enabled: true },
+        });
+        expect(mocks.exploreHook).toHaveBeenCalledWith(
+            'orders',
+            expect.objectContaining({ enabled: true }),
+        );
+        expect(props.rewriteVizUnderlyingDataRequest).toBeTypeOf('function');
+
+        const intent = { row, metric: 'value' };
+        act(() => props.onVizUnderlyingDataIntent?.(intent));
+        expect(mocks.openUnderlyingDataModal).toHaveBeenCalledTimes(1);
+        act(() => props.onVizDrillDownIntent?.(intent));
+        expect(openDrillDownModal).toHaveBeenCalledTimes(1);
+    });
+
+    it('opens the point menu with only the granted actions', () => {
+        mocks.metricQueryData.current = {
+            openUnderlyingDataModal: mocks.openUnderlyingDataModal,
+            openDrillDownModal,
+            explore: { name: 'orders' },
+            metricQuery,
+        } as typeof mocks.metricQueryData.current;
+        const props = renderEmbedded({
+            canViewUnderlyingData: false,
+            canDrillDown: true,
+            canCrossFilter: false,
+        });
+
+        let result: { shown: boolean } | undefined;
+        act(() => {
+            result = props.onVizPointMenuIntent?.(
+                { row, metric: 'value', x: 10, y: 20 },
+                null,
+            );
+        });
+
+        expect(result).toEqual({ shown: true });
+        expect(screen.getByText(/Drill into/)).toBeInTheDocument();
+        expect(
+            screen.queryByText('View underlying data'),
+        ).not.toBeInTheDocument();
+        expect(screen.queryByText('Copy value')).not.toBeInTheDocument();
+    });
+
+    it('opens nothing when only cross-filtering is granted and the point has no filter', () => {
+        const props = renderEmbedded({
+            canViewUnderlyingData: false,
+            canDrillDown: false,
+            canCrossFilter: true,
+        });
+
+        let result: { shown: boolean } | undefined;
+        act(() => {
+            result = props.onVizPointMenuIntent?.(
+                {
+                    row: { orders_count: row.orders_count },
+                    metric: 'value',
+                    x: 10,
+                    y: 20,
+                },
+                null,
+            );
+        });
+
+        expect(result).toEqual({ shown: false });
+    });
+
+    it('offers no action the token withholds', () => {
+        // The token, not the viewer's drill ability, decides drill in embeds
+        mocks.canDrillInto.current = true;
+        const props = renderEmbedded({
+            canViewUnderlyingData: false,
+            canDrillDown: false,
+            canCrossFilter: false,
+        });
+        expect(props.dataAppVizContext).toMatchObject({
+            underlyingData: { enabled: false, openEnabled: false },
+            drillDown: { enabled: false },
+            pointMenu: { enabled: false },
+        });
+        expect(props.rewriteVizUnderlyingDataRequest).toBeUndefined();
+        expect(props.onVizUnderlyingDataIntent).toBeUndefined();
+        expect(props.onVizDrillDownIntent).toBeUndefined();
+        expect(props.onVizPointMenuIntent).toBeUndefined();
+    });
+
+    it('keeps minimal screenshot renders off outside an embed', () => {
+        mocks.embedToken.current = undefined;
+        mocks.canDrillInto.current = true;
+        const props = renderEmbedded({
+            canViewUnderlyingData: true,
+            canDrillDown: true,
+            canCrossFilter: true,
+        });
+        mocks.canDrillInto.current = false;
+        expect(props.dataAppVizContext).toMatchObject({
+            underlyingData: { enabled: false, openEnabled: false },
+            drillDown: { enabled: false },
+            pointMenu: { enabled: false },
+        });
         expect(props.onVizPointMenuIntent).toBeUndefined();
     });
 });

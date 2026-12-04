@@ -1,7 +1,6 @@
 import {
     ChartType,
     DashboardTileTypes,
-    FeatureFlags,
     MAX_RESULTS_CACHE_TTL_SECONDS,
     MIN_RESULTS_CACHE_TTL_SECONDS,
     QueryExecutionContext,
@@ -419,17 +418,10 @@ describe('Project results cache settings', () => {
 
     describe('composer tile refresh', () => {
         const queryUrl = `/api/v2/projects/${SEED_PROJECT.project_uuid}/query`;
-        const flagUrl = `/api/v2/feature-flag/${FeatureFlags.ComposerCharts}`;
-        let clearFlag = false;
         let composer: ComposerDashboard;
         let spaceChart: ComposerSpaceChart | undefined;
 
         beforeAll(async () => {
-            const flag = await admin.get<Body<{ enabled: boolean }>>(flagUrl);
-            if (!flag.body.results.enabled) {
-                await admin.post(flagUrl, { enabled: true });
-                clearFlag = true;
-            }
             composer = await createComposerDashboard(apiClientSend(admin));
             spaceChart = await createComposerSpaceChart(apiClientSend(admin));
         });
@@ -447,7 +439,6 @@ describe('Project results cache settings', () => {
                     spaceChart.space.uuid,
                 );
             }
-            if (clearFlag) await admin.delete(flagUrl);
         });
 
         const cacheHitOf = async (queryUuid: string) => {

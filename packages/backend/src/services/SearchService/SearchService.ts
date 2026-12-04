@@ -259,18 +259,15 @@ export class SearchService extends BaseService {
             content: [
                 ...contentWithContext
                     .filter((_, index) => accessResults[index])
-                    .map(
-                        ({ content }): FindContentSearchResult =>
-                            isDashboardSearchResult(content)
-                                ? { ...content, contentType: 'dashboard' }
-                                : { ...content, contentType: 'chart' },
+                    .map(({ content }): FindContentSearchResult =>
+                        isDashboardSearchResult(content)
+                            ? { ...content, contentType: 'dashboard' }
+                            : { ...content, contentType: 'chart' },
                     ),
-                ...visibleDataApps.map(
-                    (dataApp): FindContentSearchResult => ({
-                        ...dataApp,
-                        contentType: 'data_app',
-                    }),
-                ),
+                ...visibleDataApps.map((dataApp): FindContentSearchResult => ({
+                    ...dataApp,
+                    contentType: 'data_app',
+                })),
                 ...composerChartSearchResults.map(
                     (composerChart): FindContentSearchResult => ({
                         ...composerChart,

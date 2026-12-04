@@ -233,13 +233,13 @@ import { EmailWhitelabelService } from '../services/EmailWhitelabelService/Email
 import { ExcelService } from '../services/ExcelService/ExcelService';
 import { WorkbookExportHelper } from '../services/ExcelService/WorkbookExportHelper';
 import { LearnSandboxService } from '../services/LearnSandboxService/LearnSandboxService';
+import type { NotificationsService } from '../services/NotificationsService/NotificationsService';
 import { resolveOrganizationExportLimits } from '../services/OrganizationSettingsService/resolveExportLimits';
 import { PersistentDownloadFileService } from '../services/PersistentDownloadFileService/PersistentDownloadFileService';
 import {
-    areDashboardControlsEnabled,
     getDashboardParametersValuesMap,
     getDashboardTileParameterLayer,
-    getEnabledParameterControls,
+    getDeliveryParameterControls,
 } from '../services/ProjectService/parameters';
 import {
     ProjectService,
@@ -336,6 +336,7 @@ export type SchedulerTaskArguments = {
     agentConnectionApprovalRequestModel: AgentConnectionApprovalRequestModel;
     aiUsageLedgerModel: AiUsageLedgerModel;
     learnSandboxService: LearnSandboxService;
+    notificationsService: NotificationsService;
 };
 
 /**
@@ -673,6 +674,8 @@ export default class SchedulerTask {
 
     protected readonly learnSandboxService: LearnSandboxService;
 
+    protected readonly notificationsService: NotificationsService;
+
     protected readonly composerChartService: ComposerChartService;
 
     private readonly getAgentConnectionGrantService: SchedulerTaskArguments['getAgentConnectionGrantService'];
@@ -717,6 +720,7 @@ export default class SchedulerTask {
             args.agentConnectionApprovalRequestModel;
         this.aiUsageLedgerModel = args.aiUsageLedgerModel;
         this.learnSandboxService = args.learnSandboxService;
+        this.notificationsService = args.notificationsService;
         this.composerChartService = args.composerChartService;
     }
 
@@ -1013,6 +1017,10 @@ export default class SchedulerTask {
             (isDashboardScheduler(scheduler) || isChartScheduler(scheduler))
                 ? scheduler.parameters
                 : undefined);
+        const sendNowSchedulerParameterControlValues =
+            !schedulerUuid && isDashboardScheduler(scheduler)
+                ? scheduler.parameterControlValues
+                : undefined;
 
         const selectedTabs = isDashboardScheduler(scheduler)
             ? (scheduler.selectedTabs ?? null)
@@ -1043,12 +1051,7 @@ export default class SchedulerTask {
         const tileParameters =
             dashboardUuid &&
             exportOptions?.tileParameters !== undefined &&
-            (format === SchedulerFormat.IMAGE ||
-                format === SchedulerFormat.PDF) &&
-            (await areDashboardControlsEnabled({
-                featureFlagModel: this.featureFlagModel,
-                user: { organizationUuid, userUuid },
-            }))
+            (format === SchedulerFormat.IMAGE || format === SchedulerFormat.PDF)
                 ? exportOptions.tileParameters
                 : undefined;
 
@@ -1123,6 +1126,7 @@ export default class SchedulerTask {
                         sendNowSchedulerFilters,
                         sendNowSchedulerChartFilters,
                         sendNowSchedulerParameters,
+                        sendNowSchedulerParameterControlValues,
                         tileParameters,
                     });
                     if (unfurlImage.imageUrl === undefined) {
@@ -1151,6 +1155,7 @@ export default class SchedulerTask {
                                     exportOptions?.dashboardFilters,
                                 sendNowSchedulerFilters,
                                 sendNowSchedulerParameters,
+                                sendNowSchedulerParameterControlValues,
                                 tileParameters,
                             });
                         pdfFile = perTabResult.pdfFile;
@@ -1229,6 +1234,7 @@ export default class SchedulerTask {
                                     exportOptions?.dashboardFilters,
                                 sendNowSchedulerFilters,
                                 sendNowSchedulerParameters,
+                                sendNowSchedulerParameterControlValues,
                                 tileParameters,
                             });
                         pdfFile = perTabResult.pdfFile;
@@ -1253,6 +1259,7 @@ export default class SchedulerTask {
                             sendNowSchedulerFilters,
                             sendNowSchedulerChartFilters,
                             sendNowSchedulerParameters,
+                            sendNowSchedulerParameterControlValues,
                             tileParameters,
                         });
                         if (!unfurlPdf.pdfFile) {
@@ -1841,16 +1848,14 @@ export default class SchedulerTask {
                                   ...convertedDashboardParameters,
                                   ...schedulerParameters,
                               });
-                        const parameterControls =
-                            await getEnabledParameterControls({
-                                featureFlagModel: this.featureFlagModel,
-                                user: {
-                                    organizationUuid:
-                                        dashboard.organizationUuid,
-                                    userUuid,
-                                },
-                                config: dashboard.config,
-                            });
+                        const parameterControls = getDeliveryParameterControls({
+                            config: dashboard.config,
+                            parameterControlValues: isDashboardScheduler(
+                                scheduler,
+                            )
+                                ? scheduler.parameterControlValues
+                                : undefined,
+                        });
                         const userParameterNames =
                             parameterControls === null
                                 ? []
@@ -1859,19 +1864,6 @@ export default class SchedulerTask {
                                           dashboard.projectUuid,
                                       )
                                   ).map(({ name }) => name);
-                        const controlsEnabled =
-                            parameterControls !== null ||
-                            (dashboard.config?.parameterControls ===
-                                undefined &&
-                                exportOptions?.tileParameters !== undefined &&
-                                (await areDashboardControlsEnabled({
-                                    featureFlagModel: this.featureFlagModel,
-                                    user: {
-                                        organizationUuid:
-                                            dashboard.organizationUuid,
-                                        userUuid,
-                                    },
-                                })));
                         // A token that restricts parameters keeps the server's
                         // per-tile resolution, fed with the tile's own values
                         // it allows, as that tile's on-screen query is.
@@ -1886,8 +1878,7 @@ export default class SchedulerTask {
                                 )
                                     ? exportOptions.tileParameters[tileUuid]
                                     : undefined;
-                            return controlsEnabled &&
-                                isJwtUser(account) &&
+                            return isJwtUser(account) &&
                                 !canEmbedViewerResolveTileParameters(
                                     account.access.parameters,
                                 ) &&
@@ -1918,14 +1909,21 @@ export default class SchedulerTask {
                                           requestedParameters ??
                                           schedulerParameters,
                                       userParameterNames,
+                                      pickedControlIds: isDashboardScheduler(
+                                          scheduler,
+                                      )
+                                          ? Object.keys(
+                                                scheduler.parameterControlValues ??
+                                                    {},
+                                            )
+                                          : undefined,
                                   }).dashboardValues;
 
                         const getExportTileParameters = (tileUuid: string) =>
-                            controlsEnabled &&
-                            (!isJwtUser(account) ||
-                                canEmbedViewerResolveTileParameters(
-                                    account.access.parameters,
-                                ))
+                            !isJwtUser(account) ||
+                            canEmbedViewerResolveTileParameters(
+                                account.access.parameters,
+                            )
                                 ? exportOptions?.tileParameters?.[tileUuid]
                                 : undefined;
 
@@ -1983,7 +1981,7 @@ export default class SchedulerTask {
                                 chartName:
                                     tile.properties.title ||
                                     tile.properties.chartName ||
-                                    'Unknown Composer Chart',
+                                    'Unknown fusion query',
                                 type: 'composer_chart' as const,
                             };
                         });
@@ -3348,8 +3346,7 @@ export default class SchedulerTask {
                 )
                     throw new ForbiddenError('Invalid agent connection effect');
                 const validate = () =>
-                    this
-                        .getAgentConnectionGrantService!().assertActiveExecution(
+                    this.getAgentConnectionGrantService!().assertActiveExecution(
                         normalized.agentConnectionExecution!,
                         {
                             projectUuid: payload.projectUuid,
@@ -4786,7 +4783,11 @@ export default class SchedulerTask {
         notification: GsheetsNotificationPayload,
         isFinalAttempt = false,
     ) {
-        const { schedulerUuid, cronScheduledAt } = notification;
+        const {
+            schedulerUuid,
+            cronScheduledAt,
+            jobGroup = jobId,
+        } = notification;
         const scheduledTime = cronScheduledAt
             ? new Date(cronScheduledAt)
             : notification.scheduledTime;
@@ -4806,26 +4807,41 @@ export default class SchedulerTask {
                 projectId: notification.projectUuid,
                 schedulerId: schedulerUuid,
                 schedulerTargetId: undefined,
-                groupId: notification.jobGroup,
+                groupId: jobGroup,
                 type: 'gsheets',
                 sendNow: schedulerUuid === undefined,
             },
         });
         let sessionUser: SessionUser | undefined;
         let account: AccountType | undefined;
-        let scheduler: SchedulerAndTargets | undefined;
+        let scheduler: SendNowScheduler | undefined;
 
-        let deliveryUrl = `${this.lightdashConfig.siteUrl}/generalSettings/projectManagement/${notification.projectUuid}/scheduledDeliveries?tab=scheduled-deliveries&schedulerUuid=${schedulerUuid}`;
+        let deliveryUrl = appendUuidQueryParam(
+            `${this.lightdashConfig.siteUrl}/generalSettings/projectManagement/${notification.projectUuid}/scheduledDeliveries?tab=scheduled-deliveries`,
+            'schedulerUuid',
+            schedulerUuid,
+        );
         try {
             scheduler =
-                await this.schedulerService.schedulerModel.getSchedulerAndTargets(
-                    schedulerUuid,
-                );
+                notification.scheduler !== undefined
+                    ? notification.scheduler
+                    : await this.schedulerService.schedulerModel.getSchedulerAndTargets(
+                          notification.schedulerUuid,
+                      );
             if (!this.googleDriveClient.isEnabled) {
                 throw new MissingConfigError(
                     'Unable to upload Google Sheet from scheduler, Google Drive is not enabled',
                 );
             }
+            const updateFrequency = notification.scheduler
+                ? 'One-time sync'
+                : getHumanReadableCronExpression(
+                      scheduler.cron,
+                      scheduler.timezone ||
+                          (await this.schedulerService.getSchedulerDefaultTimezone(
+                              schedulerUuid,
+                          )),
+                  );
             const invalidateCache = scheduler.useCachedResults !== true;
 
             const {
@@ -4854,7 +4870,7 @@ export default class SchedulerTask {
                 task: SCHEDULER_TASKS.UPLOAD_GSHEETS,
                 schedulerUuid,
                 jobId,
-                jobGroup: notification.jobGroup,
+                jobGroup,
                 scheduledTime,
                 target: gdriveId,
                 targetType: 'gsheets',
@@ -4886,11 +4902,6 @@ export default class SchedulerTask {
                     'scheduler_uuid',
                     schedulerUuid,
                 );
-
-                const defaultSchedulerTimezone =
-                    await this.schedulerService.getSchedulerDefaultTimezone(
-                        schedulerUuid,
-                    );
 
                 const shouldPivot =
                     isTableChartConfig(chart.chartConfig.config) &&
@@ -5002,10 +5013,6 @@ export default class SchedulerTask {
                 }
                 // Only after the data is in: a failed run must not show a
                 // new "Time of last sync".
-                const updateFrequency = getHumanReadableCronExpression(
-                    scheduler.cron,
-                    scheduler.timezone || defaultSchedulerTimezone,
-                );
                 await writeGsheetsMetadataAfterData(() =>
                     this.googleDriveClient.uploadMetadata(
                         refreshToken,
@@ -5025,11 +5032,6 @@ export default class SchedulerTask {
                     'scheduler_uuid',
                     schedulerUuid,
                 );
-
-                const defaultSchedulerTimezone =
-                    await this.schedulerService.getSchedulerDefaultTimezone(
-                        schedulerUuid,
-                    );
 
                 const chartTiles = dashboard.tiles
                     .filter(isDashboardChartTileType)
@@ -5077,13 +5079,12 @@ export default class SchedulerTask {
                     ...getDashboardParametersValuesMap(dashboard),
                     ...schedulerParameters,
                 };
-                const parameterControls = await getEnabledParameterControls({
-                    featureFlagModel: this.featureFlagModel,
-                    user: {
-                        organizationUuid: dashboard.organizationUuid,
-                        userUuid: scheduler.createdBy,
-                    },
+                const parameterControlValues = isDashboardScheduler(scheduler)
+                    ? scheduler.parameterControlValues
+                    : undefined;
+                const parameterControls = getDeliveryParameterControls({
                     config: dashboard.config,
+                    parameterControlValues,
                 });
 
                 const userParameterNames =
@@ -5138,6 +5139,9 @@ export default class SchedulerTask {
                                               requestParameters:
                                                   schedulerParameters,
                                               userParameterNames,
+                                              pickedControlIds: Object.keys(
+                                                  parameterControlValues ?? {},
+                                              ),
                                           }).dashboardValues,
                             },
                             this.schedulerPollingOptions,
@@ -5215,10 +5219,6 @@ export default class SchedulerTask {
                         Logger.debug('Error processing charts:', error);
                         throw error;
                     });
-                const updateFrequency = getHumanReadableCronExpression(
-                    scheduler.cron,
-                    scheduler.timezone ?? defaultSchedulerTimezone,
-                );
                 await writeGsheetsMetadataAfterData(() =>
                     this.googleDriveClient.uploadMetadata(
                         refreshToken,
@@ -5238,11 +5238,6 @@ export default class SchedulerTask {
                     'scheduler_uuid',
                     schedulerUuid,
                 );
-
-                const defaultSchedulerTimezone =
-                    await this.schedulerService.getSchedulerDefaultTimezone(
-                        schedulerUuid,
-                    );
 
                 const refreshToken = await this.userService.getRefreshToken(
                     scheduler.createdBy,
@@ -5288,10 +5283,6 @@ export default class SchedulerTask {
                     csvData,
                     tabName,
                 );
-                const updateFrequency = getHumanReadableCronExpression(
-                    scheduler.cron,
-                    scheduler.timezone || defaultSchedulerTimezone,
-                );
                 await writeGsheetsMetadataAfterData(() =>
                     this.googleDriveClient.uploadMetadata(
                         refreshToken,
@@ -5316,11 +5307,6 @@ export default class SchedulerTask {
                     'scheduler_uuid',
                     schedulerUuid,
                 );
-
-                const defaultSchedulerTimezone =
-                    await this.schedulerService.getSchedulerDefaultTimezone(
-                        schedulerUuid,
-                    );
 
                 const refreshToken = await this.userService.getRefreshToken(
                     scheduler.createdBy,
@@ -5445,10 +5431,6 @@ export default class SchedulerTask {
                           )
                         : 0;
 
-                const humanReadableCron = getHumanReadableCronExpression(
-                    scheduler.cron,
-                    scheduler.timezone ?? defaultSchedulerTimezone,
-                );
                 Logger.debug(
                     `Uploading app with ${readyItems.length} queries to Google Sheets`,
                 );
@@ -5523,7 +5505,7 @@ export default class SchedulerTask {
                             this.googleDriveClient.uploadMetadata(
                                 refreshToken,
                                 gdriveId,
-                                humanReadableCron,
+                                updateFrequency,
                                 readyItemTabNames,
                                 deliveryUrl,
                             ),
@@ -5545,7 +5527,7 @@ export default class SchedulerTask {
                     projectId: notification.projectUuid,
                     schedulerId: schedulerUuid,
                     schedulerTargetId: undefined,
-                    groupId: notification.jobGroup,
+                    groupId: jobGroup,
                     type: 'gsheets',
                     format,
                     ...getSchedulerResourceTypeAndId(scheduler),
@@ -5556,7 +5538,7 @@ export default class SchedulerTask {
                 task: SCHEDULER_TASKS.UPLOAD_GSHEETS,
                 schedulerUuid,
                 jobId,
-                jobGroup: notification.jobGroup,
+                jobGroup,
                 scheduledTime,
                 target: gdriveId,
                 targetType: 'gsheets',
@@ -5580,7 +5562,7 @@ export default class SchedulerTask {
                     task: SCHEDULER_TASKS.UPLOAD_GSHEETS,
                     schedulerUuid,
                     jobId,
-                    jobGroup: notification.jobGroup,
+                    jobGroup,
                     scheduledTime,
                     targetType: 'gsheets',
                     status: SchedulerJobStatus.ERROR,
@@ -5606,7 +5588,7 @@ export default class SchedulerTask {
                     projectId: notification.projectUuid,
                     schedulerId: schedulerUuid,
                     schedulerTargetId: undefined,
-                    groupId: notification.jobGroup,
+                    groupId: jobGroup,
                     type: 'gsheets',
                     sendNow: schedulerUuid === undefined,
                 },
@@ -5615,7 +5597,7 @@ export default class SchedulerTask {
                 task: SCHEDULER_TASKS.UPLOAD_GSHEETS,
                 schedulerUuid,
                 jobId,
-                jobGroup: notification.jobGroup,
+                jobGroup,
                 scheduledTime,
                 targetType: 'gsheets',
                 status: SchedulerJobStatus.ERROR,
@@ -5801,6 +5783,7 @@ export default class SchedulerTask {
         scheduledTime: Date,
         schedulerPayload: ScheduledDeliveryPayload,
         isFinalAttempt: boolean,
+        jobCreatedAt: Date = scheduledTime,
     ) {
         const schedulerUuid = getSchedulerUuid(schedulerPayload);
         const isInlineScheduler = isCreateScheduler(schedulerPayload);
@@ -5852,33 +5835,33 @@ export default class SchedulerTask {
             targets,
         } = scheduler;
 
-        const sessionUser =
-            await this.userService.getSessionByUserUuid(userUuid);
-        const account = await this.userService.getAccountByUserUuid(userUuid);
-
         // If the scheduler is not a gsheets and has no targets, we skip the delivery
         if (
             scheduler.format !== SchedulerFormat.GSHEETS &&
             targets.length === 0
         ) {
-            Logger.warn(
-                `Scheduler ${schedulerUuid} has no targets, disabling scheduler and skipping scheduled delivery. Formats: ${scheduler.format}`,
-            );
-
-            // Disable scheduler if it has no targets
-            if (schedulerUuid) {
-                const schedulerOwner =
-                    userUuid === schedulerOwnerUuid
-                        ? sessionUser
-                        : await this.userService.getSessionByUserUuid(
-                              schedulerOwnerUuid,
-                          );
-                await this.schedulerService.setSchedulerEnabled(
-                    schedulerOwner,
-                    schedulerUuid,
-                    false,
-                    'The delivery has no recipients or destinations.',
-                );
+            let reportMissingTargets = true;
+            if (!isInlineScheduler) {
+                if (thresholds?.length) {
+                    const owner =
+                        await this.userService.getSessionByUserUuid(
+                            schedulerOwnerUuid,
+                        );
+                    await this.schedulerService.setSchedulerEnabled(
+                        owner,
+                        schedulerPayload.schedulerUuid,
+                        false,
+                        'The delivery has no recipients or destinations.',
+                    );
+                } else {
+                    reportMissingTargets =
+                        await this.schedulerService.schedulerModel.pauseDeliveryWithoutTargets(
+                            schedulerPayload.schedulerUuid,
+                            schedulerPayload.cronScheduledAt
+                                ? new Date(schedulerPayload.cronScheduledAt)
+                                : jobCreatedAt,
+                        );
+                }
             }
 
             await this.schedulerService.logSchedulerJob({
@@ -5889,11 +5872,13 @@ export default class SchedulerTask {
                 scheduledTime,
                 status: SchedulerJobStatus.COMPLETED,
                 details: {
-                    partialFailures: [
-                        {
-                            type: PartialFailureType.MISSING_TARGETS,
-                        },
-                    ],
+                    partialFailures: reportMissingTargets
+                        ? [
+                              {
+                                  type: PartialFailureType.MISSING_TARGETS,
+                              },
+                          ]
+                        : [],
                     projectUuid: schedulerPayload.projectUuid,
                     organizationUuid: schedulerPayload.organizationUuid,
                     createdByUserUuid: schedulerPayload.userUuid,
@@ -5901,6 +5886,10 @@ export default class SchedulerTask {
             });
             return;
         }
+
+        const sessionUser =
+            await this.userService.getSessionByUserUuid(userUuid);
+        const account = await this.userService.getAccountByUserUuid(userUuid);
 
         this.analytics.track({
             event: 'scheduler_job.started',
@@ -7052,13 +7041,7 @@ export default class SchedulerTask {
                     // the server filters these values again per tile.
                     const tileParameters =
                         payload.tileParameters !== undefined &&
-                        isJwtUser(overrideAccount) &&
-                        (await areDashboardControlsEnabled({
-                            featureFlagModel: this.featureFlagModel,
-                            user: {
-                                organizationUuid: payload.organizationUuid,
-                            },
-                        }))
+                        isJwtUser(overrideAccount)
                             ? getEmbedExportTileParameters(
                                   overrideAccount.access.parameters,
                                   payload.tileParameters,
@@ -7537,7 +7520,7 @@ export default class SchedulerTask {
             .catch((error) => {
                 if (error instanceof FeatureNotEnabledError) {
                     throw new ForbiddenError(
-                        'Not included: composer charts are not enabled for this account',
+                        'Not included: saved fusion queries are not enabled for this account',
                     );
                 }
                 throw error;
@@ -7548,7 +7531,7 @@ export default class SchedulerTask {
         );
         if (!queryUuid) {
             throw new UnexpectedServerError(
-                'The composer chart run returned no result to export',
+                'The fusion query run returned no result to export',
             );
         }
         const { fileUrl, s3FileUrl } =

@@ -46,6 +46,7 @@ interface LogsTopToolbarProps extends Pick<
     hideCreatedByFilter?: boolean;
     /** Hide the search-by-scheduler-name input (e.g. when the Name column is hidden) */
     hideSearchFilter?: boolean;
+    hideDestinationFilter?: boolean;
 }
 
 export const LogsTopToolbar: FC<LogsTopToolbarProps> = memo(
@@ -67,6 +68,7 @@ export const LogsTopToolbar: FC<LogsTopToolbarProps> = memo(
         hideSchedulerPill = false,
         hideCreatedByFilter = false,
         hideSearchFilter = false,
+        hideDestinationFilter = false,
     }) => {
         const theme = useMantineTheme();
 
@@ -124,10 +126,12 @@ export const LogsTopToolbar: FC<LogsTopToolbarProps> = memo(
                         />
                     )}
 
-                    <DestinationFilter
-                        selectedDestinations={selectedDestinations}
-                        setSelectedDestinations={setSelectedDestinations}
-                    />
+                    {!hideDestinationFilter && (
+                        <DestinationFilter
+                            selectedDestinations={selectedDestinations}
+                            setSelectedDestinations={setSelectedDestinations}
+                        />
+                    )}
                 </Group>
 
                 {hasActiveFilters && (

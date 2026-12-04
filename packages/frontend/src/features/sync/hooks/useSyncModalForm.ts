@@ -5,7 +5,7 @@ import {
     isSchedulerGsheetsOptions,
     SchedulerFormat,
 } from '@lightdash/common';
-import { useCallback, useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useAppSchedulerCreateMutation } from '../../../features/scheduler/hooks/useAppSchedulers';
 import { useChartSchedulerCreateMutation } from '../../../features/scheduler/hooks/useChartSchedulers';
 import { useScheduler } from '../../../features/scheduler/hooks/useScheduler';
@@ -21,9 +21,16 @@ import { useSqlChartSchedulerCreateMutation } from '../hooks/useSqlChartSchedule
 import { SyncModalAction } from '../providers/types';
 import { useSyncModal } from '../providers/useSyncModal';
 import { type SyncResource } from '../types';
+import { useSyncOnce } from './useSyncOnce';
 
 export const useSyncModalForm = (resource: SyncResource) => {
-    const { action, setAction, currentSchedulerUuid } = useSyncModal();
+    const {
+        action,
+        setAction,
+        setSearchQuery,
+        setCurrentSchedulerUuid,
+        currentSchedulerUuid,
+    } = useSyncModal();
 
     const isEditing = action === SyncModalAction.EDIT;
     const {
@@ -49,22 +56,47 @@ export const useSyncModalForm = (resource: SyncResource) => {
     const appSchedulerMutation = useAppSchedulerCreateMutation(
         resource.type === 'app' ? resource.projectUuid : '',
     );
-    const createMutation = (() => {
+    const { createMutation, resourceUuid, source } = (() => {
         switch (resource.type) {
             case 'chart':
-                return chartSchedulerMutation;
+                return {
+                    createMutation: chartSchedulerMutation,
+                    resourceUuid: resource.chart.uuid,
+                    source: {
+                        savedChartUuid: resource.chart.uuid,
+                        savedSqlUuid: null,
+                        appUuid: null,
+                    },
+                };
             case 'sqlChart':
-                return sqlChartSchedulerMutation;
+                return {
+                    createMutation: sqlChartSchedulerMutation,
+                    resourceUuid: resource.savedSqlUuid,
+                    source: {
+                        savedChartUuid: null,
+                        savedSqlUuid: resource.savedSqlUuid,
+                        appUuid: null,
+                    },
+                };
             case 'app':
-                return appSchedulerMutation;
+                return {
+                    createMutation: appSchedulerMutation,
+                    resourceUuid: resource.appUuid,
+                    source: {
+                        savedChartUuid: null,
+                        savedSqlUuid: null,
+                        appUuid: resource.appUuid,
+                    },
+                };
             default:
                 return assertUnreachable(
                     resource,
-                    `Unknown sync resource type`,
+                    'Unknown sync resource type',
                 );
         }
     })();
     const {
+        data: createdSync,
         mutate: createChartSync,
         isLoading: isCreateChartSyncLoading,
         isSuccess: isCreateChartSyncSuccess,
@@ -98,6 +130,7 @@ export const useSyncModalForm = (resource: SyncResource) => {
                     ? 'Required filters must have values'
                     : null,
             options: {
+                gdriveId: (value) => (value ? null : 'Select a Google Sheet'),
                 tabName: (value, values) => {
                     if (values.saveInNewTab) {
                         if (!value) return 'Tab name is required';
@@ -153,78 +186,87 @@ export const useSyncModalForm = (resource: SyncResource) => {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [isEditing, schedulerData, savedFilters]);
 
-    const handleSubmit = useCallback(
-        (values: SyncModalFormValues) => {
-            const defaultNewSchedulerValues = {
-                format: SchedulerFormat.GSHEETS,
-                enabled: true,
-                targets: [],
-                // TODO: Related to scheduled deliveries, not syncs. Irrelevant.
-                includeLinks: false,
-                plainTextEmail: false,
-                appUuid: null,
-                appName: null,
-            };
-
-            const payload = {
-                name: values.name,
-                cron: values.cron,
-                timezone: values.timezone || undefined,
-                ...defaultNewSchedulerValues,
-                useCachedResults: values.useCachedResults,
-                ...(resource.type === 'chart' &&
-                values.customizeFilters &&
-                values.chartFilters &&
-                getTotalFilterRules(values.chartFilters).length > 0
-                    ? { filters: values.chartFilters }
-                    : {}),
-                options: {
-                    ...values.options,
-                    tabName: values.saveInNewTab
-                        ? values.options.tabName
-                        : undefined,
-                    ...(values.showFilters ? { showFilters: true } : {}),
-                },
-            };
-
-            if (isEditing) {
-                updateChartSync(payload);
-                return;
-            }
-
-            const resourceUuid = (() => {
-                switch (resource.type) {
-                    case 'chart':
-                        return resource.chart.uuid;
-                    case 'sqlChart':
-                        return resource.savedSqlUuid;
-                    case 'app':
-                        return resource.appUuid;
-                    default:
-                        return assertUnreachable(
-                            resource,
-                            `Unknown sync resource type`,
-                        );
-                }
-            })();
-
-            createChartSync({ resourceUuid, data: payload });
+    const getPayload = (values: SyncModalFormValues, enabled: boolean) => ({
+        name: values.name,
+        cron: values.cron,
+        timezone: values.timezone || undefined,
+        format: SchedulerFormat.GSHEETS,
+        enabled,
+        targets: [],
+        includeLinks: false,
+        plainTextEmail: false,
+        appUuid: null,
+        appName: null,
+        useCachedResults: values.useCachedResults,
+        ...(resource.type === 'chart' &&
+        values.customizeFilters &&
+        values.chartFilters &&
+        getTotalFilterRules(values.chartFilters).length > 0
+            ? { filters: values.chartFilters }
+            : {}),
+        options: {
+            ...values.options,
+            tabName: values.saveInNewTab ? values.options.tabName : undefined,
+            ...(values.showFilters ? { showFilters: true } : {}),
         },
-        [resource, createChartSync, isEditing, updateChartSync],
-    );
+    });
+
+    const syncOnce = useSyncOnce();
+    const syncing = useRef(false);
+
+    const handleSyncOnce = (userUuid: string) => {
+        if (syncing.current || isLoading || !form.isValid()) return;
+        syncing.current = true;
+        syncOnce.mutate(
+            {
+                ...getPayload(form.getValues(), true),
+                ...source,
+                dashboardUuid: null,
+                createdBy: userUuid,
+            },
+            {
+                onSettled: () => {
+                    syncing.current = false;
+                },
+            },
+        );
+    };
+
+    const handleSubmit = (values: SyncModalFormValues) => {
+        if (syncing.current) return;
+        const payload = getPayload(
+            values,
+            isEditing ? (schedulerData?.enabled ?? true) : true,
+        );
+        if (isEditing) {
+            updateChartSync(payload);
+            return;
+        }
+        createChartSync({ resourceUuid, data: payload });
+    };
 
     useEffect(() => {
         if (isSuccess) {
+            if (createdSync) setCurrentSchedulerUuid(createdSync.schedulerUuid);
+            setSearchQuery(undefined);
             form.reset();
             setAction(SyncModalAction.VIEW);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isSuccess, setAction]);
+    }, [
+        isSuccess,
+        createdSync,
+        setAction,
+        setSearchQuery,
+        setCurrentSchedulerUuid,
+    ]);
 
     return {
         form,
         savedScheduler: isEditing ? schedulerData : undefined,
         handleSubmit,
+        handleSyncOnce,
+        isSyncing: syncOnce.isLoading,
         isLoading,
         isEditing,
         isLoadingSchedulerData,

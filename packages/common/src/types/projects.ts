@@ -208,6 +208,8 @@ export type CreateDatabricksCredentials = {
     token?: string; // Access token for OAuth, has a low expiry time (1 hour)
     oauthClientId?: string; // OAuth M2M client ID (Service Principal)
     oauthClientSecret?: string; // OAuth M2M client secret (Service Principal)
+    // Public OAuth app (PKCE, no secret) users sign in with on this project
+    userOauthClientId?: string;
     requireUserCredentials?: boolean;
     startOfWeek?: WeekDay | null;
     dataTimezone?: string;
@@ -796,16 +798,19 @@ export type WarehouseCredentials =
     | AthenaCredentials
     | DuckdbCredentials;
 
+// Snowflake's dbt translator wraps timestamps with CONVERT_TIMEZONE('UTC', col)
+// unless `disableTimestampConversion` opts out of that wrap.
+export const isTimestampConversionEnabled = (
+    credentials: CreateWarehouseCredentials | WarehouseCredentials,
+): boolean =>
+    credentials.type === WarehouseTypes.SNOWFLAKE &&
+    !credentials.disableTimestampConversion;
+
 // Returns the timezone the column data is in when the query runs.
-// Snowflake's dbt translator wraps timestamps with CONVERT_TIMEZONE('UTC', col),
-// so columns are UTC unless `disableTimestampConversion` opts out of that wrap.
 export const getColumnTimezone = (
     credentials: CreateWarehouseCredentials | WarehouseCredentials,
 ): string => {
-    if (
-        credentials.type === WarehouseTypes.SNOWFLAKE &&
-        !credentials.disableTimestampConversion
-    ) {
+    if (isTimestampConversionEnabled(credentials)) {
         return 'UTC';
     }
     return credentials.dataTimezone ?? 'UTC';

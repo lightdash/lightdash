@@ -70,11 +70,11 @@ export class LinkedInAdsOAuthController extends BaseController {
     }
 
     /**
-     * Finishes LinkedIn sign-in and returns to the Live data sources page
+     * Finishes LinkedIn sign-in and returns to the Live sources page
      * @summary LinkedIn sign-in callback
      */
     @Middlewares([isAuthenticated])
-    @SuccessResponse('302', 'Redirect to Live data sources')
+    @SuccessResponse('302', 'Redirect to Live sources')
     @Get('linkedin/oauth/callback')
     @OperationId('linkedInAdsOAuthCallback')
     async linkedInAdsOAuthCallback(
@@ -110,7 +110,7 @@ export class LinkedInAdsOAuthController extends BaseController {
         this.setStatus(302);
         this.setHeader(
             'Location',
-            service.getLiveDataSourcesUrl(
+            service.getLiveSourcesUrl(
                 session.projectUuid,
                 result,
                 liveSourceReturnTo,

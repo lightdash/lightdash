@@ -77,11 +77,7 @@ export async function exportToSheets(
 
         const timer = setTimeout(() => {
             window.removeEventListener('message', handler);
-            reject(
-                new Error(
-                    `exportToSheets timed out after ${TIMEOUT_MS}ms`,
-                ),
-            );
+            reject(new Error(`exportToSheets timed out after ${TIMEOUT_MS}ms`));
         }, TIMEOUT_MS);
 
         window.addEventListener('message', handler);

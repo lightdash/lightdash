@@ -68,7 +68,8 @@ const resolveArgs = (
     args: ExpressionToolArgs,
     getExplore: (exploreName: string) => Explore | Promise<Explore> = () =>
         mockOrdersExplore,
-) => resolveFilterExpressionArgs({ toolArgs: args, getExplore });
+) =>
+    resolveFilterExpressionArgs({ toolArgs: args, getExplore, timezone: null });
 
 const expectResolved = async (
     args: ExpressionToolArgs,
@@ -2634,14 +2635,15 @@ describe('date-only bounds on timestamp fields', () => {
         },
     };
 
-    const resolveValues = (filters: {
-        dimensions: string | null;
-        metrics: string | null;
-    }) => {
+    const resolveValues = (
+        filters: { dimensions: string | null; metrics: string | null },
+        timezone: string | null = 'Asia/Tokyo',
+    ) => {
         const result = resolveExploreFilterExpressions({
             filters,
             explore: timestampExplore,
             additionalMetrics: [],
+            timezone,
         });
         if (!result.success) {
             throw new Error(formatFilterExpressionError(result.error));
@@ -2649,70 +2651,107 @@ describe('date-only bounds on timestamp fields', () => {
         if (result.data === null) throw new Error('Expected filters');
         return getTotalFilterRules(result.data).map((rule) => rule.values);
     };
-    const resolveDimensionValues = (dimensions: string) =>
-        resolveValues({ dimensions, metrics: null });
+    const resolveDimensionValues = (
+        dimensions: string,
+        timezone: string | null = 'Asia/Tokyo',
+    ) => resolveValues({ dimensions, metrics: null }, timezone);
 
     it.each([
         [
-            'orders_created_at inBetween=2026-04-26,2026-10-25',
-            [['2026-04-26', '2026-10-25T23:59:59.999Z']],
+            'orders_created_at inBetween=2025-01-01,2025-01-31',
+            [['2024-12-31T15:00:00.000Z', '2025-01-31T14:59:59.999Z']],
         ],
         [
-            'orders_created_at lessThanOrEqual=2026-10-25',
-            [['2026-10-25T23:59:59.999Z']],
+            'orders_created_at lessThanOrEqual=2025-01-31',
+            [['2025-01-31T14:59:59.999Z']],
+        ],
+        [
+            'orders_created_at lessThan=2025-01-31',
+            [['2025-01-30T15:00:00.000Z']],
+        ],
+        [
+            'orders_created_at greaterThanOrEqual=2025-01-01',
+            [['2024-12-31T15:00:00.000Z']],
         ],
     ] as const)(
-        'extends a date-only end bound to the end of that day: %s',
+        'reads a date-only bound as the calendar day in the project time zone: %s',
         (expression, expected) => {
             expect(resolveDimensionValues(expression)).toEqual(expected);
         },
     );
 
-    it.each([
-        [
-            'orders_created_at inBetween=2026-04-26,2026-10-25T12:00:00Z',
-            [['2026-04-26', '2026-10-25T12:00:00Z']],
-        ],
-        [
-            'orders_created_at lessThanOrEqual=2026-10-25T12:00:00Z',
-            [['2026-10-25T12:00:00Z']],
-        ],
-        ['orders_created_at lessThan=2026-10-25', [['2026-10-25']]],
-        ['orders_created_at greaterThanOrEqual=2026-10-25', [['2026-10-25']]],
-        [
-            'orders_order_date inBetween=2026-04-26,2026-10-25',
-            [['2026-04-26', '2026-10-25']],
-        ],
-        ['orders_order_date lessThanOrEqual=2026-10-25', [['2026-10-25']]],
-    ] as const)('leaves other bounds untouched: %s', (expression, expected) => {
-        expect(resolveDimensionValues(expression)).toEqual(expected);
+    it('reads a date-only bound in UTC without a time zone', () => {
+        expect(
+            resolveDimensionValues(
+                'orders_created_at inBetween=2025-01-01,2025-01-31',
+                null,
+            ),
+        ).toEqual([['2025-01-01T00:00:00.000Z', '2025-01-31T23:59:59.999Z']]);
     });
 
-    it('widens a date-only upper bound on a timestamp metric', () => {
+    it.each([
+        [
+            'orders_created_at inBetween=2024-12-31T15:00:00Z,2025-01-31T14:59:59Z',
+            [['2024-12-31T15:00:00Z', '2025-01-31T14:59:59Z']],
+        ],
+        [
+            'orders_created_at inBetween=2025-01-01T00:00:00+09:00,2025-01-31T23:59:59+09:00',
+            [['2024-12-31T15:00:00.000Z', '2025-01-31T14:59:59.000Z']],
+        ],
+        [
+            'orders_order_date inBetween=2025-01-01,2025-01-31',
+            [['2025-01-01', '2025-01-31']],
+        ],
+        ['orders_order_date lessThanOrEqual=2025-01-31', [['2025-01-31']]],
+    ] as const)(
+        'keeps explicit instants and DATE fields: %s',
+        (expression, expected) => {
+            expect(resolveDimensionValues(expression)).toEqual(expected);
+        },
+    );
+
+    it('rejects a datetime without a zone', () => {
+        const result = resolveExploreFilterExpressions({
+            filters: {
+                dimensions: 'orders_created_at greaterThan=2025-01-01T00:00:00',
+                metrics: null,
+            },
+            explore: timestampExplore,
+            additionalMetrics: [],
+            timezone: 'Asia/Tokyo',
+        });
+        expect(result.success).toBe(false);
+    });
+
+    it('anchors a date-only bound on a timestamp metric', () => {
         expect(
             resolveValues({
                 dimensions: null,
-                metrics: 'orders_last_created_at lessThanOrEqual=2026-10-25',
+                metrics: 'orders_last_created_at lessThanOrEqual=2025-01-31',
             }),
-        ).toEqual([['2026-10-25T23:59:59.999Z']]);
+        ).toEqual([['2025-01-31T14:59:59.999Z']]);
     });
 
-    it('applies the same rule on the classic runQuery expression path', async () => {
-        const data = await expectResolved(
-            expressionArgs({
+    it('applies the project time zone on the classic runQuery expression path', async () => {
+        const result = await resolveFilterExpressionArgs({
+            toolArgs: expressionArgs({
                 filters: {
                     dimensions:
-                        'orders_created_at inBetween=2026-04-26,2026-10-25',
+                        'orders_created_at inBetween=2025-01-01,2025-01-31',
                     metrics: null,
                     tableCalculations: null,
                 },
             }),
-            () => timestampExplore,
-        );
+            getExplore: () => timestampExplore,
+            timezone: 'Asia/Tokyo',
+        });
+        if (!result.success) {
+            throw new Error(formatFilterExpressionError(result.error));
+        }
         expect(
-            rulesWithoutIds(data.transformed.queryConfig.filters).map(
+            rulesWithoutIds(result.data.transformed.queryConfig.filters).map(
                 (rule) => rule.values,
             ),
-        ).toEqual([['2026-04-26', '2026-10-25T23:59:59.999Z']]);
+        ).toEqual([['2024-12-31T15:00:00.000Z', '2025-01-31T14:59:59.999Z']]);
     });
 });

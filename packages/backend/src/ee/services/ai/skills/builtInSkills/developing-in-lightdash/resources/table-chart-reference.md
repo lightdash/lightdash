@@ -46,29 +46,31 @@ Table visualizations display your query results in a tabular format with powerfu
 
 ### Display Options
 
-| Property                | Type    | Description                                                                |
-| ----------------------- | ------- | -------------------------------------------------------------------------- |
-| `showColumnCalculation` | boolean | Show column totals at the bottom                                           |
-| `showRowCalculation`    | boolean | Show row totals in an additional column                                    |
-| `showTableNames`        | boolean | Show table names in column headers (e.g., "users.name" vs "name")          |
-| `hideRowNumbers`        | boolean | Hide the row number column                                                 |
-| `showResultsTotal`      | boolean | Show total count of results                                                |
-| `showSubtotals`         | boolean | Show subtotal rows for grouped data                                        |
-| `metricsAsRows`         | boolean | Display metrics as rows instead of columns (pivoted view)                  |
-| `rowLimit`              | object  | Show or hide the first/last N rows client-side (see below)                 |
-| `columnLimit`           | number  | Maximum number of pivot groups to display as columns (pivoted tables only) |
+| Property                 | Type    | Description                                                                |
+| ------------------------ | ------- | -------------------------------------------------------------------------- |
+| `showColumnCalculation`  | boolean | Show column totals at the bottom                                           |
+| `showRowCalculation`     | boolean | Show row totals in an additional column                                    |
+| `showTableNames`         | boolean | Show table names in column headers (e.g., "users.name" vs "name")          |
+| `hideRowNumbers`         | boolean | Hide the row number column                                                 |
+| `showResultsTotal`       | boolean | Show total count of results                                                |
+| `showSubtotals`          | boolean | Show subtotal rows for grouped data                                        |
+| `metricsAsRows`          | boolean | Display metrics as rows instead of columns (pivoted view)                  |
+| `metricLabelColumnWidth` | number  | Width in px of the metric names column; applies only with `metricsAsRows`  |
+| `rowLimit`               | object  | Show or hide the first/last N rows client-side (see below)                 |
+| `columnLimit`            | number  | Maximum number of pivot groups to display as columns (pivoted tables only) |
 
 ### Column Configuration
 
 The `columns` object allows per-column customization using the field ID as the key:
 
-| Property       | Type                | Description                               |
-| -------------- | ------------------- | ----------------------------------------- |
-| `visible`      | boolean             | Whether the column is visible             |
-| `name`         | string              | Custom display name for the column        |
-| `frozen`       | boolean             | Freeze column to left side when scrolling |
-| `displayStyle` | `"text"` \| `"bar"` | How to display cell values                |
-| `color`        | string (hex)        | Color for bar display style               |
+| Property       | Type                | Description                                                                                                                              |
+| -------------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `visible`      | boolean             | Whether the column is visible                                                                                                            |
+| `name`         | string              | Custom display name for the column                                                                                                       |
+| `frozen`       | boolean             | Freeze column to left side when scrolling                                                                                                |
+| `width`        | number              | Column width in px. All pivoted columns of one field share it; with `metricsAsRows`, value columns take the last pivot dimension's width |
+| `displayStyle` | `"text"` \| `"bar"` | How to display cell values                                                                                                               |
+| `color`        | string (hex)        | Color for bar display style                                                                                                              |
 
 ### Conditional Formatting
 

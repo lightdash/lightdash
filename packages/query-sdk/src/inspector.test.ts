@@ -75,7 +75,10 @@ describe('mountInspector', () => {
             ),
         ).toBe('[path "bank_transfer" @src/Chart.jsx:45]');
         expect(
-            labelOf('<svg><rect><title>Total revenue</title></rect></svg>', 'rect'),
+            labelOf(
+                '<svg><rect><title>Total revenue</title></rect></svg>',
+                'rect',
+            ),
         ).toBe('[rect "Total revenue"]');
         expect(labelOf('<img alt="Company logo" />', 'img')).toBe(
             '[img "Company logo"]',
@@ -120,7 +123,10 @@ describe('mountInspector', () => {
             labelOf('<button aria-label="Close panel">×</button>', 'button'),
         ).toBe('[button "Close panel"]');
         expect(
-            labelOf('<div role="tab" data-loc="src/Tabs.jsx:9">Orders</div>', 'div'),
+            labelOf(
+                '<div role="tab" data-loc="src/Tabs.jsx:9">Orders</div>',
+                'div',
+            ),
         ).toBe('[tab "Orders" @src/Tabs.jsx:9]');
         expect(
             labelOf(

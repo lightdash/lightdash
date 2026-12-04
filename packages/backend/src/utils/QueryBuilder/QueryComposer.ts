@@ -1,4 +1,5 @@
 import {
+    convertVirtualViewTimestampsToUtc,
     getFieldFormatOverrideProps,
     getMetricOverridesWithPopInheritance,
     mergeReservedDefinitions,
@@ -23,6 +24,7 @@ import { compileMetricQuery } from '../../queryCompiler';
 import { wrapSentryTransactionSync } from '../../utils';
 import { updateExploreWithDateZoom } from './dateZoom';
 import { CompiledQuery, MetricQueryBuilder } from './MetricQueryBuilder';
+import { isSafeInsideQuotes } from './parameters';
 import { PivotQueryBuilder } from './PivotQueryBuilder';
 import { buildSemanticQueryUsage } from './semanticQueryUsage';
 import { TotalConfiguration } from './utils';
@@ -70,7 +72,12 @@ export type QueryComposerContext = {
     useTimezoneAwareDateTrunc?: boolean;
     columnTimezone?: string;
     dataTimezone?: string;
+    /** `isTimestampConversionEnabled(credentials)`: virtual views then get the
+     *  UTC wrap dbt dimensions get at compile time. */
+    convertTimestampsToUtc?: boolean;
     applyDateZoomToFilters?: boolean;
+    // The metric whose underlying data this query shows.
+    underlyingDataMetricId?: string;
     queryExecutionContext?: QueryExecutionContext;
     /**
      * Flag-gated timezone echoed to clients and persisted with the query.
@@ -116,7 +123,7 @@ export class QueryComposer {
         const { metricQuery, pivotConfiguration, totalConfiguration } =
             this.definition;
         const {
-            explore,
+            explore: contextExplore,
             warehouseSqlBuilder,
             // Always supplied on the metric-compile path; defaulted so the
             // optional context type stays satisfied.
@@ -132,9 +139,19 @@ export class QueryComposer {
             useTimezoneAwareDateTrunc,
             columnTimezone,
             dataTimezone,
+            convertTimestampsToUtc,
             applyDateZoomToFilters,
+            underlyingDataMetricId,
             queryExecutionContext,
         } = this.context;
+
+        // Every consumer below (date zoom, custom dimensions, filters) reads this explore
+        const explore = convertTimestampsToUtc
+            ? convertVirtualViewTimestampsToUtc(
+                  contextExplore,
+                  warehouseSqlBuilder,
+              )
+            : contextExplore;
 
         // Fold reserved definitions in so custom SQL referencing them compiles; a
         // same-named user parameter wins (shadows the reserved one).
@@ -172,6 +189,12 @@ export class QueryComposer {
             metricQuery,
             warehouseSqlBuilder,
             availableParameters,
+            isLiveParameter: (name) =>
+                isSafeInsideQuotes(
+                    name,
+                    parametersWithReserved,
+                    parameterDefinitionsWithReserved,
+                ),
         });
 
         this.queryBuilder = new MetricQueryBuilder({
@@ -196,6 +219,7 @@ export class QueryComposer {
             columnTimezone,
             dataTimezone,
             totalConfiguration,
+            underlyingDataMetricId,
             queryExecutionContext,
         });
         return this.queryBuilder;

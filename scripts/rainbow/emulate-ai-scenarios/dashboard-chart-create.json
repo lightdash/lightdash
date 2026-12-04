@@ -3,7 +3,7 @@
     "agent": "Emulated scenarios agent",
     "composerCharts": "default",
     "decision": "approved",
-    "title": "Twin: agent creates a composer chart onto a dashboard",
+    "title": "Twin: agent creates a fusion query onto a dashboard",
     "covers": [
       "#33617 regression"
     ],

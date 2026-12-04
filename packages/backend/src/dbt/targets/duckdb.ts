@@ -41,12 +41,10 @@ export const duckdbTarget = (
                     return ambientIdentityTarget('DuckLake GCS');
                 break;
             case DucklakeDataPathType.AZURE:
-                if (
-                    !(
-                        data.connectionString ||
-                        (data.accountName && data.accountKey)
-                    )
-                )
+                if (!(
+                    data.connectionString ||
+                    (data.accountName && data.accountKey)
+                ))
                     return ambientIdentityTarget('DuckLake Azure');
                 break;
             case DucklakeDataPathType.LOCAL:

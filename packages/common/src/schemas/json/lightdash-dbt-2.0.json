@@ -883,6 +883,84 @@
                                 "hidden": {
                                     "type": "boolean"
                                 },
+                                "semi_additive": {
+                                    "type": "object",
+                                    "required": ["time_dimension"],
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "time_dimension": { "type": "string" },
+                                        "position": {
+                                            "type": "string",
+                                            "enum": ["first", "last"]
+                                        },
+                                        "group_by": {
+                                            "oneOf": [
+                                                { "type": "string" },
+                                                {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "string"
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    }
+                                },
+                                "level_of_detail": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "fixed": {
+                                            "oneOf": [
+                                                { "type": "string" },
+                                                {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "string"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        "include": {
+                                            "oneOf": [
+                                                { "type": "string" },
+                                                {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "string"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        "exclude": {
+                                            "oneOf": [
+                                                { "type": "string" },
+                                                {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "string"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        "aggregate": {
+                                            "type": "string",
+                                            "enum": [
+                                                "sum",
+                                                "average",
+                                                "min",
+                                                "max",
+                                                "count",
+                                                "median"
+                                            ]
+                                        }
+                                    },
+                                    "oneOf": [
+                                        { "required": ["fixed"] },
+                                        { "required": ["include"] },
+                                        { "required": ["exclude"] }
+                                    ]
+                                },
                                 "distinct_keys": {
                                     "oneOf": [
                                         {
@@ -1410,7 +1488,7 @@
                                     }
                                 },
                                 "default": {
-                                    "description": "The default value(s) for the parameter. For date parameters, `today` resolves to the current date at query time.",
+                                    "description": "The default value(s) for the parameter. For date parameters, `today` resolves to the current date at query time, and `N days|weeks|months|years ago` (for example `7 days ago`) to that many units before it, in the project timezone.",
                                     "oneOf": [
                                         {
                                             "type": ["string", "number"]
@@ -1613,6 +1691,84 @@
                                 },
                                 "hidden": {
                                     "type": "boolean"
+                                },
+                                "semi_additive": {
+                                    "type": "object",
+                                    "required": ["time_dimension"],
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "time_dimension": { "type": "string" },
+                                        "position": {
+                                            "type": "string",
+                                            "enum": ["first", "last"]
+                                        },
+                                        "group_by": {
+                                            "oneOf": [
+                                                { "type": "string" },
+                                                {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "string"
+                                                    }
+                                                }
+                                            ]
+                                        }
+                                    }
+                                },
+                                "level_of_detail": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                        "fixed": {
+                                            "oneOf": [
+                                                { "type": "string" },
+                                                {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "string"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        "include": {
+                                            "oneOf": [
+                                                { "type": "string" },
+                                                {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "string"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        "exclude": {
+                                            "oneOf": [
+                                                { "type": "string" },
+                                                {
+                                                    "type": "array",
+                                                    "items": {
+                                                        "type": "string"
+                                                    }
+                                                }
+                                            ]
+                                        },
+                                        "aggregate": {
+                                            "type": "string",
+                                            "enum": [
+                                                "sum",
+                                                "average",
+                                                "min",
+                                                "max",
+                                                "count",
+                                                "median"
+                                            ]
+                                        }
+                                    },
+                                    "oneOf": [
+                                        { "required": ["fixed"] },
+                                        { "required": ["include"] },
+                                        { "required": ["exclude"] }
+                                    ]
                                 },
                                 "distinct_keys": {
                                     "oneOf": [

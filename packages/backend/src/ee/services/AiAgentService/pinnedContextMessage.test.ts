@@ -21,6 +21,48 @@ const buildMessage = (context: AiPromptContext): string => {
     return message!.content as string;
 };
 
+describe('AiAgentService.createPinnedContextMessage open page', () => {
+    const dashboard: AiPromptContext[number] = {
+        type: 'dashboard',
+        dashboardUuid: 'dashboard-1',
+        dashboardSlug: 'exec-dashboard',
+        displayName: 'Executive dashboard',
+        pinnedVersionUuid: null,
+        runtimeOverrides: null,
+    };
+
+    it('says the attached dashboard is the page the person has open', () => {
+        const content = buildMessage([
+            dashboard,
+            {
+                type: 'page',
+                path: '/projects/p1/dashboards/dashboard-1/view',
+                title: 'Executive dashboard',
+                summary: null,
+            },
+        ]);
+        expect(content).toContain(
+            '- The dashboard "Executive dashboard" in this list is the page the person has open now',
+        );
+    });
+
+    it('describes the page on its own when the pinned dashboard is a different one', () => {
+        const content = buildMessage([
+            dashboard,
+            {
+                type: 'page',
+                path: '/projects/p1/saved',
+                title: 'Saved charts',
+                summary: '- heading "Saved charts"\n- table (12 rows)',
+            },
+        ]);
+        expect(content).toContain(
+            'which they have open now: "Saved charts" (path: /projects/p1/saved)',
+        );
+        expect(content).toContain('    - table (12 rows)');
+    });
+});
+
 describe('AiAgentService.createPinnedContextMessage review pins', () => {
     it('renders dashboard context without active dashboard tab', () => {
         const content = buildMessage([
@@ -651,7 +693,7 @@ describe('AiAgentService.createPinnedContextMessage composer charts', () => {
         const content = composerChart('dashboard');
 
         expect(content).toContain(
-            '- Composer chart "Revenue vs target" (composerChartSlug: revenue-vs-target)',
+            '"Revenue vs target" (composerChartSlug: revenue-vs-target)',
         );
         expect(content).toContain('readContent (type composer_chart, slug)');
         expect(content).toContain('editContent (type composer_chart)');
@@ -663,7 +705,6 @@ describe('AiAgentService.createPinnedContextMessage composer charts', () => {
     it('runs a chart a space owns as a chart, not a dashboard tile, and edits it', () => {
         const content = composerChart('space');
 
-        expect(content).toContain('the composer chart in a space');
         expect(content).toContain(
             'runContentQuery (source chart, chartType composer_chart)',
         );

@@ -179,6 +179,12 @@ order, `sortBy` describes result ordering, `totalColumnCount` exposes truncation
 - `url-state`: `useAppState(key, default, { scope: 'url' })` syncs a piece of
   app state into the page URL so views can be shared and restored
   (`useUrlState(...)` is the legacy alias).
+- `app-links`: `<AppLink state={{ page: 'order', orderId }}>` (or
+  `useAppLink(state)` spread onto your own `<a>`) links to another view of the
+  app by setting `url`-scoped keys. A plain click sets them in place;
+  cmd/ctrl-click and middle-click open that view in a new tab. Replace
+  `onClick` handlers that set a view on rows, cards and breadcrumbs. Full rules
+  in the data-app skill's "Links between views" section.
 - `app-state`: `useAppState(key, default)` remembers a value per person;
   `useAppState(key, default, { scope: 'shared' })` keeps a value every viewer
   shares, with a version, author and history (`client.appState.history(key)`);

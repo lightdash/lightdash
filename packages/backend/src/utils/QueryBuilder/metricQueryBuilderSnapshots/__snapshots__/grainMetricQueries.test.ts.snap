@@ -1,0 +1,466 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`MetricQueryBuilder snapshot: semi-additive and level-of-detail queries > matches snapshot for a fixed level-of-detail metric at an unrelated grain 1`] = `
+"WITH
+  lod_transactions_region_spend AS (
+    SELECT
+      __gm_bridge."__gm_d0",
+      SUM(__gm_grain.__gm_agg) AS "transactions_region_spend"
+    FROM
+      (
+        SELECT DISTINCT
+          "accounts".segment AS "__gm_d0",
+          ("accounts".region) AS "__gm_b0"
+        FROM
+          "accounts" AS "accounts"
+          LEFT OUTER JOIN "transactions" AS "transactions" ON ("accounts".account_id) = ("transactions".account_id)
+      ) __gm_bridge
+      INNER JOIN (
+        SELECT
+          "__gm_g0",
+          SUM(__gm_val) AS __gm_agg
+        FROM
+          (
+            SELECT
+              ("accounts".region) AS "__gm_g0",
+              "transactions".amount AS __gm_val
+            FROM
+              "accounts" AS "accounts"
+              LEFT OUTER JOIN "transactions" AS "transactions" ON ("accounts".account_id) = ("transactions".account_id)
+          ) __gm_sub
+        GROUP BY
+          1
+      ) __gm_grain ON (
+        __gm_bridge."__gm_b0" = __gm_grain."__gm_g0"
+        OR (
+          __gm_bridge."__gm_b0" IS NULL
+          AND __gm_grain."__gm_g0" IS NULL
+        )
+      )
+    GROUP BY
+      1
+  )
+SELECT
+  lod_transactions_region_spend."__gm_d0" AS "accounts_segment",
+  lod_transactions_region_spend."transactions_region_spend" AS "transactions_region_spend"
+FROM
+  lod_transactions_region_spend
+ORDER BY
+  "transactions_region_spend" DESC
+LIMIT
+  500"
+`;
+
+exports[`MetricQueryBuilder snapshot: semi-additive and level-of-detail queries > matches snapshot for a per-entity semi-additive metric under fan-out 1`] = `
+"WITH
+  cte_keys_transactions AS (
+    SELECT DISTINCT
+      "accounts".region AS "accounts_region",
+      "transactions".txn_id AS "pk_txn_id"
+    FROM
+      "accounts" AS "accounts"
+      LEFT OUTER JOIN "balances" AS "balances" ON ("accounts".account_id) = ("balances".account_id)
+      LEFT OUTER JOIN "transactions" AS "transactions" ON ("accounts".account_id) = ("transactions".account_id)
+  ),
+  cte_metrics_transactions AS (
+    SELECT
+      cte_keys_transactions."accounts_region",
+      SUM("transactions".amount) AS "transactions_total_amount"
+    FROM
+      cte_keys_transactions
+      LEFT JOIN "transactions" AS "transactions" ON cte_keys_transactions."pk_txn_id" = "transactions".txn_id
+    GROUP BY
+      1
+  ),
+  cte_unaffected AS (
+    SELECT
+      "accounts".region AS "accounts_region"
+    FROM
+      "accounts" AS "accounts"
+      LEFT OUTER JOIN "balances" AS "balances" ON ("accounts".account_id) = ("balances".account_id)
+      LEFT OUTER JOIN "transactions" AS "transactions" ON ("accounts".account_id) = ("transactions".account_id)
+    GROUP BY
+      1
+  ),
+  sa_balances_latest_balance_per_account AS (
+    SELECT
+      "accounts_region" AS "__gm_d0",
+      SUM(
+        CASE
+          WHEN __gm_time = __gm_edge
+          AND __gm_rn = 1 THEN __gm_val
+          ELSE NULL
+        END
+      ) AS "balances_latest_balance_per_account"
+    FROM
+      (
+        SELECT
+          "accounts".region AS "accounts_region",
+          "balances".balance AS __gm_val,
+          ("balances".snapshot_date) AS __gm_time,
+          MAX(("balances".snapshot_date)) OVER (
+            PARTITION BY
+              "accounts".region,
+              ("accounts".account_id)
+          ) AS __gm_edge,
+          ROW_NUMBER() OVER (
+            PARTITION BY
+              "accounts".region,
+              "balances".balance_id
+            ORDER BY
+              "balances".balance_id
+          ) AS __gm_rn
+        FROM
+          "accounts" AS "accounts"
+          LEFT OUTER JOIN "balances" AS "balances" ON ("accounts".account_id) = ("balances".account_id)
+          LEFT OUTER JOIN "transactions" AS "transactions" ON ("accounts".account_id) = ("transactions".account_id)
+      ) __gm_sub
+    GROUP BY
+      1
+  ),
+  dd_base AS (
+    SELECT
+      cte_unaffected.*,
+      cte_metrics_transactions."transactions_total_amount" AS "transactions_total_amount"
+    FROM
+      cte_unaffected
+      INNER JOIN cte_metrics_transactions ON (
+        cte_unaffected."accounts_region" = cte_metrics_transactions."accounts_region"
+        OR (
+          cte_unaffected."accounts_region" IS NULL
+          AND cte_metrics_transactions."accounts_region" IS NULL
+        )
+      )
+  )
+SELECT
+  dd_base.*,
+  sa_balances_latest_balance_per_account."balances_latest_balance_per_account" AS "balances_latest_balance_per_account"
+FROM
+  dd_base
+  INNER JOIN sa_balances_latest_balance_per_account ON (
+    dd_base."accounts_region" = sa_balances_latest_balance_per_account."__gm_d0"
+    OR (
+      dd_base."accounts_region" IS NULL
+      AND sa_balances_latest_balance_per_account."__gm_d0" IS NULL
+    )
+  )
+ORDER BY
+  "balances_latest_balance_per_account" DESC
+LIMIT
+  500"
+`;
+
+exports[`MetricQueryBuilder snapshot: semi-additive and level-of-detail queries > matches snapshot for a semi-additive metric with dimensions 1`] = `
+"WITH
+  sa_balances_ending_balance AS (
+    SELECT
+      "accounts_region" AS "__gm_d0",
+      SUM(
+        CASE
+          WHEN __gm_time = __gm_edge THEN __gm_val
+          ELSE NULL
+        END
+      ) AS "balances_ending_balance"
+    FROM
+      (
+        SELECT
+          "accounts".region AS "accounts_region",
+          "balances".balance AS __gm_val,
+          ("balances".snapshot_date) AS __gm_time,
+          MAX(("balances".snapshot_date)) OVER (
+            PARTITION BY
+              "accounts".region
+          ) AS __gm_edge
+        FROM
+          "accounts" AS "accounts"
+          LEFT OUTER JOIN "balances" AS "balances" ON ("accounts".account_id) = ("balances".account_id)
+      ) __gm_sub
+    GROUP BY
+      1
+  )
+SELECT
+  sa_balances_ending_balance."__gm_d0" AS "accounts_region",
+  sa_balances_ending_balance."balances_ending_balance" AS "balances_ending_balance"
+FROM
+  sa_balances_ending_balance
+ORDER BY
+  "balances_ending_balance" DESC
+LIMIT
+  500"
+`;
+
+exports[`MetricQueryBuilder snapshot: semi-additive and level-of-detail queries > matches snapshot for a semi-additive metric without dimensions 1`] = `
+"WITH
+  sa_balances_ending_balance AS (
+    SELECT
+      SUM(
+        CASE
+          WHEN __gm_time = __gm_edge THEN __gm_val
+          ELSE NULL
+        END
+      ) AS "balances_ending_balance"
+    FROM
+      (
+        SELECT
+          "balances".balance AS __gm_val,
+          ("balances".snapshot_date) AS __gm_time,
+          MAX(("balances".snapshot_date)) OVER () AS __gm_edge
+        FROM
+          "accounts" AS "accounts"
+          LEFT OUTER JOIN "balances" AS "balances" ON ("accounts".account_id) = ("balances".account_id)
+      ) __gm_sub
+  )
+SELECT
+  sa_balances_ending_balance."balances_ending_balance" AS "balances_ending_balance"
+FROM
+  sa_balances_ending_balance
+LIMIT
+  500"
+`;
+
+exports[`MetricQueryBuilder snapshot: semi-additive and level-of-detail queries > matches snapshot for an exclude level-of-detail metric referenced by a number metric 1`] = `
+"WITH
+  lod_transactions_spend_all_segments AS (
+    SELECT
+      "__gm_d0",
+      SUM(__gm_val) AS "transactions_spend_all_segments"
+    FROM
+      (
+        SELECT
+          "accounts".region AS "__gm_d0",
+          "transactions".amount AS __gm_val
+        FROM
+          "accounts" AS "accounts"
+          LEFT OUTER JOIN "transactions" AS "transactions" ON ("accounts".account_id) = ("transactions".account_id)
+      ) __gm_sub
+    GROUP BY
+      1
+  ),
+  dd_base AS (
+    SELECT
+      "accounts".region AS "accounts_region",
+      "accounts".segment AS "accounts_segment",
+      SUM("transactions".amount) AS "transactions_total_amount"
+    FROM
+      "accounts" AS "accounts"
+      LEFT OUTER JOIN "transactions" AS "transactions" ON ("accounts".account_id) = ("transactions".account_id)
+    GROUP BY
+      1,
+      2
+  )
+SELECT
+  dd_base.*,
+  lod_transactions_spend_all_segments."transactions_spend_all_segments" AS "transactions_spend_all_segments",
+  dd_base."transactions_total_amount" / NULLIF(
+    lod_transactions_spend_all_segments."transactions_spend_all_segments",
+    0
+  ) AS "transactions_share_of_region_spend"
+FROM
+  dd_base
+  INNER JOIN lod_transactions_spend_all_segments ON (
+    dd_base."accounts_region" = lod_transactions_spend_all_segments."__gm_d0"
+    OR (
+      dd_base."accounts_region" IS NULL
+      AND lod_transactions_spend_all_segments."__gm_d0" IS NULL
+    )
+  )
+ORDER BY
+  "transactions_share_of_region_spend" DESC
+LIMIT
+  500"
+`;
+
+exports[`MetricQueryBuilder snapshot: semi-additive and level-of-detail queries > matches snapshot for an include level-of-detail metric 1`] = `
+"WITH
+  lod_transactions_avg_account_spend AS (
+    SELECT
+      __gm_grain."__gm_d0",
+      AVG(__gm_grain.__gm_agg::DOUBLE PRECISION) AS "transactions_avg_account_spend"
+    FROM
+      (
+        SELECT
+          "__gm_d0",
+          "__gm_g0",
+          SUM(__gm_val) AS __gm_agg
+        FROM
+          (
+            SELECT
+              "accounts".region AS "__gm_d0",
+              ("accounts".account_id) AS "__gm_g0",
+              "transactions".amount AS __gm_val
+            FROM
+              "accounts" AS "accounts"
+              LEFT OUTER JOIN "transactions" AS "transactions" ON ("accounts".account_id) = ("transactions".account_id)
+          ) __gm_sub
+        GROUP BY
+          1,
+          2
+      ) __gm_grain
+    GROUP BY
+      1
+  )
+SELECT
+  lod_transactions_avg_account_spend."__gm_d0" AS "accounts_region",
+  lod_transactions_avg_account_spend."transactions_avg_account_spend" AS "transactions_avg_account_spend"
+FROM
+  lod_transactions_avg_account_spend
+ORDER BY
+  "transactions_avg_account_spend" DESC
+LIMIT
+  500"
+`;
+
+exports[`MetricQueryBuilder snapshot: semi-additive and level-of-detail queries > matches snapshot for level-of-detail metrics that share a scan 1`] = `
+"WITH
+  lod_transactions_spend_all_segments AS (
+    SELECT
+      "__gm_d0",
+      SUM(__gm_val) AS "transactions_spend_all_segments"
+    FROM
+      (
+        SELECT
+          "accounts".region AS "__gm_d0",
+          "transactions".amount AS __gm_val
+        FROM
+          "accounts" AS "accounts"
+          LEFT OUTER JOIN "transactions" AS "transactions" ON ("accounts".account_id) = ("transactions".account_id)
+      ) __gm_sub
+    GROUP BY
+      1
+  ),
+  lod_transactions_avg_account_spend AS (
+    SELECT
+      __gm_grain."__gm_d0",
+      __gm_grain."__gm_d1",
+      AVG(__gm_grain.__gm_agg::DOUBLE PRECISION) AS "transactions_avg_account_spend",
+      MAX(__gm_grain.__gm_agg1) AS "transactions_max_account_spend"
+    FROM
+      (
+        SELECT
+          "__gm_d0",
+          "__gm_d1",
+          "__gm_g0",
+          SUM(__gm_val) AS __gm_agg,
+          SUM(__gm_val1) AS __gm_agg1
+        FROM
+          (
+            SELECT
+              "accounts".region AS "__gm_d0",
+              "accounts".segment AS "__gm_d1",
+              ("accounts".account_id) AS "__gm_g0",
+              "transactions".amount AS __gm_val,
+              "transactions".amount AS __gm_val1
+            FROM
+              "accounts" AS "accounts"
+              LEFT OUTER JOIN "transactions" AS "transactions" ON ("accounts".account_id) = ("transactions".account_id)
+          ) __gm_sub
+        GROUP BY
+          1,
+          2,
+          3
+      ) __gm_grain
+    GROUP BY
+      1,
+      2
+  )
+SELECT
+  lod_transactions_avg_account_spend."__gm_d0" AS "accounts_region",
+  lod_transactions_avg_account_spend."__gm_d1" AS "accounts_segment",
+  lod_transactions_spend_all_segments."transactions_spend_all_segments" AS "transactions_spend_all_segments",
+  lod_transactions_avg_account_spend."transactions_avg_account_spend" AS "transactions_avg_account_spend",
+  lod_transactions_avg_account_spend."transactions_max_account_spend" AS "transactions_max_account_spend"
+FROM
+  lod_transactions_avg_account_spend
+  INNER JOIN lod_transactions_spend_all_segments ON (
+    lod_transactions_avg_account_spend."__gm_d0" = lod_transactions_spend_all_segments."__gm_d0"
+    OR (
+      lod_transactions_avg_account_spend."__gm_d0" IS NULL
+      AND lod_transactions_spend_all_segments."__gm_d0" IS NULL
+    )
+  )
+ORDER BY
+  "transactions_spend_all_segments" DESC
+LIMIT
+  500"
+`;
+
+exports[`MetricQueryBuilder snapshot: semi-additive and level-of-detail queries > matches snapshot for semi-additive metrics that share a scan 1`] = `
+"WITH
+  sa_balances_ending_balance AS (
+    SELECT
+      "accounts_region" AS "__gm_d0",
+      SUM(
+        CASE
+          WHEN __gm_time = __gm_edge THEN __gm_val
+          ELSE NULL
+        END
+      ) AS "balances_ending_balance",
+      AVG(
+        CASE
+          WHEN __gm_time = __gm_edge THEN __gm_val1
+          ELSE NULL
+        END::DOUBLE PRECISION
+      ) AS "balances_ending_average_balance"
+    FROM
+      (
+        SELECT
+          "accounts".region AS "accounts_region",
+          "balances".balance AS __gm_val,
+          "balances".balance AS __gm_val1,
+          ("balances".snapshot_date) AS __gm_time,
+          MAX(("balances".snapshot_date)) OVER (
+            PARTITION BY
+              "accounts".region
+          ) AS __gm_edge
+        FROM
+          "accounts" AS "accounts"
+          LEFT OUTER JOIN "balances" AS "balances" ON ("accounts".account_id) = ("balances".account_id)
+      ) __gm_sub
+    GROUP BY
+      1
+  ),
+  sa_balances_opening_balance AS (
+    SELECT
+      "accounts_region" AS "__gm_d0",
+      SUM(
+        CASE
+          WHEN __gm_time = __gm_edge THEN __gm_val
+          ELSE NULL
+        END
+      ) AS "balances_opening_balance"
+    FROM
+      (
+        SELECT
+          "accounts".region AS "accounts_region",
+          "balances".balance AS __gm_val,
+          ("balances".snapshot_date) AS __gm_time,
+          MIN(("balances".snapshot_date)) OVER (
+            PARTITION BY
+              "accounts".region
+          ) AS __gm_edge
+        FROM
+          "accounts" AS "accounts"
+          LEFT OUTER JOIN "balances" AS "balances" ON ("accounts".account_id) = ("balances".account_id)
+      ) __gm_sub
+    GROUP BY
+      1
+  )
+SELECT
+  sa_balances_ending_balance."__gm_d0" AS "accounts_region",
+  sa_balances_ending_balance."balances_ending_balance" AS "balances_ending_balance",
+  sa_balances_ending_balance."balances_ending_average_balance" AS "balances_ending_average_balance",
+  sa_balances_opening_balance."balances_opening_balance" AS "balances_opening_balance"
+FROM
+  sa_balances_ending_balance
+  INNER JOIN sa_balances_opening_balance ON (
+    sa_balances_ending_balance."__gm_d0" = sa_balances_opening_balance."__gm_d0"
+    OR (
+      sa_balances_ending_balance."__gm_d0" IS NULL
+      AND sa_balances_opening_balance."__gm_d0" IS NULL
+    )
+  )
+ORDER BY
+  "balances_ending_balance" DESC
+LIMIT
+  500"
+`;

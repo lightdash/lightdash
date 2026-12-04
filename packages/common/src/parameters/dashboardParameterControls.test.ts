@@ -1,10 +1,12 @@
 import { type DashboardParameterControl } from '../types/dashboard';
 import {
+    applyParameterControlValues,
     fillParameterControls,
     getControlTileUuids,
     getMalformedParameterControlMessages,
     getParameterControlSetter,
     getParameterMirror,
+    getStoredParameterControlValues,
     getTileParameterInputs,
     pruneParameterControls,
     validateParameterControls,
@@ -64,6 +66,18 @@ describe('parameter control targeting', () => {
                 tileParameterReferences: {},
             }),
         ).toEqual(['b']);
+    });
+    it('a picked control beats a value by key on its tiles only', () => {
+        const resolve = (tileUuid: string) =>
+            getTileParameterInputs({
+                controls,
+                tileUuid,
+                tileParameterReferences: {},
+                overrides: { region: 'by-key' },
+                pickedControlIds: ['comparison'],
+            }).dashboardValues.region;
+        expect(resolve('b')).toBe('US');
+        expect(resolve('a')).toBe('by-key');
     });
     it('validates default and explicit assignments independent of control order', () => {
         expect(validateParameterControls(controls)).toEqual([]);
@@ -173,5 +187,53 @@ describe('parameter control targeting', () => {
                 userParameterNames: ['date_zoom'],
             }).dashboardValues,
         ).toEqual({ date_zoom: 'week' });
+    });
+});
+
+describe('applyParameterControlValues', () => {
+    const controls = [
+        control('sales', { region: { except: ['b'] } }, 'EMEA'),
+        control('ops', { region: { only: ['b'] } }, 'US'),
+    ];
+
+    it('replaces the value of each control with an entry, by id', () => {
+        expect(applyParameterControlValues(controls, { ops: 'APAC' })).toEqual([
+            controls[0],
+            { ...controls[1], value: 'APAC' },
+        ]);
+    });
+
+    it('ignores an entry for a control that is not in the list', () => {
+        expect(applyParameterControlValues(controls, { deleted: 'X' })).toEqual(
+            controls,
+        );
+    });
+
+    it('clears a control with a null entry', () => {
+        expect(
+            applyParameterControlValues(controls, { sales: null })[0].value,
+        ).toBeNull();
+    });
+});
+
+describe('getStoredParameterControlValues', () => {
+    it('keeps only the entries that hold a value', () => {
+        expect(
+            getStoredParameterControlValues({
+                a: 'EU',
+                b: null,
+                c: '',
+                d: [],
+                e: 0,
+                f: ['x'],
+            }),
+        ).toEqual({ a: 'EU', e: 0, f: ['x'] });
+    });
+
+    it('is undefined when nothing is left or the input is not a map', () => {
+        expect(getStoredParameterControlValues({ b: null })).toBeUndefined();
+        expect(getStoredParameterControlValues(undefined)).toBeUndefined();
+        expect(getStoredParameterControlValues(['EU'])).toBeUndefined();
+        expect(getStoredParameterControlValues('EU')).toBeUndefined();
     });
 });

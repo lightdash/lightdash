@@ -1,0 +1,72 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { runPageTool, type PageToolEnvironment } from './runPageTool';
+
+const makeEnvironment = (): {
+    environment: PageToolEnvironment;
+    navigations: string[];
+} => {
+    const navigations: string[] = [];
+    return {
+        navigations,
+        environment: {
+            navigate: (path) => {
+                navigations.push(path);
+                window.history.pushState(null, '', path);
+            },
+            settle: async () => {},
+        },
+    };
+};
+
+afterEach(() => {
+    document.body.innerHTML = '';
+    window.history.pushState(null, '', '/');
+});
+
+describe('runPageTool', () => {
+    it('reads what the page shows', async () => {
+        document.body.innerHTML = '<main><h1>Saved charts</h1></main>';
+        const { environment } = makeEnvironment();
+
+        const read = await runPageTool(
+            { toolName: 'readPage', toolArgs: {} },
+            environment,
+        );
+
+        expect(read.status).toBe('success');
+        expect(read.page?.outline).toContain('heading "Saved charts"');
+    });
+
+    it('takes the user to an app page without reading it', async () => {
+        document.body.innerHTML = '<main><h1>Saved charts</h1></main>';
+        const { environment, navigations } = makeEnvironment();
+
+        const moved = await runPageTool(
+            {
+                toolName: 'navigateTo',
+                toolArgs: { path: '/projects/p1/saved' },
+            },
+            environment,
+        );
+
+        expect(navigations).toEqual(['/projects/p1/saved']);
+        expect(moved.status).toBe('success');
+        expect(moved.page?.path).toBe('/projects/p1/saved');
+        expect(moved.page?.outline).toBeNull();
+    });
+
+    it.each(['https://example.com', '//example.com', 'projects/p1'])(
+        'refuses to leave the app for %s',
+        async (path) => {
+            const { environment, navigations } = makeEnvironment();
+
+            const moved = await runPageTool(
+                { toolName: 'navigateTo', toolArgs: { path } },
+                environment,
+            );
+
+            expect(moved.status).toBe('error');
+            expect(navigations).toEqual([]);
+        },
+    );
+});

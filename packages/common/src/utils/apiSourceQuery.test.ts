@@ -3,10 +3,13 @@ import {
     type ApiSourceExplore,
 } from '../types/apiSourceExplore';
 import {
+    BinType,
     CustomDimensionType,
     DimensionType,
     FieldType,
+    GroupValueMatchType,
     MetricType,
+    type CustomBinDimension,
     type ItemsMap,
 } from '../types/field';
 import { FilterOperator, type FilterGroup } from '../types/filter';
@@ -16,6 +19,7 @@ import { TimeFrames } from '../types/timeFrames';
 import {
     getApiSourceCapabilities,
     getApiSourceFilterOperators,
+    getApiSourceLocalBins,
     getApiSourceQueryIssues,
     isDateZoomRefusedOnExplore,
     mergeApiSourceDateRules,
@@ -138,8 +142,8 @@ describe('getApiSourceQueryIssues', () => {
                 }),
             ),
         ).toEqual([
-            "Table calculations can't run on live data sources yet. Remove them from the query.",
-            "Custom metrics can't run on live data sources yet. Remove them from the query.",
+            "Table calculations can't run on live sources yet. Remove them from the query.",
+            "Custom metrics can't run on live sources yet. Remove them from the query.",
         ]);
     });
 
@@ -154,14 +158,14 @@ describe('getApiSourceQueryIssues', () => {
                 code: 'live_source.refused.unknown_field',
                 fieldId: 'report_city',
                 message:
-                    '"report_city" isn\'t available from this live data source.',
+                    '"report_city" isn\'t available from this live source.',
             },
         ]);
     });
 
     test('treats object prototype keys as unknown fields', () => {
         expect(messages(query({ dimensions: ['constructor'] }))).toEqual([
-            '"constructor" isn\'t available from this live data source.',
+            '"constructor" isn\'t available from this live source.',
         ]);
     });
 
@@ -260,8 +264,8 @@ describe('getApiSourceQueryIssues', () => {
                     query({ filters: { dimensions: orGroup } }),
                 ).map(({ message }) => message),
             ).toEqual([
-                'This live data source only combines filters with AND. Replace the OR group with separate queries.',
-                "This live data source can't nest filter groups. Put every filter in one group.",
+                'This live source only combines filters with AND. Replace the OR group with separate queries.',
+                "This live source can't nest filter groups. Put every filter in one group.",
             ]);
         });
 
@@ -351,7 +355,7 @@ describe('getApiSourceQueryIssues', () => {
                 }),
             ),
         ).toEqual([
-            'This live data source allows at most 2 dimensions per query; this one has 3.',
+            'This live source allows at most 2 dimensions per query; this one has 3.',
         ]);
     });
 });
@@ -420,7 +424,7 @@ describe('getApiSourceQueryIssues with declared capabilities', () => {
                 { isPivoted: true },
             ),
         ).toEqual([
-            "Period-over-period comparisons can't run on live data sources yet. Remove them from the query.",
+            "Period-over-period comparisons can't run on live sources yet. Remove them from the query.",
         ]);
     });
 
@@ -459,6 +463,135 @@ describe('getApiSourceQueryIssues with declared capabilities', () => {
             ['live_source.refused.custom_dimension', null],
             ['live_source.refused.unknown_field', 'custom_dimension'],
         ]);
+    });
+
+    describe('custom dimensions binned over the API rows', () => {
+        const local = {
+            ...apiSource,
+            capabilities: {
+                ...capabilities,
+                pushdown: {
+                    ...capabilities.pushdown,
+                    customDimensions: 'local' as const,
+                },
+            },
+        };
+        const bin = (
+            overrides: Partial<CustomBinDimension> = {},
+        ): CustomBinDimension =>
+            ({
+                id: 'channel_group',
+                name: 'Channel group',
+                table: 'report',
+                type: CustomDimensionType.BIN,
+                dimensionId: 'report_channel',
+                binType: BinType.CUSTOM_GROUP,
+                customGroups: [
+                    {
+                        name: 'Paid',
+                        values: [
+                            {
+                                matchType: GroupValueMatchType.STARTS_WITH,
+                                value: 'Paid',
+                            },
+                        ],
+                    },
+                ],
+                ...overrides,
+            }) as CustomBinDimension;
+        const issues = (metricQuery: MetricQuery) =>
+            getApiSourceQueryIssues(local, metricQuery).map(
+                ({ code, fieldId, message }) => [code, fieldId, message],
+            );
+
+        test('accepts a bin by width, ranges or groups, and sorts on it', () => {
+            const metricQuery = query({
+                dimensions: ['channel_group'],
+                sorts: [{ fieldId: 'channel_group', descending: false }],
+                customDimensions: [bin()],
+            });
+            expect(issues(metricQuery)).toEqual([]);
+            expect(getApiSourceLocalBins(local, metricQuery)).toEqual([bin()]);
+        });
+
+        test('refuses custom SQL, bins by a number of buckets, bins of a field the API lacks and filters on a bin', () => {
+            expect(
+                issues(
+                    query({
+                        dimensions: ['sql_dimension', 'buckets', 'unknown_bin'],
+                        filters: {
+                            dimensions: {
+                                id: 'root',
+                                and: [
+                                    rule('unknown_bin', FilterOperator.EQUALS, [
+                                        'Paid',
+                                    ]),
+                                ],
+                            },
+                        },
+                        customDimensions: [
+                            {
+                                id: 'sql_dimension',
+                                name: 'Doubled',
+                                table: 'report',
+                                type: CustomDimensionType.SQL,
+                                sql: '1',
+                                dimensionType: DimensionType.NUMBER,
+                            },
+                            bin({
+                                id: 'buckets',
+                                name: 'Buckets',
+                                binType: BinType.FIXED_NUMBER,
+                                binNumber: 3,
+                            } as Partial<CustomBinDimension>),
+                            bin({
+                                id: 'unknown_bin',
+                                name: 'Unknown bin',
+                                dimensionId: 'report_missing',
+                            }),
+                        ],
+                    }),
+                ),
+            ).toEqual(
+                expect.arrayContaining([
+                    [
+                        'live_source.refused.custom_dimension',
+                        'sql_dimension',
+                        "Custom SQL dimensions can't run on live sources yet. Remove Doubled from the query.",
+                    ],
+                    [
+                        'live_source.refused.custom_dimension',
+                        'buckets',
+                        "Buckets bins by a number of buckets, which live sources can't run. Bin by width or custom ranges instead.",
+                    ],
+                    [
+                        'live_source.refused.custom_dimension',
+                        'unknown_bin',
+                        `Unknown bin bins "report_missing", which this live source can't group by.`,
+                    ],
+                    [
+                        'live_source.refused.custom_dimension',
+                        'unknown_bin',
+                        `Filters on custom dimensions can't run on live sources yet. Filter on "report_missing" instead.`,
+                    ],
+                ]),
+            );
+        });
+
+        test('bins only the custom dimensions the query selects', () => {
+            const metricQuery = query({ customDimensions: [bin()] });
+            expect(issues(metricQuery)).toEqual([]);
+            expect(getApiSourceLocalBins(local, metricQuery)).toEqual([]);
+        });
+
+        test('keeps refusing every custom dimension where the source refuses them', () => {
+            expect(
+                getApiSourceLocalBins(
+                    declared,
+                    query({ customDimensions: [bin()] }),
+                ),
+            ).toEqual([]);
+        });
     });
 
     test('allows date zoom only where the source runs it', () => {
@@ -616,11 +749,11 @@ describe('isDateZoomRefusedOnExplore', () => {
         expect(isDateZoomRefusedOnExplore({})).toBe(false);
     });
 
-    test('is true for a live data source that refuses date zoom', () => {
+    test('is true for a live source that refuses date zoom', () => {
         expect(isDateZoomRefusedOnExplore({ apiSource })).toBe(true);
     });
 
-    test('is false for a live data source that runs date zoom natively', () => {
+    test('is false for a live source that runs date zoom natively', () => {
         const capabilities = getApiSourceCapabilities(apiSource);
         expect(
             isDateZoomRefusedOnExplore({

@@ -9,7 +9,7 @@ import type {
     ExecuteToolErrorResult,
 } from '../utils/structuredToolResult';
 import { toolErrorOutput } from '../utils/toolErrorHandler';
-import { compileMatcher } from './grepFieldsIndex';
+import { compileMatcher, toSearchable } from './grepFieldsIndex';
 
 const MAX_COLUMNS_PER_TABLE = 20;
 
@@ -40,7 +40,7 @@ export const getGrepWarehouseColumns = ({
                 const matched = tables.flatMap(
                     ({ database, schema: tableSchema, table, columns }) => {
                         const found = columns.filter(({ name, type }) =>
-                            matches(`${name} ${type}`.toLowerCase()),
+                            matches(toSearchable(`${name} ${type}`)),
                         );
                         return found.length > 0
                             ? [

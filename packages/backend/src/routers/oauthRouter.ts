@@ -218,6 +218,8 @@ const refuseDisabledMobileOrg = async (
 
 // An authorization code issued here would belong to the impersonated user.
 oauthRouter.use('/authorize', unauthorisedWhileImpersonating);
+// Demo mode shares one logged-in user, so it must not mint OAuth grants.
+oauthRouter.use('/authorize', unauthorisedInDemo);
 
 // Get authorization - use OAuth2Server
 oauthRouter.get('/authorize', async (req, res, next) => {
@@ -748,7 +750,7 @@ oauthRouter.post('/revoke', async (req, res) => {
 
 // Dynamic Client Registration endpoint (RFC 7591)
 // Used by MCP clients to self-register — must remain unauthenticated
-oauthRouter.post('/register', async (req, res) => {
+oauthRouter.post('/register', unauthorisedInDemo, async (req, res) => {
     try {
         const { client_name, redirect_uris, scope, grantTypes } =
             req.body ?? {};

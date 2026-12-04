@@ -1,22 +1,15 @@
 import { type ResultColumn } from '@lightdash/common';
-import { Loader, Select, Text, type PopoverProps } from '@mantine/core';
+import { Loader, Select, Text } from '@mantine/core';
 import { useMemo, useState, type FC } from 'react';
 import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
 import { useIsSqlTileQueryRunning } from './useIsSqlTileQueryRunning';
 
 type Props = {
     columns: ResultColumn[];
-    value: string | undefined;
-    popoverProps?: Omit<PopoverProps, 'children'>;
     onChange: (column: ResultColumn) => void;
 };
 
-const SqlColumnSelect: FC<Props> = ({
-    columns,
-    value,
-    popoverProps,
-    onChange,
-}) => {
+const SqlColumnSelect: FC<Props> = ({ columns, onChange }) => {
     const getUiString = useUiStrings();
     const isLoading = useIsSqlTileQueryRunning();
     // Controlled: Select resets its own search whenever the options change
@@ -39,12 +32,6 @@ const SqlColumnSelect: FC<Props> = ({
                 </Text>
             }
             placeholder={getUiString('filters.config.searchColumnPlaceholder')}
-            comboboxProps={{
-                withinPortal: popoverProps?.withinPortal,
-            }}
-            onDropdownOpen={popoverProps?.onOpen}
-            onDropdownClose={popoverProps?.onClose}
-            value={value}
             searchable
             searchValue={search}
             onSearchChange={setSearch}

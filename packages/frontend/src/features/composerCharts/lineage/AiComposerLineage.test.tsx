@@ -103,10 +103,13 @@ const nodeButton = (title: string) => screen.getByLabelText(`Focus ${title}`);
 
 const cell = (nodeId: string) =>
     within(document.querySelector<HTMLElement>(`[data-node-id="${nodeId}"]`)!);
+// Notebook cells only: graph nodes carry the role too, a render later.
 const linkedNodeIds = () =>
-    [...document.querySelectorAll('[data-lineage-role="related"]')].map((el) =>
-        el.querySelector('[data-node-id]')!.getAttribute('data-node-id'),
-    );
+    [
+        ...document.querySelectorAll(
+            '[data-lineage-role="related"] [data-node-id]',
+        ),
+    ].map((el) => el.getAttribute('data-node-id'));
 const resultsToggle = (nodeId: string) =>
     cell(nodeId).getByRole('button', { name: /^(View results|[\d,]+ rows?)/ });
 
@@ -265,9 +268,11 @@ describe('AiComposerLineage graph', () => {
             nodeButton(title).closest('.react-flow__node')!;
         fireEvent.mouseEnter(flowNode('Orders by status'));
         await waitFor(() => expect(linkedNodeIds()).toEqual(['joined']));
-        expect(nodeButton('Orders with amounts')).toHaveAttribute(
-            'data-lineage-role',
-            'related',
+        await waitFor(() =>
+            expect(nodeButton('Orders with amounts')).toHaveAttribute(
+                'data-lineage-role',
+                'related',
+            ),
         );
         expect(nodeButton('Unrelated')).toHaveAttribute('data-dimmed', 'true');
         expect(nodeButton('Average amount')).toHaveAttribute(
@@ -570,7 +575,7 @@ describe('AiComposerLineage semantic nodes', () => {
         ).toHaveTextContent('Orders count');
     });
 
-    it('labels a semantic node on a live data source as one in the graph', () => {
+    it('labels a semantic node on a live source as one in the graph', () => {
         liveSourceExplore.mockImplementation((exploreName) =>
             exploreName === 'orders'
                 ? {
@@ -584,9 +589,7 @@ describe('AiComposerLineage semantic nodes', () => {
             queries: [semanticOrders, queries[1], queries[2]],
         });
         expect(
-            within(nodeButton('Orders by status')).getByText(
-                'Live data source',
-            ),
+            within(nodeButton('Orders by status')).getByText('Live source'),
         ).toBeInTheDocument();
         expect(
             within(nodeButton('Average amount')).getByText('Warehouse SQL'),

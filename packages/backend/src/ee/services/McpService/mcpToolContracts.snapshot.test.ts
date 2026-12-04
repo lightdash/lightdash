@@ -13,12 +13,15 @@ import {
     type SessionUser,
 } from '@lightdash/common';
 import {
+    getParseErrorMessage,
     normalizeObjectSchema,
     safeParse,
 } from '@modelcontextprotocol/sdk/server/zod-compat.js';
 import type { ZodRawShape, ZodType } from 'zod';
 import { z } from 'zod';
+import { fromApiKey } from '../../../auth/account/account';
 import { defaultSessionUser } from '../../../auth/account/account.mock';
+import * as auditLogger from '../../../logging/winston';
 import { MCP_FILTER_EXPRESSION_GUIDANCE_SECTION } from '../ai/prompts/filterGuidance';
 import { getMcpAnalystPrompt } from '../ai/prompts/mcpAnalyst';
 import { BuiltInSkills } from '../ai/skills/builtInSkills';
@@ -300,6 +303,63 @@ describe('MCP tool contracts', () => {
         expect(get).toHaveBeenCalledWith({
             user: defaultSessionUser,
             featureFlagId: FeatureFlags.AgentIdentity,
+        });
+    });
+
+    describe('personal access token admission under agent identity', () => {
+        const account = fromApiKey(defaultSessionUser, 'test-token');
+        const audit = vi.spyOn(auditLogger, 'logAuditEvent');
+        const auditLevel = vi.spyOn(
+            auditLogger.winstonLogger,
+            'isLevelEnabled',
+        );
+
+        beforeEach(() => {
+            audit.mockReset().mockImplementation(() => {});
+            auditLevel.mockReset().mockReturnValue(true);
+        });
+
+        afterAll(() => {
+            audit.mockRestore();
+            auditLevel.mockRestore();
+        });
+
+        it('reads the flag for the caller and audits an admitted token', async () => {
+            const get = vi.fn().mockResolvedValue({ enabled: true });
+            const service = makeMcpService(true, { get });
+
+            expect(await service.admitPatWithAgentIdentity(account)).toBe(true);
+            expect(get).toHaveBeenCalledWith({
+                user: {
+                    userUuid: defaultSessionUser.userUuid,
+                    organizationUuid: defaultSessionUser.organizationUuid,
+                },
+                featureFlagId: FeatureFlags.McpPatWithAgentIdentity,
+            });
+            expect(audit).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({
+                    action: 'login',
+                    status: 'allowed-bypass',
+                    actor: expect.objectContaining({ type: 'pat' }),
+                    resource: {
+                        type: 'Mcp',
+                        organizationUuid: defaultSessionUser.organizationUuid,
+                        metadata: {
+                            bypassed: 'personal access token refusal',
+                            featureFlag: FeatureFlags.McpPatWithAgentIdentity,
+                        },
+                    },
+                }),
+            );
+        });
+
+        it('keeps the refusal and writes no audit event while the flag is off', async () => {
+            const service = makeMcpService();
+
+            expect(await service.admitPatWithAgentIdentity(account)).toBe(
+                false,
+            );
+            expect(audit).not.toHaveBeenCalled();
         });
     });
 
@@ -1234,6 +1294,195 @@ describe('MCP tool contracts', () => {
             expect(getLatestMcpServerInstructions()).toContain(instructions);
         },
     );
+
+    describe('wrong input inside a union', () => {
+        const composerPath: McpQueryPath = {
+            type: 'composer',
+            sqlRunnerEnabled: true,
+            filterExpressionsEnabled: true,
+        };
+        const registerTools = async (queryPath: McpQueryPath) => {
+            const service = makeMcpService();
+            mockRegisteredMcpTools.length = 0;
+            await service.createServer(
+                makeMcpServerOptions({
+                    ...registrationOnlyFeatures,
+                    queryPath,
+                    documentsEnabled: true,
+                }),
+            );
+            return mockRegisteredMcpTools;
+        };
+        const status = { fieldId: 'orders_status', fieldType: 'string' };
+        const filters = {
+            type: 'and',
+            dimensions: [
+                { ...status, fieldFilterType: 'string', operator: 'equals' },
+            ],
+        };
+        const chart = {
+            name: 'Orders',
+            slug: 'orders',
+            description: null,
+            spaceSlug: 'space',
+            version: 1,
+            contentType: 'chart',
+            verified: false,
+            metricQuery: {
+                dimensions: [],
+                metrics: [],
+                sorts: [],
+                tableCalculations: [],
+            },
+        };
+        const cases = [
+            {
+                tool: 'query',
+                args: {
+                    queries: [{ sourceType: 'semanticLayer', nodeId: 'a' }],
+                },
+                error: 'exploreName: Invalid input: expected string, received undefined',
+            },
+            {
+                tool: 'query',
+                args: { queries: [{ sourceType: 'spreadsheet' }] },
+                error: 'sourceType: Invalid input: expected "semanticLayer"',
+            },
+            {
+                tool: 'query',
+                args: {
+                    queries: [
+                        {
+                            sourceType: 'duckdb',
+                            nodeId: 'a',
+                            sql: 'select 1',
+                            references: { orders: 12 },
+                        },
+                    ],
+                },
+                error: 'references: orders: Invalid input: expected string, received number',
+            },
+            {
+                tool: 'render_chart',
+                args: {
+                    chartConfig: {
+                        defaultVizType: 'bar',
+                        xAxisLabel: 'Status',
+                    },
+                },
+                error: 'yAxisLabel: Invalid input: expected string, received undefined at chartConfig',
+            },
+            {
+                tool: 'render_chart',
+                args: { chartConfig: { customChartTypeSlug: 'gantt' } },
+                error: 'fieldMapping: Invalid input: expected record, received undefined at chartConfig',
+            },
+            {
+                tool: 'create_content',
+                args: { content: chart },
+                error: 'tableName: Invalid input: expected string, received undefined at content',
+            },
+            {
+                tool: 'create_content',
+                args: {
+                    content: { from: 'json', name: 'a', description: null },
+                },
+                error: 'pipeline: Invalid input: expected record, received undefined',
+            },
+            {
+                tool: 'create_content',
+                args: { content: '{}' },
+                error: 'Invalid input: expected object, received string at content',
+            },
+            {
+                tool: 'edit_content',
+                args: { documentEdit: { type: 'chart', patch: [] } },
+                error: 'documentEdit.chartId',
+            },
+            {
+                tool: 'create_scheduled_delivery',
+                args: { targets: [{ type: 'email' }] },
+                error: 'recipient: Invalid input: expected string, received undefined at targets[0]',
+            },
+            {
+                tool: 'get_metadata',
+                args: { requests: [{ type: 'field', exploreName: 'orders' }] },
+                error: 'fields: Invalid input: expected array, received undefined at requests[0]',
+            },
+            {
+                tool: 'run_metric_query',
+                args: { queryConfig: { filters } },
+                error: 'values: Invalid input: expected array, received undefined at queryConfig.filters.dimensions[0]',
+            },
+            {
+                tool: 'search_field_values',
+                args: { filters },
+                error: 'values: Invalid input: expected array, received undefined at filters.dimensions[0]',
+            },
+            {
+                tool: 'search_field_values',
+                args: {
+                    filters: {
+                        type: 'and',
+                        dimensions: [
+                            {
+                                fieldId: 'orders_order_date',
+                                fieldType: 'date',
+                                fieldFilterType: 'date',
+                                operator: 'inTheCurrent',
+                                values: [2],
+                                settings: {
+                                    completed: true,
+                                    unitOfTime: 'months',
+                                },
+                            },
+                        ],
+                    },
+                },
+                error: 'values[0]: Invalid input: expected 1; settings.completed: Invalid input: expected false at filters.dimensions[0]',
+            },
+        ];
+
+        it.each(cases)('$tool names $error', async ({ tool, args, error }) => {
+            const tools = await registerTools(
+                tool === 'query' ? composerPath : classicQueryPath(true, false),
+            );
+            const schema = normalizeObjectSchema(
+                tools.find(({ name }) => name === tool)?.config.inputSchema,
+            );
+            if (!schema) throw new Error(`${tool} has no input schema`);
+            const result = safeParse(schema, args);
+            expect(
+                result.success ? null : getParseErrorMessage(result.error),
+            ).toContain(error);
+        });
+
+        it('covers every tool with an object union in its input', async () => {
+            const hasObjectUnion = (node: unknown): boolean =>
+                typeof node === 'object' &&
+                node !== null &&
+                (['anyOf', 'oneOf'].some((key) =>
+                    Object.entries(node).some(
+                        ([name, options]) =>
+                            name === key &&
+                            Array.isArray(options) &&
+                            options.filter(({ type }) => type === 'object')
+                                .length > 1,
+                    ),
+                ) ||
+                    Object.values(node).some(hasObjectUnion));
+            const tools = [
+                ...(await registerTools(classicQueryPath(true, false))),
+                ...(await registerTools(composerPath)),
+            ];
+            const withUnions = tools.filter(({ config }) =>
+                hasObjectUnion(schemaToJson(config.inputSchema, 'input')),
+            );
+            expect(
+                [...new Set(withUnions.map(({ name }) => name))].sort(),
+            ).toEqual([...new Set(cases.map(({ tool }) => tool))].sort());
+        });
+    });
 
     it('points composer clients to the query-pipelines skill first', async () => {
         const mcpService = makeMcpService();

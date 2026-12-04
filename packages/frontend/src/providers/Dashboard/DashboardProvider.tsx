@@ -9,6 +9,7 @@ import {
     type DateGranularity,
     type LanguageMap,
     type ParametersValuesMap,
+    type SchedulerParameterControlValues,
 } from '@lightdash/common';
 import React, {
     useCallback,
@@ -50,6 +51,7 @@ import {
     selectHaveCustomMetricsChanged,
     selectSavedChartUuidsAndTileUuids,
     selectSavedChartUuidsAndTileUuidsKey,
+    selectSavedParameterControlIds,
     selectTileUuidsKey,
     useAreAllChartsLoaded,
     useDashboardDateZoomGranularities,
@@ -77,6 +79,9 @@ type DashboardProviderProps = React.PropsWithChildren<{
     schedulerDashboardFilters?: DashboardFilters | undefined;
     schedulerFilters?: DashboardFilterRule[] | undefined;
     schedulerParameters?: ParametersValuesMap | undefined;
+    schedulerParameterControlValues?:
+        | SchedulerParameterControlValues
+        | undefined;
     schedulerTabsSelected?: (string | null)[] | undefined;
     dateZoom?: DateGranularity | string | undefined;
     projectUuid?: string;
@@ -97,6 +102,7 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
     schedulerDashboardFilters,
     schedulerFilters,
     schedulerParameters,
+    schedulerParameterControlValues,
     schedulerTabsSelected,
     dateZoom,
     projectUuid,
@@ -264,19 +270,6 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
         }
     }, [store, dashboard?.config?.pinnedParameters, dashboard?.config]);
 
-    // Set parameter order when dashboard is loaded
-    useEffect(() => {
-        if (dashboard?.config?.parameterOrder !== undefined) {
-            store.dispatch(
-                dashboardParametersActions.syncParameterOrder(
-                    dashboard.config.parameterOrder,
-                ),
-            );
-        } else if (dashboard?.config !== undefined) {
-            store.dispatch(dashboardParametersActions.syncParameterOrder([]));
-        }
-    }, [store, dashboard?.config?.parameterOrder, dashboard?.config]);
-
     const isDashboardLoaded = (dashboard ?? embedDashboard) !== undefined;
     const savedControlSections = currentDashboardConfig?.controlSections;
     useEffect(() => {
@@ -341,6 +334,26 @@ const DashboardProviderInner: React.FC<DashboardProviderProps> = ({
             );
         }
     }, [store, schedulerParameters]);
+
+    // A delivery's values by control are picks on the dashboard's saved controls
+    const savedParameterControlIds = useStoreValue(
+        store,
+        selectSavedParameterControlIds,
+    );
+    useEffect(() => {
+        if (!schedulerParameterControlValues) return;
+        Object.entries(schedulerParameterControlValues).forEach(
+            ([id, value]) => {
+                if (savedParameterControlIds.includes(id))
+                    store.dispatch(
+                        dashboardParametersActions.setParameterControlPick({
+                            id,
+                            value,
+                        }),
+                    );
+            },
+        );
+    }, [store, schedulerParameterControlValues, savedParameterControlIds]);
 
     // Remove parameter references and zoomable fields for tiles that are no
     // longer in the dashboard

@@ -28,8 +28,7 @@ import {
     selectIsDateZoomAppliedToTile,
     selectDashboardParameters,
     selectHaveFiltersChanged,
-    selectMissingRequiredParameters,
-    selectParameterOrder,
+    selectMissingParametersByTile,
     selectParametersHaveChanged,
     selectParameterValues,
     selectPinnedParameters,
@@ -111,7 +110,7 @@ const useDateZoomControlState = () => ({
 const useFilterBarState = () => useDashboardAllFilters();
 const useParameterBarState = () => ({
     parameterValues: useDashboardSelector(selectParameterValues),
-    missing: useDashboardSelector(selectMissingRequiredParameters),
+    missing: useDashboardSelector(selectMissingParametersByTile),
 });
 const usePageState = () => ({
     dashboardFilters: useDashboardSelector(selectDashboardFilters),
@@ -121,7 +120,6 @@ const usePageState = () => ({
     parameterValues: useDashboardSelector(selectParameterValues),
     dashboardParameters: useDashboardSelector(selectDashboardParameters),
     pinnedParameters: useDashboardSelector(selectPinnedParameters),
-    parameterOrder: useDashboardSelector(selectParameterOrder),
 });
 type Actions = {
     updateDimensionDashboardFilter: (
@@ -135,7 +133,6 @@ type Actions = {
         isTemporary: boolean,
     ) => void;
     setParameter: (key: string, value: string) => void;
-    toggleParameterPin: (key: string) => void;
     setDateZoomGranularity: (granularity: string | undefined) => void;
     setControlGranularity: (
         controlUuid: string,
@@ -165,7 +162,6 @@ const useActions = (): Actions => ({
         (c) => c.addDimensionDashboardFilter,
     ),
     setParameter: useDashboardContext((c) => c.setParameter),
-    toggleParameterPin: useDashboardContext((c) => c.toggleParameterPin),
     setDateZoomGranularity: useDashboardContext(
         (c) => c.setDateZoomGranularity,
     ),
@@ -407,8 +403,6 @@ const scenarios: Record<string, () => void> = {
         ),
     'set one parameter': () =>
         act(() => getActions().setParameter('p1', 'p1-changed')),
-    'toggle a parameter pin': () =>
-        act(() => getActions().toggleParameterPin('p2')),
     'set the date zoom granularity': () =>
         act(() => getActions().setDateZoomGranularity('Week')),
     'set a date zoom control granularity': () =>
@@ -543,14 +537,6 @@ const BASELINE: Record<string, Counts> = {
         tiles: 0,
         filterBar: 0,
         parameterBar: 1,
-        dateZoomControl: 0,
-        page: 1,
-    },
-    'toggle a parameter pin': {
-        wholeContextConsumer: 0,
-        tiles: 0,
-        filterBar: 0,
-        parameterBar: 0,
         dateZoomControl: 0,
         page: 1,
     },

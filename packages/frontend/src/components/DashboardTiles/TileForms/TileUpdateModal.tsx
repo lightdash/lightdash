@@ -114,7 +114,7 @@ const TileUpdateModal = <T extends Tile>({
             case DashboardTileTypes.SQL_CHART:
                 return 'Edit sql_chart tile';
             case DashboardTileTypes.COMPOSER_CHART:
-                return 'Edit composer chart tile';
+                return 'Edit fusion query tile';
             default:
                 return assertUnreachable(type, 'Tile type not supported');
         }

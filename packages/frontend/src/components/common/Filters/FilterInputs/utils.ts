@@ -1,4 +1,5 @@
 import {
+    getDashboardFilterableFieldTableLabel,
     getItemId,
     isDashboardFieldTarget,
     isDashboardFilterRule,
@@ -37,13 +38,16 @@ export const getFilterRuleTables = (
                         getItemId(f) === tileTarget.fieldId,
                 );
                 return targetField
-                    ? uniq([...tables, targetField.tableLabel])
+                    ? uniq([
+                          ...tables,
+                          getDashboardFilterableFieldTableLabel(targetField),
+                      ])
                     : tables;
             },
             [],
         );
     } else {
-        return [field.tableLabel];
+        return [getDashboardFilterableFieldTableLabel(field)];
     }
 };
 

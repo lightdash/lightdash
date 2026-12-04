@@ -10,6 +10,7 @@ import { useEffect, useRef } from 'react';
 import { useDashboardRefresh } from '../../../../hooks/dashboard/useDashboardRefresh';
 import { toDashboardParameters } from '../../../../providers/Dashboard/dashboardParametersUrl';
 import useDashboardContext from '../../../../providers/Dashboard/useDashboardContext';
+import useDashboardTileStatusContext from '../../../../providers/Dashboard/useDashboardTileStatusContext';
 import { useLightdashApi } from '../../../../providers/LightdashApi/useLightdashApi';
 import { postEmbedDashboard } from './api';
 
@@ -94,18 +95,43 @@ export const useEmbedSavedParameters = (
     ]);
 };
 
-// Reloads the saved dashboard in place when the host changes `refreshKey`,
-// so the viewer's filters and active tab survive. Waits out edit mode.
+// `refreshKey` refreshes like the dashboard Refresh button: reloads the saved
+// dashboard and charts and re-runs every tile past the results cache.
+// `definitionRefreshKey` only reloads them; just tiles whose chart changed
+// re-run. Both keep the viewer's filters and active tab, and wait out edit mode.
 export const useEmbedDashboardRefreshKey = (
-    refreshKey: number | undefined,
+    {
+        refreshKey,
+        definitionRefreshKey,
+    }: {
+        refreshKey: number | undefined;
+        definitionRefreshKey: number | undefined;
+    },
     isEditMode: boolean,
 ) => {
     const queryClient = useQueryClient();
-    const { invalidateDashboardRelatedQueries } = useDashboardRefresh();
+    const { invalidateDashboardRelatedQueries, removeDashboardResultsQueries } =
+        useDashboardRefresh();
+    const clearCacheAndFetch = useDashboardTileStatusContext(
+        (c) => c.clearCacheAndFetch,
+    );
     const appliedRefreshKeyRef = useRef(refreshKey);
+    const appliedDefinitionRefreshKeyRef = useRef(definitionRefreshKey);
     useEffect(() => {
-        if (isEditMode || refreshKey === appliedRefreshKeyRef.current) return;
+        if (isEditMode) return;
+        const isFullRefresh = refreshKey !== appliedRefreshKeyRef.current;
+        if (
+            !isFullRefresh &&
+            definitionRefreshKey === appliedDefinitionRefreshKeyRef.current
+        ) {
+            return;
+        }
         appliedRefreshKeyRef.current = refreshKey;
+        appliedDefinitionRefreshKeyRef.current = definitionRefreshKey;
+        if (isFullRefresh) {
+            removeDashboardResultsQueries();
+            clearCacheAndFetch();
+        }
         void queryClient.invalidateQueries({
             queryKey: [EMBED_DASHBOARD_QUERY_KEY],
         });
@@ -113,9 +139,12 @@ export const useEmbedDashboardRefreshKey = (
         void queryClient.invalidateQueries({ queryKey: ['savedSqlChart'] });
         void invalidateDashboardRelatedQueries();
     }, [
+        clearCacheAndFetch,
+        definitionRefreshKey,
         invalidateDashboardRelatedQueries,
         isEditMode,
         queryClient,
         refreshKey,
+        removeDashboardResultsQueries,
     ]);
 };

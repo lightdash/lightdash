@@ -1,7 +1,17 @@
 {
     "$schema": "../../node_modules/oxlint/configuration_schema.json",
     "extends": ["../../.oxlintrc.base.json"],
+    "options": {
+        "typeAware": true
+    },
+    "jsPlugins": [
+        {
+            "name": "live-suites",
+            "specifier": "../api-tests/eslint-rules/eslint-plugin-live-suites.cjs"
+        }
+    ],
     "rules": {
+        "live-suites/no-feature-flag-api": "error",
         "import/prefer-default-export": "off",
         "jest/no-standalone-expect": "off",
         "vitest/valid-expect": "off",

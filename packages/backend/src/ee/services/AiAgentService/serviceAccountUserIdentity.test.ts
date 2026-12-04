@@ -103,7 +103,6 @@ const buildService = () => {
             ai: { copilot: {} },
         },
         aiOrganizationSettingsService: {
-            isAiAgentMemoryEnabled: vi.fn().mockResolvedValue(false),
             isAiAgentReviewsEnabled: vi.fn().mockResolvedValue(false),
         },
         orgAiCopilotConfigResolver: {
@@ -128,6 +127,9 @@ const buildService = () => {
         },
         featureFlagService: {
             get: vi.fn().mockResolvedValue({ enabled: false }),
+        },
+        projectService: {
+            getAiFilterTimezone: vi.fn().mockResolvedValue(null),
         },
         externalConnectionService: {
             listLiveSourcesForExplores: vi.fn().mockResolvedValue([]),

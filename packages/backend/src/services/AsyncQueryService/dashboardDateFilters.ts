@@ -8,6 +8,7 @@ import {
     TimeFrames,
     UnitOfTime,
     type DashboardFieldTarget,
+    type DashboardFilterRule,
     type DashboardFilters,
     type DateFilterSettings,
     type Explore,
@@ -31,32 +32,31 @@ const periodOrder = [
     TimeFrames.YEAR,
 ];
 
-export const resolveDashboardDateFilters = async ({
-    tileUuid,
-    dashboardFilters,
-    explore,
+export type DashboardFieldResolver = (
+    target: DashboardFieldTarget,
+) => Promise<Field | undefined>;
+
+/** Looks a target's field up in `explores` first, else in the explore that has its table. */
+export const createDashboardFieldResolver = ({
+    explores,
     findExploreContainingTable,
 }: {
-    tileUuid: string;
-    dashboardFilters: DashboardFilters;
-    explore?: Explore;
+    explores: Explore[];
     findExploreContainingTable: (
         tableName: string,
     ) => Promise<Explore | ExploreError | undefined>;
-}): Promise<DashboardFilters> => {
-    const tileFilters = getDashboardFiltersForTile(tileUuid, dashboardFilters);
+}): DashboardFieldResolver => {
     const exploresByTable = new Map<
         string,
         Promise<Explore | ExploreError | undefined>
     >();
-    const resolveField = async (
-        target: DashboardFieldTarget,
-    ): Promise<Field | undefined> => {
+    return async (target) => {
         if (target.isSqlColumn) {
             return undefined;
         }
-        const localField =
-            explore && findFieldByIdInExplore(explore, target.fieldId);
+        const localField = explores
+            .map((explore) => findFieldByIdInExplore(explore, target.fieldId))
+            .find((field) => field !== undefined);
         if (localField) {
             return localField;
         }
@@ -71,50 +71,81 @@ export const resolveDashboardDateFilters = async ({
             ? findFieldByIdInExplore(fieldExplore, target.fieldId)
             : undefined;
     };
+};
+
+/**
+ * A rule moved off its dashboard field onto a finer date field matches the
+ * dashboard field's whole period: a month picked, every day of that month.
+ */
+export const withSelectedPeriod = async <F extends DashboardFilterRule>(
+    filter: F,
+    resolveField: DashboardFieldResolver,
+): Promise<F> => {
+    const source: DashboardFieldTarget | undefined =
+        filter.settings?.sourceTarget;
+    if (
+        !source ||
+        source.isSqlColumn ||
+        source.fieldId === filter.target.fieldId ||
+        (filter.operator !== FilterOperator.EQUALS &&
+            filter.operator !== FilterOperator.NOT_EQUALS)
+    ) {
+        return filter;
+    }
+    const sourceField = await resolveField(source);
+    if (
+        !sourceField ||
+        !isDimension(sourceField) ||
+        sourceField.type !== DimensionType.DATE ||
+        !sourceField.timeInterval
+    ) {
+        return filter;
+    }
+    const selectedPeriod = selectedPeriods[sourceField.timeInterval];
+    if (!selectedPeriod) {
+        return filter;
+    }
+    const targetField = await resolveField(filter.target);
+    if (!filter.target.isSqlColumn && !targetField) {
+        return filter;
+    }
+    if (
+        targetField &&
+        isDimension(targetField) &&
+        targetField.timeInterval &&
+        periodOrder.indexOf(targetField.timeInterval) >=
+            periodOrder.indexOf(sourceField.timeInterval)
+    ) {
+        return filter;
+    }
+    return {
+        ...filter,
+        settings: { ...filter.settings, selectedPeriod },
+    };
+};
+
+export const resolveDashboardDateFilters = async ({
+    tileUuid,
+    dashboardFilters,
+    explore,
+    findExploreContainingTable,
+}: {
+    tileUuid: string;
+    dashboardFilters: DashboardFilters;
+    explore?: Explore;
+    findExploreContainingTable: (
+        tableName: string,
+    ) => Promise<Explore | ExploreError | undefined>;
+}): Promise<DashboardFilters> => {
+    const tileFilters = getDashboardFiltersForTile(tileUuid, dashboardFilters);
+    const resolveField = createDashboardFieldResolver({
+        explores: explore ? [explore] : [],
+        findExploreContainingTable,
+    });
     const dimensions = await Promise.all(
-        tileFilters.dimensions.map(async (filter) => {
-            const source: DashboardFieldTarget | undefined =
-                filter.settings?.sourceTarget;
-            if (
-                !source ||
-                source.isSqlColumn ||
-                source.fieldId === filter.target.fieldId ||
-                (filter.operator !== FilterOperator.EQUALS &&
-                    filter.operator !== FilterOperator.NOT_EQUALS)
-            ) {
-                return filter;
-            }
-            const sourceField = await resolveField(source);
-            if (
-                !sourceField ||
-                !isDimension(sourceField) ||
-                sourceField.type !== DimensionType.DATE ||
-                !sourceField.timeInterval
-            ) {
-                return filter;
-            }
-            const selectedPeriod = selectedPeriods[sourceField.timeInterval];
-            if (!selectedPeriod) {
-                return filter;
-            }
-            const targetField = await resolveField(filter.target);
-            if (!filter.target.isSqlColumn && !targetField) {
-                return filter;
-            }
-            if (
-                targetField &&
-                isDimension(targetField) &&
-                targetField.timeInterval &&
-                periodOrder.indexOf(targetField.timeInterval) >=
-                    periodOrder.indexOf(sourceField.timeInterval)
-            ) {
-                return filter;
-            }
-            return {
-                ...filter,
-                settings: { ...filter.settings, selectedPeriod },
-            };
-        }),
+        tileFilters.dimensions.map((filter) =>
+            withSelectedPeriod(filter, resolveField),
+        ),
     );
     return { ...tileFilters, dimensions };
 };

@@ -94,7 +94,7 @@ export const sentryConnection: LiveConnection<ApiConnectorType.SENTRY> = {
     checkAuth: ({ type }) => {
         if (type !== 'bearer_token') {
             throw new ParameterError(
-                'A Sentry live data source signs in with an auth token.',
+                'A Sentry live source signs in with an auth token.',
             );
         }
     },

@@ -87,13 +87,12 @@ const surface = () => mocks.surface as DesignSurface | null;
 const image = new File(['x'], 'capture-0.jpg', { type: 'image/jpeg' });
 const screenshot = vi.fn(async () => new Blob(['x'], { type: 'image/png' }));
 const onStateChange = vi.fn<(on: boolean) => void>();
-const inspectAt =
-    vi.fn<
-        (point: { x: number; y: number }) => Promise<{
-            label: string;
-            rect: { x: number; y: number; width: number; height: number };
-        } | null>
-    >();
+const inspectAt = vi.fn<
+    (point: { x: number; y: number }) => Promise<{
+        label: string;
+        rect: { x: number; y: number; width: number; height: number };
+    } | null>
+>();
 
 const payload = (overrides: Partial<DesignPayload>): DesignPayload => ({
     bubbleId: 'bubble-1',

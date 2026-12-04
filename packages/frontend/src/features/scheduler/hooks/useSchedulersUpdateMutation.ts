@@ -3,7 +3,11 @@ import {
     type SchedulerAndTargets,
     type UpdateSchedulerAndTargetsWithoutId,
 } from '@lightdash/common';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+    useMutation,
+    useQueryClient,
+    type QueryClient,
+} from '@tanstack/react-query';
 import { type LightdashApi } from '../../../api';
 import useToaster from '../../../hooks/toaster/useToaster';
 import { useLightdashApi } from '../../../providers/LightdashApi/useLightdashApi';
@@ -59,6 +63,19 @@ const updateSchedulerEnabled = async (
         body: JSON.stringify({ enabled }),
     });
 
+export const invalidateSchedulerState = (
+    queryClient: QueryClient,
+    schedulerUuid: string,
+) =>
+    Promise.all([
+        queryClient.invalidateQueries(['chart_schedulers']),
+        queryClient.invalidateQueries(['dashboard_schedulers']),
+        queryClient.invalidateQueries(['sql_chart_schedulers']),
+        queryClient.invalidateQueries(['app_schedulers']),
+        queryClient.invalidateQueries(['scheduler', schedulerUuid]),
+        queryClient.invalidateQueries(['paginatedSchedulers']),
+    ]);
+
 export const useSchedulersEnabledUpdateMutation = (schedulerUuid: string) => {
     const lightdashApi = useLightdashApi();
     const queryClient = useQueryClient();
@@ -69,15 +86,7 @@ export const useSchedulersEnabledUpdateMutation = (schedulerUuid: string) => {
         {
             mutationKey: ['update_scheduler_enabled'],
             onSuccess: async () => {
-                await queryClient.invalidateQueries(['chart_schedulers']);
-                await queryClient.invalidateQueries(['dashboard_schedulers']);
-                await queryClient.invalidateQueries(['sql_chart_schedulers']);
-                await queryClient.invalidateQueries(['app_schedulers']);
-                await queryClient.invalidateQueries([
-                    'scheduler',
-                    schedulerUuid,
-                ]);
-                await queryClient.invalidateQueries(['paginatedSchedulers']);
+                await invalidateSchedulerState(queryClient, schedulerUuid);
             },
             onError: ({ error }) => {
                 showToastApiError({

@@ -271,13 +271,11 @@ const setup = (
                 expiresAt: null,
             }),
         ),
-        probe: vi.fn(
-            async (): Promise<AiSessionProbeResult> => ({
-                ok: true,
-                checkedAt: new Date(),
-                observed: {},
-            }),
-        ),
+        probe: vi.fn(async (): Promise<AiSessionProbeResult> => ({
+            ok: true,
+            checkedAt: new Date(),
+            observed: {},
+        })),
     } satisfies AgentSignInTestSteps;
     const flags = { get: vi.fn(async () => ({ enabled: true })) };
     const projects = {
@@ -350,20 +348,18 @@ const setup = (
                         : 'marked_person',
             }),
         ),
-        list: vi.fn(
-            async (): Promise<OrganizationAgentIdentityRule[]> => [
-                {
-                    warehouseType: WarehouseTypes.SNOWFLAKE,
-                    source: 'marked_person',
-                    projectsMissingAiServiceAccount: null,
-                },
-                {
-                    warehouseType: WarehouseTypes.BIGQUERY,
-                    source: 'marked_person',
-                    projectsMissingAiServiceAccount: null,
-                },
-            ],
-        ),
+        list: vi.fn(async (): Promise<OrganizationAgentIdentityRule[]> => [
+            {
+                warehouseType: WarehouseTypes.SNOWFLAKE,
+                source: 'marked_person',
+                projectsMissingAiServiceAccount: null,
+            },
+            {
+                warehouseType: WarehouseTypes.BIGQUERY,
+                source: 'marked_person',
+                projectsMissingAiServiceAccount: null,
+            },
+        ]),
         set: vi.fn(
             async (): Promise<{
                 previousSource: AiIdentitySource;

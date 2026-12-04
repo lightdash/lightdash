@@ -25,6 +25,7 @@ import {
     type ExecuteAsyncQueryRequestParams,
     type ExternalSourceTableReference,
     type Filters,
+    type IntrinsicUserAttributes,
     type ItemsMap,
     type ParametersValuesMap,
     type PreAggregateExecutionEngine,
@@ -57,6 +58,7 @@ import type {
 import type { ComposerRunBinding } from '../ComposerChartService/ComposerRunBinding';
 import type { DocumentQueryContext } from '../DocumentService/DocumentQueryContext';
 import type { MeteredLiveSource } from '../QuerySourceService/live/calls';
+import type { UserAccessControlOverrides } from '../UserAttributesService/UserAttributeUtils';
 import type { MergedChartRun } from './MergedChartRun';
 import type { QueryPollingSource } from './queryPollingSource';
 
@@ -108,6 +110,8 @@ export type CommonAsyncQueryArgs = {
     context: QueryExecutionContext;
     parameters?: ParametersValuesMap;
     userAttributeOverrides?: UserAttributeValueMap;
+    /** Replaces the account's intrinsic attributes, e.g. an embed viewer's email. */
+    intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null;
 };
 
 export type GetAsyncQueryResultsArgs = Omit<
@@ -164,6 +168,7 @@ export type ExecuteAsyncFieldValueSearchArgs = CommonAsyncQueryArgs & {
     limit?: number;
     filters?: AndFilterGroup;
     forceRefresh?: boolean;
+    savedChartUuid?: string;
 };
 
 export type ExecuteAsyncMetricQueryArgs = CommonAsyncQueryArgs & {
@@ -590,6 +595,8 @@ export type RunDuckdbQueryArgs = {
     authMethod?: QueryResultProducer['authMethod'];
     identityEnabled?: boolean | null;
     resultEntitlementFingerprint?: string | null;
+    /** Applied when its referenced results are checked, as they were run with them. */
+    accessControlOverrides: UserAccessControlOverrides;
     agentIdentity: AgentIdentityClaim | null;
     actor: QueryHistoryActor;
     /** Skip the lookup by result files and run regardless. */

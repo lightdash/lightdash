@@ -109,7 +109,7 @@ export const toStripeError = (response: LiveHttpResponse): Error => {
             );
         case 401:
             return new WarehouseConnectionError(
-                `Stripe rejected the API key${detail}. Create a restricted key with Read access and update this live data source.`,
+                `Stripe rejected the API key${detail}. Create a restricted key with Read access and update this live source.`,
             );
         case 403:
             // Stripe's message names the permission the key lacks

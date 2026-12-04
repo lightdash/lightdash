@@ -13,7 +13,7 @@ import { ga4Integration } from '.';
 import { compileLiveMetricQuery } from '../../explores/build';
 import { buildLiveExplore } from '../../explores/definition';
 import { compileGa4Query, GA4_EARLIEST_DATE } from './compile';
-import { GA4_REPORT_EXPLORE, withGa4MetadataFields } from './model';
+import { GA4_REPORT_EXPLORE } from './models';
 
 const EXPLORE = 'ga4_report';
 
@@ -30,6 +30,19 @@ const buildExplore = (definition = GA4_REPORT_EXPLORE) =>
             SupportedDbtAdapter.DUCKDB,
         ),
     });
+
+/** The report with the fields a Refresh adds over stored `metadata`. */
+const withMetadataFields = (property: unknown) => {
+    const added = ga4Integration.model.extend?.({ property }).fields?.report;
+    return {
+        ...GA4_REPORT_EXPLORE,
+        dimensions: [
+            ...GA4_REPORT_EXPLORE.dimensions,
+            ...(added?.dimensions ?? []),
+        ],
+        metrics: [...GA4_REPORT_EXPLORE.metrics, ...(added?.metrics ?? [])],
+    };
+};
 
 const field = (name: string) => `${EXPLORE}_${name}`;
 
@@ -308,7 +321,7 @@ describe('compileGa4Query', () => {
 
     test('maps custom fields to the column names the connector returns', () => {
         const explore = buildExplore(
-            withGa4MetadataFields(GA4_REPORT_EXPLORE, {
+            withMetadataFields({
                 dimensions: [
                     {
                         apiName: 'customEvent:plan_type',
@@ -481,14 +494,25 @@ describe('compileGa4Query dates', () => {
     );
 });
 
-describe('withGa4MetadataFields', () => {
+describe('GA4 metadata fields', () => {
     test('adds custom fields and key events, but not standard fields', () => {
-        const definition = withGa4MetadataFields(GA4_REPORT_EXPLORE, {
+        const definition = withMetadataFields({
             dimensions: [
                 { apiName: 'country', uiName: 'Country' },
                 {
                     apiName: 'customUser:tier',
-                    uiName: 'Tier',
+                    uiName: ' Tier ',
+                    customDefinition: true,
+                },
+                // Reads like a declared column: kept, under a free key
+                {
+                    apiName: 'customEvent:plan',
+                    uiName: 'Plan',
+                    customDefinition: true,
+                },
+                {
+                    apiName: 'customEvent:Plan',
+                    uiName: 'Plan (legacy)',
                     customDefinition: true,
                 },
             ],
@@ -506,27 +530,60 @@ describe('withGa4MetadataFields', () => {
             ],
         });
         expect(
-            definition.dimensions.slice(GA4_REPORT_EXPLORE.dimensions.length),
+            definition.dimensions
+                .slice(GA4_REPORT_EXPLORE.dimensions.length)
+                .map(({ name, apiName, label }) => ({ name, apiName, label })),
         ).toEqual([
-            expect.objectContaining({
+            {
                 name: 'custom_user_tier',
                 apiName: 'customUser:tier',
                 label: 'Tier',
-            }),
+            },
+            {
+                name: 'custom_event_plan',
+                apiName: 'customEvent:plan',
+                label: 'Plan',
+            },
+            {
+                name: 'custom_event_plan_2',
+                apiName: 'customEvent:Plan',
+                label: 'Plan (legacy)',
+            },
         ]);
         expect(
             definition.metrics
                 .slice(GA4_REPORT_EXPLORE.metrics.length)
-                .map(({ name, type }) => ({ name, type })),
+                .map(({ name, type, aggregation }) => ({
+                    name,
+                    type,
+                    aggregation,
+                })),
         ).toEqual([
-            { name: 'key_events_purchase', type: 'number' },
-            { name: 'custom_event_value', type: 'number' },
+            {
+                name: 'key_events_purchase',
+                type: 'number',
+                aggregation: { aggregation: 'non_additive' },
+            },
+            {
+                name: 'custom_event_value',
+                type: 'number',
+                aggregation: { aggregation: 'non_additive' },
+            },
         ]);
     });
 
-    test('keeps the hand-written fields when metadata is unreadable', () => {
-        expect(withGa4MetadataFields(GA4_REPORT_EXPLORE, 'nope')).toBe(
-            GA4_REPORT_EXPLORE,
-        );
+    test('hints at the safe default rules of custom definitions', () => {
+        const definition = withMetadataFields({
+            dimensions: [
+                { apiName: 'customUser:tier', customDefinition: true },
+            ],
+            metrics: [{ apiName: 'customEvent:value', customDefinition: true }],
+        });
+        expect(definition.dimensions.at(-1)?.aiHint).toMatch(/scope/);
+        expect(definition.metrics.at(-1)?.aiHint).toMatch(/do not sum/);
+    });
+
+    test('adds no fields when metadata is unreadable', () => {
+        expect(withMetadataFields('nope')).toEqual(GA4_REPORT_EXPLORE);
     });
 });

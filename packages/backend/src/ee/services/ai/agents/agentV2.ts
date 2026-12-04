@@ -143,7 +143,7 @@ import { getLoadAgentTools } from '../tools/loadAgentTools';
 import { getLoadMcpTools } from '../tools/loadMcpTools';
 import { getLoadProjectContext } from '../tools/loadProjectContext';
 import { getLoadedSkillKeys, getLoadSkill } from '../tools/loadSkill';
-import { getProjectContextSearchEntries } from '../tools/memoryProjectContext';
+import { getNavigateTo, getReadPage } from '../tools/pageTools';
 import { getRead } from '../tools/read';
 import { getReadAttachments } from '../tools/readAttachments';
 import { getReadContent } from '../tools/readContent';
@@ -199,7 +199,6 @@ import {
     generatedResponseTransform,
     syntheticTextTransform,
 } from '../utils/GeneratedResponseBlocks';
-import { renderMemoryBlock } from '../utils/memoryBlock';
 import { getAiAccessRefusalFromToolFinish } from '../utils/slackAiAccessRefusals';
 import type { SlackTableQueryResults } from '../utils/slackTableBlocks';
 import { toolErrorOutput } from '../utils/toolErrorHandler';
@@ -866,6 +865,7 @@ const prepareCandidateSeed = async (
     explores: Explore[],
     verifiedFieldUsage: Map<string, number>,
     projectParameterDefinitions: ParameterDefinitions,
+    queryTimezone: string,
 ): Promise<string | undefined> => {
     if (!args.decisions || args.execution.mode !== 'standard') return undefined;
     const query = getAgentQuestion(args);
@@ -895,6 +895,7 @@ const prepareCandidateSeed = async (
         ranked.fields,
         ranked.explores,
         projectParameterDefinitions,
+        queryTimezone,
         ranked.fieldRanks,
         ranked.exploreRanks,
     );
@@ -1554,6 +1555,9 @@ export const buildPrepareStep = ({
     agentContext?: AgentContext;
 }) => {
     const forcedFirstStep = buildForcedFirstStep(args, tools);
+    // Set per step, not per turn: the SDK merges turn options into every step,
+    // and a step on the fast model may reject the main model's options.
+    const stepOptions = { providerOptions: args.providerOptions };
     const retryMarkersPersisted = new Set<string>();
     const checkedErrors = new Map<string, string | null>();
     const retryMarkerScope =
@@ -1738,12 +1742,13 @@ export const buildPrepareStep = ({
             activeTools === undefined &&
             stepBudgetOverride === undefined
         ) {
-            return forced;
+            return { ...stepOptions, ...forced };
         }
 
         const stepActiveTools = stepBudgetOverride?.activeTools ?? activeTools;
 
         return {
+            ...stepOptions,
             ...forced,
             ...(stepActiveTools !== undefined
                 ? { activeTools: stepActiveTools }
@@ -1848,6 +1853,7 @@ export const getAgentTools = (
     mcpToolSetup: AgentMcpToolSetup,
     verifiedFieldUsage: Map<string, number>,
     projectParameterDefinitions: ParameterDefinitions,
+    queryTimezone: string,
     agentContext: AgentContext,
 ): ToolSet => {
     const queryDependencies = withAnswerEvidence(
@@ -1959,6 +1965,7 @@ export const getAgentTools = (
                 userQuestion: getAgentQuestion(args),
                 conversation: decisionContext,
                 projectParameterDefinitions,
+                queryTimezone,
                 findExplores: dependencies.findExplores,
                 verifiedFieldUsage,
             }),
@@ -1969,6 +1976,7 @@ export const getAgentTools = (
                 includeSourceDetails: !!args.decisions,
                 availableExplores,
                 projectParameterDefinitions,
+                queryTimezone,
             }),
         analyzeFieldImpact: () =>
             getAnalyzeFieldImpact({
@@ -2007,6 +2015,14 @@ export const getAgentTools = (
         updateUserName: () =>
             getUpdateUserName({ updateUserName: dependencies.updateUserName }),
         askUser: () => getAskUser(),
+        readPage: () =>
+            getReadPage({
+                takePageToolResult: dependencies.takePageToolResult,
+            }),
+        navigateTo: () =>
+            getNavigateTo({
+                takePageToolResult: dependencies.takePageToolResult,
+            }),
         readContent: () =>
             getReadContent({
                 readContent: dependencies.readContent,
@@ -2115,8 +2131,10 @@ export const getAgentTools = (
                 enableChartExport: loadout.toolNames.has('exportChartAsCode'),
                 enableDataAccess: args.enableDataAccess,
                 projectParameterDefinitions,
+                queryTimezone,
                 slackLinksOnly: args.slackLinksOnly,
                 enableFilterExpressions: args.enableFilterExpressions,
+                filterTimezone: args.filterTimezone,
                 resolveCustomChartType: dependencies.resolveCustomChartType,
                 exportCustomChartTypeImage:
                     dependencies.exportCustomChartTypeImage,
@@ -2145,8 +2163,10 @@ export const getAgentTools = (
                 enableChartExport: false,
                 enableDataAccess: true,
                 projectParameterDefinitions,
+                queryTimezone,
                 slackLinksOnly: args.slackLinksOnly,
                 enableFilterExpressions: args.enableFilterExpressions,
+                filterTimezone: args.filterTimezone,
                 resolveCustomChartType: dependencies.resolveCustomChartType,
                 exportCustomChartTypeImage:
                     dependencies.exportCustomChartTypeImage,
@@ -2236,6 +2256,7 @@ export const getAgentTools = (
                 runAsyncQuery: dependencies.runDraftQuery,
                 maxLimit: args.maxQueryLimit,
                 maxContextRows: args.maxContextRows,
+                filterTimezone: args.filterTimezone,
             }),
         syncDbtProject: () =>
             getSyncDbtProject({
@@ -2275,6 +2296,7 @@ export const getAgentTools = (
                 searchFieldValues: dependencies.searchFieldValues,
                 getExplore: dependencies.getExplore,
                 enableFilterExpressions: args.enableFilterExpressions,
+                filterTimezone: args.filterTimezone,
             }),
         findCustomChartTypes: () =>
             getFindCustomChartTypes({
@@ -2338,6 +2360,8 @@ export const getAgentTools = (
                 autoApproveSqlUserUuid: args.autoApproveSqlUserUuid,
                 useSlackStreamCard: args.useSlackStreamCard,
                 projectParameterDefinitions,
+                queryTimezone,
+                filterTimezone: args.filterTimezone,
             }),
         visualize: () =>
             getVisualize({
@@ -2392,25 +2416,7 @@ export const getAgentTools = (
         },
         loadProjectContext: () =>
             getLoadProjectContext({
-                getDocument: async () => {
-                    const [projectContext, memories] = await Promise.all([
-                        args.projectContextEnabled
-                            ? dependencies.getProjectContextDocument()
-                            : Promise.resolve([]),
-                        args.aiAgentMemoryEnabled
-                            ? dependencies.getAiAgentMemoryContextEntries()
-                            : Promise.resolve([]),
-                    ]);
-                    return getProjectContextSearchEntries({
-                        projectContext,
-                        memories,
-                        memoryEnabled: args.aiAgentMemoryEnabled,
-                    });
-                },
-                includeMemories: args.aiAgentMemoryEnabled,
-                onEntriesLoaded: args.aiAgentMemoryEnabled
-                    ? dependencies.incrementAiAgentMemoryPulls
-                    : undefined,
+                getDocument: dependencies.getProjectContextDocument,
             }),
         loadMcpTools: () => getLoadMcpTools(mcpToolNames),
         loadAgentTools: () => getLoadAgentTools(),
@@ -2585,18 +2591,15 @@ export const buildAgentMessages = ({
     systemPrompt,
     compactionSummary,
     messageHistory,
-    memoryBlock,
 }: {
     systemPrompt: ModelMessage;
     compactionSummary: string | null;
     messageHistory: ModelMessage[];
-    memoryBlock: string | null;
 }): ModelMessage[] => [
     systemPrompt,
     ...(compactionSummary
         ? [Compaction.createSummaryMessage(compactionSummary)]
         : []),
-    ...(memoryBlock ? [{ role: 'user' as const, content: memoryBlock }] : []),
     ...messageHistory,
 ];
 
@@ -2604,12 +2607,10 @@ export const scopeAgentConversation = ({
     execution,
     messageHistory,
     compactionSummary,
-    memoryBlock,
 }: {
     execution: AiAgentArgs['execution'];
     messageHistory: ModelMessage[];
     compactionSummary: string | null;
-    memoryBlock: string | null;
 }) =>
     execution.mode === 'deep_research' && execution.research?.role === 'worker'
         ? {
@@ -2621,9 +2622,8 @@ export const scopeAgentConversation = ({
                   },
               ],
               compactionSummary: null,
-              memoryBlock: null,
           }
-        : { messageHistory, compactionSummary, memoryBlock };
+        : { messageHistory, compactionSummary };
 
 export const getDeepResearchBudgetInstruction = (
     budget: AiDeepResearchBudget,
@@ -2675,7 +2675,6 @@ export const getAgentMessages = (
     mcpToolSetup: AgentMcpToolSetup,
     tools: ToolSet,
     verifiedFieldUsage: Map<string, number>,
-    memoryBlock: string | null,
     customChartTypeLibrary: CustomChartTypeLibrary,
     preparedSeed?: string,
     projectContextPreloaded = false,
@@ -2688,7 +2687,6 @@ export const getAgentMessages = (
         execution: args.execution,
         messageHistory: args.messageHistory,
         compactionSummary: args.compactionSummary,
-        memoryBlock,
     });
     const isDeepResearchWorker =
         args.execution.mode === 'deep_research' &&
@@ -2766,6 +2764,7 @@ export const getAgentMessages = (
         projectContextPreloaded,
         enableDataAccess: args.enableDataAccess,
         enableFilterExpressions: args.enableFilterExpressions,
+        filterTimezone: args.filterTimezone,
         writebackAttribution: args.writebackAttribution,
         siteUrl: args.siteUrl,
         canRunSql: args.canRunSql,
@@ -2793,7 +2792,6 @@ export const getAgentMessages = (
         systemPrompt,
         compactionSummary: scopedConversation.compactionSummary,
         messageHistory,
-        memoryBlock: scopedConversation.memoryBlock,
     });
 
     logger('Agent Messages', `Retrieved ${messages.length} messages.`);
@@ -2828,16 +2826,6 @@ export const getAgentMessages = (
         }
     }
     return messages;
-};
-
-const getMemoryBlock = async (
-    args: AiAgentArgs,
-    dependencies: AiAgentDependencies,
-): Promise<string | null> => {
-    if (!args.aiAgentMemoryEnabled) return null;
-    return renderMemoryBlock(
-        await dependencies.getAiAgentMemoryContextEntries(),
-    );
 };
 
 export const getFastDataAnswerPreparedContext = (
@@ -2884,14 +2872,14 @@ const prepareAgentTurn = async ({
 }) => {
     const [
         availableExplores,
-        memoryBlock,
         projectParameterDefinitions,
+        queryTimezone,
         customChartTypeLibrary,
         verifiedFieldUsage,
     ] = await Promise.all([
         dependencies.listExplores(),
-        getMemoryBlock(args, dependencies),
         dependencies.getProjectParameterDefinitions(),
+        dependencies.getQueryTimezone(),
         dependencies.listCustomChartTypes(),
         dependencies
             .getVerifiedFieldUsage()
@@ -2945,6 +2933,7 @@ const prepareAgentTurn = async ({
         mcpToolSetup,
         verifiedFieldUsage,
         projectParameterDefinitions,
+        queryTimezone,
         agentContext,
     );
     await persistDeepResearchExecutionContext(
@@ -2968,6 +2957,7 @@ const prepareAgentTurn = async ({
                   availableExplores,
                   verifiedFieldUsage,
                   projectParameterDefinitions,
+                  queryTimezone,
               ),
         fastDataAnswerContext
             ? Promise.resolve(fastDataAnswerContext)
@@ -3037,7 +3027,6 @@ const prepareAgentTurn = async ({
         mcpToolSetup,
         tools,
         verifiedFieldUsage,
-        memoryBlock,
         customChartTypeLibrary,
         preparedContext?.turnIntent === 'reference_answer' ||
             preparedContext?.turnIntent === 'repository_change'
@@ -3200,7 +3189,6 @@ const runGenerateAgentResponse = async ({
                     ) !== null,
             ],
             abortSignal,
-            providerOptions: args.providerOptions,
             experimental_repairToolCall: repairToolCall,
             model: args.model,
             tools,
@@ -3663,7 +3651,6 @@ const runStreamAgentResponse = async ({
                         args.turnCard,
                     ) !== null,
             ],
-            providerOptions: args.providerOptions,
             experimental_repairToolCall: repairToolCall,
             model: args.model,
             tools,

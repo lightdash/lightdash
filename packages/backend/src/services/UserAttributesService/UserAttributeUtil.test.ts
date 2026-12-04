@@ -1,3 +1,4 @@
+import { getResultEntitlementFingerprint } from '../../utils/queryResultProducer';
 import {
     EXPLORE_FILTERED_WITH_ACCESS_LEVEL_1_2,
     EXPLORE_FILTERED_WITH_ACCESS_LEVEL_1_2_3,
@@ -16,11 +17,15 @@ import {
     EXPLORE_WITH_TABLE_REQUIRED_ATTRIBUTES,
 } from './UserAttributeUtil.mocks';
 import {
+    applyUserAccessControlOverrides,
     checkUserAttributesAccess,
     doesExploreMatchRequiredAttributes,
     exploreHasFilteredAttribute,
     getFilteredExplore,
     hasUserAttribute,
+    persistUserAccessControlOverrides,
+    restoreUserAccessControlOverrides,
+    type UserAccessControlOverrides,
 } from './UserAttributeUtils';
 
 describe('doesExploreMatchUserAttributes', () => {
@@ -556,5 +561,82 @@ describe('metric-level attributes', () => {
         expect(
             filtered.tables.orders?.metrics.average_order_size,
         ).toBeDefined();
+    });
+});
+
+describe('applyUserAccessControlOverrides', () => {
+    const actor = {
+        userAttributes: { tenant: ['actor-tenant'], region: ['eu'] },
+        intrinsicUserAttributes: { email: 'actor@example.com' },
+    };
+
+    it('keeps the actor controls without overrides', () => {
+        expect(applyUserAccessControlOverrides(actor, {})).toEqual(actor);
+    });
+
+    it('merges attribute overrides and replaces the intrinsic attributes', () => {
+        expect(
+            applyUserAccessControlOverrides(actor, {
+                userAttributeOverrides: { tenant: ['viewer-tenant'] },
+                intrinsicUserAttributeOverrides: {
+                    email: 'viewer@customer.com',
+                },
+            }),
+        ).toEqual({
+            userAttributes: { tenant: ['viewer-tenant'], region: ['eu'] },
+            intrinsicUserAttributes: { email: 'viewer@customer.com' },
+        });
+    });
+
+    it("drops the actor's email when the viewer has none", () => {
+        expect(
+            applyUserAccessControlOverrides(actor, {
+                intrinsicUserAttributeOverrides: {},
+            }).intrinsicUserAttributes,
+        ).toEqual({});
+    });
+});
+
+describe('persisted user access control overrides', () => {
+    const actor = {
+        userAttributes: { region: ['actor'] },
+        intrinsicUserAttributes: { email: 'actor@example.com' },
+    };
+    const roundTrip = (overrides: UserAccessControlOverrides) =>
+        restoreUserAccessControlOverrides(
+            JSON.parse(
+                JSON.stringify(persistUserAccessControlOverrides(overrides)),
+            ),
+        );
+    test.each<{ name: string; overrides: UserAccessControlOverrides }>([
+        { name: 'no overrides', overrides: {} },
+        {
+            name: 'a viewer email',
+            overrides: {
+                userAttributeOverrides: { region: ['viewer'] },
+                intrinsicUserAttributeOverrides: { email: 'v@example.com' },
+            },
+        },
+        {
+            name: 'a token without an email',
+            overrides: {
+                userAttributeOverrides: {},
+                intrinsicUserAttributeOverrides: { email: undefined },
+            },
+        },
+        {
+            name: 'no intrinsic attributes',
+            overrides: { intrinsicUserAttributeOverrides: {} },
+        },
+    ])('fingerprints the same after JSON with $name', ({ overrides }) => {
+        expect(
+            getResultEntitlementFingerprint(
+                applyUserAccessControlOverrides(actor, roundTrip(overrides)),
+            ),
+        ).toBe(
+            getResultEntitlementFingerprint(
+                applyUserAccessControlOverrides(actor, overrides),
+            ),
+        );
     });
 });

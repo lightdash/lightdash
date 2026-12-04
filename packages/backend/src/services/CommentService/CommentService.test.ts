@@ -1,8 +1,12 @@
 import { Ability } from '@casl/ability';
 import {
+    DashboardTileTypes,
+    defineUserAbility,
     ForbiddenError,
+    InvalidUser,
     NotFoundError,
     OrganizationMemberRole,
+    SpaceMemberRole,
     type DashboardDAO,
     type PossibleAbilities,
     type SessionUser,
@@ -13,7 +17,8 @@ import type { CommentModel } from '../../models/CommentModel/CommentModel';
 import type { DashboardModel } from '../../models/DashboardModel/DashboardModel';
 import type { NotificationsModel } from '../../models/NotificationsModel/NotificationsModel';
 import type { UserModel } from '../../models/UserModel';
-import type { SpacePermissionService } from '../SpaceService/SpacePermissionService';
+import type { NotificationsService } from '../NotificationsService/NotificationsService';
+import { SpacePermissionService } from '../SpaceService/SpacePermissionService';
 import { CommentService } from './CommentService';
 
 // --- Fixtures ---
@@ -117,7 +122,12 @@ const commentModel = {
     deleteComment: vi.fn(async () => undefined),
     resolveComment: vi.fn(async () => undefined),
     unresolveComment: vi.fn(async () => undefined),
-    createComment: vi.fn(async () => undefined),
+    createComment: vi.fn(
+        async (...args: Parameters<CommentModel['createComment']>) => ({
+            commentId: 'comment-uuid',
+            mentions: args[6],
+        }),
+    ),
     findCommentsForDashboard: vi.fn(async () => ({})),
     findUsersThatCommentedInDashboardTile: vi.fn(async () => []),
 };
@@ -126,16 +136,24 @@ const notificationsModel = {
     createDashboardCommentNotification: vi.fn(async () => undefined),
 };
 
+const notificationsService = {
+    raise: vi.fn<NotificationsService['raise']>(async () => undefined),
+};
+
 const userModel = {
     getUserDetailsByUuid: vi.fn(async () => ({
         userUuid: 'owner-uuid',
         firstName: 'Test',
         lastName: 'User',
     })),
+    findSessionUserAndOrgByUuid:
+        vi.fn<UserModel['findSessionUserAndOrgByUuid']>(),
 };
 
 const spacePermissionService = {
     can: vi.fn(async () => true),
+    canNonActorView: SpacePermissionService.prototype.canNonActorView,
+    resolveAccess: vi.fn<SpacePermissionService['resolveAccess']>(),
 };
 
 describe('CommentService', () => {
@@ -152,6 +170,7 @@ describe('CommentService', () => {
             commentModel: commentModel as unknown as CommentModel,
             notificationsModel:
                 notificationsModel as unknown as NotificationsModel,
+            notificationsService,
             userModel: userModel as unknown as UserModel,
             spacePermissionService:
                 spacePermissionService as unknown as SpacePermissionService,
@@ -162,6 +181,123 @@ describe('CommentService', () => {
             'logBypassEvent',
         );
         analyticsTrackSpy = vi.spyOn(analyticsMock, 'track');
+    });
+
+    describe('createComment', () => {
+        const viewerAbility = (userUuid: string) =>
+            defineUserAbility(
+                {
+                    userUuid,
+                    organizationUuid: 'org-uuid',
+                    role: OrganizationMemberRole.VIEWER,
+                    roleUuid: undefined,
+                },
+                [],
+            );
+        const orgMembers: Record<string, SessionUser['ability']> = {
+            'viewer-uuid': viewerAbility('viewer-uuid'),
+            'no-space-access-uuid': viewerAbility('no-space-access-uuid'),
+            'no-space-permission-uuid': new Ability<PossibleAbilities>([
+                { subject: 'DashboardComments', action: 'view' },
+            ]),
+            'no-comments-permission-uuid': new Ability<PossibleAbilities>([
+                { subject: 'Space', action: 'view' },
+                { subject: 'Dashboard', action: 'view' },
+            ]),
+        };
+
+        beforeEach(() => {
+            dashboardModel.getByIdOrSlug.mockResolvedValueOnce({
+                ...dashboard,
+                tiles: [
+                    {
+                        uuid: 'tile-uuid',
+                        type: DashboardTileTypes.MARKDOWN,
+                        properties: { title: 'Tile', content: '' },
+                        x: 0,
+                        y: 0,
+                        w: 1,
+                        h: 1,
+                        tabUuid: undefined,
+                    },
+                ],
+            });
+            userModel.findSessionUserAndOrgByUuid.mockImplementation(
+                async (userUuid) => {
+                    const ability = orgMembers[userUuid];
+                    if (!ability) throw new InvalidUser('Not in organization');
+                    return { ...baseUser, userUuid, ability };
+                },
+            );
+            spacePermissionService.resolveAccess.mockImplementation(
+                async (userUuid) => ({
+                    organizationUuid: 'org-uuid',
+                    projectUuid: 'project-uuid',
+                    inheritsFromOrgOrProject: false,
+                    access:
+                        userUuid === 'no-space-access-uuid'
+                            ? []
+                            : [
+                                  {
+                                      userUuid,
+                                      role: SpaceMemberRole.VIEWER,
+                                      hasDirectAccess: true,
+                                      projectRole: undefined,
+                                      inheritedRole: undefined,
+                                      inheritedFrom: undefined,
+                                  },
+                              ],
+                    admins: [],
+                    directOnly: false,
+                }),
+            );
+        });
+
+        it.each([
+            ['top-level comment', null],
+            ['reply', 'parent-comment-uuid'],
+        ])(
+            'saves and notifies only mentioned users who can read the dashboard comments in a %s',
+            async (_, replyTo) => {
+                await expect(
+                    service.createComment(
+                        ownerUser,
+                        'dashboard-uuid',
+                        'tile-uuid',
+                        'Hello',
+                        '<p>Hello</p>',
+                        replyTo,
+                        [
+                            'other-org-uuid',
+                            'no-space-access-uuid',
+                            'no-space-permission-uuid',
+                            'no-comments-permission-uuid',
+                            'viewer-uuid',
+                        ],
+                    ),
+                ).resolves.toBe('comment-uuid');
+
+                const savedComment =
+                    await commentModel.createComment.mock.results[0].value;
+                expect(savedComment.mentions).toEqual(['viewer-uuid']);
+                expect(
+                    notificationsModel.createDashboardCommentNotification,
+                ).toHaveBeenCalledExactlyOnceWith(
+                    expect.objectContaining({
+                        usersToNotify: [
+                            { userUuid: 'viewer-uuid', tagged: true },
+                        ],
+                    }),
+                );
+                expect(
+                    notificationsService.raise,
+                ).toHaveBeenCalledExactlyOnceWith(
+                    expect.objectContaining({
+                        recipients: { 'viewer-uuid': 'mention' },
+                    }),
+                );
+            },
+        );
     });
 
     describe('resolveComment', () => {

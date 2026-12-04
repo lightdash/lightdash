@@ -844,6 +844,9 @@ const TableCalculationModal: FC<Props> = ({
                                 ref={formulaFormRef}
                                 explore={explore}
                                 metricQuery={metricQuery}
+                                tableCalculationName={
+                                    tableCalculation?.name ?? null
+                                }
                                 formula={form.values.formula}
                                 initialFormula={
                                     form.values.formula || undefined

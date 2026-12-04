@@ -24,7 +24,7 @@ const run = async (page: ReturnType<typeof readyPage>) => {
     return transport.executeSavedChart({ chartUuid: 'chart-1' });
 };
 
-describe('a live data source result cut off at its row limit', () => {
+describe('a live source result cut off at its row limit', () => {
     it('says so on the query result', async () => {
         const message =
             'Showing the first 1 rows, the most one HubSpot query can return. HubSpot has more: add filters to see the rest.';

@@ -1,4 +1,10 @@
-import { cleanColorArray, getInvalidHexColors, isHexCodeColor } from './colors';
+import {
+    cleanColorArray,
+    createColorFromRange,
+    getColorFromRange,
+    getInvalidHexColors,
+    isHexCodeColor,
+} from './colors';
 
 describe('isHexCodeColor', () => {
     it('should return true for valid 3-digit hex colors', () => {
@@ -104,5 +110,37 @@ describe('cleanColorArray', () => {
         const expectedCleanedColors = ['#123', 'red', '#456789', 'blue'];
 
         expect(cleanColorArray(mixedColors)).toEqual(expectedCleanedColors);
+    });
+});
+
+describe('getColorFromRange', () => {
+    const whiteToRed = { start: '#ffffff', end: '#ff0000' };
+    const greenToBlue = { start: '#00ff00', end: '#0000ff' };
+    const range = { min: 0, max: 200 };
+    // Colours the table and exports showed before gradients were reused
+    const cases = [
+        [100, whiteToRed, '#ff8080'],
+        [100, greenToBlue, '#008080'],
+        [50, whiteToRed, '#ffbfbf'],
+        [100, { start: 'red', end: '#0000ff' }, undefined],
+    ] as const;
+
+    it('gives each gradient its colour whatever was asked before', () => {
+        expect(
+            cases.map(([value, colors]) =>
+                getColorFromRange(value, colors, range),
+            ),
+        ).toEqual(cases.map(([, , color]) => color));
+    });
+
+    it('gives the same colours from separate per-export builders', () => {
+        const builders = [createColorFromRange(), createColorFromRange()];
+        builders.forEach((colorFromRange) =>
+            expect(
+                cases.map(([value, colors]) =>
+                    colorFromRange(value, colors, range),
+                ),
+            ).toEqual(cases.map(([, , color]) => color)),
+        );
     });
 });

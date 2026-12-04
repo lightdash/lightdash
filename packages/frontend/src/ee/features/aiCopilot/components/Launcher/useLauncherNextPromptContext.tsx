@@ -1,11 +1,16 @@
 import {
+    findPageContentItem,
+    getPageContentRef,
     type AiPromptContext,
     type AiPromptContextInput,
 } from '@lightdash/common';
 import { useCallback, useEffect, useMemo, type ReactNode } from 'react';
 import { useDashboardPageContextCuration } from '../../hooks/useDashboardPageContextCuration';
 import { usePinnedContext } from '../../hooks/usePinnedContext';
+import { usePageToolRunner } from '../../pageTools/PageToolsContext';
+import { useOpenPage } from '../../pageTools/useOpenPage';
 import {
+    dismissPageContext,
     pendingContextResolved,
     unpinContext,
 } from '../../store/aiAgentLauncherSlice';
@@ -66,7 +71,7 @@ type Args = {
 
 /**
  * What the next prompt carries besides its text: the pinned content plus the
- * dashboard on screen, and the chips that show it in the composer.
+ * dashboard or page on screen, and the chips that show it in the composer.
  */
 export const useLauncherNextPromptContext = ({
     projectUuid,
@@ -104,6 +109,17 @@ export const useLauncherNextPromptContext = ({
             boundDashboardUuid,
         });
 
+    const canWorkOnPage = usePageToolRunner() !== null;
+    const openPage = useOpenPage();
+    const openPageContent = getPageContentRef(openPage.path);
+    const openChart = usePinnedContext({
+        projectUuid,
+        chartUuidOrSlug:
+            canWorkOnPage && openPageContent?.type === 'chart'
+                ? openPageContent.uuidOrSlug
+                : null,
+    });
+
     const buildContext = useCallback(
         ({ context, optimisticContext }: PromptContext): PromptContext => {
             const withPinned = {
@@ -113,11 +129,38 @@ export const useLauncherNextPromptContext = ({
                     optimisticContext,
                 ),
             };
-            return isPageContextDismissed
-                ? withPinned
-                : curateContext(withPinned);
+            if (isPageContextDismissed) return withPinned;
+            const curated = curateContext(withPinned);
+            if (!canWorkOnPage) return curated;
+            const page = { type: 'page' as const, ...openPage, summary: null };
+            // Like the dashboard on screen, the chart goes out once per thread.
+            const isChartKnown =
+                findPageContentItem(openPage.path, [
+                    ...curationHistory,
+                    ...(curated.context ?? []),
+                ]) !== null;
+            return {
+                context: mergeAiPromptContextInput(curated.context, [
+                    ...(isChartKnown ? [] : openChart.contextInput),
+                    page,
+                ]),
+                optimisticContext: mergeAiPromptContextItems(
+                    curated.optimisticContext,
+                    [...(isChartKnown ? [] : openChart.previewItems), page],
+                ),
+            };
         },
-        [curateContext, isPageContextDismissed, pinnedInputs, pinnedPreviews],
+        [
+            canWorkOnPage,
+            curateContext,
+            curationHistory,
+            isPageContextDismissed,
+            openChart.contextInput,
+            openChart.previewItems,
+            openPage,
+            pinnedInputs,
+            pinnedPreviews,
+        ],
     );
 
     const nextContext = useMemo(() => buildContext({}), [buildContext]);
@@ -131,15 +174,24 @@ export const useLauncherNextPromptContext = ({
     );
 
     const handleRemove = useCallback(
-        (item: PinnableContextItem) =>
+        (item: PinnableContextItem) => {
+            if (item.type === 'page') {
+                dispatch(dismissPageContext());
+                return;
+            }
             dispatch(
                 unpinContext({
                     key: getPromptContextItemKey(item),
                     dashboardUuid:
                         item.type === 'dashboard' ? item.dashboardUuid : null,
                 }),
-            ),
-        [dispatch],
+            );
+            // The chip of what is on screen stands for the open page too.
+            if (findPageContentItem(openPage.path, [item]) !== null) {
+                dispatch(dismissPageContext());
+            }
+        },
+        [dispatch, openPage.path],
     );
 
     const pinnedContextNode: ReactNode = previewItems.some(

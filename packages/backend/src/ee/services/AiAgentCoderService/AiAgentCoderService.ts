@@ -12,6 +12,7 @@ import {
     normalizeAiAgentDocumentName,
     ParameterError,
     RETENTION_WINDOW_HOURS_ERROR,
+    UnexpectedServerError,
     type AgentAsCode,
     type AgentAsCodeEvaluation,
     type AgentAsCodeKnowledgeDocument,
@@ -128,21 +129,17 @@ const planKnowledgeDocuments = (
     );
     const declaredNames = new Set(declared.map(({ name }) => name));
     return [
-        ...declared.map(
-            (document): KnowledgeDocumentStep => ({
-                kind: 'apply',
-                document,
-                existing: existingByName.get(document.name),
-            }),
-        ),
+        ...declared.map((document): KnowledgeDocumentStep => ({
+            kind: 'apply',
+            document,
+            existing: existingByName.get(document.name),
+        })),
         ...owned
             .filter((existing) => !declaredNames.has(existing.name.trim()))
-            .map(
-                (existing): KnowledgeDocumentStep => ({
-                    kind: 'remove',
-                    existing,
-                }),
-            ),
+            .map((existing): KnowledgeDocumentStep => ({
+                kind: 'remove',
+                existing,
+            })),
     ];
 };
 
@@ -364,6 +361,14 @@ export class AiAgentCoderService extends BaseService {
         const evaluations = await this.aiAgentModel.findAgentEvalsForCode(
             page.page.map(({ uuid }) => uuid),
         );
+        const unresolvedEvaluation = evaluations.find(
+            (evaluation) => evaluation.unresolvedPromptUuids.length > 0,
+        );
+        if (unresolvedEvaluation) {
+            throw new UnexpectedServerError(
+                `Evaluation '${unresolvedEvaluation.title}' references prompts missing from this agent`,
+            );
+        }
         const evaluationsByAgentUuid = groupEvaluationsByAgentUuid(evaluations);
         const skillsEnabled = await this.aiAgentSkillService.isEnabled(
             fromSession(user),
@@ -1067,6 +1072,7 @@ export class AiAgentCoderService extends BaseService {
                         agentChanged = true;
                     } else if (
                         force ||
+                        existingEvaluation.unresolvedPromptUuids.length > 0 ||
                         !isEqual(
                             normalizeEvaluation(existingEvaluation),
                             evaluation,

@@ -20,16 +20,10 @@ final as (
         buildings.total_square_feet,
         
         -- Calculated fields
-        -- Athena/Trino: use DATE_ADD instead of date + interval
         case
             when contracts.end_date < current_date then 'Expired'
-            {% if target.type == 'trino' or target.type == 'athena' %}
-            when contracts.end_date <= DATE_ADD('day', 90, current_date) then 'Expiring Soon'
-            when contracts.end_date <= DATE_ADD('day', 180, current_date) then 'Renewal Period'
-            {% else %}
-            when contracts.end_date <= current_date + interval '90 days' then 'Expiring Soon'
-            when contracts.end_date <= current_date + interval '180 days' then 'Renewal Period'
-            {% endif %}
+            when contracts.end_date <= {{ add_days('current_date', 90) }} then 'Expiring Soon'
+            when contracts.end_date <= {{ add_days('current_date', 180) }} then 'Renewal Period'
             else 'Active'
         end as contract_lifecycle_stage,
         

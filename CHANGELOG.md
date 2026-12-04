@@ -1,3 +1,746 @@
+# [3.525.0](https://github.com/lightdash/lightdash/compare/3.524.1...3.525.0) (2026-12-04)
+
+
+### Features
+
+* **charts:** expose null gaps for mixed line charts ([#32528](https://github.com/lightdash/lightdash/issues/32528)) ([77ef3b7](https://github.com/lightdash/lightdash/commit/77ef3b7a5554624442184e4f16ee155fae00f7aa))
+
+## [3.524.1](https://github.com/lightdash/lightdash/compare/3.524.0...3.524.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ai-agent:** truncate long pinned content names above chat messages ([#34159](https://github.com/lightdash/lightdash/issues/34159)) ([e4c3c56](https://github.com/lightdash/lightdash/commit/e4c3c5643fd8797b12c453943ff72b8acec2f703))
+
+# [3.524.0](https://github.com/lightdash/lightdash/compare/3.523.0...3.524.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ai:** make "High reasoning" raise Claude's reasoning effort ([#34032](https://github.com/lightdash/lightdash/issues/34032)) ([f6b6e4f](https://github.com/lightdash/lightdash/commit/f6b6e4ffc9d03c3fd046d518cae1c1084b558ef8))
+
+
+### Features
+
+* **ai:** call composer charts fusion queries in agent and MCP text ([#34136](https://github.com/lightdash/lightdash/issues/34136)) ([0727d1f](https://github.com/lightdash/lightdash/commit/0727d1f7a20ec9b791bb225a62fe85520da37a39))
+* call composer queries fusion queries in user-facing copy ([#34131](https://github.com/lightdash/lightdash/issues/34131)) ([0383952](https://github.com/lightdash/lightdash/commit/038395203569cd12e68ca6f12b76d7aefb770d62))
+
+# [3.523.0](https://github.com/lightdash/lightdash/compare/3.522.0...3.523.0) (2026-12-04)
+
+
+### Features
+
+* **comments:** let admins turn mention emails on in settings ([#34042](https://github.com/lightdash/lightdash/issues/34042)) ([c1c6345](https://github.com/lightdash/lightdash/commit/c1c63453d3e0b252ee56e678d7c96d7617e5d3e4))
+
+# [3.522.0](https://github.com/lightdash/lightdash/compare/3.521.2...3.522.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* pre-select the user's Google account in BigQuery sign-in ([#34142](https://github.com/lightdash/lightdash/issues/34142)) ([8cbff27](https://github.com/lightdash/lightdash/commit/8cbff2738089f3a0a1c0c3827d5962e57c5cb704))
+
+
+### Features
+
+* **comments:** email people mentioned in dashboard comments ([#34026](https://github.com/lightdash/lightdash/issues/34026)) ([36a2239](https://github.com/lightdash/lightdash/commit/36a22394d5e7cf6a8edda4fcff80366a6f7e881e))
+
+## [3.521.2](https://github.com/lightdash/lightdash/compare/3.521.1...3.521.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **dashboards:** keep the actions menu open across header collapse ([#34143](https://github.com/lightdash/lightdash/issues/34143)) ([017195a](https://github.com/lightdash/lightdash/commit/017195a69c696b357fd85f66b715e90a32870c92))
+
+## [3.521.1](https://github.com/lightdash/lightdash/compare/3.521.0...3.521.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ai-router:** allow tagging admin-only agents in routing instructions ([#34141](https://github.com/lightdash/lightdash/issues/34141)) ([44b2f7e](https://github.com/lightdash/lightdash/commit/44b2f7eee7fb54cb68a938bd0839c1a4dede919b))
+
+# [3.521.0](https://github.com/lightdash/lightdash/compare/3.520.0...3.521.0) (2026-12-04)
+
+
+### Features
+
+* **live-sources:** download and upload live sources as code ([#34093](https://github.com/lightdash/lightdash/issues/34093)) ([26a337f](https://github.com/lightdash/lightdash/commit/26a337fcfaed72411cc4fa2a2ab0e438aa842622))
+
+# [3.520.0](https://github.com/lightdash/lightdash/compare/3.519.0...3.520.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **frontend:** stop Intercom console warnings when Intercom is not configured ([#34140](https://github.com/lightdash/lightdash/issues/34140)) ([f37cffa](https://github.com/lightdash/lightdash/commit/f37cffa9b604ac39d76856aa8f4894bced00e27c))
+
+
+### Features
+
+* **databricks:** project-level OAuth client for user sign-in ([#34139](https://github.com/lightdash/lightdash/issues/34139)) ([a18803e](https://github.com/lightdash/lightdash/commit/a18803e0cf36e2de82d0ab749bb25780d71a7f0b))
+
+# [3.519.0](https://github.com/lightdash/lightdash/compare/3.518.6...3.519.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **visualization:** keep top and bottom legends off the plot and axis title ([#34128](https://github.com/lightdash/lightdash/issues/34128)) ([0e45a2a](https://github.com/lightdash/lightdash/commit/0e45a2af31d1131a520c06c83dc53cd53d8cbb7f))
+
+
+### Features
+
+* **visualization:** chevrons for the scrolling legend page arrows ([#34130](https://github.com/lightdash/lightdash/issues/34130)) ([9f38fe1](https://github.com/lightdash/lightdash/commit/9f38fe170e13f8e22cca976462d696510b5dd57e))
+* **visualization:** dashed grid lines on line, area and scatter charts ([#34129](https://github.com/lightdash/lightdash/issues/34129)) ([cfa1e2b](https://github.com/lightdash/lightdash/commit/cfa1e2b2ce08d69112626e40c37537fa3b845673))
+
+## [3.518.6](https://github.com/lightdash/lightdash/compare/3.518.5...3.518.6) (2026-12-04)
+
+
+### Bug Fixes
+
+* **chart-types:** open the point menu in embedded dashboards ([#34123](https://github.com/lightdash/lightdash/issues/34123)) ([0a79ff6](https://github.com/lightdash/lightdash/commit/0a79ff6b8732ff70725769dbc9a42ede85d2face))
+
+## [3.518.5](https://github.com/lightdash/lightdash/compare/3.518.4...3.518.5) (2026-12-04)
+
+
+### Bug Fixes
+
+* **semantic-studio:** only offer the Code view where it can open ([#34127](https://github.com/lightdash/lightdash/issues/34127)) ([92f7121](https://github.com/lightdash/lightdash/commit/92f7121c5f71858895f3055aaf48fc61151cd10e))
+* update time zone data to current rules ([#33957](https://github.com/lightdash/lightdash/issues/33957)) ([7f41bd0](https://github.com/lightdash/lightdash/commit/7f41bd033e82ff640c1a2eb62940de7b2b5b6a66))
+
+## [3.518.4](https://github.com/lightdash/lightdash/compare/3.518.3...3.518.4) (2026-12-04)
+
+
+### Bug Fixes
+
+* **scim:** empty a group when a PATCH removes its last member ([#34125](https://github.com/lightdash/lightdash/issues/34125)) ([ef2b476](https://github.com/lightdash/lightdash/commit/ef2b4769fe6701d0d01766c02b40419e3922ff64))
+* **scim:** remove group members sent by Entra as a value list ([#34124](https://github.com/lightdash/lightdash/issues/34124)) ([41d43cc](https://github.com/lightdash/lightdash/commit/41d43cc89c38e6c1161a2bb035f3643281565431))
+
+## [3.518.3](https://github.com/lightdash/lightdash/compare/3.518.2...3.518.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* preserve special characters in string filters ([#34119](https://github.com/lightdash/lightdash/issues/34119)) ([4bba376](https://github.com/lightdash/lightdash/commit/4bba3765f1980492f41f0add09e20820f50232f0))
+
+## [3.518.2](https://github.com/lightdash/lightdash/compare/3.518.1...3.518.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ai-agent:** read embedded agent results with the viewer's attributes ([#34030](https://github.com/lightdash/lightdash/issues/34030)) ([30a5d73](https://github.com/lightdash/lightdash/commit/30a5d73c077690bea3f1864e6a27df10aaa0d942))
+
+## [3.518.1](https://github.com/lightdash/lightdash/compare/3.518.0...3.518.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ci:** pin Sentry CLI to 3.8.2 in the image build ([#34120](https://github.com/lightdash/lightdash/issues/34120)) ([e80f15e](https://github.com/lightdash/lightdash/commit/e80f15ec582d5051b5e67a28f894a8d0c021a4d8))
+* **mcp:** accept charts without a dashboard in create_content ([#33960](https://github.com/lightdash/lightdash/issues/33960)) ([5aa961d](https://github.com/lightdash/lightdash/commit/5aa961d713143ae61167e4aface4d323d4016c18))
+
+# [3.518.0](https://github.com/lightdash/lightdash/compare/3.517.2...3.518.0) (2026-12-04)
+
+
+### Features
+
+* **mcp:** render_chart draws a node of a query result ([#33940](https://github.com/lightdash/lightdash/issues/33940)) ([de5ce58](https://github.com/lightdash/lightdash/commit/de5ce586f2218b6979a6eb27faf82ce03a5fd4fd))
+
+## [3.517.2](https://github.com/lightdash/lightdash/compare/3.517.1...3.517.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **embed:** keep dashboards with composer charts working on older React SDKs ([#34034](https://github.com/lightdash/lightdash/issues/34034)) ([209f79c](https://github.com/lightdash/lightdash/commit/209f79c9c80a69d5bc73f9604de3a6f3694ced43))
+
+## [3.517.1](https://github.com/lightdash/lightdash/compare/3.517.0...3.517.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **comments:** only mention users who can read the dashboard's comments ([#34008](https://github.com/lightdash/lightdash/issues/34008)) ([67a7c13](https://github.com/lightdash/lightdash/commit/67a7c138e24ee0a22483e82bd01ef083e7c02646))
+
+# [3.517.0](https://github.com/lightdash/lightdash/compare/3.516.0...3.517.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **content:** list data apps above charts in space content ([#34109](https://github.com/lightdash/lightdash/issues/34109)) ([714fdd8](https://github.com/lightdash/lightdash/commit/714fdd8b5081413997e4e8a4a8b744e68e805080))
+* **demo:** keep AI agent threads separate per demo visitor (PROD-13761) ([#34113](https://github.com/lightdash/lightdash/issues/34113)) ([1857340](https://github.com/lightdash/lightdash/commit/18573405d9745ca7f1e1596bd41d77ebbf3c6c9e))
+* leave member emails out of project access list for non-managers (PROD-13811) ([#34110](https://github.com/lightdash/lightdash/issues/34110)) ([9f97ceb](https://github.com/lightdash/lightdash/commit/9f97cebc63f4dc56308ec766353ffb71503a1a49))
+
+
+### Features
+
+* **ai-agents:** read-only agent settings for viewers (PROD-13809) ([#34111](https://github.com/lightdash/lightdash/issues/34111)) ([0552376](https://github.com/lightdash/lightdash/commit/0552376d66059b1814e60dc97064f9b75f827ebd))
+* **demo:** show settings read-only in demo mode and hide personal pages ([#34112](https://github.com/lightdash/lightdash/issues/34112)) ([cca5452](https://github.com/lightdash/lightdash/commit/cca54526c7b37bd43ae560ff1c641a7d8200c870))
+
+# [3.516.0](https://github.com/lightdash/lightdash/compare/3.515.0...3.516.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **live-sources:** read a Reports integration's kind from its catalog in the capabilities test ([#34114](https://github.com/lightdash/lightdash/issues/34114)) ([1a7f6ca](https://github.com/lightdash/lightdash/commit/1a7f6caa78da7711d57c5b3d5413e98b5c8e4b2a))
+
+
+### Features
+
+* **search:** record search index calls from content writes ([#34108](https://github.com/lightdash/lightdash/issues/34108)) ([cda445e](https://github.com/lightdash/lightdash/commit/cda445ef236b61be44e65f69c21ebe3872050434))
+
+# [3.515.0](https://github.com/lightdash/lightdash/compare/3.514.0...3.515.0) (2026-12-03)
+
+
+### Features
+
+* **live-sources:** add the catalog type, with Hydra and HubSpot declaring catalogs ([#34071](https://github.com/lightdash/lightdash/issues/34071)) ([2ed3219](https://github.com/lightdash/lightdash/commit/2ed321983e3d4dcdaa9d1a709960af73a35d517d))
+* **live-sources:** declare catalogs for every Records integration ([#34095](https://github.com/lightdash/lightdash/issues/34095)) ([40c6f20](https://github.com/lightdash/lightdash/commit/40c6f20130b57486a757cbc119a02ee209162a7c))
+* **live-sources:** declare catalogs for every Reports integration ([#34096](https://github.com/lightdash/lightdash/issues/34096)) ([b114971](https://github.com/lightdash/lightdash/commit/b114971349dd1c8842861f1a870fdf480259312a))
+* **live-sources:** PostHog declares its catalog, and every model has one ([#34097](https://github.com/lightdash/lightdash/issues/34097)) ([df46c4d](https://github.com/lightdash/lightdash/commit/df46c4d712ca1e37de2928a4cc2c06a62206bc1d))
+
+# [3.514.0](https://github.com/lightdash/lightdash/compare/3.513.0...3.514.0) (2026-12-03)
+
+
+### Features
+
+* **live-sources:** composer step regroups rows by metric additivity ([#34099](https://github.com/lightdash/lightdash/issues/34099)) ([aa35789](https://github.com/lightdash/lightdash/commit/aa35789250528dc489afc7f149f5e670b7cf5da6))
+* **live-sources:** integration queries run through a pass-through planner ([#34073](https://github.com/lightdash/lightdash/issues/34073)) ([53296bc](https://github.com/lightdash/lightdash/commit/53296bcdf1c64e5358d4512b2cbff520f81aefad))
+* **live-sources:** live pipelines of api fetch nodes and a composer step ([#34072](https://github.com/lightdash/lightdash/issues/34072)) ([2b54ccf](https://github.com/lightdash/lightdash/commit/2b54ccf6ed923f404d846594044b529b0787cb6b))
+* **live-sources:** refuse a planned query when a fetch it combines is cut short ([#34088](https://github.com/lightdash/lightdash/issues/34088)) ([886b486](https://github.com/lightdash/lightdash/commit/886b486c35e8349f37289ccf3661de93c2b51f09))
+* **live-sources:** Reports sources bin custom dimensions over the vendor's rows ([#34100](https://github.com/lightdash/lightdash/issues/34100)) ([918c66b](https://github.com/lightdash/lightdash/commit/918c66be5aeaacc21e7091c5149797c1cdb22935))
+
+# [3.513.0](https://github.com/lightdash/lightdash/compare/3.512.4...3.513.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* allow metric reads and hide recent-thread chips in demo mode ([#34029](https://github.com/lightdash/lightdash/issues/34029)) ([6201d16](https://github.com/lightdash/lightdash/commit/6201d163e7bf2bb08225f560d58f928aa27e92f9))
+
+
+### Features
+
+* track refused actions and book-a-call clicks in demo mode ([#33989](https://github.com/lightdash/lightdash/issues/33989)) ([2b7cb40](https://github.com/lightdash/lightdash/commit/2b7cb40720c38037fb37b92a6ab0418c6ac54080))
+
+## [3.512.4](https://github.com/lightdash/lightdash/compare/3.512.3...3.512.4) (2026-12-03)
+
+
+### Bug Fixes
+
+* let charts with unselected custom metrics hit pre-aggregates ([#34036](https://github.com/lightdash/lightdash/issues/34036)) ([c2e9f67](https://github.com/lightdash/lightdash/commit/c2e9f6781104dbd77f7d8707f8371ea1bc8e8837))
+
+## [3.512.3](https://github.com/lightdash/lightdash/compare/3.512.2...3.512.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **dashboards:** make the actions menu items respond to clicks ([#34048](https://github.com/lightdash/lightdash/issues/34048)) ([eae8992](https://github.com/lightdash/lightdash/commit/eae89922f5b7f7f6b96a9ca8a15ad90d29f7bc96))
+
+## [3.512.2](https://github.com/lightdash/lightdash/compare/3.512.1...3.512.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **dashboard-controls:** stop filter pills clipping g, p and y ([#34047](https://github.com/lightdash/lightdash/issues/34047)) ([590b5a4](https://github.com/lightdash/lightdash/commit/590b5a4fa58982a1701c762918d89d952f3e1a69))
+
+## [3.512.1](https://github.com/lightdash/lightdash/compare/3.512.0...3.512.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **merge-queries:** keep a chart's merge when its edit page is opened directly ([#34038](https://github.com/lightdash/lightdash/issues/34038)) ([1f9c5c7](https://github.com/lightdash/lightdash/commit/1f9c5c79dfc08dec90d9193ccef22e506149a05e))
+
+# [3.512.0](https://github.com/lightdash/lightdash/compare/3.511.0...3.512.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **agent-identity:** explain why the shared agent account form cannot continue ([#34009](https://github.com/lightdash/lightdash/issues/34009)) ([e6769f5](https://github.com/lightdash/lightdash/commit/e6769f511b801826cb3737a08b8464eb7c63c630))
+
+
+### Features
+
+* **dashboard-filters:** filter dashboards on chart custom SQL dimensions ([#33894](https://github.com/lightdash/lightdash/issues/33894)) ([7faeea5](https://github.com/lightdash/lightdash/commit/7faeea5caf7bd9c98bd4ae206948f581b684df25))
+* **semantic-studio:** refresh the project and open compilation history from the Published menu ([#34040](https://github.com/lightdash/lightdash/issues/34040)) ([d032d2f](https://github.com/lightdash/lightdash/commit/d032d2feddada8e3a327b3f872f4f9c183841984))
+
+# [3.511.0](https://github.com/lightdash/lightdash/compare/3.510.0...3.511.0) (2026-12-03)
+
+
+### Features
+
+* show the book-a-call prompt for every write refused in demo mode ([#33974](https://github.com/lightdash/lightdash/issues/33974)) ([14fb780](https://github.com/lightdash/lightdash/commit/14fb78035245ae52eb16519e8502b5cac1a4f31c))
+
+# [3.510.0](https://github.com/lightdash/lightdash/compare/3.509.2...3.510.0) (2026-12-03)
+
+
+### Features
+
+* **ai:** let Ask AI see the open page and navigate ([#33902](https://github.com/lightdash/lightdash/issues/33902)) ([d1d9a65](https://github.com/lightdash/lightdash/commit/d1d9a65c95cc20b11b8e4a8bd24b13bbf11c15f1))
+* **nav:** open the Ask AI panel from the sidebar ([#33910](https://github.com/lightdash/lightdash/issues/33910)) ([f36a48c](https://github.com/lightdash/lightdash/commit/f36a48c6bd1b05b604dabe502b4b75f8bcab01c3))
+
+## [3.509.2](https://github.com/lightdash/lightdash/compare/3.509.1...3.509.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **scim:** serialize group updates so parallel PATCHes don't drop members ([#33983](https://github.com/lightdash/lightdash/issues/33983)) ([e8f16e4](https://github.com/lightdash/lightdash/commit/e8f16e468612c457420a069fae1b98c034c3f8bf))
+
+## [3.509.1](https://github.com/lightdash/lightdash/compare/3.509.0...3.509.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **merge-queries:** carry dashboard filters into Explore from here on merged tiles ([#34003](https://github.com/lightdash/lightdash/issues/34003)) ([76f95b3](https://github.com/lightdash/lightdash/commit/76f95b376bde1c16ff2077e3e72e803b296bbb36))
+
+# [3.509.0](https://github.com/lightdash/lightdash/compare/3.508.0...3.509.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **explorer:** field details cards stay open while the cursor moves onto them ([#33982](https://github.com/lightdash/lightdash/issues/33982)) ([cc6d50c](https://github.com/lightdash/lightdash/commit/cc6d50c521f922dbebca1ea30a9b02e97a50ff36))
+* **explorer:** make section headers and open sections easier to tell apart ([#33980](https://github.com/lightdash/lightdash/issues/33980)) ([1631028](https://github.com/lightdash/lightdash/commit/163102844252537a1881919ed24e6b13e37a3de3))
+* **explorer:** the Split by chip runs the query so the grouped chart shows ([#33981](https://github.com/lightdash/lightdash/issues/33981)) ([e1c378e](https://github.com/lightdash/lightdash/commit/e1c378ef28240e58bd07f09ff212a2d061242b82))
+
+
+### Features
+
+* **explorer:** refined field details cards with copyable SQL ([#33987](https://github.com/lightdash/lightdash/issues/33987)) ([7a271ee](https://github.com/lightdash/lightdash/commit/7a271eeaf4b4ebf279b5aa27130c6fc8f553ebab))
+* **semantic-studio:** a resizable sidebar that remembers its width ([#33996](https://github.com/lightdash/lightdash/issues/33996)) ([986b3ec](https://github.com/lightdash/lightdash/commit/986b3ec5da4cc94d5594dea37f5b9931271ef732))
+
+# [3.508.0](https://github.com/lightdash/lightdash/compare/3.507.1...3.508.0) (2026-12-03)
+
+
+### Features
+
+* **semantic-studio:** send an event for each query run in Try it ([#33923](https://github.com/lightdash/lightdash/issues/33923)) ([176f2f8](https://github.com/lightdash/lightdash/commit/176f2f8edd90060cd523140c73fa3714aa047bbe))
+
+## [3.507.1](https://github.com/lightdash/lightdash/compare/3.507.0...3.507.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ai:** require manage:AiAgent permission for agent evaluations ([#33984](https://github.com/lightdash/lightdash/issues/33984)) ([c72a7fb](https://github.com/lightdash/lightdash/commit/c72a7fbd007d891500660c86a2b5b84c5bfc7491))
+
+# [3.507.0](https://github.com/lightdash/lightdash/compare/3.506.2...3.507.0) (2026-12-03)
+
+
+### Features
+
+* **dashboards:** the controls bar replaces the old filter bar for everyone ([#33705](https://github.com/lightdash/lightdash/issues/33705)) ([50c01ed](https://github.com/lightdash/lightdash/commit/50c01ed591c0b85a8db1c5d1f02062a2c1df5278))
+* **embed:** refresh embedded dashboard data with refreshKey ([#33977](https://github.com/lightdash/lightdash/issues/33977)) ([82d84dc](https://github.com/lightdash/lightdash/commit/82d84dc13dbf953513f03c80fa27bc5d9c7e740c))
+
+## [3.506.2](https://github.com/lightdash/lightdash/compare/3.506.1...3.506.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **sql-runner:** show dates in date-grouped chart series names ([#33968](https://github.com/lightdash/lightdash/issues/33968)) ([4483718](https://github.com/lightdash/lightdash/commit/4483718e67e453b4348bdb525a5b2dde2c240c19))
+
+## [3.506.1](https://github.com/lightdash/lightdash/compare/3.506.0...3.506.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **dashboards:** keep date parts out of date zoom ([#33975](https://github.com/lightdash/lightdash/issues/33975)) ([116c0ed](https://github.com/lightdash/lightdash/commit/116c0edf37cc53b131637cca28a3ecb303106a79))
+
+# [3.506.0](https://github.com/lightdash/lightdash/compare/3.505.2...3.506.0) (2026-12-03)
+
+
+### Features
+
+* create a spreadsheet from Google Sheets sync setup ([#33970](https://github.com/lightdash/lightdash/issues/33970)) ([5f3a32b](https://github.com/lightdash/lightdash/commit/5f3a32b563d1be11a0dd8eefe5ce2cdc6403d3b9))
+* **semantic-studio:** show where each model reaches in Explore and which AI agents can use it ([#33924](https://github.com/lightdash/lightdash/issues/33924)) ([33414d2](https://github.com/lightdash/lightdash/commit/33414d240231792bb2447d45f93e030509b3749d))
+
+## [3.505.2](https://github.com/lightdash/lightdash/compare/3.505.1...3.505.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ai-agent:** scope embedded agent queries to the embed viewer's attributes ([#33969](https://github.com/lightdash/lightdash/issues/33969)) ([79d2078](https://github.com/lightdash/lightdash/commit/79d20786e9dc8b4e9a38af048ce9987fe114ddba))
+
+## [3.505.1](https://github.com/lightdash/lightdash/compare/3.505.0...3.505.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **semantic-studio:** the dbt draft overview runs the full width of its pane ([#33973](https://github.com/lightdash/lightdash/issues/33973)) ([f15af91](https://github.com/lightdash/lightdash/commit/f15af917f938cdcb8c7d08976308d59ced39e0e6))
+
+# [3.505.0](https://github.com/lightdash/lightdash/compare/3.504.0...3.505.0) (2026-12-03)
+
+
+### Features
+
+* run a Google Sheets sync once from the editor ([#33915](https://github.com/lightdash/lightdash/issues/33915)) ([1a0878f](https://github.com/lightdash/lightdash/commit/1a0878f6d1dee201e77c39e1757acb7d9cd84c1f))
+
+# [3.504.0](https://github.com/lightdash/lightdash/compare/3.503.0...3.504.0) (2026-12-03)
+
+
+### Features
+
+* **charts:** add invert y-axis toggle to the axes config ([#33900](https://github.com/lightdash/lightdash/issues/33900)) ([1d845a3](https://github.com/lightdash/lightdash/commit/1d845a37e01f0862743d89fe76549b470e939e62))
+
+# [3.503.0](https://github.com/lightdash/lightdash/compare/3.502.1...3.503.0) (2026-12-03)
+
+
+### Features
+
+* **sql-runner:** show date columns without a time component ([#33827](https://github.com/lightdash/lightdash/issues/33827)) ([bad3eeb](https://github.com/lightdash/lightdash/commit/bad3eeb71d6c1d7fa7d84d98e94f7316e91e3599))
+
+## [3.502.1](https://github.com/lightdash/lightdash/compare/3.502.0...3.502.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ai-agents:** queue eval jobs at low priority ([#33961](https://github.com/lightdash/lightdash/issues/33961)) ([48824f9](https://github.com/lightdash/lightdash/commit/48824f983b5800b4ccb6a7946a6b21f78d52a468))
+* **dashboards:** queue dashboard exports at high priority ([#33966](https://github.com/lightdash/lightdash/issues/33966)) ([6ceb70d](https://github.com/lightdash/lightdash/commit/6ceb70d8d806bce12a96fbd4b9c679bbc6843b58))
+* **scheduler:** run API source rebuild at low priority ([#33965](https://github.com/lightdash/lightdash/issues/33965)) ([3008709](https://github.com/lightdash/lightdash/commit/3008709f8c6e75204b49fab1cbcea6bdcd5d5772))
+* **scheduler:** run expired preview cleanup at low priority ([#33963](https://github.com/lightdash/lightdash/issues/33963)) ([15ecfef](https://github.com/lightdash/lightdash/commit/15ecfef35a3405785db5105213c7095b2e7018dd))
+* **scheduler:** run query history cleanup at low priority ([#33964](https://github.com/lightdash/lightdash/issues/33964)) ([1e00390](https://github.com/lightdash/lightdash/commit/1e00390cbe5f70d228f3230c5bc2991b876510e7))
+* **scheduler:** run usage events compaction at low priority ([#33962](https://github.com/lightdash/lightdash/issues/33962)) ([34ec516](https://github.com/lightdash/lightdash/commit/34ec51602227c7ad4d21a271cfc99824e1f082db))
+
+# [3.502.0](https://github.com/lightdash/lightdash/compare/3.501.3...3.502.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **tracing:** stop ending spans twice in traceSpan callbacks ([#33939](https://github.com/lightdash/lightdash/issues/33939)) ([c3818e6](https://github.com/lightdash/lightdash/commit/c3818e618c9c668faf88a813ec0c92c7f34ebd7f))
+
+
+### Features
+
+* match Google Sheets syncs to scheduled deliveries ([#33899](https://github.com/lightdash/lightdash/issues/33899)) ([48c89af](https://github.com/lightdash/lightdash/commit/48c89afc0a953334e273777107a7cf7958de9bc5))
+
+## [3.501.3](https://github.com/lightdash/lightdash/compare/3.501.2...3.501.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* **frontend:** curve flow edges from their handle side ([#33959](https://github.com/lightdash/lightdash/issues/33959)) ([58cf27f](https://github.com/lightdash/lightdash/commit/58cf27ffd9f5c6548b3d1be8086c8fbd9e04665b))
+
+## [3.501.2](https://github.com/lightdash/lightdash/compare/3.501.1...3.501.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **autopilot:** read pre-aggregate candidates from a daily usage summary ([#33892](https://github.com/lightdash/lightdash/issues/33892)) ([66ab56a](https://github.com/lightdash/lightdash/commit/66ab56ab72074b87bce7aa4de7a24cda4e071e68))
+
+## [3.501.1](https://github.com/lightdash/lightdash/compare/3.501.0...3.501.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **ai:** read date-only timestamp filter values in the project time zone ([#33877](https://github.com/lightdash/lightdash/issues/33877)) ([e102d6a](https://github.com/lightdash/lightdash/commit/e102d6ada1cf6088ab03c0a6a4497513aa584976))
+* **ai:** read structured date-only timestamp filters in the project time zone ([#33878](https://github.com/lightdash/lightdash/issues/33878)) ([b280d9a](https://github.com/lightdash/lightdash/commit/b280d9a908659c3fe32b127684a919925c72bbf1))
+* **backend:** publish explores whose lineage holds a model without an explore after refresh ([#33919](https://github.com/lightdash/lightdash/issues/33919)) ([8603562](https://github.com/lightdash/lightdash/commit/8603562b4a85f2e63948061c61586ab98ec0a098))
+
+# [3.501.0](https://github.com/lightdash/lightdash/compare/3.500.0...3.501.0) (2026-12-03)
+
+
+### Features
+
+* show create and export actions as a book-a-call prompt in demo mode ([#33954](https://github.com/lightdash/lightdash/issues/33954)) ([95d5c10](https://github.com/lightdash/lightdash/commit/95d5c10c6ef6c7ba49bdd55ebca147b688200aac))
+
+# [3.500.0](https://github.com/lightdash/lightdash/compare/3.499.0...3.500.0) (2026-12-03)
+
+
+### Features
+
+* **backend:** refuse non-allow-listed writes in demo mode ([#33955](https://github.com/lightdash/lightdash/issues/33955)) ([0a218af](https://github.com/lightdash/lightdash/commit/0a218af18ca550dce178ed6fa2ac8a08a873dcb2))
+
+# [3.499.0](https://github.com/lightdash/lightdash/compare/3.498.0...3.499.0) (2026-12-03)
+
+
+### Features
+
+* **explorer:** explain semi-additive and level of detail metrics on hover ([#33953](https://github.com/lightdash/lightdash/issues/33953)) ([c339372](https://github.com/lightdash/lightdash/commit/c339372ca761a1797c8ed57410177272d70e43bb))
+
+# [3.498.0](https://github.com/lightdash/lightdash/compare/3.497.1...3.498.0) (2026-12-03)
+
+
+### Bug Fixes
+
+* **backend:** block Autopilot writes in demo mode ([#33934](https://github.com/lightdash/lightdash/issues/33934)) ([f0ec4bf](https://github.com/lightdash/lightdash/commit/f0ec4bfc685745e9734d9f4d96efe25d92818552))
+* **backend:** block content-as-code upserts and related writes in demo mode ([#33935](https://github.com/lightdash/lightdash/issues/33935)) ([9bbdd18](https://github.com/lightdash/lightdash/commit/9bbdd183e5b01d6f7dc6c8e578af0a682d65b6a3))
+* **backend:** block MCP and credential-minting routes in demo mode ([#33938](https://github.com/lightdash/lightdash/issues/33938)) ([28755fd](https://github.com/lightdash/lightdash/commit/28755fd293cfa0bacb2bb3ca91cc3876827d9be9))
+* **frontend:** hide Headway and mobile app prompts in demo mode ([#33932](https://github.com/lightdash/lightdash/issues/33932)) ([7af4e29](https://github.com/lightdash/lightdash/commit/7af4e299da57506a94724d6ab5dc5e7191e17675))
+
+
+### Features
+
+* track semi-additive and level of detail metric usage in analytics ([#33952](https://github.com/lightdash/lightdash/issues/33952)) ([6aa63ac](https://github.com/lightdash/lightdash/commit/6aa63ac5587a3a37b545aa08966b139363afc4fd))
+
+## [3.497.1](https://github.com/lightdash/lightdash/compare/3.497.0...3.497.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **backend:** block AI readiness, live activity and app state writes in demo mode ([#33937](https://github.com/lightdash/lightdash/issues/33937)) ([d98507b](https://github.com/lightdash/lightdash/commit/d98507b15b950e85cefa40bc4cb81f9015441ae3))
+* **backend:** block embed config, direct access and warehouse credential writes in demo mode ([#33936](https://github.com/lightdash/lightdash/issues/33936)) ([b0f6cfd](https://github.com/lightdash/lightdash/commit/b0f6cfd1f857b57fb8b8408af5c4fc5938eeaf0e))
+* **backend:** block the v2 content move and delete routes in demo mode ([#33933](https://github.com/lightdash/lightdash/issues/33933)) ([f4a8548](https://github.com/lightdash/lightdash/commit/f4a8548d0a7ed40ce97fa3ce4c93690684d716a3))
+
+# [3.497.0](https://github.com/lightdash/lightdash/compare/3.496.0...3.497.0) (2026-12-02)
+
+
+### Features
+
+* **homepage:** flip positive color on homepage metric cards ([#33916](https://github.com/lightdash/lightdash/issues/33916)) ([619cb92](https://github.com/lightdash/lightdash/commit/619cb92a04314f3ee5722196c79975aad7a136d1))
+
+# [3.496.0](https://github.com/lightdash/lightdash/compare/3.495.3...3.496.0) (2026-12-02)
+
+
+### Features
+
+* **semantic-layer:** add semi-additive and level of detail metrics ([#33864](https://github.com/lightdash/lightdash/issues/33864)) ([6c5c82a](https://github.com/lightdash/lightdash/commit/6c5c82ad313479ab9421135de6ff73ec4793622e))
+
+## [3.495.3](https://github.com/lightdash/lightdash/compare/3.495.2...3.495.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* **nav:** collapsed sidebar fits short windows without scrolling ([#33929](https://github.com/lightdash/lightdash/issues/33929)) ([ac3fcc7](https://github.com/lightdash/lightdash/commit/ac3fcc7f8d2ac7d75087b815833bebb7b068924f))
+
+## [3.495.2](https://github.com/lightdash/lightdash/compare/3.495.1...3.495.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **embed:** restore horizontal padding on embedded dashboard tabs ([#33931](https://github.com/lightdash/lightdash/issues/33931)) ([ccc4c55](https://github.com/lightdash/lightdash/commit/ccc4c557f8265f1a0b5a449c1a52389d229ee391))
+
+## [3.495.1](https://github.com/lightdash/lightdash/compare/3.495.0...3.495.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ai-agents:** agent settings list keeps its width beside the left navigation ([#33928](https://github.com/lightdash/lightdash/issues/33928)) ([007e5bc](https://github.com/lightdash/lightdash/commit/007e5bc179e7e90ddc9a4377da219fff6a011a2b))
+
+# [3.495.0](https://github.com/lightdash/lightdash/compare/3.494.0...3.495.0) (2026-12-02)
+
+
+### Features
+
+* **parameters:** relative date defaults like '14 days ago' ([#33835](https://github.com/lightdash/lightdash/issues/33835)) ([66e2b14](https://github.com/lightdash/lightdash/commit/66e2b1438f2006e12b1785a6d0ef741c734b0e2e))
+
+# [3.494.0](https://github.com/lightdash/lightdash/compare/3.493.2...3.494.0) (2026-12-02)
+
+
+### Features
+
+* **data-apps:** links between app views that open in a new tab ([#33913](https://github.com/lightdash/lightdash/issues/33913)) ([6fa434e](https://github.com/lightdash/lightdash/commit/6fa434e612d387a9f9c03715804ff727790e6ff0))
+
+## [3.493.2](https://github.com/lightdash/lightdash/compare/3.493.1...3.493.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **semantic-studio:** send edit started when a field is edited on the model page ([#33921](https://github.com/lightdash/lightdash/issues/33921)) ([31bea0b](https://github.com/lightdash/lightdash/commit/31bea0bbc7f69f204fe51fd3144b4fda85609346))
+
+## [3.493.1](https://github.com/lightdash/lightdash/compare/3.493.0...3.493.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **backend:** block the v2 SQL query route in demo mode ([#33898](https://github.com/lightdash/lightdash/issues/33898)) ([4ab89c1](https://github.com/lightdash/lightdash/commit/4ab89c1a9884bda610283c1bb999d666d87f79ea))
+
+# [3.493.0](https://github.com/lightdash/lightdash/compare/3.492.0...3.493.0) (2026-12-02)
+
+
+### Features
+
+* **analysis:** tidy the analysis panel and keep the analyse button while charts load ([#33918](https://github.com/lightdash/lightdash/issues/33918)) ([581891f](https://github.com/lightdash/lightdash/commit/581891f7cfe63fbd98344deb64b997a8091b9317))
+
+# [3.492.0](https://github.com/lightdash/lightdash/compare/3.491.1...3.492.0) (2026-12-02)
+
+
+### Features
+
+* **semantic-studio:** pin the warehouse in the rail and list virtual views under it ([#33904](https://github.com/lightdash/lightdash/issues/33904)) ([0cfdc2a](https://github.com/lightdash/lightdash/commit/0cfdc2a09ebb1325d8d8f1c4cb38ccc63c44cc3d))
+
+## [3.491.1](https://github.com/lightdash/lightdash/compare/3.491.0...3.491.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ai-agent:** use Slack profile photo on AI agent messages ([#33912](https://github.com/lightdash/lightdash/issues/33912)) ([52c173d](https://github.com/lightdash/lightdash/commit/52c173de4c1ac9d277cb876e2dbb6ae363a0ab92))
+* **autopilot:** cap Autopilot reads with a Postgres statement timeout ([#33885](https://github.com/lightdash/lightdash/issues/33885)) ([26e70f6](https://github.com/lightdash/lightdash/commit/26e70f68d09d054e852c99410b569e8fd9567d68))
+
+# [3.491.0](https://github.com/lightdash/lightdash/compare/3.490.1...3.491.0) (2026-12-02)
+
+
+### Features
+
+* **nav:** focus the project search when the switcher opens ([#33903](https://github.com/lightdash/lightdash/issues/33903)) ([eb40ea5](https://github.com/lightdash/lightdash/commit/eb40ea5249d37b146619da8baca362a3bcf0811b))
+* **nav:** reorder favorites in the sidebar ([#33887](https://github.com/lightdash/lightdash/issues/33887)) ([1b1d518](https://github.com/lightdash/lightdash/commit/1b1d518b0883f872c09dd5e519fadb0edebefd31))
+
+## [3.490.1](https://github.com/lightdash/lightdash/compare/3.490.0...3.490.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **controls:** rename on the name, settings cog in the popover header ([#33895](https://github.com/lightdash/lightdash/issues/33895)) ([616252e](https://github.com/lightdash/lightdash/commit/616252e70cb3dd11993abfbc5e6913159c840f42))
+
+# [3.490.0](https://github.com/lightdash/lightdash/compare/3.489.0...3.490.0) (2026-12-02)
+
+
+### Features
+
+* **cli:** add telemetry opt-out and request timeout ([#32623](https://github.com/lightdash/lightdash/issues/32623)) ([978637c](https://github.com/lightdash/lightdash/commit/978637c7ac84ad64d2332298697874d9552c9576))
+
+# [3.489.0](https://github.com/lightdash/lightdash/compare/3.488.2...3.489.0) (2026-12-02)
+
+
+### Features
+
+* **nav:** keyboard shortcuts and hints for the sidebar ([#33891](https://github.com/lightdash/lightdash/issues/33891)) ([2d47977](https://github.com/lightdash/lightdash/commit/2d4797782aef40aa39521a777cfdb78dfb49840e))
+
+## [3.488.2](https://github.com/lightdash/lightdash/compare/3.488.1...3.488.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **analysis:** hold the view-changed warning until the reloaded view is known to differ ([#33883](https://github.com/lightdash/lightdash/issues/33883)) ([9b81802](https://github.com/lightdash/lightdash/commit/9b81802898d33f627976f5da650d61c3097b2bc9))
+* **analysis:** resume a running investigation after a page reload ([#33884](https://github.com/lightdash/lightdash/issues/33884)) ([0701210](https://github.com/lightdash/lightdash/commit/0701210a4df17afb03cb427ec5755fd66ca0ecff))
+* **analysis:** show a checking state until the stored-analysis lookup answers ([#33881](https://github.com/lightdash/lightdash/issues/33881)) ([5e6d646](https://github.com/lightdash/lightdash/commit/5e6d6467448636e21cdf5f6404c3d5eeeb027106))
+
+
+### Performance Improvements
+
+* **backend:** serve /assets before session middleware ([#33896](https://github.com/lightdash/lightdash/issues/33896)) ([92eb949](https://github.com/lightdash/lightdash/commit/92eb9497751e968a1fe28d86c02013a05223ecee))
+* **query:** skip content permission checks on pending result polls ([#33882](https://github.com/lightdash/lightdash/issues/33882)) ([4639e44](https://github.com/lightdash/lightdash/commit/4639e44201428dbb51db29828364fb0a04c22992))
+
+## [3.488.1](https://github.com/lightdash/lightdash/compare/3.488.0...3.488.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **nats:** fail a query whose job fails before it is claimed ([#33873](https://github.com/lightdash/lightdash/issues/33873)) ([1535a7f](https://github.com/lightdash/lightdash/commit/1535a7fcbe4165f0f9759f0fb834cea8724296aa))
+
+# [3.488.0](https://github.com/lightdash/lightdash/compare/3.487.0...3.488.0) (2026-12-02)
+
+
+### Features
+
+* **nav:** Settings back as a sidebar row ([#33890](https://github.com/lightdash/lightdash/issues/33890)) ([68fe3f5](https://github.com/lightdash/lightdash/commit/68fe3f55bf3aabff9d8bac4045b77cf8202f2d63))
+
+# [3.487.0](https://github.com/lightdash/lightdash/compare/3.486.1...3.487.0) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ai:** run ambient AI on the organization's own provider key ([#33897](https://github.com/lightdash/lightdash/issues/33897)) ([fe13872](https://github.com/lightdash/lightdash/commit/fe138725268e4610e48d0307e96a295cf501641b))
+
+
+### Features
+
+* **semantic-studio:** a redesigned Studio workspace, with warehouse tables beside the models ([#33535](https://github.com/lightdash/lightdash/issues/33535)) ([758477a](https://github.com/lightdash/lightdash/commit/758477ad71ba08f08a9d289d0e9981b60f9fc6f6))
+
+## [3.486.1](https://github.com/lightdash/lightdash/compare/3.486.0...3.486.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* **ai-agents:** match non-English patterns in field search ([#33851](https://github.com/lightdash/lightdash/issues/33851)) ([04de2f5](https://github.com/lightdash/lightdash/commit/04de2f550e2a3d5fc9bfca03d41cdffa657612e7))
+* **snowflake:** virtual view timestamps group by day and month like dbt explores ([#33826](https://github.com/lightdash/lightdash/issues/33826)) ([ddd437d](https://github.com/lightdash/lightdash/commit/ddd437d76656c965272d8204d0bb2dee8b158bf1))
+
+# [3.486.0](https://github.com/lightdash/lightdash/compare/3.485.6...3.486.0) (2026-12-02)
+
+
+### Features
+
+* **merge:** choose per merged source which field a dashboard filter uses ([#33714](https://github.com/lightdash/lightdash/issues/33714)) ([2a844eb](https://github.com/lightdash/lightdash/commit/2a844eb27ba0f898a1fdae178657df5d868205d0))
+
+## [3.485.6](https://github.com/lightdash/lightdash/compare/3.485.5...3.485.6) (2026-12-02)
+
+
+### Bug Fixes
+
+* **pivot:** apply conditional formatting to grouped XLSX exports ([#33823](https://github.com/lightdash/lightdash/issues/33823)) ([7a13053](https://github.com/lightdash/lightdash/commit/7a13053060bef9a8f9c1a9899d91dc1c7fae9462))
+
+## [3.485.5](https://github.com/lightdash/lightdash/compare/3.485.4...3.485.5) (2026-12-02)
+
+
+### Bug Fixes
+
+* **pivot:** resize the metric names column without resizing value columns ([#33848](https://github.com/lightdash/lightdash/issues/33848)) ([f3a2989](https://github.com/lightdash/lightdash/commit/f3a29896f6ecc6dafe77178e9b31cf84fbea3d30))
+
+## [3.485.4](https://github.com/lightdash/lightdash/compare/3.485.3...3.485.4) (2026-12-02)
+
+
+### Performance Improvements
+
+* **pivot:** group header colSpans in one pass per level ([#33869](https://github.com/lightdash/lightdash/issues/33869)) ([7a3dcd9](https://github.com/lightdash/lightdash/commit/7a3dcd9d7825668086333740d3eea7adb380333e))
+* **pivot:** resolve metrics-as-rows source columns once, not per cell ([#33868](https://github.com/lightdash/lightdash/issues/33868)) ([8c9b3f8](https://github.com/lightdash/lightdash/commit/8c9b3f82df32b2c2e8d22935a343b55b3c119bb5))
+
+## [3.485.3](https://github.com/lightdash/lightdash/compare/3.485.2...3.485.3) (2026-12-02)
+
+
+### Bug Fixes
+
+* validate edited formula without compiling stale table calculations ([#33832](https://github.com/lightdash/lightdash/issues/33832)) ([6edc5bd](https://github.com/lightdash/lightdash/commit/6edc5bdb3aa335a2665ea301f8ecf876fedfe495))
+
+## [3.485.2](https://github.com/lightdash/lightdash/compare/3.485.1...3.485.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **mcp:** temporary flag to admit a personal access token under agent identity ([#33865](https://github.com/lightdash/lightdash/issues/33865)) ([7d39c42](https://github.com/lightdash/lightdash/commit/7d39c422ea4eafc11338690acc3d9acde2834903))
+
+## [3.485.1](https://github.com/lightdash/lightdash/compare/3.485.0...3.485.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **learn:** run lessons through the left sidebar ([#33853](https://github.com/lightdash/lightdash/issues/33853)) ([d0851fd](https://github.com/lightdash/lightdash/commit/d0851fd0e90168c8aaa9ae4163485cac49804ccf))
+
+# [3.485.0](https://github.com/lightdash/lightdash/compare/3.484.0...3.485.0) (2026-12-01)
+
+
+### Features
+
+* **nav:** point the homepage tour at the sidebar ([#33847](https://github.com/lightdash/lightdash/issues/33847)) ([c55aad5](https://github.com/lightdash/lightdash/commit/c55aad514f57adbf0087629e2af49c90b8d30016))
+
+# [3.484.0](https://github.com/lightdash/lightdash/compare/3.483.1...3.484.0) (2026-12-01)
+
+
+### Bug Fixes
+
+* **dashboards:** keep the header on one line when narrow ([#33846](https://github.com/lightdash/lightdash/issues/33846)) ([41e6a2d](https://github.com/lightdash/lightdash/commit/41e6a2d00e1e5289033dd537a4295530e66c887f))
+
+
+### Features
+
+* **data-apps:** graduate the enable-data-app-state flag ([#33800](https://github.com/lightdash/lightdash/issues/33800)) ([84e29ad](https://github.com/lightdash/lightdash/commit/84e29ad9a3ffe8e5ec8d27a9ed22be6499437a73))
+
+## [3.483.1](https://github.com/lightdash/lightdash/compare/3.483.0...3.483.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **dashboard-controls:** keep embed editor sections with hidden filters ([#33845](https://github.com/lightdash/lightdash/issues/33845)) ([2101730](https://github.com/lightdash/lightdash/commit/2101730645e5ca367ac0d0eb68a6a58a33440a46))
+
+# [3.483.0](https://github.com/lightdash/lightdash/compare/3.482.1...3.483.0) (2026-12-01)
+
+
+### Bug Fixes
+
+* **ai:** keep active mode icons next to the send button ([#33820](https://github.com/lightdash/lightdash/issues/33820)) ([8446f2b](https://github.com/lightdash/lightdash/commit/8446f2bafaef53c32f9d4ba578e494a9ee342f1f))
+
+
+### Features
+
+* **filters:** support completed periods in YAML date filters ([#33814](https://github.com/lightdash/lightdash/issues/33814)) ([b319ff6](https://github.com/lightdash/lightdash/commit/b319ff600b0099f9df473ac4052eb0ad3b6c4d33)), closes [#16356](https://github.com/lightdash/lightdash/issues/16356)
+* **nav:** move Help into the sidebar account menu ([#33836](https://github.com/lightdash/lightdash/issues/33836)) ([fa18ae0](https://github.com/lightdash/lightdash/commit/fa18ae070487cca7b574ca78993a0a1a02e01f7c))
+* **nav:** one Settings entry in the sidebar account menu ([#33834](https://github.com/lightdash/lightdash/issues/33834)) ([6579eda](https://github.com/lightdash/lightdash/commit/6579eda5b27684f6613e69feceb911d74ad6d837))
+* **scheduler:** set delivery parameter values per control ([#33786](https://github.com/lightdash/lightdash/issues/33786)) ([61f4d01](https://github.com/lightdash/lightdash/commit/61f4d015ccbead1f528fed84695b2bf618e4479a))
+
+## [3.482.1](https://github.com/lightdash/lightdash/compare/3.482.0...3.482.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **dashboard-controls:** viewer clears and full option lists match the old bar ([#33830](https://github.com/lightdash/lightdash/issues/33830)) ([28362dc](https://github.com/lightdash/lightdash/commit/28362dcc909f184d93daf7bbab9c2f0c9308b0a7))
+* **data-apps:** keep saved app state opt-in on follow-up requests ([#33816](https://github.com/lightdash/lightdash/issues/33816)) ([dd945d6](https://github.com/lightdash/lightdash/commit/dd945d610969266c4855dc17296239a94da109c3))
+
+# [3.482.0](https://github.com/lightdash/lightdash/compare/3.481.1...3.482.0) (2026-12-01)
+
+
+### Features
+
+* **nav:** fold navigation to the rail on the data app builder ([#33819](https://github.com/lightdash/lightdash/issues/33819)) ([91c534a](https://github.com/lightdash/lightdash/commit/91c534a28bb219d38df3e2d0e414867965e0d1ea))
+
 ## [3.481.1](https://github.com/lightdash/lightdash/compare/3.481.0...3.481.1) (2026-12-01)
 
 

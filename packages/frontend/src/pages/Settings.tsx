@@ -1,5 +1,9 @@
 import { subject } from '@casl/ability';
-import { AGENT_IDENTITY_SETTINGS_PATH, ProjectType } from '@lightdash/common';
+import {
+    AGENT_IDENTITY_SETTINGS_PATH,
+    LightdashMode,
+    ProjectType,
+} from '@lightdash/common';
 import {
     Anchor,
     ActionIcon,
@@ -46,6 +50,7 @@ import {
 import PageSpinner from '../components/PageSpinner';
 import ProjectSettings from '../components/Settings/ProjectSettings';
 import SettingsNavigation from '../components/Settings/SettingsNavigation';
+import { isSettingsSearchFocusRequested } from '../components/Settings/settingsSearchFocus';
 import SettingsSearchInput from '../components/Settings/SettingsSearchInput';
 import AccessTokensPanel from '../components/UserSettings/AccessTokensPanel';
 import AllowedDomainsPanel from '../components/UserSettings/AllowedDomainsPanel';
@@ -66,6 +71,7 @@ import { MyAgentConnectionsPanel } from '../components/UserSettings/MyAgentConne
 import MyAppsPanel from '../components/UserSettings/MyAppsPanel';
 import { MyWarehouseConnectionsPanel } from '../components/UserSettings/MyWarehouseConnectionsPanel';
 import OAuthClientsPanel from '../components/UserSettings/OAuthClientsPanel';
+import OrganizationNotificationDefaults from '../components/UserSettings/OrganizationNotificationDefaults';
 import OrganizationPanel from '../components/UserSettings/OrganizationPanel';
 import AccountLinkingPanel from '../components/UserSettings/OrganizationSso/AccountLinkingPanel';
 import AzureAdSsoPanel from '../components/UserSettings/OrganizationSso/AzureAdSsoPanel';
@@ -89,7 +95,6 @@ import { AiAgentsSettingsPage } from '../ee/features/aiCopilot/components/Admin/
 import { AiDeepResearchSettingsPage } from '../ee/features/aiCopilot/components/Admin/settings/AiDeepResearchSettingsPage';
 import { AiEvalsSettingsPage } from '../ee/features/aiCopilot/components/Admin/settings/AiEvalsSettingsPage';
 import { AiGeneralSettingsPage } from '../ee/features/aiCopilot/components/Admin/settings/AiGeneralSettingsPage';
-import { AiMemoriesSettingsPage } from '../ee/features/aiCopilot/components/Admin/settings/AiMemoriesSettingsPage';
 import { AiReviewsSettingsPage } from '../ee/features/aiCopilot/components/Admin/settings/AiReviewsSettingsPage';
 import { AiSettingsProviders } from '../ee/features/aiCopilot/components/Admin/settings/AiSettingsProviders';
 import { AiThreadsSettingsPage } from '../ee/features/aiCopilot/components/Admin/settings/AiThreadsSettingsPage';
@@ -113,6 +118,8 @@ import { AI_ANALYSIS_SETTINGS_PATH } from '../features/apps/analysis/useDataAppA
 import { DataAppGeneralSettingsPage } from '../features/apps/settings/DataAppGeneralSettingsPage';
 import { getDataAppsSettingsLanding } from '../features/apps/settings/dataAppsSettingsLanding';
 import { DataAppActivitySettingsPage } from '../features/dataAppActivity/components/DataAppActivitySettingsPage';
+import { isSettingsRouteHiddenInDemo } from '../features/demoMode/demoSettings';
+import { DemoSettingsNotice } from '../features/demoMode/DemoSettingsNotice';
 import { MobileSettingsPage } from '../features/mobile/MobileSettingsPage';
 import DesignListPage from '../features/organizationDesigns/components/DesignListPage';
 import { canAccessDeepResearchSettings } from '../hooks/settings/deepResearchSettingsAccess';
@@ -186,6 +193,9 @@ const Settings: FC = () => {
         setPrevPathname(location.pathname);
         setSearch('');
     }
+    const searchFocusRequest = isSettingsSearchFocusRequested(location.state)
+        ? location.key
+        : null;
 
     const {
         user,
@@ -328,6 +338,29 @@ const Settings: FC = () => {
                             project?.type === ProjectType.PREVIEW
                         }
                     />
+                ),
+            });
+        }
+        if (
+            organization &&
+            user?.ability.can(
+                'manage',
+                subject('Organization', {
+                    organizationUuid: organization.organizationUuid,
+                }),
+            )
+        ) {
+            allowedRoutes.push({
+                path: '/organizationNotifications',
+                element: (
+                    <SettingsPage
+                        title="Notifications"
+                        description={`Notifications always show up in the app. Choose which ones are also emailed to everyone in ${organization.name}.`}
+                    >
+                        <OrganizationNotificationDefaults
+                            organizationName={organization.name}
+                        />
+                    </SettingsPage>
                 ),
             });
         }
@@ -541,10 +574,12 @@ const Settings: FC = () => {
             });
         }
 
-        allowedRoutes.push({
-            path: '/mobile',
-            element: <MobileSettingsPage />,
-        });
+        if (health?.mode !== LightdashMode.DEMO) {
+            allowedRoutes.push({
+                path: '/mobile',
+                element: <MobileSettingsPage />,
+            });
+        }
 
         if (
             (dataAppsFlag?.enabled || isChartStudioAvailable) &&
@@ -883,14 +918,6 @@ const Settings: FC = () => {
                     </AiSettingsProviders>
                 ),
             });
-            allowedRoutes.push({
-                path: '/ai/memories',
-                element: (
-                    <AiSettingsProviders>
-                        <AiMemoriesSettingsPage />
-                    </AiSettingsProviders>
-                ),
-            });
             if (shouldShowAiAgentReviews) {
                 allowedRoutes.push({
                     path: '/ai/issues',
@@ -941,7 +968,29 @@ const Settings: FC = () => {
             });
         }
 
-        return allowedRoutes;
+        if (health?.mode !== LightdashMode.DEMO) return allowedRoutes;
+
+        // The public demo is one shared login: pages personal to a real user
+        // are not routed, and settings open on All projects instead of
+        // Profile. `/organization` is registered above for anyone who can
+        // hold a personal access token, so it is kept for administrators only.
+        const canManageOrganization =
+            user?.ability.can('manage', 'Organization') ?? false;
+        const demoRoutes = allowedRoutes.filter(
+            ({ path }) =>
+                path !== '*' &&
+                !(path && isSettingsRouteHiddenInDemo(path)) &&
+                (path !== '/organization' || canManageOrganization),
+        );
+        const demoLanding = demoRoutes.some(
+            ({ path }) => path === '/projectManagement',
+        )
+            ? '/generalSettings/projectManagement'
+            : '/generalSettings/mcp/connect';
+        return [
+            ...demoRoutes,
+            { path: '*', element: <Navigate to={demoLanding} replace /> },
+        ];
     }, [
         allowPasswordAuthentication,
         showMyAgentConnections,
@@ -955,6 +1004,7 @@ const Settings: FC = () => {
         hasSocialLogin,
         showImpersonationPanel,
         health?.license?.valid,
+        health?.mode,
         health?.hasSlack,
         health?.hasGithub,
         health?.hasGitlab,
@@ -1069,10 +1119,6 @@ const Settings: FC = () => {
             ) &&
             !matchPath(
                 { path: '/generalSettings/mcp/analytics' },
-                location.pathname,
-            ) &&
-            !matchPath(
-                { path: '/generalSettings/ai/memories' },
                 location.pathname,
             ) &&
             !matchPath(
@@ -1256,7 +1302,11 @@ const Settings: FC = () => {
                             </Tooltip>
                         )}
                     </Group>
-                    <SettingsSearchInput value={search} onChange={setSearch} />
+                    <SettingsSearchInput
+                        value={search}
+                        onChange={setSearch}
+                        focusRequest={searchFocusRequest}
+                    />
                     <ScrollArea
                         type="scroll"
                         scrollbarSize={8}
@@ -1290,6 +1340,7 @@ const Settings: FC = () => {
                 </Stack>
             }
         >
+            <DemoSettingsNotice />
             {routeElements}
         </Page>
     );

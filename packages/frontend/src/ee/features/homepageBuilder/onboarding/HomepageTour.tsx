@@ -35,6 +35,13 @@ const HOMEPAGE_TOUR_STEPS: HomepageTourStep[] = [
         body: 'New starts a chart, dashboard or SQL query. Browse finds everything your team has saved.',
         position: 'bottom',
     },
+    // The sidebar's take on the step above; only one of the two is on screen.
+    {
+        target: '[data-tour="nav-sidebar"]',
+        title: 'Build it yourself',
+        body: 'Content holds everything your team has saved. Explore starts a chart or a SQL query from your tables.',
+        position: 'right',
+    },
 ];
 
 export const HomepageTour: FC<{ ready: boolean }> = ({ ready }) => {

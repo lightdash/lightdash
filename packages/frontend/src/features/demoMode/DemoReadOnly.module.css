@@ -1,0 +1,9 @@
+/* Layout-neutral: the fieldset only carries `disabled` down to the controls
+   inside it, so its children keep their place in the parent's layout. */
+.fieldset {
+    display: contents;
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}

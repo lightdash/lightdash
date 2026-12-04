@@ -11,6 +11,7 @@ import {
 } from '../types/field';
 import { FilterOperator, UnitOfTime } from '../types/filter';
 import { parseFilters } from '../types/filterGrammar';
+import { type LightdashProjectParameter } from '../types/lightdashProjectConfig';
 import { TimeFrames } from '../types/timeFrames';
 import { convertCustomMetricToDbt } from '../utils/convertCustomMetricsToYaml';
 import {
@@ -1196,6 +1197,53 @@ describe('Explore compilation with model-level parameters', () => {
                 ),
             ).toBe(true);
         });
+    });
+
+    describe('date parameter defaults', () => {
+        const warningsFor = (defaultValue: string) =>
+            compiler.compileExplore({
+                ...exploreWithParameters,
+                meta: {
+                    parameters: {
+                        period_from: {
+                            label: 'Period from',
+                            type: 'date',
+                            default: defaultValue,
+                            allow_custom_values: true,
+                        },
+                    },
+                },
+            }).warnings ?? [];
+
+        test.each(['2026-07-31', 'today', '7 days ago', '1 month ago'])(
+            'does not warn for %s',
+            (value) => {
+                expect(warningsFor(value)).toEqual([]);
+            },
+        );
+
+        test('does not throw on a null parameter definition', () => {
+            expect(() =>
+                compiler.compileExplore({
+                    ...exploreWithParameters,
+                    meta: {
+                        parameters: { p: null } as unknown as Record<
+                            string,
+                            LightdashProjectParameter
+                        >,
+                    },
+                }),
+            ).not.toThrow();
+        });
+
+        test.each(['last week', '31/07/2026', '0 days ago', '9999 years ago'])(
+            'warns for unreadable default %s',
+            (value) => {
+                expect(warningsFor(value).map((w) => w.message)).toEqual([
+                    expect.stringContaining('period_from'),
+                ]);
+            },
+        );
     });
 
     describe('Partial compilation surfaces field-level errors clearly', () => {

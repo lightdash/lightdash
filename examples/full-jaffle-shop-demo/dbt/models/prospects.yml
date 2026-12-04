@@ -12,6 +12,9 @@ models:
       season).
     meta:
       group_label: pivot sorting
+      # Whole calendar years only: the current, partial year is left out
+      default_filters:
+        - request_month: "inThePast 5 completed years"
     columns:
       - name: request_month
         description: Month the prospects requested information (month start date).

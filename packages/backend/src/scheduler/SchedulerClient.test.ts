@@ -6,6 +6,7 @@ import {
     SchedulerFormat,
     TraceTaskBase,
     type AgentConnectionExecution,
+    type ExportContentPayload,
     type NotificationPayloadBase,
     type SendNowScheduler,
     type UploadMetricGsheetPayload,
@@ -61,6 +62,43 @@ const traceProperties: TraceTaskBase = {
 
 // A fixed start-of-day so getDailyDatesFromCron deterministically yields jobs.
 const startingDateTime = new Date(2023, 0, 1);
+
+test('queues one upload job for a draft Sheets sync and returns its job ID', async () => {
+    graphileAddJob.mockClear();
+    const draft: SendNowScheduler = {
+        name: 'Sync once',
+        format: SchedulerFormat.GSHEETS,
+        savedChartUuid: 'chart',
+        savedSqlUuid: null,
+        appUuid: null,
+        appName: null,
+        dashboardUuid: null,
+        options: {
+            gdriveId: 'draft-sheet',
+            gdriveName: 'Sheet',
+            gdriveOrganizationName: '',
+            url: '',
+        },
+        createdBy: 'user-1',
+        enabled: true,
+        includeLinks: false,
+        targets: [],
+    };
+    const job = await makeClient(false).addOneTimeSheetsJob(
+        draft,
+        traceProperties,
+    );
+    expect(job.jobId).toBe('job-1');
+    expect(graphileAddJob).toHaveBeenCalledExactlyOnceWith(
+        SCHEDULER_TASKS.UPLOAD_GSHEETS,
+        expect.objectContaining({
+            ...traceProperties,
+            scheduler: draft,
+            scheduledTime: job.date,
+        }),
+        expect.objectContaining({ maxAttempts: 1 }),
+    );
+});
 
 test('serializes catalog indexing per project so an earlier deploy cannot overwrite a later tag update', async () => {
     graphileAddJob.mockClear();
@@ -271,6 +309,22 @@ describe('query history backfill scheduling', () => {
                 maxAttempts: 1,
                 priority: JobPriority.LOW,
             },
+        );
+    });
+});
+
+describe('scheduleTask', () => {
+    it('keeps an explicit high priority', async () => {
+        graphileAddJob.mockClear();
+        await makeClient(false).scheduleTask(
+            SCHEDULER_TASKS.EXPORT_CONTENT,
+            { organizationUuid: ORG_UUID } as ExportContentPayload,
+            JobPriority.HIGH,
+        );
+        expect(graphileAddJob).toHaveBeenCalledWith(
+            SCHEDULER_TASKS.EXPORT_CONTENT,
+            expect.anything(),
+            expect.objectContaining({ priority: JobPriority.HIGH }),
         );
     });
 });

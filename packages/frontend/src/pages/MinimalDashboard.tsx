@@ -4,6 +4,7 @@ import type {
     DashboardFilterRule,
     DashboardTab,
     ParametersValuesMap,
+    SchedulerParameterControlValues,
 } from '@lightdash/common';
 import {
     assertUnreachable,
@@ -351,6 +352,12 @@ const MinimalDashboard: FC = () => {
         key: SessionStorageKeys.SEND_NOW_SCHEDULER_PARAMETERS,
     });
 
+    const [sendNowSchedulerParameterControlValues] = useSessionStorage<
+        SchedulerParameterControlValues | undefined
+    >({
+        key: SessionStorageKeys.SEND_NOW_SCHEDULER_PARAMETER_CONTROL_VALUES,
+    });
+
     const schedulerTabs = useSearchParams('selectedTabs');
     // A page that frames this one and offers the tabs itself asks for them to be left out here
     const hideTabs = useSearchParams('hideTabs') === 'true';
@@ -403,6 +410,14 @@ const MinimalDashboard: FC = () => {
 
         return sendNowSchedulerParameters;
     }, [scheduler, schedulerUuid, sendNowSchedulerParameters]);
+
+    const schedulerParameterControlValues = useMemo(() => {
+        if (schedulerUuid && scheduler && isDashboardScheduler(scheduler)) {
+            return scheduler.parameterControlValues;
+        }
+
+        return sendNowSchedulerParameterControlValues;
+    }, [scheduler, schedulerUuid, sendNowSchedulerParameterControlValues]);
 
     const schedulerTabsSelected = useMemo<(string | null)[] | undefined>(() => {
         if (schedulerTabs) {
@@ -627,6 +642,7 @@ const MinimalDashboard: FC = () => {
             schedulerDashboardFilters={schedulerDashboardFilters}
             schedulerFilters={schedulerFilters}
             schedulerParameters={schedulerParameters}
+            schedulerParameterControlValues={schedulerParameterControlValues}
             schedulerTabsSelected={schedulerTabsSelected}
             dateZoom={dateZoom}
             defaultInvalidateCache={!useCachedResults}

@@ -65,6 +65,7 @@ export const aiServiceAccountFieldClassification = {
         token: 'identity',
         oauthClientId: 'identity',
         oauthClientSecret: 'identity',
+        userOauthClientId: 'routing',
         authenticationType: 'identity',
         requireUserCredentials: 'identity',
     },
@@ -219,7 +220,9 @@ export const aiServiceAccountFieldClassification = {
 };
 
 type RoutingKeys<W extends SupportedWarehouseType> = {
-    [K in keyof (typeof aiServiceAccountFieldClassification)[W]]: (typeof aiServiceAccountFieldClassification)[W][K] extends 'routing'
+    [
+        K in keyof (typeof aiServiceAccountFieldClassification)[W]
+    ]: (typeof aiServiceAccountFieldClassification)[W][K] extends 'routing'
         ? K
         : never;
 }[keyof (typeof aiServiceAccountFieldClassification)[W]];

@@ -69,12 +69,12 @@ vi.mock('../../components/common/Filters/FilterInputs', () => ({
         field: inputField,
     }: {
         filterType: string;
-        field?: { label: string };
+        field?: { label?: string; name: string };
     }) => (
         <div
             data-testid="value-input"
             data-filter-type={filterType}
-            data-field={inputField?.label ?? 'none'}
+            data-field={inputField?.label ?? inputField?.name ?? 'none'}
         >
             <input aria-label="Value" />
         </div>
@@ -242,10 +242,10 @@ const appliesTo = () =>
         .getByRole('button', { name: /^Applies to/ })
         .getAttribute('aria-label');
 const valueInput = () => screen.getByTestId('value-input');
-// The name is text; its pencil turns it into an input
+// The name is a button that turns into an input
 const nameInput = () => {
     if (screen.queryByLabelText('Name') === null)
-        fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
+        fireEvent.click(screen.getByRole('button', { name: /^Rename / }));
     return screen.getByLabelText('Name');
 };
 
@@ -650,6 +650,31 @@ describe('EditorPopover', () => {
         expect(valueInput()).toHaveAttribute('data-filter-type', 'string');
     });
 
+    it('hands the value input a chart custom SQL dimension, so it can suggest values', () => {
+        const customDimension = {
+            id: 'b_initial',
+            name: 'b_initial',
+            table: 'customers',
+            type: 'sql',
+            sql: '${customers.first_name}',
+            dimensionType: 'string',
+        };
+        mockDashboardContext.current = {
+            ...mockDashboardContext.current,
+            allFilterableFieldsMap: {
+                [FIELD_ID]: field,
+                b_initial: customDimension,
+            },
+        };
+        setEditor({
+            editingRule: makeRule({
+                target: { fieldId: 'b_initial', tableName: 'customers' },
+            }),
+        });
+        renderWithProviders(<Editor />);
+        expect(valueInput()).toHaveAttribute('data-field', 'b_initial');
+    });
+
     it('uses the type a SQL column filter carries', () => {
         setEditor({
             editingRule: makeRule({
@@ -876,7 +901,9 @@ describe('EditorPopover', () => {
             expect(
                 screen.getByRole('dialog', { name: 'Order status' }),
             ).toBeInTheDocument();
-            expect(screen.queryByRole('button', { name: 'Rename' })).toBeNull();
+            expect(
+                screen.queryByRole('button', { name: /^Rename/ }),
+            ).toBeNull();
             expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
         });
 

@@ -35,6 +35,7 @@ import ConfirmSendNowModal from '../../features/scheduler/components/ConfirmSend
 import { useLogsFilters } from '../../features/scheduler/hooks/useLogsFilters';
 import {
     useFetchRunLogs,
+    type SchedulerHistoryScope,
     useResourceSchedulerRuns,
     useSchedulerRuns,
     useSendNowSchedulerByUuid,
@@ -67,11 +68,7 @@ type LogsTableProps = {
      * from the resource-scoped v2 endpoint. Filter state is kept locally
      * (not synced to the URL).
      */
-    resourceScope?: {
-        resourceType: 'dashboard' | 'chart';
-        resourceUuid: string;
-        schedulerUuid: string;
-    };
+    resourceScope?: SchedulerHistoryScope;
     /**
      * When provided, row clicks call this instead of opening the embedded
      * RunDetailsModal. Use this for flows that swap modal content rather
@@ -138,6 +135,7 @@ const LogsTable: FC<LogsTableProps> = ({
 
     const projectScopedQuery = useSchedulerRuns({
         projectUuid: projectUuid!,
+        enabled: !isResourceScoped,
         paginateArgs: { page: 1, pageSize: fetchSize },
         searchQuery: debouncedSearchAndFilters.search,
         sortBy: 'scheduledTime',
@@ -151,9 +149,7 @@ const LogsTable: FC<LogsTableProps> = ({
         },
     });
     const resourceScopedQuery = useResourceSchedulerRuns({
-        resourceType: resourceScope?.resourceType ?? 'dashboard',
-        resourceUuid: resourceScope?.resourceUuid ?? '',
-        schedulerUuid: resourceScope?.schedulerUuid ?? '',
+        scope: resourceScope,
         pageSize: fetchSize,
         searchQuery: debouncedSearchAndFilters.search,
         sortBy: 'scheduledTime',
@@ -162,7 +158,6 @@ const LogsTable: FC<LogsTableProps> = ({
             statuses: debouncedSearchAndFilters.filters.statuses,
             destinations: debouncedSearchAndFilters.filters.destinations,
         },
-        enabled: isResourceScoped,
     });
     const { data, fetchNextPage, isError, isFetching, isLoading } =
         isResourceScoped ? resourceScopedQuery : projectScopedQuery;
@@ -280,11 +275,9 @@ const LogsTable: FC<LogsTableProps> = ({
         // Runs are already filtered and sorted by the backend
         const runs = schedulerRunsData ?? [];
 
-        return runs.map(
-            (run): TableRow => ({
-                run,
-            }),
-        );
+        return runs.map((run): TableRow => ({
+            run,
+        }));
     }, [schedulerRunsData]);
 
     const allColumns: ContentTableColumnDef<TableRow>[] = useMemo(
@@ -508,7 +501,10 @@ const LogsTable: FC<LogsTableProps> = ({
                                                     setIsConfirmOpen(true);
                                                 }}
                                             >
-                                                Send now
+                                                {resourceScope?.resourceType ===
+                                                'sync'
+                                                    ? 'Sync now'
+                                                    : 'Send now'}
                                             </Menu.Item>
                                         </Menu.Dropdown>
                                     </Menu>
@@ -519,7 +515,12 @@ const LogsTable: FC<LogsTableProps> = ({
                 },
             },
         ],
-        [projectUuid, setSelectedScheduler, setIsConfirmOpen],
+        [
+            projectUuid,
+            setSelectedScheduler,
+            setIsConfirmOpen,
+            resourceScope?.resourceType,
+        ],
     );
 
     const columns = useMemo(
@@ -559,6 +560,7 @@ const LogsTable: FC<LogsTableProps> = ({
                 availableSchedulers={availableSchedulers}
                 hideSchedulerPill={isResourceScoped}
                 hideCreatedByFilter={isResourceScoped}
+                hideDestinationFilter={resourceScope?.resourceType === 'sync'}
                 hideSearchFilter={isResourceScoped}
             />
         ),
@@ -597,7 +599,11 @@ const LogsTable: FC<LogsTableProps> = ({
                 opened={isConfirmOpen}
                 onClose={() => setIsConfirmOpen(false)}
                 schedulerName={selectedScheduler?.name || ''}
-                deliveryType="scheduled"
+                deliveryType={
+                    resourceScope?.resourceType === 'sync'
+                        ? 'sync'
+                        : 'scheduled'
+                }
                 loading={sendNowMutation.isLoading}
                 onConfirm={() => {
                     sendNowMutation.mutate();

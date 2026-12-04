@@ -4,7 +4,6 @@ import {
     type LightdashProjectParameter,
     type ParametersValuesMap,
     type ParameterValue,
-    type UiStringResolver,
 } from '@lightdash/common';
 import {
     ActionIcon,
@@ -16,13 +15,13 @@ import {
     Tooltip,
 } from '@mantine/core';
 import { useId } from '@mantine/hooks';
-import { IconGripVertical, IconX } from '@tabler/icons-react';
+import { IconX } from '@tabler/icons-react';
 import { useCallback, useMemo, type FC } from 'react';
 import MantineIcon from '../../../components/common/MantineIcon';
+import { useProjectQueryTimezone } from '../hooks/useProjectQueryTimezone';
 import { getParameterDisplayValue } from '../utils/parameterDisplayValue';
 import styles from './Parameter.module.css';
 import { ParameterInput } from './ParameterInput';
-import { ShadowedReservedNameWarning } from './ShadowedReservedNameWarning';
 
 type Props = {
     paramKey: string;
@@ -34,13 +33,6 @@ type Props = {
     onPopoverClose: () => void;
     onParameterChange: (paramKey: string, value: ParameterValue | null) => void;
     projectUuid?: string;
-    isRequired?: boolean;
-    isEditMode?: boolean;
-    isDraggable?: boolean;
-    triggerClassName?: string;
-    dropdownClassName?: string;
-    shadowedReservedNames?: string[];
-    getUiString?: UiStringResolver;
 };
 
 const Parameter: FC<Props> = ({
@@ -53,14 +45,9 @@ const Parameter: FC<Props> = ({
     onPopoverClose,
     onParameterChange,
     projectUuid,
-    isRequired = false,
-    isDraggable = false,
-    triggerClassName,
-    dropdownClassName,
-    shadowedReservedNames = [],
-    getUiString,
 }) => {
     const popoverId = useId();
+    const timezone = useProjectQueryTimezone();
 
     // A value outside the parameter's fixed options is treated as unset
     const value = useMemo(
@@ -73,18 +60,14 @@ const Parameter: FC<Props> = ({
     const isPopoverOpen = openPopoverId === popoverId;
 
     const displayLabel = parameter.label || paramKey;
-    const isLabel = getUiString
-        ? getUiString('parameters.is')
-        : DEFAULT_UI_STRINGS['parameters.is'];
+    const isLabel = DEFAULT_UI_STRINGS['parameters.is'];
 
     const displayValue = useMemo(
-        () => getParameterDisplayValue(parameter, value),
-        [value, parameter],
+        () => getParameterDisplayValue(parameter, value, timezone),
+        [value, parameter, timezone],
     );
 
     const hasValue = value !== null && value !== undefined && value !== '';
-    const hasUnsetRequiredParameter = isRequired && !hasValue;
-    const hasShadowedReservedName = shadowedReservedNames.includes(paramKey);
 
     const handleClose = useCallback(() => {
         if (isPopoverOpen) onPopoverClose();
@@ -114,7 +97,6 @@ const Parameter: FC<Props> = ({
             withArrow
             offset={1}
             arrowOffset={14}
-            classNames={{ dropdown: dropdownClassName }}
         >
             <Popover.Target>
                 <Tooltip
@@ -126,44 +108,16 @@ const Parameter: FC<Props> = ({
                     <Button
                         pos="relative"
                         size="xs"
-                        variant={
-                            hasUnsetRequiredParameter ? 'outline' : 'default'
-                        }
-                        classNames={{
-                            label: styles.label,
-                            root: triggerClassName,
-                        }}
-                        className={
-                            hasUnsetRequiredParameter
-                                ? styles.unsetRequired
-                                : ''
-                        }
-                        leftSection={
-                            isDraggable && (
-                                <MantineIcon
-                                    icon={IconGripVertical}
-                                    cursor="grab"
-                                    size="sm"
-                                />
-                            )
-                        }
+                        variant="default"
+                        classNames={{ label: styles.label }}
                         rightSection={
                             <Group gap={4} wrap="nowrap">
-                                {hasShadowedReservedName && (
-                                    <ShadowedReservedNameWarning
-                                        paramKey={paramKey}
-                                    />
-                                )}
                                 {hasValue && (
                                     <ActionIcon
                                         aria-label={
-                                            getUiString
-                                                ? getUiString(
-                                                      'parameters.clear',
-                                                  )
-                                                : DEFAULT_UI_STRINGS[
-                                                      'parameters.clear'
-                                                  ]
+                                            DEFAULT_UI_STRINGS[
+                                                'parameters.clear'
+                                            ]
                                         }
                                         onClick={handleClear}
                                         size="xs"

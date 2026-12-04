@@ -215,10 +215,10 @@ describe('resolvePreviewAppLink', () => {
         expect(failed).not.toMatch(/Upload/);
     });
 
-    it('does not promise persistence for a linked app', () => {
-        expect(
-            previewAppStateMessage({ status: 'linked', appUuid: 'a' }),
-        ).toMatch(/Where saved app state is enabled/);
+    it('warns that shared saved state changes may affect other viewers', () => {
+        expect(previewAppStateMessage({ status: 'linked', appUuid: 'a' })).toBe(
+            'This preview is linked to the deployed app. Changes to shared saved state may affect other viewers.',
+        );
     });
 });
 

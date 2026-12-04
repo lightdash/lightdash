@@ -15,6 +15,7 @@ import {
 import {
     ActionIcon,
     Badge,
+    Box,
     HoverCard,
     Popover,
     Tooltip,
@@ -54,6 +55,7 @@ import classes from './SelectedFieldsSection.module.css';
 import { ItemDetailPreview } from './TableTree/ItemDetailPreview';
 import previewClasses from './TableTree/ItemDetailPreview.module.css';
 import { ITEM_DETAIL_PREVIEW_TRANSITION_PROPS } from './TableTree/itemDetailPreviewTransition';
+import { getMetricGrainDetail } from './TableTree/metricGrainDetail';
 import CustomMetricQuickCreate from './TableTree/Tree/CustomMetricQuickCreate';
 import TreeSingleNodeActions from './TableTree/Tree/TreeSingleNodeActions';
 import { type NodeItem } from './TableTree/Tree/types';
@@ -153,6 +155,10 @@ const SelectedFieldRow: FC<RowProps> = memo(({ row, source, onDeselect }) => {
     const { data: exploreData } = useExplore(activeTableName);
 
     const [isHover, toggleHover] = useToggle(false);
+    // Leaving the row must not hide the preview: the cursor is crossing to it
+    const [isPreviewDismissed, setPreviewDismissed] = useState(false);
+    // The row stays lit while the cursor is over its card
+    const [isPreviewOpen, setPreviewOpen] = useState(false);
     const [isMenuOpen, toggleMenu] = useToggle(false);
     const [quickCreateType, setQuickCreateType] = useState<MetricType | null>(
         null,
@@ -205,6 +211,7 @@ const SelectedFieldRow: FC<RowProps> = memo(({ row, source, onDeselect }) => {
                 filters: item.filters,
                 table: item.table,
                 name: item.name,
+                grain: getMetricGrainDetail(item, exploreData),
             };
         }
         if (isAdditionalMetric(item)) {
@@ -244,10 +251,10 @@ const SelectedFieldRow: FC<RowProps> = memo(({ row, source, onDeselect }) => {
         if (!isExiting) (fieldOnDeselect ?? onDeselect)(fieldId, isDim);
     }, [isExiting, fieldOnDeselect, onDeselect, fieldId, isDim]);
 
-    const handleMouseEnter = useCallback(
-        () => toggleHover(true),
-        [toggleHover],
-    );
+    const handleMouseEnter = useCallback(() => {
+        toggleHover(true);
+        setPreviewDismissed(false);
+    }, [toggleHover]);
     const handleMouseLeave = useCallback(
         () => toggleHover(false),
         [toggleHover],
@@ -274,6 +281,7 @@ const SelectedFieldRow: FC<RowProps> = memo(({ row, source, onDeselect }) => {
 
     const onOpenDescriptionView = useCallback(() => {
         toggleHover(false);
+        setPreviewDismissed(true);
         dispatch(
             explorerActions.openItemDetail({
                 itemType: 'field',
@@ -287,6 +295,7 @@ const SelectedFieldRow: FC<RowProps> = memo(({ row, source, onDeselect }) => {
     const onToggleMenu = useCallback(
         (opened: boolean) => {
             toggleHover(false);
+            setPreviewDismissed(true);
             toggleMenu(opened);
         },
         [toggleHover, toggleMenu],
@@ -297,6 +306,7 @@ const SelectedFieldRow: FC<RowProps> = memo(({ row, source, onDeselect }) => {
     const openQuickCreate = useCallback(
         (type: MetricType) => {
             toggleHover(false);
+            setPreviewDismissed(true);
             setQuickCreateType(type);
         },
         [toggleHover],
@@ -305,169 +315,200 @@ const SelectedFieldRow: FC<RowProps> = memo(({ row, source, onDeselect }) => {
     const isQuickCreateOpen = quickCreateType !== null && !!quickCreateItem;
 
     return (
-        <Popover
-            opened={isQuickCreateOpen}
-            onDismiss={closeQuickCreate}
-            position="right-start"
-            offset={4}
-            width={320}
+        <HoverCard
+            interactive
+            openDelay={300}
+            keepMounted={false}
             withArrow
-            withinPortal
-            trapFocus
-            returnFocus
+            disabled={isHoverCardDisabled}
+            position="bottom-start"
+            offset={8}
+            onOpen={() => setPreviewOpen(true)}
+            onClose={() => setPreviewOpen(false)}
+            transitionProps={ITEM_DETAIL_PREVIEW_TRANSITION_PROPS}
         >
-            <Popover.Target>
-                <UnstyledButton
-                    component="div"
-                    className={
-                        isExiting
-                            ? `${classes.row} ${classes.rowExiting}`
-                            : classes.row
-                    }
-                    data-field-kind={getFieldKind(item)}
-                    draggable={!hideActions && !fieldOnAddFilter && !isExiting}
-                    onDragStart={(event: DragEvent) =>
-                        startFieldDrag(event, {
-                            fieldId,
-                            isDimension: isDim,
-                        })
-                    }
-                    onClick={handleClick}
-                    onMouseEnter={handleMouseEnter}
-                    onMouseLeave={handleMouseLeave}
-                    data-testid={`selected-field-${selectionKey ?? fieldId}`}
-                    {...(isCustomDimension(item)
-                        ? customDimensionTourProps
-                        : {})}
-                >
-                    <FieldIcon item={item} size={12} stroke={2} />
-                    <HoverCard
-                        openDelay={300}
-                        keepMounted={false}
+            <HoverCard.Target>
+                <Box className={classes.anchor}>
+                    <Popover
+                        opened={isQuickCreateOpen}
+                        onDismiss={closeQuickCreate}
+                        position="right-start"
+                        offset={4}
+                        width={320}
                         withArrow
-                        disabled={isHoverCardDisabled}
-                        position="bottom-start"
-                        offset={8}
-                        transitionProps={ITEM_DETAIL_PREVIEW_TRANSITION_PROPS}
+                        withinPortal
+                        trapFocus
+                        returnFocus
                     >
-                        <HoverCard.Target>
-                            <span className={classes.label} title={label}>
-                                {label}
-                            </span>
-                        </HoverCard.Target>
-                        <HoverCard.Dropdown
-                            hidden={!isHover}
-                            p="sm"
-                            miw={240}
-                            mah={360}
-                            maw={340}
-                            className={previewClasses.previewDropdown}
-                            onClick={handleDropdownClick}
-                        >
-                            <ItemDetailPreview
-                                sourceLabel={source?.label}
-                                onViewDescription={onOpenDescriptionView}
-                                description={description}
-                                metricInfo={metricInfo}
-                            />
-                        </HoverCard.Dropdown>
-                    </HoverCard>
-                    {source?.showInline && (
-                        <Text
-                            size="xs"
-                            c="dimmed"
-                            className={classes.sourceLabel}
-                            title={source.label}
-                        >
-                            {source.label}
-                        </Text>
-                    )}
-                    {isDashboardMetric && (
-                        <Tooltip label="Only available in this dashboard">
-                            <Badge size="xs" radius="sm" px={4} flex="0 0 auto">
-                                =
-                            </Badge>
-                        </Tooltip>
-                    )}
-                    <span className={classes.remove}>
-                        <MantineIcon icon={IconX} size={12} stroke={2} />
-                    </span>
-                    <span className={classes.actions}>
-                        {showFilterAction && (
-                            <Tooltip
-                                label={
-                                    isFiltered
-                                        ? 'This field is filtered'
-                                        : 'Click here to add filter'
+                        <Popover.Target>
+                            <UnstyledButton
+                                component="div"
+                                className={
+                                    isExiting
+                                        ? `${classes.row} ${classes.rowExiting}`
+                                        : classes.row
                                 }
+                                data-previewing={
+                                    (isPreviewOpen && !isPreviewDismissed) ||
+                                    undefined
+                                }
+                                data-field-kind={getFieldKind(item)}
+                                draggable={
+                                    !hideActions &&
+                                    !fieldOnAddFilter &&
+                                    !isExiting
+                                }
+                                onDragStart={(event: DragEvent) =>
+                                    startFieldDrag(event, {
+                                        fieldId,
+                                        isDimension: isDim,
+                                    })
+                                }
+                                onClick={handleClick}
+                                onMouseEnter={handleMouseEnter}
+                                onMouseLeave={handleMouseLeave}
+                                data-testid={`selected-field-${selectionKey ?? fieldId}`}
+                                {...(isCustomDimension(item)
+                                    ? customDimensionTourProps
+                                    : {})}
                             >
-                                <ActionIcon
-                                    className={classes.filterAction}
-                                    variant="transparent"
-                                    aria-label={
-                                        isFiltered
-                                            ? 'Field is filtered'
-                                            : 'Add filter'
-                                    }
-                                    onClick={handleFilterClick}
-                                >
+                                <FieldIcon item={item} size={12} stroke={2} />
+                                <span className={classes.label} title={label}>
+                                    {label}
+                                </span>
+                                {source?.showInline && (
+                                    <Text
+                                        size="xs"
+                                        c="dimmed"
+                                        className={classes.sourceLabel}
+                                        title={source.label}
+                                    >
+                                        {source.label}
+                                    </Text>
+                                )}
+                                {isDashboardMetric && (
+                                    <Tooltip label="Only available in this dashboard">
+                                        <Badge
+                                            size="xs"
+                                            radius="sm"
+                                            px={4}
+                                            flex="0 0 auto"
+                                        >
+                                            =
+                                        </Badge>
+                                    </Tooltip>
+                                )}
+                                <span className={classes.remove}>
                                     <MantineIcon
-                                        icon={IconFilter}
+                                        icon={IconX}
                                         size={12}
                                         stroke={2}
                                     />
-                                </ActionIcon>
-                            </Tooltip>
-                        )}
-                        {showDeleteAction && (
-                            <Tooltip label="Delete custom metric">
-                                <ActionIcon onClick={handleDeleteClick}>
-                                    <MantineIcon icon={IconTrash} />
-                                </ActionIcon>
-                            </Tooltip>
-                        )}
-                        {/* Mounted on hover only so the labels get the space at rest */}
-                        {!hideActions &&
-                            (!basicActionsOnly ||
-                                isRegistryMetric ||
-                                !!description ||
-                                (!isAdditionalMetric(item) &&
-                                    isFilterableField(item))) &&
-                            (isHover || isMenuOpen) && (
-                                <TreeSingleNodeActions
-                                    item={item}
-                                    isHovered={isHover}
-                                    isSelected={false}
-                                    isOpened={isMenuOpen}
-                                    hasDescription={!!description}
-                                    onViewDescription={onOpenDescriptionView}
-                                    onMenuChange={onToggleMenu}
-                                    onAddFilter={fieldOnAddFilter}
-                                    onQuickCreateMetric={
-                                        quickCreateItem
-                                            ? openQuickCreate
-                                            : undefined
-                                    }
-                                    basicActionsOnly={
-                                        basicActionsOnly || isRegistryMetric
-                                    }
-                                    allowRegistryEdit={isRegistryMetric}
+                                </span>
+                                <span className={classes.actions}>
+                                    {showFilterAction && (
+                                        <Tooltip
+                                            label={
+                                                isFiltered
+                                                    ? 'This field is filtered'
+                                                    : 'Click here to add filter'
+                                            }
+                                        >
+                                            <ActionIcon
+                                                className={classes.filterAction}
+                                                variant="transparent"
+                                                aria-label={
+                                                    isFiltered
+                                                        ? 'Field is filtered'
+                                                        : 'Add filter'
+                                                }
+                                                onClick={handleFilterClick}
+                                            >
+                                                <MantineIcon
+                                                    icon={IconFilter}
+                                                    size={12}
+                                                    stroke={2}
+                                                />
+                                            </ActionIcon>
+                                        </Tooltip>
+                                    )}
+                                    {showDeleteAction && (
+                                        <Tooltip label="Delete custom metric">
+                                            <ActionIcon
+                                                onClick={handleDeleteClick}
+                                            >
+                                                <MantineIcon icon={IconTrash} />
+                                            </ActionIcon>
+                                        </Tooltip>
+                                    )}
+                                    {/* Mounted on hover only so the labels get the space at rest */}
+                                    {!hideActions &&
+                                        (!basicActionsOnly ||
+                                            isRegistryMetric ||
+                                            !!description ||
+                                            (!isAdditionalMetric(item) &&
+                                                isFilterableField(item))) &&
+                                        (isHover || isMenuOpen) && (
+                                            <TreeSingleNodeActions
+                                                item={item}
+                                                isHovered={isHover}
+                                                isSelected={false}
+                                                isOpened={isMenuOpen}
+                                                hasDescription={!!description}
+                                                onViewDescription={
+                                                    onOpenDescriptionView
+                                                }
+                                                onMenuChange={onToggleMenu}
+                                                onAddFilter={fieldOnAddFilter}
+                                                onQuickCreateMetric={
+                                                    quickCreateItem
+                                                        ? openQuickCreate
+                                                        : undefined
+                                                }
+                                                basicActionsOnly={
+                                                    basicActionsOnly ||
+                                                    isRegistryMetric
+                                                }
+                                                allowRegistryEdit={
+                                                    isRegistryMetric
+                                                }
+                                            />
+                                        )}
+                                </span>
+                            </UnstyledButton>
+                        </Popover.Target>
+                        <Popover.Dropdown p="sm" onClick={handleDropdownClick}>
+                            {isQuickCreateOpen &&
+                            quickCreateItem &&
+                            quickCreateType ? (
+                                <CustomMetricQuickCreate
+                                    key={`${fieldId}-${quickCreateType}`}
+                                    item={quickCreateItem}
+                                    type={quickCreateType}
+                                    onClose={closeQuickCreate}
                                 />
-                            )}
-                    </span>
-                </UnstyledButton>
-            </Popover.Target>
-            <Popover.Dropdown p="sm" onClick={handleDropdownClick}>
-                {isQuickCreateOpen && quickCreateItem && quickCreateType ? (
-                    <CustomMetricQuickCreate
-                        key={`${fieldId}-${quickCreateType}`}
-                        item={quickCreateItem}
-                        type={quickCreateType}
-                        onClose={closeQuickCreate}
-                    />
-                ) : null}
-            </Popover.Dropdown>
-        </Popover>
+                            ) : null}
+                        </Popover.Dropdown>
+                    </Popover>
+                </Box>
+            </HoverCard.Target>
+            <HoverCard.Dropdown
+                hidden={isPreviewDismissed}
+                p="sm"
+                miw={240}
+                mah={440}
+                maw={340}
+                className={previewClasses.previewDropdown}
+                onClick={handleDropdownClick}
+            >
+                <ItemDetailPreview
+                    sourceLabel={source?.label}
+                    onViewDescription={onOpenDescriptionView}
+                    description={description}
+                    metricInfo={metricInfo}
+                />
+            </HoverCard.Dropdown>
+        </HoverCard>
     );
 });
 

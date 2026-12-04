@@ -20,16 +20,13 @@ import {
 } from '../../types/dataRetention';
 import { type QueryNodeId } from '../../types/querySources';
 import { type ResultColumn } from '../../types/results';
-import assertUnreachable from '../../utils/assertUnreachable';
 import { type AllVizChartConfig } from '../../visualizations/types';
-import { type AiAgentReviewItemStatus } from './aiAgentReviewClassifierTypes';
 import { type AiEvalRunResultAssessment } from './aiEvalAssessment';
 import {
     type SlackNativeChartImageReason,
     type SlackNativeChartRoute,
 } from './chartConfig/slack';
 import { type AiComposerChartArtifactConfig } from './composerArtifact';
-import { type AiProjectContextTypedObjectRef } from './projectContext';
 import {
     type AiAgentBattleProfile,
     type AiAgentModelConfig,
@@ -75,6 +72,7 @@ export * from './threadFileTypes';
 export * from './skillValidation';
 export * from './filterExploreByTags';
 export * from './projectContext';
+export * from './pageContent';
 export * from './requestTypes';
 export * from './semanticStudioProposals';
 export * from './schemas';
@@ -481,212 +479,6 @@ export type ApiAiAgentResponse = {
     results: AiAgent;
 };
 
-export type AiAgentMemorySource = {
-    slug: string;
-    agentUuid: string | null;
-    threadUuid: string;
-    threadTitle: string | null;
-    threadSummary: string;
-};
-
-export type AiAgentMemoryStatus =
-    | 'active'
-    | 'superseded'
-    | 'retired'
-    | 'promoted';
-
-export type AiAgentMemoryEditableStatus = 'active' | 'retired';
-
-/**
- * Never affects which memories are recalled: selection, pull, ranking and
- * access all filter on ownership alone. The label IS rendered into the injected
- * fence, so it shapes how the agent treats an entry it already has.
- * `project` means "nominate for review", never "safe to broadcast".
- */
-export type AiAgentMemoryScope = 'user' | 'project';
-
-export type AiAgentMemory = {
-    uuid: string;
-    slug: string;
-    title: string;
-    rawMemory: string;
-    terms: string[];
-    objects: AiProjectContextTypedObjectRef[];
-    status: AiAgentMemoryStatus;
-    scope: AiAgentMemoryScope;
-    generatedAt: string;
-    citedCount: number;
-    provenance:
-        | { type: 'source_thread'; source: AiAgentMemorySource }
-        | { type: 'consolidated'; sources: AiAgentMemorySource[] };
-    replacementSlug: string | null;
-    promotionReviewItem: {
-        uuid: string;
-        status: AiAgentReviewItemStatus;
-        blocksNewNomination: boolean;
-    } | null;
-};
-
-export type ApiAiAgentMemoryResponse = ApiSuccess<AiAgentMemory>;
-
-/** A memory list row as its owner sees it. Not shared with the admin list row. */
-export type AiAgentUserMemoryItem = {
-    uuid: string;
-    slug: string;
-    title: string;
-    // Memory body, truncated server-side for the list view
-    summary: string;
-    status: AiAgentMemoryStatus;
-    scope: AiAgentMemoryScope;
-    // Null when the memory was consolidated across agents
-    agent: {
-        uuid: string;
-        name: string;
-        imageUrl: string | null;
-    } | null;
-    sourceThreadUuid: string | null;
-    citedCount: number;
-    lastCitedAt: string | null;
-    pulledCount: number;
-    lastPulledAt: string | null;
-    generatedAt: string;
-};
-
-export type AiAgentUserMemoriesSummary = {
-    memories: AiAgentUserMemoryItem[];
-};
-
-export type ApiAiAgentUserMemoriesResponse = ApiSuccess<
-    KnexPaginatedData<AiAgentUserMemoriesSummary>
->;
-
-/**
- * One curated memory as the consolidation curator sees it. Slug is the only
- * identifier; thread summaries and non-citation counters are absent.
- */
-export type AiAgentMemoryConsolidationInputEntry = {
-    id: string;
-    title: string;
-    memory: string;
-    terms: string[];
-    objects: Array<{
-        object: AiProjectContextTypedObjectRef;
-        resolved: boolean;
-    }>;
-    scope: AiAgentMemoryScope;
-    cited_count: number;
-    age_days: number;
-    generated_at: string;
-};
-
-export type AiAgentMemoryConsolidationOperation =
-    | {
-          type: 'merge';
-          source_slugs: string[];
-          slug: string;
-          title: string;
-          memory: string;
-          terms: string[];
-          objects: AiProjectContextTypedObjectRef[];
-          reason: string;
-      }
-    | {
-          type: 'promote';
-          slug: string;
-          reason: string;
-      }
-    | {
-          type: 'supersede';
-          loser_slug: string;
-          winner_slug: string;
-          reason: string;
-      }
-    | {
-          type: 'retire';
-          slug: string;
-          reason: string;
-      };
-
-export type AiAgentMemoryConsolidationOperationType =
-    AiAgentMemoryConsolidationOperation['type'];
-
-export const AI_AGENT_MEMORY_CONSOLIDATION_OPERATION_TYPES: ReadonlyArray<AiAgentMemoryConsolidationOperationType> =
-    ['merge', 'promote', 'supersede', 'retire'];
-
-export const AI_AGENT_MEMORY_PROMOTION_MIN_CITED_COUNT = 10;
-
-export const hasSufficientPromotionCitations = (citedCount: number): boolean =>
-    citedCount >= AI_AGENT_MEMORY_PROMOTION_MIN_CITED_COUNT;
-
-/** The one operation that creates a row. */
-export type AiAgentMemoryConsolidationMergeOperation = Extract<
-    AiAgentMemoryConsolidationOperation,
-    { type: 'merge' }
->;
-
-/**
- * Every existing row an operation names — a merge's sources included. Validation
- * and the apply transaction's locking share it, so the set of rows an operation
- * is checked against can never drift from the set it locks.
- */
-export const getAiAgentMemoryConsolidationOperationSlugs = (
-    operation: AiAgentMemoryConsolidationOperation,
-): string[] => {
-    switch (operation.type) {
-        case 'merge':
-            return operation.source_slugs;
-        case 'promote':
-            return [operation.slug];
-        case 'supersede':
-            return [operation.loser_slug, operation.winner_slug];
-        case 'retire':
-            return [operation.slug];
-        default:
-            return assertUnreachable(operation, 'Unknown consolidation op');
-    }
-};
-
-/** Enumerable and content-free, so both the run audit and metrics can label by it. */
-export const AI_AGENT_MEMORY_CONSOLIDATION_REJECTION_REASONS = [
-    'unknown_slug',
-    'duplicate_target',
-    'self_supersede',
-    'insufficient_sources',
-    'insufficient_citations',
-    'promotion_conflict',
-    'promotion_failed',
-    'row_moved',
-] as const;
-
-export type AiAgentMemoryConsolidationRejectionReason =
-    (typeof AI_AGENT_MEMORY_CONSOLIDATION_REJECTION_REASONS)[number];
-
-export type AiAgentMemoryConsolidationRejection = {
-    operation: AiAgentMemoryConsolidationOperation;
-    reason: AiAgentMemoryConsolidationRejectionReason;
-};
-
-export type AiAgentMemoryConsolidationRunStatus = 'succeeded' | 'failed';
-
-/** Identifies the path that started a consolidation run. */
-export const AI_AGENT_MEMORY_CONSOLIDATION_TRIGGERS = [
-    'scheduled',
-    'manual',
-] as const;
-
-export type AiAgentMemoryConsolidationTrigger =
-    (typeof AI_AGENT_MEMORY_CONSOLIDATION_TRIGGERS)[number];
-
-export type ApiUpdateAiAgentMemoryStatusRequest = {
-    status: AiAgentMemoryEditableStatus;
-};
-
-export type ApiUpdateAiAgentMemoryStatusResponse = ApiSuccessEmpty;
-
-export type ApiTriggerAiAgentMemoryDistillResponse = ApiSuccess<{
-    jobId: string;
-}>;
-
 export type ApiAiAgentAvatarUploadResponse = ApiSuccess<AiAgent>;
 
 export type ApiAiAgentSummaryResponse = {
@@ -988,7 +780,18 @@ export type ApiAiAgentSqlApprovalRequest = {
     decision: 'approved' | 'rejected';
 };
 
+export type ApiAiAgentPageToolResultRequest = {
+    status: 'success' | 'error';
+    error: string | null;
+    page: { path: string; title: string; outline: string | null } | null;
+};
+
 export type ApiAiAgentThreadStreamRequest = {
+    /**
+     * True when the client that streams this turn can carry out page tool
+     * calls in the user's tab and report their results.
+     */
+    enablePageTools?: boolean;
     /**
      * Per-thread toggle that decides whether the agent gets access to the
      * runSql / listWarehouseTables / describeWarehouseTable tools for this

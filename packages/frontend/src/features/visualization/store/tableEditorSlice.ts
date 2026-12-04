@@ -20,6 +20,7 @@ export type TableEditorState = {
     showRowGrouping: boolean;
     hideRowNumbers: boolean;
     metricsAsRows: boolean;
+    metricLabelColumnWidth: number | undefined;
     rowLimit: RowLimit | undefined;
     columnProperties: Record<string, ColumnProperties>;
 };
@@ -54,6 +55,7 @@ export const buildTableEditorState = (
     showRowGrouping: initialChartConfig?.showRowGrouping ?? false,
     hideRowNumbers: initialChartConfig?.hideRowNumbers ?? false,
     metricsAsRows: initialChartConfig?.metricsAsRows || false,
+    metricLabelColumnWidth: initialChartConfig?.metricLabelColumnWidth,
     rowLimit: initialChartConfig?.rowLimit,
     columnProperties: initialChartConfig?.columns ?? {},
 });

@@ -5,7 +5,6 @@ import {
     queryConfigBaseSchema,
 } from '@lightdash/common';
 import { asSchema, type FlexibleSchema, type ToolSet } from 'ai';
-import { DISTILL_TOOL_POLICIES } from '../../AiAgentMemoryService/transcriptToolPolicy';
 import type { PromptSection } from '../loadout';
 import { getSystemPromptV2 } from '../prompts/systemV2';
 import { AgentContext } from '../utils/AgentContext';
@@ -188,6 +187,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
             sqlQuerying: null,
         }),
         generateVisualization: getRunQuery({
+            filterTimezone: null,
             agentContext: new AgentContext([]),
             createOrUpdateArtifact: noop,
             enableDataAccess: true,
@@ -196,6 +196,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
             getPrompt: noop,
             maxLimit: 500,
             projectParameterDefinitions: {},
+            queryTimezone: 'UTC',
             maxContextRows: Number.POSITIVE_INFINITY,
             exposeQueryUuid: false,
             runAsyncQuery: noop,
@@ -232,6 +233,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
             waitForSqlApproval: noop,
         }),
         query: getRunComposerQueries({
+            filterTimezone: null,
             agentContext: new AgentContext([]),
             filterValueHints: null,
             listThreadComposerQueryNodes: noop,
@@ -252,6 +254,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
             updateProgress: noopAsync,
             waitForSqlApproval: noop,
             projectParameterDefinitions: {},
+            queryTimezone: 'UTC',
         }),
         visualize: getVisualize({
             getPrompt: noop,
@@ -269,6 +272,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
             searchFieldValues: noop,
             getExplore: noop,
             enableFilterExpressions,
+            filterTimezone: null,
         }),
         grepFields: getGrepFields({
             availableExplores: [],
@@ -278,6 +282,7 @@ const makeAgentTools = (enableFilterExpressions = false) => {
         getMetadata: getGetMetadata({
             availableExplores: [],
             projectParameterDefinitions: {},
+            queryTimezone: null,
         }),
         analyzeFieldImpact: getAnalyzeFieldImpact({
             analyzeFieldImpact: noop,
@@ -297,9 +302,6 @@ describe('AI agent tool contracts', () => {
         expect(
             agentToolSnapshot('loadAgentTools', getLoadAgentTools()),
         ).toMatchSnapshot();
-        expect(DISTILL_TOOL_POLICIES.loadAgentTools.result.type).toBe(
-            'omit_call',
-        );
     });
     it('matches the opt-in chart-as-code export contract', () => {
         expect(
@@ -423,13 +425,5 @@ describe('AI agent tool contracts', () => {
         expect(
             agentToolSnapshot('searchFieldValues', searchFieldValues),
         ).toMatchSnapshot();
-    });
-
-    it('has an explicit memory distill policy for every shared agent tool', () => {
-        expect(
-            sharedAgentToolDefinitionNames.filter(
-                (name) => !(name in DISTILL_TOOL_POLICIES),
-            ),
-        ).toEqual([]);
     });
 });

@@ -21,7 +21,6 @@
     "rules": {
         /* ── eslint core (airbnb-base + backend decisions) ────────────── */
         "eqeqeq": ["error", "always", { "null": "ignore" }],
-        "no-void": ["error", { "allowAsStatement": true }],
         "no-await-in-loop": "error",
         "no-param-reassign": [
             "error",

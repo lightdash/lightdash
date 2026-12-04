@@ -64,6 +64,7 @@ Grammar: <field> <operator form>
 - \`inTheCurrent=<unit>[{toDate:true[,excludeToday:true]}] [1 unit; settings optional]\`
 - \`notInTheCurrent=<unit>[{toDate:true[,excludeToday:true]}] [1 unit; settings optional]\`
 - \`inBetween=<first value>,<second value> [2 values]\`
+- Values: YYYY-MM-DD, or an ISO datetime with Z or an offset (2025-01-01T09:00:00+09:00). On timestamp fields a date-only value means midnight in the project time zone (UTC when unset); as an inclusive upper bound (lessThanOrEqual, or the second inBetween value) it means 23:59:59 that day. When you report such a result, name the project time zone.
 - Units: days, weeks, months, quarters, years; completed=false includes partial, true completed only.
 - Current-period bounds: {toDate:true} ends the current week/month/quarter/year at today ("month to date"); {toDate:true,excludeToday:true} ends it at yesterday (today's partial data excluded). Not valid for days.
 

@@ -68,14 +68,14 @@ const listExplores = async (explores: Explore[]) => {
 };
 
 describe('mcpListExplores', () => {
-    it('marks a live data source explore and passes its rules', async () => {
+    it('marks a live source explore and passes its rules', async () => {
         const result = await listExplores([liveExplore]);
 
         expect(result).toContain(
-            '<explore name="google_analytics_report" label="Google Analytics" baseTable="google_analytics_report" type="liveDataSource">',
+            '<explore name="google_analytics_report" label="Google Analytics" baseTable="google_analytics_report" type="liveSource">',
         );
         expect(result).toContain(
-            '<liveDataSource integration="Google Analytics 4" maxRows="24999" maxDimensions="9" maxMetrics="10" orFilters="true" nestedFilters="true">',
+            '<liveSource integration="Google Analytics 4" maxRows="24999" maxDimensions="9" maxMetrics="10" orFilters="true" nestedFilters="true">',
         );
         expect(result).toContain(
             'Funnels, retention, user paths, table calculations',
@@ -101,6 +101,6 @@ describe('mcpListExplores', () => {
         expect(result).toContain(
             '<explore name="orders" label="Orders" baseTable="orders">',
         );
-        expect(result).not.toContain('liveDataSource');
+        expect(result).not.toContain('liveSource');
     });
 });

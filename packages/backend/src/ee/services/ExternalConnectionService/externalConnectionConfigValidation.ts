@@ -57,7 +57,7 @@ export type ValidatableExternalConnectionConfig = {
     oauthClientId?: string | null;
     oauthClientAuthMethod?: OAuthClientAuthMethod | null;
     customHeaders?: Record<string, string> | null;
-    /** Set on a live data source, whose reach is its integration's access rules. */
+    /** Set on a live source, whose reach is its integration's access rules. */
     apiSource?: unknown;
 };
 
@@ -125,6 +125,11 @@ const assertBoundedInt = (
 export function validateExternalConnectionConfig(
     config: ValidatableExternalConnectionConfig,
     hasSecretAfter: boolean,
+    /**
+     * A live source made from code waits for someone to sign in, which
+     * sets the instance's own OAuth client and token URL.
+     */
+    { awaitingSignIn = false }: { awaitingSignIn?: boolean } = {},
 ): void {
     // --- origin: https, bare host only ---
     let url: URL;
@@ -172,7 +177,7 @@ export function validateExternalConnectionConfig(
 
     // Browser images are loaded directly, so an image-only connection does not
     // need to allow any methods through the external-fetch proxy. Nor does a
-    // live data source whose integration calls nothing: it has no rules.
+    // live source whose integration calls nothing: it has no rules.
     if (
         config.allowedMethods.length === 0 &&
         !config.allowBrowserImages &&
@@ -417,7 +422,10 @@ export function validateExternalConnectionConfig(
                     'type "oauth_authorization_code" must not set an api key name or location',
                 );
             }
-            if (!config.oauthClientId?.trim() || !config.oauthTokenUrl) {
+            if (
+                !awaitingSignIn &&
+                (!config.oauthClientId?.trim() || !config.oauthTokenUrl)
+            ) {
                 throw new ParameterError(
                     'type "oauth_authorization_code" requires a client ID and token URL',
                 );

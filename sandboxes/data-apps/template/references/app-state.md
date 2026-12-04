@@ -29,12 +29,22 @@ Prompt words that mean shared: comments, targets, annotations, approvals, "every
 
 ## What to do without being asked
 
+These defaults are for building a new app. For a request that changes an existing app, see "Changing an existing app" below.
+
 - **Remember a person's inputs by default.** Any input a person would be annoyed to lose on refresh goes in `useAppState`. The user does not have to ask for this.
 - **Inputs that define the view** (period, active tab, segment, sort) use `useAppState(key, default, { url: true })`: the value also lands in the shareable link, so a colleague who opens the link sees that view, and the person gets their last view back when they open the app from the menu. A value in the link wins until the person changes the control.
 - **Global filters stay on `useGlobalFilters()`** (URL state); never wire them through these hooks yourself.
 - **Transient UI** (open menus, hover, modal visibility, text being typed before submit) stays in plain `useState`.
 - **Add a "Reset" control** next to any filters or selections persisted per person, restoring the defaults with `setFilters(DEFAULT_FILTERS)`.
 - **No save button for per-user state.** It saves as the person changes things. Shared edits made in a form may keep an explicit Save or Post.
+
+## Changing an existing app
+
+Some teams keep an app's state in their own systems on purpose. A follow-up request must not move it.
+
+- **Add saved state only where the request asks for it or needs it.** "Remember my filters", "save these notes", comments, targets: yes. "Change the chart to bars", "add a KPI": no saved state, even for inputs the app already has.
+- **Leave existing persistence where it is.** State the app keeps in the link, through an external connection (`externalFetch`), or in the warehouse stays there. Never replace it with `useAppState`, and never save a second copy.
+- **Follow the app's own pattern for new inputs.** If its inputs already use the `user` scope, a new input does too. If they don't, the new input doesn't either unless asked.
 
 ## Shared values: updater or plain value
 

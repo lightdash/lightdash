@@ -113,6 +113,8 @@ type Props = {
     withParameters?: boolean;
     /** Offers "Date zoom" (default true; off in an embed without date zoom). */
     withDateZooms?: boolean;
+    /** Offers "Filter" (default true; off in an embed whose token hides filters). */
+    withFilters?: boolean;
     section?: {
         id: string;
         name: string;
@@ -131,6 +133,7 @@ export const AddControl: FC<Props> = ({
     unsavedFiltersTooltip,
     withParameters = true,
     withDateZooms = true,
+    withFilters = true,
     section,
 }) => {
     const openNew = useControlsEditorSelector((c) => c.openNew);
@@ -188,6 +191,8 @@ export const AddControl: FC<Props> = ({
         setStep('choose');
     }, [discard]);
     if (!canAddFilters && section === undefined) return null;
+    // Without filters, only a choice of the other kinds is left
+    if (!withFilters && !hasChoice) return null;
 
     const openFilter = () => {
         if (section === undefined) openNew();
@@ -263,13 +268,8 @@ export const AddControl: FC<Props> = ({
                         label={
                             hasChoice ? getUiString('controls.add') : undefined
                         }
-                        leadingIcon={<MantineIcon icon={IconPlus} size={14} />}
                         isMenuOpen={hasChoice ? step === 'choose' : undefined}
-                        activeTabUuid={undefined}
-                        openPopoverId={undefined}
-                        onPopoverOpen={handleAdd}
-                        onPopoverClose={noop}
-                        onSave={noop}
+                        onAdd={handleAdd}
                         onResetDashboardFilters={
                             isViewer ? resetDashboardFilters : noop
                         }
@@ -329,10 +329,14 @@ export const AddControl: FC<Props> = ({
                                 </Menu.Target>
                                 <Menu.Dropdown>
                                     <AddKindItems
-                                        onFilter={() => {
-                                            setStep('filter');
-                                            openFilter();
-                                        }}
+                                        onFilter={
+                                            withFilters
+                                                ? () => {
+                                                      setStep('filter');
+                                                      openFilter();
+                                                  }
+                                                : null
+                                        }
                                         onParameter={
                                             canAddParameter
                                                 ? () => setStep('parameter')

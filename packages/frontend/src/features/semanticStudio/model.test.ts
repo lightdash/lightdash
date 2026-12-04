@@ -1,3 +1,4 @@
+import { TableSelectionType } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import {
     buildProjectTree,
@@ -36,6 +37,7 @@ const explore = (
     groupPath: [],
     description: '',
     warnings: [],
+    exposure: { explore: { shown: true }, agents: [] },
     ...overrides,
 });
 
@@ -54,6 +56,10 @@ const project = (sources: Source[], explores: Explore[]): Project => ({
     warehouse: { type: 'postgres', label: 'PostgreSQL' },
     sources,
     explores,
+    tablesConfiguration: {
+        tableSelection: { type: TableSelectionType.ALL, value: null },
+    },
+    agents: [],
 });
 
 describe('summaryOf', () => {
@@ -148,7 +154,7 @@ describe('buildProjectTree', () => {
         ).toHaveLength(1);
     });
 
-    it('keeps a live data source with one explore as a folder', () => {
+    it('keeps a live source with one explore as a folder', () => {
         const tree = buildProjectTree(
             project(
                 [warehouse, posthog, stripe],
@@ -161,7 +167,7 @@ describe('buildProjectTree', () => {
             ),
         );
         const live = tree.nodes[1];
-        expect(live.label).toBe('Live data sources');
+        expect(live.label).toBe('Live sources');
         expect(live.children.map(({ ref }) => ref.type)).toEqual([
             'source',
             'source',
@@ -174,7 +180,7 @@ describe('buildProjectTree', () => {
         expect(live.exploreCount).toBe(3);
     });
 
-    it('keeps the only live data source as a folder', () => {
+    it('keeps the only live source as a folder', () => {
         const tree = buildProjectTree(
             project(
                 [warehouse, posthog],

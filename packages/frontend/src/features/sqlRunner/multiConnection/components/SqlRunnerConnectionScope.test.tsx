@@ -346,7 +346,7 @@ describe('SqlRunnerConnectionScope', () => {
         await pickFinance(user);
         expect(
             await screen.findByText(
-                /Finance.*Add or select them in the credentials switcher in the navigation bar/i,
+                /Finance.*Add or select them in the credentials switcher in the navigation\./i,
             ),
         ).toBeInTheDocument();
     });

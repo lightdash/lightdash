@@ -57,7 +57,7 @@ export type ExternalConnectionEvent = BaseTrack &
               };
           }
         | {
-              /** One finished live data source query: how many upstream API calls it made, whether a stored result answered it, and how it ended. */
+              /** One finished live source query: how many upstream API calls it made, whether a stored result answered it, and how it ended. */
               event: 'live_source.query_finished';
               properties: ExternalConnectionBaseProperties & {
                   integration: ApiConnectorType | null;

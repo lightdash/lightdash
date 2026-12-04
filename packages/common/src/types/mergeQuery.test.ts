@@ -7,8 +7,10 @@ import {
     getMergeCompiledSqlText,
     getMergeSourceTableLabels,
     getStoredMergeQueryExploreNames,
+    getStoredMergeSources,
     getUnaccountedDimensions,
     getWarehouseDefaultNullsFirst,
+    isMergeMetricSource,
     MAX_MERGE_TABLE_CALCULATION_FORMULA_LENGTH,
     MergeJoinType,
     MergeQueryErrorKind,
@@ -906,6 +908,34 @@ describe('saved merge schemas', () => {
         ).toEqual([]);
     });
 
+    it('reads sources and join key under the ids the merge runs with', () => {
+        const definition = upgradeSavedMergeQuery(savedV2, chart)!;
+        const runs = buildMergeQueryFromMergeDefinition(chart, definition);
+        const expected = {
+            sources: runs.sources.map((source) => ({
+                id: source.id,
+                exploreName: isMergeMetricSource(source)
+                    ? source.metricQuery.exploreName
+                    : '',
+            })),
+            joinKey: runs.joinKey,
+        };
+        expect(
+            getStoredMergeSources({
+                schemaVersion: SAVED_MERGE_QUERY_SCHEMA_VERSION,
+                value: definition,
+                chartExploreName: chart.exploreName,
+            }),
+        ).toEqual(expected);
+        expect(
+            getStoredMergeSources({
+                schemaVersion: SAVED_MERGE_QUERY_SCHEMA_VERSION_V2,
+                value: savedV2,
+                chartExploreName: chart.exploreName,
+            }),
+        ).toEqual(expected);
+    });
+
     it('leaves a chart without its merge on an unknown schema version', () => {
         expect(
             parseStoredMergeDefinition({
@@ -950,11 +980,15 @@ describe('saved merge schemas', () => {
 });
 
 describe('getMergeCompiledSqlText', () => {
-    const mergeComment =
-        '-- Merge: runs on the compose engine over the results above, read as merge_source_0, merge_source_1, ...';
+    const mergeComment = '-- Merge';
+    const getText = (...args: Parameters<typeof getMergeCompiledSqlText>) =>
+        getMergeCompiledSqlText(...args)?.replace(
+            /^-- Merge: .*$/m,
+            mergeComment,
+        );
 
     it('lists each leg under its source, then the join, each formatted', () => {
-        const text = getMergeCompiledSqlText(
+        const text = getText(
             {
                 legs: [
                     {
@@ -990,7 +1024,7 @@ describe('getMergeCompiledSqlText', () => {
     it.each([WarehouseTypes.BIGQUERY, WarehouseTypes.DATABRICKS])(
         'formats the DuckDB join on %s, whose dialect cannot parse it',
         (warehouseType) => {
-            const text = getMergeCompiledSqlText(
+            const text = getText(
                 {
                     legs: [
                         {
@@ -1024,7 +1058,7 @@ describe('getMergeCompiledSqlText', () => {
 
     it('keeps legs as compiled when the warehouse is unknown', () => {
         const legSql = "SELECT payload->>'status' AS orders_status FROM orders";
-        const text = getMergeCompiledSqlText(
+        const text = getText(
             {
                 legs: [{ sourceId: 'orders', sql: legSql, metricQuery: null }],
                 sql: 'SELECT * FROM "merge_source_0"',

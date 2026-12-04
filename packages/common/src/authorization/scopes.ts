@@ -1197,7 +1197,7 @@ const scopes: Scope[] = [
     },
     {
         name: 'manage:ComposerChart',
-        description: 'Save composer charts onto dashboards',
+        description: 'Save fusion queries onto dashboards',
         isEnterprise: false,
         group: ScopeGroup.DATA,
         dependencies: [{ name: 'view:Project' }],
@@ -1819,13 +1819,13 @@ const scopes: Scope[] = [
         getConditions: addDefaultUuidCondition,
     },
 
-    // Live data sources — integrations queried as explores. Querying one is
+    // Live sources — integrations queried as explores. Querying one is
     // `view:Explore`; this covers settings, fields, tests and samples, which
     // can read data through the stored credentials (like the SQL runner).
     {
         name: 'manage:LiveSource',
         description:
-            'Add, edit, and delete live data sources, curate their fields, and test them with their stored credentials',
+            'Add, edit, and delete live sources, curate their fields, and test them with their stored credentials',
         isEnterprise: true,
         group: ScopeGroup.DATA,
         dependencies: [{ name: 'view:Project' }],

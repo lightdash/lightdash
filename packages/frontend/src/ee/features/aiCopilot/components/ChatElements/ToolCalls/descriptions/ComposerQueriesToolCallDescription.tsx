@@ -6,6 +6,7 @@ import {
     type ToolComposerQueriesArgs,
     type ToolComposerQueryNode,
     WarehouseTypes,
+    type UiStringResolver,
 } from '@lightdash/common';
 import {
     Box,
@@ -77,17 +78,18 @@ const readsDetail = (inputs: string[]) => {
     return named.length > 0 ? `Reads ${named.join(', ')}` : '';
 };
 
-// One look for every query on a live data source, through its explore or an
+// One look for every query on a live source, through its explore or an
 // api node from an older thread.
 const LIVE_SOURCE_PRESENTATION = {
     icon: IconApi,
-    badge: 'Live data source',
+    badge: 'Live source',
     detail: '',
 } as const;
 
 const getNodePresentation = (
     node: ToolComposerQueryNode,
     titlesByNodeId: Record<string, string>,
+    getUiString: UiStringResolver,
 ) => {
     switch (node.sourceType) {
         case QuerySourceType.SEMANTIC_LAYER:
@@ -116,7 +118,7 @@ const getNodePresentation = (
             );
             return {
                 icon: IconGitMerge,
-                badge: 'DuckDB compose',
+                badge: getUiString('aiAgent.composer.engine'),
                 detail: readsDetail(references),
             } as const;
         }
@@ -144,7 +146,7 @@ const getNodePresentation = (
     }
 };
 
-/** A live data source explore reads by its label, e.g. "Events". */
+/** A live source explore reads by its label, e.g. "Events". */
 const NodeExploreFields: FC<{ exploreName: string; fieldIds: string[] }> = ({
     exploreName,
     fieldIds,
@@ -355,6 +357,7 @@ const ComposerQueryNode: FC<{
     nodeStatus?: ComposerQueryNodeStatus;
     approval?: SqlApprovalTarget;
 }> = ({ node, queries, titlesByNodeId, nodeStatus, approval }) => {
+    const getUiString = useUiStrings();
     const exploreConnectionUuid = useApiSourceExploreConnectionUuid(
         node.sourceType === QuerySourceType.SEMANTIC_LAYER
             ? node.exploreName
@@ -367,7 +370,7 @@ const ComposerQueryNode: FC<{
     const liveSource = useLiveSourceConnection(liveSourceConnectionUuid);
     const presentation = liveSourceConnectionUuid
         ? LIVE_SOURCE_PRESENTATION
-        : getNodePresentation(node, titlesByNodeId);
+        : getNodePresentation(node, titlesByNodeId, getUiString);
     // Only nodes awaiting approval open by default; a user toggle wins until
     // the status changes.
     const defaultOpen = nodeStatus?.status === 'awaiting_approval';

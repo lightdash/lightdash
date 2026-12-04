@@ -20,6 +20,7 @@ import {
 } from '@lightdash/common';
 import { buildLiveExplores, getLiveBaseLayer } from './explores/build';
 import { assertLiveQuery } from './explores/definition';
+import { getLiveIntegration } from './registry';
 import { type LiveCapabilities } from './types';
 
 const CONNECTION_UUID = '03386598-7a51-45b2-b1f9-5ef55bd09016';
@@ -288,7 +289,7 @@ const CASES: Case[] = [
             tableCalculations: [{ name: 'tc', displayName: 'TC', sql: '1' }],
         }),
         ...reportApisOnly(
-            "Table calculations can't run on live data sources yet. Remove them from the query.",
+            "Table calculations can't run on live sources yet. Remove them from the query.",
         ),
     },
     {
@@ -305,7 +306,7 @@ const CASES: Case[] = [
             ],
         }),
         ...reportApisOnly(
-            "Custom metrics can't run on live data sources yet. Remove them from the query.",
+            "Custom metrics can't run on live sources yet. Remove them from the query.",
         ),
     },
     {
@@ -323,8 +324,23 @@ const CASES: Case[] = [
                 },
             ],
         }),
-        ...reportApisOnly(
-            "Custom dimensions can't run on live data sources yet. Remove them from the query.",
+        // Reports sources check only the custom dimensions a query selects,
+        // as the warehouse compiles only those; this one isn't selected
+        expected: Object.fromEntries(
+            Object.entries(
+                reportApisOnly(
+                    "Custom dimensions can't run on live sources yet. Remove them from the query.",
+                ).expected,
+            ).map(([connector, messages]) => [
+                connector,
+                getLiveIntegration(connector as ApiConnectorType).catalog
+                    .kind === 'reports'
+                    ? []
+                    : messages,
+            ]),
+        ),
+        stale: everywhere(
+            "Custom dimensions can't run on live sources yet. Remove them from the query.",
         ),
     },
     {
@@ -333,7 +349,7 @@ const CASES: Case[] = [
         query: () => ({}),
         context: { isPivoted: true },
         expected: everywhere(
-            "Pivoted results aren't available from live data sources yet. Remove the pivot to run this query.",
+            "Pivoted results aren't available from live sources yet. Remove the pivot to run this query.",
         ),
     },
     {
@@ -341,9 +357,7 @@ const CASES: Case[] = [
         code: 'live_source.refused.date_zoom',
         query: () => ({}),
         context: { dateZoomGranularity: 'Week' },
-        expected: everywhere(
-            "Date zoom isn't available on live data sources yet.",
-        ),
+        expected: everywhere("Date zoom isn't available on live sources yet."),
     },
     {
         name: 'an OR group',
@@ -368,7 +382,7 @@ const CASES: Case[] = [
         expected: wherever(
             isFlatAnd,
             () =>
-                'This live data source only combines filters with AND. Replace the OR group with separate queries.',
+                'This live source only combines filters with AND. Replace the OR group with separate queries.',
         ),
     },
     {
@@ -396,7 +410,7 @@ const CASES: Case[] = [
         expected: wherever(
             ({ filters }) => !filters.nestedGroups,
             () =>
-                "This live data source can't nest filter groups. Put every filter in one group.",
+                "This live source can't nest filter groups. Put every filter in one group.",
         ),
     },
     {
@@ -478,7 +492,7 @@ const CASES: Case[] = [
             ...wherever(
                 isFlatAnd,
                 () =>
-                    'This live data source only combines filters with AND. Replace the OR group with separate queries.',
+                    'This live source only combines filters with AND. Replace the OR group with separate queries.',
             ),
             [ApiConnectorType.GA4]: [
                 'Filter the date with one filter combined with the others by AND, not inside an OR group.',
@@ -525,7 +539,7 @@ const CASES: Case[] = [
         expected: wherever(
             needsDateRange,
             () =>
-                'Live data sources report by day; filter in days or longer, not hours.',
+                'Live sources report by day; filter in days or longer, not hours.',
         ),
     },
     {
@@ -596,7 +610,7 @@ const getMessages = (
     }).map(({ message }) => message);
 };
 
-describe('live data source capabilities keep their refusals', () => {
+describe('live source capabilities keep their refusals', () => {
     describe.each(CONNECTORS)('%s', (connector) => {
         const explore = build(connector);
 

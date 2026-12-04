@@ -5,9 +5,13 @@ import {
     type ApiSourcePushdown,
 } from '../types/apiSourceExplore';
 import {
+    BinType,
+    CustomDimensionType,
     isDimension,
     isFilterableItem,
     isMetric as isMetricItem,
+    type CustomBinDimension,
+    type CustomDimension,
     type FieldId,
     type ItemsMap,
 } from '../types/field';
@@ -36,7 +40,7 @@ import { getFilterTypeFromItem } from './filters';
 import { getItemId, getItemLabelWithoutTableName } from './item';
 import { LIVE_INTEGRATION_CATALOG } from './liveSourceIntegrations';
 
-/** Why a metric query can't run on a live data source explore, with what to change. */
+/** Why a metric query can't run on a live source explore, with what to change. */
 export type ApiSourceQueryIssue = {
     code: LiveSourceRefusalCode;
     fieldId: FieldId | null;
@@ -143,7 +147,7 @@ export const getApiSourceCapabilities = (
     apiSource.capabilities ?? getLegacyCapabilities(apiSource);
 
 /**
- * The filter operators a live data source runs on a field: none for a field
+ * The filter operators a live source runs on a field: none for a field
  * it doesn't know, or a metric where it can't filter metrics. The Explore
  * and dashboard filters offer only these; the query check refuses the rest.
  */
@@ -162,10 +166,39 @@ export const getApiSourceFilterOperators = (
     return fieldRule.filterOperators;
 };
 
-/** Whether a live data source runs `feature`; only `native` runs today. */
+/**
+ * Whether a live source query can use `feature`: the API runs it
+ * (`native`), or Lightdash does over the API's rows (`local`).
+ */
 export const isApiSourcePushdownSupported = (
     pushdown: ApiSourcePushdown,
-): boolean => pushdown === 'native';
+): boolean => pushdown !== 'refused';
+
+/**
+ * Bins Lightdash computes over the API's rows: by width, custom ranges or
+ * groups of values. Bins by a number of buckets need the whole table's
+ * range, which a filtered report doesn't have.
+ */
+export const isApiSourceLocalBin = (
+    customDimension: CustomDimension,
+): customDimension is CustomBinDimension =>
+    customDimension.type === CustomDimensionType.BIN &&
+    customDimension.binType !== BinType.FIXED_NUMBER;
+
+/** Custom dimensions the query selects; the rest are only kept with the chart. */
+const getSelectedCustomDimensions = (metricQuery: MetricQuery) =>
+    (metricQuery.customDimensions ?? []).filter(({ id }) =>
+        metricQuery.dimensions.includes(id),
+    );
+
+/** The selected custom dimensions Lightdash bins over the API's rows. */
+export const getApiSourceLocalBins = (
+    apiSource: ApiSourceExplore,
+    metricQuery: MetricQuery,
+): CustomBinDimension[] =>
+    getApiSourceCapabilities(apiSource).pushdown.customDimensions === 'local'
+        ? getSelectedCustomDimensions(metricQuery).filter(isApiSourceLocalBin)
+        : [];
 
 /**
  * Whether a dashboard date zoom can't re-grain the explore: a live data
@@ -207,7 +240,7 @@ const getUnsupportedFeatureIssues = (
     const isRefused = (feature: ApiSourcePushdown) =>
         !isApiSourcePushdownSupported(feature);
     const toFeatureMessage = (name: string) =>
-        `${name} can't run on live data sources yet. Remove them from the query.`;
+        `${name} can't run on live sources yet. Remove them from the query.`;
     const features = [
         {
             isUsed:
@@ -247,7 +280,7 @@ const getUnsupportedFeatureIssues = (
             isUsed: !!context.isPivoted && isRefused(pushdown.pivots),
             code: 'live_source.refused.pivot' as const,
             message:
-                "Pivoted results aren't available from live data sources yet. Remove the pivot to run this query.",
+                "Pivoted results aren't available from live sources yet. Remove the pivot to run this query.",
         },
         {
             // The keywords saved charts store by default ask for no zone in
@@ -259,13 +292,13 @@ const getUnsupportedFeatureIssues = (
                 dates.timezone === 'fixed',
             code: 'live_source.refused.timezone' as const,
             message:
-                'This live data source reports dates in its own time zone. Remove the time zone override to run this query.',
+                'This live source reports dates in its own time zone. Remove the time zone override to run this query.',
         },
         {
             isUsed:
                 !!context.dateZoomGranularity && isRefused(pushdown.dateZoom),
             code: 'live_source.refused.date_zoom' as const,
-            message: "Date zoom isn't available on live data sources yet.",
+            message: "Date zoom isn't available on live sources yet.",
         },
     ];
     return features
@@ -286,6 +319,11 @@ const getQueryDefinedFieldIds = (
             : []),
         ...(isNative(pushdown.customDimensions)
             ? (metricQuery.customDimensions ?? []).map(({ id }) => id)
+            : []),
+        ...(pushdown.customDimensions === 'local'
+            ? (metricQuery.customDimensions ?? [])
+                  .filter(isApiSourceLocalBin)
+                  .map(({ id }) => id)
             : []),
         ...additionalMetrics
             .filter((metric) =>
@@ -319,7 +357,7 @@ const getUnknownFieldIssues = (
         .map((fieldId) => ({
             code: 'live_source.refused.unknown_field',
             fieldId,
-            message: `"${fieldId}" isn't available from this live data source.`,
+            message: `"${fieldId}" isn't available from this live source.`,
         }));
 };
 
@@ -439,7 +477,7 @@ const getFilterIssues = (
                       code: 'live_source.refused.or_group' as const,
                       fieldId: null,
                       message:
-                          'This live data source only combines filters with AND. Replace the OR group with separate queries.',
+                          'This live source only combines filters with AND. Replace the OR group with separate queries.',
                   },
               ]
             : []),
@@ -449,7 +487,7 @@ const getFilterIssues = (
                       code: 'live_source.refused.nested_group' as const,
                       fieldId: null,
                       message:
-                          "This live data source can't nest filter groups. Put every filter in one group.",
+                          "This live source can't nest filter groups. Put every filter in one group.",
                   },
               ]
             : []),
@@ -737,7 +775,7 @@ const getDateRangeIssues = (
                   {
                       code: 'live_source.refused.date_operator' as const,
                       fieldId: dateRange.fieldId,
-                      message: `Live data sources report by day; filter in days or longer, not ${String(unit)}.`,
+                      message: `Live sources report by day; filter in days or longer, not ${String(unit)}.`,
                   },
               ]
             : [];
@@ -797,8 +835,82 @@ const getSizeIssues = (
         .map(({ count, max, noun }) => ({
             code: 'live_source.refused.too_many_fields',
             fieldId: null,
-            message: `This live data source allows at most ${max} ${noun} per query; this one has ${count}.`,
+            message: `This live source allows at most ${max} ${noun} per query; this one has ${count}.`,
         }));
+};
+
+/**
+ * Refuses custom dimensions Lightdash can't bin over the API's rows: custom
+ * SQL, bins by a number of buckets, bins of a field the API can't group by,
+ * and filters on a bin, which the API would have to apply.
+ */
+const getLocalCustomDimensionIssues = (
+    apiSource: ApiSourceExplore,
+    { pushdown }: ApiSourceCapabilities,
+    names: IssueNames,
+    metricQuery: MetricQuery,
+    itemsMap: ItemsMap = {},
+): ApiSourceQueryIssue[] => {
+    if (pushdown.customDimensions !== 'local') return [];
+    // Filters can name a bin the query doesn't select
+    const customDimensions = metricQuery.customDimensions ?? [];
+    const selected = getSelectedCustomDimensions(metricQuery);
+    const binIds = new Set(
+        customDimensions.filter(isApiSourceLocalBin).map(({ id }) => id),
+    );
+    const code = 'live_source.refused.custom_dimension' as const;
+    const filtered = new Set(
+        getFilterFieldIds(metricQuery).filter((fieldId) => binIds.has(fieldId)),
+    );
+    return [
+        ...selected.flatMap((customDimension): ApiSourceQueryIssue[] => {
+            if (customDimension.type === CustomDimensionType.SQL) {
+                return [
+                    {
+                        code,
+                        fieldId: customDimension.id,
+                        message: `Custom SQL dimensions can't run on live sources yet. Remove ${customDimension.name} from the query.`,
+                    },
+                ];
+            }
+            if (customDimension.binType === BinType.FIXED_NUMBER) {
+                return [
+                    {
+                        code,
+                        fieldId: customDimension.id,
+                        message: `${customDimension.name} bins by a number of buckets, which live sources can't run. Bin by width or custom ranges instead.`,
+                    },
+                ];
+            }
+            const { dimensionId } = customDimension;
+            const isGroupable =
+                !!getFieldRule(apiSource, dimensionId) &&
+                !(
+                    Object.hasOwn(itemsMap, dimensionId) &&
+                    isMetricItem(itemsMap[dimensionId])
+                );
+            return isGroupable
+                ? []
+                : [
+                      {
+                          code,
+                          fieldId: customDimension.id,
+                          message: `${customDimension.name} bins ${names.field(customDimension.dimensionId)}, which this live source can't group by.`,
+                      },
+                  ];
+        }),
+        ...[...filtered].map((fieldId) => ({
+            code,
+            fieldId,
+            message: `Filters on custom dimensions can't run on live sources yet. Filter on ${names.field(
+                customDimensions.find(
+                    (customDimension): customDimension is CustomBinDimension =>
+                        customDimension.id === fieldId &&
+                        isApiSourceLocalBin(customDimension),
+                )?.dimensionId ?? fieldId,
+            )} instead.`,
+        })),
+    ];
 };
 
 /** Every reason the API behind `apiSource` can't answer `metricQuery`; empty when it can. */
@@ -818,6 +930,13 @@ export const getApiSourceQueryIssues = (
     ) => getFilterIssues(apiSource, capabilities, names, group, kind);
     return [
         ...getUnsupportedFeatureIssues(capabilities, metricQuery, context),
+        ...getLocalCustomDimensionIssues(
+            apiSource,
+            capabilities,
+            names,
+            metricQuery,
+            context.itemsMap,
+        ),
         ...getUnknownFieldIssues(apiSource, capabilities, metricQuery),
         ...getFieldKindIssues(names, metricQuery, context.itemsMap),
         ...filterIssues(dimensions, 'dimensions'),

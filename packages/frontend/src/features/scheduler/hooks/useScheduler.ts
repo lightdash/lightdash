@@ -1,4 +1,5 @@
 import {
+    PartialFailureType,
     SchedulerJobStatus,
     ThresholdStatus,
     type AnyType,
@@ -9,6 +10,7 @@ import {
     type ApiSchedulersResponse,
     type ApiTestSchedulerResponse,
     type KnexPaginateArgs,
+    type PartialFailure,
     type SchedulerAndTargets,
     type SchedulerRunLog,
     type SchedulerRunStatus,
@@ -30,6 +32,7 @@ import {
     type DestinationType,
     type SchedulerFilters,
 } from './useSchedulerFilters';
+import { invalidateSchedulerState } from './useSchedulersUpdateMutation';
 
 const getScheduler = async (lightdashApi: LightdashApi, uuid: string) =>
     lightdashApi<SchedulerAndTargets>({
@@ -212,7 +215,7 @@ export const getSchedulerJobStatus = async <
         body: undefined,
     });
 
-const sendNowScheduler = async (
+export const sendNowScheduler = async (
     lightdashApi: LightdashApi,
     scheduler: SendNowScheduler,
 ) =>
@@ -254,7 +257,9 @@ export const useSchedulerRuns = ({
     sortBy,
     sortDirection,
     filters,
+    enabled = true,
 }: {
+    enabled?: boolean;
     projectUuid: string;
     paginateArgs?: KnexPaginateArgs;
     searchQuery?: string;
@@ -301,15 +306,17 @@ export const useSchedulerRuns = ({
         },
         keepPreviousData: true,
         refetchOnWindowFocus: false,
-        enabled: !!projectUuid,
+        enabled: enabled && !!projectUuid,
     });
 };
 
+export type SchedulerHistoryScope = { schedulerUuid: string } & (
+    | { resourceType: 'chart' | 'dashboard'; resourceUuid: string }
+    | { resourceType: 'sync' }
+);
 const getResourceSchedulerRuns = async (
     lightdashApi: LightdashApi,
-    resourceType: 'dashboard' | 'chart',
-    resourceUuid: string,
-    schedulerUuid: string,
+    scope: SchedulerHistoryScope,
     paginateArgs: KnexPaginateArgs,
     searchQuery?: string,
     sortBy?: 'scheduledTime' | 'createdAt',
@@ -333,31 +340,26 @@ const getResourceSchedulerRuns = async (
         params.set('destinations', filters.destinations.join(','));
     }
     const base =
-        resourceType === 'dashboard'
-            ? `/dashboards/${resourceUuid}`
-            : `/saved/${resourceUuid}`;
+        scope.resourceType === 'sync'
+            ? `/schedulers/${scope.schedulerUuid}/history`
+            : `${scope.resourceType === 'dashboard' ? '/dashboards' : '/saved'}/${scope.resourceUuid}/schedulers/${scope.schedulerUuid}/runs`;
     return lightdashApi({
-        url: `${base}/schedulers/${schedulerUuid}/runs?${params.toString()}`,
+        url: `${base}?${params}`,
         method: 'GET',
         body: undefined,
-        version: 'v2',
+        version: scope.resourceType === 'sync' ? 'v1' : 'v2',
     }) as unknown as Promise<RunsResponse>;
 };
 
 export const useResourceSchedulerRuns = ({
-    resourceType,
-    resourceUuid,
-    schedulerUuid,
+    scope,
     pageSize = 25,
     searchQuery,
     sortBy,
     sortDirection,
     filters,
-    enabled = true,
 }: {
-    resourceType: 'dashboard' | 'chart';
-    resourceUuid: string;
-    schedulerUuid: string;
+    scope?: SchedulerHistoryScope;
     pageSize?: number;
     searchQuery?: string;
     sortBy?: 'scheduledTime' | 'createdAt';
@@ -366,15 +368,12 @@ export const useResourceSchedulerRuns = ({
         statuses?: SchedulerRunStatus[];
         destinations?: DestinationType[];
     };
-    enabled?: boolean;
 }) => {
     const lightdashApi = useLightdashApi();
     return useInfiniteQuery<RunsResponse, ApiError>({
         queryKey: [
             'resource_scheduler_runs',
-            resourceType,
-            resourceUuid,
-            schedulerUuid,
+            scope,
             pageSize,
             searchQuery,
             sortBy,
@@ -384,9 +383,7 @@ export const useResourceSchedulerRuns = ({
         queryFn: ({ pageParam = 1 }) =>
             getResourceSchedulerRuns(
                 lightdashApi,
-                resourceType,
-                resourceUuid,
-                schedulerUuid,
+                scope!,
                 { page: pageParam as number, pageSize },
                 searchQuery,
                 sortBy,
@@ -400,7 +397,7 @@ export const useResourceSchedulerRuns = ({
         },
         keepPreviousData: true,
         refetchOnWindowFocus: false,
-        enabled: enabled && !!resourceUuid && !!schedulerUuid,
+        enabled: !!scope,
     });
 };
 
@@ -540,12 +537,16 @@ export const pollJobStatus = async (
     );
 };
 
-const useSendNowJobStatus = (jobId: string | undefined) => {
+const useSendNowJobStatus = (
+    jobId: string | undefined,
+    schedulerUuid?: string,
+) => {
     const lightdashApi = useLightdashApi();
     const queryClient = useQueryClient();
     const {
         showToastError,
         showToastInfo,
+        showToastWarning,
         showToastSuccess,
         showToastApiError,
     } = useToaster();
@@ -580,7 +581,25 @@ const useSendNowJobStatus = (jobId: string | undefined) => {
                     });
                 }
                 if (data?.status === SchedulerJobStatus.COMPLETED) {
+                    const failures: PartialFailure[] =
+                        data.details?.partialFailures ?? [];
                     if (
+                        failures.some(
+                            (failure) =>
+                                failure.type ===
+                                PartialFailureType.MISSING_TARGETS,
+                        )
+                    ) {
+                        showToastWarning({
+                            title: 'Delivery skipped. No recipients or destinations are configured.',
+                        });
+                        if (schedulerUuid) {
+                            void invalidateSchedulerState(
+                                queryClient,
+                                schedulerUuid,
+                            );
+                        }
+                    } else if (
                         data.details?.thresholdStatus ===
                         ThresholdStatus.NOT_MET
                     ) {
@@ -737,6 +756,7 @@ export const useSendNowSchedulerByUuid = (schedulerUuid: string) => {
 
     const { data: scheduledDeliveryJobStatus } = useSendNowJobStatus(
         sendNowMutation.data?.jobId,
+        schedulerUuid,
     );
 
     const isLoading = useMemo(

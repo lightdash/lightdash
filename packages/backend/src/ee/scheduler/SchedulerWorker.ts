@@ -4,6 +4,7 @@ import {
     getErrorMessage,
     getManagedAgentScheduleCron,
     isSchedulerTaskName,
+    JobPriority,
     PersistentDownloadFileAccessMode,
     SCHEDULER_TASKS,
     SchedulerJobStatus,
@@ -26,7 +27,7 @@ import { TypedEETaskList } from '../../scheduler/types';
 import { type JiraAppService } from '../../services/JiraAppService/JiraAppService';
 import { type LinearAppService } from '../../services/LinearAppService/LinearAppService';
 import { type IncrementalCompileResult } from '../../services/ProjectService/ProjectService';
-import { toFailedScan } from '../../services/QuerySourceService/live/integrations/postHog/model';
+import { toFailedScan } from '../../services/QuerySourceService/live/integrations/postHog/catalog';
 import { type AiAgentReviewClassifierModel } from '../models/AiAgentReviewClassifierModel';
 import { type AiAgentReviewNotificationModel } from '../models/AiAgentReviewNotificationModel';
 import { type AiOrganizationSettingsModel } from '../models/AiOrganizationSettingsModel';
@@ -38,7 +39,6 @@ import {
 import { type McpToolCallModel } from '../models/McpToolCallModel';
 import { type ScimRequestLogModel } from '../models/ScimRequestLogModel';
 import { AiAgentAdminService } from '../services/AiAgentAdminService';
-import { AiAgentMemoryService } from '../services/AiAgentMemoryService/AiAgentMemoryService';
 import { AiAgentReviewClassifierService } from '../services/AiAgentReviewClassifierService';
 import { type AiAgentReviewNotificationService } from '../services/AiAgentReviewNotificationService';
 import { AiAgentService } from '../services/AiAgentService/AiAgentService';
@@ -71,12 +71,6 @@ const AI_AGENT_REVIEW_REMEDIATION_RUN_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes
 const DATA_APP_INVESTIGATE_TIMEOUT_MS = 3 * 60 * 1000; // 3 minutes
 const AI_AGENT_REVIEW_CLASSIFIER_TIMEOUT_MS = 2 * 60 * 1000; // 2 minutes
 const AI_AGENT_REVIEW_WRITEBACK_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
-const AI_AGENT_MEMORY_LLM_TIMEOUT_MS = 4 * 60 * 1000; // 4 minutes
-const AI_AGENT_MEMORY_DISTILL_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
-const AI_AGENT_MEMORY_SWEEP_TIMEOUT_MS = 5 * 60 * 1000; // 5 minutes
-// Two curator attempts at the per-call ceiling, plus reads and the apply.
-const AI_AGENT_MEMORY_CONSOLIDATE_LLM_TIMEOUT_MS = 25 * 60 * 1000; // 25 minutes
-const AI_AGENT_MEMORY_CONSOLIDATE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 const APP_GENERATE_TIMEOUT_MS = 60 * 60 * 1000; // 60 minutes
 const AI_WRITEBACK_TIMEOUT_MS = 30 * 60 * 1000;
 const EXTERNAL_SOURCE_INGEST_TIMEOUT_MS = 30 * 60 * 1000;
@@ -91,7 +85,6 @@ type CommercialSchedulerWorkerArguments = SchedulerWorkerArguments & {
     semanticStudioCheckoutService: SemanticStudioCheckoutService;
     incrementalDbtCompileService: IncrementalDbtCompileService;
     dataAppAnalysisService: DataAppAnalysisService;
-    aiAgentMemoryService: AiAgentMemoryService;
     aiWritebackService: AiWritebackService;
     aiDeepResearchService: AiDeepResearchService;
     aiAgentReviewClassifierService: AiAgentReviewClassifierService;
@@ -185,8 +178,6 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
 
     protected readonly dataAppAnalysisService: DataAppAnalysisService;
 
-    protected readonly aiAgentMemoryService: AiAgentMemoryService;
-
     protected readonly aiWritebackService: AiWritebackService;
 
     protected readonly aiDeepResearchService: AiDeepResearchService;
@@ -255,7 +246,6 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
         this.semanticStudioCheckoutService = args.semanticStudioCheckoutService;
         this.incrementalDbtCompileService = args.incrementalDbtCompileService;
         this.dataAppAnalysisService = args.dataAppAnalysisService;
-        this.aiAgentMemoryService = args.aiAgentMemoryService;
         this.aiWritebackService = args.aiWritebackService;
         this.aiDeepResearchService = args.aiDeepResearchService;
         this.aiAgentReviewClassifierService =
@@ -330,7 +320,11 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                 // and a rollback is repaired the same way.
                 task: EE_SCHEDULER_TASKS.REBUILD_OUTDATED_API_SOURCE_EXPLORES,
                 pattern: '*/15 * * * *',
-                options: { backfillPeriod: 0, maxAttempts: 1 },
+                options: {
+                    backfillPeriod: 0,
+                    maxAttempts: 1,
+                    priority: JobPriority.LOW,
+                },
             },
             {
                 task: EE_SCHEDULER_TASKS.SWEEP_UNCLAIMED_AI_THREAD_FILES,
@@ -391,14 +385,6 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                 },
             },
             {
-                task: EE_SCHEDULER_TASKS.SWEEP_AI_AGENT_MEMORY_THREADS,
-                pattern: '0 */3 * * *',
-                options: {
-                    backfillPeriod: 6 * 60 * 60 * 1000,
-                    maxAttempts: 1,
-                },
-            },
-            {
                 task: EE_SCHEDULER_TASKS.SWEEP_MOBILE_PUSH_LIVE_ACTIVITIES,
                 pattern: '*/2 * * * *',
                 options: {
@@ -407,18 +393,18 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                 },
             },
             {
-                task: EE_SCHEDULER_TASKS.CONSOLIDATE_AI_AGENT_MEMORIES,
-                pattern: '30 1 * * *', // 01:30 UTC daily
-                options: {
-                    backfillPeriod: 24 * 60 * 60 * 1000, // 24 hours
-                    maxAttempts: 1,
-                },
-            },
-            {
                 task: EE_SCHEDULER_TASKS.CLEAN_MCP_TOOL_CALLS,
                 pattern: '45 0 * * *', // 00:45 UTC daily
                 options: {
                     backfillPeriod: 24 * 3600 * 1000, // 24 hours in ms
+                    maxAttempts: 3,
+                },
+            },
+            {
+                task: EE_SCHEDULER_TASKS.SUMMARIZE_QUERY_USAGE,
+                pattern: '5 1 * * *', // 01:05 UTC daily, after the midnight Autopilot runs
+                options: {
+                    backfillPeriod: 24 * 3600 * 1000,
                     maxAttempts: 3,
                 },
             },
@@ -554,6 +540,13 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                     `MCP tool call cleanup completed. Records deleted: ${deleted}; session client info deleted: ${deletedSessionClientInfo}`,
                 );
             },
+            [EE_SCHEDULER_TASKS.SUMMARIZE_QUERY_USAGE]: async () => {
+                const { writtenDays, deletedDays } =
+                    await this.managedAgentService.summarizeDailyQueryUsage();
+                Logger.info(
+                    `Query usage summary completed. Days written: ${writtenDays.join(', ') || 'none'}; days past retention deleted: ${deletedDays}`,
+                );
+            },
             [EE_SCHEDULER_TASKS.CLEAN_RATE_COUNTERS]: async () => {
                 // One clock for both tables so their windows line up.
                 const now = new Date();
@@ -578,7 +571,7 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                         cutoff,
                     );
                 Logger.info(
-                    `Live data source rate-limit cleanup completed. Rows deleted: ${deleted}`,
+                    `Live source rate-limit cleanup completed. Rows deleted: ${deleted}`,
                 );
             },
             [EE_SCHEDULER_TASKS.CLEAN_DATA_APP_ANALYSES]: async (
@@ -1174,7 +1167,7 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                         await this.externalConnectionService.rebuildOutdatedApiSourceExplores();
                     if (rebuilt > 0 || failed > 0) {
                         Logger.info(
-                            `Rebuilt ${rebuilt} live data sources after a code change; ${failed} failed`,
+                            `Rebuilt ${rebuilt} live sources after a code change; ${failed} failed`,
                         );
                     }
                 },
@@ -1336,109 +1329,14 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
             [EE_SCHEDULER_TASKS.SWEEP_STALE_AI_EVAL_RUNS]: async () => {
                 await this.aiAgentService.sweepStaleEvalRuns();
             },
-            [EE_SCHEDULER_TASKS.SWEEP_AI_AGENT_MEMORY_THREADS]: async (
-                payload,
-                helpers,
-            ) => {
-                await tryJobOrTimeout(
-                    SchedulerClient.processJob(
-                        EE_SCHEDULER_TASKS.SWEEP_AI_AGENT_MEMORY_THREADS,
-                        helpers.job.id,
-                        helpers.job.run_at,
-                        payload,
-                        async () => {
-                            await this.aiAgentMemoryService.sweep();
-                        },
-                    ),
-                    helpers.job,
-                    AI_AGENT_MEMORY_SWEEP_TIMEOUT_MS,
-                );
-            },
-            [EE_SCHEDULER_TASKS.AI_AGENT_MEMORY_DISTILL]: async (
-                payload,
-                helpers,
-            ) => {
-                const controller = new AbortController();
-                const abortSignal = AbortSignal.any([
-                    controller.signal,
-                    AbortSignal.timeout(AI_AGENT_MEMORY_LLM_TIMEOUT_MS),
-                ]);
-                const distillPromise = SchedulerClient.processJob(
-                    EE_SCHEDULER_TASKS.AI_AGENT_MEMORY_DISTILL,
-                    helpers.job.id,
-                    helpers.job.run_at,
-                    payload,
-                    async () => {
-                        await this.aiAgentMemoryService.distillThread(
-                            payload,
-                            abortSignal,
-                        );
-                    },
-                );
-                await tryJobOrTimeout(
-                    distillPromise,
-                    helpers.job,
-                    AI_AGENT_MEMORY_DISTILL_TIMEOUT_MS,
-                    async (_job, error) => {
-                        controller.abort(error);
-                        await distillPromise;
-                    },
-                );
-            },
-            [EE_SCHEDULER_TASKS.CONSOLIDATE_AI_AGENT_MEMORIES]: async (
-                payload,
-                helpers,
-            ) => {
-                await tryJobOrTimeout(
-                    SchedulerClient.processJob(
-                        EE_SCHEDULER_TASKS.CONSOLIDATE_AI_AGENT_MEMORIES,
-                        helpers.job.id,
-                        helpers.job.run_at,
-                        payload,
-                        async () => {
-                            // Retire first, so the curator selects from the
-                            // cleaned corpus.
-                            await this.aiAgentMemoryService.sweepUnresolvedObjectMemories();
-                            await this.aiAgentMemoryService.sweepConsolidationPartitions();
-                        },
-                    ),
-                    helpers.job,
-                    AI_AGENT_MEMORY_SWEEP_TIMEOUT_MS,
-                );
-            },
-            [EE_SCHEDULER_TASKS.CONSOLIDATE_AI_AGENT_MEMORY_PARTITION]: async (
-                payload,
-                helpers,
-            ) => {
-                const controller = new AbortController();
-                const abortSignal = AbortSignal.any([
-                    controller.signal,
-                    AbortSignal.timeout(
-                        AI_AGENT_MEMORY_CONSOLIDATE_LLM_TIMEOUT_MS,
-                    ),
-                ]);
-                const consolidatePromise = SchedulerClient.processJob(
-                    EE_SCHEDULER_TASKS.CONSOLIDATE_AI_AGENT_MEMORY_PARTITION,
-                    helpers.job.id,
-                    helpers.job.run_at,
-                    payload,
-                    async () => {
-                        await this.aiAgentMemoryService.consolidateScheduledPartition(
-                            payload,
-                            abortSignal,
-                        );
-                    },
-                );
-                await tryJobOrTimeout(
-                    consolidatePromise,
-                    helpers.job,
-                    AI_AGENT_MEMORY_CONSOLIDATE_TIMEOUT_MS,
-                    async (_job, error) => {
-                        controller.abort(error);
-                        await consolidatePromise;
-                    },
-                );
-            },
+            // Drain queued memory jobs from older releases during rollout.
+            [EE_SCHEDULER_TASKS.SWEEP_AI_AGENT_MEMORY_THREADS]: async () =>
+                undefined,
+            [EE_SCHEDULER_TASKS.AI_AGENT_MEMORY_DISTILL]: async () => undefined,
+            [EE_SCHEDULER_TASKS.CONSOLIDATE_AI_AGENT_MEMORIES]: async () =>
+                undefined,
+            [EE_SCHEDULER_TASKS.CONSOLIDATE_AI_AGENT_MEMORY_PARTITION]:
+                async () => undefined,
             [EE_SCHEDULER_TASKS.SEND_REVIEW_NOTIFICATION]: async (payload) => {
                 await sendReviewNotification({
                     siteUrl: this.lightdashConfig.siteUrl,

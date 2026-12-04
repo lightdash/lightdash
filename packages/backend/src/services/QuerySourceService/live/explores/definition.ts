@@ -33,6 +33,8 @@ type ApiSourceFieldDefinition = {
     /** Stable within the explore: saved charts reference it forever, so never rename it. */
     name: string;
     apiName: string;
+    /** The key of the catalog column the field reads, for integrations with a catalog. */
+    column?: string;
     label: string;
     description?: string;
     filterOperators: FilterOperator[];
@@ -78,6 +80,8 @@ export type LiveExploreDefinition = {
      * rename.
      */
     name: string;
+    /** The catalog table the explore reads, for integrations with a catalog. */
+    table?: string;
     /**
      * The vendor's stable id of what the explore reads, e.g. Salesforce
      * `Invoice__c`, when a request needs it. The built explore carries it
@@ -109,7 +113,7 @@ export type LiveExploreDefinition = {
     }[];
 };
 
-/** Builds a live data source explore whose field ids are `<exploreName>_<field name>`. */
+/** Builds a live source explore whose field ids are `<exploreName>_<field name>`. */
 export const buildLiveExplore = ({
     definition,
     exploreName,
@@ -175,32 +179,28 @@ export const buildLiveExplore = ({
             groups: [baseDimension?.label ?? dimension.timeInterval.base],
         };
     };
-    const dimensions = definition.dimensions.map(
-        (dimension): Dimension => ({
-            ...base,
-            fieldType: FieldType.DIMENSION,
-            name: dimension.name,
-            label: dimension.label,
-            description: dimension.description,
-            type: dimension.type,
-            sql: toSql(dimension),
-            ...toCuratedProperties(dimension),
-            ...toTimeIntervalProperties(dimension),
-        }),
-    );
-    const metrics = definition.metrics.map(
-        (metric): Metric => ({
-            ...base,
-            fieldType: FieldType.METRIC,
-            name: metric.name,
-            label: metric.label,
-            description: metric.description,
-            type: metric.type,
-            sql: toSql(metric),
-            ...(metric.format ? { format: metric.format } : {}),
-            ...toCuratedProperties(metric),
-        }),
-    );
+    const dimensions = definition.dimensions.map((dimension): Dimension => ({
+        ...base,
+        fieldType: FieldType.DIMENSION,
+        name: dimension.name,
+        label: dimension.label,
+        description: dimension.description,
+        type: dimension.type,
+        sql: toSql(dimension),
+        ...toCuratedProperties(dimension),
+        ...toTimeIntervalProperties(dimension),
+    }));
+    const metrics = definition.metrics.map((metric): Metric => ({
+        ...base,
+        fieldType: FieldType.METRIC,
+        name: metric.name,
+        label: metric.label,
+        description: metric.description,
+        type: metric.type,
+        sql: toSql(metric),
+        ...(metric.format ? { format: metric.format } : {}),
+        ...toCuratedProperties(metric),
+    }));
     const toFieldId = (name: string) => getItemId({ table: exploreName, name });
     const fields = [...definition.dimensions, ...definition.metrics];
 
@@ -334,12 +334,12 @@ export const getLiveRequestLimit = (
 
 export type LivePeriodFormat = 'iso_week' | 'year_month' | 'year';
 
-/** The explore's live data source rules; fails for any other explore. */
+/** The explore's live source rules; fails for any other explore. */
 export const getLiveExplore = (explore: Explore): ApiSourceExplore => {
     const { apiSource } = explore;
     if (explore.type !== ExploreType.API_SOURCE || !apiSource) {
         throw new ParameterError(
-            `"${explore.name}" isn't a live data source explore`,
+            `"${explore.name}" isn't a live source explore`,
         );
     }
     return apiSource;
@@ -430,7 +430,7 @@ export const getApiName = (apiSource: ApiSourceExplore, fieldId: FieldId) => {
         : undefined;
     if (!rule) {
         throw new ParameterError(
-            `"${fieldId}" isn't available from this live data source.`,
+            `"${fieldId}" isn't available from this live source.`,
         );
     }
     return rule.apiName;

@@ -3,6 +3,7 @@ import {
     getErrorMessage,
     getSchedulerUuid,
     isSchedulerTaskName,
+    JobPriority,
     SCHEDULER_TASKS,
     SchedulerJobStatus,
     sleep,
@@ -63,7 +64,7 @@ import schedulerWorkerEventEmitter from './SchedulerWorkerEventEmitter';
 import { SchedulerWorkerHealth } from './SchedulerWorkerHealth';
 import { TypedTaskList } from './types';
 
-/** The live data source call log, which only commercial builds have. */
+/** The live source call log, which only commercial builds have. */
 type ApiSourceCallLog = {
     cleanupApiSourceCalls: (
         cutoffDate: Date,
@@ -943,6 +944,7 @@ export class SchedulerWorker extends SchedulerTask {
                 options: {
                     backfillPeriod: 24 * 3600 * 1000, // 24 hours in ms
                     maxAttempts: 3,
+                    priority: JobPriority.LOW,
                 },
             },
             {
@@ -976,6 +978,7 @@ export class SchedulerWorker extends SchedulerTask {
                     queueName: 'clean-expired-previews',
                     backfillPeriod: 2 * 3600 * 1000, // 2 hours in ms
                     maxAttempts: 3,
+                    priority: JobPriority.LOW,
                 },
             },
             ...(this.lightdashConfig.usageEvents.enabled &&
@@ -990,6 +993,7 @@ export class SchedulerWorker extends SchedulerTask {
                               // Let the next nightly run catch up instead of retrying
                               // expensive compaction during business hours.
                               maxAttempts: 1,
+                              priority: JobPriority.LOW,
                           },
                       },
                   ]
@@ -1082,14 +1086,25 @@ export class SchedulerWorker extends SchedulerTask {
 
     protected getFullTaskList(): TypedTaskList {
         return {
+            [SCHEDULER_TASKS.HANDLE_NOTIFICATION_EVENT]: async (payload) => {
+                await this.notificationsService.handleEvent(payload);
+            },
+            [SCHEDULER_TASKS.NOTIFY_SCHEDULER_PAUSE_IN_APP]: async (
+                payload,
+            ) => {
+                await this.schedulerService.deliverSchedulerNotice({
+                    ...payload,
+                    channel: 'inApp',
+                });
+            },
             [SCHEDULER_TASKS.NOTIFY_SHEETS_PAUSE_IN_APP]: async (payload) => {
-                await this.schedulerService.deliverSheetsFailureNotice({
+                await this.schedulerService.deliverSchedulerNotice({
                     ...payload,
                     channel: 'inApp',
                 });
             },
             [SCHEDULER_TASKS.NOTIFY_SHEETS_FAILURE]: async (payload) => {
-                await this.schedulerService.deliverSheetsFailureNotice(payload);
+                await this.schedulerService.deliverSchedulerNotice(payload);
             },
             [SCHEDULER_TASKS.GENERATE_DAILY_JOBS]: async () => {
                 const currentDateStartOfDay = moment()
@@ -1204,6 +1219,7 @@ export class SchedulerWorker extends SchedulerTask {
                                 helpers.job.run_at,
                                 payload,
                                 isFinalAttempt,
+                                helpers.job.created_at,
                             );
                         },
                     ),
@@ -1557,7 +1573,7 @@ export class SchedulerWorker extends SchedulerTask {
                                 schedulerUuid: payload.schedulerUuid,
                                 jobId: job.id,
                                 scheduledTime: job.run_at,
-                                jobGroup: payload.jobGroup,
+                                jobGroup: payload.jobGroup ?? job.id,
                                 targetType: 'gsheets',
                                 status: SchedulerJobStatus.ERROR,
                                 details: {
@@ -1571,6 +1587,7 @@ export class SchedulerWorker extends SchedulerTask {
                     );
                 } catch (e) {
                     if (!(e instanceof SchedulerDeliveryError)) throw e;
+                    if (payload.scheduler) throw e.cause;
 
                     const { policy } = e;
                     if (policy.type === 'pauseImmediately') {
@@ -1608,7 +1625,7 @@ export class SchedulerWorker extends SchedulerTask {
                         if (failureAction !== SheetsFailureAction.WARN_ONLY)
                             return;
                         await this.schedulerService
-                            .deliverSheetsFailureNotice({
+                            .deliverSchedulerNotice({
                                 schedulerUuid: payload.schedulerUuid,
                                 channel: 'inApp',
                                 event: {
@@ -2262,7 +2279,7 @@ export class SchedulerWorker extends SchedulerTask {
                     `Agent action log cleanup completed. Total records deleted: ${actionCleanup.totalDeleted} in ${actionCleanup.batchCount} batches`,
                 );
 
-                // Live data source calls expire with the queries they belong to
+                // Live source calls expire with the queries they belong to
                 if (this.apiSourceCallLog) {
                     const callCleanup =
                         await this.apiSourceCallLog.cleanupApiSourceCalls(
@@ -2270,11 +2287,11 @@ export class SchedulerWorker extends SchedulerTask {
                             cleanupOptions,
                         );
                     Logger.info(
-                        `Live data source call log cleanup completed. Total records deleted: ${callCleanup.totalDeleted} in ${callCleanup.batchCount} batches`,
+                        `Live source call log cleanup completed. Total records deleted: ${callCleanup.totalDeleted} in ${callCleanup.batchCount} batches`,
                     );
                     if (!callCleanup.completed) {
                         Logger.warn(
-                            `Live data source call log cleanup stopped before clearing the retention backlog; the rest older than ${cutoffDate.toISOString()} goes in later runs`,
+                            `Live source call log cleanup stopped before clearing the retention backlog; the rest older than ${cutoffDate.toISOString()} goes in later runs`,
                         );
                     }
                 }

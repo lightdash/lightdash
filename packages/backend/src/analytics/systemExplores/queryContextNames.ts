@@ -10,7 +10,7 @@ export const queryContextNames: Record<QueryExecutionContext, string> = {
     [QueryExecutionContext.CHART]: 'Chart view',
     [QueryExecutionContext.CHART_HISTORY]: 'Chart history',
     [QueryExecutionContext.SQL_CHART]: 'SQL chart view',
-    [QueryExecutionContext.COMPOSER_CHART_VIEW]: 'Composer chart view',
+    [QueryExecutionContext.COMPOSER_CHART_VIEW]: 'Fusion query view',
     [QueryExecutionContext.SQL_RUNNER]: 'SQL runner',
     [QueryExecutionContext.VIEW_UNDERLYING_DATA]: 'View underlying data',
     [QueryExecutionContext.ALERT]: 'Alert',
@@ -40,7 +40,7 @@ export const queryContextNames: Record<QueryExecutionContext, string> = {
     [QueryExecutionContext.PRE_AGGREGATE_MATERIALIZATION]:
         'Pre-aggregate build',
     // SQL run over the results of other queries
-    [QueryExecutionContext.COMPOSE_SQL_RUNNER]: 'Compose SQL query',
+    [QueryExecutionContext.COMPOSE_SQL_RUNNER]: 'Fusion query engine SQL',
     [QueryExecutionContext.PYTHON_RUNNER]: 'Python runner',
     [QueryExecutionContext.MULTI_SOURCE_QUERY]: 'Multi-source query',
     // A few sample rows of a chart, read while a data app is being generated

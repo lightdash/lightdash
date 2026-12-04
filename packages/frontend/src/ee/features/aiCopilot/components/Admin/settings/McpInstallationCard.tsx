@@ -4,6 +4,7 @@ import { type ReactNode } from 'react';
 import CodeBlock from '../../../../../../components/common/CodeBlock/CodeBlock';
 import MantineIcon from '../../../../../../components/common/MantineIcon';
 import { SettingsCard } from '../../../../../../components/common/Settings/SettingsCard';
+import { DemoReadOnly } from '../../../../../../features/demoMode/DemoReadOnly';
 import useApp from '../../../../../../providers/App/useApp';
 import ClaudeIcon from '../../../../../../svgs/anthropic.svg?react';
 import ClaudeCodeIcon from '../../../../../../svgs/claude-code.svg?react';
@@ -197,44 +198,50 @@ export const McpInstallationCard = () => {
                 </Box>
                 {clients.map((client) => (
                     <Tabs.Panel key={client.id} value={client.id} pt="md">
-                        <Stack gap="md">
-                            <List
-                                type="ordered"
-                                spacing="xs"
-                                size="sm"
-                                classNames={{
-                                    itemWrapper: classes.step,
-                                    itemLabel: classes.stepLabel,
-                                }}
-                            >
-                                {client.steps.map((step, index) => (
-                                    <List.Item key={index}>
-                                        <Stack gap="xs">
-                                            <Text size="sm">{step.text}</Text>
-                                            {step.code && (
-                                                <CodeBlock
-                                                    code={step.code}
-                                                    language={step.language}
-                                                    copyLabel={`Copy ${client.name} configuration`}
-                                                />
-                                            )}
-                                        </Stack>
-                                    </List.Item>
-                                ))}
-                            </List>
-                            <Text fz="xs" c="dimmed">
-                                For more details, see the{' '}
-                                <Anchor
-                                    href={client.docsUrl}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    fz="xs"
+                        {/* The client tabs stay usable on the public demo;
+                            only the steps inside are read-only there. */}
+                        <DemoReadOnly>
+                            <Stack gap="md">
+                                <List
+                                    type="ordered"
+                                    spacing="xs"
+                                    size="sm"
+                                    classNames={{
+                                        itemWrapper: classes.step,
+                                        itemLabel: classes.stepLabel,
+                                    }}
                                 >
-                                    {client.name} MCP documentation
-                                </Anchor>
-                                .
-                            </Text>
-                        </Stack>
+                                    {client.steps.map((step, index) => (
+                                        <List.Item key={index}>
+                                            <Stack gap="xs">
+                                                <Text size="sm">
+                                                    {step.text}
+                                                </Text>
+                                                {step.code && (
+                                                    <CodeBlock
+                                                        code={step.code}
+                                                        language={step.language}
+                                                        copyLabel={`Copy ${client.name} configuration`}
+                                                    />
+                                                )}
+                                            </Stack>
+                                        </List.Item>
+                                    ))}
+                                </List>
+                                <Text fz="xs" c="dimmed">
+                                    For more details, see the{' '}
+                                    <Anchor
+                                        href={client.docsUrl}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        fz="xs"
+                                    >
+                                        {client.name} MCP documentation
+                                    </Anchor>
+                                    .
+                                </Text>
+                            </Stack>
+                        </DemoReadOnly>
                     </Tabs.Panel>
                 ))}
             </Tabs>

@@ -4,7 +4,8 @@ import {
 } from '@lightdash/common';
 import { Box, Group, Menu, Text } from '@mantine/core';
 import { IconRefresh } from '@tabler/icons-react';
-import { type FC, type ReactNode } from 'react';
+import { useContext, type FC, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import MantineIcon from '../../components/common/MantineIcon';
 import { DraftDevelopmentBar } from './SemanticLayerDraft';
 import {
@@ -12,6 +13,7 @@ import {
     type StudioPullRequest,
 } from './studioChange';
 import { DraftPickerMenu, StudioCheckoutPicker } from './StudioCheckoutPicker';
+import { StudioRefreshItems } from './StudioRefresh';
 import { type StudioStage } from './studioStage';
 import { StudioStageLine } from './StudioStageLine';
 import { type DbtToolbarSelection } from './useDbtChangeSelection';
@@ -22,6 +24,7 @@ import {
 import { useCheckoutCompile } from './useStudioCheckout';
 import classes from './WorkbenchView.module.css';
 import { type Pane } from './workbenchWorkflows';
+import { WorkspaceSlotsContext } from './workspaceState';
 
 export type ToolbarProps = {
     projectUuid: string;
@@ -52,27 +55,47 @@ const ToolbarLayout: FC<{
     changeUrl: string | null;
     actions: ReactNode;
     children: ReactNode;
-}> = ({ picker, stage, changeUrl, actions, children }) => (
-    <>
-        {picker ? (
-            <Group
-                gap="xs"
-                wrap="nowrap"
-                miw={0}
-                className={classes.toolbarChange}
-            >
-                {picker}
-                {stage ? (
-                    <StudioStageLine stage={stage} href={changeUrl} />
-                ) : null}
-            </Group>
-        ) : null}
+}> = ({ picker, stage, changeUrl, actions, children }) => {
+    const slots = useContext(WorkspaceSlotsContext);
+    const status = (
+        <>
+            {picker ? (
+                <Group
+                    gap="xs"
+                    wrap="nowrap"
+                    miw={0}
+                    className={classes.toolbarChange}
+                >
+                    {picker}
+                    {stage ? (
+                        <StudioStageLine stage={stage} href={changeUrl} />
+                    ) : null}
+                </Group>
+            ) : null}
+        </>
+    );
+    const end = (
         <Group gap="xs" wrap="nowrap" miw={0} ml="auto">
             {actions}
             {children}
         </Group>
-    </>
-);
+    );
+    // With the bar gone, its halves render where the sidebar offers them
+    if (slots) {
+        return (
+            <>
+                {slots.status ? createPortal(status, slots.status) : null}
+                {slots.actions ? createPortal(end, slots.actions) : null}
+            </>
+        );
+    }
+    return (
+        <>
+            {status}
+            {end}
+        </>
+    );
+};
 
 export const DraftToolbar: FC<ToolbarProps> = ({
     projectUuid,
@@ -87,16 +110,19 @@ export const DraftToolbar: FC<ToolbarProps> = ({
 }) => (
     <ToolbarLayout
         picker={
-            // Nothing is published before the first model, so there is nothing to switch between
-            canEditModels && pane !== 'buildFirst' ? (
+            canEditModels ? (
                 <StudioCheckoutPicker
                     projectUuid={projectUuid}
                     onShowChanges={onShowChanges}
                 />
             ) : null
         }
-        // The bar says how an open draft is doing, so the pill shows only once it ends.
-        stage={stage && stage.step !== 'proposed' ? stage : null}
+        // The sidebar says how an open draft is doing once it ends; a change's own page says it in its header
+        stage={
+            stage && stage.step !== 'proposed' && pane !== 'changeSummary'
+                ? stage
+                : null
+        }
         changeUrl={changeUrl}
         actions={
             // A checked-out draft keeps its actions on every tab; a draft's own page carries them in its header.
@@ -211,6 +237,7 @@ export const DbtToolbar: FC<ToolbarProps> = ({
                             </>
                         ) : null
                     }
+                    footer={<StudioRefreshItems projectUuid={projectUuid} />}
                     onPublished={pickLive}
                     onPick={(id) => {
                         const target = myOpenChanges.find(

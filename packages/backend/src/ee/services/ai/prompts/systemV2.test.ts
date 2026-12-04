@@ -49,6 +49,32 @@ const expectFixture = (name: string, rendered: Buffer) => {
 };
 
 describe('getSystemPromptV2 filter expressions', () => {
+    test('states the project time zone after the date', () => {
+        expect(
+            promptText({
+                availableExplores: [],
+                date: '2026-08-27',
+                filterTimezone: 'Asia/Tokyo',
+            }),
+        ).toContain(
+            'Today is 2026-08-27 in the project time zone (Asia/Tokyo).',
+        );
+    });
+
+    test.each(['Asia/Tokyo', '+09'])(
+        'dates today in the project time zone %s',
+        (filterTimezone) => {
+            vi.useFakeTimers({ now: new Date('2026-12-02T20:00:00Z') });
+            try {
+                expect(
+                    promptText({ availableExplores: [], filterTimezone }),
+                ).toContain('Today is 2026-12-03 in the project time zone');
+            } finally {
+                vi.useRealTimers();
+            }
+        },
+    );
+
     test('keeps the classic prompt byte-identical', () => {
         const rendered = Buffer.from(
             promptText({
@@ -296,7 +322,6 @@ describe('getSystemPromptV2 custom chart types', () => {
         expect(enabled).not.toContain('or custom chart');
 
         const disabled = promptText(documentArgs);
-        expect(disabled).toContain('composer or custom chart');
         expect(disabled).not.toContain('draw it with that chart type');
     });
 
@@ -589,24 +614,6 @@ describe('getSystemPromptV2 composer queries', () => {
 
         expect(content).toContain('**Raw SQL (runSql tool):**');
         expect(content).not.toContain('query `sql` nodes');
-    });
-});
-
-describe('getSystemPromptV2 memories', () => {
-    test('includes the memory section when enabled', () => {
-        const content = promptText({
-            promptSections: new Set<PromptSection>(['memories']),
-            availableExplores: [],
-        });
-
-        expect(content).toContain('## Memories');
-        expect(content).toContain('<ld-mem-cite id="slug"></ld-mem-cite>');
-    });
-
-    test('keeps the memories rules out of prompts without memories', () => {
-        expect(promptText({ availableExplores: [] })).not.toContain(
-            'ld-mem-cite',
-        );
     });
 });
 

@@ -6,6 +6,7 @@ import {
     TimeFrames,
     type DashboardParameterControl,
     type DashboardTile,
+    type EmbedDashboard,
     type ParameterDefinitions,
 } from '@lightdash/common';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
@@ -117,6 +118,10 @@ type Setup = {
     activeTabUuid?: string;
     /** A control "Add" would open, behind a button. */
     added?: NewParameterControl;
+    /** An embed token's parameter values. */
+    tokenValues?: Record<string, string | string[]>;
+    /** Saved controls (default), or filled from the tiles. */
+    isSaved?: boolean;
 };
 
 const AddButton: FC<{ entry: NewParameterControl }> = ({ entry }) => {
@@ -135,11 +140,23 @@ const setup = ({
     groupClassName,
     tileChartSavedParameters = {},
     added,
+    tokenValues,
+    isSaved = true,
 }: Setup) => {
     const store = createDashboardTestStore({
         isEditMode: !isViewer,
         parameterDefinitions,
         tileChartSavedParameters,
+        ...(tokenValues && {
+            source: {
+                embedDashboard: {
+                    parameterInteractivity: {
+                        enabled: true,
+                        values: tokenValues,
+                    },
+                } as EmbedDashboard,
+            },
+        }),
     });
     markTilesRun(store, references);
     seedDashboardEditState(store, {
@@ -154,7 +171,7 @@ const setup = ({
     store.dispatch(
         dashboardParametersActions.syncParameterControls({
             controls,
-            isSaved: true,
+            isSaved,
         }),
     );
     const user = userEvent.setup();
@@ -873,6 +890,96 @@ describe('ParameterPills', () => {
             expect(pill('region')).toHaveFocus();
         });
 
+        it("a viewer's clear with no value by name drops the pick, so the control follows its saved value", async () => {
+            const { store, user } = setup({
+                controls: [control('region', { value: 'EMEA' })],
+                isViewer: true,
+            });
+            store.dispatch(
+                dashboardParametersActions.setParameterControlPick({
+                    id: 'region',
+                    value: 'APAC',
+                }),
+            );
+            await user.click(pill('region'));
+            await user.click(
+                screen.getByRole('button', { name: 'Clear parameter' }),
+            );
+            await user.click(screen.getByRole('button', { name: 'Apply' }));
+            expect(store.getState().parameters.parameterControlPicks).toEqual(
+                {},
+            );
+        });
+
+        it.each([
+            ['the dashboard value', undefined, { region: 'EMEA' }],
+            ["the embed token's value", { region: 'AMER' }, {}],
+            ["the embed token's empty value", { region: [] }, {}],
+        ])(
+            "a viewer's clear goes back to %s",
+            async (_, tokenValues, picks) => {
+                const { store, user } = setup({
+                    controls: [control('region', { value: 'EMEA' })],
+                    isViewer: true,
+                    tokenValues,
+                });
+                store.dispatch(
+                    dashboardParametersActions.setParameterPicks({
+                        region: 'AMER',
+                    }),
+                );
+                store.dispatch(
+                    dashboardParametersActions.setParameterControlPick({
+                        id: 'region',
+                        value: 'APAC',
+                    }),
+                );
+                await user.click(pill('region'));
+                await user.click(
+                    screen.getByRole('button', { name: 'Clear parameter' }),
+                );
+                await user.click(screen.getByRole('button', { name: 'Apply' }));
+                expect(
+                    store.getState().parameters.parameterControlPicks,
+                ).toEqual(picks);
+                // A link's value by name gives way to the token's, in tile values too
+                expect(store.getState().parameters.parameterPicks).toEqual({
+                    region: tokenValues ? tokenValues.region : 'AMER',
+                });
+                if (tokenValues)
+                    expect(setParameter).toHaveBeenCalledWith(
+                        'region',
+                        tokenValues.region,
+                    );
+                else expect(setParameter).not.toHaveBeenCalled();
+            },
+        );
+
+        it.each([
+            ['removes', undefined, null],
+            ["puts back the token's", { region: 'AMER' }, 'AMER'],
+        ])(
+            "a viewer's clear on controls filled from the tiles %s value by name",
+            async (_, tokenValues, byName) => {
+                const { store, user } = setup({
+                    controls: [control('region', { value: 'EMEA' })],
+                    isViewer: true,
+                    isSaved: false,
+                    tokenValues,
+                });
+                await user.click(pill('region'));
+                await user.click(
+                    screen.getByRole('button', { name: 'Clear parameter' }),
+                );
+                await user.click(screen.getByRole('button', { name: 'Apply' }));
+                expect(setParameter).toHaveBeenCalledWith('region', byName);
+                if (byName !== null)
+                    expect(
+                        store.getState().parameters.parameterPicks.region,
+                    ).toBe(byName);
+            },
+        );
+
         it("a viewer's Apply picks the value by key", async () => {
             const { store, user } = setup({
                 controls: [
@@ -910,7 +1017,7 @@ describe('ParameterPills', () => {
             ]) {
                 await user.click(pill('region'));
                 await user.click(
-                    screen.getByRole('button', { name: 'Rename' }),
+                    screen.getByRole('button', { name: /^Rename / }),
                 );
                 await user.keyboard('Sales region{Enter}');
                 await close();
@@ -927,7 +1034,7 @@ describe('ParameterPills', () => {
             });
             expect(pill('region')).toHaveTextContent('Region is EMEA');
             await user.click(pill('region'));
-            await user.click(screen.getByRole('button', { name: 'Rename' }));
+            await user.click(screen.getByRole('button', { name: /^Rename / }));
             await user.keyboard('Sales region{Enter}');
             await user.click(screen.getByRole('button', { name: 'Apply' }));
             expect(store.getState().parameters.parameterControls?.[0]).toEqual(
@@ -943,7 +1050,7 @@ describe('ParameterPills', () => {
                 controls: [control('region', { value: 'EMEA' })],
             });
             await user.click(pill('region'));
-            await user.click(screen.getByRole('button', { name: 'Rename' }));
+            await user.click(screen.getByRole('button', { name: /^Rename / }));
             await user.keyboard('Sales region{Enter}');
             act(() => setViewer(true));
             act(() => setViewer(false));
@@ -1050,7 +1157,7 @@ describe('ParameterPills', () => {
             const rename = async () => {
                 await user.click(pill('region'));
                 await user.click(
-                    screen.getByRole('button', { name: 'Rename' }),
+                    screen.getByRole('button', { name: /^Rename / }),
                 );
                 await user.keyboard('Sales region{Enter}');
                 await user.click(pill('currency'));
@@ -1106,7 +1213,7 @@ describe('ParameterPills', () => {
             expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 
             await user.click(pill('region'));
-            await user.click(screen.getByRole('button', { name: 'Rename' }));
+            await user.click(screen.getByRole('button', { name: /^Rename / }));
             await user.keyboard('Sales region{Enter}');
             await user.click(
                 screen.getByRole('button', { name: 'Status filter' }),
@@ -1180,7 +1287,7 @@ describe('ParameterPills', () => {
             await user.keyboard('{Alt>}{ArrowRight}{/Alt}');
             expect(pills()).toEqual(['region', 'currency']);
             await user.click(pill('region'));
-            for (const name of [/^Settings/, /^Rename$/])
+            for (const name of [/^Settings/, /^Rename/])
                 expect(screen.queryByRole('button', { name })).toBeNull();
         });
     });
@@ -1381,8 +1488,8 @@ describe('ParameterPills', () => {
     });
 });
 
-describe('ParameterEditorProvider with controls off', () => {
-    it('adds no live region while nothing is seeded (the flag off)', () => {
+describe('ParameterEditorProvider before controls are seeded', () => {
+    it('adds no live region while nothing is seeded', () => {
         renderWithProviders(
             <DashboardStoreTestProvider store={createDashboardTestStore()}>
                 <ParameterEditorProvider isViewer={false}>

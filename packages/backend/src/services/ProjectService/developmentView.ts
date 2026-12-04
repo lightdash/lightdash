@@ -57,6 +57,16 @@ export const toExploreSummaryWithAccess = (
         ...toExploreSummary(explore),
         baseTableRequiredAttributes: baseTable?.requiredAttributes,
         baseTableAnyAttributes: baseTable?.anyAttributes,
+        baseTableFieldTags: baseTable
+            ? [
+                  ...new Set(
+                      [
+                          ...Object.values(baseTable.dimensions),
+                          ...Object.values(baseTable.metrics),
+                      ].flatMap((field) => field.tags ?? []),
+                  ),
+              ]
+            : undefined,
         apiSourceIntegration: explore.apiSource?.integration,
     };
 };

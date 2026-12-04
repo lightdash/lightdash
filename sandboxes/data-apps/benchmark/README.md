@@ -121,6 +121,15 @@ pnpm bench:gallery runs/<timestamp>/  # regenerate gallery.html only
   layout, the chart-reference prompt tells the model to read a file that
   doesn't exist, costing that variant a wasted turn. Keep this in mind when
   comparing across template generations.
+- `fixtures/existing-app/` — a small built app that keeps its notes through
+  an external connection, seeded into `/app/src` by the `existing-app-*`
+  prompts. Those prompts stand in for a follow-up request: their prepend is
+  the pipeline's follow-up saved-state notice, `savedState` says whether the
+  finished source may use the `user` / `shared` scopes (`forbidden` for a
+  request unrelated to state, `required` for one that asks to remember
+  something), and `sourceMustContain` checks the existing persistence is
+  still there. They edit rather than build, so `multiple-source-files` is
+  not meaningful for them.
 
 ## Interpreting results
 

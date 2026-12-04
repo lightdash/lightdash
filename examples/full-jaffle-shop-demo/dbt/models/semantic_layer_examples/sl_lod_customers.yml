@@ -1,0 +1,28 @@
+version: 2
+models:
+  - name: sl_lod_customers
+    description: Customers for the level of detail example.
+    meta:
+      label: "Level of detail: customers"
+      primary_key: customer_id
+    columns:
+      - name: customer_id
+        meta:
+          dimension:
+            type: number
+          metrics:
+            customer_count:
+              type: count_distinct
+              label: Customers
+      - name: name
+        meta:
+          dimension:
+            type: string
+      - name: region
+        meta:
+          dimension:
+            type: string
+      - name: segment
+        meta:
+          dimension:
+            type: string

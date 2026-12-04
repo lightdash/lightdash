@@ -12,9 +12,9 @@ import {
     type ItemsMap,
     type MetricQuery,
 } from '@lightdash/common';
-import { HYDRA_USERS_EXPLORE } from '../integrations/hydra/model';
+import { HYDRA_USERS_EXPLORE } from '../integrations/hydra/models';
 import { compileSearchConsoleQuery } from '../integrations/searchConsole/compile';
-import { SEARCH_CONSOLE_PERFORMANCE_EXPLORE } from '../integrations/searchConsole/model';
+import { SEARCH_CONSOLE_PERFORMANCE_EXPLORE } from '../integrations/searchConsole/models';
 import { SEARCH_CONSOLE_MAX_QUERY_ROWS } from '../integrations/searchConsole/run';
 import { getRefreshedLiveState } from '../liveSource.mock';
 import { getLiveIntegration } from '../registry';
@@ -204,10 +204,10 @@ describe('buildLiveExplores', () => {
             },
         });
         expect(Object.keys(scanned.apiSource?.fields ?? {})).toContain(
-            'posthog_03386598_events_property_plan',
+            'posthog_03386598_events_properties_plan',
         );
         expect(Object.keys(posthog().apiSource?.fields ?? {})).not.toContain(
-            'posthog_03386598_events_property_plan',
+            'posthog_03386598_events_properties_plan',
         );
     });
 });
@@ -420,10 +420,10 @@ describe('compileLiveMetricQuery', () => {
             name: 'PostHog',
             apiSource,
             state: getRefreshedLiveState(metadata, {
-                fields: { property_plan: { inUse: false, lastEdit: null } },
+                fields: { properties_plan: { inUse: false, lastEdit: null } },
             }),
         });
-        const plan = `${explore.name}_property_plan`;
+        const plan = `${explore.name}_properties_plan`;
         const event = `${explore.name}_event`;
         expect(Object.keys(getItemMap(explore))).not.toContain(plan);
 
@@ -436,7 +436,7 @@ describe('compileLiveMetricQuery', () => {
                     overrides,
                 ),
             );
-        const refusal = `"${plan}" isn't available from this live data source.`;
+        const refusal = `"${plan}" isn't available from this live source.`;
         expect(compile({ dimensions: [event, plan] })).toThrow(refusal);
         expect(
             compile({
@@ -460,7 +460,7 @@ describe('compileLiveMetricQuery', () => {
         ).toThrow(refusal);
     });
 
-    test('refuses an explore that is not a live data source', () => {
+    test('refuses an explore that is not a live source', () => {
         const explore = { ...ga4(), apiSource: undefined };
         expect(() =>
             compileLiveMetricQuery({

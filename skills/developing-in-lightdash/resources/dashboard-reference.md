@@ -361,6 +361,32 @@ filters:
       values: []
 ```
 
+#### Merged-Chart Tiles: A Field per Source (`sources`)
+
+A merged chart joins several queries, called sources. A tile target's `fieldId` alone filters only the source that has that field, so the other sources run unfiltered and their rows come through the join. Add `sources` to the tile target to choose, per source, the field the filter uses there or that it skips that source:
+
+```yaml
+      tileTargets:
+        orders-vs-payments:            # Tile slug of a merged chart
+          fieldId: orders_status
+          tableName: orders
+          sources:
+            orders:                    # The chart's own query
+              fieldId: orders_status
+              tableName: orders
+            payments:                  # A key of the chart's merge.queries
+              fieldId: payments_status
+              tableName: payments
+            refunds: false             # This source stays unfiltered
+```
+
+- **Source ids** come from the chart's `merge` block: the chart's own query is `merge.chartAs`, or the chart's `tableName` when `chartAs` is absent; every other source is a key of `merge.queries`. Charts saved in the older shape list `merge.sources`; use each source's `id`.
+- **A field** filters that source on that field. **`false`** leaves the source unfiltered. **A source you leave out** is filtered only when it has the tile target's own field.
+- **For a join key**, give each source the field it joins on (`merge.keys`), so every source keeps the same rows.
+- **Dimension filters only**: metric filters ignore `sources`.
+- **The tile shows an error instead of results** when a listed field is gone from its source, a listed source id is no longer in the chart's `merge`, or an equality date filter moves to a field whose grain can't be matched.
+- **Keep `sources` as is** when an edit keeps the tile's `fieldId`. When the tile's `fieldId` changes, write `sources` again for the new field.
+
 #### Empty tileTargets
 
 When all tiles use the same explore, you can leave `tileTargets` empty - the filter will apply to all tiles that have the matching field:
@@ -442,7 +468,7 @@ When `config` is omitted, date zoom is enabled with all default granularities.
 
 ### Parameter controls
 
-When dashboard controls are enabled, `config.parameterControls` stores each control's value and its per-parameter tile rules. Each control has a `slug`, derived from its label (else its first parameter key) on every download and never saved; repeated slugs are all numbered (`-1`, `-2`). A slug only links references inside the same file. An upload keeps a control's internal ID only when no other control shares its unnumbered slug, on the saved dashboard or in the file, so relabelling a control gives it a new slug and ID. Duplicate slugs are rejected.
+`config.parameterControls` stores each control's value and its per-parameter tile rules. Each control has a `slug`, derived from its label (else its first parameter key) on every download and never saved; repeated slugs are all numbered (`-1`, `-2`). A slug only links references inside the same file. An upload keeps a control's internal ID only when no other control shares its unnumbered slug, on the saved dashboard or in the file, so relabelling a control gives it a new slug and ID. Duplicate slugs are rejected.
 
 ```yaml
 config:
@@ -466,7 +492,7 @@ A key accepts `all`, `except`, or `only`; tile references are tile slugs. At mos
 
 ### Control sections
 
-When dashboard controls are enabled, `config.controlSections` groups controls into named sections on the filter bar. Each section is `{ slug, name, collapsed? }`. A control joins a section through its own `sectionSlug`, set to a section's `slug`: on a dimension or metric filter, a parameter control in `config.parameterControls`, or a date zoom control in `config.dateZoomConfig.controls`. A control without `sectionSlug` sits on the bar outside any section.
+`config.controlSections` groups controls into named sections on the filter bar. Each section is `{ slug, name, collapsed? }`. A control joins a section through its own `sectionSlug`, set to a section's `slug`: on a dimension or metric filter, a parameter control in `config.parameterControls`, or a date zoom control in `config.dateZoomConfig.controls`. A control without `sectionSlug` sits on the bar outside any section.
 
 ```yaml
 config:
@@ -511,14 +537,14 @@ config:
 ```
 
 - `uuid` and `controlUuid` identify the control: keep them exactly as downloaded. A new control needs a new UUID v4, and its tile targets point at it with `controlUuid`. Renaming a control keeps its UUID.
-- With dashboard controls enabled, downloads that write filter slugs also write each control's `slug`, derived from its name, and each target's `controlSlug`. `slug` only resolves `controlOrder` refs in the same file; `controlSlug` is ignored on upload.
+- Downloads that write filter slugs also write each control's `slug`, derived from its name, and each target's `controlSlug`. `slug` only resolves `controlOrder` refs in the same file; `controlSlug` is ignored on upload.
 - `granularity` is `Day`, `Week`, `Month`, `Quarter`, `Year` (or `Second`, `Minute`, `Hour`), or a custom granularity name.
 - `fieldId` and `tableName` are `null` for a tile with no date field to re-grain that only uses the control's grain through a parameter. A `tileTargets` key that matches no tile slug is dropped on upload.
 - `hidden: true` hides the control from viewers; its grain still applies to its tiles. `sectionSlug` puts it in a section.
 
 ### Control order
 
-When dashboard controls are enabled, `config.controlOrder` sets the order of controls on the filter bar: the bar follows it entry by entry, mixing kinds. Each entry is `{ kind, slug, newLine? }`, where `kind` is `filter`, `parameter`, `dateZoom` or `section`, and `slug` is the control's `slug` in the same file: a dimension or metric filter's `slug`, a parameter control's `slug`, a date zoom control's `slug` in `config.dateZoomConfig.controls`, or a section's `slug` in `config.controlSections`. Slugs are derived on every download: a filter's from its field id, a parameter control's from its label, a date zoom control's and a section's from its name; repeated ones are all numbered (`-1`, `-2`). They are never saved: they only link entries to controls in the same file. Renaming a section or parameter control gives it a new slug and ID; renaming a date zoom control gives it a new slug only.
+`config.controlOrder` sets the order of controls on the filter bar: the bar follows it entry by entry, mixing kinds. Each entry is `{ kind, slug, newLine? }`, where `kind` is `filter`, `parameter`, `dateZoom` or `section`, and `slug` is the control's `slug` in the same file: a dimension or metric filter's `slug`, a parameter control's `slug`, a date zoom control's `slug` in `config.dateZoomConfig.controls`, or a section's `slug` in `config.controlSections`. Slugs are derived on every download: a filter's from its field id, a parameter control's from its label, a date zoom control's and a section's from its name; repeated ones are all numbered (`-1`, `-2`). They are never saved: they only link entries to controls in the same file. Renaming a section or parameter control gives it a new slug and ID; renaming a date zoom control gives it a new slug only.
 
 ```yaml
 config:
@@ -768,6 +794,10 @@ filters:
           fieldId: customers_date   # Map to equivalent field
           tableName: customers
 ```
+
+**Problem: A filter on a merged-chart tile still shows rows it should exclude**
+
+**Solution:** add `sources` to that tile target (see "Merged-Chart Tiles: A Field per Source").
 
 **Problem: Filter applies to a tile when it shouldn't**
 

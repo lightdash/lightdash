@@ -35,22 +35,18 @@ const getFields = (explore: Explore | null): Map<string, ModelField> => {
     if (!table) return new Map();
     return new Map(
         [
-            ...Object.values(table.dimensions).map(
-                (field): ModelField => ({
-                    table: table.name,
-                    name: field.name,
-                    isMetric: false,
-                    field,
-                }),
-            ),
-            ...Object.values(table.metrics).map(
-                (field): ModelField => ({
-                    table: table.name,
-                    name: field.name,
-                    isMetric: true,
-                    field,
-                }),
-            ),
+            ...Object.values(table.dimensions).map((field): ModelField => ({
+                table: table.name,
+                name: field.name,
+                isMetric: false,
+                field,
+            })),
+            ...Object.values(table.metrics).map((field): ModelField => ({
+                table: table.name,
+                name: field.name,
+                isMetric: true,
+                field,
+            })),
         ].map((entry) => [`${table.name}.${entry.name}`, entry]),
     );
 };

@@ -25,6 +25,7 @@ type InlineReferenceItem = Exclude<
             | 'data_app_restore'
             | 'design'
             | 'semantic_model'
+            | 'page'
             | 'thread_image';
     }
 >;
@@ -37,6 +38,7 @@ const isInlineReferenceItem = (
     item.type !== 'data_app_restore' &&
     item.type !== 'design' &&
     item.type !== 'semantic_model' &&
+    item.type !== 'page' &&
     item.type !== 'thread_image';
 
 export type ContentReferenceSegment =
@@ -81,6 +83,8 @@ export const getPromptContextItemKey = (
             return `preview_environment:${item.previewProjectUuid}`;
         case 'semantic_model':
             return `semantic_model:${item.modelName}:${item.fieldName ?? ''}`;
+        case 'page':
+            return `page:${item.path}`;
         case 'data_app_element':
             return dataAppElementContextKey(item);
         case 'composer_node':
@@ -114,7 +118,7 @@ export const getSqlChartContextItemLabel = (
 
 export const getComposerChartContextItemLabel = (
     item: Extract<AiPromptContextItem, { type: 'composer_chart' }>,
-): string => item.displayName ?? item.composerChartSlug ?? 'Composer chart';
+): string => item.displayName ?? item.composerChartSlug ?? 'Fusion query';
 
 export const getDataAppContextItemName = (
     item: Pick<
@@ -238,6 +242,8 @@ export const getPromptContextItemHref = (
         // The sidebar already sits on the model's page.
         case 'semantic_model':
             return null;
+        case 'page':
+            return item.path;
         // A skill invocation is shown as a chip, not a link.
         case 'skill':
             return null;

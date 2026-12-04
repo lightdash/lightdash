@@ -72,6 +72,15 @@ const getTagsForTask: {
         'project.uuid': payload.projectUuid,
     }),
 
+    [SCHEDULER_TASKS.HANDLE_NOTIFICATION_EVENT]: (payload) => ({
+        'organization.uuid': payload.organizationUuid,
+        'user.uuid': payload.userUuid,
+        'project.uuid': payload.projectUuid,
+    }),
+    [SCHEDULER_TASKS.NOTIFY_SCHEDULER_PAUSE_IN_APP]: (payload) => ({
+        'scheduler.uuid': payload.schedulerUuid,
+        'delivery.channel': 'inApp',
+    }),
     [SCHEDULER_TASKS.NOTIFY_SHEETS_PAUSE_IN_APP]: (payload) => ({
         'scheduler.uuid': payload.schedulerUuid,
         'delivery.channel': 'inApp',
@@ -335,6 +344,9 @@ const getTagsForTask: {
     [SCHEDULER_TASKS.SWEEP_STALE_AI_DEEP_RESEARCH_RUNS]: () => ({}),
     [SCHEDULER_TASKS.SWEEP_STALE_AI_EVAL_RUNS]: () => ({}),
     [SCHEDULER_TASKS.SWEEP_AI_AGENT_MEMORY_THREADS]: () => ({}),
+    [SCHEDULER_TASKS.AI_AGENT_MEMORY_DISTILL]: () => ({}),
+    [SCHEDULER_TASKS.CONSOLIDATE_AI_AGENT_MEMORIES]: () => ({}),
+    [SCHEDULER_TASKS.CONSOLIDATE_AI_AGENT_MEMORY_PARTITION]: () => ({}),
     [SCHEDULER_TASKS.MOBILE_PUSH_LIVE_ACTIVITY_START]: (payload) => ({
         'organization.uuid': payload.organizationUuid,
         'project.uuid': payload.projectUuid,
@@ -349,19 +361,9 @@ const getTagsForTask: {
         'mobile_push.live_activity_uuid': payload.liveActivityUuid,
     }),
     [SCHEDULER_TASKS.SWEEP_MOBILE_PUSH_LIVE_ACTIVITIES]: () => ({}),
-    [SCHEDULER_TASKS.AI_AGENT_MEMORY_DISTILL]: (payload) => ({
-        'organization.uuid': payload.organizationUuid,
-        'project.uuid': payload.projectUuid,
-        'ai_agent_memory.thread_uuid': payload.threadUuid,
-    }),
-    [SCHEDULER_TASKS.CONSOLIDATE_AI_AGENT_MEMORIES]: () => ({}),
-    [SCHEDULER_TASKS.CONSOLIDATE_AI_AGENT_MEMORY_PARTITION]: (payload) => ({
-        'organization.uuid': payload.organizationUuid,
-        'project.uuid': payload.projectUuid,
-        'ai_agent_memory.owner_user_uuid': payload.ownerUserUuid,
-    }),
     [SCHEDULER_TASKS.CLEAN_AI_USAGE_LEDGER]: () => ({}),
     [SCHEDULER_TASKS.CLEAN_MCP_TOOL_CALLS]: () => ({}),
+    [SCHEDULER_TASKS.SUMMARIZE_QUERY_USAGE]: () => ({}),
     [SCHEDULER_TASKS.CLEAN_RATE_COUNTERS]: () => ({}),
     [SCHEDULER_TASKS.CLEAN_API_SOURCE_RATE_LIMITS]: () => ({}),
     [SCHEDULER_TASKS.CLEAN_DATA_APP_ANALYSES]: () => ({}),

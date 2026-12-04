@@ -14,10 +14,6 @@ const { track } = vi.hoisted(() => ({ track: vi.fn() }));
 vi.mock('../../../providers/Tracking/useTracking', () => ({
     default: () => ({ track }),
 }));
-vi.mock('./DateZoomCrossTabFieldsLoader', () => ({
-    DateZoomCrossTabFieldsLoader: () => null,
-}));
-
 const config = {
     isDateZoomDisabled: false,
     dateZoomConfig: {
@@ -41,68 +37,7 @@ const config = {
     },
 };
 
-const renderDateZoom = (isEditMode: boolean, withControls?: boolean) => {
-    const store = createDashboardTestStore({
-        isEditMode,
-        source: { embedDashboard: { config } as unknown as Dashboard },
-    });
-    seedDashboardEditState(store, { dashboard: { config } });
-    renderWithProviders(
-        <DashboardStoreTestProvider store={store}>
-            <DateZoom isEditMode={isEditMode} withControls={withControls} />
-        </DashboardStoreTestProvider>,
-    );
-};
-
-// The shipped date zoom, which the bar keeps with the dashboard controls flag off
-describe('DateZoom with the flag off', () => {
-    it('shows an editor the Default menu, each zoom with its eye, and Add date zoom', () => {
-        renderDateZoom(true);
-        expect(
-            screen.getByRole('button', { name: 'Default zoom' }),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('button', { name: 'Revenue zoom · Week' }),
-        ).toBeInTheDocument();
-        expect(
-            screen.getByRole('button', { name: 'Orders zoom · Month' }),
-        ).toBeInTheDocument();
-        expect(
-            screen.getAllByRole('button', {
-                name: 'Toggle zoom control visibility for viewers',
-            }),
-        ).toHaveLength(2);
-        expect(
-            screen.getByRole('button', { name: 'Add date zoom' }),
-        ).toBeInTheDocument();
-    });
-
-    it('shows a viewer only the zooms not hidden', () => {
-        renderDateZoom(false);
-        expect(
-            screen.getByRole('button', { name: 'Revenue zoom · Week' }),
-        ).toBeInTheDocument();
-        expect(
-            screen.queryByRole('button', { name: /^Orders zoom/ }),
-        ).not.toBeInTheDocument();
-        expect(
-            screen.queryByRole('button', { name: 'Add date zoom' }),
-        ).not.toBeInTheDocument();
-    });
-
-    it('leaves out the named zooms and Add date zoom without controls', () => {
-        renderDateZoom(true, false);
-        expect(
-            screen.getByRole('button', { name: 'Default zoom' }),
-        ).toBeInTheDocument();
-        expect(
-            screen.queryByRole('button', { name: /^Revenue zoom/ }),
-        ).not.toBeInTheDocument();
-        expect(
-            screen.queryByRole('button', { name: 'Add date zoom' }),
-        ).not.toBeInTheDocument();
-    });
-
+describe('DateZoom', () => {
     it("picks a viewer's Default zoom at once, tracked, and None clears it", async () => {
         const user = userEvent.setup();
         const store = createDashboardTestStore({
@@ -122,7 +57,7 @@ describe('DateZoom with the flag off', () => {
         seedDashboardEditState(store, { dashboard: { config } });
         renderWithProviders(
             <DashboardStoreTestProvider store={store}>
-                <DateZoom isEditMode={false} withControls={false} />
+                <DateZoom />
             </DashboardStoreTestProvider>,
         );
         await user.click(screen.getByRole('button', { name: 'Default zoom' }));
@@ -166,7 +101,7 @@ describe('DateZoom with the flag off', () => {
         seedDashboardEditState(store, { dashboard: { config } });
         renderWithProviders(
             <DashboardStoreTestProvider store={store}>
-                <DateZoom isEditMode={false} withControls={false} isQuiet />
+                <DateZoom isQuiet />
             </DashboardStoreTestProvider>,
         );
         const button = screen.getByRole('button', { name: 'Default zoom' });

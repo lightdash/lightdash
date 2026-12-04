@@ -634,7 +634,11 @@ export class SqlRunnerController extends BaseController {
      * Update a virtual view
      * @summary Update virtual view
      */
-    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @Middlewares([
+        allowApiKeyAuthentication,
+        isAuthenticated,
+        unauthorisedInDemo,
+    ])
     @SuccessResponse('200', 'Success')
     @Put('virtual-view/{name}')
     @OperationId('updateVirtualView')
@@ -770,6 +774,7 @@ export class SqlRunnerController extends BaseController {
         @Path() projectUuid: string,
         @Path() savedSqlUuid: string,
         @Request() req: express.Request,
+        @Query() includeLatestRun?: boolean,
     ): Promise<{ status: 'ok'; results: SchedulerAndTargets[] }> {
         assertRegisteredAccount(req.account);
         this.setStatus(200);
@@ -781,6 +786,7 @@ export class SqlRunnerController extends BaseController {
                     toSessionUser(req.account),
                     projectUuid,
                     savedSqlUuid,
+                    includeLatestRun,
                 ),
         };
     }

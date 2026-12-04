@@ -233,7 +233,7 @@ export class CatalogService<
         tablesConfiguration: TablesConfiguration,
         explore: Pick<SummaryExplore, 'tags' | 'name' | 'type'>,
     ) {
-        // Live data source explores bypass the Tables configuration, as
+        // Live source explores bypass the Tables configuration, as
         // everywhere else; their tags are for scoping AI agents
         if (explore.type === ExploreType.API_SOURCE) return true;
         // Optimization tip:

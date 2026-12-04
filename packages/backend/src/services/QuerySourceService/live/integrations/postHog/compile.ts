@@ -42,7 +42,7 @@ const withDefaultDateRange = (
         return metricQuery;
     }
     const defaultRule: FilterRule = {
-        id: 'live-data-source-default-date-range',
+        id: 'live-source-default-date-range',
         target: { fieldId: dateRange.fieldId },
         operator: FilterOperator.IN_THE_PAST,
         values: [dateRange.defaultDays],
@@ -54,10 +54,10 @@ const withDefaultDateRange = (
             ...metricQuery.filters,
             dimensions: dimensions
                 ? {
-                      id: 'live-data-source-filters',
+                      id: 'live-source-filters',
                       and: [defaultRule, dimensions],
                   }
-                : { id: 'live-data-source-filters', and: [defaultRule] },
+                : { id: 'live-source-filters', and: [defaultRule] },
         },
     };
 };

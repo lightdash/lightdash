@@ -10,7 +10,6 @@ import type {
     ApiAiAgentAdminConversationsResponse,
     ApiAiAgentAdminEvalPromptsResponse,
     ApiAiAgentAdminEvalsResponse,
-    ApiAiAgentAdminMemoriesResponse,
     ApiAiAgentAdminPromptActivityResponse,
     ApiAiAgentArtifactResponse,
     ApiAiAgentArtifactVizQueryResponse,
@@ -19,7 +18,6 @@ import type {
     ApiAiAgentEvaluationRunResultsResponse,
     ApiAiAgentEvaluationRunSummaryListResponse,
     ApiAiAgentEvaluationSummaryListResponse,
-    ApiAiAgentMemoryResponse,
     ApiAiAgentNodeCitationPipelineResponse,
     ApiAiAgentProjectThreadSummaryListResponse,
     ApiAiAgentReviewItemActivityResponse,
@@ -42,7 +40,6 @@ import type {
     ApiAiAgentThreadShareResponse,
     ApiAiAgentThreadSummaryListResponse,
     ApiAiAgentThreadWorkstreamsResponse,
-    ApiAiAgentUserMemoriesResponse,
     ApiAiCreditDailyUsageResponse,
     ApiAiCreditUsageResponse,
     ApiAiGenerateChartMetadataResponse,
@@ -95,6 +92,7 @@ import type {
     ApiListDataAppVizsResponse,
     ApiListRegistryChartTypesResponse,
     ApiLiveSourceAccessResponse,
+    ApiLiveSourceAsCodeListResponse,
     ApiLiveSourceContentUsageResponse,
     ApiLiveSourceFieldsResponse,
     ApiLiveSourceRefreshResponse,
@@ -112,7 +110,6 @@ import type {
     ApiProjectAiCredentialResponse,
     ApiProjectHomepageOrNullResponse,
     ApiProjectHomepageResponse,
-    ApiPromoteAiAgentMemoryResponse,
     ApiPromoteAppDiffResponse,
     ApiPromoteAppResponse,
     ApiReattachableLiveSourcesResponse,
@@ -840,7 +837,10 @@ export type HealthState = {
             enabled: boolean;
         };
         databricks: {
+            /** An instance-wide OAuth client is configured */
             enabled: boolean;
+            /** Projects may set their own OAuth client for user sign-in */
+            allowProjectOauthClient: boolean;
         };
         mobileLogin?: {
             loginExperienceVersion: 1;
@@ -1302,7 +1302,7 @@ export type QueryResultsMetadata = {
     performance: QueryResultsPerformance;
     preAggregate: QueryResultsPreAggregate | null;
     /**
-     * What a live data source result leaves out, such as rows past the
+     * What a live source result leaves out, such as rows past the
      * integration's cap; absent for other queries.
      */
     liveResultNotices?: LiveResultNotice[];
@@ -1758,6 +1758,7 @@ type ApiResults =
     | ApiVirtualViewAsCodeUpsertResponse['results']
     | ApiExternalConnectionAsCodeListResponse['results']
     | ApiExternalConnectionAsCodeUpsertResponse['results']
+    | ApiLiveSourceAsCodeListResponse['results']
     | ApiLiveSourceContentUsageResponse['results']
     | ApiLiveSourceFieldsResponse['results']
     | ApiLiveSourceRefreshResponse['results']
@@ -1809,9 +1810,6 @@ type ApiResults =
     | ApiDownloadAsyncQueryResults
     | ApiDownloadAsyncQueryResultsAsXlsx
     | ApiAiAgentThreadResponse['results']
-    | ApiAiAgentMemoryResponse['results']
-    | ApiPromoteAiAgentMemoryResponse['results']
-    | ApiAiAgentUserMemoriesResponse['results']
     | ApiAiAgentThreadMessageVizResponse['results']
     | ApiAiAgentThreadMessageVizQueryResponse['results']
     | ApiAiAgentArtifactVizQueryResponse['results']
@@ -1835,7 +1833,6 @@ type ApiResults =
     | ApiAiAgentThreadDumpResponse['results']
     | ApiAiAgentAdminEvalPromptsResponse['results']
     | ApiAiAgentAdminEvalsResponse['results']
-    | ApiAiAgentAdminMemoriesResponse['results']
     | ApiAiAgentAdminPromptActivityResponse['results']
     | ApiMcpActivityResponse['results']
     | ApiMcpActivityStatsResponse['results']

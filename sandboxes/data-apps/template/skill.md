@@ -232,7 +232,7 @@ If the prompt lists external connections (files under `/tmp/external-data/`), re
 
 ## Saved app state
 
-If the prompt says saved app state is available, read `/app/references/app-state.md` before building anything that should survive a reload: a person's inputs are remembered with `useAppState` (the default `user` scope) without being asked; shared values (comments, targets, annotations, "everyone", "the team", "who changed") use `useAppState(key, default, { scope: 'shared' })`. Without that line in the prompt, do not use the `user` or `shared` scopes — only `{ scope: 'url' }` (see "App state — one hook, pick a scope").
+If the prompt says saved app state is available, read `/app/references/app-state.md` before building anything that should survive a reload: a person's inputs are remembered with `useAppState` (the default `user` scope) without being asked; shared values (comments, targets, annotations, "everyone", "the team", "who changed") use `useAppState(key, default, { scope: 'shared' })`. When the request changes an app that already exists, add saved state only where the request asks for it or needs it, and leave state the app keeps elsewhere (the link, an external connection, the warehouse) where it is. Without that line in the prompt, do not use the `user` or `shared` scopes — only `{ scope: 'url' }` (see "App state — one hook, pick a scope").
 
 ## Attached images
 
@@ -387,7 +387,7 @@ If the dbt YAML declares a `parameters:` block (under a model's `meta:` / `confi
 | `columns` | `Column[]` | Field metadata (`name`, `label`, `type`). Use for table headers. |
 | `format` | `(row, fieldName) => string` | Server-side formatted value — preserves currency, %, prefix/suffix from the dbt YAML. **Tabular** form (e.g. `2025-03`, `2025-03-17`) — fine in dense table cells, **not** chart-friendly. For dates, chart axes, and human-readable date columns, prefer the `formatField` / `formatDate` / `formatNumber` helpers from `@/lib/format` (see [Formatting](#formatting)). |
 | `totalResults` | `number \| null` | Total rows returned by the loaded source query. Use for export labels/counts. |
-| `truncated` | `{ rowCount, maxRows, message } \| null` | Set when a live data source returned only its first rows (row limit or the source's cap). Show `message` near the data so readers know it is partial. |
+| `truncated` | `{ rowCount, maxRows, message } \| null` | Set when a live source returned only its first rows (row limit or the source's cap). Show `message` near the data so readers know it is partial. |
 | `loading` | `boolean` | True while query is in flight. |
 | `error` | `Error \| null` | Query error. |
 | `lineage` | `LineageProps` | **Spread on the root element of every rendered query block** (`<div {...lineage}>`). Stamps the block so the host's Inspect data button can trace it back to this query — without it that button stays disabled. |
@@ -792,6 +792,19 @@ const [period, setPeriod] = useAppState('period', 'last_month', { scope: 'url' }
   anything else would only live in memory for the session.
 - Always write the unified `useAppState(key, default, { scope })` form; older apps may
   still carry alias hooks, but never introduce them in new code.
+
+### Links between views
+
+When a click leads to another view of the app (a list row or card that opens a detail view, a "view all" link, a breadcrumb back to the list), render it with `AppLink` from `@lightdash/query-sdk`, never a `<div>`, `<tr>` or `<button>` with an `onClick` that sets the view:
+
+`<AppLink state={{ page: 'order', orderId: row.order_id }}>{format(row, 'order_id')}</AppLink>`
+
+- `state` sets keys the app reads with `useAppState(key, default, { scope: 'url' })`. A plain click sets them in place, exactly like calling the setters. Cmd/ctrl-click, middle-click and "Open in new tab" open the same view in a new tab, which a click handler cannot do.
+- A key set to `undefined` goes back to its default: a link back to the list is `<AppLink state={{ page: 'list', orderId: undefined }}>`. Keys not named keep their current value.
+- `AppLink` renders an `<a>` and takes its props (`className`, `title`, `aria-label`). To make a whole row or card clickable, put the `AppLink` on its main label and stretch it over the row with CSS (a positioned `::after`), or spread `useAppLink(state)` (`{ href, onClick }`) onto your own `<a>`. Do not nest it inside another link or button.
+- Do not set `target`, and do not build the `href` yourself: the app runs in a sandboxed frame and cannot see the page address.
+- Controls that change the view in place (tabs, period pickers, sort toggles, filters) stay as buttons and selects with the `useAppState` setter. `AppLink` is for going somewhere.
+- Links out of the app (a semantic-layer `urls` pattern, an external site) are plain `<a href target="_blank" rel="noreferrer">`.
 
 ### External APIs
 

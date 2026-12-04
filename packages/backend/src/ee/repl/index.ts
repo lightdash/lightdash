@@ -5,7 +5,6 @@ import { lightdashConfig } from '../../config/lightdashConfig';
 import knexConfig from '../../knexfile';
 import { getEnterpriseAppArguments } from '../index';
 import { getAiThreadScripts } from './scripts/aiThreads';
-import { getConsolidateAgentMemoryScripts } from './scripts/consolidateAgentMemory';
 import { getListProjectsScripts } from './scripts/listProjects';
 import { getReviewClassifierScoreboardScripts } from './scripts/reviewClassifierScoreboard';
 
@@ -36,7 +35,6 @@ import { getReviewClassifierScoreboardScripts } from './scripts/reviewClassifier
         clients,
         database,
         scripts: {
-            ...getConsolidateAgentMemoryScripts(serviceRepository),
             ...getAiThreadScripts(database),
             ...getListProjectsScripts(database),
             ...getReviewClassifierScoreboardScripts(

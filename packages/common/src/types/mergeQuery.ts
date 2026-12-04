@@ -128,7 +128,7 @@ export type MergeTableCalculation = {
     /**
      * Legacy SQL expression. Kept required for API/storage compatibility;
      * formula calculations store an empty string here and compile `formula`
-     * on the compose engine instead.
+     * on the fusion query engine instead.
      */
     sql: string;
     /** Spreadsheet-like formula over merged field ids. */
@@ -915,7 +915,7 @@ export const getMergeCompiledSqlText = (
     });
     return [
         ...legs,
-        `-- Merge: runs on the compose engine over the results above, read as merge_source_0, merge_source_1, ...\n${formatSql(compiled.sql, WarehouseTypes.DUCKDB)}`,
+        `-- Merge: runs on the fusion query engine over the results above, read as merge_source_0, merge_source_1, ...\n${formatSql(compiled.sql, WarehouseTypes.DUCKDB)}`,
     ].join('\n\n');
 };
 
@@ -1700,6 +1700,72 @@ export const getStoredMergeQueryExploreNames = ({
             );
         default:
             return [];
+    }
+};
+
+/** Source ids are the ones the join key and tile targets use. */
+export type StoredMergeSources = {
+    sources: { id: string; exploreName: string }[];
+    joinKey: MergeJoinKeyPart[];
+};
+
+/** Null when the stored merge cannot be read. */
+export const getStoredMergeSources = ({
+    schemaVersion,
+    value,
+    chartExploreName,
+}: {
+    schemaVersion: number;
+    value: unknown;
+    chartExploreName: string;
+}): StoredMergeSources | null => {
+    switch (schemaVersion) {
+        case SAVED_MERGE_QUERY_SCHEMA_VERSION: {
+            const merge = parseSavedMergeDefinition(value);
+            if (!merge) return null;
+            const chartName = getMergeDefinitionChartName(
+                merge,
+                chartExploreName,
+            );
+            return {
+                sources: [
+                    { id: chartName, exploreName: chartExploreName },
+                    ...Object.entries(merge.queries).map(
+                        ([id, { explore }]) => ({ id, exploreName: explore }),
+                    ),
+                ],
+                joinKey: getMergeDefinitionJoinKey(merge, chartName),
+            };
+        }
+        case SAVED_MERGE_QUERY_SCHEMA_VERSION_V2: {
+            const saved = parseSavedMergeQuery(value);
+            const chartSource = saved?.sources.find(
+                (source) => source.kind === 'chart',
+            );
+            // As upgradeSavedMergeQuery: no merge form unless the chart is primary
+            if (!saved || chartSource?.id !== saved.primarySourceId) {
+                return null;
+            }
+            return {
+                sources: [
+                    { id: chartSource.id, exploreName: chartExploreName },
+                    ...saved.sources.flatMap((source) =>
+                        source.kind === 'query'
+                            ? [
+                                  {
+                                      id: source.id,
+                                      exploreName:
+                                          source.metricQuery.exploreName,
+                                  },
+                              ]
+                            : [],
+                    ),
+                ],
+                joinKey: saved.joinKey,
+            };
+        }
+        default:
+            return null;
     }
 };
 

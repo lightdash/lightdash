@@ -186,6 +186,37 @@ describe('peers', () => {
         ).not.toHaveProperty('tileTargets');
     });
 
+    it('keeps per-source fields while the tile keeps its field, never as a default', () => {
+        const merged = {
+            ...ORDERS,
+            sources: { orders: ORDERS, payments: PAYMENTS },
+        };
+        const onB = rule({ b: merged });
+        expect(withoutDefaultTileTargets(onB, tiles, fieldsByTile)).toBe(onB);
+        expect(setTileField(onB, b, ORDERS, fieldsByTile).tileTargets).toEqual({
+            b: merged,
+        });
+        expect(
+            applyFieldToAllTiles(onB, PAYMENTS, tiles, fieldsByTile).tileTargets
+                ?.b,
+        ).toEqual(PAYMENTS);
+    });
+
+    it("applying a field to all never copies a tile's per-source fields", () => {
+        const withSources = {
+            ...ORDERS,
+            sources: { orders: ORDERS, payments: false as const },
+        };
+        const onPayments = { ...rule(), target: PAYMENTS };
+        const applied = applyFieldToAllTiles(
+            onPayments,
+            withSources,
+            tiles,
+            fieldsByTile,
+        );
+        expect(applied.tileTargets).toEqual({ a: ORDERS, b: ORDERS });
+    });
+
     describe('applyFieldToAllTiles', () => {
         it('puts every tile that offers the field on it: no entry, left out or another field', () => {
             // a left out, b on payments

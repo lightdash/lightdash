@@ -116,6 +116,7 @@ export class ExploreController extends BaseController {
                 req.query.filtered === 'true',
                 true,
                 req.query.includePreAggregates === 'true',
+                req.query.includeFieldTags === 'true',
             );
 
         return {
@@ -254,6 +255,8 @@ export class ExploreController extends BaseController {
         body: {
             formula: string;
             metricQuery: MetricQuery;
+            /** The calculation being edited; omit or null when creating one. */
+            tableCalculationName?: string | null;
         },
     ): Promise<{
         status: 'ok';
@@ -269,6 +272,7 @@ export class ExploreController extends BaseController {
                 exploreName: exploreId,
                 formula: body.formula,
                 metricQuery: body.metricQuery,
+                tableCalculationName: body.tableCalculationName ?? null,
             });
 
         return {

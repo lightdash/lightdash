@@ -10,6 +10,8 @@ import {
 import { useActiveProjectUuid } from '../../../../../hooks/useActiveProject';
 import { usePortalTargetById } from '../../../../../hooks/usePortalTargetById';
 import { useProjectAiAgentButtonVisibility } from '../../hooks/useAiAgentsButtonVisibility';
+import { PAGE_TOOLS_IGNORE_ATTRIBUTE } from '../../pageTools/pageSnapshot';
+import { PageToolsProvider } from '../../pageTools/PageToolsProvider';
 import {
     resetActivePanel,
     setActiveAgent,
@@ -334,6 +336,7 @@ const AiAgentsLauncherInner: FC<{
             ref={panelSize.rootRef}
             className={styles.root}
             data-docked={isDocked}
+            {...{ [PAGE_TOOLS_IGNORE_ATTRIBUTE]: '' }}
             __vars={panelSize.rootVars}
         >
             <LauncherDock
@@ -441,13 +444,15 @@ const AiAgentsLauncherInner: FC<{
                     <LauncherPanelSizeContext.Provider
                         value={panelSize.context}
                     >
-                        <LauncherPanel
-                            projectUuid={activeProjectUuid}
-                            agent={panelAgent}
-                            agents={agents}
-                            activeThreadId={safeActiveThreadId}
-                            transitionStyle={transitionStyle}
-                        />
+                        <PageToolsProvider>
+                            <LauncherPanel
+                                projectUuid={activeProjectUuid}
+                                agent={panelAgent}
+                                agents={agents}
+                                activeThreadId={safeActiveThreadId}
+                                transitionStyle={transitionStyle}
+                            />
+                        </PageToolsProvider>
                     </LauncherPanelSizeContext.Provider>
                 )}
             </Transition>

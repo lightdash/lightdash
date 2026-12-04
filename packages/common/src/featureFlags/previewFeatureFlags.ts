@@ -15,16 +15,15 @@ const PREVIEW_EXCLUDED_FEATURE_FLAGS: ReadonlySet<string> = new Set<string>([
     FeatureFlags.SsoOrganizationSettings,
     // Security hardening: previews must not accept long-lived GitHub PATs.
     FeatureFlags.AiMcpGithubPat,
+    // Security hardening: forced on, it would switch off MCP's refusal of
+    // personal access tokens under agent identity in every preview.
+    FeatureFlags.McpPatWithAgentIdentity,
     // Same reason: the dashboard E2E specs drive the navigate-away "New chart"
     // flow, which the in-dashboard modal replaces. Opt-in POC — keep previews
     // on the shipped path until it has its own coverage. The metrics layer
     // rides inside the modal, so it must stay off with it.
     FeatureFlags.InDashboardChartEditor,
     FeatureFlags.DashboardCustomMetrics,
-    // Replaces the dashboard filter bar's edit mode with a sidebar that is
-    // still being built. Opt-in: previews and the dashboard E2E specs stay on
-    // the shipped filter popover.
-    FeatureFlags.DashboardControls,
     // Replaces the top navbar the E2E specs navigate through. Opt-in until
     // the sidebar has its own coverage.
     FeatureFlags.LeftNavigation,

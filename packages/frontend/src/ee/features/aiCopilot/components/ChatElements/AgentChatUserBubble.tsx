@@ -1,4 +1,8 @@
-import { type AiAgentMessageUser, type AiAgentUser } from '@lightdash/common';
+import {
+    withoutPagesListedAsContent,
+    type AiAgentMessageUser,
+    type AiAgentUser,
+} from '@lightdash/common';
 import {
     Anchor,
     Badge,
@@ -87,7 +91,9 @@ export const UserBubble: FC<Props> = ({
     const hasInlineReferences = segments.some(
         (segment) => segment.type === 'reference',
     );
-    const remainingContext = message.context.filter((item) => {
+    const remainingContext = withoutPagesListedAsContent(
+        message.context,
+    ).filter((item) => {
         if (!hasInlineReferences) return true;
         return !matchedKeys.has(getPromptContextItemKey(item));
     });
@@ -152,6 +158,7 @@ export const UserBubble: FC<Props> = ({
                     {otherContext.length > 0 && (
                         <Group
                             gap={2}
+                            maw="100%"
                             wrap="wrap"
                             justify="flex-end"
                             className={contentLinkStyles.quietLinks}

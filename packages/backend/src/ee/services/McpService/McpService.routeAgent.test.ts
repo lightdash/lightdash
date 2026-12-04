@@ -306,6 +306,7 @@ const makeMcpService = () => {
                 .fn()
                 .mockResolvedValue({ organizationUuid, name: 'Project' }),
             getSpaces: vi.fn().mockResolvedValue([]),
+            getAiFilterTimezone: vi.fn().mockResolvedValue(null),
         },
         searchModel: {},
         shareService: {},

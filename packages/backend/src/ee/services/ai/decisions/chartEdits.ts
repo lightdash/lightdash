@@ -169,6 +169,7 @@ const periodRules = (
             .map((condition) => `${field} ${condition}`)
             .join(' AND '),
         explore,
+        dateValues: { kind: 'raw' },
     });
     if (!resolved.success) return null;
     const group = resolved.data.dimensions;

@@ -160,7 +160,7 @@ const toSetup = (entry: LiveIntegrationCatalogEntry): LiveSourceSetup => {
 };
 
 /**
- * Every integration shown when adding a live data source: the shared
+ * Every integration shown when adding a live source: the shared
  * catalog with the app's icons and forms, then the requestable ones.
  */
 export const LIVE_SOURCE_CATALOG: LiveSourceCatalogEntry[] = [
@@ -173,13 +173,11 @@ export const LIVE_SOURCE_CATALOG: LiveSourceCatalogEntry[] = [
             setup: toSetup(entry),
         };
     }),
-    ...REQUESTABLE_LIVE_INTEGRATIONS.map(
-        (entry): RequestableLiveSource => ({
-            ...entry,
-            status: 'requestable',
-            icon: ICONS[entry.id],
-        }),
-    ),
+    ...REQUESTABLE_LIVE_INTEGRATIONS.map((entry): RequestableLiveSource => ({
+        ...entry,
+        status: 'requestable',
+        icon: ICONS[entry.id],
+    })),
 ];
 
 export const isAvailableLiveSource = (

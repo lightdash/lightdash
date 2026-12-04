@@ -428,7 +428,7 @@ describe('validateExternalConnectionConfig', () => {
             ).toThrow(ParameterError);
         });
 
-        it('accepts no methods on a live data source, whose integration may call nothing', () => {
+        it('accepts no methods on a live source, whose integration may call nothing', () => {
             expect(() =>
                 validateExternalConnectionConfig(
                     {
@@ -554,5 +554,28 @@ describe('validateExternalConnectionConfig customHeaders', () => {
                 true,
             ),
         ).not.toThrow();
+    });
+});
+
+describe('a sign-in source awaiting its first sign-in', () => {
+    const awaitingSignIn: ValidatableExternalConnectionConfig = {
+        ...base,
+        type: 'oauth_authorization_code',
+        oauthTokenUrl: null,
+        oauthClientId: null,
+    };
+
+    it('needs no client ID or token URL until someone signs in', () => {
+        expect(() =>
+            validateExternalConnectionConfig(awaitingSignIn, true, {
+                awaitingSignIn: true,
+            }),
+        ).not.toThrow();
+    });
+
+    it('needs them once it is signed in', () => {
+        expect(() =>
+            validateExternalConnectionConfig(awaitingSignIn, true),
+        ).toThrow('requires a client ID and token URL');
     });
 });

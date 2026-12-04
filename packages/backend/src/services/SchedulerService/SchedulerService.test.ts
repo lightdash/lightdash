@@ -115,6 +115,7 @@ const dashboardSummary = {
 };
 
 const schedulerModel = {
+    getRunsForSchedulers: vi.fn(),
     getScheduler: vi.fn(async () => chartSchedulerInPrivateSpace),
     getSchedulerAndTargets: vi.fn(async () => dashboardScheduler),
 };
@@ -177,9 +178,9 @@ const buildUser = (
         ability: new Ability<PossibleAbilities>(abilities),
     }) as unknown as SessionUser;
 
-const buildService = (sendSheetsNotice = vi.fn()) =>
+const buildService = (sendSchedulerNotice = vi.fn()) =>
     new SchedulerService({
-        sendSheetsNotice,
+        sendSchedulerNotice,
         lightdashConfig: lightdashConfigMock,
         analytics: analyticsMock,
         schedulerModel: schedulerModel as unknown as SchedulerModel,
@@ -220,7 +221,7 @@ describe('SchedulerService', () => {
             scheduledTime: '2026-11-26T12:00:00.000Z',
             reason: 'A resource required by this Google Sheets sync could not be found.',
         } as const;
-        await buildService(send).deliverSheetsFailureNotice({
+        await buildService(send).deliverSchedulerNotice({
             schedulerUuid: scheduler.schedulerUuid,
             event,
             channel: 'email',
@@ -240,6 +241,96 @@ describe('SchedulerService', () => {
             },
             'email',
         );
+    });
+
+    it('links a paused delivery directly to its scheduler editor', async () => {
+        const send = vi.fn();
+        const scheduler = { ...chartSchedulerInPrivateSpace, projectUuid };
+        schedulerModel.getScheduler.mockResolvedValueOnce(scheduler);
+        await buildService(send).deliverSchedulerNotice({
+            schedulerUuid: scheduler.schedulerUuid,
+            event: {
+                type: 'deliveryPaused',
+                notificationId: 'pause-id',
+                reason: 'No destinations',
+            },
+            channel: 'inApp',
+        });
+        expect(send).toHaveBeenCalledWith(
+            expect.objectContaining({
+                ownerUuid: scheduler.createdBy,
+                deliveryUrl: `/projects/${projectUuid}/saved/${scheduler.savedChartUuid}/view?scheduler_uuid=${scheduler.schedulerUuid}`,
+            }),
+            'inApp',
+        );
+    });
+
+    describe('getSingleSchedulerRuns', () => {
+        const scheduler = { ...chartSchedulerInPrivateSpace, targets: [] };
+        const viewer = {
+            subject: 'SavedChart',
+            action: 'view',
+            conditions: { projectUuid },
+        } as const;
+        it('queries only the requested scheduler when the caller can view the chart and manage the scheduler', async () => {
+            schedulerModel.getSchedulerAndTargets.mockResolvedValueOnce(
+                scheduler,
+            );
+            const user = buildUser([
+                viewer,
+                {
+                    subject: 'ScheduledDeliveries',
+                    action: 'manage',
+                    conditions: { projectUuid, userUuid: scheduler.createdBy },
+                },
+            ]);
+            await service.getSingleSchedulerRuns(
+                user,
+                scheduler.schedulerUuid,
+                { page: 2, pageSize: 5 },
+            );
+            expect(
+                schedulerModel.getRunsForSchedulers,
+            ).toHaveBeenCalledExactlyOnceWith(
+                expect.objectContaining({
+                    schedulers: [scheduler],
+                    paginateArgs: { page: 2, pageSize: 5 },
+                }),
+            );
+        });
+        it('requires management of the scheduler owner even with chart access', async () => {
+            schedulerModel.getSchedulerAndTargets.mockResolvedValueOnce(
+                scheduler,
+            );
+            const user = buildUser([
+                viewer,
+                {
+                    subject: 'ScheduledDeliveries',
+                    action: 'manage',
+                    conditions: { projectUuid, userUuid: 'another-owner' },
+                },
+            ]);
+            await expect(
+                service.getSingleSchedulerRuns(user, scheduler.schedulerUuid),
+            ).rejects.toThrow(ForbiddenError);
+            expect(schedulerModel.getRunsForSchedulers).not.toHaveBeenCalled();
+        });
+        it('requires access to the underlying resource', async () => {
+            schedulerModel.getSchedulerAndTargets.mockResolvedValueOnce(
+                scheduler,
+            );
+            const user = buildUser([
+                {
+                    subject: 'ScheduledDeliveries',
+                    action: 'manage',
+                    conditions: { projectUuid },
+                },
+            ]);
+            await expect(
+                service.getSingleSchedulerRuns(user, scheduler.schedulerUuid),
+            ).rejects.toThrow(ForbiddenError);
+            expect(schedulerModel.getRunsForSchedulers).not.toHaveBeenCalled();
+        });
     });
 
     describe('getSchedulerProjectContext', () => {
@@ -391,6 +482,27 @@ describe('SchedulerService', () => {
             );
         });
 
+        test('drops empty per-control values before enqueueing, as saving does', async () => {
+            await service.sendScheduler(userWhoCanSend, {
+                ...sendNowPayload,
+                savedChartUuid: null,
+                dashboardUuid: 'dashboardUuid',
+                filters: undefined,
+                selectedTabs: null,
+                parameterControlValues: { empty: '', cleared: [], kept: 'US' },
+            } as unknown as SendNowScheduler);
+
+            expect(
+                schedulerClient.addScheduledDeliveryJob,
+            ).toHaveBeenCalledWith(
+                expect.any(Date),
+                expect.objectContaining({
+                    parameterControlValues: { kept: 'US' },
+                }),
+                undefined,
+            );
+        });
+
         test.each([
             { webhook: 'https://169.254.169.254/latest/meta-data' },
             { googleChatWebhook: 'https://127.0.0.1/hook' },
@@ -430,13 +542,16 @@ describe('SchedulerService', () => {
                 getAppVersionDataReferences?: ReturnType<typeof vi.fn>;
             } = {}) => {
                 const appSendSchedulerClient = {
+                    addOneTimeSheetsJob: vi.fn(async () => ({
+                        jobId: 'upload-job',
+                    })),
                     addScheduledDeliveryJob: vi.fn(async () => ({})),
                 };
                 const appSendSlackClient = {
                     joinChannels: vi.fn(async () => {}),
                 };
                 const appSendService = new SchedulerService({
-                    sendSheetsNotice: vi.fn(),
+                    sendSchedulerNotice: vi.fn(),
                     lightdashConfig: lightdashConfigMock,
                     analytics: analyticsMock,
                     schedulerModel: {} as SchedulerModel,
@@ -505,6 +620,51 @@ describe('SchedulerService', () => {
                     useCachedResults: false,
                     targets: [{ recipient: 'recipient@example.com' }],
                 }) as unknown as SendNowScheduler;
+
+            test('runs an inline Sheets upload as the authenticated caller with no delivery targets', async () => {
+                const { appSendService, appSendSchedulerClient } =
+                    buildAppSendService();
+                const payload = {
+                    ...appSendPayload(SchedulerFormat.GSHEETS, {
+                        gdriveId: 'draft-sheet',
+                    }),
+                    targets: [],
+                    createdBy: 'form-author',
+                };
+                await expect(
+                    appSendService.sendScheduler(appSendActor, payload),
+                ).rejects.toThrow(ForbiddenError);
+                expect(
+                    appSendSchedulerClient.addOneTimeSheetsJob,
+                ).not.toHaveBeenCalled();
+                const caller = buildUser([
+                    { subject: 'DataApp', action: ['view'] },
+                    { subject: 'ScheduledDeliveries', action: ['create'] },
+                    { subject: 'GoogleSheets', action: ['create'] },
+                ]);
+                await expect(
+                    appSendService.sendScheduler(caller, {
+                        ...payload,
+                        targets: [{ recipient: 'recipient@example.com' }],
+                    }),
+                ).rejects.toThrow(ParameterError);
+                await expect(
+                    appSendService.sendScheduler(caller, payload),
+                ).resolves.toEqual({ jobId: 'upload-job' });
+                expect(
+                    appSendSchedulerClient.addOneTimeSheetsJob,
+                ).toHaveBeenCalledWith(
+                    { ...payload, createdBy: caller.userUuid },
+                    {
+                        organizationUuid,
+                        projectUuid,
+                        userUuid: caller.userUuid,
+                    },
+                );
+                expect(
+                    appSendSchedulerClient.addScheduledDeliveryJob,
+                ).not.toHaveBeenCalled();
+            });
 
             test.each([SchedulerFormat.GSHEETS])(
                 'rejects a %s send-now app payload',
@@ -914,7 +1074,7 @@ describe('SchedulerService', () => {
                 ),
             };
             const appListService = new SchedulerService({
-                sendSheetsNotice: vi.fn(),
+                sendSchedulerNotice: vi.fn(),
                 lightdashConfig: lightdashConfigMock,
                 analytics: analyticsMock,
                 schedulerModel:
@@ -1084,7 +1244,7 @@ describe('SchedulerService', () => {
             };
 
             const reassignService = new SchedulerService({
-                sendSheetsNotice: vi.fn(),
+                sendSchedulerNotice: vi.fn(),
                 lightdashConfig: lightdashConfigMock,
                 analytics: analyticsMock,
                 schedulerModel:
@@ -1208,7 +1368,7 @@ describe('SchedulerService', () => {
             };
 
             const updateService = new SchedulerService({
-                sendSheetsNotice: vi.fn(),
+                sendSchedulerNotice: vi.fn(),
                 lightdashConfig: lightdashConfigMock,
                 analytics: analyticsMock,
                 schedulerModel:
@@ -1413,7 +1573,7 @@ describe('SchedulerService', () => {
             };
             const getRefreshToken = vi.fn().mockResolvedValue('refresh-token');
             const appService = new SchedulerService({
-                sendSheetsNotice: vi.fn(),
+                sendSchedulerNotice: vi.fn(),
                 lightdashConfig: lightdashConfigMock,
                 analytics: analyticsMock,
                 schedulerModel: appSchedulerModel as unknown as SchedulerModel,
@@ -1903,7 +2063,7 @@ describe('SchedulerService', () => {
             };
             const addScheduledDeliveryJob = vi.fn(async () => ({}));
             const appUpdateService = new SchedulerService({
-                sendSheetsNotice: vi.fn(),
+                sendSchedulerNotice: vi.fn(),
                 lightdashConfig: lightdashConfigMock,
                 analytics: analyticsMock,
                 schedulerModel:
@@ -2245,7 +2405,7 @@ describe('checkForStuckJobs', () => {
             recordInterruptedDeliveries: vi.fn(async () => {}),
         };
         const service = new SchedulerService({
-            sendSheetsNotice: vi.fn(),
+            sendSchedulerNotice: vi.fn(),
             lightdashConfig: {
                 ...lightdashConfigMock,
                 scheduler: {

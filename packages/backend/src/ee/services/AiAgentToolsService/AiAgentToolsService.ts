@@ -45,6 +45,7 @@ import {
     getSqlApprovalNodes,
     getTileControl,
     getValidAiQueryLimit,
+    IntrinsicUserAttributes,
     isDashboardChartTileType,
     isDashboardComposerChartTile,
     isDashboardSqlChartTile,
@@ -304,7 +305,7 @@ type SearchContentResult = Awaited<
 const COMPOSER_NODE_ERROR_MAX_CHARS = 4096;
 
 const composerChartChangedWhileWaiting = (slug: string) =>
-    `Composer chart "${slug}" changed while this edit waited, so it was not saved. Read it again and reapply the change.`;
+    `Fusion query "${slug}" changed while this edit waited, so it was not saved. Read it again and reapply the change.`;
 
 /** What an agent edit of a space-owned composer chart writes. */
 type SpaceComposerChartEdit = {
@@ -332,7 +333,7 @@ export const SQL_CHART_SAVE_PERMISSION_MESSAGE =
     'You do not have the SQL chart save permission (manage custom SQL) in this project, so SQL charts cannot be saved. Do not retry; ask the user to get this permission or save a chart built from an explore instead.';
 
 const COMPOSER_CHART_SQL_DISABLED_MESSAGE =
-    'Adding warehouse SQL to a composer chart needs SQL mode, which is not enabled for this agent. Do not retry; change the chart without new SQL, or ask an admin to enable SQL mode.';
+    'Adding warehouse SQL to a fusion query needs SQL mode, which is not enabled for this agent. Do not retry; change the chart without new SQL, or ask an admin to enable SQL mode.';
 
 const READ_ONLY_SPACE_MESSAGE =
     'This space is read-only for this agent. Save the content to one of its writable spaces instead.';
@@ -363,6 +364,8 @@ export type AiAgentToolsRuntimeContext = {
     threadBinding: AiThreadBinding | null;
     sqlScope?: AgentSqlScope | null;
     userAttributeOverrides?: UserAttributeValueMap;
+    /** Replaces the actor's intrinsic attributes (e.g. an embed viewer's email). */
+    intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null;
     agentUuid?: string;
     threadUuid?: string;
     promptUuid?: string;
@@ -408,6 +411,7 @@ export type AiAgentToolsRuntime = {
     ) => Promise<void>;
     listExplores: ListExploresFn;
     getProjectParameterDefinitions: () => Promise<ParameterDefinitions>;
+    getQueryTimezone: () => Promise<string>;
     getExplore: GetExploreFn;
     findExplores: FindExploresFn;
     listCustomChartTypes: ListCustomChartTypesFn;
@@ -462,6 +466,7 @@ const AGENT_RUNTIME_TOOL_NAMES = {
     recordSqlChartRefusal: null,
     listExplores: 'findExplores',
     getProjectParameterDefinitions: 'getProjectInfo',
+    getQueryTimezone: 'getProjectInfo',
     getExplore: 'findExplores',
     findExplores: 'findExplores',
     listCustomChartTypes: 'findCustomChartTypes',
@@ -1124,6 +1129,10 @@ export class AiAgentToolsService extends BaseService {
             listExplores: () => this.listExplores(context),
             getProjectParameterDefinitions: () =>
                 this.getProjectParameterDefinitions(context),
+            getQueryTimezone: () =>
+                this.projectService.getQueryTimezoneForProject(
+                    context.projectUuid,
+                ),
             getExplore: (args) => this.getExploreForRuntime(context, args),
             findExplores: (args) => this.findExplores(context, args),
             listCustomChartTypes: () => this.listCustomChartTypes(context),
@@ -1171,11 +1180,11 @@ export class AiAgentToolsService extends BaseService {
                 const run = await this.runComposerQueries(context, {
                     ...args,
                     deadlineMs: Date.now() + 5 * 60 * 1000,
-                    timeoutMessage: 'Composer query timed out after 5 minutes.',
+                    timeoutMessage: 'Pipeline timed out after 5 minutes.',
                 });
                 if (run.status === 'running') {
                     throw new UnexpectedServerError(
-                        'Composer query returned running after its timeout',
+                        'Pipeline returned running after its timeout',
                     );
                 }
                 return run;
@@ -2204,30 +2213,26 @@ export class AiAgentToolsService extends BaseService {
                             slug.includes(searchQuery)
                         );
                     })
-                    .map(
-                        (space): FindContentResult => ({
-                            contentType: 'space',
-                            uuid: space.uuid,
-                            name: space.name,
-                            slug: getContentAsCodePathFromLtreePath(space.path),
-                            search_rank:
-                                space.name.toLowerCase() === searchQuery
-                                    ? 1
-                                    : 0,
-                            chartCount: space.chartCount,
-                            dashboardCount: space.dashboardCount,
-                            childSpaceCount: space.childSpaceCount,
-                            appCount: space.appCount,
-                            directAccess:
-                                space.userAccess?.hasDirectAccess === true,
-                            canEdit: editableSpaceUuids.has(space.uuid),
-                            space: AiAgentToolsService.getSpaceMetadata(
-                                space,
-                                spacesByPath,
-                            ),
-                            verification: null,
-                        }),
-                    );
+                    .map((space): FindContentResult => ({
+                        contentType: 'space',
+                        uuid: space.uuid,
+                        name: space.name,
+                        slug: getContentAsCodePathFromLtreePath(space.path),
+                        search_rank:
+                            space.name.toLowerCase() === searchQuery ? 1 : 0,
+                        chartCount: space.chartCount,
+                        dashboardCount: space.dashboardCount,
+                        childSpaceCount: space.childSpaceCount,
+                        appCount: space.appCount,
+                        directAccess:
+                            space.userAccess?.hasDirectAccess === true,
+                        canEdit: editableSpaceUuids.has(space.uuid),
+                        space: AiAgentToolsService.getSpaceMetadata(
+                            space,
+                            spacesByPath,
+                        ),
+                        verification: null,
+                    }));
 
                 const documentResults =
                     context.source === 'mcp' || context.enableDocuments
@@ -3474,7 +3479,7 @@ export class AiAgentToolsService extends BaseService {
         composerChartUuidOrSlug: UuidOrSlug,
         action: 'read' | 'update',
     ) {
-        const notFound = `Composer chart "${composerChartUuidOrSlug}" was not found`;
+        const notFound = `Fusion query "${composerChartUuidOrSlug}" was not found`;
         await this.assertComposerChartsEnabled(context, notFound);
         const { account } = context;
         assertRegisteredAccount(account);
@@ -4351,7 +4356,7 @@ export class AiAgentToolsService extends BaseService {
                 objectType: 'composer_chart',
                 action: 'update',
                 bound,
-                reason: 'Only composer charts on that dashboard can be edited.',
+                reason: 'Only fusion queries on that dashboard can be edited.',
             });
         }
         const patched: unknown = JsonPatch.applyPatch(
@@ -4372,7 +4377,7 @@ export class AiAgentToolsService extends BaseService {
                 (current.content.dashboardSlug ?? null)
         ) {
             throw new ParameterError(
-                'slug, contentType and dashboardSlug of a composer chart cannot change.',
+                'slug, contentType and dashboardSlug of a fusion query cannot change.',
             );
         }
         const { versionUuid } =
@@ -4574,7 +4579,7 @@ export class AiAgentToolsService extends BaseService {
         }
         if (!context.threadUuid) {
             throw new ParameterError(
-                'Composer charts can only be saved from a query node inside a conversation.',
+                'Fusion queries can only be saved from a query node inside a conversation.',
             );
         }
         return {
@@ -4601,7 +4606,7 @@ export class AiAgentToolsService extends BaseService {
             otherUnreadNodeIds: [],
             sampleNodeIds: [],
             deadlineMs: Date.now() + 5 * 60 * 1000,
-            timeoutMessage: 'Composer query timed out after 5 minutes.',
+            timeoutMessage: 'Pipeline timed out after 5 minutes.',
         });
         if (run.status !== 'success') {
             throw new ParameterError(
@@ -4680,7 +4685,7 @@ export class AiAgentToolsService extends BaseService {
         });
         if (draft.status === 'unavailable') {
             throw new ParameterError(
-                `Node "${nodeId}" cannot be saved as a composer chart: ${draft.reason}.`,
+                `Node "${nodeId}" cannot be saved as a fusion query: ${draft.reason}.`,
             );
         }
         return { pipeline: draft.pipeline, chart: draft.chart };
@@ -4748,13 +4753,13 @@ export class AiAgentToolsService extends BaseService {
                     bound,
                     reason:
                         bound.type === 'dashboard'
-                            ? `Composer charts can only be saved to that dashboard. Set dashboardSlug to "${bound.slug}".`
+                            ? `Fusion queries can only be saved to that dashboard. Set dashboardSlug to "${bound.slug}".`
                             : 'New content cannot be created here. Edit that chart instead.',
                 });
             }
             if (spaceSlug === null) {
                 throw new ParameterError(
-                    'A composer chart saved without a dashboard needs a spaceSlug.',
+                    'A fusion query saved without a dashboard needs a spaceSlug.',
                 );
             }
             return {
@@ -4779,7 +4784,7 @@ export class AiAgentToolsService extends BaseService {
                 objectType: 'composer_chart',
                 action: 'create',
                 bound,
-                reason: 'Composer charts can only be saved to that dashboard.',
+                reason: 'Fusion queries can only be saved to that dashboard.',
             });
         }
         await this.assertDashboardSpaceInScope(
@@ -4806,7 +4811,7 @@ export class AiAgentToolsService extends BaseService {
         const { name, description } = content;
         await this.assertComposerChartsEnabled(
             context,
-            'Composer charts are not enabled for this organization',
+            'Saved fusion queries are not enabled for this organization',
         );
         const owner = await this.getComposerChartCreateOwner(context, content);
 
@@ -5469,6 +5474,8 @@ export class AiAgentToolsService extends BaseService {
                             parameters,
                             userAttributeOverrides:
                                 context.userAttributeOverrides,
+                            intrinsicUserAttributeOverrides:
+                                context.intrinsicUserAttributeOverrides,
                             ...(context.invalidateQueryCache
                                 ? { invalidateCache: true }
                                 : {}),
@@ -5531,6 +5538,10 @@ export class AiAgentToolsService extends BaseService {
                             limit,
                             context: context.defaultQueryExecutionContext,
                             querySurface: context.querySurface,
+                            userAttributeOverrides:
+                                context.userAttributeOverrides,
+                            intrinsicUserAttributeOverrides:
+                                context.intrinsicUserAttributeOverrides,
                             ...(context.invalidateQueryCache
                                 ? { invalidateCache: true }
                                 : {}),
@@ -5597,6 +5608,9 @@ export class AiAgentToolsService extends BaseService {
                         limit,
                         context: context.defaultQueryExecutionContext,
                         querySurface: context.querySurface,
+                        userAttributeOverrides: context.userAttributeOverrides,
+                        intrinsicUserAttributeOverrides:
+                            context.intrinsicUserAttributeOverrides,
                         ...(context.invalidateQueryCache
                             ? { invalidateCache: true }
                             : {}),
@@ -5716,6 +5730,9 @@ export class AiAgentToolsService extends BaseService {
                         limit,
                         context: context.defaultQueryExecutionContext,
                         querySurface: context.querySurface,
+                        userAttributeOverrides: context.userAttributeOverrides,
+                        intrinsicUserAttributeOverrides:
+                            context.intrinsicUserAttributeOverrides,
                     });
 
                 return this.waitForSqlResults(context, queryUuid, limit);
@@ -5775,6 +5792,9 @@ export class AiAgentToolsService extends BaseService {
                     limit: effectiveLimit,
                     context: context.defaultQueryExecutionContext,
                     querySurface: context.querySurface,
+                    userAttributeOverrides: context.userAttributeOverrides,
+                    intrinsicUserAttributeOverrides:
+                        context.intrinsicUserAttributeOverrides,
                     ...(context.invalidateQueryCache
                         ? { invalidateCache: true }
                         : {}),
@@ -5903,7 +5923,7 @@ export class AiAgentToolsService extends BaseService {
             await this.findComposerChartForAgent(context, chartSlug, 'read');
         if (composerChart.dashboardSlug) {
             throw new ParameterError(
-                `Composer chart "${chartSlug}" belongs to the dashboard "${composerChart.dashboardSlug}". To run it, use source type "dashboardChart" with dashboardSlug "${composerChart.dashboardSlug}".`,
+                `Fusion query "${chartSlug}" belongs to the dashboard "${composerChart.dashboardSlug}". To run it, use source type "dashboardChart" with dashboardSlug "${composerChart.dashboardSlug}".`,
             );
         }
         return { composerChartUuid, tile: null };
@@ -5914,7 +5934,7 @@ export class AiAgentToolsService extends BaseService {
         chartSlug: string,
         dashboardSlug: string,
     ) {
-        const notFound = `Composer chart ${chartSlug} not found on dashboard ${dashboardSlug}`;
+        const notFound = `Fusion query ${chartSlug} not found on dashboard ${dashboardSlug}`;
         await this.assertComposerChartsEnabled(context, notFound);
         const dashboard = await this.dashboardService.getByIdOrSlug(
             context.user,
@@ -5980,6 +6000,11 @@ export class AiAgentToolsService extends BaseService {
                 assertRegisteredAccount(account);
                 await context.onWarehouseQuery?.();
                 const invalidateCache = context.invalidateQueryCache ?? false;
+                const attributeOverrides = {
+                    userAttributeOverrides: context.userAttributeOverrides,
+                    intrinsicUserAttributeOverrides:
+                        context.intrinsicUserAttributeOverrides,
+                };
                 const { queries } =
                     tile === null
                         ? await this.composerChartService.runChart(
@@ -5990,19 +6015,21 @@ export class AiAgentToolsService extends BaseService {
                                   invalidateCache,
                               },
                               QueryExecutionContext.AI,
+                              attributeOverrides,
                           )
                         : await this.composerChartService.runWithSavedDashboardState(
                               account,
                               context.projectUuid,
                               summary.uuid,
                               { ...tile, invalidateCache },
+                              attributeOverrides,
                           );
                 const terminal = queries.find(
                     ({ nodeId }) => nodeId === summary.terminalNodeId,
                 );
                 if (!terminal) {
                     throw new UnexpectedServerError(
-                        `Composer chart "${summary.slug}" ran without its final node`,
+                        `Fusion query "${summary.slug}" ran without its final node`,
                     );
                 }
                 const limit = this.lightdashConfig.ai.copilot.maxQueryLimit;
@@ -6093,6 +6120,9 @@ export class AiAgentToolsService extends BaseService {
                     pageSize: limit,
                     // limit is already validated against the AI row limit
                     maxPageSize: limit,
+                    userAttributeOverrides: context.userAttributeOverrides,
+                    intrinsicUserAttributeOverrides:
+                        context.intrinsicUserAttributeOverrides,
                 });
 
             if (queryResults.status === QueryHistoryStatus.READY) {
@@ -6246,6 +6276,8 @@ export class AiAgentToolsService extends BaseService {
                             parameters: {},
                             userAttributeOverrides:
                                 context.userAttributeOverrides ?? {},
+                            intrinsicUserAttributeOverrides:
+                                context.intrinsicUserAttributeOverrides ?? null,
                             invalidateCache:
                                 context.invalidateQueryCache ?? false,
                             aiAttribution: {
@@ -6464,6 +6496,9 @@ export class AiAgentToolsService extends BaseService {
             aiAccessOnly: true,
             pageSize,
             maxPageSize: DEFAULT_COMPOSER_QUERY_MAX_LIMIT,
+            userAttributeOverrides: context.userAttributeOverrides,
+            intrinsicUserAttributeOverrides:
+                context.intrinsicUserAttributeOverrides,
         });
     }
 
@@ -6642,7 +6677,7 @@ export class AiAgentToolsService extends BaseService {
                 const failed = await this.failComposerRun(
                     context,
                     submissions,
-                    'Composer query failed.',
+                    'Pipeline failed.',
                     // AsyncQueryService reports the query's own error
                     { cause: null, reportedAtSource: true },
                 );
@@ -6651,7 +6686,7 @@ export class AiAgentToolsService extends BaseService {
                     ? failed
                     : {
                           ...failed,
-                          error: `Composer query failed: ${truncateMiddle(
+                          error: `Pipeline failed: ${truncateMiddle(
                               queryResults.error ?? 'Unknown error',
                               COMPOSER_NODE_ERROR_MAX_CHARS,
                           )}`,
@@ -6662,7 +6697,7 @@ export class AiAgentToolsService extends BaseService {
                 return this.failComposerRun(
                     context,
                     submissions,
-                    'Composer query was cancelled.',
+                    'Pipeline was cancelled.',
                     { cause: null, reportedAtSource: false },
                 );
             }
@@ -6899,12 +6934,10 @@ export class AiAgentToolsService extends BaseService {
                                 read.catalog[table.database]?.[table.schema]?.[
                                     table.table
                                 ] ?? {},
-                            ).map(
-                                ([name, type]): WarehouseColumn => ({
-                                    name,
-                                    type: String(type),
-                                }),
-                            ),
+                            ).map(([name, type]): WarehouseColumn => ({
+                                name,
+                                type: String(type),
+                            })),
                         })),
                     );
                 }
@@ -7038,6 +7071,8 @@ export class AiAgentToolsService extends BaseService {
                                   querySurface: context.querySurface,
                                   userAttributeOverrides:
                                       context.userAttributeOverrides,
+                                  intrinsicUserAttributeOverrides:
+                                      context.intrinsicUserAttributeOverrides,
                               },
                           )
                         : await this.projectService.searchFieldUniqueValues(
@@ -7053,6 +7088,7 @@ export class AiAgentToolsService extends BaseService {
                               context.userAttributeOverrides,
                               queryContext,
                               context.querySurface,
+                              context.intrinsicUserAttributeOverrides,
                           );
                 const output =
                     context.source === 'mcp' ? results : results.results;
@@ -7533,20 +7569,18 @@ export class AiAgentToolsService extends BaseService {
                     !space.parentSpaceUuid ||
                     !visibleSpaceUuids.has(space.parentSpaceUuid),
             )
-            .map(
-                (space): AgentListContentItem => ({
-                    contentType: ContentType.SPACE,
-                    name: space.name,
-                    slug: getContentAsCodePathFromLtreePath(space.path),
-                    href: AiAgentToolsService.getSpaceUrl(context, space.uuid),
-                    chartCount: space.chartCount,
-                    dashboardCount: space.dashboardCount,
-                    childSpaceCount: space.childSpaceCount,
-                    appCount: space.appCount,
-                    directAccess: space.userAccess?.hasDirectAccess === true,
-                    canEdit: editableSpaceUuids.has(space.uuid),
-                }),
-            );
+            .map((space): AgentListContentItem => ({
+                contentType: ContentType.SPACE,
+                name: space.name,
+                slug: getContentAsCodePathFromLtreePath(space.path),
+                href: AiAgentToolsService.getSpaceUrl(context, space.uuid),
+                chartCount: space.chartCount,
+                dashboardCount: space.dashboardCount,
+                childSpaceCount: space.childSpaceCount,
+                appCount: space.appCount,
+                directAccess: space.userAccess?.hasDirectAccess === true,
+                canEdit: editableSpaceUuids.has(space.uuid),
+            }));
 
         return AiAgentToolsService.paginateListContent(items, page, pageSize);
     }

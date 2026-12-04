@@ -318,7 +318,7 @@ Structure the dashboard to answer questions in order:
 - **Same metric, same name**: Don't call it "Revenue" in one place and "Sales" in another
 - **Same color scheme**: Use consistent colors for the same dimensions across charts
 - **Same time grain**: If one chart shows monthly data, don't mix in daily without explanation
-- **Same filters**: Dashboard filters should apply consistently (use `tileTargets` for exceptions)
+- **Same filters**: Dashboard filters should apply consistently (use `tileTargets` for exceptions); on a merged-chart tile, use the tile target's `sources` so the filter reaches each joined source (see dashboard-reference)
 
 ## Performance Considerations
 

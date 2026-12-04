@@ -3,7 +3,13 @@
  * explores and the tree and search built from them. Built from the real
  * explores in realProject.ts; fields load per explore in useExploreFields.ts.
  */
-import { getItemId, type ApiConnectorType } from '@lightdash/common';
+import {
+    getItemId,
+    type ApiConnectorType,
+    type ExposureAgent,
+    type ModelExposure,
+    type TablesConfiguration,
+} from '@lightdash/common';
 import { type ChangeKind } from './modelCode';
 
 export type Kind = 'modelled' | 'sqlViews' | 'files' | 'live';
@@ -13,12 +19,12 @@ export const KIND_ORDER: Kind[] = ['modelled', 'sqlViews', 'files', 'live'];
 /**
  * Names match the rest of the product: the warehouse's own name for the
  * semantic layer, "Virtual views" from the Explore sidebar, "External
- * sources" and "Live data sources" from settings.
+ * sources" and "Live sources" from settings.
  */
 const KIND_LABELS: Record<Exclude<Kind, 'modelled'>, string> = {
     sqlViews: 'Virtual views',
     files: 'External sources',
-    live: 'Live data sources',
+    live: 'Live sources',
 };
 
 /** The warehouse a source runs on, if it runs on one. */
@@ -54,7 +60,7 @@ export type Source = {
     /** A problem to show, such as a failed refresh. */
     status: string | null;
     integration?: ApiConnectorType;
-    /** The live data source's connection, for saving its fields. */
+    /** The live source's connection, for saving its fields. */
     connectionUuid?: string;
     /** Its settings page; null when it has none. */
     settingsPath: string | null;
@@ -70,9 +76,14 @@ export type Explore = {
     groupPath: string[];
     description: string;
     warnings: string[];
+    /** Where it reaches, from its summary: Explore and each agent. */
+    exposure: ModelExposure;
 };
 
 export type FieldKind = 'dimension' | 'metric';
+
+/** An agent as Studio shows it: its reach, and its picture where it has one. */
+export type StudioAgent = ExposureAgent & { imageUrl: string | null };
 
 export type Field = {
     /** The field id, `<table>_<name>`. */
@@ -86,15 +97,15 @@ export type Field = {
     description: string;
     aiHint: string;
     group: string;
-    /** Only live data sources turn fields on and off. */
+    /** Only live sources turn fields on and off. */
     inUse: boolean;
     definition: { label: string; value: string };
     /** User attributes needed to see it, in words; null for everyone. */
     visibleTo: string | null;
     isInternal: boolean;
-    /** Every query of a live data source needs it; it stays in use. */
+    /** Every query of a live source needs it; it stays in use. */
     isRequired: boolean;
-    /** Charts using it; only live data sources report it. */
+    /** Charts using it; only live sources report it. */
     chartUsage: number | null;
     lastEdit: { by: string; at: string } | null;
     /** What this person's draft does to it; null when it leaves it alone. */
@@ -107,6 +118,9 @@ export type Project = {
     warehouse: WarehouseConnection | undefined;
     sources: Source[];
     explores: Explore[];
+    tablesConfiguration: TablesConfiguration;
+    /** The agents whose reach is shown; empty for people who cannot manage agents. */
+    agents: StudioAgent[];
 };
 
 const RULE_LINE = /^\s{0,3}([-=*_])(\s*\1){2,}\s*$/;
@@ -366,7 +380,7 @@ export const buildProjectTree = (project: Project): ProjectTree => {
 
     const simplify = (node: TreeNode): TreeNode => {
         if (node.ref.type !== 'kind') return node;
-        // A live data source always shows as a folder of its explores, so
+        // A live source always shows as a folder of its explores, so
         // its name stays visible even with one source or one explore.
         const isLive = node.ref.kind === 'live';
         const children =
@@ -444,7 +458,7 @@ export const resolveRef = (
 /**
  * What a page lists: its node's children or, for a level the tree folded
  * away, the children of the level that took its place. A page with nothing
- * to list (a live data source with no explores yet) lists nothing.
+ * to list (a live source with no explores yet) lists nothing.
  */
 export const pageNodes = (
     project: Project,
@@ -479,24 +493,6 @@ export const pageNodes = (
     return foldedAtRoot && siblings.length === 1 ? tree.nodes : [];
 };
 
-/** Flattens the expanded part of a tree into rows for a virtual list. */
-type TreeRow = { node: TreeNode; depth: number };
-
-export const flattenTree = (
-    nodes: TreeNode[],
-    expanded: Set<string>,
-    depth = 0,
-    rows: TreeRow[] = [],
-): TreeRow[] => {
-    for (const node of nodes) {
-        rows.push({ node, depth });
-        if (node.children.length > 0 && expanded.has(node.key)) {
-            flattenTree(node.children, expanded, depth + 1, rows);
-        }
-    }
-    return rows;
-};
-
 export function findNode(nodes: TreeNode[], key: string): TreeNode | undefined {
     for (const node of nodes) {
         if (node.key === key) return node;
@@ -507,7 +503,7 @@ export function findNode(nodes: TreeNode[], key: string): TreeNode | undefined {
 }
 
 /** Keys of every ancestor of a node, so selecting it can expand its parents. */
-export const ancestorKeys = (nodes: TreeNode[], key: string): string[] => {
+const ancestorKeys = (nodes: TreeNode[], key: string): string[] => {
     const walk = (list: TreeNode[], trail: string[]): string[] | null => {
         for (const node of list) {
             if (node.key === key) return trail;
@@ -562,9 +558,6 @@ export type FieldMatch = {
     tableName: string;
     fieldType: FieldKind;
 };
-
-/** DOM id of a result, for the search box's aria-activedescendant. */
-export const searchResultId = (index: number) => `search-result-${index}`;
 
 const groupOf = (ref: NodeRef): SearchGroup => {
     switch (ref.type) {

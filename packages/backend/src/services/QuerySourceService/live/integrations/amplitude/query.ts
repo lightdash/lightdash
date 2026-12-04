@@ -1,16 +1,16 @@
 import { ApiConnectorType, TimeFrames } from '@lightdash/common';
 import {
-    ALL_PUSHDOWN_REFUSED,
     getIsoDateInTimeZone,
+    REPORTS_PUSHDOWN,
     type LiveQuery,
 } from '../../sdk';
 import { toAmplitudeError } from './api';
-import { compileAmplitudeQuery } from './compile';
 import {
     AMPLITUDE_DATE_FILTERS,
     AMPLITUDE_NUMBER_FILTERS,
     AMPLITUDE_PROPERTY_FILTERS,
-} from './model';
+} from './catalog';
+import { compileAmplitudeQuery } from './compile';
 import {
     AMPLITUDE_CALLS_PER_QUERY,
     AMPLITUDE_MAX_QUERY_ROWS,
@@ -52,7 +52,7 @@ export const amplitudeQuery: LiveQuery<
             grains: [TimeFrames.DAY, TimeFrames.WEEK, TimeFrames.MONTH],
             timezone: 'fixed',
         },
-        pushdown: ALL_PUSHDOWN_REFUSED,
+        pushdown: REPORTS_PUSHDOWN,
     },
     limits: {
         callsPerQuery: AMPLITUDE_CALLS_PER_QUERY,

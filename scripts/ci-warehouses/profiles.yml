@@ -1,0 +1,58 @@
+# dbt profile for the shared CI warehouses. Holds no credentials: every secret
+# comes from an environment variable, named as in .github/workflows/pr.yml.
+# dbt only renders the target it runs, so set the variables for that target.
+#
+# SEED_SCHEMA overrides the schema. Without it each target writes to the schema
+# the API tests read (packages/api-tests/helpers/projects.ts).
+config:
+    send_anonymous_usage_stats: false
+
+jaffle_shop:
+    target: snowflake
+    outputs:
+        snowflake:
+            type: snowflake
+            account: "{{ env_var('SNOWFLAKE_ACCOUNT') }}"
+            user: "{{ env_var('SNOWFLAKE_USER') }}"
+            password: "{{ env_var('SNOWFLAKE_PASSWORD') }}"
+            role: SYSADMIN
+            database: SNOWFLAKE_DATABASE_STAGING
+            warehouse: TESTING
+            schema: "{{ env_var('SEED_SCHEMA', 'jaffle') }}"
+            threads: 4
+        bigquery:
+            type: bigquery
+            method: service-account
+            keyfile: "{{ env_var('BIGQUERY_KEYFILE') }}"
+            project: lightdash-database-staging
+            dataset: "{{ env_var('SEED_SCHEMA', 'e2e_jaffle_shop') }}"
+            threads: 4
+        trino:
+            type: trino
+            method: ldap
+            host: "{{ env_var('TRINO_HOST') }}"
+            port: "{{ env_var('TRINO_PORT', '443') | as_number }}"
+            user: "{{ env_var('TRINO_USER') }}"
+            password: "{{ env_var('TRINO_PASSWORD') }}"
+            database: staging_postgres_trino
+            schema: "{{ env_var('SEED_SCHEMA', 'jaffle') }}"
+            http_scheme: https
+            # More threads make the Postgres connector drop connections.
+            threads: 2
+        databricks:
+            type: databricks
+            host: "{{ env_var('DATABRICKS_HOST') }}"
+            http_path: "{{ env_var('DATABRICKS_PATH') }}"
+            token: "{{ env_var('DATABRICKS_TOKEN') }}"
+            catalog: "{{ env_var('DATABRICKS_CATALOG', 'lightdash_staging') }}"
+            schema: "{{ env_var('SEED_SCHEMA', 'jaffle') }}"
+            threads: 4
+        clickhouse:
+            type: clickhouse
+            host: "{{ env_var('CLICKHOUSE_HOST') }}"
+            port: "{{ env_var('CLICKHOUSE_PORT', '8443') | as_number }}"
+            user: "{{ env_var('CLICKHOUSE_USER', 'default') }}"
+            password: "{{ env_var('CLICKHOUSE_PASSWORD') }}"
+            schema: "{{ env_var('SEED_SCHEMA', 'default') }}"
+            secure: true
+            threads: 4

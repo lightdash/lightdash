@@ -40,6 +40,7 @@ import {
 } from '@lightdash/common';
 import type { FC } from 'react';
 import { type ComposerQueryNodeStatus } from '../../../../../../../features/composerCharts/lineage/composerNodeStatus';
+import { useUiStrings } from '../../../../../../providers/Embed/useUiStrings';
 import { type SqlApprovalTarget } from '../SqlApprovalActions';
 import { isToolWithoutDescription } from '../utils/toolsWithoutDescription';
 import type { ToolCallSummary } from '../utils/types';
@@ -101,6 +102,7 @@ export const ToolCallDescription: FC<{
     /** Approval target while this call's SQL awaits the user's decision. */
     approval?: SqlApprovalTarget;
 }> = ({ toolName, toolCall, toolResult, composerNodeStatuses, approval }) => {
+    const getUiString = useUiStrings();
     // Mid-stream the toolArgs payload can arrive before any input chunks have
     // been parsed. Casting an undefined value and reading fields throws, so
     // bail until args exist.
@@ -296,7 +298,7 @@ export const ToolCallDescription: FC<{
                     <SqlChartToolCallDescription
                         action="edit"
                         slug={editContentToolArgs.slug}
-                        contentLabel="composer chart"
+                        title={getUiString('aiAgent.composer.updateChart')}
                         chart={{
                             sql:
                                 getSqlApprovalSql(editContentToolArgs) ??
@@ -348,7 +350,7 @@ export const ToolCallDescription: FC<{
                     <SqlChartToolCallDescription
                         action="create"
                         slug={createdSlug ?? ''}
-                        contentLabel="composer chart"
+                        title={getUiString('aiAgent.composer.saveChart')}
                         chart={{
                             sql:
                                 getSqlApprovalSql(createContentToolArgs) ??

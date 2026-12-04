@@ -4,6 +4,7 @@ import { type ChartKind } from '../types/savedCharts';
 import { type SqlRunnerQuery, type SqlRunnerSortBy } from '../types/sqlRunner';
 import {
     type PivotChartData,
+    type PivotTableData,
     type VizTableConfig,
     type VizTableDisplay,
     type VizTableHeaderSortConfig,
@@ -87,10 +88,6 @@ export class TableDataModel {
         return this.columnsConfig;
     }
 
-    static getColumnsAccessorFn(column: string) {
-        return (row: RawResultRow) => row[column];
-    }
-
     mergeConfig(chartKind: ChartKind.TABLE): VizTableConfig {
         return {
             type: chartKind,
@@ -122,15 +119,12 @@ export class TableDataModel {
         return '';
     }
 
-    getPivotedTableData():
-        | {
-              columns: string[];
-              rows: RawResultRow[];
-          }
-        | undefined {
+    getPivotedTableData(): PivotTableData | undefined {
         return {
             columns: this.getColumns(),
             rows: this.getRows(),
+            columnTypes: this.resultsRunner.getColumnTypes(),
+            columnsConfig: {},
         };
     }
 

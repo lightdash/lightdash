@@ -1,7 +1,7 @@
 /**
  * State for Semantic Layer: selection and unsaved field edits.
  */
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { type FieldDraft } from './fieldDraft';
 import {
     buildProjectTree,
@@ -15,6 +15,8 @@ import {
     type Project,
 } from './model';
 import { keepsKindPage, type StudioPermissions } from './permissions';
+import { fieldDraftsActions } from './store';
+import { useStudioStore } from './store/hooks';
 import {
     isSameRoute,
     isSemanticStudioPath,
@@ -27,7 +29,7 @@ export type SemanticStudioProps = {
     permissions: StudioPermissions;
     /** Whether project settings open, so Settings links lead somewhere. */
     canOpenSettings: boolean;
-    /** Whether live data sources are on here, so anyone opens their add dialog. */
+    /** Whether live sources are on here, so anyone opens their add dialog. */
     isLiveAvailable: boolean;
     /** The page in the URL: what is selected. */
     route: StudioRoute;
@@ -67,20 +69,17 @@ export const useSemanticStudio = ({
             return;
         onNavigate({ ref: null }, { replace: true });
     }, [isStale, onNavigate, route]);
-    // Unsaved edits, per field, so closing a field's details keeps them.
-    const [drafts, setDrafts] = useState<ReadonlyMap<string, FieldDraft>>(
-        () => new Map(),
-    );
+    // Unsaved edits are read when a field opens and never drawn here, so nothing subscribes to them
+    const store = useStudioStore();
     const setDraft = useCallback(
         (explore: Explore, field: Field, draft: FieldDraft | null) =>
-            setDrafts((previous) => {
-                const next = new Map(previous);
-                const key = draftKey(explore, field);
-                if (draft) next.set(key, draft);
-                else next.delete(key);
-                return next;
-            }),
-        [],
+            store.dispatch(
+                fieldDraftsActions.set({
+                    key: draftKey(explore, field),
+                    draft,
+                }),
+            ),
+        [store],
     );
 
     return {
@@ -88,7 +87,7 @@ export const useSemanticStudio = ({
         permissions,
         canOpenSettings,
         isLiveAvailable,
-        /** Only live data sources save field edits today. */
+        /** Only live sources save field edits today. */
         canEditFields: (explore: Explore) => {
             const source = getSource(project, explore.sourceId);
             return source.kind === 'live' && permissions.live;
@@ -98,8 +97,8 @@ export const useSemanticStudio = ({
         select: (ref: NodeRef | null, options?: { replace?: boolean }) =>
             onNavigate({ ref }, options),
         tree,
-        getDraft: (explore: Explore, field: Field) =>
-            drafts.get(draftKey(explore, field)),
+        getDraft: (explore: Explore, field: Field): FieldDraft | undefined =>
+            store.getState().fieldDrafts[draftKey(explore, field)],
         setDraft,
     };
 };

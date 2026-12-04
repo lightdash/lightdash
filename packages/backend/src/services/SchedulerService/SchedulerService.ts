@@ -9,6 +9,7 @@ import {
     getErrorMessage,
     getSchedulerResourcePath,
     getSchedulerResourceTypeAndId,
+    getStoredParameterControlValues,
     getTimezoneLabel,
     getTotalFilterRules,
     getTzMinutesOffset,
@@ -93,18 +94,18 @@ import type { SpacePermissionService } from '../SpaceService/SpacePermissionServ
 import { UserService } from '../UserService';
 import { assertCanReplaceChartFilters } from './chartFilterOverridesAccess';
 import type {
-    SheetsFailureNotification,
-    SheetsNoticeChannel,
-    SheetsNoticeDelivery,
-} from './SheetsFailureNotifications';
+    SchedulerNoticeChannel,
+    SchedulerNoticeDelivery,
+    SchedulerNotification,
+} from './SchedulerNotifications';
 
-type SendSheetsNotice = (
-    notice: SheetsFailureNotification,
-    channel: SheetsNoticeChannel,
+type SendSchedulerNotice = (
+    notice: SchedulerNotification,
+    channel: SchedulerNoticeChannel,
 ) => Promise<void>;
 
 type SchedulerServiceArguments = {
-    sendSheetsNotice: SendSheetsNotice;
+    sendSchedulerNotice: SendSchedulerNotice;
     lightdashConfig: LightdashConfig;
     analytics: LightdashAnalytics;
     schedulerModel: SchedulerModel;
@@ -172,12 +173,12 @@ export class SchedulerService extends BaseService {
 
     spacePermissionService: SpacePermissionService;
 
-    private readonly sendSheetsNotice: SendSheetsNotice;
+    private readonly sendSchedulerNotice: SendSchedulerNotice;
 
     private readonly getAppVersionDataReferences: SchedulerServiceArguments['getAppVersionDataReferences'];
 
     constructor({
-        sendSheetsNotice,
+        sendSchedulerNotice,
         lightdashConfig,
         analytics,
         schedulerModel,
@@ -197,7 +198,7 @@ export class SchedulerService extends BaseService {
         getAppVersionDataReferences,
     }: SchedulerServiceArguments) {
         super();
-        this.sendSheetsNotice = sendSheetsNotice;
+        this.sendSchedulerNotice = sendSchedulerNotice;
         this.lightdashConfig = lightdashConfig;
         this.analytics = analytics;
         this.schedulerModel = schedulerModel;
@@ -1222,11 +1223,11 @@ export class SchedulerService extends BaseService {
         return scheduler;
     }
 
-    async deliverSheetsFailureNotice({
+    async deliverSchedulerNotice({
         schedulerUuid,
         event,
         channel,
-    }: SheetsNoticeDelivery): Promise<void> {
+    }: SchedulerNoticeDelivery): Promise<void> {
         const scheduler = await this.schedulerModel.getScheduler(schedulerUuid);
         const { projectUuid, organizationUuid } = scheduler.projectUuid
             ? await this.projectModel.getSummary(scheduler.projectUuid)
@@ -1244,9 +1245,9 @@ export class SchedulerService extends BaseService {
                 resourceType,
                 resourceId,
             );
-            deliveryUrl = `${path}?scheduler_uuid=${schedulerUuid}&isSync=true`;
+            deliveryUrl = `${path}?scheduler_uuid=${schedulerUuid}${event.type === 'deliveryPaused' ? '' : '&isSync=true'}`;
         }
-        await this.sendSheetsNotice(
+        await this.sendSchedulerNotice(
             {
                 organizationUuid,
                 schedulerUuid,
@@ -1948,17 +1949,35 @@ export class SchedulerService extends BaseService {
             });
         }
 
-        if (
-            scheduler.format === SchedulerFormat.GSHEETS &&
-            auditedAbility.cannot(
-                'create',
-                subject('GoogleSheets', {
-                    organizationUuid,
-                    projectUuid,
-                }),
-            )
-        ) {
-            throw new ForbiddenError();
+        if (scheduler.format === SchedulerFormat.GSHEETS) {
+            if (
+                auditedAbility.cannot(
+                    'create',
+                    subject('GoogleSheets', { organizationUuid, projectUuid }),
+                )
+            ) {
+                throw new ForbiddenError();
+            }
+            if (
+                scheduler.dashboardUuid ||
+                [
+                    scheduler.savedChartUuid,
+                    scheduler.savedSqlUuid,
+                    scheduler.appUuid,
+                ].filter(Boolean).length !== 1 ||
+                scheduler.targets.length > 0 ||
+                scheduler.thresholds?.length ||
+                !isSchedulerGsheetsOptions(scheduler.options) ||
+                !scheduler.options.gdriveId
+            ) {
+                throw new ParameterError(
+                    'Select one chart or data app and a destination spreadsheet for the sync',
+                );
+            }
+            return this.schedulerClient.addOneTimeSheetsJob(
+                { ...scheduler, createdBy: user.userUuid },
+                { organizationUuid, projectUuid, userUuid: user.userUuid },
+            );
         }
 
         // The body is client-supplied: only trust sourceSchedulerUuid for
@@ -1991,6 +2010,11 @@ export class SchedulerService extends BaseService {
             new Date(),
             {
                 ...scheduler,
+                ...(isDashboardScheduler(scheduler) && {
+                    parameterControlValues: getStoredParameterControlValues(
+                        scheduler.parameterControlValues,
+                    ),
+                }),
                 // Force the creator to the authenticated caller: the body is
                 // client-supplied, and downstream (e.g. AI augmentation) runs
                 // as createdBy, so a forged uuid must never be trusted.
@@ -2151,6 +2175,40 @@ export class SchedulerService extends BaseService {
         return schedulerRuns;
     }
 
+    async getSingleSchedulerRuns(
+        user: SessionUser,
+        schedulerUuid: string,
+        paginateArgs?: KnexPaginateArgs,
+        searchQuery?: string,
+        sort?: { column: string; direction: 'asc' | 'desc' },
+        filters?: { statuses?: SchedulerRunStatus[]; destinations?: string[] },
+    ): Promise<KnexPaginatedData<SchedulerRun[]>> {
+        const scheduler = await this.getScheduler(user, schedulerUuid);
+        const { projectUuid, organizationUuid } =
+            await this.getSchedulerProjectContext(scheduler);
+        const ability = this.createAuditedAbility(user);
+        if (
+            ability.cannot(
+                'manage',
+                subject('ScheduledDeliveries', {
+                    projectUuid,
+                    organizationUuid,
+                    userUuid: scheduler.createdBy,
+                    metadata: { schedulerUuid },
+                }),
+            )
+        )
+            throw new ForbiddenError();
+
+        return this.schedulerModel.getRunsForSchedulers({
+            schedulers: [scheduler],
+            paginateArgs,
+            searchQuery,
+            sort,
+            filters,
+        });
+    }
+
     async getRunLogs(
         user: SessionUser,
         runId: string,
@@ -2198,6 +2256,10 @@ export class SchedulerService extends BaseService {
                     'SQL chart referenced by scheduler no longer exists',
                 );
             }
+        } else if (scheduler.appUuid) {
+            await this.checkViewResource(user, scheduler);
+            const context = await this.getSchedulerProjectContext(scheduler);
+            projectUuid = context.projectUuid;
         } else {
             throw new NotFoundError('Scheduler resource not found');
         }

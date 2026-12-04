@@ -1,5 +1,4 @@
 import {
-    FeatureFlags,
     getErrorMessage,
     type ApiError,
     type DashboardTileParameterReferences,
@@ -14,7 +13,6 @@ import {
     type DashboardStore,
 } from '../../features/dashboard/store';
 import { useLightdashApi } from '../../providers/LightdashApi/useLightdashApi';
-import { useServerFeatureFlag } from '../useServerOrClientFeatureFlag';
 
 const TILES_PER_REQUEST = 200;
 
@@ -31,21 +29,14 @@ export const useDashboardTileParameterReferences = ({
     projectUuid: string | undefined;
 }) => {
     const lightdashApi = useLightdashApi();
-    const { data: dashboardControlsFlag } = useServerFeatureFlag(
-        FeatureFlags.DashboardControls,
-    );
     const tilesKey = useSyncExternalStore(store.subscribe, () =>
         selectTileQuerySourcesKey(store.getState()),
     );
-    const isEnabled =
-        dashboardControlsFlag?.enabled === true &&
-        !!projectUuid &&
-        tilesKey !== '';
+    const isEnabled = !!projectUuid && tilesKey !== '';
 
     // A tile pointed at another chart drops what it had, before its new query reports:
     // a layout effect runs before every tile's effects, which report a cached chart at once
     useLayoutEffect(() => {
-        if (dashboardControlsFlag?.enabled !== true) return;
         store.dispatch(
             dashboardParametersActions.resetChangedTileParameterSources(
                 Object.fromEntries(
@@ -56,7 +47,7 @@ export const useDashboardTileParameterReferences = ({
                 ),
             ),
         );
-    }, [dashboardControlsFlag?.enabled, store, tilesKey]);
+    }, [store, tilesKey]);
 
     const { data } = useQuery<DashboardTileParameterReferences[], ApiError>({
         queryKey: [

@@ -82,6 +82,7 @@ export const BaseResponse: HealthState = {
         },
         databricks: {
             enabled: false,
+            allowProjectOauthClient: false,
         },
         mobileLogin: {
             loginExperienceVersion: 1,

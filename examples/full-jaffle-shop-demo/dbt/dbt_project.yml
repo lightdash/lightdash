@@ -26,10 +26,14 @@ models:
   jaffle_shop:
     materialized: table
     staging:
-      materialized: view
+      # Trino's Postgres connector cannot create views.
+      materialized: "{{ var('staging_materialization', 'view') }}"
     fanouts_examples:
       +meta:
         group_label: fanouts
+    semantic_layer_examples:
+      +meta:
+        group_label: semi-additive and level of detail
     campaigns:
       +meta:
         group_label: campaigns
@@ -71,6 +75,19 @@ models:
         group_label: maps
 seeds:
   jaffle_shop:
+    semantic_layer_examples:
+      sl_bank_balances_raw:
+        +column_types:
+          balance_date: date
+      sl_daily_balances_raw:
+        +column_types:
+          balance_date: date
+      sl_user_balances_raw:
+        +column_types:
+          balance_date: date
+      sl_lod_orders_raw:
+        +column_types:
+          amount: "{{ 'double' if target.type in ['athena', 'trino'] else 'numeric' }}"
     raw_customers:
       +column_types:
         created: timestamp
@@ -84,12 +101,10 @@ seeds:
       +column_types:
         month: date
         prospect_count: integer
-    raw_plan:
-      +column_types:
-        metadata: jsonb
     raw_tracks:
       +column_types:
-        timestamp: timestamp
+        # Snowflake cannot parse the "UTC" suffix; it loads text and tracks.sql converts it.
+        timestamp: "{{ 'varchar' if target.type == 'snowflake' else 'timestamp' }}"
     raw_product_events:
       +column_types:
         event_id: integer

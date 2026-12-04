@@ -364,6 +364,13 @@ const runCell = async (
             results = { batchNumber: 0, exploreCount: 1 };
         else if (url.endsWith('/finalize'))
             results = { exploreCount: 1, status: 'completed' };
+        else if (url.includes('/code/liveSources?'))
+            results = {
+                liveSources: [],
+                missingExplorePrefixes: [],
+                offset: 0,
+                total: 0,
+            };
         else if (url.includes('/code/charts?'))
             results = {
                 charts: [],
@@ -675,11 +682,14 @@ it.concurrent.each(['query-error', 'query-status', 'query-id'] as const)(
 it.concurrent(
     'contains a successful envelope with an invalid server version',
     async () =>
-        runCell(commands.find((entry) => entry.name === 'safe-read')!, {
-            status: 200,
-            contentType: 'application/json',
-            shape: 'version',
-        }),
+        runCell(
+            commands.find((entry) => entry.name === 'safe-read')!,
+            {
+                status: 200,
+                contentType: 'application/json',
+                shape: 'version',
+            },
+        ),
     45_000,
 );
 it.concurrent(
@@ -877,21 +887,19 @@ const extendedCells: ExtendedCell[] = [
         evidence: 'Some requested items were not found.',
         successCode: 0,
     },
-    ...['start', 'batch', 'finalize'].map(
-        (stage): ExtendedCell => ({
-            name: `deploy-${stage}`,
-            args: ['deploy'],
-            target: stage === 'start' ? '/deploy' : `/${stage}`,
-            selected: true,
-            deploy: true,
-            success: (marker) =>
-                stage === 'start'
-                    ? { deploySessionUuid: marker }
-                    : { exploreCount: marker, batchNumber: 0 },
-            evidence: invalid,
-            successCode: 1,
-        }),
-    ),
+    ...['start', 'batch', 'finalize'].map((stage): ExtendedCell => ({
+        name: `deploy-${stage}`,
+        args: ['deploy'],
+        target: stage === 'start' ? '/deploy' : `/${stage}`,
+        selected: true,
+        deploy: true,
+        success: (marker) =>
+            stage === 'start'
+                ? { deploySessionUuid: marker }
+                : { exploreCount: marker, batchNumber: 0 },
+        evidence: invalid,
+        successCode: 1,
+    })),
     {
         name: 'deploy-settings',
         args: ['deploy'],

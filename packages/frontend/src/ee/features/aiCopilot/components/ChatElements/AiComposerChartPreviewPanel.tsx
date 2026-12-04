@@ -197,6 +197,7 @@ const ComposerChartPreviewContent: FC<{
 export const AiComposerChartPreviewPanel: FC<Props> = ({
     composerChartPreview,
 }) => {
+    const getUiString = useUiStrings();
     const dispatch = useAiAgentStoreDispatch();
     const { projectUuid, composerChartUuidOrSlug } = composerChartPreview;
     const chartQuery = useComposerChart(projectUuid, composerChartUuidOrSlug);
@@ -212,7 +213,7 @@ export const AiComposerChartPreviewPanel: FC<Props> = ({
                     <Stack gap="xs" align="center">
                         <Text size="xs" c="dimmed" ta="center">
                             {chartQuery.error?.error.message ??
-                                'Composer chart not found'}
+                                getUiString('aiAgent.composer.chartNotFound')}
                         </Text>
                         <ArtifactWindowControls
                             onClose={onClose}

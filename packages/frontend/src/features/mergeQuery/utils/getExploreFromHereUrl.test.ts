@@ -1,9 +1,14 @@
 import {
     ChartType,
     DimensionType,
+    FilterOperator,
     getComposerMergeSavedChart,
+    getTotalFilterRules,
     MergeJoinType,
     QuerySourceType,
+    type DashboardFilterRule,
+    type DashboardFilters,
+    type Filters,
     type SemanticLayerSourceQuery,
     type SavedChart,
     type SavedMergeQuery,
@@ -11,7 +16,10 @@ import {
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
 import { MERGE_URL_PARAM, parseMergeState } from '../context/mergeUrlState';
-import { getExploreFromHereUrl } from './getExploreFromHereUrl';
+import {
+    applyDashboardFiltersToMergedChart,
+    getExploreFromHereUrl,
+} from './getExploreFromHereUrl';
 
 type ChartFixture = Pick<
     SavedChart,
@@ -236,6 +244,121 @@ describe('getExploreFromHereUrl', () => {
                     [customers.id]: 'customers_month',
                 },
             },
+        ]);
+    });
+});
+
+describe('applyDashboardFiltersToMergedChart', () => {
+    const statusRule = (tableName: string): DashboardFilterRule => ({
+        id: 'status-filter',
+        label: undefined,
+        target: { fieldId: `${tableName}_status`, tableName },
+        operator: FilterOperator.EQUALS,
+        values: ['completed'],
+    });
+    const applied = (rules: DashboardFilterRule[]): DashboardFilters => ({
+        dimensions: rules,
+        metrics: [],
+        tableCalculations: [],
+    });
+    const targetsOf = (filters: Filters | undefined) =>
+        getTotalFilterRules(filters ?? {}).map((rule) => rule.target.fieldId);
+    const mergedChart = { ...chart, merge };
+
+    it('leaves an ordinary chart untouched', () => {
+        expect(
+            applyDashboardFiltersToMergedChart(
+                chart,
+                { a: applied([statusRule('orders')]) },
+                [],
+            ),
+        ).toBe(chart);
+    });
+
+    it('gives each source the filters it ran with', () => {
+        const result = applyDashboardFiltersToMergedChart(
+            mergedChart,
+            {
+                a: applied([statusRule('orders')]),
+                b: applied([statusRule('orders'), statusRule('payments')]),
+            },
+            [],
+        );
+
+        expect(targetsOf(result.metricQuery.filters)).toEqual([
+            'orders_status',
+        ]);
+        expect(targetsOf(result.merge?.queries.b.filters)).toEqual([
+            'orders_status',
+            'payments_status',
+        ]);
+    });
+
+    it('leaves a source no dashboard filter reached as it was saved', () => {
+        const result = applyDashboardFiltersToMergedChart(
+            mergedChart,
+            { b: applied([statusRule('payments')]) },
+            [],
+        );
+
+        expect(result.metricQuery).toBe(mergedChart.metricQuery);
+        expect(targetsOf(result.merge?.queries.b.filters)).toEqual([
+            'payments_status',
+        ]);
+    });
+
+    it('replaces a chart filter on the same field with the dashboard filter', () => {
+        const result = applyDashboardFiltersToMergedChart(
+            {
+                ...mergedChart,
+                metricQuery: {
+                    ...chart.metricQuery,
+                    filters: {
+                        dimensions: {
+                            id: 'group',
+                            and: [
+                                {
+                                    id: 'chart-status',
+                                    target: { fieldId: 'orders_status' },
+                                    operator: FilterOperator.EQUALS,
+                                    values: ['shipped'],
+                                },
+                            ],
+                        },
+                    },
+                },
+            },
+            { a: applied([statusRule('orders')]) },
+            [],
+        );
+
+        expect(
+            getTotalFilterRules(result.metricQuery.filters).map(
+                (rule) => rule.values,
+            ),
+        ).toEqual([['completed']]);
+    });
+
+    it('carries the filters through the Explore from here URL', () => {
+        const url = getExploreFromHereUrl(
+            applyDashboardFiltersToMergedChart(
+                mergedChart,
+                {
+                    a: applied([statusRule('orders')]),
+                    b: applied([statusRule('payments')]),
+                },
+                [],
+            ),
+        );
+        const state = parseMergeState(
+            new URLSearchParams(url.search).get(MERGE_URL_PARAM),
+        );
+
+        expect(
+            targetsOf(parseChartParam(url.search).metricQuery.filters),
+        ).toEqual(['orders_status']);
+        expect(targetsOf(state?.additionalSources[0].filters)).toEqual([
+            'payments_status',
         ]);
     });
 });

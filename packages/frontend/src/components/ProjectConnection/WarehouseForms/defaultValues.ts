@@ -54,6 +54,7 @@ export const DatabricksDefaultValues: CreateDatabricksCredentials = {
     httpPath: '',
     authenticationType: DatabricksAuthenticationType.PERSONAL_ACCESS_TOKEN,
     personalAccessToken: '',
+    userOauthClientId: '',
     catalog: '',
     compute: [],
     startOfWeek: undefined,

@@ -1,16 +1,23 @@
 import { subject } from '@casl/ability';
 import {
+    ApiConnectorType,
     CONTENT_AS_CODE_VERSIONS,
     ContentAsCodeType,
     EXTERNAL_CONNECTION_METHODS,
     ForbiddenError,
+    getExplorePrefixError,
+    getLegacyLiveSourceName,
+    LIVE_INTEGRATION_CATALOG,
     NotFoundError,
     ParameterError,
     PromotionAction,
     type CreateExternalConnection,
     type ExternalConnection,
+    type ExternalConnectionApiSource,
     type ExternalConnectionAsCode,
+    type ExternalConnectionAuthType,
     type ExternalConnectionMethod,
+    type LiveSourceAsCode,
     type RegisteredAccount,
     type UpdateExternalConnection,
 } from '@lightdash/common';
@@ -24,6 +31,92 @@ import { type ExternalConnectionService } from '../ExternalConnectionService/Ext
 const EXTERNAL_CONNECTION_AS_CODE_VERSION =
     CONTENT_AS_CODE_VERSIONS.external_connection;
 const EXTERNAL_CONNECTION_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const LIVE_SOURCE_AS_CODE_VERSION = CONTENT_AS_CODE_VERSIONS.live_source;
+
+type LiveSourceConnection = ExternalConnection & {
+    apiSource: ExternalConnectionApiSource;
+};
+
+const isLiveSourceConnection = <T extends ExternalConnection>(
+    connection: T,
+): connection is T & LiveSourceConnection =>
+    connection.kind === 'live_source' && !!connection.apiSource;
+
+const getExplorePrefix = ({
+    liveSourceName,
+    apiSource,
+    externalConnectionUuid,
+}: LiveSourceConnection): string =>
+    liveSourceName ??
+    getLegacyLiveSourceName(apiSource.connector, externalConnectionUuid);
+
+const getLiveSourceSettings = ({
+    connector,
+    ...settings
+}: ExternalConnectionApiSource): Record<string, unknown> => settings;
+
+const toLiveSourceAsCode = (
+    connection: LiveSourceConnection,
+): LiveSourceAsCode => ({
+    contentType: ContentAsCodeType.LIVE_SOURCE,
+    version: LIVE_SOURCE_AS_CODE_VERSION,
+    slug: getExplorePrefix(connection),
+    name: connection.name,
+    integration: connection.apiSource.connector,
+    origin: connection.origin,
+    // Never the credential, tokens or sign-in details
+    authType: connection.type,
+    settings: getLiveSourceSettings(connection.apiSource),
+});
+
+const AUTH_TYPES: readonly ExternalConnectionAuthType[] = [
+    'none',
+    'api_key',
+    'bearer_token',
+    'google_service_account',
+    'oauth_client_credentials',
+    'oauth_authorization_code',
+];
+
+const isAuthType = (value: unknown): value is ExternalConnectionAuthType =>
+    AUTH_TYPES.some((type) => type === value);
+
+const isApiConnectorType = (value: unknown): value is ApiConnectorType =>
+    Object.values<unknown>(ApiConnectorType).includes(value);
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** The integration's settings, as its own schema reads them. */
+const parseLiveSourceSettings = (
+    liveSource: LiveSourceAsCode,
+): ExternalConnectionApiSource => {
+    const { integration, settings, slug } = liveSource;
+    if (!isApiConnectorType(integration)) {
+        throw new ParameterError(
+            `Live source '${slug}' has an unknown integration '${integration}'`,
+        );
+    }
+    if (!isPlainObject(settings)) {
+        throw new ParameterError(
+            `Live source '${slug}' needs its settings as an object`,
+        );
+    }
+    const parsed = LIVE_INTEGRATION_CATALOG[integration].settings.safeParse({
+        ...settings,
+        connector: integration,
+    });
+    if (!parsed.success) {
+        throw new ParameterError(
+            `Live source '${slug}' has invalid ${integration} settings: ${parsed.error.issues
+                .map(({ path, message }) =>
+                    path.length > 0 ? `${path.join('.')}: ${message}` : message,
+                )
+                .join('; ')}`,
+        );
+    }
+    return parsed.data;
+};
 
 const sortMethods = (
     methods: ExternalConnectionMethod[],
@@ -305,7 +398,7 @@ export class ExternalConnectionCoderService extends BaseService {
         );
         if (existing?.kind === 'live_source') {
             throw new ParameterError(
-                `External connection '${slug}' is a live data source and cannot be updated as code`,
+                `External connection '${slug}' is a live source and cannot be updated as code`,
             );
         }
 
@@ -407,6 +500,197 @@ export class ExternalConnectionCoderService extends BaseService {
             projectUuid,
             existing.externalConnectionUuid,
             updateData,
+        );
+        return { action: PromotionAction.UPDATE };
+    }
+    /** Live sources need `manage:LiveSource`, not the data app connection permission. */
+    private async assertCanUseLiveSourcesAsCode(
+        account: RegisteredAccount,
+        projectUuid: string,
+        action: 'view' | 'manage',
+    ): Promise<string> {
+        const organizationUuid =
+            await this.getProjectOrganizationUuid(projectUuid);
+        const ability = this.createAuditedAbility(account);
+        if (
+            ability.cannot(
+                action,
+                subject('ContentAsCode', { organizationUuid, projectUuid }),
+            ) ||
+            ability.cannot(
+                'manage',
+                subject('LiveSource', { organizationUuid, projectUuid }),
+            )
+        ) {
+            throw new ForbiddenError(
+                `You are not allowed to ${action === 'view' ? 'download' : 'upload'} live sources as code`,
+            );
+        }
+        return organizationUuid;
+    }
+
+    private async listLiveSources(
+        projectUuid: string,
+        organizationUuid: string,
+    ): Promise<LiveSourceConnection[]> {
+        const connections = await this.externalConnectionModel.list(
+            projectUuid,
+            organizationUuid,
+            { kind: 'live_source' },
+        );
+        return connections.filter(isLiveSourceConnection);
+    }
+
+    async downloadLiveSources(
+        account: RegisteredAccount,
+        projectUuid: string,
+        slugs?: string[],
+        offset?: number,
+    ): Promise<{
+        liveSources: LiveSourceAsCode[];
+        missingSlugs: string[];
+        total: number;
+        offset: number;
+    }> {
+        const organizationUuid = await this.assertCanUseLiveSourcesAsCode(
+            account,
+            projectUuid,
+            'view',
+        );
+        const liveSources = (
+            await this.listLiveSources(projectUuid, organizationUuid)
+        ).map(toLiveSourceAsCode);
+        const filtered =
+            slugs === undefined
+                ? liveSources
+                : liveSources.filter(({ slug }) => slugs.includes(slug));
+        const missingSlugs =
+            slugs?.filter(
+                (slug) =>
+                    !liveSources.some((liveSource) => liveSource.slug === slug),
+            ) ?? [];
+        const page = paginateAsCode({
+            items: [...filtered].sort((left, right) =>
+                left.slug.localeCompare(right.slug),
+            ),
+            offset,
+            pageSize: this.lightdashConfig.contentAsCode.maxDownloads,
+        });
+        return {
+            liveSources: page.page,
+            missingSlugs,
+            total: page.total,
+            offset: page.offset,
+        };
+    }
+
+    /**
+     * Creates a missing live source disconnected, or updates the name and
+     * settings of the one whose explore prefix is this slug. How an existing
+     * source signs in belongs to the app, so its auth and origin are left
+     * alone.
+     */
+    async upsertLiveSource(
+        account: RegisteredAccount,
+        projectUuid: string,
+        slug: string,
+        liveSource: LiveSourceAsCode,
+        force = false,
+    ): Promise<{
+        action:
+            | PromotionAction.CREATE
+            | PromotionAction.UPDATE
+            | PromotionAction.NO_CHANGES;
+    }> {
+        const organizationUuid = await this.assertCanUseLiveSourcesAsCode(
+            account,
+            projectUuid,
+            'manage',
+        );
+        if (liveSource.contentType !== ContentAsCodeType.LIVE_SOURCE) {
+            throw new ParameterError(
+                `Invalid content type for live source '${slug}'`,
+            );
+        }
+        if (liveSource.version !== LIVE_SOURCE_AS_CODE_VERSION) {
+            throw new ParameterError(
+                `Unsupported live source as-code version ${liveSource.version}`,
+            );
+        }
+        if (liveSource.slug !== slug) {
+            throw new ParameterError(
+                `Live source slug '${liveSource.slug}' does not match the request path '${slug}'`,
+            );
+        }
+        const name =
+            typeof liveSource.name === 'string' ? liveSource.name.trim() : '';
+        if (!name) {
+            throw new ParameterError(`Live source '${slug}' needs a name`);
+        }
+        const slugError = getExplorePrefixError(slug);
+        if (slugError) {
+            throw new ParameterError(
+                `Invalid live source slug '${slug}': ${slugError}`,
+            );
+        }
+        const apiSource = parseLiveSourceSettings(liveSource);
+
+        const existing = (
+            await this.listLiveSources(projectUuid, organizationUuid)
+        ).find((connection) => getExplorePrefix(connection) === slug);
+
+        if (!existing) {
+            if (!isAuthType(liveSource.authType)) {
+                throw new ParameterError(
+                    `Live source '${slug}' needs an auth type: one of ${AUTH_TYPES.join(', ')}`,
+                );
+            }
+            // The integration knows its key header; sign-in sets the rest
+            const { apiKeyHeader } =
+                LIVE_INTEGRATION_CATALOG[apiSource.connector];
+            if (liveSource.authType === 'api_key' && !apiKeyHeader) {
+                throw new ParameterError(
+                    `Live source '${slug}': ${apiSource.connector} doesn't sign in with an API key`,
+                );
+            }
+            const usesApiKey = liveSource.authType === 'api_key';
+            await this.externalConnectionService.createDisconnectedLiveSource(
+                account,
+                projectUuid,
+                {
+                    name,
+                    type: liveSource.authType,
+                    origin: liveSource.origin,
+                    apiKeyName: usesApiKey ? (apiKeyHeader ?? null) : null,
+                    apiKeyLocation: usesApiKey ? 'header' : null,
+                    oauthTokenUrl: null,
+                    oauthClientId: null,
+                    // The integration's own rules replace these
+                    allowedPathPrefixes: [],
+                    allowedMethods: [],
+                    allowedContentTypes: [],
+                    apiSource,
+                    explorePrefix: slug,
+                },
+            );
+            return { action: PromotionAction.CREATE };
+        }
+
+        if (existing.apiSource.connector !== apiSource.connector) {
+            throw new ParameterError(
+                `Live source '${slug}' is a ${existing.apiSource.connector} source, not ${apiSource.connector}`,
+            );
+        }
+        const isUnchanged =
+            existing.name === name && isEqual(existing.apiSource, apiSource);
+        if (isUnchanged && !force) {
+            return { action: PromotionAction.NO_CHANGES };
+        }
+        await this.externalConnectionService.update(
+            account,
+            projectUuid,
+            existing.externalConnectionUuid,
+            { name, apiSource },
         );
         return { action: PromotionAction.UPDATE };
     }

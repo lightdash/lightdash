@@ -15,6 +15,7 @@ import {
     AnyType,
     assertRegisteredAccount,
     assertUnreachable,
+    buildComposerArtifactPipeline,
     buildRunSqlDescription,
     ChartType,
     clientSupportsMcpTasks,
@@ -43,6 +44,8 @@ import {
     getAiAccessRefusalSettingsUrl,
     getAiWritebackStatusToolDefinition,
     getAiWritebackTaskStatusMessage,
+    getComposerRunQueryToolChart,
+    getComposerVizConfigReferenceErrors,
     getContextToolDefinition,
     getDataAppBuildStatusResponse,
     getDataAppBuildStatusToolDefinition,
@@ -101,6 +104,7 @@ import {
     readContentToolDefinition,
     readSkillResourceToolDefinition,
     readSkillToolDefinition,
+    renderChartComposerToolDefinition,
     renderChartToolDefinition,
     resolveUrlToolDefinition,
     routeAgentToolDefinition,
@@ -115,6 +119,8 @@ import {
     toComposerNodeColumns,
     toolRenderChartArgsSchemaTransformed,
     ToolRenderChartArgsTransformed,
+    toolRenderChartComposerArgsSchemaTransformed,
+    toolRunQueryArgsSchemaPersisted,
     toolRunQueryArgsSchemaTransformed,
     ToolRunQueryCustomChartTypeConfig,
     toolRunQueryExpressionArgsSchemaV2Mcp,
@@ -122,12 +128,15 @@ import {
     UserAttributeValueMap,
     UUID,
     type AiAgentSkill,
+    type GetPivotedResultsFn,
     type ParametersValuesMap,
     type PivotConfiguration,
     type QueryHistory,
     type ReadyQueryResultsPage,
     type RegisteredAccount,
+    type SourceQuery,
     type ToolComposerQueriesArgs,
+    type ToolRenderChartTarget,
     type ToolRunQueryArgsTransformed,
     type ToolRunQueryArgsV2,
     type ToolRunQueryExpressionArgsMcp,
@@ -247,7 +256,9 @@ import { getSearchFieldValues } from '../ai/tools/searchFieldValues';
 import { formatToolJsonOutput } from '../ai/tools/toolOutputFormat';
 import type { DocumentContentResult } from '../ai/types/aiAgentDependencies';
 import { toAbsoluteHref } from '../ai/utils/absoluteHref';
+import { anchorStructuredFilterDates } from '../ai/utils/anchorStructuredFilterDates';
 import {
+    getQueryTimezoneIfNeeded,
     renderAppliedParameters,
     summarizeAppliedParameters,
 } from '../ai/utils/appliedParameters';
@@ -255,6 +266,7 @@ import {
     formatFilterExpressionError,
     resolveFilterExpressionArgs,
 } from '../ai/utils/filterExpressions';
+import { getPivotedResults as pivotRowsInMemory } from '../ai/utils/getPivotedResults';
 import {
     expandMetricsWithPopAdditionalMetrics,
     populateCustomMetricsSQL,
@@ -511,6 +523,9 @@ const mcpRunMetricQueryFilterExpressionTool = withProjectScopeInput(
 );
 const mcpRenderChartTool = withProjectScopeInput(
     renderChartToolDefinition.for('mcp'),
+);
+const mcpRenderChartComposerTool = withProjectScopeInput(
+    renderChartComposerToolDefinition.for('mcp'),
 );
 // App-only: the chart view loads a custom chart type with it at display time.
 const mcpGetCustomChartTypeFrameTool = {
@@ -1263,6 +1278,11 @@ export class McpService extends BaseService {
                 projectParameterDefinitions,
                 query,
                 queryTool.queryConfig.parameters,
+                await getQueryTimezoneIfNeeded(
+                    projectParameterDefinitions,
+                    [explore],
+                    toolsRuntime.getQueryTimezone,
+                ),
             ),
         };
     }
@@ -1520,14 +1540,17 @@ export class McpService extends BaseService {
         }
     }
 
-    private static getRenderChartRunningResponse(queryUuid: string) {
+    private static getRenderChartRunningResponse(
+        queryUuid: string,
+        runningText = `The chart's grouped query is still running, not failed. Wait ${MCP_QUERY_POLL_INTERVAL_MS} ms, then call render_chart again with the same arguments.`,
+    ) {
         const heartbeatAt = new Date().toISOString();
 
         return {
             content: [
                 {
                     type: 'text' as const,
-                    text: `The chart's grouped query is still running, not failed. Wait ${MCP_QUERY_POLL_INTERVAL_MS} ms, then call render_chart again with the same arguments. Last checked at ${heartbeatAt}.`,
+                    text: `${runningText} Last checked at ${heartbeatAt}.`,
                 },
             ],
             structuredContent: {
@@ -1560,39 +1583,17 @@ export class McpService extends BaseService {
             organizationUuid,
             projectUuid,
         };
-        const agent = agentUuid
-            ? await this.aiAgentService.getAgent(user, agentUuid, projectUuid)
-            : null;
-        if (!(await this.isQueryEnabled(user, projectUuid, agent))) {
-            throw new ForbiddenError(
-                'Composer queries are not enabled for this project or agent',
-            );
-        }
+        await this.assertComposerQueriesEnabled(user, projectUuid, agentUuid);
         const toolsRuntime = await this.getToolsRuntime(
             ctx,
             projectUuid,
             agentUuid,
             QueryExecutionContext.MCP_QUERY,
         );
-        const exploreNamesOf = (
-            nodes: { sourceType: QuerySourceType; exploreName?: string }[],
-        ) =>
-            nodes.flatMap((node) =>
-                node.sourceType === QuerySourceType.SEMANTIC_LAYER &&
-                node.exploreName
-                    ? [node.exploreName]
-                    : [],
-            );
-        // Out-of-scope explores fail here, as in run_metric_query.
-        const loadExplores = (names: string[]) =>
-            Promise.all(
-                [...new Set(names)].map(async (table) =>
-                    unwrapMcpRuntimeResult(
-                        await toolsRuntime.getExplore({ table }),
-                    ),
-                ),
-            );
-        const explores = await loadExplores(exploreNamesOf(args.queries));
+        const explores = await McpService.loadComposerNodeExplores(
+            toolsRuntime,
+            args.queries,
+        );
         if (
             args.sessionId !== undefined &&
             !(await this.aiAgentModel.useComposerSession({
@@ -1610,17 +1611,27 @@ export class McpService extends BaseService {
                 : await this.aiAgentModel.listComposerQueryNodes(
                       composerSessionScope(args.sessionId),
                   );
+        const projectParameterDefinitions =
+            await toolsRuntime.getProjectParameterDefinitions();
         const built = buildComposerQueryPipeline({
             args,
             explores,
-            projectParameterDefinitions:
-                await toolsRuntime.getProjectParameterDefinitions(),
+            projectParameterDefinitions,
+            queryTimezone: await getQueryTimezoneIfNeeded(
+                projectParameterDefinitions,
+                explores,
+                toolsRuntime.getQueryTimezone,
+            ),
             reusableNodes,
             scopeName: 'session',
             enablePythonNodes: true,
             canRunSql: await this.isRunSqlEnabled(user, projectUuid),
             sqlDisabledMessage:
                 'This pipeline contains "sql" nodes, which need SQL Runner access this user lacks in this project. Rebuild the pipeline without sql nodes (semanticLayer and duckdb nodes are still available).',
+            filterTimezone: await this.projectService.getAiFilterTimezone(
+                user,
+                projectUuid,
+            ),
         });
         if ('error' in built) return mcpQueryTool.result.error(built.error);
         const {
@@ -1630,29 +1641,11 @@ export class McpService extends BaseService {
             appliedParameters,
         } = built.pipeline;
         // Reused nodes are held to this call's scope too.
-        explores.push(
-            ...(await loadExplores(
-                exploreNamesOf(queries).filter(
-                    (name) =>
-                        !explores.some((explore) => explore.name === name),
-                ),
-            )),
+        await McpService.assertComposerNodesInScope(
+            toolsRuntime,
+            queries,
+            explores,
         );
-        queries.forEach((node) => {
-            if (node.sourceType !== QuerySourceType.SEMANTIC_LAYER) return;
-            const explore = explores.find(
-                ({ name }) => name === node.exploreName,
-            );
-            if (!explore) {
-                throw new NotFoundError(
-                    `Explore not found: ${node.exploreName}`,
-                );
-            }
-            McpService.assertMetricQueryFieldsInExplore(
-                McpService.toScopedMetricQuery(node),
-                explore,
-            );
-        });
 
         const submittedNodeIds = new Set(
             args.queries.map(({ nodeId }) => nodeId),
@@ -1802,6 +1795,11 @@ export class McpService extends BaseService {
                 otherUnreadNodeIds,
             )}`,
             sessionNote,
+            ...(sessionId === null
+                ? []
+                : [
+                      `To chart a node, call render_chart with node: { sessionId: "${sessionId}", nodeId: "${terminalNodeId}", vizConfig }. Any saved nodeId works.`,
+                  ]),
             `Nodes in this pipeline:\n${nodeSummary}`,
             ...appliedParameters.map(
                 ({ nodeId, ...applied }) =>
@@ -1812,6 +1810,238 @@ export class McpService extends BaseService {
                 : []),
         ].join('\n');
         return mcpQueryTool.result.structured(text, structuredContent);
+    }
+
+    private async assertComposerQueriesEnabled(
+        user: SessionUser,
+        projectUuid: string,
+        agentUuid: string | undefined,
+    ): Promise<void> {
+        const agent = agentUuid
+            ? await this.aiAgentService.getAgent(user, agentUuid, projectUuid)
+            : null;
+        if (!(await this.isQueryEnabled(user, projectUuid, agent))) {
+            throw new ForbiddenError(
+                'Fusion queries are not enabled for this project or agent',
+            );
+        }
+    }
+
+    // Out-of-scope explores fail here, as in run_metric_query.
+    private static async loadComposerNodeExplores(
+        toolsRuntime: McpAiAgentToolsRuntime,
+        nodes: { sourceType: QuerySourceType; exploreName?: string }[],
+    ): Promise<Explore[]> {
+        const names = nodes.flatMap((node) =>
+            node.sourceType === QuerySourceType.SEMANTIC_LAYER &&
+            node.exploreName
+                ? [node.exploreName]
+                : [],
+        );
+        return Promise.all(
+            [...new Set(names)].map(async (table) =>
+                unwrapMcpRuntimeResult(
+                    await toolsRuntime.getExplore({ table }),
+                ),
+            ),
+        );
+    }
+
+    /** Every semanticLayer node of a pipeline must stay inside the agent's explores and their fields. */
+    private static async assertComposerNodesInScope(
+        toolsRuntime: McpAiAgentToolsRuntime,
+        queries: SourceQuery[],
+        loadedExplores: Explore[],
+    ): Promise<void> {
+        const explores = [
+            ...loadedExplores,
+            ...(await McpService.loadComposerNodeExplores(
+                toolsRuntime,
+                queries.filter(
+                    (node) =>
+                        node.sourceType !== QuerySourceType.SEMANTIC_LAYER ||
+                        !loadedExplores.some(
+                            ({ name }) => name === node.exploreName,
+                        ),
+                ),
+            )),
+        ];
+        queries.forEach((node) => {
+            if (node.sourceType !== QuerySourceType.SEMANTIC_LAYER) return;
+            const explore = explores.find(
+                ({ name }) => name === node.exploreName,
+            );
+            if (!explore) {
+                throw new NotFoundError(
+                    `Explore not found: ${node.exploreName}`,
+                );
+            }
+            McpService.assertMetricQueryFieldsInExplore(
+                McpService.toScopedMetricQuery(node),
+                explore,
+            );
+        });
+    }
+
+    private static parseRenderChartTarget(
+        args: unknown,
+        nodesEnabled: boolean,
+    ): ToolRenderChartTarget {
+        if (!nodesEnabled) {
+            return {
+                source: 'query',
+                args: toolRenderChartArgsSchemaTransformed.parse(args),
+            };
+        }
+        const parsed =
+            toolRenderChartComposerArgsSchemaTransformed.safeParse(args);
+        if (!parsed.success) {
+            throw new ParameterError(
+                parsed.error.issues
+                    .map(({ path: issuePath, message }) =>
+                        issuePath.length > 0
+                            ? `${issuePath.join('.')}: ${message}`
+                            : message,
+                    )
+                    .join('; '),
+            );
+        }
+        return parsed.data;
+    }
+
+    /** Draws a composer session node: its pipeline runs again (usually a results cache hit) under this call's scope. */
+    private async renderComposerNodeChart({
+        ctx,
+        projectUuid,
+        agentUuid,
+        target: { node, title, description },
+        deadlineMs,
+    }: {
+        ctx: McpProtocolContext;
+        projectUuid: string;
+        agentUuid?: string;
+        target: Extract<ToolRenderChartTarget, { source: 'node' }>;
+        deadlineMs: number;
+    }) {
+        const { vizConfig, nodeId, sessionId } = node;
+        if (vizConfig.type === 'big_number') {
+            throw new ParameterError(
+                'render_chart does not draw big_number for a node. Give the figure in your answer, or chart the breakdown behind it with another type.',
+            );
+        }
+        // Runs the node's pipeline, so it needs what query needs, not just export.
+        await this.assertAgentToolAllowed(ctx, McpToolName.QUERY, {
+            projectUuid,
+            agentUuid,
+        });
+        const { user, organizationUuid } = McpService.getAccount(ctx);
+        await this.assertComposerQueriesEnabled(user, projectUuid, agentUuid);
+        if (
+            !(await this.aiAgentModel.useComposerSession({
+                sessionUuid: sessionId,
+                userUuid: user.userUuid,
+                organizationUuid,
+                projectUuid,
+            }))
+        ) {
+            throw new ParameterError(
+                `sessionId "${sessionId}" is unknown or belongs to another user or project. Pass the sessionId returned by the query call that ran the node.`,
+            );
+        }
+        const sessionNodes = await this.aiAgentModel.listComposerQueryNodes(
+            composerSessionScope(sessionId),
+        );
+        const sessionNode = sessionNodes.find((n) => n.nodeId === nodeId);
+        if (!sessionNode) {
+            throw new ParameterError(
+                `Node "${nodeId}" is not a saved node of session "${sessionId}". Saved nodes: ${
+                    sessionNodes.map((n) => n.nodeId).join(', ') || 'none'
+                }. A query call saves a node only if it finishes before the call returns. If you polled the node to completion, build the visual from the rows get_query_result returned.`,
+            );
+        }
+        const queries = buildComposerArtifactPipeline({
+            queries: [sessionNode],
+            threadNodes: sessionNodes,
+            scopeName: 'session',
+        });
+        if (
+            queries.some((q) => q.sourceType === QuerySourceType.SQL) &&
+            !(await this.isRunSqlEnabled(user, projectUuid))
+        ) {
+            throw new ForbiddenError(
+                `Node "${nodeId}" reads a sql node, which needs SQL Runner access this user lacks in this project.`,
+            );
+        }
+        const toolsRuntime = await this.getToolsRuntime(
+            ctx,
+            projectUuid,
+            agentUuid,
+            QueryExecutionContext.MCP_QUERY,
+        );
+        await McpService.assertComposerNodesInScope(toolsRuntime, queries, []);
+
+        const run = await toolsRuntime.runComposerQueriesUntilDeadline({
+            queries,
+            terminalNodeId: nodeId,
+            otherUnreadNodeIds: [],
+            sampleNodeIds: [],
+            deadlineMs,
+            readAllTerminalRows: true,
+        });
+        if (run.status === 'failure') {
+            throw new UnexpectedServerError(run.error);
+        }
+        if (run.status === 'running') {
+            const queryUuid =
+                run.submissions.find((sub) => sub.nodeId === nodeId)
+                    ?.queryUuid ?? '';
+            return McpService.getRenderChartRunningResponse(
+                queryUuid,
+                `Node "${nodeId}" is still running, not failed. Poll get_query_result with queryUuid ${queryUuid} until it is done, then build the visual from the rows it returns.`,
+            );
+        }
+        const columns = Object.values(run.terminal.columns);
+        // An empty sql result reports no columns, so there is nothing to check or draw.
+        const hasColumns = columns.length > 0;
+        const referenceErrors = hasColumns
+            ? getComposerVizConfigReferenceErrors({
+                  columns: toComposerNodeColumns(run.terminal.columns),
+                  vizConfig,
+                  customChartTypeSlots: [],
+              })
+            : [];
+        if (referenceErrors.length > 0) {
+            throw new ParameterError(
+                `vizConfig does not match node "${nodeId}": ${referenceErrors.join('; ')}. Columns of node "${nodeId}": ${columns
+                    .map(({ reference, type }) => `${reference} (${type})`)
+                    .join(', ')}.`,
+            );
+        }
+        const chart = getComposerRunQueryToolChart({
+            columns,
+            rows: run.terminal.rows,
+            vizConfig: hasColumns ? vizConfig : { ...vizConfig, type: 'table' },
+            metadata: {
+                title: title ?? sessionNode.title ?? nodeId,
+                description,
+            },
+        });
+        if (!chart) {
+            throw new UnexpectedServerError(
+                `Cannot draw a ${vizConfig.type} chart of node "${nodeId}"`,
+            );
+        }
+        return this.buildRenderChartResponse({
+            ctx,
+            queryUuid: run.terminal.queryUuid,
+            projectUuid,
+            agentUuid,
+            queryTool: chart.tool,
+            rows: chart.rows,
+            fields: chart.fields,
+            getPivotedResults: pivotRowsInMemory,
+            exploreUrl: null,
+        });
     }
 
     private static toScopedMetricQuery(node: SemanticLayerSourceQuery) {
@@ -1908,32 +2138,21 @@ export class McpService extends BaseService {
         projectUuid,
         agentUuid,
         queryTool,
-        query,
         rows,
         fields,
-        pivot,
+        getPivotedResults,
+        exploreUrl,
     }: {
         ctx: McpProtocolContext;
         queryUuid: string;
         projectUuid: string;
         agentUuid?: string;
         queryTool: ToolRunQueryArgsTransformed;
-        query: MetricQuery;
         rows: Record<string, unknown>[];
         fields: ItemsMap;
-        pivot: McpChartPivot | null;
+        getPivotedResults: GetPivotedResultsFn;
+        exploreUrl: string | null;
     }) {
-        const fieldIds = rows[0] ? Object.keys(rows[0]) : Object.keys(fields);
-        const exploreUrl = await this.buildMetricExploreUrl({
-            ctx,
-            projectUuid,
-            metricQuery: query,
-            fieldsMap: fields,
-            columnOrder: fieldIds,
-            queryTool,
-            customChart: null,
-        });
-
         if (rows.length === 0) {
             return {
                 content: [
@@ -1974,21 +2193,7 @@ export class McpService extends BaseService {
                 rows,
                 fields,
             },
-            // Builders only pivot grouped charts, so ungrouped ones get an empty pivot
-            getPivotedResults: getWarehousePivotedResults(
-                pivot
-                    ? {
-                          ...pivot,
-                          valuesColumns: pivot.pivotDetails.valuesColumns,
-                      }
-                    : {
-                          rows: [],
-                          fieldsMap: fields,
-                          valuesColumns: [],
-                          parameters: null,
-                          timezone: null,
-                      },
-            ),
+            getPivotedResults,
         });
 
         const mcpEchartsOption = echartsOption
@@ -4040,14 +4245,19 @@ export class McpService extends BaseService {
                             projectUuid,
                             args.agentUuid,
                         );
-                        const [availableExplores, projectParameterDefinitions] =
-                            await Promise.all([
-                                toolsRuntime.listExplores(),
-                                toolsRuntime.getProjectParameterDefinitions(),
-                            ]);
+                        const [
+                            availableExplores,
+                            projectParameterDefinitions,
+                            queryTimezone,
+                        ] = await Promise.all([
+                            toolsRuntime.listExplores(),
+                            toolsRuntime.getProjectParameterDefinitions(),
+                            toolsRuntime.getQueryTimezone(),
+                        ]);
                         const result = executeGetMetadata(args, {
                             availableExplores,
                             projectParameterDefinitions,
+                            queryTimezone,
                         });
 
                         return await this.buildScopedResponse(
@@ -4315,6 +4525,12 @@ export class McpService extends BaseService {
                 const activeAgent = activeProject?.availableAgents.find(
                     (agent) => agent.agentUuid === activeAgentUuid,
                 );
+                const activeProjectTimezone = activeProject
+                    ? await this.projectService.getAiFilterTimezone(
+                          McpService.getAccount(ctx).user,
+                          activeProject.projectUuid,
+                      )
+                    : null;
                 const structuredContent = {
                     activeProject: activeProject
                         ? {
@@ -4328,6 +4544,7 @@ export class McpService extends BaseService {
                                   metadata.projectUuid === activeProjectUuid
                                       ? metadata.tags
                                       : null,
+                              timezone: activeProjectTimezone,
                           }
                         : null,
                     activeAgent:
@@ -4618,7 +4835,12 @@ export class McpService extends BaseService {
                     try {
                         const deadlineMs =
                             Date.now() + McpService.getMcpQueryWaitMs(extra);
-                        const { account } = McpService.getAccount(ctx);
+                        const { account, user } = McpService.getAccount(ctx);
+                        const filterTimezone =
+                            await this.projectService.getAiFilterTimezone(
+                                user,
+                                projectUuid,
+                            );
                         let queryTool: ToolRunQueryArgsTransformed;
                         if (queryTools.filterExpressionsEnabled) {
                             const expressionToolArgs =
@@ -4645,6 +4867,7 @@ export class McpService extends BaseService {
                                                 table: exploreName,
                                             }),
                                         ),
+                                    timezone: filterTimezone,
                                 });
                             if (!resolution.success) {
                                 return runMetricQueryTool.result.error(
@@ -4655,10 +4878,31 @@ export class McpService extends BaseService {
                             }
                             queryTool = resolution.data.transformed;
                         } else {
-                            queryTool =
-                                toolRunQueryArgsSchemaTransformed.parse(
+                            const structuredArgs =
+                                toolRunQueryArgsSchemaPersisted.parse(
                                     argsWithProject,
                                 );
+                            const toolsRuntime = await this.getToolsRuntime(
+                                ctx,
+                                projectUuid,
+                                args.agentUuid,
+                            );
+                            const explore = unwrapMcpRuntimeResult(
+                                await toolsRuntime.getExplore({
+                                    table: structuredArgs.queryConfig
+                                        .exploreName,
+                                }),
+                            );
+                            queryTool = toolRunQueryArgsSchemaTransformed.parse(
+                                {
+                                    ...structuredArgs,
+                                    queryConfig: anchorStructuredFilterDates(
+                                        structuredArgs.queryConfig,
+                                        explore,
+                                        filterTimezone,
+                                    ),
+                                },
+                            );
                         }
                         const {
                             query,
@@ -4763,22 +5007,25 @@ export class McpService extends BaseService {
             );
         }
 
-        // render_chart only renders metric queries, so it follows the same gate.
+        // render_chart follows the run_metric_query gate; the composer path also draws query nodes.
         if (queryTools.runMetricQuery) {
             this.registerGetCustomChartTypeFrameTool();
+            const renderChartTool = queryTools.query
+                ? mcpRenderChartComposerTool
+                : mcpRenderChartTool;
             registerAppTool(
                 this.mcpServer,
-                mcpRenderChartTool.name,
+                renderChartTool.name,
                 {
-                    title: mcpRenderChartTool.title,
-                    description: mcpRenderChartTool.description,
-                    inputSchema: mcpRenderChartTool.inputSchema.shape,
-                    outputSchema: mcpRenderChartTool.outputSchema,
-                    annotations: mcpRenderChartTool.annotations,
+                    title: renderChartTool.title,
+                    description: renderChartTool.description,
+                    inputSchema: renderChartTool.inputSchema.shape,
+                    outputSchema: renderChartTool.outputSchema,
+                    annotations: renderChartTool.annotations,
                     _meta: { ui: { resourceUri: chartResourceUri } },
                 },
                 this.wrapToolCallback(
-                    mcpRenderChartTool.name,
+                    renderChartTool.name,
                     async (args, extra) => {
                         const ctx = getMcpContext(extra);
 
@@ -4794,10 +5041,20 @@ export class McpService extends BaseService {
                                 McpService.getMcpQueryWaitMs(extra);
                             const { user, account } =
                                 McpService.getAccount(ctx);
-                            const renderTool =
-                                toolRenderChartArgsSchemaTransformed.parse(
-                                    argsWithProject,
-                                );
+                            const target = McpService.parseRenderChartTarget(
+                                argsWithProject,
+                                queryTools.query,
+                            );
+                            if (target.source === 'node') {
+                                return await this.renderComposerNodeChart({
+                                    ctx,
+                                    projectUuid,
+                                    agentUuid: args.agentUuid,
+                                    target,
+                                    deadlineMs,
+                                });
+                            }
+                            const renderTool = target.args;
 
                             const queryHistory =
                                 await this.asyncQueryService.getAsyncQueryHistory(
@@ -4927,16 +5184,43 @@ export class McpService extends BaseService {
                                 );
                             }
 
+                            const pivot = pivotResult?.pivot ?? null;
                             return await this.buildRenderChartResponse({
                                 ctx,
                                 queryUuid: renderTool.queryUuid,
                                 projectUuid,
                                 agentUuid: args.agentUuid,
                                 queryTool,
-                                query: queryHistory.metricQuery,
                                 rows: results.rows,
                                 fields: results.fields,
-                                pivot: pivotResult?.pivot ?? null,
+                                // Builders only pivot grouped charts, so ungrouped ones get an empty pivot
+                                getPivotedResults: getWarehousePivotedResults(
+                                    pivot
+                                        ? {
+                                              ...pivot,
+                                              valuesColumns:
+                                                  pivot.pivotDetails
+                                                      .valuesColumns,
+                                          }
+                                        : {
+                                              rows: [],
+                                              fieldsMap: results.fields,
+                                              valuesColumns: [],
+                                              parameters: null,
+                                              timezone: null,
+                                          },
+                                ),
+                                exploreUrl: await this.buildMetricExploreUrl({
+                                    ctx,
+                                    projectUuid,
+                                    metricQuery: queryHistory.metricQuery,
+                                    fieldsMap: results.fields,
+                                    columnOrder: results.rows[0]
+                                        ? Object.keys(results.rows[0])
+                                        : Object.keys(results.fields),
+                                    queryTool,
+                                    customChart: null,
+                                }),
                             });
                         } catch (e) {
                             const errorMessage =
@@ -5001,6 +5285,12 @@ export class McpService extends BaseService {
                             ),
                         enableFilterExpressions:
                             queryTools.filterExpressionsEnabled,
+                        filterTimezone: queryTools.filterExpressionsEnabled
+                            ? await this.projectService.getAiFilterTimezone(
+                                  McpService.getAccount(ctx).user,
+                                  projectUuid,
+                              )
+                            : null,
                     });
                     const result = await searchFieldValuesTool.execute!(
                         searchFieldValuesArgs,
@@ -6457,6 +6747,35 @@ export class McpService extends BaseService {
         return enabled;
     }
 
+    /**
+     * Temporary: whether MCP admits this caller's personal access token while
+     * agent identity is on. An admitted token skips agent limits, so each
+     * admission is written to the audit log. Remove with the flag.
+     */
+    public async admitPatWithAgentIdentity(account: Account): Promise<boolean> {
+        assertRegisteredAccount(account);
+        const { userUuid } = account.user;
+        const { organizationUuid } = account.organization;
+        const { enabled } = await this.featureFlagService.get({
+            user: { userUuid, organizationUuid },
+            featureFlagId: FeatureFlags.McpPatWithAgentIdentity,
+        });
+        if (enabled) {
+            this.logger.warn(
+                `[MCP] Admitted personal access token: ${FeatureFlags.McpPatWithAgentIdentity} is on`,
+            );
+            this.logBypassEvent(account, 'login', {
+                type: 'Mcp',
+                organizationUuid: organizationUuid ?? 'unknown',
+                metadata: {
+                    bypassed: 'personal access token refusal',
+                    featureFlag: FeatureFlags.McpPatWithAgentIdentity,
+                },
+            });
+        }
+        return enabled;
+    }
+
     public async isFilterExpressionsEnabled(
         user: Pick<SessionUser, 'userUuid' | 'organizationUuid'>,
     ): Promise<boolean> {
@@ -6974,6 +7293,7 @@ export class McpService extends BaseService {
                         );
                     }
                     toolArgs = { ...scopedArgs, agentUuid: pinnedAgentUuid };
+                    // eslint-disable-next-line no-param-reassign
                     cbArgs[0] = toolArgs;
                 }
                 const projectScope = mcpToolScopeArgsSchema.safeParse(toolArgs);

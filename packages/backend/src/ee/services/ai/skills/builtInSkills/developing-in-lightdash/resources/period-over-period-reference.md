@@ -322,3 +322,4 @@ Only dimensions at the finest supported time granularity in your results are eli
 - The time dimension in `dimensions` must match the grain referenced by `timeDimensionId`. For year-over-year, use `_year` suffix; for month-over-month, use `_month`.
 - Countries/categories that only exist in one period will show null for the comparison column; this is expected behavior.
 - PoP metrics must be listed in both `additionalMetrics` and `metrics` arrays.
+- A PoP comparison of a semi-additive or level of detail metric returns an error. These metrics set `semi_additive` or `level_of_detail` in the model YAML.

@@ -1068,7 +1068,7 @@ async function pollDownloadJob(
     throw new Error('Download timed out waiting for the export job.');
 }
 
-/** The cut-off notice a live data source result carries, if any. */
+/** The cut-off notice a live source result carries, if any. */
 function getTruncation(
     page: Extract<PollResponse, { status: 'ready' }>,
 ): QueryResultTruncation | undefined {

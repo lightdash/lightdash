@@ -1,5 +1,5 @@
 import { formatDate, parseDate, TimeFrames } from '@lightdash/common';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { getParameterDisplayValue } from './parameterDisplayValue';
 
 const shownDate = (iso: string) =>
@@ -87,6 +87,26 @@ describe('getParameterDisplayValue', () => {
                 ['a', 'custom'],
             ),
         ).toBe('A, custom');
+    });
+
+    it('resolves a relative date default in the given timezone', () => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-09-17T21:00:00Z'));
+        try {
+            const parameter = {
+                label: 'P',
+                type: 'date' as const,
+                default: '7 days ago',
+            };
+            expect(
+                getParameterDisplayValue(parameter, null, 'Pacific/Auckland'),
+            ).toBe(shownDate('2026-09-11'));
+            expect(getParameterDisplayValue(parameter, null, 'UTC')).toBe(
+                shownDate('2026-09-10'),
+            );
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('reads "any value" with neither a value nor a default', () => {

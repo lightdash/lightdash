@@ -3,7 +3,7 @@
     "agent": "Emulated scenarios agent",
     "composerCharts": "default",
     "decision": null,
-    "title": "A user who can only view the space reads its composer chart, then is refused an edit",
+    "title": "A user who can only view the space reads its fusion query, then is refused an edit",
     "covers": [
       "#33612"
     ],

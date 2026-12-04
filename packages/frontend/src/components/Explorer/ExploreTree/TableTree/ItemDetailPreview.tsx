@@ -7,6 +7,7 @@ import {
     type Metric,
 } from '@lightdash/common';
 import {
+    Anchor,
     Badge,
     Box,
     Button,
@@ -17,9 +18,8 @@ import {
     Stack,
     Text,
     Title,
-    Tooltip,
 } from '@mantine/core';
-import { IconArrowRight, IconCode } from '@tabler/icons-react';
+import { IconArrowRight } from '@tabler/icons-react';
 import ReactMarkdownPreview from '@uiw/react-markdown-preview';
 import { Fragment, useState, type FC, type PropsWithChildren } from 'react';
 import rehypeExternalLinks from 'rehype-external-links';
@@ -29,11 +29,13 @@ import {
     useExplorerDispatch,
 } from '../../../../features/explorer/store';
 import { rehypeRemoveHeaderLinks } from '../../../../utils/markdownUtils';
+import { CopyActionIcon } from '../../../common/CopyActionIcon';
 import FieldIcon from '../../../common/Filters/FieldIcon';
 import { filterOperatorLabel } from '../../../common/Filters/FilterInputs/constants';
 import MantineIcon from '../../../common/MantineIcon';
 import classes from './ItemDetailPreview.module.css';
 import { ITEM_DETAIL_PREVIEW_TRANSITION_PROPS } from './itemDetailPreviewTransition';
+import { type MetricGrainDetail } from './metricGrainDetail';
 
 export const MetricTypeBadge: FC<{ type: string }> = ({ type }) => (
     <Badge className={classes.metricTypeBadge} color="indigo" p={2}>
@@ -80,7 +82,7 @@ const SourceFieldRow: FC<{ label: string; field: Dimension | Metric }> = ({
     <>
         <Divider color="ldGray.2" />
         <Stack gap={4}>
-            <Text fz="xs" fw={500} c="ldDark.7">
+            <Text fz="xs" fw={500} c="dimmed">
                 {label}
             </Text>
             <Group gap="xs" wrap="nowrap">
@@ -92,6 +94,59 @@ const SourceFieldRow: FC<{ label: string; field: Dimension | Metric }> = ({
                     {field.label || field.name}
                 </Text>
             </Group>
+        </Stack>
+    </>
+);
+
+const MetricGrainSection: FC<{ grain: MetricGrainDetail }> = ({ grain }) => (
+    <>
+        <Divider color="ldGray.2" />
+        <Stack gap="xs">
+            <Group gap="xs" justify="space-between" wrap="nowrap">
+                <Text fz="xs" fw={500} c="dimmed">
+                    How it's calculated
+                </Text>
+                <Badge variant="light" color="gray" size="sm" radius="sm">
+                    {grain.badge}
+                </Badge>
+            </Group>
+            <Text fz="sm" c="dimmed">
+                {grain.summary}
+            </Text>
+            <Stack gap={4}>
+                {grain.rows.map((row) => (
+                    <Group
+                        key={row.label}
+                        gap="xs"
+                        wrap="nowrap"
+                        align="flex-start"
+                    >
+                        <Text fz="xs" c="dimmed" w={96} flex="none">
+                            {row.label}
+                        </Text>
+                        <Group gap="xs">
+                            {row.value && (
+                                <Text fz="xs" fw={500} c="ldDark.7">
+                                    {row.value}
+                                </Text>
+                            )}
+                            {row.fields.map((field) => (
+                                <Group key={field.label} gap={6} wrap="nowrap">
+                                    {field.dimension && (
+                                        <FieldIcon
+                                            item={field.dimension}
+                                            size="sm"
+                                        />
+                                    )}
+                                    <Text fz="xs" fw={500} c="ldDark.7">
+                                        {field.label}
+                                    </Text>
+                                </Group>
+                            ))}
+                        </Group>
+                    </Group>
+                ))}
+            </Stack>
         </Stack>
     </>
 );
@@ -112,6 +167,7 @@ export const ItemDetailPreview: FC<{
         filters?: CompiledMetric['filters'];
         baseDimension?: Dimension;
         baseMetric?: Metric;
+        grain?: MetricGrainDetail | null;
     };
 }> = ({ description, sourceLabel, onViewDescription, metricInfo }) => {
     /**
@@ -127,6 +183,8 @@ export const ItemDetailPreview: FC<{
         (description && description.split('\n').length > 2);
 
     const [showCompiled, setShowCompiled] = useState(false);
+    const sql =
+        (showCompiled ? metricInfo?.compiledSql : metricInfo?.sql) ?? '';
     const canViewSql = useCanViewEmbedCompiledSql();
     const hasFilters = !!metricInfo?.filters && metricInfo.filters.length > 0;
 
@@ -140,10 +198,18 @@ export const ItemDetailPreview: FC<{
             {metricInfo && (
                 <>
                     <Group gap="xs" justify="space-between">
-                        <Text fz="sm" fw={500} c="ldDark.7">
+                        <Text fz="sm" fw={600} className={classes.metricName}>
                             {metricInfo.name}
                         </Text>
-                        <MetricTypeBadge type={metricInfo.type} />
+                        <Badge
+                            variant="light"
+                            color="indigo"
+                            size="sm"
+                            radius="sm"
+                            flex="none"
+                        >
+                            {friendlyName(metricInfo.type)}
+                        </Badge>
                     </Group>
                     {metricInfo.baseDimension && (
                         <SourceFieldRow
@@ -169,7 +235,7 @@ export const ItemDetailPreview: FC<{
                         {metricInfo && (
                             <>
                                 <Divider color="ldGray.2" />
-                                <Text fz="xs" fw={500} c="ldDark.7">
+                                <Text fz="xs" fw={500} c="dimmed">
                                     Description
                                 </Text>
                             </>
@@ -196,6 +262,9 @@ export const ItemDetailPreview: FC<{
                     </Button>
                 </Box>
             )}
+            {metricInfo?.grain && (
+                <MetricGrainSection grain={metricInfo.grain} />
+            )}
             {metricInfo && (canViewSql || hasFilters) && (
                 <>
                     <Divider color="ldGray.2" />
@@ -206,42 +275,34 @@ export const ItemDetailPreview: FC<{
                                     gap="xs"
                                     align="center"
                                     justify="space-between"
+                                    wrap="nowrap"
                                 >
-                                    <Text fz="xs" fw={500} c="ldDark.7">
+                                    <Text fz="xs" fw={500} c="dimmed">
                                         SQL
                                     </Text>
-                                    <Tooltip
-                                        position="right"
-                                        label={
-                                            showCompiled
-                                                ? 'Show original SQL'
-                                                : 'Show compiled SQL'
-                                        }
-                                    >
-                                        <Button
-                                            variant="subtle"
-                                            color="gray"
-                                            onClick={(
-                                                e: React.MouseEvent<HTMLButtonElement>,
-                                            ) => {
-                                                e.stopPropagation();
-                                                setShowCompiled(!showCompiled);
-                                            }}
-                                            size="compact-xs"
-                                            leftSection={
-                                                <MantineIcon icon={IconCode} />
+                                    <Group gap={4} wrap="nowrap">
+                                        <Anchor
+                                            component="button"
+                                            fz="xs"
+                                            c="dimmed"
+                                            onClick={() =>
+                                                setShowCompiled(!showCompiled)
                                             }
                                         >
                                             {showCompiled
-                                                ? 'Original SQL'
-                                                : 'Compiled SQL'}
-                                        </Button>
-                                    </Tooltip>
+                                                ? 'Show original'
+                                                : 'Show compiled'}
+                                        </Anchor>
+                                        <CopyActionIcon
+                                            value={sql}
+                                            copyLabel="Copy SQL"
+                                            size="sm"
+                                            color="gray"
+                                        />
+                                    </Group>
                                 </Group>
-                                <Code maw={400}>
-                                    {showCompiled
-                                        ? metricInfo.compiledSql
-                                        : metricInfo.sql}
+                                <Code block className={classes.sql}>
+                                    {sql}
                                 </Code>
                             </>
                         )}
@@ -249,7 +310,7 @@ export const ItemDetailPreview: FC<{
                             metricInfo.filters.length > 0 && (
                                 <>
                                     {canViewSql && <Divider color="ldGray.2" />}
-                                    <Text fz="xs" fw={500} c="ldDark.7">
+                                    <Text fz="xs" fw={500} c="dimmed">
                                         Filters
                                     </Text>
                                     {metricInfo.filters.map((filter) => {

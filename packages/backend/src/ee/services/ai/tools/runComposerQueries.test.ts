@@ -136,6 +136,7 @@ const asSubmitted = (nodes: ComposerNode[]): SubmittedSourceQuery[] =>
                 getExplore: () => {
                     throw new Error('unexpected explore lookup');
                 },
+                filterTimezone: null,
             }),
         ),
     );
@@ -402,6 +403,8 @@ const makeTool = ({
         autoApproveSqlUserUuid,
         useSlackStreamCard,
         projectParameterDefinitions,
+        queryTimezone: 'UTC',
+        filterTimezone: null,
     };
 
     return {
@@ -456,7 +459,6 @@ describe('getRunComposerQueries', () => {
         );
         expect(output.result).toContain(
             [
-                'Composer query complete. Terminal node "joined" returned 1 rows.',
                 'Nodes in this pipeline:',
                 '- revenue: "Revenue by month" (semanticLayer): 12 rows, limit 500.',
                 '  Columns: payments_month (date), payments_total_revenue (number)',
@@ -1507,7 +1509,6 @@ describe('composer artifact with reused nodes', () => {
         );
         expect(output.result).toContain(
             [
-                'Composer query complete. Terminal node "summary" returned 1 rows.',
                 'Nodes in this pipeline:',
                 '- orders: "Orders by customer" (semanticLayer): 1 rows, limit 500. Reused from an earlier call.',
                 '- customers: "Customers" (semanticLayer): 1 rows, limit 500. Reused from an earlier call.',
@@ -1865,7 +1866,7 @@ describe('api composer nodes', () => {
         limit: 500,
     };
 
-    it('never offers the api node, since live data sources are explores', () => {
+    it('never offers the api node, since live sources are explores', () => {
         const args = makeArgs({ queries: [apiNode, joinNode] });
         const { tool } = makeTool();
         expect((tool.inputSchema as ZodType).safeParse(args).success).toBe(

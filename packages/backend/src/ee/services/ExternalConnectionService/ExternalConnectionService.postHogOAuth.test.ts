@@ -211,20 +211,20 @@ describe('PostHog sign-in', () => {
         const { service } = buildService();
         const result = { connectionUuid: 'conn-1' };
         expect(
-            service.getLiveDataSourcesUrl(
+            service.getLiveSourcesUrl(
                 'proj-1',
                 result,
                 parseLiveSourceReturnTo('onboarding'),
             ),
         ).toBe(`${SITE_URL}/onboarding/tools/proj-1?connected=conn-1`);
         expect(
-            service.getLiveDataSourcesUrl(
+            service.getLiveSourcesUrl(
                 'proj-1',
                 result,
                 parseLiveSourceReturnTo('https://evil.example.com'),
             ),
         ).toBe(
-            `${SITE_URL}/generalSettings/projectManagement/proj-1/liveDataSources?connected=conn-1`,
+            `${SITE_URL}/projects/proj-1/semantic-layer/kinds/live?connected=conn-1`,
         );
     });
 
@@ -567,9 +567,7 @@ describe('querying a signed-in PostHog source', () => {
 
         const query = runQuery(service);
         await expect(query).rejects.toBeInstanceOf(WarehouseConnectionError);
-        await expect(query).rejects.toThrow(
-            /Reconnect it in Live data sources/,
-        );
+        await expect(query).rejects.toThrow(/Reconnect it in Live sources/);
         expect(mockSecureFetch).not.toHaveBeenCalled();
     });
 });

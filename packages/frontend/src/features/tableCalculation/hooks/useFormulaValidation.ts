@@ -16,11 +16,12 @@ const validateFormula = async (
     exploreName: string,
     formula: string,
     metricQuery: MetricQuery,
+    tableCalculationName: string | null,
 ) =>
     lightdashApi<ApiFormulaValidationResults>({
         url: `/projects/${projectUuid}/explores/${exploreName}/validateFormula`,
         method: 'POST',
-        body: JSON.stringify({ formula, metricQuery }),
+        body: JSON.stringify({ formula, metricQuery, tableCalculationName }),
     });
 
 const withFormulaPrefix = (formula: string) =>
@@ -29,6 +30,7 @@ const withFormulaPrefix = (formula: string) =>
 export const useFormulaValidation = (
     formula: string,
     metricQuery: MetricQuery,
+    tableCalculationName: string | null,
 ) => {
     const lightdashApi = useLightdashApi();
     const [validatedFormula, setValidatedFormula] = useState<string | null>(
@@ -59,6 +61,7 @@ export const useFormulaValidation = (
             tableName,
             formulaWithPrefix,
             metricQuery,
+            tableCalculationName,
         ],
         queryFn: () =>
             validateFormula(
@@ -67,6 +70,7 @@ export const useFormulaValidation = (
                 tableName!,
                 formulaWithPrefix!,
                 metricQuery,
+                tableCalculationName,
             ),
         enabled: !!projectUuid && !!tableName && !!formulaWithPrefix,
         retry: false,
@@ -92,6 +96,7 @@ export const useFormulaValidation = (
                     tableName,
                     prefixed,
                     metricQuery,
+                    tableCalculationName,
                 ],
                 queryFn: () =>
                     validateFormula(
@@ -100,6 +105,7 @@ export const useFormulaValidation = (
                         tableName,
                         prefixed,
                         metricQuery,
+                        tableCalculationName,
                     ),
                 retry: false,
             });
@@ -112,6 +118,7 @@ export const useFormulaValidation = (
     }, [
         formula,
         metricQuery,
+        tableCalculationName,
         projectUuid,
         queryClient,
         tableName,

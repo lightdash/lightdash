@@ -18,6 +18,7 @@ import type * as rudderSDK from 'rudder-sdk-js';
 import { type PlaygroundSetupFailure } from '../../components/ProjectConnection/ProjectConnectFlow/playgroundSetupFailure';
 import { type AgentSuggestionsDisplayedProperties } from '../../ee/features/aiCopilot/hooks/agentSuggestionsTelemetry';
 import { type SetupGuideRowId } from '../../ee/features/homepageBuilder/blocks/setupGuide/setupGuideModel';
+import { type DemoGatedAction } from '../../features/demoMode/constants';
 import { type MobileUpsellChoice } from '../../features/mobile/upsell/getMobileUpsell';
 import { type MobilePitchDismissReason } from '../../features/mobile/upsell/pitchDismiss';
 import {
@@ -202,8 +203,15 @@ export type SemanticStudioTryItOpenedEvent = {
     };
 };
 
-/** What was opened or edited: a model in the tree, or a file in the code view. Never its name. */
-type SemanticStudioItemKind = 'model' | 'file';
+export type SemanticStudioTryItQueryRunEvent = {
+    name: EventName.SEMANTIC_STUDIO_TRY_IT_QUERY_RUN;
+    properties: {
+        projectId: string;
+    };
+};
+
+/** What was opened or edited: a model, a file in the code view, or a field on a model's page. Never its name. */
+type SemanticStudioItemKind = 'model' | 'file' | 'field';
 
 export type SemanticStudioItemOpenedEvent = {
     name: EventName.SEMANTIC_STUDIO_ITEM_OPENED;
@@ -664,7 +672,9 @@ export type AiAgentAskClickedSource =
     | 'data_app_version_header'
     | 'data_app_resource_action_menu'
     | 'data_app_my_apps_menu'
-    | 'dashboard_data_app_tile';
+    | 'dashboard_data_app_tile'
+    | 'keyboard_shortcut'
+    | 'sidebar';
 
 type AiAgentAskClickedEvent = {
     name: EventName.AI_AGENT_ASK_CLICKED;
@@ -822,6 +832,16 @@ type DataAppClarifyRoundResolvedEvent = {
             | 'abandoned';
         questionCount: number;
         answeredCount: number;
+    };
+};
+
+/** Public demo only. The browser's anonymous id is what tells visitors apart. */
+type DemoBookCallEvent = {
+    name: EventName.DEMO_ACTION_REFUSED | EventName.DEMO_BOOK_CALL_CLICKED;
+    properties: {
+        /** Null when the backend refused the request rather than a button */
+        action: DemoGatedAction | null;
+        path: string;
     };
 };
 
@@ -1072,8 +1092,8 @@ type OnboardingWarehouseSelectedEvent = {
     };
 };
 
-type LiveDataSourceRequestedEvent = {
-    name: EventName.LIVE_DATA_SOURCE_REQUESTED;
+type LiveSourceRequestedEvent = {
+    name: EventName.LIVE_SOURCE_REQUESTED;
     properties: {
         organizationId: string | null;
         projectId: string;
@@ -1456,6 +1476,7 @@ export type EventData =
     | GenericEvent
     | SemanticStudioPaneViewedEvent
     | SemanticStudioTryItOpenedEvent
+    | SemanticStudioTryItQueryRunEvent
     | SemanticStudioItemOpenedEvent
     | SemanticStudioEditStartedEvent
     | DashboardWorkbookEvent
@@ -1554,6 +1575,7 @@ export type EventData =
     | ChartTypePreviewInExplorerEvent
     | ChartTypeForkModalOpenedEvent
     | ThemeToggledEvent
+    | DemoBookCallEvent
     | DashboardUiVersionToggledEvent
     | TableCalculationSaveEvent
     | FormulaTableCalculationAiGenerateClickedEvent
@@ -1576,7 +1598,7 @@ export type EventData =
     | SqlRunnerConnectionHintResolvedEvent
     | SqlRunnerShareLinkOpenedEvent
     | OpenInSqlRunnerClickedEvent
-    | LiveDataSourceRequestedEvent
+    | LiveSourceRequestedEvent
     | MobilePitchDismissedEvent;
 
 export type IdentifyData = {

@@ -23,17 +23,6 @@ export const AddControlFlow: FC<{
                     activeTabUuid={tabs[0]?.uuid}
                     hasTilesThatSupportFilters
                     hasDashboardTiles
-                    parameters={{}}
-                    shadowedReservedNames={[]}
-                    parameterValues={{}}
-                    onParameterChange={noop}
-                    onParameterClearAll={noop}
-                    isParameterLoading={false}
-                    missingRequiredParameters={[]}
-                    pinnedParameters={[]}
-                    onParameterPin={noop}
-                    parameterOrder={[]}
-                    onParameterReorder={noop}
                     isDateZoomDisabled={false}
                     onCollapse={noop}
                 />

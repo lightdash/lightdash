@@ -26,6 +26,7 @@ import {
     Tooltip,
     UnstyledButton,
 } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import { WorkerPoolContextProvider } from '@pierre/diffs/react';
 import {
     IconArrowLeft,
@@ -43,6 +44,7 @@ import {
     useRef,
     useState,
     type FC,
+    type ReactElement,
 } from 'react';
 import {
     createSearchParams,
@@ -54,13 +56,13 @@ import {
 import { useFoldAppSidebar } from '../../components/AppSidebar/appSidebarFold';
 import { EmptyState } from '../../components/common/EmptyState';
 import MantineIcon from '../../components/common/MantineIcon';
+import ResizableSplitter from '../../components/common/ResizableSplitter';
 import { SemanticStudioAgent } from '../../ee/features/aiCopilot/components/SemanticStudioAgent/SemanticStudioAgent';
 import { StudioChanges } from '../../ee/features/aiCopilot/components/SemanticStudioAgent/StudioChanges';
 import {
     StudioDevelopmentBar,
     StudioSavingBar,
 } from '../../ee/features/aiCopilot/components/SemanticStudioAgent/StudioDevelopmentBar';
-import { StudioFirstRequest } from '../../ee/features/aiCopilot/components/SemanticStudioAgent/StudioFirstRequest';
 import {
     useStudioAgent,
     useStudioThreadSwitch,
@@ -82,20 +84,8 @@ import {
     PIERRE_POOL_OPTIONS,
 } from '../writeback/pierreDiffConfig';
 import { useDevelopmentView } from './developmentView';
-import {
-    DraftMarksContext,
-    MarkPublishedContext,
-    type DraftMarks,
-} from './draftMarks';
-import { BuildFirstModel, EmptyProject } from './EmptyProject';
-import {
-    ancestorKeys,
-    containerOf,
-    getSource,
-    nodeKey,
-    type NodeRef,
-    type TreeNode,
-} from './model';
+import { DraftMarksContext, type DraftMarks } from './draftMarks';
+import { getSource, type NodeRef, type TreeNode } from './model';
 import {
     countChangedLines,
     DRAFT_PARAM,
@@ -110,13 +100,11 @@ import {
 } from './modelCode';
 import { ModelCodeView } from './ModelTabs';
 import { DraftReview, ProjectContextDraftFile } from './SemanticLayerDraft';
+import { chatActions, placeActions } from './store';
+import { useStudioDispatch, useStudioSelector } from './store/hooks';
 import { describeBlocker } from './studioBlocker';
 import { useChatOpen, useStoredStudioThread } from './studioChange';
-import {
-    AddToStudioChatContext,
-    sameStudioChatRef,
-    type StudioChatRef,
-} from './studioChatRefs';
+import { AddToStudioChatContext, type StudioChatRef } from './studioChatRefs';
 import { stageOfWorkspace, type StudioStage } from './studioStage';
 import { StudioStageLine } from './StudioStageLine';
 import { StudioWorkspacesList } from './StudioWorkspacesList';
@@ -150,9 +138,13 @@ import {
     useStudioWorkspaces,
 } from './useStudioWorkspaces';
 import { MainPane } from './WorkbenchMainPane';
-import { CodeRail, Rail } from './WorkbenchRail';
+import { CodeRail } from './WorkbenchRail';
 import classes from './WorkbenchView.module.css';
 import { DBT_WORKFLOW, DRAFT_WORKFLOW, type Pane } from './workbenchWorkflows';
+import { ModelCodePair, WorkspaceDock } from './WorkspaceDock';
+import { WorkspaceMain } from './WorkspaceMain';
+import { WorkspaceRail } from './WorkspaceRail';
+import { TABLE_PARAM, WorkspaceSlotsContext } from './workspaceState';
 
 dayjs.extend(relativeTime);
 
@@ -177,68 +169,19 @@ const BlockedNotice: FC<{ blocker: SemanticLayerBlocker }> = ({ blocker }) => {
 };
 
 const FILE_PARAM = 'file';
+const ignoreSlot = () => {};
 const EDIT_PARAM = 'edit';
 
 const BUILD_MODEL_PROMPT =
     'Look through my warehouse and suggest the first model and metrics to add.';
-const NEXT_MODEL_PROMPT =
-    'Look through my warehouse and suggest the next table to model, given what is already modelled.';
 
 export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
     useFoldAppSidebar(true);
     const view = useSemanticStudio(props);
     const preAggregatesByModel = usePreAggregatesByModel(view.project.id);
-    const [expanded, setExpanded] = useState<Set<string>>(() =>
-        view.selected
-            ? new Set(
-                  ancestorKeys(
-                      view.tree.nodes,
-                      nodeKey(containerOf(view.selected)),
-                  ),
-              )
-            : new Set(),
-    );
+    const open = (ref: NodeRef) => view.select(ref);
 
-    // Back, forward and links can land anywhere: open the tree down to it.
-    const selectedContainerKey = view.selected
-        ? nodeKey(containerOf(view.selected))
-        : null;
-    useEffect(() => {
-        if (!selectedContainerKey) return;
-        const ancestors = ancestorKeys(view.tree.nodes, selectedContainerKey);
-        setExpanded((current) =>
-            ancestors.every((key) => current.has(key))
-                ? current
-                : new Set([...current, ...ancestors]),
-        );
-    }, [selectedContainerKey, view.tree.nodes]);
-
-    const toggle = (key: string) =>
-        setExpanded((current) => {
-            const next = new Set(current);
-            if (next.has(key)) next.delete(key);
-            else next.add(key);
-            return next;
-        });
-
-    const open = (ref: NodeRef) => {
-        const key = nodeKey(containerOf(ref));
-        setExpanded((current) => {
-            const next = new Set(current);
-            for (const ancestor of ancestorKeys(view.tree.nodes, key)) {
-                next.add(ancestor);
-            }
-            return next;
-        });
-        view.select(ref);
-    };
-
-    const openNode = (node: TreeNode) => {
-        open(node.ref);
-        if (node.children.length > 0) {
-            setExpanded((current) => new Set(current).add(node.key));
-        }
-    };
+    const openNode = (node: TreeNode) => open(node.ref);
 
     const isEmpty = view.project.explores.length === 0;
     const [searchParams, setSearchParams] = useSearchParams();
@@ -254,6 +197,25 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
         });
     };
     const studioView = readStudioView(searchParams);
+    // A narrow window starts with a narrower sidebar, as it did when the width was fixed
+    const isNarrow = useMediaQuery('(max-width: 1200px)') ?? false;
+    const dispatch = useStudioDispatch();
+    const workspaceCode = useStudioSelector(
+        (state) => state.place.codeExtension,
+    );
+    const setWorkspaceCode = useCallback(
+        (codeExtension: string | null) =>
+            dispatch(placeActions.moved({ codeExtension })),
+        [dispatch],
+    );
+    const workspaceCodeModel = useStudioSelector(
+        (state) => state.place.codeModel,
+    );
+    const [workspaceStatusSlot, setWorkspaceStatusSlot] =
+        useState<HTMLElement | null>(null);
+    const [workspaceActionsSlot, setWorkspaceActionsSlot] =
+        useState<HTMLElement | null>(null);
+    const workspaceTable = searchParams.get(TABLE_PARAM);
     const { data: draft } = useSemanticLayerDraft(view.project.id);
     useDraftFreshness(view.project.id);
     const { data: project } = useProject(view.project.id);
@@ -267,26 +229,21 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
 
     const {
         agent: studioAgent,
-        thread: studioThread,
         isEnabled: isChatEnabled,
         isLoadingAgents,
-        chatRefusal,
     } = useStudioAgent(view.project.id);
     // Nothing to build from until a warehouse is connected
     const hasChat = isChatEnabled && !(project && !project.warehouseConnection);
     const [isChatOpen, setIsChatOpen] = useChatOpen(view.project.id);
-    const [askedPrompt, setAskedPrompt] = useState<string | null>(null);
+    const askedPrompt = useStudioSelector((state) => state.chat.askedPrompt);
     const agentAvailable = hasChat && !!studioAgent;
     const hasDraft = (draft?.changes.length ?? 0) > 0;
     const { data: workspaces } = useStudioWorkspaces(view.project.id);
     // Kept only while Studio is open: the marks are a receipt for a publish, not a record of it.
-    const [published, setPublished] = useState<DraftMarks['published']>(
-        () => new Map(),
-    );
-    const markPublished = useCallback(
-        (next: DraftMarks['published']) =>
-            setPublished((current) => new Map([...current, ...next])),
-        [],
+    const publishedModels = useStudioSelector((state) => state.published);
+    const published = useMemo<DraftMarks['published']>(
+        () => new Map(Object.entries(publishedModels)),
+        [publishedModels],
     );
     const draftMarks = useMemo<DraftMarks>(
         () => ({
@@ -419,6 +376,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
     const hasWarehouse = !!project?.warehouseConnection;
     const {
         hasCodeView,
+        canOpenCode,
         isCode,
         readsStoredModels,
         readsSources,
@@ -611,7 +569,11 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
         error: storedError,
         refetch: retryStored,
         isRefetching: isRetryingStored,
-    } = useSemanticLayerStoredModels(view.project.id, readsStoredModels);
+    } = useSemanticLayerStoredModels(
+        view.project.id,
+        // The sidebar lists each model's file in every view, so the list is read up front
+        readsStoredModels || (keepsDraft && hasCodeView),
+    );
     const files = useMemo(() => {
         const removed = new Set(
             checkedOutDraft?.models
@@ -698,13 +660,9 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
         if (isSources) return 'sources';
         if (isChanges) return 'changes';
         if (isReviewingDraft) return 'review';
-        if (canBuildFirstModel) return 'buildFirst';
         return isEmpty ? 'empty' : 'browse';
     })();
-    // An empty project asks its first question in the page, and the chat opens once it is asked.
-    const waitsForFirstAsk =
-        pane === 'buildFirst' && !studioThread && askedPrompt === null;
-    const showsChat = isChatOpen && !waitsForFirstAsk;
+    const showsChat = isChatOpen;
     const { track } = useTracking();
     // A ref, so a new track identity (such as when analytics loads) does not count a view twice.
     const trackRef = useRef(track);
@@ -735,15 +693,95 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
             properties: { projectId, kind: 'file' },
         });
     }, [projectId, requestedFile]);
-    // Reviewing changes takes the full width: the tree is for browsing models.
-    const isReviewPane =
-        pane === 'changes' || pane === 'workspaces' || pane === 'changeSummary';
-    // A draft's overview sits in Code, above the files it changes.
-    const isCodeTab =
-        pane === 'sources' || pane === 'code' || pane === 'review';
     const showsCodeRail =
         (pane === 'code' || pane === 'review') &&
         (files.length > 0 || hasDraft);
+    const workspaceOpenFiles = !hasCodeView
+        ? null
+        : ({
+              model,
+              path,
+              field,
+          }: {
+              model: string;
+              path: string | null;
+              field: string | null;
+          }) => {
+              dispatch(placeActions.moved({ codeModel: model || null }));
+              setStudioParams(
+                  codeTab === 'sources'
+                      ? {
+                            [VIEW_PARAM]: 'sources',
+                            // With no model open, the code view returns to the file last read there
+                            ...((path ?? lastSourceFile.current)
+                                ? {
+                                      [SOURCE_PARAM]:
+                                          path ?? lastSourceFile.current ?? '',
+                                  }
+                                : {}),
+                            ...(field ? { [FIELD_PARAM]: field } : {}),
+                        }
+                      : {
+                            [VIEW_PARAM]: 'code',
+                            [FILE_PARAM]: model,
+                            ...(field ? { [FIELD_PARAM]: field } : {}),
+                        },
+              );
+          };
+    // Offered only where the code view can show: without the chat's rights it would change the address and nothing else
+    const workspaceGoToCode = canOpenCode ? workspaceOpenFiles : null;
+    const workspaceOpenTable = (reference: string) =>
+        setStudioParams({ view: 'models', [TABLE_PARAM]: reference });
+    const workspaceHasModel =
+        pane === 'browse' &&
+        workspaceTable === null &&
+        (view.selected?.type === 'explore' || view.selected?.type === 'field');
+    // The model the open file belongs to: by the file's name, or the model it was opened from when a shared file does not say
+    const workspaceFileModel =
+        view.project.explores.find(
+            ({ name }) =>
+                name ===
+                (pane === 'sources'
+                    ? sourceFile && modelNameOfSourcePath(sourceFile)
+                    : pane === 'code'
+                      ? file
+                      : null),
+        ) ??
+        (pane === 'sources'
+            ? view.project.explores.find(
+                  ({ name }) => name === workspaceCodeModel,
+              )
+            : undefined);
+    // The dock carries the draft's actions wherever it shows; without it they stay in the sidebar
+    const workspaceHasDock =
+        hasCodeView &&
+        (pane === 'browse' || pane === 'sources' || showsCodeRail);
+    const workspaceRailWith = (codeFiles: ReactElement | null) => (
+        <WorkspaceRail
+            codeFiles={codeFiles}
+            codeModel={workspaceFileModel?.name ?? null}
+            appFiles={keepsDraft ? files : []}
+            view={view}
+            onStatusSlot={setWorkspaceStatusSlot}
+            onActionsSlot={
+                workspaceHasDock ? ignoreSlot : setWorkspaceActionsSlot
+            }
+            onOpenFiles={workspaceGoToCode}
+            openFile={
+                pane === 'sources'
+                    ? sourceFile
+                    : pane === 'code' && file
+                      ? `${file}.yml`
+                      : null
+            }
+            openTable={workspaceTable}
+            onOpenTable={workspaceOpenTable}
+            counts={lineCounts}
+        />
+    );
+    const workspaceRail = workspaceRailWith(null);
+    // The code view keeps the same sidebar, with the project's files under the models
+    const workspaceFilesRail = (rail: ReactElement) => workspaceRailWith(rail);
     const isChangeOpen =
         (pane === 'changes' || pane === 'review') &&
         !!(shownWorkspace || workspace);
@@ -770,18 +808,14 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                         ? view.selected.fieldId
                         : null,
             };
-    const [attached, setAttached] = useState<StudioChatRef[]>([]);
+    const attached = useStudioSelector((state) => state.chat.attached);
     const attachToChat = (ref: StudioChatRef) => {
-        // The same lines again replace what was attached, since they may have been edited since.
-        setAttached((current) => [
-            ...current.filter((item) => !sameStudioChatRef(item, ref)),
-            ref,
-        ]);
+        dispatch(chatActions.attached(ref));
         setIsChatOpen(true);
     };
     const askAgent = (prompt: string) => {
         setIsChatOpen(true);
-        setAskedPrompt(prompt);
+        dispatch(chatActions.asked(prompt));
     };
 
     // Why a model's code on a project that keeps a draft is read and not edited, or null when it can be.
@@ -1048,7 +1082,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                 }
                 return !sourceFile ? (
                     <StudioChanges
-                        header={null}
+                        header={changeHeader}
                         projectUuid={view.project.id}
                         pullRequest={changeOnPage}
                         proposal={shownProposal}
@@ -1056,15 +1090,26 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                     />
                 ) : (
                     <Suspense fallback={null}>
-                        <SourcePane
-                            target={dbt.sourcesTarget}
-                            // Once the commit lands the file is read from the change, so its diffs are not applied again.
-                            proposal={
-                                isSavingProposal && !saving ? [] : shownProposal
-                            }
-                            isSaving={isSavingProposal}
-                            onSaved={dbt.onSourcesSaved}
-                            onAddToChat={attachToChat}
+                        <ModelCodePair
+                            projectUuid={view.project.id}
+                            model={workspaceFileModel?.name ?? null}
+                            path={sourceFile}
+                            render={(file) => (
+                                <SourcePane
+                                    key={file ?? 'open'}
+                                    file={file ?? undefined}
+                                    target={dbt.sourcesTarget}
+                                    // Once the commit lands the file is read from the change, so its diffs are not applied again.
+                                    proposal={
+                                        isSavingProposal && !saving
+                                            ? []
+                                            : shownProposal
+                                    }
+                                    isSaving={isSavingProposal}
+                                    onSaved={dbt.onSourcesSaved}
+                                    onAddToChat={attachToChat}
+                                />
+                            )}
                         />
                     </Suspense>
                 );
@@ -1083,8 +1128,8 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                         }
                     />
                 ) : null;
-            case 'browse':
-                return (
+            case 'browse': {
+                const mainPane = (
                     <MainPane
                         view={view}
                         onOpen={(ref) => (ref ? open(ref) : view.select(null))}
@@ -1094,27 +1139,46 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                         }
                     />
                 );
-            case 'buildFirst':
                 return (
-                    <BuildFirstModel
+                    <WorkspaceMain
                         view={view}
-                        onAsk={showsChat ? null : askAgent}
-                        firstRequest={
-                            showsChat ? null : (
-                                <StudioFirstRequest
-                                    projectUuid={view.project.id}
-                                    onAsk={askAgent}
-                                />
-                            )
-                        }
+                        canBuild={canBuildModels}
+                        openTable={workspaceTable}
+                        code={{
+                            extension: workspaceCode,
+                            isWide: false,
+                            open: workspaceOpenFiles,
+                            onChange: setWorkspaceCode,
+                            render: null,
+                            dbt: keepsDraft
+                                ? null
+                                : {
+                                      target: dbt.sourcesTarget,
+                                      onSaved: dbt.onSourcesSaved,
+                                  },
+                            readOnlyReason: codeReadOnlyReason,
+                        }}
+                        fallback={mainPane}
                     />
                 );
+            }
             case 'empty':
+                // A project with no models still has a warehouse to look at, so it gets the same workspace
                 return (
-                    <EmptyProject
+                    <WorkspaceMain
                         view={view}
-                        isLoadingAgents={isLoadingAgents}
-                        chatRefusal={chatRefusal}
+                        canBuild={canBuildModels}
+                        openTable={workspaceTable}
+                        code={{
+                            extension: null,
+                            isWide: false,
+                            open: null,
+                            onChange: setWorkspaceCode,
+                            render: null,
+                            dbt: null,
+                            readOnlyReason: codeReadOnlyReason,
+                        }}
+                        fallback={null}
                     />
                 );
             default:
@@ -1124,109 +1188,75 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
 
     return (
         <DraftMarksContext.Provider value={draftMarks}>
-            <MarkPublishedContext.Provider value={markPublished}>
-                <LiveSourceManager
+            <LiveSourceManager
+                projectUuid={view.project.id}
+                available={view.isLiveAvailable}
+                enabled={view.permissions.live}
+                onRemoved={() =>
+                    view.select(
+                        { type: 'kind', kind: 'live' },
+                        { replace: true },
+                    )
+                }
+            >
+                <ExternalSourceManager
                     projectUuid={view.project.id}
-                    available={view.isLiveAvailable}
-                    enabled={view.permissions.live}
+                    enabled={view.permissions.files}
                     onRemoved={() =>
                         view.select(
-                            { type: 'kind', kind: 'live' },
+                            { type: 'kind', kind: 'files' },
                             { replace: true },
                         )
                     }
                 >
-                    <ExternalSourceManager
-                        projectUuid={view.project.id}
-                        enabled={view.permissions.files}
-                        onRemoved={() =>
-                            view.select(
-                                { type: 'kind', kind: 'files' },
-                                { replace: true },
-                            )
+                    <Box
+                        className={classes.shell}
+                        data-no-chat={
+                            !hasChat ||
+                            (!isLoadingAgents && (!studioAgent || !showsChat))
                         }
                     >
-                        <Box
-                            className={classes.shell}
-                            data-no-chat={
-                                !hasChat ||
-                                (!isLoadingAgents &&
-                                    (!studioAgent || !showsChat))
-                            }
-                        >
-                            {hasChat && !waitsForFirstAsk && (
-                                <SemanticStudioAgent
-                                    projectUuid={view.project.id}
-                                    {...openModel}
-                                    attached={attached}
-                                    onAttach={attachToChat}
-                                    onDetach={(ref) =>
-                                        setAttached((current) =>
-                                            current.filter(
-                                                (item) =>
-                                                    !sameStudioChatRef(
-                                                        item,
-                                                        ref,
-                                                    ),
-                                            ),
-                                        )
-                                    }
-                                    onAttachedSent={() => setAttached([])}
-                                    prompt={askedPrompt}
-                                    onPromptTaken={() => setAskedPrompt(null)}
-                                    showStarters={canBuildFirstModel}
-                                    keepsDraft={keepsDraft}
-                                />
-                            )}
-                            <Box className={classes.workspace}>
-                                {!hasChat ? (
-                                    // The empty pane says why itself.
-                                    status?.blocker && pane !== 'empty' ? (
-                                        <BlockedNotice
-                                            blocker={status.blocker}
-                                        />
-                                    ) : null
-                                ) : (
-                                    <>
+                        {hasChat && (
+                            <SemanticStudioAgent
+                                projectUuid={view.project.id}
+                                {...openModel}
+                                attached={attached}
+                                onAttach={attachToChat}
+                                onDetach={(ref) =>
+                                    dispatch(chatActions.detached(ref))
+                                }
+                                onAttachedSent={() =>
+                                    dispatch(chatActions.attachedSent())
+                                }
+                                prompt={askedPrompt}
+                                onPromptTaken={() =>
+                                    dispatch(chatActions.asked(null))
+                                }
+                                showStarters={canBuildFirstModel}
+                                keepsDraft={keepsDraft}
+                            />
+                        )}
+                        <Box className={classes.workspace}>
+                            {!hasChat ? (
+                                // The empty pane says why itself.
+                                status?.blocker && pane !== 'empty' ? (
+                                    <BlockedNotice blocker={status.blocker} />
+                                ) : null
+                            ) : (
+                                <>
+                                    <WorkspaceSlotsContext.Provider
+                                        value={{
+                                            status: workspaceStatusSlot,
+                                            actions: workspaceActionsSlot,
+                                        }}
+                                    >
                                         <Group
                                             className={classes.toolbar}
                                             justify="space-between"
                                             wrap="nowrap"
                                             gap="sm"
+                                            display="none"
                                         >
-                                            <div
-                                                className={classes.views}
-                                                role="tablist"
-                                                aria-label="Views"
-                                            >
-                                                <UnstyledButton
-                                                    role="tab"
-                                                    className={classes.view}
-                                                    aria-selected={
-                                                        !isCodeTab &&
-                                                        !isReviewPane
-                                                    }
-                                                    onClick={() =>
-                                                        switchView('models')
-                                                    }
-                                                >
-                                                    Models
-                                                </UnstyledButton>
-                                                {hasCodeView ? (
-                                                    <UnstyledButton
-                                                        role="tab"
-                                                        className={classes.view}
-                                                        aria-selected={
-                                                            isCodeTab
-                                                        }
-                                                        onClick={() =>
-                                                            switchView(codeTab)
-                                                        }
-                                                    >
-                                                        Code
-                                                    </UnstyledButton>
-                                                ) : null}
-                                            </div>
                                             <workflow.Toolbar
                                                 projectUuid={view.project.id}
                                                 pane={pane}
@@ -1251,8 +1281,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                                                 dbt={dbt.toolbarFor(pane)}
                                             >
                                                 {agentAvailable &&
-                                                !isChatOpen &&
-                                                !waitsForFirstAsk ? (
+                                                !isChatOpen ? (
                                                     <Button
                                                         size="xs"
                                                         variant="subtle"
@@ -1275,120 +1304,164 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                                                 ) : null}
                                             </workflow.Toolbar>
                                         </Group>
-                                    </>
-                                )}
-                                <AddToStudioChatContext.Provider
-                                    value={agentAvailable ? attachToChat : null}
-                                >
-                                    <Box
-                                        className={classes.workspaceBody}
-                                        data-sources={
-                                            pane === 'sources' || undefined
-                                        }
-                                        data-no-rail={
-                                            isReviewPane ||
-                                            ((pane === 'code' ||
-                                                pane === 'review') &&
-                                                !showsCodeRail) ||
-                                            (!isCodeTab && isEmpty)
-                                        }
+                                    </WorkspaceSlotsContext.Provider>
+                                </>
+                            )}
+                            <AddToStudioChatContext.Provider
+                                value={agentAvailable ? attachToChat : null}
+                            >
+                                <Box className={classes.workspaceBody}>
+                                    <ResizableSplitter
+                                        storageKey="semantic-studio"
+                                        handleLabel="Resize model list"
+                                        lineSize={0}
+                                        step="8px"
+                                        shiftStep="40px"
+                                        classNames={{
+                                            pane: classes.workspacePane,
+                                            handle: classes.railHandle,
+                                        }}
                                     >
-                                        {(pane === 'code' ||
-                                            pane === 'review') &&
-                                        !showsCodeRail ? null : showsCodeRail ? (
-                                            <CodeRail
-                                                files={files}
-                                                overview={
-                                                    hasDraft
-                                                        ? {
-                                                              isOpen:
-                                                                  pane ===
-                                                                  'review',
-                                                              onOpen: () =>
-                                                                  switchView(
-                                                                      'changes',
-                                                                  ),
+                                        <ResizableSplitter.Pane
+                                            id="rail"
+                                            defaultSize={
+                                                isNarrow ? '190px' : '240px'
+                                            }
+                                            min="180px"
+                                            max="480px"
+                                        >
+                                            {showsCodeRail
+                                                ? workspaceFilesRail(
+                                                      <CodeRail
+                                                          files={files}
+                                                          overview={
+                                                              hasDraft
+                                                                  ? {
+                                                                        isOpen:
+                                                                            pane ===
+                                                                            'review',
+                                                                        onOpen: () =>
+                                                                            switchView(
+                                                                                'changes',
+                                                                            ),
+                                                                    }
+                                                                  : null
                                                           }
-                                                        : null
-                                                }
-                                                selected={
-                                                    pane === 'review'
-                                                        ? null
-                                                        : file
-                                                }
-                                                selectedPart={searchParams.get(
-                                                    FIELD_PARAM,
-                                                )}
-                                                lineCounts={lineCounts}
-                                                preAggregates={
-                                                    preAggregatesByModel
-                                                }
-                                                onOpen={(next, part) =>
-                                                    setSearchParams({
-                                                        [VIEW_PARAM]: 'code',
-                                                        [FILE_PARAM]: next,
-                                                        ...(part
-                                                            ? {
-                                                                  [FIELD_PARAM]:
-                                                                      part,
-                                                              }
-                                                            : {}),
-                                                    })
-                                                }
-                                            />
-                                        ) : pane === 'sources' ? (
-                                            <Suspense fallback={null}>
-                                                <SourcesRail
-                                                    target={dbt.sourcesTarget}
-                                                    proposal={shownProposal}
-                                                    isSaving={isSavingProposal}
-                                                    hasOverview={
-                                                        !!dbt.sourcesPrUrl
-                                                    }
-                                                />
-                                            </Suspense>
-                                        ) : isEmpty || isReviewPane ? null : (
-                                            <Rail
-                                                view={view}
-                                                expanded={expanded}
-                                                onToggle={toggle}
-                                                onOpen={open}
-                                                onBuildModel={
-                                                    canBuildModels
-                                                        ? () =>
-                                                              askAgent(
-                                                                  modelled.length ===
-                                                                      0
-                                                                      ? BUILD_MODEL_PROMPT
-                                                                      : NEXT_MODEL_PROMPT,
-                                                              )
-                                                        : null
-                                                }
-                                            />
-                                        )}
-                                        {pane === 'browse' ? (
-                                            renderPane()
-                                        ) : (
-                                            <Box
-                                                className={classes.main}
-                                                data-full={
-                                                    pane === 'code' ||
-                                                    pane === 'review' ||
-                                                    pane === 'sources' ||
-                                                    pane === 'changes' ||
-                                                    pane === 'changeSummary'
-                                                }
-                                            >
-                                                {renderPane()}
-                                            </Box>
-                                        )}
-                                    </Box>
-                                </AddToStudioChatContext.Provider>
-                            </Box>
+                                                          selected={
+                                                              pane === 'review'
+                                                                  ? null
+                                                                  : file
+                                                          }
+                                                          selectedPart={searchParams.get(
+                                                              FIELD_PARAM,
+                                                          )}
+                                                          lineCounts={
+                                                              lineCounts
+                                                          }
+                                                          preAggregates={
+                                                              preAggregatesByModel
+                                                          }
+                                                          onOpen={(
+                                                              next,
+                                                              part,
+                                                          ) =>
+                                                              setSearchParams({
+                                                                  [VIEW_PARAM]:
+                                                                      'code',
+                                                                  [FILE_PARAM]:
+                                                                      next,
+                                                                  ...(part
+                                                                      ? {
+                                                                            [FIELD_PARAM]:
+                                                                                part,
+                                                                        }
+                                                                      : {}),
+                                                              })
+                                                          }
+                                                      />,
+                                                  )
+                                                : pane === 'sources'
+                                                  ? workspaceFilesRail(
+                                                        <Suspense
+                                                            fallback={null}
+                                                        >
+                                                            <SourcesRail
+                                                                target={
+                                                                    dbt.sourcesTarget
+                                                                }
+                                                                proposal={
+                                                                    shownProposal
+                                                                }
+                                                                isSaving={
+                                                                    isSavingProposal
+                                                                }
+                                                                hasOverview={
+                                                                    !!dbt.sourcesPrUrl
+                                                                }
+                                                            />
+                                                        </Suspense>,
+                                                    )
+                                                  : workspaceRail}
+                                        </ResizableSplitter.Pane>
+                                        <ResizableSplitter.Pane
+                                            id="main"
+                                            defaultSize={100}
+                                        >
+                                            {pane === 'browse' ? (
+                                                renderPane()
+                                            ) : (
+                                                <Box className={classes.main}>
+                                                    {renderPane()}
+                                                </Box>
+                                            )}
+                                        </ResizableSplitter.Pane>
+                                    </ResizableSplitter>
+                                </Box>
+                            </AddToStudioChatContext.Provider>
                         </Box>
-                    </ExternalSourceManager>
-                </LiveSourceManager>
-            </MarkPublishedContext.Provider>
+                    </Box>
+                </ExternalSourceManager>
+            </LiveSourceManager>
+            {workspaceHasDock ? (
+                <WorkspaceDock
+                    onActionsSlot={setWorkspaceActionsSlot}
+                    view={pane === 'browse' ? 'model' : 'code'}
+                    projectUuid={view.project.id}
+                    modelName={
+                        workspaceHasModel
+                            ? (view.project.explores.find(
+                                  ({ id }) =>
+                                      view.selected !== null &&
+                                      'exploreId' in view.selected &&
+                                      id === view.selected.exploreId,
+                              )?.name ?? null)
+                            : null
+                    }
+                    onOpenFiles={
+                        // No code to flip to on a raw table, or where every model was deployed from outside the app
+                        workspaceTable === null &&
+                        (!keepsDraft ||
+                            stored === undefined ||
+                            files.length > 0)
+                            ? workspaceGoToCode
+                            : null
+                    }
+                    onModel={() => {
+                        // The app-kept code view has no caret to read, so it returns to the field it was opened on
+                        dispatch(
+                            placeActions.moved({
+                                arrive: searchParams.get(FIELD_PARAM),
+                            }),
+                        );
+                        if (workspaceFileModel)
+                            view.select({
+                                type: 'explore',
+                                exploreId: workspaceFileModel.id,
+                            });
+                        else switchView('models');
+                    }}
+                />
+            ) : null}
         </DraftMarksContext.Provider>
     );
 };

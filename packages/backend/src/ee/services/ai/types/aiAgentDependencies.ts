@@ -66,6 +66,7 @@ import {
     WarehouseTableMetadata,
     WarehouseTablesCatalog,
     WarehouseTypes,
+    type PageToolBrowserResult,
     type ProjectContextWritebackEntry,
     type SqlApprovalNode,
     type SqlApprovalToolName,
@@ -571,7 +572,7 @@ export type RunAsyncQueryFn = (
     cacheMetadata: CacheMetadata;
     fields: ItemsMap;
     executionStats: WarehouseExecutionStats | null;
-    /** What a live data source result leaves out; absent for other queries. */
+    /** What a live source result leaves out; absent for other queries. */
     liveResultNotices?: LiveResultNotice[];
 }>;
 
@@ -967,6 +968,12 @@ export type DraftProjectContextFn = (
  * from the server-resolved thread, never from a model-chosen id.
  */
 export type ReadAttachmentsFn = (args: { command: string }) => Promise<string>;
+
+/** Waits for the browser's report on a page tool call; `null` when none arrives in time. */
+export type TakePageToolResultFn = (
+    toolCallId: string,
+    timeoutMs: number,
+) => Promise<PageToolBrowserResult | null>;
 
 export type WaitForSqlApprovalFn = (
     toolCallId: string,

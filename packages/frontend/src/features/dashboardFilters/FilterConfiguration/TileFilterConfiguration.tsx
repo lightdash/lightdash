@@ -16,6 +16,7 @@ import {
     type DashboardTab,
     type DashboardTile,
     type Dimension,
+    type CustomSqlDimension,
     type Field,
 } from '@lightdash/common';
 import {
@@ -52,6 +53,8 @@ import {
     toSqlColumnItem,
 } from './utils';
 
+type TileField = Field | CustomSqlDimension;
+
 type TileWithTargetFields = {
     targetType: 'field';
     key: string;
@@ -61,8 +64,8 @@ type TileWithTargetFields = {
     invalidField?: string;
     tileUuid: string;
     tileChartKind?: ChartKind | undefined;
-    sortedFilters: Field[] | undefined;
-    selectedField: Field | undefined;
+    sortedFilters: TileField[] | undefined;
+    selectedField: TileField | undefined;
     tabUuid?: string | null;
     hasExactMatch: boolean;
 };
@@ -92,9 +95,9 @@ type ComposerTileTarget = {
     invalidField?: string;
     tileUuid: string;
     tileChartKind: undefined;
-    sortedFilters: Field[];
+    sortedFilters: TileField[];
     sqlColumns: Dimension[];
-    selectedField: Field | undefined;
+    selectedField: TileField | undefined;
     tabUuid?: string | null;
     hasExactMatch: boolean;
 };
@@ -125,8 +128,8 @@ type TileTarget =
 type Props = {
     tiles: DashboardTile[];
     tabs: DashboardTab[];
-    availableTileFilters: Record<string, Field[] | undefined>;
-    field?: Field;
+    availableTileFilters: Record<string, TileField[] | undefined>;
+    field?: TileField;
     filterRule: DashboardFilterRule;
     popoverProps?: Omit<PopoverProps, 'children'>;
     onChange: (
@@ -156,9 +159,9 @@ const TileFilterConfiguration: FC<Props> = ({
     );
     const sortTilesByFieldMatch = useCallback(
         (
-            fieldMatcher: (a: Field) => (b: Field) => boolean,
-            a: Field[] | undefined,
-            b: Field[] | undefined,
+            fieldMatcher: (a: TileField) => (b: TileField) => boolean,
+            a: TileField[] | undefined,
+            b: TileField[] | undefined,
         ) => {
             if (!a || !b || !field) return 0;
 
@@ -172,7 +175,7 @@ const TileFilterConfiguration: FC<Props> = ({
     const getComposerTileTarget = useCallback(
         (
             tile: DashboardComposerChartTile,
-            filters: Field[],
+            filters: TileField[],
             index: number,
         ): ComposerTileTarget => {
             const sqlColumns = (
@@ -197,7 +200,7 @@ const TileFilterConfiguration: FC<Props> = ({
                 : field
                   ? filters.find((f) => matchFieldExact(f)(field))
                   : undefined;
-            let selectedField: Field | undefined;
+            let selectedField: TileField | undefined;
             if (relation !== 'disabled') {
                 selectedField = mapped?.isSqlColumn
                     ? sqlColumns.find((c) => c.name === mapped.fieldId)

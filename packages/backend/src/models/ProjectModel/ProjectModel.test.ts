@@ -1425,6 +1425,33 @@ describe('ProjectModel', () => {
             );
             expect(sql).not.toContain("explore->'name'");
         });
+
+        test("reads the base table's field tags only when asked", async () => {
+            tracker.on
+                .select(queryMatcher(CachedExploreTableName, [projectUuid]))
+                .response([
+                    {
+                        name: 'orders',
+                        label: 'Orders',
+                        tags: [],
+                        baseTableFieldTags: ['sales', null, 'sales'],
+                    },
+                ]);
+
+            const [plain] = await model.getAllExploreSummaries(projectUuid);
+            const [withTags] = await model.getAllExploreSummaries(projectUuid, {
+                withBaseTableFieldTags: true,
+            });
+
+            expect(tracker.history.select[0].sql).not.toContain(
+                'baseTableFieldTags',
+            );
+            expect(tracker.history.select[1].sql).toContain(
+                'as "baseTableFieldTags"',
+            );
+            expect(withTags.baseTableFieldTags).toEqual(['sales']);
+            expect(plain).toHaveProperty('name', 'orders');
+        });
     });
     describe('getExploreFromCache', () => {
         beforeEach(() => {
@@ -2293,7 +2320,7 @@ describe('ProjectModel', () => {
             ]);
         });
 
-        test('a full dbt refresh keeps live data source explores', async () => {
+        test('a full dbt refresh keeps live source explores', async () => {
             const incoming = { ...exploresWithSameName[0], name: 'orders' };
             const liveExplore = {
                 ...incoming,
@@ -3323,6 +3350,33 @@ describe('ProjectModel', () => {
 
             expect(result.oauthClientId).toBeUndefined();
             expect(result.oauthClientSecret).toBeUndefined();
+        });
+
+        test('should NOT carry a Databricks service principal into another authentication type', () => {
+            const saved: CreateDatabricksCredentials = {
+                type: WarehouseTypes.DATABRICKS,
+                database: 'default',
+                serverHostName: 'adb-123.azuredatabricks.net',
+                httpPath: '/sql/1.0/warehouses/abc',
+                authenticationType: DatabricksAuthenticationType.OAUTH_M2M,
+                oauthClientId: 'service-principal-id',
+                oauthClientSecret: 'service-principal-secret',
+                refreshToken: 'saved-refresh-token',
+            };
+            const result = ProjectModel.mergeMissingWarehouseSecrets(
+                {
+                    ...saved,
+                    authenticationType: DatabricksAuthenticationType.OAUTH_U2M,
+                    oauthClientId: undefined,
+                    oauthClientSecret: undefined,
+                    refreshToken: undefined,
+                },
+                saved,
+            );
+
+            expect(result.oauthClientId).toBeUndefined();
+            expect(result.oauthClientSecret).toBeUndefined();
+            expect(result.refreshToken).toBe('saved-refresh-token');
         });
 
         test('should merge Databricks secrets when serverHostName is unchanged', async () => {

@@ -13,7 +13,7 @@
         "legacyDashboards",
         "mcp",
         "mcpInventory",
-        "memories",
+        "pageTools",
         "projectContext",
         "pullRequests",
         "readAttachments",
@@ -62,8 +62,10 @@
         "loadMcpTools",
         "loadProjectContext",
         "loadSkill",
+        "navigateTo",
         "readAttachments",
         "readContent",
+        "readPage",
         "readPinnedThread",
         "resolveUrl",
         "runContentQuery",
@@ -80,7 +82,6 @@
         "documents",
         "generateDataApp",
         "mcpTools",
-        "memories",
         "projectContext",
         "repoFs",
         "requestingUser",
@@ -91,6 +92,7 @@
     "skills": [
         "developing-in-lightdash",
         "reading-source-code",
-        "repository-writeback"
+        "repository-writeback",
+        "using-the-app"
     ]
 }

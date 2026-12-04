@@ -37,10 +37,6 @@ import type {
 } from '../decisions/AiDecisionClient';
 import { AiModel, AiProvider } from '../models/types';
 import { AiAgentSkillReference } from '../skills/types';
-import type {
-    MemorySearchEntry,
-    ProjectContextSearchEntry,
-} from '../tools/memoryProjectContext';
 import type { ArtifactChartExportAccess } from '../utils/artifactChartAsCode';
 import {
     AnalyzeFieldImpactFn,
@@ -118,6 +114,7 @@ import {
     StoreToolCallFn,
     StoreToolResultsFn,
     SyncDbtProjectFn,
+    TakePageToolResultFn,
     TrackEventFn,
     UpdateProgressFn,
     UpdatePromptFn,
@@ -130,7 +127,7 @@ import {
 
 type AnyAiModel<P = AiProvider> = P extends AiProvider ? AiModel<P> : never;
 
-/** A live data source the agent can read the fields of. */
+/** A live source the agent can read the fields of. */
 export type AgentLiveSource = {
     connectionUuid: string;
     name: string;
@@ -329,7 +326,6 @@ export type AiAgentArgs = AnyAiModel & {
     projectContext: ProjectContextEntry[];
     // Whether the project_context feature is on for this turn (Control = off).
     projectContextEnabled: boolean;
-    aiAgentMemoryEnabled: boolean;
     mcpServers: AiAgentMcpServer[];
     compactionSummary: string | null;
     messageHistory: ModelMessage[];
@@ -367,7 +363,11 @@ export type AiAgentArgs = AnyAiModel & {
     enableReadPinnedThread: boolean;
     // A web app thread whose UI renders askUser questions, so the tool is offered.
     enableAskUser: boolean;
+    // The Ask AI panel streaming this turn carries out page tool calls in the user's tab.
+    enablePageTools: boolean;
     enableFilterExpressions: boolean;
+    // Zone for bare dates on timestamp-field filters; null reads them in UTC.
+    filterTimezone: string | null;
     // dbt project root within the repo (from project_sub_path); '.' = repo root,
     // null when repo discovery is off or there is no /dbt mount.
     repoFsRoot: string | null;
@@ -381,7 +381,7 @@ export type AiAgentArgs = AnyAiModel & {
     // access and the agent's enableComposerQueries opt-in.
     enableComposerQueries: boolean;
     enableComposerPythonNodes: boolean;
-    // The project's live data sources the user can view, listed in the prompt
+    // The project's live sources the user can view, listed in the prompt
     // for the field tools.
     liveSources: AgentLiveSource[];
     // Whether the user can save a generated dashboard anywhere in the project.
@@ -461,12 +461,9 @@ export type AiAgentDependencies = {
     listExplores: ListExploresFn;
     getExplore: GetExploreFn;
     getProjectParameterDefinitions: GetProjectParameterDefinitionsFn;
+    getQueryTimezone: () => Promise<string>;
     // The whole cached project_context document.
     getProjectContextDocument: () => Promise<ProjectContextEntry[]>;
-    getAiAgentMemoryContextEntries: () => Promise<MemorySearchEntry[]>;
-    incrementAiAgentMemoryPulls: (
-        entries: ProjectContextSearchEntry[],
-    ) => Promise<void>;
     listContent: ListContentFn;
     findContent: FindContentFn;
     readContent: ReadContentFn;
@@ -552,6 +549,7 @@ export type AiAgentDependencies = {
     listProjects: ListProjectsFn;
     getProjectInfo: GetProjectInfoFn;
     waitForSqlApproval: WaitForSqlApprovalFn;
+    takePageToolResult: TakePageToolResultFn;
     recordSqlApproval: RecordSqlApprovalFn;
     isThreadSqlAutoApproved: IsThreadSqlAutoApprovedFn;
     listSqlApprovalDecisions: ListSqlApprovalDecisionsFn;

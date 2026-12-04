@@ -1,4 +1,9 @@
-import { BulkActionable, MissingConfigError } from '@lightdash/common';
+import {
+    BulkActionable,
+    MissingConfigError,
+    NotificationCategory,
+    NotificationChannelId,
+} from '@lightdash/common';
 import { Knex } from 'knex';
 import { LightdashAnalytics } from '../analytics/LightdashAnalytics';
 import { AgentConnectionGrantResourceResolver } from '../auth/agentConnectionGrants/AgentConnectionGrantResourceResolver';
@@ -45,6 +50,7 @@ import { CatalogService } from './CatalogService/CatalogService';
 import { CiService } from './CiService/CiService';
 import { CoderService } from './CoderService/CoderService';
 import { CommentService } from './CommentService/CommentService';
+import { createCommentNotificationLoader } from './CommentService/createCommentNotificationLoader';
 import { ComposerChartService } from './ComposerChartService/ComposerChartService';
 import { ContentAsCodeWritebackService } from './ContentAsCodeWritebackService/ContentAsCodeWritebackService';
 import { ContentService } from './ContentService/ContentService';
@@ -77,7 +83,9 @@ import { LinearAppService } from './LinearAppService/LinearAppService';
 import { MetricsExplorerService } from './MetricsExplorerService/MetricsExplorerService';
 import { MobileAppService } from './MobileAppService/MobileAppService';
 import { MobileSignInService } from './MobileSignInService/MobileSignInService';
+import { EmailChannel } from './NotificationsService/channels/EmailChannel';
 import { NotificationsService } from './NotificationsService/NotificationsService';
+import { createDashboardTileLoader } from './NotificationsService/subjects/createDashboardTileLoader';
 import { ManagedSignInService } from './OAuthService/managedSignIn/ManagedSignInService';
 import { OAuthService } from './OAuthService/OAuthService';
 import { OrganizationAccessService } from './OrganizationAccessService/OrganizationAccessService';
@@ -111,8 +119,8 @@ import { RenameService } from './RenameService/RenameService';
 import { RolesService } from './RolesService/RolesService';
 import { SavedChartService } from './SavedChartsService/SavedChartService';
 import { SavedSqlService } from './SavedSqlService/SavedSqlService';
+import { notifySchedulerFailure } from './SchedulerService/SchedulerNotifications';
 import { SchedulerService } from './SchedulerService/SchedulerService';
-import { notifySheetsFailure } from './SchedulerService/SheetsFailureNotifications';
 import { SearchService } from './SearchService/SearchService';
 import { ShareService } from './ShareService/ShareService';
 import { SlackIntegrationService } from './SlackIntegrationService/SlackIntegrationService';
@@ -232,7 +240,6 @@ interface ServiceManifest {
     analyticsProjectService: unknown;
     aiWritebackService: unknown;
     aiDeepResearchService: unknown;
-    aiAgentMemoryService: unknown;
     homepageRecommendedActionSkipsService: unknown;
     semanticStudioService: unknown;
     semanticStudioCheckoutService: unknown;
@@ -497,6 +504,7 @@ export class ServiceRepository
                     dashboardModel: this.models.getDashboardModel(),
                     commentModel: this.models.getCommentModel(),
                     notificationsModel: this.models.getNotificationsModel(),
+                    notificationsService: this.getNotificationService(),
                     userModel: this.models.getUserModel(),
                     spacePermissionService: this.getSpacePermissionService(),
                 }),
@@ -710,6 +718,7 @@ export class ServiceRepository
             'gdriveService',
             () =>
                 new GdriveService({
+                    googleDriveClient: this.clients.getGoogleDriveClient(),
                     lightdashConfig: this.context.lightdashConfig,
                     projectService: this.getProjectService(),
                     userModel: this.models.getUserModel(),
@@ -778,6 +787,32 @@ export class ServiceRepository
             () =>
                 new NotificationsService({
                     notificationsModel: this.models.getNotificationsModel(),
+                    notificationPreferencesModel:
+                        this.models.getNotificationPreferencesModel(),
+                    userModel: this.models.getUserModel(),
+                    schedulerClient: this.clients.getSchedulerClient(),
+                    loaders: {
+                        subjects: {
+                            dashboardTile: createDashboardTileLoader({
+                                dashboardModel: this.models.getDashboardModel(),
+                                spacePermissionService:
+                                    this.getSpacePermissionService(),
+                            }),
+                        },
+                        categories: {
+                            [NotificationCategory.COMMENTS]:
+                                createCommentNotificationLoader({
+                                    commentModel: this.models.getCommentModel(),
+                                    userModel: this.models.getUserModel(),
+                                }),
+                        },
+                    },
+                    channels: {
+                        [NotificationChannelId.EMAIL]: new EmailChannel({
+                            emailClient: this.clients.getEmailClient(),
+                            siteUrl: this.context.lightdashConfig.siteUrl,
+                        }),
+                    },
                 }),
         );
     }
@@ -1548,8 +1583,8 @@ export class ServiceRepository
             'schedulerService',
             () =>
                 new SchedulerService({
-                    sendSheetsNotice: (notice, channel) =>
-                        notifySheetsFailure(
+                    sendSchedulerNotice: (notice, channel) =>
+                        notifySchedulerFailure(
                             {
                                 notificationsModel:
                                     this.models.getNotificationsModel(),
@@ -2224,12 +2259,6 @@ export class ServiceRepository
         AiDeepResearchServiceImplT,
     >(): AiDeepResearchServiceImplT {
         return this.getService('aiDeepResearchService');
-    }
-
-    public getAiAgentMemoryService<
-        AiAgentMemoryServiceImplT,
-    >(): AiAgentMemoryServiceImplT {
-        return this.getService('aiAgentMemoryService');
     }
 
     public getWritebackPreviewService<

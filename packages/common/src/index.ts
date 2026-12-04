@@ -106,6 +106,7 @@ export * from './preAggregates';
 export * from './pivot/derivePivotConfigFromChart';
 export * from './pivot/deriveDataAppVizPivotConfig';
 export * from './pivot/pivotColumnName';
+export * from './pivot/pivotConditionalFormatting';
 export * from './pivot/pivotConfig';
 export * from './pivot/pivotQueryResults';
 export * from './pivot/utils';
@@ -201,6 +202,8 @@ export * from './types/metricQuery';
 export * from './types/metricsExplorer';
 export * from './types/mobileAppLink';
 export * from './types/mobileSignIn';
+export * from './types/notificationEvents';
+export * from './types/notificationPreferences';
 export * from './types/notifications';
 export * from './types/oauth';
 export * from './types/openIdIdentity';
@@ -251,6 +254,7 @@ export {
     isAiAdminScopedProjectType,
     isGitProjectType,
     isSafeDbtEnvironmentVariableKey,
+    isTimestampConversionEnabled,
     isWarehouseSupportedByDbtVersion,
     LATEST_SUPPORTED_DBT_VERSION,
     LIGHTDASH_DBT_PROFILE_ENV_VAR_PREFIX,
@@ -490,9 +494,11 @@ export * from './utils/sqlDialect';
 export * from './utils/subtotals';
 export * from './utils/dateZoom';
 export * from './utils/tableCalculationFunctions';
+export * from './utils/modelExposure';
 export * from './utils/tableSelection';
 export * from './utils/time';
 export * from './utils/timeFrames';
+export * from './utils/tileSources';
 export * from './utils/resolveQueryTimezone';
 export * from './utils/externalSourceExplore';
 export * from './utils/virtualView';
@@ -1327,7 +1333,7 @@ export * from './types/credentials';
 
 export * from './types/releaseHighlights';
 
-export { getDeferredExploreName } from './dbt/qualifiedName';
+export { findDeferredModel, getDeferredExploreName } from './dbt/qualifiedName';
 
 export * from './utils/exploreName';
 

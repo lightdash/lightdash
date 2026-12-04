@@ -20,7 +20,7 @@ import {
     AIRTABLE_TABLE_COLUMNS,
     readAirtableBase,
     type AirtableTable,
-} from './model';
+} from './catalog';
 
 const LABEL = 'Airtable';
 
@@ -218,15 +218,13 @@ const runAirtableTables = async ({
             ),
         );
     return {
-        columns: fields.map(
-            (name): LiveColumn => ({
-                name,
-                type:
-                    name === AIRTABLE_TABLE_COLUMNS.fieldCount
-                        ? DimensionType.NUMBER
-                        : DimensionType.STRING,
-            }),
-        ),
+        columns: fields.map((name): LiveColumn => ({
+            name,
+            type:
+                name === AIRTABLE_TABLE_COLUMNS.fieldCount
+                    ? DimensionType.NUMBER
+                    : DimensionType.STRING,
+        })),
         rows,
         hasMoreRows: tables.length > limit,
     };
@@ -294,9 +292,10 @@ export const runAirtableQuery = async ({
         },
     });
     return {
-        columns: request.fields.map(
-            (name): LiveColumn => ({ name, type: toColumnType(rows, name) }),
-        ),
+        columns: request.fields.map((name): LiveColumn => ({
+            name,
+            type: toColumnType(rows, name),
+        })),
         rows,
         hasMoreRows,
     };

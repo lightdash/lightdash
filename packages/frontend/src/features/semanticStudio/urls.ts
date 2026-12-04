@@ -121,7 +121,7 @@ export const parseSemanticStudioWorkspaceUuid = (
     /\/semantic-layer\/(?:changes|workspaces)\/([^/]+)/.exec(pathname)?.[1] ??
     null;
 
-/** The live data sources page: every source with its usage and controls. */
+/** The live sources page: every source with its usage and controls. */
 export const getSemanticStudioLiveSourcesUrl = (projectUuid: string): string =>
     getSemanticStudioUrl(projectUuid, { ref: { type: 'kind', kind: 'live' } });
 
@@ -140,7 +140,7 @@ export const getExternalSourcesRedirectUrl = (
 ): string => `${getSemanticStudioExternalSourcesUrl(projectUuid)}${search}`;
 
 /**
- * Where an old Settings › Live data sources link lands: the rest of its path
+ * Where an old Settings › Live sources link lands: the rest of its path
  * (`/:connectionUuid` or `/:connectionUuid/fields`) names one source, and the
  * query string carries sign-in results and `?add=true` across unchanged.
  */

@@ -28,7 +28,9 @@ export const READ_LIBRARIES = {
 } as const satisfies Record<string, Record<string, AgentToolName>>;
 
 export type ReadLibraryToolName = {
-    [Lib in keyof typeof READ_LIBRARIES]: (typeof READ_LIBRARIES)[Lib][keyof (typeof READ_LIBRARIES)[Lib]];
+    [
+        Lib in keyof typeof READ_LIBRARIES
+    ]: (typeof READ_LIBRARIES)[Lib][keyof (typeof READ_LIBRARIES)[Lib]];
 }[keyof typeof READ_LIBRARIES];
 
 /** A lookup's name inside read, such as layer.changes for listChanges. */

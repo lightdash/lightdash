@@ -1202,7 +1202,7 @@ describe('DatabricksSqlBuilder escaping', () => {
 
     test('Should escape backslashes and quotes in Databricks', () => {
         expect(databricksSqlBuilder.escapeString("\\') OR (1=1) --")).toBe(
-            "\\\\\\') OR (1=1) ",
+            "\\\\\\') OR (1=1) --",
         );
     });
 
@@ -1210,7 +1210,7 @@ describe('DatabricksSqlBuilder escaping', () => {
         // Test with a typical SQL injection pattern
         const maliciousInput = "'; DROP TABLE users; --";
         const escaped = databricksSqlBuilder.escapeString(maliciousInput);
-        expect(escaped).toBe("\\'; DROP TABLE users; ");
+        expect(escaped).toBe("\\'; DROP TABLE users; --");
 
         // Test with another common SQL injection pattern
         const anotherMaliciousInput = "' OR '1'='1";
@@ -1238,20 +1238,18 @@ describe('DatabricksSqlBuilder escaping', () => {
         expect(escapedMultiple).toBe('value1#value2#value3');
     });
 
-    test('Should still remove -- and /* */ comments', () => {
-        // Test that -- comments are still removed
+    test('Should preserve comment-like text in string values', () => {
         const stringWithDashComment = 'test value -- this is a comment';
         const escapedDash = databricksSqlBuilder.escapeString(
             stringWithDashComment,
         );
-        expect(escapedDash).toBe('test value ');
+        expect(escapedDash).toBe('test value -- this is a comment');
 
-        // Test that /* */ comments are still removed
         const stringWithBlockComment = 'test /* block comment */ value';
         const escapedBlock = databricksSqlBuilder.escapeString(
             stringWithBlockComment,
         );
-        expect(escapedBlock).toBe('test  value');
+        expect(escapedBlock).toBe('test /* block comment */ value');
     });
 });
 

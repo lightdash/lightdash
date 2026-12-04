@@ -2,17 +2,17 @@
 
 Hydra is a live integration with no vendor behind it. It answers from rows it seeds itself, so it needs no credentials and no network, and it calls nothing. Everything from the chart to the integration's `run` is the real engine: refusals, the results cache and errors.
 
-Use it to try what live data sources do (adding a source, charts, dashboards, the cache, explores a Refresh adds) on a local instance or a Rainbow Machine env.
+Use it to try what live sources do (adding a source, charts, dashboards, the cache, explores a Refresh adds) on a local instance or a Rainbow Machine env.
 
 ## Turn it on
 
 - **Feature flag:** `live-source-hydra`, per organization, on until turned off. With it off, Hydra can't be added, queried or synced, and nothing stored changes.
-- **Licence:** live data sources need a valid Enterprise licence (`LICENSE_KEY`); `GET /api/v1/health` shows `license.valid`.
+- **Licence:** live sources need a valid Enterprise licence (`LICENSE_KEY`); `GET /api/v1/health` shows `license.valid`.
 - **Results cache:** cache hits need the project's results cache on: `PATCH /api/v1/projects/<projectUuid>/results-cache-config` with `{"cacheEnabled": true}`.
 
 ## Add a source
 
-- **UI:** Semantic Layer → Live data sources → Add live data source → Hydra. Any sign-in token works. A source made in the UI takes the default settings, and saving it in the UI resets them; set others through the API.
+- **UI:** Semantic Layer → Live sources → Add a live source → Hydra. Any sign-in token works. A source made in the UI takes the default settings, and saving it in the UI resets them; set others through the API.
 - **API:** `POST /api/v1/ee/projects/<projectUuid>/external-connections`:
 
   ```json
@@ -31,7 +31,7 @@ Use it to try what live data sources do (adding a source, charts, dashboards, th
 
 ## Data
 
-- Two explores, `<prefix>_events` and `<prefix>_users` (see `model.ts`).
+- Two explores, `<prefix>_events` and `<prefix>_users` (see `catalog.ts` and `models.ts`).
   - **Events:** dimensions `date` (with week and month), `event_type`, `user_id`, `country` and `plan`; metrics `event_count`, `revenue` and `unique_users`. Rows cover the last 90 UTC days. A query reads the last 30 days unless its date filter says otherwise.
   - **Users:** dimensions `user_id`, `plan`, `country` and `signup_date`; metrics `user_count` and `seats`. There is no date range.
 - `rowCount` events and `max(10, rowCount / 10)` users. Every source seeds the same rows, so the same query returns the same totals everywhere.

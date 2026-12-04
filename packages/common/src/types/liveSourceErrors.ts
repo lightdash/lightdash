@@ -1,5 +1,5 @@
 /**
- * Stable codes for every way a live data source query can fail. Alerts,
+ * Stable codes for every way a live source query can fail. Alerts,
  * analytics and the agent group errors by them, so a published code never
  * changes meaning or name; messages can. Add codes, never rename them.
  */
@@ -27,6 +27,7 @@ export const LIVE_SOURCE_REFUSAL_CODES = [
     'live_source.refused.date_grain',
     'live_source.refused.field_kind',
     'live_source.refused.unknown_value',
+    'live_source.refused.non_additive',
 ] as const;
 
 /** Lightdash refused the query before calling the API: the source can't run it. */
@@ -67,7 +68,7 @@ export type LiveSourceErrorCode =
     | LiveSourceUpstreamErrorCode;
 
 /**
- * Who a failed live data source query is on: Lightdash declined it
+ * Who a failed live source query is on: Lightdash declined it
  * (`refused`), Lightdash failed (`internal`), or the integration was called
  * and failed (`integration`).
  */
@@ -81,7 +82,7 @@ export const getLiveSourceErrorOrigin = (
     return 'integration';
 };
 
-/** What a live data source error carries in `LightdashError.data`. */
+/** What a live source error carries in `LightdashError.data`. */
 export type LiveSourceErrorData = {
     liveSourceErrorCode: LiveSourceErrorCode;
     /** Every distinct code when one query was refused for several reasons. */

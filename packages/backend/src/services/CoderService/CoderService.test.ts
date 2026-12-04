@@ -2268,37 +2268,6 @@ describe('CoderService', () => {
             expect(exported.tiles).toHaveLength(3);
         });
 
-        it('leaves the control order out of the file with the flag off', () => {
-            const exported = (
-                CoderService as unknown as {
-                    transformDashboard: (...args: AnyType[]) => AnyType;
-                }
-            ).transformDashboard(
-                {
-                    description: null,
-                    filters: {
-                        dimensions: [],
-                        metrics: [],
-                        tableCalculations: [],
-                    },
-                    name: 'Dashboard',
-                    slug: 'dashboard',
-                    spaceUuid: 'space-uuid',
-                    tabs: [],
-                    tiles: [],
-                    uuid: 'dashboard-uuid',
-                    config: {
-                        isDateZoomDisabled: false,
-                        controlOrder: [{ kind: 'section', id: 'section-1' }],
-                    },
-                },
-                [{ name: 'Space', path: 'space', uuid: 'space-uuid' }],
-                new Map(),
-                false,
-            );
-            expect(exported.config).toEqual({ isDateZoomDisabled: false });
-        });
-
         it('reads a stored empty control order as no order', () => {
             const exported = (
                 CoderService as unknown as {
@@ -2326,7 +2295,6 @@ describe('CoderService', () => {
                 },
                 [{ name: 'Space', path: 'space', uuid: 'space-uuid' }],
                 new Map(),
-                true,
             );
             expect(exported.config).not.toHaveProperty('controlOrder');
         });
@@ -2406,7 +2374,6 @@ describe('CoderService', () => {
                 dashboard,
                 [{ name: 'Space', path: 'space', uuid: 'space-uuid' }],
                 new Map(),
-                true,
             );
             expect(exported.config.controlSections).toEqual([
                 { slug: 'currency-comparison', name: 'Currency comparison' },
@@ -2420,7 +2387,6 @@ describe('CoderService', () => {
             const restoredSections = getDashboardWithSectionIds(
                 exported,
                 dashboard.config as unknown as DashboardDAO['config'],
-                true,
             );
             const importedTiles = exported.tiles.map(
                 (tile: AnyType, index: number) => ({
@@ -3569,7 +3535,12 @@ describe('CoderService.upsertChart new chart defaults', () => {
         tableName: 'orders',
     };
 
-    const upload = async (existing: typeof existingChart | undefined) => {
+    const upload = async (
+        existing:
+            | (typeof existingChart & { dashboardUuid?: string })
+            | undefined,
+        overrides: { access?: AnyType; dashboardSlug?: string | null } = {},
+    ) => {
         const create = vi.fn(async () => ({ uuid: 'new-chart-uuid' }));
         const upsertCharts = vi.fn(
             async (_user: AnyType, changes: AnyType) => changes,
@@ -3618,7 +3589,9 @@ describe('CoderService.upsertChart new chart defaults', () => {
                 can: () => true,
                 cannot: () => false,
             })),
-            prepareDirectAccessReplace: vi.fn(async () => []),
+            prepareDirectAccessReplace: vi.fn(
+                async () => overrides.access?.users ?? null,
+            ),
             findAccessibleSpace: vi.fn(async () => ({ uuid: 'space-uuid' })),
             getOrCreateSpace: vi.fn(async () => ({
                 space: { uuid: 'space-uuid' },
@@ -3638,7 +3611,7 @@ describe('CoderService.upsertChart new chart defaults', () => {
             { userUuid: 'user-uuid' } as AnyType,
             'project-uuid',
             'orders',
-            chartAsCode as AnyType,
+            { ...chartAsCode, ...overrides } as AnyType,
         );
         return { create, upsertCharts };
     };
@@ -3660,6 +3633,46 @@ describe('CoderService.upsertChart new chart defaults', () => {
             },
         });
     });
+
+    const emptyAccess = { users: [], groups: [] };
+    const access = {
+        users: [{ email: 'viewer@example.com', role: 'viewer' }],
+        groups: [],
+    };
+    const dashboardChart = {
+        ...existingChart,
+        dashboardUuid: 'dashboard-uuid',
+    };
+
+    it.each([undefined, null, ''])(
+        'accepts an access block on a new chart with dashboardSlug %j',
+        async (dashboardSlug) => {
+            const { create } = await upload(undefined, {
+                access,
+                dashboardSlug,
+            });
+            expect(create).toHaveBeenCalledTimes(1);
+        },
+    );
+
+    it('accepts an empty access block on a chart stored in a dashboard', async () => {
+        const { upsertCharts } = await upload(dashboardChart, {
+            access: emptyAccess,
+        });
+        expect(upsertCharts).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        ['names a dashboard', undefined, 'sales'],
+        ['is stored in one', dashboardChart, undefined],
+    ])(
+        'refuses an access block on a chart that %s',
+        async (_, existing, dashboardSlug) => {
+            await expect(
+                upload(existing, { access, dashboardSlug }),
+            ).rejects.toThrow('cannot carry an access block');
+        },
+    );
 
     it('leaves an existing chart uploaded without it unchanged', async () => {
         const { create, upsertCharts } = await upload(existingChart);

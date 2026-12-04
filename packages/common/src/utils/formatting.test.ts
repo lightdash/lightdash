@@ -25,6 +25,7 @@ import {
     formatDate,
     formatItemValue,
     formatNumberValue,
+    formatRawDateValue,
     formatTemporalCellForSpreadsheet,
     formatTimestamp,
     formatValueWithExpression,
@@ -2989,6 +2990,21 @@ describe('Formatting', () => {
                 ).toBe('£1,000.50');
             });
         });
+    });
+
+    test.each([
+        ['2024-05-25T00:00:00.000Z', DimensionType.DATE, '2024-05-25'],
+        [new Date('2024-05-25'), DimensionType.DATE, '2024-05-25'],
+        ['2024-05-25', DimensionType.DATE, '2024-05-25'],
+        ['["2024-05-25"]', DimensionType.DATE, '["2024-05-25"]'],
+        ['100', DimensionType.DATE, '100'],
+        [
+            '2024-05-25T00:00:00.000Z',
+            DimensionType.TIMESTAMP,
+            '2024-05-25T00:00:00.000Z',
+        ],
+    ])('formatRawDateValue(%s, %s) is %s', (value, type, expected) => {
+        expect(formatRawDateValue(value, type)).toBe(expected);
     });
 
     describe('timezone-aware formatting', () => {

@@ -24,7 +24,7 @@ export const getBindingConnectionUuid = (
     null;
 
 /**
- * The warehouse connection badge for an explore. A live data source explore
+ * The warehouse connection badge for an explore. A live source explore
  * reads an integration's API rather than a warehouse, so it has no badge.
  */
 export const getExploreConnectionName = (

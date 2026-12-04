@@ -1,10 +1,19 @@
 import { Button } from '@mantine/core';
+import { useHotkeys } from '@mantine/hooks';
 import { useEffect, type FC } from 'react';
+import {
+    formatSidebarShortcutLabel,
+    SIDEBAR_ITEM_SHORTCUTS,
+    toSidebarHotkeyItem,
+    useSidebarShortcutLabel,
+} from '../../../../../components/AppSidebar/sidebarShortcuts';
 import { useIsLeftNavigationShown } from '../../../../../components/AppSidebar/useIsLeftNavigationShown';
+import { KeysHint } from '../../../../../components/common/Dashboard/ShortcutHint';
 import { type AiAgentAskClickedSource } from '../../../../../providers/Tracking/types';
 import { store as aiAgentStore } from '../../store';
 import { setHasPageAskAiButton } from '../../store/aiAgentLauncherSlice';
 import { AiAgentIcon } from '../AiAgentIcon';
+import { requestAiComposerFocus } from '../ChatElements/composerFocusRequest';
 import { useAskAiAgentAction } from './useAskAiAgentAction';
 
 type Props = {
@@ -37,17 +46,34 @@ export const AskAiAgentHeaderButton: FC<Props> = (props) => {
         };
     }, [isShown]);
 
+    const shortcutLabel = useSidebarShortcutLabel(SIDEBAR_ITEM_SHORTCUTS.askAi);
+    useHotkeys(
+        isShown
+            ? [
+                  toSidebarHotkeyItem(SIDEBAR_ITEM_SHORTCUTS.askAi, () => {
+                      handleClick();
+                      requestAiComposerFocus();
+                  }),
+              ]
+            : [],
+    );
+
     if (!isShown) return null;
 
     return (
-        <Button
-            variant="subtle"
-            size="xs"
-            px="xs"
-            leftSection={<AiAgentIcon size={14} />}
-            onClick={handleClick}
+        <KeysHint
+            keys={formatSidebarShortcutLabel(shortcutLabel)}
+            position="corner"
         >
-            Ask AI
-        </Button>
+            <Button
+                variant="subtle"
+                size="xs"
+                px="xs"
+                leftSection={<AiAgentIcon size={14} />}
+                onClick={handleClick}
+            >
+                Ask AI
+            </Button>
+        </KeysHint>
     );
 };

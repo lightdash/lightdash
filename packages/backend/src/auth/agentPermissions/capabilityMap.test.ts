@@ -256,7 +256,6 @@ const buildAgentTools = (overrides: Partial<AiAgentArgs>) => {
         enableReadPinnedThread: true,
         enableFilterExpressions: true,
         projectContextEnabled: true,
-        aiAgentMemoryEnabled: true,
         decisions: new AiDecisionClient({
             apiKey: null,
             model: 'test',
@@ -300,6 +299,7 @@ const buildAgentTools = (overrides: Partial<AiAgentArgs>) => {
         mcpToolSetup,
         new Map(),
         {},
+        'UTC',
         new AgentContext([]),
     );
 };
@@ -310,6 +310,7 @@ it('covers common agent definitions and all runtime variants without stale entri
         {},
         { enableComposerQueries: true },
         { enableAskUser: true },
+        { enablePageTools: true },
         { enableContentTools: false },
         {
             studio: {
@@ -492,6 +493,8 @@ const humanOnlyReadExceptions: Record<string, string> = {
         'Reads feature flags without changing their overrides.',
     'FeatureFlagController.listFeatureFlags':
         'Lists feature flags without changing their overrides.',
+    'GoogleDriveController.createSyncSpreadsheet':
+        'Creates a blank spreadsheet without returning a credential.',
     'GoogleDriveController.post':
         'Exports content to Sheets without returning a credential.',
     'GoogleDriveController.postFromRows':

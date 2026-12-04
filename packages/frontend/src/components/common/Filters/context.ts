@@ -32,10 +32,12 @@ export type FiltersContext<T extends DefaultFieldsMap = DefaultFieldsMap> = {
         filterId: string,
         item: FilterableItem,
     ) => AndFilterGroup | undefined;
+    /** The saved chart a dashboard custom dimension's values are searched on. */
+    getFieldValuesChartUuid?: (item: FilterableItem) => string | undefined;
     popoverProps?: FilterPopoverProps;
     parameterValues?: ParametersValuesMap;
     metricQueryTimezone?: string;
-    /** The live data source's rules, so filters offer only what it runs. */
+    /** The live source's rules, so filters offer only what it runs. */
     apiSource?: ApiSourceExplore | null;
 };
 

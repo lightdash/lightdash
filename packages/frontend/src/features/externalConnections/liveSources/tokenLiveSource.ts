@@ -28,7 +28,7 @@ export type AccountParts = {
 };
 
 /**
- * A live data source connected with one account id and one API token. Every
+ * A live source connected with one account id and one API token. Every
  * integration of this kind is a form definition and shares the dialog.
  */
 export type TokenLiveSourceForm = {
@@ -56,7 +56,7 @@ export type TokenLiveSourceForm = {
     toApiSource: (accountId: string) => ExternalConnectionApiSource;
     /** The account id of a saved source, or blank for another integration's. */
     getAccountId: (connection: ExternalConnection) => string;
-    /** The server pins the access rules for live data sources; these match them. */
+    /** The server pins the access rules for live sources; these match them. */
     getAccess: (
         accountId: string,
     ) => Pick<

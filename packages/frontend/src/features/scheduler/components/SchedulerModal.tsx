@@ -3,22 +3,14 @@ import {
     type ApiSavedChartPaginatedSchedulersResponse,
     type ItemsMap,
     type SchedulerAndTargets,
-    type SchedulerRun,
-    type SchedulerRunLog,
 } from '@lightdash/common';
-import { Group, Modal, Paper, Stack, Text, useMatches } from '@mantine/core';
 import { IconBell, IconSend } from '@tabler/icons-react';
 import { type UseInfiniteQueryResult } from '@tanstack/react-query';
-import React, { useCallback, useMemo, useState, type FC } from 'react';
-import MantineIcon from '../../../components/common/MantineIcon';
+import React, { useCallback, useState, type FC } from 'react';
 import DocumentationHelpButton from '../../../components/DocumentationHelpButton';
-import RunDetailsModal from '../../../components/SchedulersView/RunDetailsModal';
-import { useGetSlackChannelName } from '../../../hooks/slack/useGetSlackChannelName';
-import useToaster from '../../../hooks/toaster/useToaster';
 import { useActiveProjectUuid } from '../../../hooks/useActiveProject';
-import { useFetchRunLogs } from '../hooks/useScheduler';
 import { States } from '../utils';
-import classes from './SchedulerForm/layout/SchedulerDeliveryModal.module.css';
+import { SchedulerDialog } from './SchedulerForm/layout/SchedulerDialog';
 import { SchedulerList } from './SchedulerForm/layout/SchedulerList';
 import { SchedulerModalCreateOrEdit } from './SchedulerModalCreateOrEdit';
 import SchedulerRunsHistoryModal from './SchedulerRunsHistoryModal';
@@ -87,7 +79,6 @@ const SchedulersModal: FC<
     searchQuery,
     onSearchQueryChange,
 }) => {
-    const compact = useMatches({ base: true, sm: false });
     const [modalState, setModalState] = useState<States>(
         // eslint-disable-next-line no-nested-ternary
         initialSchedulerUuid
@@ -103,11 +94,6 @@ const SchedulersModal: FC<
         null,
     );
     const { activeProjectUuid } = useActiveProjectUuid();
-    const [selectedRun, setSelectedRun] = useState<SchedulerRun | null>(null);
-    const [childLogsMap, setChildLogsMap] = useState<
-        Map<string, SchedulerRunLog[]>
-    >(new Map());
-
     const handleViewHistory = useCallback((scheduler: SchedulerAndTargets) => {
         const ctx: HistoryContext | null = scheduler.dashboardUuid
             ? {
@@ -129,120 +115,37 @@ const SchedulersModal: FC<
         setModalState(States.VIEW_HISTORY);
     }, []);
 
-    // Slack channel name resolution for the run details view
-    const slackChannelIds = useMemo(() => {
-        if (!selectedRun?.details || typeof selectedRun.details !== 'object') {
-            return undefined;
-        }
-        const channel = (selectedRun.details as Record<string, unknown>)
-            .channel;
-        return typeof channel === 'string' ? [channel] : undefined;
-    }, [selectedRun]);
-    const { getSlackChannelName } = useGetSlackChannelName({
-        includeChannelIds: slackChannelIds,
-        enabled: modalState === States.VIEW_RUN_DETAILS,
-    });
-
-    const fetchRunLogsMutation = useFetchRunLogs();
-    const { showToastError } = useToaster();
-    const handleSelectRun = useCallback(
-        (run: SchedulerRun) => {
-            setSelectedRun(run);
-            setModalState(States.VIEW_RUN_DETAILS);
-            if (!childLogsMap.has(run.runId)) {
-                void fetchRunLogsMutation
-                    .mutateAsync(run.runId)
-                    .then((childLogs) => {
-                        setChildLogsMap((prev) => {
-                            const next = new Map(prev);
-                            next.set(run.runId, childLogs);
-                            return next;
-                        });
-                    })
-                    .catch((error) => {
-                        showToastError({
-                            title: 'Failed to load run details',
-                            subtitle:
-                                error instanceof Error
-                                    ? error.message
-                                    : undefined,
-                        });
-                    });
-            }
-        },
-        [childLogsMap, fetchRunLogsMutation, showToastError],
-    );
-
     if (modalState === States.LIST) {
         return (
-            <Modal.Root
+            <SchedulerDialog
                 opened={isOpen}
                 onClose={onClose}
-                size={880}
-                fullScreen={compact}
-                centered
+                icon={isThresholdAlert ? IconBell : IconSend}
+                title={isThresholdAlert ? 'Alerts' : 'Scheduled deliveries'}
+                subtitle={name}
+                headerAction={
+                    <DocumentationHelpButton
+                        href={
+                            isThresholdAlert
+                                ? 'https://docs.lightdash.com/guides/how-to-create-alerts'
+                                : 'https://docs.lightdash.com/guides/how-to-create-scheduled-deliveries'
+                        }
+                    />
+                }
             >
-                <Modal.Overlay />
-                <Modal.Content>
-                    <div className={classes.content}>
-                        <Group
-                            className={classes.header}
-                            px="xl"
-                            py="md"
-                            justify="space-between"
-                            wrap="nowrap"
-                        >
-                            <Group gap="sm" wrap="nowrap">
-                                <Paper p="6px" radius="md">
-                                    <MantineIcon
-                                        icon={
-                                            isThresholdAlert
-                                                ? IconBell
-                                                : IconSend
-                                        }
-                                        size="md"
-                                    />
-                                </Paper>
-                                <Stack gap={0}>
-                                    <span className={classes.headerTitle}>
-                                        {isThresholdAlert
-                                            ? 'Alerts'
-                                            : 'Scheduled deliveries'}
-                                    </span>
-                                    <Text
-                                        size="xs"
-                                        className={classes.subtitle}
-                                    >
-                                        {name}
-                                    </Text>
-                                </Stack>
-                            </Group>
-                            <Group gap="xs" wrap="nowrap">
-                                <DocumentationHelpButton
-                                    href={
-                                        isThresholdAlert
-                                            ? 'https://docs.lightdash.com/guides/how-to-create-alerts'
-                                            : 'https://docs.lightdash.com/guides/how-to-create-scheduled-deliveries'
-                                    }
-                                />
-                                <Modal.CloseButton aria-label="Close scheduled deliveries" />
-                            </Group>
-                        </Group>
-                        <SchedulerList
-                            schedulersQuery={schedulersQuery}
-                            isThresholdAlert={!!isThresholdAlert}
-                            searchQuery={searchQuery}
-                            onSearchQueryChange={onSearchQueryChange}
-                            onCreate={() => setModalState(States.CREATE)}
-                            onEdit={(schedulerUuid) => {
-                                setModalState(States.EDIT);
-                                setSchedulerUuidToEdit(schedulerUuid);
-                            }}
-                            onViewHistory={handleViewHistory}
-                        />
-                    </div>
-                </Modal.Content>
-            </Modal.Root>
+                <SchedulerList
+                    schedulersQuery={schedulersQuery}
+                    isThresholdAlert={!!isThresholdAlert}
+                    searchQuery={searchQuery}
+                    onSearchQueryChange={onSearchQueryChange}
+                    onCreate={() => setModalState(States.CREATE)}
+                    onEdit={(schedulerUuid) => {
+                        setModalState(States.EDIT);
+                        setSchedulerUuidToEdit(schedulerUuid);
+                    }}
+                    onViewHistory={handleViewHistory}
+                />
+            </SchedulerDialog>
         );
     }
 
@@ -283,29 +186,9 @@ const SchedulersModal: FC<
             <SchedulerRunsHistoryModal
                 onBack={() => setModalState(States.LIST)}
                 onClose={onClose}
-                onSelectRun={handleSelectRun}
-                resourceType={historyContext.resourceType}
-                resourceUuid={historyContext.resourceUuid}
-                schedulerUuid={historyContext.schedulerUuid}
+                resourceScope={historyContext}
                 schedulerName={historyContext.schedulerName}
                 projectUuid={activeProjectUuid}
-            />
-        );
-    }
-
-    if (modalState === States.VIEW_RUN_DETAILS && selectedRun) {
-        return (
-            <RunDetailsModal
-                opened
-                onClose={onClose}
-                onBack={() => setModalState(States.VIEW_HISTORY)}
-                run={selectedRun}
-                childLogs={childLogsMap.get(selectedRun.runId)}
-                isLoading={
-                    !childLogsMap.has(selectedRun.runId) &&
-                    fetchRunLogsMutation.isLoading
-                }
-                getSlackChannelName={getSlackChannelName}
             />
         );
     }

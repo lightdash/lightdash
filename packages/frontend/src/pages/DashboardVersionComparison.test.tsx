@@ -8,11 +8,7 @@ import { renderWithProviders } from '../testing/testUtils';
 import DashboardVersionComparison from './DashboardVersionComparison';
 
 const state = vi.hoisted(() => ({
-    enabled: true,
     version: null as unknown,
-}));
-vi.mock('../hooks/useServerOrClientFeatureFlag', () => ({
-    useServerFeatureFlag: () => ({ data: { enabled: state.enabled } }),
 }));
 vi.mock('../hooks/dashboard/useDashboard', () => ({
     useDashboardVersion: () => ({
@@ -54,17 +50,9 @@ describe('DashboardVersionComparison filter sections', () => {
         state.version = dashboardWith('old', [{ id: 'a', name: 'Place' }]);
     });
 
-    it('shows section changes with the flag on', () => {
-        state.enabled = true;
+    it('shows section changes', () => {
         renderComparison();
         expect(screen.getByText('Filter sections')).toBeInTheDocument();
         expect(screen.getAllByText('1 change').length).toBeGreaterThan(0);
-    });
-
-    it('shows nothing new with the flag off', () => {
-        state.enabled = false;
-        renderComparison();
-        expect(screen.getByText('Filters')).toBeInTheDocument();
-        expect(screen.queryByText('Filter sections')).not.toBeInTheDocument();
     });
 });

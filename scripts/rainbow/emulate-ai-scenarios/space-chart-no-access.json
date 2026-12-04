@@ -3,7 +3,7 @@
     "agent": "Emulated scenarios agent",
     "composerCharts": "default",
     "decision": null,
-    "title": "A user without access to the space cannot list, read or run its composer chart",
+    "title": "A user without access to the space cannot list, read or run its fusion query",
     "covers": [
       "#33606"
     ],

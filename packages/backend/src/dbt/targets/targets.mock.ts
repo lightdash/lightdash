@@ -440,32 +440,30 @@ export const warehouseTargetCases: TargetCase[] = [
         environment: loginEnvironment,
         ambientMode: null,
     },
-    ...[false, true].map(
-        (encrypted): TargetCase => ({
-            name: `Snowflake private key${encrypted ? ' with passphrase' : ''}`,
-            credentials: {
-                ...snowflake,
-                authenticationType: SnowflakeAuthenticationType.PRIVATE_KEY,
-                privateKey: 'snowflake-key',
-                ...(encrypted ? { privateKeyPass: 'passphrase' } : {}),
-            },
-            target: {
-                ...snowflakeTarget,
-                private_key: ref('PRIVATEKEY'),
-                ...(encrypted
-                    ? { private_key_passphrase: ref('PRIVATEKEYPASS') }
-                    : {}),
-            },
-            environment: {
-                LIGHTDASH_DBT_PROFILE_VAR_USER: 'warehouse-user',
-                LIGHTDASH_DBT_PROFILE_VAR_PRIVATEKEY: 'snowflake-key',
-                ...(encrypted
-                    ? { LIGHTDASH_DBT_PROFILE_VAR_PRIVATEKEYPASS: 'passphrase' }
-                    : {}),
-            },
-            ambientMode: null,
-        }),
-    ),
+    ...[false, true].map((encrypted): TargetCase => ({
+        name: `Snowflake private key${encrypted ? ' with passphrase' : ''}`,
+        credentials: {
+            ...snowflake,
+            authenticationType: SnowflakeAuthenticationType.PRIVATE_KEY,
+            privateKey: 'snowflake-key',
+            ...(encrypted ? { privateKeyPass: 'passphrase' } : {}),
+        },
+        target: {
+            ...snowflakeTarget,
+            private_key: ref('PRIVATEKEY'),
+            ...(encrypted
+                ? { private_key_passphrase: ref('PRIVATEKEYPASS') }
+                : {}),
+        },
+        environment: {
+            LIGHTDASH_DBT_PROFILE_VAR_USER: 'warehouse-user',
+            LIGHTDASH_DBT_PROFILE_VAR_PRIVATEKEY: 'snowflake-key',
+            ...(encrypted
+                ? { LIGHTDASH_DBT_PROFILE_VAR_PRIVATEKEYPASS: 'passphrase' }
+                : {}),
+        },
+        ambientMode: null,
+    })),
     {
         name: 'Snowflake resolved SSO',
         credentials: {
@@ -487,19 +485,17 @@ export const warehouseTargetCases: TargetCase[] = [
     ...[
         DatabricksAuthenticationType.OAUTH_M2M,
         DatabricksAuthenticationType.OAUTH_U2M,
-    ].map(
-        (authenticationType): TargetCase => ({
-            name: `Databricks ${authenticationType}`,
-            credentials: {
-                ...databricks,
-                authenticationType,
-                token: 'oauth-token',
-            },
-            target: databricksTarget,
-            environment: { LIGHTDASH_DBT_PROFILE_VAR_TOKEN: 'oauth-token' },
-            ambientMode: null,
-        }),
-    ),
+    ].map((authenticationType): TargetCase => ({
+        name: `Databricks ${authenticationType}`,
+        credentials: {
+            ...databricks,
+            authenticationType,
+            token: 'oauth-token',
+        },
+        target: databricksTarget,
+        environment: { LIGHTDASH_DBT_PROFILE_VAR_TOKEN: 'oauth-token' },
+        ambientMode: null,
+    })),
     {
         name: 'Databricks PAT takes precedence over OAuth token',
         credentials: {

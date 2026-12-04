@@ -3,7 +3,7 @@
     "agent": "Emulated scenarios agent",
     "composerCharts": "default",
     "decision": "rejected",
-    "title": "Agent edits a space-owned composer chart's SQL; the user rejects",
+    "title": "Agent edits a space-owned fusion query's SQL; the user rejects",
     "covers": [
       "#33612",
       "SQL approval"

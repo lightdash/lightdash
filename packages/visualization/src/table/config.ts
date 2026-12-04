@@ -1,11 +1,10 @@
 import {
-    convertFormattedValue,
+    getConditionalFormattingMinMaxMapFromRows,
     getItemLabel,
     isCustomDimension,
     isDimension,
     isField,
     isMetric,
-    isNumericItem,
     isTableCalculation,
     itemsInMetricQuery,
     type ColumnProperties,
@@ -354,75 +353,13 @@ export const calculateConditionalFormattingMinMaxMap = ({
     resultsData: VisualizationResults;
     isColumnVisible: (fieldId: string) => boolean;
 }): ConditionalFormattingMinMaxMap | undefined => {
-    // Step 3: Build field-to-columns mapping
-    // For SQL pivots: Maps base field (e.g., "revenue") to pivot columns (e.g., ["revenue_bank", "revenue_paypal"])
-    // For non-pivots: Direct 1:1 mapping (e.g., "revenue" → ["revenue"])
-    const fieldColumnMapping = new Map<string, string[]>();
-
-    for (const fieldId of fieldsNeedingMinMax) {
-        if (!isColumnVisible(fieldId)) continue;
-
-        const field = itemsMap[fieldId];
-        if (!field || !isNumericItem(field)) continue;
-
-        if (!resultsData.pivotDetails) {
-            fieldColumnMapping.set(fieldId, [fieldId]);
-        } else {
-            const pivotColumnNames = resultsData.pivotDetails.valuesColumns
-                .filter((col) => col.referenceField === fieldId)
-                .map((col) => col.pivotColumnName);
-            if (pivotColumnNames.length > 0) {
-                fieldColumnMapping.set(fieldId, pivotColumnNames);
-            }
-        }
-    }
-
-    if (fieldColumnMapping.size === 0) {
-        return undefined;
-    }
-
-    // Step 4: Single-pass collection of all values
-    const fieldValues = new Map<string, number[]>();
-    for (const fieldId of fieldColumnMapping.keys()) {
-        fieldValues.set(fieldId, []);
-    }
-
-    for (const row of resultsData.rows) {
-        for (const [fieldId, columnNames] of fieldColumnMapping.entries()) {
-            const values = fieldValues.get(fieldId) ?? [];
-            const field = itemsMap[fieldId];
-
-            for (const columnName of columnNames) {
-                const rawValue = row[columnName]?.value?.raw;
-                if (
-                    rawValue !== undefined &&
-                    rawValue !== null &&
-                    rawValue !== ''
-                ) {
-                    const numValue = Number(rawValue);
-                    if (!Number.isNaN(numValue)) {
-                        values.push(convertFormattedValue(numValue, field));
-                    }
-                }
-            }
-
-            // Update the values for the field
-            fieldValues.set(fieldId, values);
-        }
-    }
-
-    // Step 5: Calculate min/max for each field
-    const result: ConditionalFormattingMinMaxMap = {};
-    for (const [fieldId, values] of fieldValues.entries()) {
-        if (values.length > 0) {
-            result[fieldId] = {
-                min: Math.min(...values),
-                max: Math.max(...values),
-            };
-        }
-    }
-
-    return Object.keys(result).length > 0 ? result : undefined;
+    return getConditionalFormattingMinMaxMapFromRows({
+        fieldIds: fieldsNeedingMinMax,
+        itemsMap,
+        rows: resultsData.rows,
+        pivotValuesColumns: resultsData.pivotDetails?.valuesColumns,
+        isColumnVisible,
+    });
 };
 
 /** One-shot, cache-free version of the frontend's `minMaxMap` memo. */
@@ -566,6 +503,7 @@ export const resolveTableChartConfig = ({
                 : chartConfig.hideRowNumbers,
         conditionalFormattings: chartConfig?.conditionalFormattings ?? [],
         metricsAsRows: effectiveMetricsAsRows,
+        metricLabelColumnWidth: chartConfig?.metricLabelColumnWidth,
         rowLimit: chartConfig?.rowLimit,
     };
 

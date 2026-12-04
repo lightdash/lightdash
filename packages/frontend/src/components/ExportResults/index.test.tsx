@@ -1,6 +1,7 @@
 import { createConditionalFormattingConfigWithSingleColor } from '@lightdash/common';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { type ComponentProps } from 'react';
 import {
     afterEach,
     beforeEach,
@@ -59,7 +60,9 @@ const getScheduledDownloadBody = async () =>
         return JSON.parse(scheduleRequest[1].body);
     });
 
-const renderExportResults = () =>
+const renderExportResults = (
+    props: Partial<ComponentProps<typeof ExportResults>> = {},
+) =>
     renderWithProviders(
         <ExportResults
             projectUuid={PROJECT_UUID}
@@ -67,6 +70,7 @@ const renderExportResults = () =>
             getDownloadQueryUuid={vi.fn().mockResolvedValue(QUERY_UUID)}
             conditionalFormattings={conditionalFormattings}
             hideLimitSelection
+            {...props}
         />,
     );
 
@@ -167,7 +171,7 @@ describe('ExportResults', () => {
         { valueLabel: 'Formatted', onlyRaw: false },
         { valueLabel: 'Raw', onlyRaw: true },
     ])(
-        'includes conditional formatting in a non-pivoted XLSX export with $valueLabel values',
+        'includes conditional formatting in an XLSX export with $valueLabel values',
         async ({ valueLabel, onlyRaw }) => {
             const user = userEvent.setup();
             renderExportResults();
@@ -188,6 +192,28 @@ describe('ExportResults', () => {
             );
         },
     );
+
+    it('includes conditional formatting in a grouped pivot XLSX export', async () => {
+        const user = userEvent.setup();
+        renderExportResults({
+            pivotConfig: {
+                pivotDimensions: ['orders_status'],
+                metricsAsRows: false,
+            },
+        });
+
+        await user.click(screen.getByText('XLSX'));
+        await user.click(screen.getByTestId('chart-export-results-button'));
+
+        await expect(getScheduledDownloadBody()).resolves.toMatchObject({
+            type: 'xlsx',
+            exportPivotedData: true,
+            conditionalFormattings,
+        });
+        await waitFor(() =>
+            expect(HTMLAnchorElement.prototype.click).toHaveBeenCalled(),
+        );
+    });
 
     it('does not include conditional formatting in a CSV export', async () => {
         const user = userEvent.setup();

@@ -12,7 +12,7 @@ describeContentAsCodeSchemaContract({
         'adminRateLimits',
         'aiHint',
         'apiSource',
-        // A live data source's freshness window and last purge.
+        // A live source's freshness window and last purge.
         'cachePurgedAt',
         'cacheTtlSeconds',
         'createdAt',

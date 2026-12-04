@@ -22,9 +22,6 @@ node_modules/
 # Content as code e2e tests
 packages/e2e/lightdash
 
-# eval reports
-/packages/backend/eval-reports/**/*
-
 # logs
 /packages/backend/logs
 /packages/backend/src/database/logs
@@ -175,3 +172,6 @@ examples/metricflow-demo/.fusion/
 
 # humanlayer task scratch
 .humanlayer/
+
+# Local credentials and run logs for scripts/ci-warehouses/seed.sh
+.ci-warehouses/

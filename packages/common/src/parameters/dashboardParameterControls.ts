@@ -8,6 +8,7 @@ import {
     type DashboardParameters,
     type ParameterDefinitions,
     type ParametersValuesMap,
+    type ParameterValue,
 } from '../types/parameters';
 import { type DashboardTileParameterInputs } from './dashboardTileParameters';
 import { isReservedParameterName } from './reservedParameters';
@@ -299,18 +300,53 @@ export const fillParameterControls = ({
         }));
 };
 
+/** Values by control id replace each control's own; an id with no control is ignored */
+export const applyParameterControlValues = (
+    controls: DashboardParameterControl[],
+    values: Record<string, ParameterValue | null>,
+): DashboardParameterControl[] =>
+    controls.map((control) =>
+        Object.hasOwn(values, control.id)
+            ? { ...control, value: values[control.id] }
+            : control,
+    );
+
+const isSetParameterValue = (value: unknown): value is ParameterValue =>
+    typeof value === 'number' ||
+    (typeof value === 'string' && value !== '') ||
+    (Array.isArray(value) &&
+        value.length > 0 &&
+        (value.every((item) => typeof item === 'string') ||
+            value.every((item) => typeof item === 'number')));
+
+/** What a delivery stores by control: only entries that hold a value, since a delivery cannot clear a control */
+export const getStoredParameterControlValues = (
+    values: unknown,
+): Record<string, ParameterValue> | undefined => {
+    if (typeof values !== 'object' || values === null || Array.isArray(values))
+        return undefined;
+    const entries = Object.entries(values).filter(
+        (entry): entry is [string, ParameterValue] =>
+            isSetParameterValue(entry[1]),
+    );
+    return entries.length > 0 ? Object.fromEntries(entries) : undefined;
+};
+
 export const getTileParameterInputs = ({
     controls,
     tileUuid,
     tileParameterReferences,
     overrides,
     userParameterNames = [],
+    pickedControlIds = [],
 }: {
     controls: DashboardParameterControl[];
     tileUuid: string;
     tileParameterReferences: Record<string, string[]>;
     overrides: ParametersValuesMap;
     userParameterNames?: string[];
+    /** Controls holding a pick (viewer, link or delivery): their value beats the value by key on the tiles they set */
+    pickedControlIds?: string[];
 }): Pick<DashboardTileParameterInputs, 'dashboardValues' | 'excludedKeys'> => {
     const validControls = Array.isArray(controls)
         ? controls.filter(isWellFormedControl)
@@ -335,7 +371,9 @@ export const getTileParameterInputs = ({
                 userParameterNames,
             );
             if (setter) {
-                const value = overrides[key] ?? setter.value;
+                const value = pickedControlIds.includes(setter.id)
+                    ? setter.value
+                    : (overrides[key] ?? setter.value);
                 if (value !== null) acc.dashboardValues[key] = value;
             } else if (!controlledKeys.has(key) && overrides[key] !== undefined)
                 acc.dashboardValues[key] = overrides[key];

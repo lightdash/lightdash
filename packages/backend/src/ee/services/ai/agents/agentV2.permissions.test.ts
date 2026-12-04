@@ -124,6 +124,7 @@ const setup = () => {
             mcpToolSetup,
             new Map(),
             {},
+            'UTC',
             new AgentContext([]),
         );
     return {

@@ -1,4 +1,5 @@
 import {
+    DimensionType,
     FilterOperator,
     findFieldByIdInExplore,
     ForbiddenError,
@@ -11,10 +12,12 @@ import {
     isFilterRule,
     NotFoundError,
     ParameterError,
+    parseAllReferences,
     searchFilterAutocompleteValues,
     type Account,
     type AndFilterGroup,
     type CompiledDimension,
+    type CustomSqlDimension,
     type Dimension,
     type Explore,
     type ExploreError,
@@ -111,7 +114,7 @@ const remapJoinAliasFieldId = (
         : fieldId;
 
 /**
- * How a live data source's field values are finished on our side. Its
+ * How a live source's field values are finished on our side. Its
  * explores can return a row per record, so the first page is read unsorted,
  * then rows with no value are dropped, values are matched to the search when
  * the integration couldn't search them ("contains" isn't one of the field's
@@ -218,7 +221,7 @@ export async function getFieldValuesMetricQuery({
     initialField: Dimension;
     fieldId: string;
     labelFieldId: string | null;
-    /** Set for a live data source field: how its rows are matched on our side. */
+    /** Set for a live source field: how its rows are matched on our side. */
     liveMatch: LiveFieldValuesMatch | null;
     /** Non-null when the field's config turns warehouse fetching off: the
      *  curated values matching the search (empty when none are configured).
@@ -422,7 +425,7 @@ export async function getFieldValuesMetricQuery({
               caseSensitive: false,
           };
     const sortFieldId = labelFieldId ?? getItemId(field);
-    // A live data source refuses operators it doesn't declare. It searches
+    // A live source refuses operators it doesn't declare. It searches
     // with "contains" where every searched field takes it; otherwise the
     // first rows are read unfiltered and matched to the search here.
     const { apiSource } = explore;
@@ -532,5 +535,123 @@ export async function getFieldValuesMetricQuery({
         labelFieldId,
         liveMatch,
         staticResults,
+    };
+}
+
+/** Distinct values of a chart's custom SQL dimension, queried on the chart's explore. */
+export async function getCustomDimensionFieldValuesMetricQuery({
+    account,
+    projectUuid,
+    exploreName,
+    customDimension,
+    search,
+    limit,
+    maxLimit,
+    filters,
+    exploreResolver,
+    userAttributes,
+}: {
+    account: Account;
+    projectUuid: string;
+    exploreName: string;
+    customDimension: CustomSqlDimension;
+    search: string;
+    limit: unknown;
+    maxLimit: number;
+    filters: AndFilterGroup | undefined;
+    exploreResolver: Pick<ExploreResolver, 'findExploreByTableName'>;
+    userAttributes: UserAttributeValueMap;
+}) {
+    const parsedLimit = parseFieldValuesLimit(limit, maxLimit);
+    if (customDimension.dimensionType !== DimensionType.STRING) {
+        throw new ParameterError(
+            'Searching values is only available for string custom dimensions',
+        );
+    }
+    const explore = await exploreResolver.findExploreByTableName(
+        projectUuid,
+        exploreName,
+    );
+    if (!explore || isExploreError(explore)) {
+        throw new NotFoundError(`Explore ${exploreName} is not available`);
+    }
+    let visibleExplore: Explore;
+    try {
+        visibleExplore = auditAndFilterExplore({
+            account,
+            projectUuid,
+            explore,
+            userAttributes,
+        });
+    } catch (e) {
+        if (e instanceof ForbiddenError) {
+            throw new ForbiddenError(FIELD_VALUES_FORBIDDEN_MESSAGE);
+        }
+        throw e;
+    }
+    if (!(customDimension.table in visibleExplore.tables)) {
+        throw new ForbiddenError(FIELD_VALUES_FORBIDDEN_MESSAGE);
+    }
+    const visibleDimensions = getDimensionMapFromTables(visibleExplore.tables);
+    const allDimensions = getDimensionMapFromTables(explore.tables);
+    const readsHiddenDimension = parseAllReferences(
+        customDimension.sql,
+        customDimension.table,
+    ).some(({ refTable, refName }) => {
+        const id = getItemId({ table: refTable, name: refName });
+        return id in allDimensions && !(id in visibleDimensions);
+    });
+    if (readsHiddenDimension) {
+        throw new ForbiddenError(FIELD_VALUES_FORBIDDEN_MESSAGE);
+    }
+    if (filters && !Array.isArray(filters.and)) {
+        throw new ParameterError(
+            'Filters must include an "and" array of filter rules',
+        );
+    }
+    const fieldId = customDimension.id;
+    const metricQuery: MetricQuery = {
+        exploreName: explore.name,
+        dimensions: [fieldId],
+        metrics: [],
+        filters: {
+            dimensions: {
+                id: uuidv4(),
+                and: [
+                    {
+                        id: uuidv4(),
+                        target: { fieldId },
+                        operator: FilterOperator.INCLUDE,
+                        values: [search],
+                        caseSensitive: false,
+                    },
+                    {
+                        id: uuidv4(),
+                        target: { fieldId },
+                        operator: FilterOperator.NOT_NULL,
+                        values: [],
+                    },
+                    ...(filters?.and ?? []).filter(
+                        (filter) =>
+                            isFilterRule(filter) &&
+                            filter.target.fieldId in visibleDimensions,
+                    ),
+                ],
+            },
+        },
+        tableCalculations: [],
+        sorts: [{ fieldId, descending: false }],
+        limit: parsedLimit,
+        customDimensions: [customDimension],
+    };
+    return {
+        metricQuery,
+        // Compiled like tile queries, so gated fields can't resolve in the SQL
+        explore: visibleExplore,
+        initialExplore: explore,
+        fieldId,
+        labelFieldId: null,
+        liveMatch: null,
+        staticResults: null,
     };
 }

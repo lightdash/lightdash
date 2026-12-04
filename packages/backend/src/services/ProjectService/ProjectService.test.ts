@@ -123,6 +123,7 @@ import {
     type PossibleAbilities,
     type Project,
     type ProjectDbtSource,
+    type ProjectMemberProfile,
     type ProjectSummary,
     type RegisteredAccount,
     type SchedulerIndexCatalogJobPayload,
@@ -428,6 +429,7 @@ const projectModel = {
     ),
     updateExpiresAt: vi.fn(async () => undefined),
     getSummary: vi.fn(async (_projectUuid: string) => projectSummary),
+    getProjectAccess: vi.fn<ProjectModel['getProjectAccess']>(async () => []),
     getDbtSourceIdentity: vi.fn(async () => ({
         dbtSourceUuid: 'primary-source-uuid',
         dbtSourceName: 'dbt_project',
@@ -2366,6 +2368,50 @@ describe('ProjectService', () => {
                     },
                 }),
             ).rejects.toThrow(ForbiddenError);
+        });
+    });
+
+    describe('getProjectAccess', () => {
+        const member: ProjectMemberProfile = {
+            userUuid: 'member-uuid',
+            projectUuid,
+            role: ProjectMemberRole.ADMIN,
+            roleUuid: undefined,
+            email: 'member@example.com',
+            firstName: 'Project',
+            lastName: 'Member',
+        };
+
+        test('leaves out member emails for users who can only view the project', async () => {
+            projectModel.getProjectAccess.mockResolvedValueOnce([member]);
+
+            const result = await service.getProjectAccess(
+                {
+                    ...user,
+                    ability: new Ability<PossibleAbilities>([
+                        { subject: 'Project', action: 'view' },
+                    ]),
+                },
+                projectUuid,
+            );
+
+            expect(result).toEqual([{ ...member, email: '' }]);
+        });
+
+        test('returns member emails to users who manage project access', async () => {
+            projectModel.getProjectAccess.mockResolvedValueOnce([member]);
+
+            const result = await service.getProjectAccess(
+                {
+                    ...user,
+                    ability: new Ability<PossibleAbilities>([
+                        { subject: 'Project', action: ['manage', 'view'] },
+                    ]),
+                },
+                projectUuid,
+            );
+
+            expect(result).toEqual([member]);
         });
     });
 
@@ -13981,7 +14027,37 @@ describe('ProjectService', () => {
                 );
             });
 
-            test('does not look up the timezone when no default is `today`', async () => {
+            test('resolves a relative default in the project query timezone', async () => {
+                vi.setSystemTime(new Date('2026-09-17T23:30:00Z'));
+                projectModel.getQueryTimezone.mockResolvedValue(
+                    'Pacific/Auckland',
+                );
+                (
+                    service as unknown as {
+                        projectParametersModel: {
+                            find: import('vitest').Mock;
+                        };
+                    }
+                ).projectParametersModel.find.mockResolvedValueOnce([
+                    {
+                        name: 'period_from',
+                        config: {
+                            label: 'Period from',
+                            type: 'date',
+                            default: '7 days ago',
+                        },
+                    },
+                ]);
+
+                const result = await service.combineParameters(projectUuid);
+
+                expect(result.period_from).toBe('2026-09-11');
+                expect(projectModel.getQueryTimezone).toHaveBeenCalledWith(
+                    projectUuid,
+                );
+            });
+
+            test('does not look up the timezone when no default is `today` or relative', async () => {
                 (
                     service as unknown as {
                         projectParametersModel: {
@@ -16459,7 +16535,7 @@ describe('ProjectService', () => {
             );
         });
 
-        describe('over live data source explores', () => {
+        describe('over live source explores', () => {
             const [liveExplore] = buildLiveExplores({
                 connectionUuid: '03386598-7a51-45b2-b1f9-5ef55bd09016',
                 sourceName: 'ga4_03386598',
@@ -16509,7 +16585,7 @@ describe('ProjectService', () => {
                 );
             });
 
-            test('joins a live data source node in DuckDB when sources run as nodes', async () => {
+            test('joins a live source node in DuckDB when sources run as nodes', async () => {
                 const compileQuery = vi.spyOn(service, 'compileQuery');
 
                 const result = await service.compileMergeQuery({
@@ -16566,7 +16642,7 @@ describe('ProjectService', () => {
                 ).rejects.toThrow(ForbiddenError);
             });
 
-            test('refuses what the live data source refuses on its own', async () => {
+            test('refuses what the live source refuses on its own', async () => {
                 await expect(
                     service.compileMergeQuery({
                         account: sessionAccount,
@@ -16591,7 +16667,7 @@ describe('ProjectService', () => {
                 });
             });
 
-            test('refuses a live data source node asking for more rows than one query returns', async () => {
+            test('refuses a live source node asking for more rows than one query returns', async () => {
                 const tooMany = liveSource('a');
                 tooMany.metricQuery.limit = 25_000;
                 await expect(
@@ -16606,7 +16682,7 @@ describe('ProjectService', () => {
                 );
             });
 
-            test('refuses a date zoom on a live data source node, as the node would', async () => {
+            test('refuses a date zoom on a live source node, as the node would', async () => {
                 vi.spyOn(
                     service as unknown as {
                         getDateZoomedExplore: () => Promise<unknown>;
@@ -16628,14 +16704,14 @@ describe('ProjectService', () => {
                 });
             });
 
-            test('keeps refusing a live data source in an Explorer merge', async () => {
+            test('keeps refusing a live source in an Explorer merge', async () => {
                 await expect(
                     service.compileMergeQuery({
                         account: sessionAccount,
                         projectUuid,
                         mergeQuery: liveMerge([liveSource('a'), source('b')]),
                     }),
-                ).rejects.toThrow('is a live data source');
+                ).rejects.toThrow('is a live source');
             });
         });
 
@@ -21091,6 +21167,7 @@ describe('available filter week boundaries', () => {
                 startOfWeek,
                 columnTimezone: 'UTC',
                 dataTimezone: null,
+                convertTimestampsToUtc: false,
             });
 
             const filters = await service.getFilterableDimensionsForExplore(
@@ -21188,6 +21265,7 @@ describe('available filter week boundaries', () => {
                 startOfWeek: null,
                 columnTimezone: 'UTC',
                 dataTimezone: null,
+                convertTimestampsToUtc: false,
             });
 
         const result = await service.getAvailableFiltersForSavedQueries(
@@ -21211,6 +21289,99 @@ describe('available filter week boundaries', () => {
 });
 
 describe('dashboard available filters', () => {
+    describe('chart custom SQL dimensions', () => {
+        const customDimension = {
+            id: 'region_group',
+            name: 'Region group',
+            table: 'a',
+            type: CustomDimensionType.SQL as const,
+            sql: '${a.dim1}',
+            dimensionType: DimensionType.STRING,
+        };
+        const charts = [[customDimension], []].map(
+            (customSqlDimensions, index) => ({
+                uuid: `custom-chart-${index}`,
+                name: `Chart ${index}`,
+                tableName: validExplore.name,
+                exploreNames: [validExplore.name],
+                projectUuid: projectSummary.projectUuid,
+                spaceUuid: 'space',
+                dashboardUuid: null,
+                mergeSources: null,
+                customSqlDimensions,
+            }),
+        );
+        const getFilters = async (redactSql: boolean) => {
+            savedChartModel.getInfoForAvailableFilters.mockResolvedValueOnce(
+                charts,
+            );
+            const service = getMockedProjectService(
+                lightdashConfigWithGoogleOAuthMock,
+                {
+                    spacePermissionService: {
+                        resolveAccessBatch: vi.fn().mockResolvedValue(
+                            charts.map((chart) => ({
+                                target: {
+                                    type: 'chart',
+                                    chartUuid: chart.uuid,
+                                },
+                                context: {
+                                    organizationUuid:
+                                        account.organization.organizationUuid,
+                                    projectUuid: projectSummary.projectUuid,
+                                    inheritsFromOrgOrProject: true,
+                                    access: [],
+                                },
+                            })),
+                        ),
+                    } as unknown as SpacePermissionService,
+                },
+            );
+            vi.spyOn(service, 'findExplores').mockResolvedValue({
+                [validExplore.name]: validExplore,
+            });
+            vi.spyOn(
+                service as unknown as {
+                    cannotViewEmbedCompiledSql: () => boolean;
+                },
+                'cannotViewEmbedCompiledSql',
+            ).mockReturnValue(redactSql);
+            return service.getAvailableFiltersForSavedQueries(
+                {
+                    ...account,
+                    user: {
+                        ...account.user,
+                        ability: new Ability<PossibleAbilities>([
+                            { subject: 'Project', action: 'view' },
+                            { subject: 'SavedChart', action: 'view' },
+                        ]),
+                    },
+                } as typeof account,
+                charts.map((chart, index) => ({
+                    savedChartUuid: chart.uuid,
+                    tileUuid: `tile-${index}`,
+                })),
+            );
+        };
+
+        test('lists them only for the tiles whose chart defines them', async () => {
+            const result = await getFilters(false);
+            expect(result.allFilterableCustomDimensions).toEqual([
+                customDimension,
+            ]);
+            expect(result.savedQueryCustomDimensionFilters).toEqual({
+                'tile-0': [0],
+            });
+        });
+
+        test('redacts their SQL when the viewer cannot see compiled SQL', async () => {
+            const result = await getFilters(true);
+            expect(result.allFilterableCustomDimensions).toEqual([
+                { ...customDimension, sql: '' },
+            ]);
+        });
+    });
+
     test('keeps a field per distinct label set and shares indexes across explores that agree', async () => {
         const filterAccount = {
             ...account,
@@ -23400,7 +23571,7 @@ describe('ProjectService.compileQueryForResponse', () => {
         } as never);
     });
 
-    describe('on a live data source explore', () => {
+    describe('on a live source explore', () => {
         const [apiExplore] = buildLiveExplores({
             connectionUuid: '03386598-7a51-45b2-b1f9-5ef55bd09016',
             sourceName: 'ga4_03386598',

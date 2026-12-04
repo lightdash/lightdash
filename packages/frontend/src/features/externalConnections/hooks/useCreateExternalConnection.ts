@@ -32,8 +32,8 @@ const CONNECTION_MESSAGES: CreateMessages = {
 };
 
 export const LIVE_SOURCE_CREATE_MESSAGES: CreateMessages = {
-    created: 'Live data source added',
-    failed: "Couldn't add the live data source",
+    created: 'Live source added',
+    failed: "Couldn't add the live source",
 };
 
 export const useCreateExternalConnection = (
