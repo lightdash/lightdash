@@ -385,7 +385,8 @@ export class AiRouterService extends BaseService {
             const projectAgents = await this.aiAgentService.getAvailableAgents(
                 organizationUuid,
                 account.user.userUuid,
-                { aiRequireOAuth: false },
+                // Per-user access check, so admin-only agents the editor offers stay taggable.
+                { aiRequireOAuth: true },
                 { projectFilter: { projectUuid } },
             );
             const projectAgentUuids = new Set(
