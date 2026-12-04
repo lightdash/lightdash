@@ -22,7 +22,7 @@ import {
     Tooltip,
     UnstyledButton,
 } from '@mantine/core';
-import { useDisclosure, useHotkeys } from '@mantine/hooks';
+import { useDisclosure, useElementSize, useHotkeys } from '@mantine/hooks';
 import {
     IconArrowAutofitHeight,
     IconBolt,
@@ -253,11 +253,10 @@ const DashboardHeader = memo(
                 : [],
         );
         const [isDetailsOpen, setIsDetailsOpen] = useState(false);
-        // Only one of the two menus may be open: an open twin treats a press
-        // on the other's dropdown as an outside click and closes it mid-click
-        const [openActionsMenu, setOpenActionsMenu] = useState<
-            'full' | 'narrow' | null
-        >(null);
+        // Shared so an open menu survives the header collapsing under it. Only
+        // the menu on screen opens: an open twin closes it mid-click
+        const [isActionsMenuOpen, setIsActionsMenuOpen] = useState(false);
+        const { ref: narrowMenuRef, width: narrowMenuWidth } = useElementSize();
         const [showsExampleChanges, setShowsExampleChanges] = useState(false);
         const [isRefreshOptionsOpen, setIsRefreshOptionsOpen] = useState(false);
         const [isUpdating, setIsUpdating] = useState(false);
@@ -512,18 +511,16 @@ const DashboardHeader = memo(
         // outside the header's container, so the narrow menu is its own instance
         const renderActionsMenu = (narrow: boolean) => {
             const collapsed = compact || narrow;
-            const variant = narrow ? 'narrow' : 'full';
+            const isShown =
+                narrow === (!compact && !isFullscreen && narrowMenuWidth > 0);
             return (
                 <Menu
                     data-testid={narrow ? undefined : 'dashboard-header-menu'}
                     returnFocus={!isDirectAccessModalOpen}
-                    opened={openActionsMenu === variant}
-                    onChange={(opened) =>
-                        setOpenActionsMenu((current) => {
-                            if (opened) return variant;
-                            return current === variant ? null : current;
-                        })
-                    }
+                    opened={isActionsMenuOpen && isShown}
+                    onChange={(opened) => {
+                        if (isShown) setIsActionsMenuOpen(opened);
+                    }}
                     position="bottom"
                     withArrow
                     disabled={
@@ -1592,7 +1589,10 @@ const DashboardHeader = memo(
                             {!isFullscreen && renderActionsMenu(false)}
                         </Box>
                         {!compact && !isFullscreen && (
-                            <Box className={headerClasses.menuOnly}>
+                            <Box
+                                ref={narrowMenuRef}
+                                className={headerClasses.menuOnly}
+                            >
                                 {renderActionsMenu(true)}
                             </Box>
                         )}

@@ -197,6 +197,11 @@ export const REQUEST_POLICY: readonly RequestPolicy[] = [
     ),
     route(
         'GET',
+        '/api/v1/projects/:project/code/liveSources',
+        'ProjectCoderController.getLiveSourcesAsCode',
+    ),
+    route(
+        'GET',
         '/api/v1/projects/:project/code/documents',
         'ProjectCoderController.getDocumentsAsCode',
     ),

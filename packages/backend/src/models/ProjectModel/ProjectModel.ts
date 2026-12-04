@@ -804,10 +804,25 @@ export class ProjectModel {
         const sshKeyUnchanged =
             (incompleteConfig as AnyType).sshTunnelPublicKey ===
             (completeConfig as AnyType).sshTunnelPublicKey;
+        // A saved service principal must not become another auth type's client.
+        const databricksAuthTypeChanged =
+            incompleteConfig.type === WarehouseTypes.DATABRICKS &&
+            completeConfig.type === WarehouseTypes.DATABRICKS &&
+            incompleteConfig.authenticationType !== undefined &&
+            completeConfig.authenticationType !== undefined &&
+            incompleteConfig.authenticationType !==
+                completeConfig.authenticationType;
         return {
             ...incompleteConfig,
             ...sensitiveCredentialsFieldNames.reduce((sum, secretKey) => {
                 if (secretKey === 'sshTunnelPrivateKey' && !sshKeyUnchanged) {
+                    return sum;
+                }
+                if (
+                    databricksAuthTypeChanged &&
+                    (secretKey === 'oauthClientId' ||
+                        secretKey === 'oauthClientSecret')
+                ) {
                     return sum;
                 }
                 const newConfigSecretValue = (incompleteConfig as AnyType)[

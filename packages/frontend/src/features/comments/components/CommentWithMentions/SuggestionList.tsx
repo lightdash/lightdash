@@ -88,6 +88,11 @@ export const SuggestionList = forwardRef<
                         <Text fz="xs" truncate>
                             {item.label}
                         </Text>
+                        {item.description && (
+                            <Text fz="xs" c="dimmed" truncate>
+                                {item.description}
+                            </Text>
+                        )}
                     </UnstyledButton>
                 </Tooltip>
             ))}

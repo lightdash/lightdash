@@ -55,6 +55,7 @@ export const CommentForm: FC<Props> = ({
                     `${share.firstName} ${share.lastName}`.trim() ||
                     share.email,
                 disabled: false,
+                description: null,
             })),
         [searchSpaceAccess],
     );

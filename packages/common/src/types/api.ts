@@ -92,6 +92,7 @@ import type {
     ApiListDataAppVizsResponse,
     ApiListRegistryChartTypesResponse,
     ApiLiveSourceAccessResponse,
+    ApiLiveSourceAsCodeListResponse,
     ApiLiveSourceContentUsageResponse,
     ApiLiveSourceFieldsResponse,
     ApiLiveSourceRefreshResponse,
@@ -836,7 +837,10 @@ export type HealthState = {
             enabled: boolean;
         };
         databricks: {
+            /** An instance-wide OAuth client is configured */
             enabled: boolean;
+            /** Projects may set their own OAuth client for user sign-in */
+            allowProjectOauthClient: boolean;
         };
         mobileLogin?: {
             loginExperienceVersion: 1;
@@ -1754,6 +1758,7 @@ type ApiResults =
     | ApiVirtualViewAsCodeUpsertResponse['results']
     | ApiExternalConnectionAsCodeListResponse['results']
     | ApiExternalConnectionAsCodeUpsertResponse['results']
+    | ApiLiveSourceAsCodeListResponse['results']
     | ApiLiveSourceContentUsageResponse['results']
     | ApiLiveSourceFieldsResponse['results']
     | ApiLiveSourceRefreshResponse['results']

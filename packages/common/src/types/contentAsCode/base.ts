@@ -87,6 +87,7 @@ export const CONTENT_AS_CODE_VERSIONS = {
     group: 1,
     user_attribute: 1,
     external_connection: 1,
+    live_source: 1,
 } as const;
 
 export type ContentAsCodeScope = 'project' | 'organization';
@@ -108,6 +109,7 @@ export type ContentAsCodeResourceKind =
     | 'user_attribute'
     | 'theme'
     | 'external_connection'
+    | 'live_source'
     | 'document';
 
 export type ContentAsCodeIdentity = {

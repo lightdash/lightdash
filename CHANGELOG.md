@@ -1,3 +1,64 @@
+## [3.521.2](https://github.com/lightdash/lightdash/compare/3.521.1...3.521.2) (2026-12-04)
+
+
+### Bug Fixes
+
+* **dashboards:** keep the actions menu open across header collapse ([#34143](https://github.com/lightdash/lightdash/issues/34143)) ([017195a](https://github.com/lightdash/lightdash/commit/017195a69c696b357fd85f66b715e90a32870c92))
+
+## [3.521.1](https://github.com/lightdash/lightdash/compare/3.521.0...3.521.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ai-router:** allow tagging admin-only agents in routing instructions ([#34141](https://github.com/lightdash/lightdash/issues/34141)) ([44b2f7e](https://github.com/lightdash/lightdash/commit/44b2f7eee7fb54cb68a938bd0839c1a4dede919b))
+
+# [3.521.0](https://github.com/lightdash/lightdash/compare/3.520.0...3.521.0) (2026-12-04)
+
+
+### Features
+
+* **live-sources:** download and upload live sources as code ([#34093](https://github.com/lightdash/lightdash/issues/34093)) ([26a337f](https://github.com/lightdash/lightdash/commit/26a337fcfaed72411cc4fa2a2ab0e438aa842622))
+
+# [3.520.0](https://github.com/lightdash/lightdash/compare/3.519.0...3.520.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **frontend:** stop Intercom console warnings when Intercom is not configured ([#34140](https://github.com/lightdash/lightdash/issues/34140)) ([f37cffa](https://github.com/lightdash/lightdash/commit/f37cffa9b604ac39d76856aa8f4894bced00e27c))
+
+
+### Features
+
+* **databricks:** project-level OAuth client for user sign-in ([#34139](https://github.com/lightdash/lightdash/issues/34139)) ([a18803e](https://github.com/lightdash/lightdash/commit/a18803e0cf36e2de82d0ab749bb25780d71a7f0b))
+
+# [3.519.0](https://github.com/lightdash/lightdash/compare/3.518.6...3.519.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **visualization:** keep top and bottom legends off the plot and axis title ([#34128](https://github.com/lightdash/lightdash/issues/34128)) ([0e45a2a](https://github.com/lightdash/lightdash/commit/0e45a2af31d1131a520c06c83dc53cd53d8cbb7f))
+
+
+### Features
+
+* **visualization:** chevrons for the scrolling legend page arrows ([#34130](https://github.com/lightdash/lightdash/issues/34130)) ([9f38fe1](https://github.com/lightdash/lightdash/commit/9f38fe170e13f8e22cca976462d696510b5dd57e))
+* **visualization:** dashed grid lines on line, area and scatter charts ([#34129](https://github.com/lightdash/lightdash/issues/34129)) ([cfa1e2b](https://github.com/lightdash/lightdash/commit/cfa1e2b2ce08d69112626e40c37537fa3b845673))
+
+## [3.518.6](https://github.com/lightdash/lightdash/compare/3.518.5...3.518.6) (2026-12-04)
+
+
+### Bug Fixes
+
+* **chart-types:** open the point menu in embedded dashboards ([#34123](https://github.com/lightdash/lightdash/issues/34123)) ([0a79ff6](https://github.com/lightdash/lightdash/commit/0a79ff6b8732ff70725769dbc9a42ede85d2face))
+
+## [3.518.5](https://github.com/lightdash/lightdash/compare/3.518.4...3.518.5) (2026-12-04)
+
+
+### Bug Fixes
+
+* **semantic-studio:** only offer the Code view where it can open ([#34127](https://github.com/lightdash/lightdash/issues/34127)) ([92f7121](https://github.com/lightdash/lightdash/commit/92f7121c5f71858895f3055aaf48fc61151cd10e))
+* update time zone data to current rules ([#33957](https://github.com/lightdash/lightdash/issues/33957)) ([7f41bd0](https://github.com/lightdash/lightdash/commit/7f41bd033e82ff640c1a2eb62940de7b2b5b6a66))
+
 ## [3.518.4](https://github.com/lightdash/lightdash/compare/3.518.3...3.518.4) (2026-12-04)
 
 

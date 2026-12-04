@@ -54,7 +54,10 @@ export const postHogConnection: LiveConnection<ApiConnectorType.POSTHOG> = {
     }),
     checkAuth: ({ type, origin, oauthTokenUrl }) => {
         if (type === 'oauth_authorization_code') {
-            if (oauthTokenUrl !== getPostHogOAuthEndpoints(origin).tokenUrl) {
+            if (
+                oauthTokenUrl &&
+                oauthTokenUrl !== getPostHogOAuthEndpoints(origin).tokenUrl
+            ) {
                 throw new ParameterError(
                     "PostHog sign-in must use the region's token endpoint",
                 );

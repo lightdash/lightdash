@@ -322,3 +322,51 @@ describe('Supabase keys', () => {
         ).toThrow('Publishable keys cannot read the table columns');
     });
 });
+
+describe('sign-in sources created before anyone signs in', () => {
+    it.each<[string, ExternalConnectionApiSource]>([
+        [
+            'https://analyticsdata.googleapis.com',
+            { connector: ApiConnectorType.GA4, propertyId: '123456789' },
+        ],
+        [
+            'https://searchconsole.googleapis.com',
+            {
+                connector: ApiConnectorType.SEARCH_CONSOLE,
+                siteUrl: 'sc-domain:lightdash.com',
+            },
+        ],
+        [
+            'https://api.linkedin.com',
+            { connector: ApiConnectorType.LINKEDIN_ADS, adAccountId: '123' },
+        ],
+        [
+            'https://acme.my.salesforce.com',
+            { connector: ApiConnectorType.SALESFORCE },
+        ],
+        ['https://eu.posthog.com', posthog],
+    ])('accepts %s with no token URL yet', (origin, apiSource) => {
+        expect(() =>
+            validateApiSourceConnection({
+                type: 'oauth_authorization_code',
+                origin,
+                oauthTokenUrl: null,
+                apiSource,
+            }),
+        ).not.toThrow();
+    });
+
+    it('still refuses another token URL once one is set', () => {
+        expect(() =>
+            validateApiSourceConnection({
+                type: 'oauth_authorization_code',
+                origin: 'https://api.linkedin.com',
+                oauthTokenUrl: 'https://example.com/token',
+                apiSource: {
+                    connector: ApiConnectorType.LINKEDIN_ADS,
+                    adAccountId: '123',
+                },
+            }),
+        ).toThrow('signing in with LinkedIn');
+    });
+});

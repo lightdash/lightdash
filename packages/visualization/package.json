@@ -1,6 +1,6 @@
 {
     "name": "@lightdash/visualization",
-    "version": "3.518.4",
+    "version": "3.521.2",
     "description": "Headless Lightdash chart engine: turns a saved chart's config and query results into ECharts options, table and big number models",
     "license": "MIT",
     "repository": {
@@ -67,8 +67,8 @@
         "formatter": "oxfmt",
         "lint": "pnpm run linter ./src",
         "fix-lint": "pnpm run linter ./src --fix",
-        "format": "oxfmt ./src ./browser/specs ./browser/harness.ts ./browser/vite.config.ts ./browser/playwright.config.ts ./scripts --check",
-        "fix-format": "oxfmt ./src ./browser/specs ./browser/harness.ts ./browser/vite.config.ts ./browser/playwright.config.ts ./scripts",
+        "format": "oxfmt ./src ./browser/specs ./browser/harness.ts ./browser/legendHarness.ts ./browser/vite.config.ts ./browser/playwright.config.ts ./scripts --check",
+        "fix-format": "oxfmt ./src ./browser/specs ./browser/harness.ts ./browser/legendHarness.ts ./browser/vite.config.ts ./browser/playwright.config.ts ./scripts",
         "test": "vitest run --config vitest.config.ts",
         "test:dev": "vitest watch --config vitest.config.ts --changed",
         "test:browser": "playwright test --config browser/playwright.config.ts",
