@@ -453,6 +453,26 @@ export type MergedLegendSettings = Record<string, unknown> & {
     tooltip?: { show: boolean };
 };
 
+// A persisted legend selection alone is not a layout config
+const hasLegendLayoutConfig = (legendConfig: Record<string, unknown>) =>
+    Object.keys(legendConfig).some((key) => key !== 'selected');
+
+/** A legend that wraps to rows sized by the chart, so it needs the chart size. */
+export const isWrappingCartesianLegend = (
+    legend: EchartsLegend | undefined,
+): boolean => {
+    const legendConfig = removeEmptyProperties(legend);
+    return (
+        legendConfig !== undefined &&
+        hasLegendLayoutConfig(legendConfig) &&
+        legendConfig.show !== false &&
+        legendConfig.placement !== 'outsideLeft' &&
+        legendConfig.placement !== 'outsideRight' &&
+        legendConfig.orient !== 'vertical' &&
+        legendConfig.type !== 'scroll'
+    );
+};
+
 export const mergeLegendSettings = <
     T extends Record<string, any> = Record<any, any>,
 >(
@@ -462,11 +482,7 @@ export const mergeLegendSettings = <
     outsideLabelWidth: number = OUTSIDE_LEGEND_FALLBACK_LABEL_WIDTH,
 ): MergedLegendSettings => {
     const normalizedConfig = removeEmptyProperties(legendConfig);
-    // A persisted legend selection alone is not a layout config
-    const hasLayoutConfig = Object.keys(normalizedConfig ?? {}).some(
-        (key) => key !== 'selected',
-    );
-    if (!normalizedConfig || !hasLayoutConfig) {
+    if (!normalizedConfig || !hasLegendLayoutConfig(normalizedConfig)) {
         return {
             show: series.length > 1,
             type: 'scroll',
@@ -1602,7 +1618,11 @@ const LEGEND_GRID_GAP = 16;
 /** Extra gap so a bottom legend does not read as part of the axis title. */
 const LEGEND_AXIS_TITLE_GAP = 8;
 /** A wrapped legend taking more of the chart height than this scrolls instead. */
-const MAX_WRAPPED_LEGEND_HEIGHT_RATIO = 0.25;
+const MAX_WRAPPED_LEGEND_HEIGHT_RATIO = 0.5;
+/** The same, for a legend that wraps only because no behavior was chosen. */
+const MAX_UNSET_LEGEND_HEIGHT_RATIO = 0.25;
+/** Px from the chart bottom to the bottom of the ECharts zoom slider. */
+const ECHARTS_ZOOM_SLIDER_BOTTOM = 24;
 
 /** A legend offset in px; null when it is not a px value (e.g. '10%'). */
 const parseLegendOffset = (value: unknown): number | null => {
@@ -1615,6 +1635,17 @@ const parseLegendOffset = (value: unknown): number | null => {
 
 const isLegendOffsetSet = (value: unknown): boolean =>
     value !== undefined && value !== 'auto';
+
+/** A legend width or side offset ('25%', '300px', 300) in px, else null. */
+const parseLegendLength = (
+    value: unknown,
+    chartWidth: number,
+): number | null => {
+    if (typeof value === 'number') return value;
+    return typeof value === 'string'
+        ? parseLegendAreaWidth(value, chartWidth)
+        : null;
+};
 
 export type HorizontalLegendLayout = {
     edge: 'top' | 'bottom';
@@ -1646,13 +1677,11 @@ export const getHorizontalLegendLayout = (
     const offset = parseLegendOffset(legend[edge]);
     if (offset === null) return null;
 
-    const sizeOf = (rows: number) =>
-        Math.ceil(
-            offset +
-                ECHARTS_LEGEND_BOX_PADDING +
-                rows * legendStyle.itemHeight +
-                (rows - 1) * legendStyle.itemGap,
-        );
+    const heightOf = (rows: number) =>
+        ECHARTS_LEGEND_BOX_PADDING +
+        rows * legendStyle.itemHeight +
+        (rows - 1) * legendStyle.itemGap;
+    const sizeOf = (rows: number) => Math.ceil(offset + heightOf(rows));
 
     // ECharts wraps unless told to scroll. Without a size the rows cannot
     // be counted: reserve one, as before
@@ -1663,10 +1692,11 @@ export const getHorizontalLegendLayout = (
     const [, paddingRight = 0, , paddingLeft = 0] =
         legendStyle.textStyle.padding;
     const maxWidth =
+        parseLegendLength(legend.width, chartSize.width) ??
         chartSize.width -
-        ECHARTS_LEGEND_BOX_PADDING -
-        (parseLegendOffset(legend.left) ?? 0) -
-        (parseLegendOffset(legend.right) ?? 0);
+            ECHARTS_LEGEND_BOX_PADDING -
+            (parseLegendLength(legend.left, chartSize.width) ?? 0) -
+            (parseLegendLength(legend.right, chartSize.width) ?? 0);
     let rows = 1;
     let x = 0;
     for (const label of labels) {
@@ -1683,8 +1713,11 @@ export const getHorizontalLegendLayout = (
         x += itemWidth + legendStyle.itemGap;
     }
 
-    return rows > 1 &&
-        sizeOf(rows) > chartSize.height * MAX_WRAPPED_LEGEND_HEIGHT_RATIO
+    const maxHeightRatio =
+        legend.type === 'plain'
+            ? MAX_WRAPPED_LEGEND_HEIGHT_RATIO
+            : MAX_UNSET_LEGEND_HEIGHT_RATIO;
+    return rows > 1 && heightOf(rows) > chartSize.height * maxHeightRatio
         ? { edge, size: sizeOf(1), forceScroll: true }
         : { edge, size: sizeOf(rows), forceScroll: false };
 };
@@ -4765,6 +4798,16 @@ export const buildCartesianEchartsOptionFromData = (
                 : null,
         );
 
+        const grid = applyLegendSpaceToGrid(
+            currentGrid,
+            layout,
+            isCartesianLegendShown(
+                validCartesianConfig?.eChartsConfig.legend,
+                series,
+            ),
+            validCartesianConfig?.eChartsConfig.grid,
+        );
+
         return {
             legend: composeLegendConfig(
                 layout?.forceScroll
@@ -4773,15 +4816,14 @@ export const buildCartesianEchartsOptionFromData = (
                 legendStyle,
                 legendLabelTooltipStyle,
             ),
-            grid: applyLegendSpaceToGrid(
-                currentGrid,
-                layout,
-                isCartesianLegendShown(
-                    validCartesianConfig?.eChartsConfig.legend,
-                    series,
-                ),
-                validCartesianConfig?.eChartsConfig.grid,
-            ),
+            grid,
+            // The zoom slider sits above a bottom legend the grid made room for
+            zoomSliderBottom:
+                layout?.edge === 'bottom' && grid.bottom !== currentGrid.bottom
+                    ? ECHARTS_ZOOM_SLIDER_BOTTOM +
+                      layout.size +
+                      LEGEND_AXIS_TITLE_GAP
+                    : null,
         };
     })();
 
@@ -4869,6 +4911,10 @@ export const buildCartesianEchartsOptionFromData = (
                         }),
                         ...(!flipAxes && {
                             height: 20,
+                            ...(legendAndGrid.zoomSliderBottom !== null && {
+                                top: undefined,
+                                bottom: legendAndGrid.zoomSliderBottom,
+                            }),
                         }),
                     },
                 ],

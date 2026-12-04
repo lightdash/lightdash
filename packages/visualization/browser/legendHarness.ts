@@ -2,7 +2,8 @@
  * Legend layout harness: a chart split into many series with long names,
  * drawn for each legend setting at three widths, so the specs can assert a
  * legend never sits on the plot, the axis labels or the axis title.
- * `?legend=<id>` draws one legend setting, `?series=<n>` sets the series count.
+ * `?legend=<id>` draws one legend setting, `?series=<n>` sets the series count,
+ * `?zoom=1` adds the data zoom slider.
  */
 import {
     CartesianSeriesType,
@@ -30,6 +31,7 @@ export const LEGENDS: Record<string, EchartsLegend | undefined> = {
     'bottom-wrap': { type: 'plain', bottom: '0px' },
     // No type saved: ECharts wraps
     'bottom-unset': { bottom: '0px' },
+    'bottom-wrap-narrow': { type: 'plain', bottom: '0px', width: '300px' },
     'outside-right': { placement: 'outsideRight' },
 };
 
@@ -54,6 +56,7 @@ const PALETTE = [
 const params = new URLSearchParams(window.location.search);
 const seriesCount = Number(params.get('series') ?? 24);
 const onlyLegend = params.get('legend');
+const withZoom = params.get('zoom') === '1';
 const seriesType =
     params.get('type') === 'line'
         ? CartesianSeriesType.LINE
@@ -131,18 +134,29 @@ const countCoveringLegendLabels = (
         .filter(isLegendLabel)
         .map((text) => text.getBoundingClientRect())
         .filter((rect) => intersects(rect, visible))
-        .filter(
-            (rect) =>
+        .filter((rect) => {
+            // Sampled along the label: it can start beside the plot and end on it
+            const from = Math.max(rect.left, visible.left);
+            const to = Math.min(rect.right, visible.right);
+            const xs = Array.from(
+                { length: Math.floor((to - from) / 8) + 2 },
+                (_, i) => Math.min(from + i * 8, to),
+            );
+            return (
                 others.some((other) => intersects(rect, other)) ||
-                chart.containPixel({ gridIndex: 0 }, [
-                    rect.left - origin.left,
-                    (rect.top + rect.bottom) / 2 - origin.top,
-                ]),
-        ).length;
+                xs.some((x) =>
+                    chart.containPixel({ gridIndex: 0 }, [
+                        x - origin.left,
+                        (rect.top + rect.bottom) / 2 - origin.top,
+                    ]),
+                )
+            );
+        }).length;
 };
 
 const main = document.getElementById('cases')!;
 const covering: Record<string, number> = {};
+const scrolling: Record<string, boolean> = {};
 
 for (const [legendId, legend] of Object.entries(LEGENDS)) {
     if (onlyLegend && onlyLegend !== legendId) continue;
@@ -166,6 +180,9 @@ for (const [legendId, legend] of Object.entries(LEGENDS)) {
                         },
                         eChartsConfig: {
                             ...(legend ? { legend } : {}),
+                            ...(withZoom
+                                ? { xAxis: [{ enableDataZoom: true }] }
+                                : {}),
                             series: seriesNames.map((name) => ({
                                 type: seriesType,
                                 ...(seriesType === CartesianSeriesType.BAR
@@ -207,13 +224,19 @@ for (const [legendId, legend] of Object.entries(LEGENDS)) {
         const chart = echarts.init(host, undefined, { renderer: 'svg' });
         chart.setOption(output.option);
         covering[id] = countCoveringLegendLabels(host, chart);
+        const drawnLegend = output.option.legend;
+        scrolling[id] =
+            !Array.isArray(drawnLegend) && drawnLegend?.type === 'scroll';
     }
 }
 
 declare global {
     interface Window {
-        legendHarness: { covering: Record<string, number> };
+        legendHarness: {
+            covering: Record<string, number>;
+            scrolling: Record<string, boolean>;
+        };
     }
 }
 
-window.legendHarness = { covering };
+window.legendHarness = { covering, scrolling };

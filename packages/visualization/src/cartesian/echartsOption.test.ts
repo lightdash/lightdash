@@ -2795,8 +2795,18 @@ describe('getHorizontalLegendLayout', () => {
         expect(layout({}, 7, 500, 600)?.size).toBe(106);
     });
 
-    test('a wrapped legend over a quarter of the height scrolls instead', () => {
-        expect(layout({ type: 'plain' }, 7, 750, 300)).toEqual({
+    test('a legend width or side offset narrows the rows', () => {
+        expect(layout({ type: 'plain', width: '300px' }, 3, 750)?.size).toBe(
+            78,
+        );
+        expect(layout({ type: 'plain', left: '50%' }, 3, 750)?.size).toBe(78);
+    });
+
+    test('a wrapped legend over half the height scrolls instead', () => {
+        // An unset type wraps too, with a quarter of the height
+        expect(layout({}, 7, 750, 300)?.forceScroll).toBe(true);
+        expect(layout({ type: 'plain' }, 7, 750, 300)?.forceScroll).toBe(false);
+        expect(layout({ type: 'plain' }, 7, 750, 150)).toEqual({
             edge: 'top',
             size: 22,
             forceScroll: true,

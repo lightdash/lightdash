@@ -418,7 +418,8 @@ export const buildChart = (
                         options.legendSelection ??
                         config.eChartsConfig.legend?.selected,
                     chartWidth: size.width,
-                    chartHeight: size.height,
+                    // Only a given size is a measurement to wrap a legend by
+                    chartHeight: options.size?.height ?? null,
                 }) as EChartsOption | undefined,
             );
         }

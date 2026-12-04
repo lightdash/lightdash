@@ -4,6 +4,7 @@ import {
     buildCartesianLegendState,
     CARTESIAN_HOVER_EMPHASIS,
     getAxisTypeFromField,
+    isWrappingCartesianLegend,
     type LegendValues,
 } from '@lightdash/visualization/editor';
 import { useMemo } from 'react';
@@ -99,8 +100,7 @@ const useEchartsCartesianConfig = (
     const isOutsideLegend =
         legend?.placement === 'outsideLeft' ||
         legend?.placement === 'outsideRight';
-    const isWrappingLegend =
-        legend !== undefined && !isOutsideLegend && legend.type !== 'scroll';
+    const isWrappingLegend = isWrappingCartesianLegend(legend);
     const legendChartWidth =
         isOutsideLegend || isWrappingLegend ? chartWidth : null;
     const legendChartHeight = isWrappingLegend ? chartHeight : null;
