@@ -202,6 +202,8 @@ const schedulerWorkerFactory = (context: {
             context.models.getAgentConnectionApprovalRequestModel(),
         aiUsageLedgerModel: context.models.getAiUsageLedgerModel(),
         learnSandboxService: context.serviceRepository.getLearnSandboxService(),
+        notificationsService:
+            context.serviceRepository.getNotificationService(),
         composerChartService:
             context.serviceRepository.getComposerChartService(),
         resolveOrganizationName: createOrganizationNameResolver(

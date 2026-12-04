@@ -22,6 +22,7 @@ import {
 import { type UUID } from './api/uuid';
 import { type SchedulerIndexCatalogJobPayload } from './catalog';
 import { type UploadGsheetPayload } from './gdrive';
+import { type NotificationEvent } from './notificationEvents';
 import { type RenameResourcesPayload } from './rename';
 import {
     type BackfillDefaultUserSpacesPayload,
@@ -256,7 +257,12 @@ export type SheetsFailureNoticePayload = SheetsFailureNotice &
         channel: 'email' | 'slack';
     };
 
+export type HandleNotificationEventPayload = TraceTaskBase & {
+    event: NotificationEvent;
+};
+
 export const SCHEDULER_TASKS = {
+    HANDLE_NOTIFICATION_EVENT: 'handleNotificationEvent',
     NOTIFY_SHEETS_FAILURE: 'notifySheetsFailure',
     NOTIFY_SHEETS_PAUSE_IN_APP: 'notifySheetsPauseInApp',
     HANDLE_SCHEDULED_DELIVERY: 'handleScheduledDelivery',
@@ -321,6 +327,7 @@ export interface TaskPayloadMap {
     [SCHEDULER_TASKS.SYNC_ANALYTICS_CONTENT]: SyncAnalyticsContentPayload;
     [SCHEDULER_TASKS.CHECK_SEMANTIC_LAYER_DRAFT_IMPACT]: TraceTaskBase;
     [SCHEDULER_TASKS.COMPILE_SEMANTIC_STUDIO_BRANCH]: CompileSemanticStudioBranchPayload;
+    [SCHEDULER_TASKS.HANDLE_NOTIFICATION_EVENT]: HandleNotificationEventPayload;
     [SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY]: ScheduledDeliveryPayload;
     // Legacy individual notification tasks (deprecated)
     [SCHEDULER_TASKS.SEND_SLACK_NOTIFICATION]: SlackNotificationPayload;
