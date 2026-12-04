@@ -719,6 +719,8 @@ apiV1Router.get(
             const scope = await getBigqueryOAuthScopes(req);
             passport.authenticate('google', {
                 scope,
+                // Pre-selects the user's own Google account instead of whichever one the browser has active.
+                loginHint: getLoginHint(req) ?? req.user?.email,
                 accessType: 'offline',
                 prompt: 'consent',
                 session: false,
