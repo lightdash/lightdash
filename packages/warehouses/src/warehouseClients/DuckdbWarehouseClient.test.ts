@@ -1347,7 +1347,7 @@ describe('DuckdbWarehouseClient', () => {
                         [DUCKDB_TYPE_IDS.INTEGER],
                     ),
                 ),
-                vi.fn(),
+                vi.fn().mockResolvedValue({ getRowObjects: async () => [] }),
             );
 
         it('keeps embedded playground databases on direct read-only sessions', async () => {

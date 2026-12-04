@@ -546,6 +546,11 @@ const BLOCKED_FUNCTION_PATTERN =
 const BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN =
     /\b(read\s*_\s*(?:blob|csv(?:\s*_\s*auto)?|json(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|ndjson(?:\s*_\s*(?:auto|objects(?:\s*_\s*auto)?))?|parquet|text|xlsx|duckdb)|parquet\s*_\s*(?:scan|metadata|schema|file\s*_\s*metadata|full\s*_\s*metadata|kv\s*_\s*metadata|bloom\s*_\s*probe)|sniff\s*_\s*csv|csv\s*_\s*sniffer|glob|sqlite\s*_\s*scan|postgres\s*_\s*scan|mysql\s*_\s*scan)\s*"?\s*\(/i;
 
+// Catalog extension functions open files and servers themselves, outside
+// DuckDB's file restrictions; the others run SQL held in a string.
+const BLOCKED_DUCKLAKE_FUNCTION_PATTERN =
+    /"function_name":"(?:sqlite_\w+|postgres_(?:scan\w*|attach)|query(?:_table)?|json_execute_serialized_sql)"/i;
+
 const BLOCKED_USER_SQL_FILE_TABLE_PATTERN = /\b(?:from|join)\s+'[^']*'/i;
 
 export const buildMotherduckConnectionString = ({
@@ -1186,6 +1191,33 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         }
     }
 
+    /**
+     * Limit a DuckLake instance to its data path, plus the catalog and temp
+     * files DuckDB allows itself. Runs last in bootstrap.
+     */
+    private static async restrictToDucklake(
+        db: DuckdbConnection,
+        { dataPath }: CreateDuckdbDucklakeCredentials,
+    ): Promise<void> {
+        if (
+            dataPath.type === DucklakeDataPathType.S3 ||
+            dataPath.type === DucklakeDataPathType.GCS
+        ) {
+            // A path only names a file; its query string cannot change the secret's settings
+            await db.run('SET GLOBAL s3_url_compatibility_mode = true;');
+        }
+        const directory =
+            dataPath.type === DucklakeDataPathType.LOCAL
+                ? dataPath.path
+                : dataPath.url;
+        await db.run(
+            `SET allowed_directories = ['${DuckdbWarehouseClient.escapeDuckdbString(
+                directory,
+            )}'];`,
+        );
+        await db.run('SET enable_external_access = false;');
+    }
+
     private static usesS3CredentialChain(
         s3Config: DuckdbS3SessionConfig,
     ): boolean {
@@ -1319,6 +1351,13 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         }
 
         await DuckdbWarehouseClient.hardenInstance(db);
+
+        if (client.ducklakeConfig) {
+            await DuckdbWarehouseClient.restrictToDucklake(
+                db,
+                client.ducklakeConfig,
+            );
+        }
 
         if (client.objectStorageOnly) {
             await DuckdbWarehouseClient.restrictToObjectStorage(db, client);
@@ -2453,6 +2492,13 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         this.logger?.info(
             `DuckDB isolated bootstrap: memory_limit=${this.resourceLimits?.memoryLimit ?? 'default'} threads=${this.resourceLimits?.threads ?? 'default'} s3=${this.s3Config ? 'configured' : 'none'} ducklake=${this.ducklakeConfig ? 'configured' : 'none'}`,
         );
+
+        if (this.ducklakeConfig) {
+            await DuckdbWarehouseClient.restrictToDucklake(
+                db,
+                this.ducklakeConfig,
+            );
+        }
     }
 
     /** Ephemeral DuckDB instance with resource limits (e.g. parquet conversion). */
@@ -3311,6 +3357,11 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             );
         }
 
+        // Before prepare, which already runs some of these functions
+        if (this.ducklakeConfig) {
+            await DuckdbWarehouseClient.validateDucklakeFunctions(db, sql);
+        }
+
         const stmt = await extracted.prepare(0);
         try {
             if (!ALLOWED_STATEMENT_TYPES_USER_SQL.has(stmt.statementType)) {
@@ -3356,6 +3407,30 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         DuckdbWarehouseClient.validateSqlFunctions(sql);
         DuckdbWarehouseClient.validateUserSqlFileAccess(sql);
         await this.validateSelectSql(db, sql);
+    }
+
+    /** Reads the functions from DuckDB's own parser, so the SQL's spelling does not matter. */
+    private static async validateDucklakeFunctions(
+        db: DuckdbConnection,
+        sql: string,
+    ): Promise<void> {
+        const result = await db.run(
+            'SELECT json_serialize_sql($1::VARCHAR)::VARCHAR AS ast',
+            [sql],
+        );
+        const rows = await result.getRowObjects();
+        if (rows.some(({ ast }) => !ast.startsWith('{"error":false'))) {
+            throw new Error(
+                'SQL validation error: only SELECT statements are allowed',
+            );
+        }
+        if (
+            rows.some(({ ast }) => BLOCKED_DUCKLAKE_FUNCTION_PATTERN.test(ast))
+        ) {
+            throw new Error(
+                'SQL validation error: this query uses a function that is not allowed',
+            );
+        }
     }
 
     private async validatePreAggregateSql(
