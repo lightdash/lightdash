@@ -87,6 +87,7 @@ export * from './composer/composerResultChart';
 export * from './parameters/contentParameters';
 export * from './parameters/dashboardParameterControls';
 export * from './parameters/dashboardTileParameters';
+export * from './parameters/dateRangeParameter';
 export * from './parameters/parameterDefaults';
 export * from './parameters/parameterOptions';
 export * from './parameters/reservedParameters';
