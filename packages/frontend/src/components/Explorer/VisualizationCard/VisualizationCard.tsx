@@ -674,7 +674,7 @@ const VisualizationCard: FC<Props> = memo((props) => {
                                 </>
                             )}
 
-                            {!!projectUuid && (
+                            {isOpen && !!projectUuid && (
                                 <ChartDownloadMenu
                                     getDownloadQueryUuid={
                                         mergeResults && merge
