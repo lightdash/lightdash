@@ -94,7 +94,6 @@ import { AiAgentsSettingsPage } from '../ee/features/aiCopilot/components/Admin/
 import { AiDeepResearchSettingsPage } from '../ee/features/aiCopilot/components/Admin/settings/AiDeepResearchSettingsPage';
 import { AiEvalsSettingsPage } from '../ee/features/aiCopilot/components/Admin/settings/AiEvalsSettingsPage';
 import { AiGeneralSettingsPage } from '../ee/features/aiCopilot/components/Admin/settings/AiGeneralSettingsPage';
-import { AiMemoriesSettingsPage } from '../ee/features/aiCopilot/components/Admin/settings/AiMemoriesSettingsPage';
 import { AiReviewsSettingsPage } from '../ee/features/aiCopilot/components/Admin/settings/AiReviewsSettingsPage';
 import { AiSettingsProviders } from '../ee/features/aiCopilot/components/Admin/settings/AiSettingsProviders';
 import { AiThreadsSettingsPage } from '../ee/features/aiCopilot/components/Admin/settings/AiThreadsSettingsPage';
@@ -895,14 +894,6 @@ const Settings: FC = () => {
                     </AiSettingsProviders>
                 ),
             });
-            allowedRoutes.push({
-                path: '/ai/memories',
-                element: (
-                    <AiSettingsProviders>
-                        <AiMemoriesSettingsPage />
-                    </AiSettingsProviders>
-                ),
-            });
             if (shouldShowAiAgentReviews) {
                 allowedRoutes.push({
                     path: '/ai/issues',
@@ -1104,10 +1095,6 @@ const Settings: FC = () => {
             ) &&
             !matchPath(
                 { path: '/generalSettings/mcp/analytics' },
-                location.pathname,
-            ) &&
-            !matchPath(
-                { path: '/generalSettings/ai/memories' },
                 location.pathname,
             ) &&
             !matchPath(

@@ -37,7 +37,6 @@ import { DATA_ACCESS_ENABLED_SECTION } from './systemV2DataAccessEnabled';
 import { GENERATE_DATA_APP_SECTION } from './systemV2DataApps';
 import { getKnowledgeDocumentsSection } from './systemV2KnowledgeDocuments';
 import { getLiveSourcesSection } from './systemV2LiveSources';
-import { MEMORIES_SECTION } from './systemV2Memories';
 import {
     getComposerQueryPath,
     getQueryingComposerSection,
@@ -499,10 +498,6 @@ export const getSystemPromptV2 = (
         .replace(
             '{{scheduling_tools_section}}',
             getCapabilitySection('schedulingTools'),
-        )
-        .replace(
-            '{{memories_section}}',
-            promptSections.has('memories') ? MEMORIES_SECTION : '',
         )
         .replace('{{row_limit_sql_suffix}}', canRunSql ? ', then SQL' : '')
         .replace('{{custom_sql_limitation}}', customSqlLimitation)

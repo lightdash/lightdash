@@ -304,7 +304,6 @@ import {
     AiAgentEvalCreatedEvent,
     AiAgentEvalRunEvent,
     AiAgentFindContentCoverageEvent,
-    AiAgentMemoryCitedEvent,
     AiAgentPromptCreatedEvent,
     AiAgentPromptFeedbackEvent,
     AiAgentPullRequestViewedEvent,
@@ -425,10 +424,6 @@ import {
 import { threadComposerQueryScope } from '../../database/entities/composerQueryNodes';
 import { AiAgentDocumentModel } from '../../models/AiAgentDocumentModel';
 import {
-    AI_AGENT_MEMORY_THREAD_SOURCES,
-    AiAgentMemoryModel,
-} from '../../models/AiAgentMemoryModel';
-import {
     AI_AGENT_MCP_SERVER_TOOL_PERMISSION_MODE_ALWAYS_ALLOW,
     AI_AGENT_MCP_SERVER_TOOL_PERMISSION_MODE_ALWAYS_DENY,
     AiAgentModel,
@@ -456,10 +451,7 @@ import { CommercialSlackAuthenticationModel } from '../../models/CommercialSlack
 import { ExternalSourceModel } from '../../models/ExternalSourceModel';
 import { McpToolCallModel } from '../../models/McpToolCallModel';
 import { ProjectContextModel } from '../../models/ProjectContextModel';
-import {
-    aiAgentMemoryDistillEventRunAt,
-    CommercialSchedulerClient,
-} from '../../scheduler/SchedulerClient';
+import { CommercialSchedulerClient } from '../../scheduler/SchedulerClient';
 import { selectAgent } from '../ai/agents/agentSelector';
 import {
     DEFAULT_AGENT_MAX_STEPS,
@@ -683,7 +675,6 @@ import {
     getDeepLinkBlocks,
     getFeedbackBlocks,
     getMarkdownBlocks,
-    getMemoryCitationBlocks,
     getModernArtifactCardBlocks,
     getModernPullRequestCardBlocks,
     getSlackAiAccessRefusalMessage,
@@ -699,10 +690,7 @@ import {
     normalizeAiMcpOAuthClientCredentials,
     type AiMcpOAuthClientCredentials,
 } from '../ai/utils/mcpServerCredentials';
-import {
-    parseMemoryCitations,
-    stripMemoryCitations,
-} from '../ai/utils/memoryCitation';
+import { stripMemoryCitations } from '../ai/utils/memoryCitation';
 import {
     buildNodeCitationPipeline,
     nodeCitationReadsWarehouseSql,
@@ -1121,7 +1109,6 @@ type AiAgentServiceDependencies = {
         AppGenerateService,
         'canViewApp' | 'restoreVersion' | 'areDataAppCapturesEnabled'
     >;
-    aiAgentMemoryModel: AiAgentMemoryModel;
     aiAgentDocumentModel: AiAgentDocumentModel;
     aiAgentSkillModel: AiAgentSkillModel;
     mcpToolCallModel: Pick<McpToolCallModel, 'createToolCall'>;
@@ -1436,8 +1423,6 @@ export class AiAgentService extends BaseService {
     private isShuttingDown = false;
 
     private shutdownPromise: Promise<void> | undefined;
-
-    private readonly aiAgentMemoryModel: AiAgentMemoryModel;
 
     private readonly aiAgentDocumentModel: AiAgentDocumentModel;
 
@@ -2316,7 +2301,6 @@ export class AiAgentService extends BaseService {
         this.appModel = dependencies.appModel;
         this.organizationDesignModel = dependencies.organizationDesignModel;
         this.appGenerateService = dependencies.appGenerateService;
-        this.aiAgentMemoryModel = dependencies.aiAgentMemoryModel;
         this.aiAgentDocumentModel = dependencies.aiAgentDocumentModel;
         this.aiAgentSkillModel = dependencies.aiAgentSkillModel;
         this.mcpToolCallModel = dependencies.mcpToolCallModel;
@@ -3354,55 +3338,6 @@ export class AiAgentService extends BaseService {
                 error,
             );
         }
-    }
-
-    /**
-     * Event-driven distill: same triggers as the review classifier, debounced
-     * so a burst of thread activity coalesces via the per-thread jobKey. A
-     * feedback event forces a re-distill — feedback lands in the transcript
-     * without advancing the thread's activity watermark.
-     */
-    private enqueueMemoryDistillEvent(args: {
-        eventType: 'response_saved' | 'feedback_changed';
-        organizationUuid: string | null | undefined;
-        projectUuid: string | null | undefined;
-        threadUuid: string | null | undefined;
-        userUuid?: string | null;
-    }) {
-        const { organizationUuid, projectUuid, threadUuid } = args;
-        if (!organizationUuid || !projectUuid || !threadUuid) {
-            return;
-        }
-
-        const userUuid = args.userUuid ?? 'system';
-
-        // Same principal the distill job's own gate uses — the org setting
-        // decides; the flag fallback must not vary by requesting user.
-        void this.aiOrganizationSettingsService
-            .isAiAgentMemoryEnabled({ userUuid: 'system', organizationUuid })
-            .then(async (memoryEnabled) => {
-                if (!memoryEnabled) {
-                    return undefined;
-                }
-                return this.schedulerClient.aiAgentMemoryDistill(
-                    {
-                        organizationUuid,
-                        projectUuid,
-                        userUuid,
-                        threadUuid,
-                        ...(args.eventType === 'feedback_changed'
-                            ? { force: true }
-                            : {}),
-                    },
-                    aiAgentMemoryDistillEventRunAt(new Date()),
-                );
-            })
-            .catch((error) => {
-                Logger.error(
-                    'Failed to enqueue AI agent memory distill job',
-                    error,
-                );
-            });
     }
 
     public async getDecisionClient(
@@ -12181,13 +12116,6 @@ export class AiAgentService extends BaseService {
             promptUuid: threadMessage.uuid,
             userUuid: user.userUuid,
         });
-        this.enqueueMemoryDistillEvent({
-            eventType: 'feedback_changed',
-            organizationUuid,
-            projectUuid: message.projectUuid,
-            threadUuid: message.threadUuid,
-            userUuid: user.userUuid,
-        });
     }
 
     async updateMessageSavedQuery(
@@ -14998,49 +14926,6 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
         }
     }
 
-    /**
-     * A memory belongs to the owner of the thread it came from, so every memory
-     * read in a turn resolves to that owner rather than the current prompter.
-     * Null means the thread sees no memories: it has no owner, its owner is a
-     * service account, or its source (evals/scheduler) is outside memory.
-     */
-    private async findThreadMemoryOwnerUuid(args: {
-        organizationUuid: string;
-        projectUuid: string;
-        threadUuid: string;
-    }): Promise<string | null> {
-        // findThreadOwnership only filters by organization, so the project has
-        // to be asserted here before the owner is trusted.
-        const ownership = await this.aiAgentModel.findThreadOwnership({
-            organizationUuid: args.organizationUuid,
-            threadUuid: args.threadUuid,
-        });
-        if (
-            !ownership ||
-            ownership.projectUuid !== args.projectUuid ||
-            ownership.ownerIsServiceAccount ||
-            !AI_AGENT_MEMORY_THREAD_SOURCES.some(
-                (createdFrom) => createdFrom === ownership.createdFrom,
-            )
-        ) {
-            return null;
-        }
-        return ownership.ownerUserUuid;
-    }
-
-    // Memoizes the owner lookup for the life of one agent run.
-    private createThreadMemoryOwnerResolver(args: {
-        organizationUuid: string;
-        projectUuid: string;
-        threadUuid: string;
-    }): () => Promise<string | null> {
-        let ownerPromise: Promise<string | null> | undefined;
-        return () => {
-            ownerPromise ??= this.findThreadMemoryOwnerUuid(args);
-            return ownerPromise;
-        };
-    }
-
     private createChartExportArtifactAccess({
         user,
         projectUuid,
@@ -15258,54 +15143,6 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
 
         const getProjectContextDocument: AiAgentDependencies['getProjectContextDocument'] =
             () => this.projectContextModel.getDocument(projectUuid);
-        // Memories are scoped to the thread's owner, so a Slack thread keeps one
-        // memory context for its whole life no matter who prompts in a turn.
-        // Resolved lazily and once per run — a memory-disabled run never asks.
-        const resolveThreadMemoryOwnerUuid =
-            this.createThreadMemoryOwnerResolver({
-                organizationUuid,
-                projectUuid,
-                threadUuid: prompt.threadUuid,
-            });
-        const getAiAgentMemoryContextEntries: AiAgentDependencies['getAiAgentMemoryContextEntries'] =
-            async () => {
-                const ownerUserUuid = await resolveThreadMemoryOwnerUuid();
-                if (!ownerUserUuid) return [];
-                const memories =
-                    await this.aiAgentMemoryModel.findActiveForProject({
-                        projectUuid,
-                        userUuid: ownerUserUuid,
-                    });
-                const now = Date.now();
-                return memories.map((memory) => ({
-                    slug: memory.slug,
-                    content: memory.raw_memory,
-                    scope: memory.scope,
-                    terms: memory.terms,
-                    objects: memory.objects,
-                    ageDays: Math.max(
-                        0,
-                        Math.floor(
-                            (now - memory.generated_at.getTime()) /
-                                (24 * 60 * 60 * 1000),
-                        ),
-                    ),
-                }));
-            };
-        const incrementAiAgentMemoryPulls: AiAgentDependencies['incrementAiAgentMemoryPulls'] =
-            async (entries) => {
-                const slugs = entries
-                    .filter((entry) => entry.source === 'memory')
-                    .map((entry) => entry.id);
-                if (slugs.length === 0) return;
-                const ownerUserUuid = await resolveThreadMemoryOwnerUuid();
-                if (!ownerUserUuid) return;
-                await this.aiAgentMemoryModel.incrementPulledForActiveMemories({
-                    projectUuid,
-                    userUuid: ownerUserUuid,
-                    slugs,
-                });
-            };
 
         const updateProgress: UpdateProgressFn = (
             progress,
@@ -16001,9 +15838,6 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                 toolsRuntime.getProjectParameterDefinitions,
             getQueryTimezone: toolsRuntime.getQueryTimezone,
             getProjectContextDocument,
-            getAiAgentMemoryContextEntries,
-            incrementAiAgentMemoryPulls,
-            resolveThreadMemoryOwnerUuid,
             listContent: toolsRuntime.listContent,
             findContent: toolsRuntime.findContent,
             readContent: toolsRuntime.readContent,
@@ -17542,10 +17376,6 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
         // the agent's stream starts pulling.
         const stepProgressEmitter =
             stream && !isSlackPrompt(prompt) ? new EventEmitter() : undefined;
-        const aiAgentMemoryEnabled =
-            await this.aiOrganizationSettingsService.isAiAgentMemoryEnabled(
-                user,
-            );
 
         const { organizationUuid } = user;
         const agentSettings = await this.getAgentSettings(user, prompt);
@@ -18420,15 +18250,13 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                         user,
                         projectUuid: promptProject.projectUuid,
                     }));
+
                 const {
                     listExplores,
                     getExplore,
                     getProjectParameterDefinitions,
                     getQueryTimezone,
                     getProjectContextDocument,
-                    getAiAgentMemoryContextEntries,
-                    incrementAiAgentMemoryPulls,
-                    resolveThreadMemoryOwnerUuid,
                     listContent,
                     findContent,
                     readContent,
@@ -18765,7 +18593,6 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     deepResearchRuns,
                     projectContext,
                     projectContextEnabled,
-                    aiAgentMemoryEnabled,
                     mcpServers,
 
                     compactionSummary,
@@ -18942,8 +18769,6 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     getProjectParameterDefinitions,
                     getQueryTimezone,
                     getProjectContextDocument,
-                    getAiAgentMemoryContextEntries,
-                    incrementAiAgentMemoryPulls,
                     listContent,
                     findContent,
                     readContent,
@@ -19081,92 +18906,6 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                         if (!updatePromise) {
                             return Promise.resolve();
                         }
-                        const updateWithCitationTelemetryPromise =
-                            aiAgentMemoryEnabled &&
-                            update.response !== undefined &&
-                            update.tokenUsage !== undefined
-                                ? updatePromise.then(async () => {
-                                      const {
-                                          slugs,
-                                          citationCounts,
-                                          malformedCount,
-                                      } = parseMemoryCitations(
-                                          update.response ?? '',
-                                      );
-                                      if (malformedCount > 0) {
-                                          this.logger.warn(
-                                              `Dropped ${malformedCount} malformed memory citation marker(s) for prompt ${update.promptUuid}`,
-                                          );
-                                      }
-                                      if (slugs.length === 0) return;
-
-                                      try {
-                                          const ownerUserUuid =
-                                              await resolveThreadMemoryOwnerUuid();
-                                          if (!ownerUserUuid) return;
-                                          const citedMemories =
-                                              await this.aiAgentMemoryModel.incrementCitedForActiveMemories(
-                                                  {
-                                                      projectUuid:
-                                                          prompt.projectUuid,
-                                                      userUuid: ownerUserUuid,
-                                                      slugs,
-                                                  },
-                                              );
-                                          const cited = new Set(
-                                              citedMemories.map(
-                                                  ({ slug }) => slug,
-                                              ),
-                                          );
-                                          const dropped = slugs.filter(
-                                              (slug) => !cited.has(slug),
-                                          );
-                                          if (dropped.length > 0) {
-                                              this.logger.warn(
-                                                  `Dropped ${dropped.length} unknown or inactive memory citation(s) for prompt ${update.promptUuid}`,
-                                              );
-                                          }
-                                          if (citedMemories.length > 0) {
-                                              this.prometheusMetrics?.incrementAiAgentMemoryCited(
-                                                  citedMemories.length,
-                                              );
-                                              citedMemories.forEach(
-                                                  ({ memoryId, slug }) =>
-                                                      this.analytics.track<AiAgentMemoryCitedEvent>(
-                                                          {
-                                                              event: 'ai_agent_memory.cited',
-                                                              userId: user.userUuid,
-                                                              properties: {
-                                                                  organizationId:
-                                                                      prompt.organizationUuid,
-                                                                  projectId:
-                                                                      prompt.projectUuid,
-                                                                  agentId:
-                                                                      agentSettings.uuid,
-                                                                  memoryId,
-                                                                  citationCount:
-                                                                      citationCounts[
-                                                                          slug
-                                                                      ] ?? 0,
-                                                                  channel:
-                                                                      isSlackPrompt(
-                                                                          prompt,
-                                                                      )
-                                                                          ? 'slack'
-                                                                          : 'web',
-                                                              },
-                                                          },
-                                                      ),
-                                              );
-                                          }
-                                      } catch (error) {
-                                          this.logger.error(
-                                              `Failed to update memory citation telemetry for prompt ${update.promptUuid}`,
-                                              error,
-                                          );
-                                      }
-                                  })
-                                : updatePromise;
 
                         if (
                             shouldEnqueueReviewClassifierForPromptUpdate(update)
@@ -19191,34 +18930,7 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                                 });
                         }
 
-                        // Error-only updates add no distillable content — distill only
-                        // after a successful terminal turn write.
-                        if (
-                            aiAgentMemoryEnabled &&
-                            update.response !== undefined &&
-                            update.tokenUsage !== undefined
-                        ) {
-                            void updatePromise
-                                .then(() => {
-                                    this.enqueueMemoryDistillEvent({
-                                        eventType: 'response_saved',
-                                        organizationUuid,
-                                        projectUuid: prompt.projectUuid,
-                                        threadUuid: prompt.threadUuid,
-                                        userUuid: user.userUuid,
-                                    });
-                                })
-                                .catch((error) => {
-                                    Logger.error(
-                                        'Failed to enqueue AI agent memory distill after response save',
-                                        error,
-                                    );
-                                });
-                        }
-
-                        return updateWithCitationTelemetryPromise.then(
-                            () => undefined,
-                        );
+                        return updatePromise.then(() => undefined);
                     },
                     trackEvent: (event) => this.analytics.track(event),
 
@@ -19533,13 +19245,6 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
             promptUuid,
             userUuid: userId,
         });
-        this.enqueueMemoryDistillEvent({
-            eventType: 'feedback_changed',
-            organizationUuid: promptContext?.organizationUuid,
-            projectUuid: promptContext?.projectUuid,
-            threadUuid: promptContext?.threadUuid,
-            userUuid: userId,
-        });
     }
 
     private async storeThreadContextMessages(
@@ -19713,77 +19418,6 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
         });
 
         return [uuid, createdThread];
-    }
-
-    // Markers are stripped from Slack prose, so cited memories surface as native
-    // citation elements instead. Slugs without an active memory row are dropped.
-    private async getSlackMemoryCitationBlocks({
-        user,
-        slackPrompt,
-        agent,
-        response,
-    }: {
-        user: SessionUser;
-        slackPrompt: SlackPrompt;
-        agent: AiAgent | undefined;
-        response: string;
-    }): Promise<(Block | KnownBlock)[]> {
-        if (!agent) return [];
-
-        const { slugs } = parseMemoryCitations(response);
-        if (slugs.length === 0) return [];
-
-        try {
-            const memoryEnabled =
-                await this.aiOrganizationSettingsService.isAiAgentMemoryEnabled(
-                    user,
-                );
-            if (!memoryEnabled) return [];
-
-            const ownerUserUuid = await this.findThreadMemoryOwnerUuid({
-                organizationUuid: slackPrompt.organizationUuid,
-                projectUuid: slackPrompt.projectUuid,
-                threadUuid: slackPrompt.threadUuid,
-            });
-            if (!ownerUserUuid) return [];
-            const memories = await this.aiAgentMemoryModel.findActiveBySlugs({
-                projectUuid: slackPrompt.projectUuid,
-                userUuid: ownerUserUuid,
-                slugs,
-            });
-            const memoriesBySlug = new Map(
-                memories.map((memory) => [memory.slug, memory]),
-            );
-            const citations = slugs.flatMap((slug) => {
-                const memory = memoriesBySlug.get(slug);
-                if (!memory) return [];
-                return [
-                    {
-                        slug,
-                        title: memory.title,
-                        url: `${this.lightdashConfig.siteUrl}/projects/${slackPrompt.projectUuid}/ai-agents/${agent.uuid}/memories/${slug}`,
-                    },
-                ];
-            });
-
-            if (citations.length < slugs.length) {
-                this.logger.warn(
-                    `Dropped ${
-                        slugs.length - citations.length
-                    } unknown or inactive memory citation(s) from Slack answer for prompt ${
-                        slackPrompt.promptUuid
-                    }`,
-                );
-            }
-
-            return getMemoryCitationBlocks(citations);
-        } catch (error) {
-            this.logger.error(
-                `Failed to build Slack memory citation blocks for prompt ${slackPrompt.promptUuid}`,
-                error,
-            );
-            return [];
-        }
     }
 
     // TODO: user permissions
@@ -20044,19 +19678,11 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                   promptArtifacts,
               )
             : [];
-
-        const memoryCitationBlocks = await this.getSlackMemoryCitationBlocks({
-            user,
-            slackPrompt,
-            agent,
-            response,
-        });
         const serviceAccountBlocks =
             await this.getSlackServiceAccountContextBlocks(slackPrompt);
 
         return {
             blocks: [
-                ...memoryCitationBlocks,
                 ...tableBlocks,
                 ...(chartBlocks?.native ?? exploreBlocks),
                 ...sqlArtifactBlocks,
@@ -22472,13 +22098,6 @@ ${lines.join('\n')}${guidanceSection}${inlinedSection}`;
                     agentUuid: promptContext?.agentUuid,
                     threadUuid: promptContext?.threadUuid,
                     promptUuid,
-                    userUuid: body.user.id,
-                });
-                this.enqueueMemoryDistillEvent({
-                    eventType: 'feedback_changed',
-                    organizationUuid: promptContext?.organizationUuid,
-                    projectUuid: promptContext?.projectUuid,
-                    threadUuid: promptContext?.threadUuid,
                     userUuid: body.user.id,
                 });
             }

@@ -289,7 +289,6 @@ const makeOrgViewerUser = (): SessionUser => ({
 
 const makeService = ({
     aiAgentModel = {},
-    aiAgentMemoryModel = {},
     aiAgentReviewClassifierModel = {},
     aiAgentReviewNotificationModel = {},
     featureFlagService = {},
@@ -310,7 +309,6 @@ const makeService = ({
     projectContextService = {},
 }: {
     aiAgentModel?: Record<string, unknown>;
-    aiAgentMemoryModel?: Record<string, unknown>;
     aiAgentReviewClassifierModel?: Record<string, unknown>;
     aiAgentReviewNotificationModel?: Record<string, unknown>;
     featureFlagService?: Record<string, unknown>;
@@ -356,12 +354,6 @@ const makeService = ({
                     },
                 ]),
             ...aiAgentModel,
-        },
-        aiAgentMemoryModel: {
-            findAdminMemoriesPaginated: vi
-                .fn()
-                .mockResolvedValue({ data: { memories: [] } }),
-            ...aiAgentMemoryModel,
         },
         aiAgentReviewClassifierModel: {
             getReviewRemediation: vi.fn().mockResolvedValue(makeRemediation()),
@@ -443,7 +435,6 @@ const makeService = ({
         },
         aiOrganizationSettingsService: {
             isAiAgentReviewsEnabled: vi.fn().mockResolvedValue(true),
-            isAiAgentMemoryEnabled: vi.fn().mockResolvedValue(true),
             ...aiOrganizationSettingsService,
         },
         projectModel: {
@@ -768,179 +759,6 @@ describe('AiAgentAdminService review access', () => {
         expect(detailResult.writebackEligibility).toEqual(
             listResult[0].writebackEligibility,
         );
-    });
-});
-
-describe('AiAgentAdminService.getAllMemories', () => {
-    it('lists memories even when AI agent memory is disabled', async () => {
-        const findAdminMemoriesPaginated = vi
-            .fn()
-            .mockResolvedValue({ data: { memories: [] } });
-        const service = makeService({
-            aiAgentMemoryModel: { findAdminMemoriesPaginated },
-            aiOrganizationSettingsService: {
-                isAiAgentMemoryEnabled: vi.fn().mockResolvedValue(false),
-            },
-        });
-
-        await expect(service.getAllMemories(makeAdminUser())).resolves.toEqual({
-            data: { memories: [] },
-        });
-        expect(findAdminMemoriesPaginated).toHaveBeenCalled();
-    });
-
-    it('rejects principals without manage access to any project', async () => {
-        const service = makeService();
-
-        await expect(
-            service.getAllMemories(makeOrgViewerUser()),
-        ).rejects.toThrow(
-            'Insufficient permissions to access AI agent features',
-        );
-    });
-
-    it('scopes project-scoped principals to their own projects', async () => {
-        const findAdminMemoriesPaginated = vi
-            .fn()
-            .mockResolvedValue({ data: { memories: [] } });
-        const service = makeService({
-            aiAgentMemoryModel: { findAdminMemoriesPaginated },
-            projectModel: {
-                getAllByOrganizationUuid: vi.fn().mockResolvedValue([
-                    { projectUuid: PROJECT_UUID, type: ProjectType.DEFAULT },
-                    {
-                        projectUuid: 'other-project-uuid',
-                        type: ProjectType.DEFAULT,
-                    },
-                ]),
-            },
-        });
-
-        await service.getAllMemories(makeProjectUser(), undefined, {
-            projectUuids: [PROJECT_UUID, 'other-project-uuid'],
-        });
-
-        expect(findAdminMemoriesPaginated).toHaveBeenCalledWith(
-            expect.objectContaining({
-                organizationUuid: ORGANIZATION_UUID,
-                filters: { projectUuids: [PROJECT_UUID] },
-            }),
-        );
-    });
-
-    it('returns an empty page without querying when the scope is empty', async () => {
-        const findAdminMemoriesPaginated = vi.fn();
-        const service = makeService({
-            aiAgentMemoryModel: { findAdminMemoriesPaginated },
-            projectModel: {
-                getAllByOrganizationUuid: vi.fn().mockResolvedValue([
-                    {
-                        projectUuid: PROJECT_UUID,
-                        type: ProjectType.DEFAULT,
-                    },
-                ]),
-            },
-        });
-
-        const result = await service.getAllMemories(
-            makeProjectUser(),
-            undefined,
-            { projectUuids: ['other-project-uuid'] },
-        );
-
-        expect(result).toEqual({ data: { memories: [] } });
-        expect(findAdminMemoriesPaginated).not.toHaveBeenCalled();
-    });
-
-    it('rejects principals whose AI admin access is only on preview or training projects', async () => {
-        const service = makeService({
-            projectModel: {
-                getAllByOrganizationUuid: vi.fn().mockResolvedValue([
-                    { projectUuid: PROJECT_UUID, type: ProjectType.PREVIEW },
-                    {
-                        projectUuid: 'other-project-uuid',
-                        type: ProjectType.TRAINING,
-                    },
-                ]),
-            },
-        });
-
-        await expect(
-            service.getAllMemories({
-                ...makeProjectUser(),
-                ability: new Ability<PossibleAbilities>([
-                    {
-                        action: 'manage',
-                        subject: 'AiAgent',
-                        conditions: { organizationUuid: ORGANIZATION_UUID },
-                    },
-                ]),
-            }),
-        ).rejects.toThrow(
-            'Insufficient permissions to access AI agent features',
-        );
-    });
-
-    it('leaves preview projects out of a project-scoped principal scope', async () => {
-        const findAdminMemoriesPaginated = vi
-            .fn()
-            .mockResolvedValue({ data: { memories: [] } });
-        const service = makeService({
-            aiAgentMemoryModel: { findAdminMemoriesPaginated },
-            projectModel: {
-                getAllByOrganizationUuid: vi.fn().mockResolvedValue([
-                    { projectUuid: PROJECT_UUID, type: ProjectType.DEFAULT },
-                    {
-                        projectUuid: 'preview-project-uuid',
-                        type: ProjectType.PREVIEW,
-                    },
-                ]),
-            },
-        });
-
-        await service.getAllMemories({
-            ...makeProjectUser(),
-            ability: new Ability<PossibleAbilities>([
-                {
-                    action: 'manage',
-                    subject: 'AiAgent',
-                    conditions: { organizationUuid: ORGANIZATION_UUID },
-                },
-            ]),
-        });
-
-        expect(findAdminMemoriesPaginated).toHaveBeenCalledWith(
-            expect.objectContaining({
-                filters: { projectUuids: [PROJECT_UUID] },
-            }),
-        );
-    });
-
-    it('passes pagination, filters and sort through for org admins', async () => {
-        const findAdminMemoriesPaginated = vi
-            .fn()
-            .mockResolvedValue({ data: { memories: [] } });
-        const service = makeService({
-            aiAgentMemoryModel: { findAdminMemoriesPaginated },
-        });
-
-        await service.getAllMemories(
-            makeAdminUser(),
-            { page: 2, pageSize: 25 },
-            { userUuids: ['user-1'], statuses: ['active'], search: 'revenue' },
-            { field: 'citedCount', direction: 'asc' },
-        );
-
-        expect(findAdminMemoriesPaginated).toHaveBeenCalledWith({
-            organizationUuid: ORGANIZATION_UUID,
-            paginateArgs: { page: 2, pageSize: 25 },
-            filters: {
-                userUuids: ['user-1'],
-                statuses: ['active'],
-                search: 'revenue',
-            },
-            sort: { field: 'citedCount', direction: 'asc' },
-        });
     });
 });
 

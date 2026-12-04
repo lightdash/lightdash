@@ -28,7 +28,6 @@ import {
     IconLock,
     IconMailForward,
     IconMessageCircle,
-    IconNotebook,
     IconPalette,
     IconPlug,
     IconPlugConnected,
@@ -615,15 +614,6 @@ export const useSettingsNavigation = (
                     exact: true,
                 });
             }
-
-            aiChildren.push({
-                label: 'Memories',
-                to: '/generalSettings/ai/memories',
-                icon: IconNotebook,
-                keywords: ['memory', 'memories', 'learned', 'knowledge'],
-                children: [],
-                exact: true,
-            });
 
             if (
                 canAccessDeepResearchSettings({

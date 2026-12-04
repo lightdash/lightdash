@@ -122,17 +122,8 @@ import { AiDataAppRestoreCard } from './DataAppBuildCard/AiDataAppRestoreCard';
 import { getDataAppRestoreItem } from './DataAppBuildCard/dataAppBuildCardState';
 import { DiffMarkdownCodeBlock } from './DiffMarkdownCodeBlock';
 import { isHiddenToolName } from './hiddenToolNames';
-import {
-    MEMORY_CITATION_ALLOWED_TAGS,
-    MEMORY_CITATION_COMPONENTS,
-} from './memoryCitationConfig';
-import {
-    MessageSourcesGrid,
-    MessageSourcesToggle,
-} from './MessageMemorySources';
 import { MessageTimingIndicator } from './MessageTimingIndicator';
 import { isContentType, rehypeAiAgentContentLinks } from './rehypeContentLinks';
-import { rehypeMemoryCitationIndices } from './rehypeMemoryCitations';
 import { rehypeNodeCitations } from './rehypeNodeCitations';
 import { requiresSnowflakeReauthentication } from './requiresSnowflakeReauthentication';
 import { StreamRecoveryAlert } from './StreamRecoveryAlert';
@@ -165,7 +156,6 @@ import {
 } from './ToolCalls/utils/toolCallGrouping';
 import { type ToolCallSummary } from './ToolCalls/utils/types';
 import { TypingDots } from './TypingDots';
-import { useMessageMemorySources } from './useMessageMemorySources';
 
 type ToolGroup = ToolCallActivityGroup & {
     kind: 'toolGroup';
@@ -413,8 +403,9 @@ const AnswerMarkdownLink: FC<ComponentProps<'a'> & ExtraProps> = ({
     );
 };
 
+const ANSWER_MARKDOWN_ALLOWED_TAGS = {};
+
 const ANSWER_MARKDOWN_COMPONENTS: StreamdownProps['components'] = {
-    ...MEMORY_CITATION_COMPONENTS,
     a: AnswerMarkdownLink,
 };
 
@@ -441,7 +432,7 @@ const AnswerMarkdown: FC<{
     <AnswerMarkdownContext.Provider value={context}>
         <AiMarkdown
             {...props}
-            allowedTags={MEMORY_CITATION_ALLOWED_TAGS}
+            allowedTags={ANSWER_MARKDOWN_ALLOWED_TAGS}
             plugins={ANSWER_MARKDOWN_PLUGINS}
             components={ANSWER_MARKDOWN_COMPONENTS}
         >
@@ -598,7 +589,6 @@ const AssistantBubbleContent: FC<{
         () =>
             [
                 rehypeAiAgentContentLinks,
-                rehypeMemoryCitationIndices,
                 [rehypeNodeCitations, { resolvedNodes }],
             ] satisfies NonNullable<StreamdownProps['rehypePlugins']>,
         [resolvedNodes],
@@ -1142,10 +1132,6 @@ export const AssistantBubble: FC<Props> = memo(
             useDisclosure(false);
         const [feedbackText, setFeedbackText] = useState('');
 
-        const sourceSlugs = useMessageMemorySources(message.message ?? '');
-        const [sourcesExpanded, { toggle: toggleSources }] =
-            useDisclosure(false);
-
         const { track } = useTracking();
         const { user } = useApp();
         const responseEventProperties = useMemo(
@@ -1570,13 +1556,6 @@ export const AssistantBubble: FC<Props> = memo(
                             </ActionIcon>
                         )}
 
-                        {sourceSlugs.length > 0 && (
-                            <MessageSourcesToggle
-                                count={sourceSlugs.length}
-                                expanded={sourcesExpanded}
-                                onToggle={toggleSources}
-                            />
-                        )}
                         {battle.isBattle && message.jevDecision && (
                             <JevDecisionIndicator
                                 decision={message.jevDecision}
@@ -1604,14 +1583,6 @@ export const AssistantBubble: FC<Props> = memo(
                             />
                         )}
                     </Group>
-                )}
-
-                {!isLoading && sourcesExpanded && sourceSlugs.length > 0 && (
-                    <MessageSourcesGrid
-                        slugs={sourceSlugs}
-                        projectUuid={projectUuid}
-                        agentUuid={agentUuid}
-                    />
                 )}
 
                 {canViewDebugInfo && (

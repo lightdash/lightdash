@@ -241,7 +241,6 @@ export type ModelManifest = {
     /** An implementation signature for these models are not available at this stage */
     releaseHighlightsModel: unknown;
     externalSourceModel: unknown;
-    aiAgentMemoryModel: unknown;
     aiAgentModel: unknown;
     homepageRecommendedActionSkipsModel: unknown;
     projectModelDocumentModel: unknown;
@@ -1304,10 +1303,6 @@ export class ModelRepository
 
     public getMobilePushNotificationModel<ModelImplT>(): ModelImplT {
         return this.getModel('mobilePushNotificationModel');
-    }
-
-    public getAiAgentMemoryModel<ModelImplT>(): ModelImplT {
-        return this.getModel('aiAgentMemoryModel');
     }
 
     public getExternalSourceModel<ModelImplT>(): ModelImplT {

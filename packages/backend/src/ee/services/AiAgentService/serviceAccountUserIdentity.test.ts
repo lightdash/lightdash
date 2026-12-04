@@ -103,7 +103,6 @@ const buildService = () => {
             ai: { copilot: {} },
         },
         aiOrganizationSettingsService: {
-            isAiAgentMemoryEnabled: vi.fn().mockResolvedValue(false),
             isAiAgentReviewsEnabled: vi.fn().mockResolvedValue(false),
         },
         orgAiCopilotConfigResolver: {
