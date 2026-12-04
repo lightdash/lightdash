@@ -36,6 +36,7 @@ import {
     getParameterReferences,
     getQueryParameterReferences,
     getReferencedParameterDefinitions,
+    getReferencedParameterName,
     getSchedulerResourceTypeAndId,
     hasChartsInDashboard,
     isComposerChartTileRequest,
@@ -1263,7 +1264,11 @@ export class DashboardService
         const definitions = tileResults.reduce<ParameterDefinitions>(
             (acc, result) => {
                 if (result.error !== null) return acc;
-                result.parameterReferences.forEach((name) => {
+                result.parameterReferences.forEach((reference) => {
+                    const name = getReferencedParameterName(
+                        reference,
+                        result.parameterDefinitions,
+                    );
                     tileUuidsByName.set(name, [
                         ...(tileUuidsByName.get(name) ?? []),
                         result.tileUuid,

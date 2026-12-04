@@ -285,6 +285,36 @@ describe('DashboardService.getChartParameters', () => {
         }
     });
 
+    it('lists a date range its tiles read as .start and .end', async () => {
+        const { service } = setup({
+            projectParameters: [
+                {
+                    name: 'period',
+                    config: {
+                        label: 'Period',
+                        type: 'date_range',
+                        default: 'inTheCurrent year',
+                    },
+                },
+            ],
+            exploreOverride: withReferences(['period.start', 'period.end'], {}),
+        });
+        const chartParameters = await service.getChartParameters(
+            account,
+            projectUuid,
+            'orders',
+        );
+        expect(chartParameters.map(({ name }) => name)).toEqual(['period']);
+        const dashboardParameters = await service.getDashboardParameters(
+            account,
+            projectUuid,
+            'dashboard',
+        );
+        expect(
+            dashboardParameters.find(({ name }) => name === 'period'),
+        ).toMatchObject({ source: 'project', tileUuids: ['chart-tile'] });
+    });
+
     it("refuses a chart the user can't view", async () => {
         const { service } = setup();
         await expect(
