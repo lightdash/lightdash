@@ -1,3 +1,15 @@
+# [3.520.0](https://github.com/lightdash/lightdash/compare/3.519.0...3.520.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **frontend:** stop Intercom console warnings when Intercom is not configured ([#34140](https://github.com/lightdash/lightdash/issues/34140)) ([f37cffa](https://github.com/lightdash/lightdash/commit/f37cffa9b604ac39d76856aa8f4894bced00e27c))
+
+
+### Features
+
+* **databricks:** project-level OAuth client for user sign-in ([#34139](https://github.com/lightdash/lightdash/issues/34139)) ([a18803e](https://github.com/lightdash/lightdash/commit/a18803e0cf36e2de82d0ab749bb25780d71a7f0b))
+
 # [3.519.0](https://github.com/lightdash/lightdash/compare/3.518.6...3.519.0) (2026-12-04)
 
 

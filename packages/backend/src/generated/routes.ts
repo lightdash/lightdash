@@ -60704,6 +60704,7 @@ const models: TsoaRoute.Models = {
                     ],
                 },
                 requireUserCredentials: { dataType: 'boolean' },
+                userOauthClientId: { dataType: 'string' },
                 oauthClientSecret: { dataType: 'string' },
                 oauthClientId: { dataType: 'string' },
                 token: { dataType: 'string' },
@@ -62053,6 +62054,13 @@ const models: TsoaRoute.Models = {
                     },
                     serverHostName: { dataType: 'string', required: true },
                     httpPath: { dataType: 'string', required: true },
+                    userOauthClientId: {
+                        dataType: 'union',
+                        subSchemas: [
+                            { dataType: 'string' },
+                            { dataType: 'undefined' },
+                        ],
+                    },
                     compute: {
                         dataType: 'union',
                         subSchemas: [
