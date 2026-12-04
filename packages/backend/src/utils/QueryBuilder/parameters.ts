@@ -223,6 +223,7 @@ export const safeReplaceParametersWithTypes = ({
     sqlBuilder,
     wrapChar,
     fieldsContext,
+    dateRangePartKeys,
 }: {
     sql: string;
     parameterValuesMap: ParametersValuesMap;
@@ -230,6 +231,7 @@ export const safeReplaceParametersWithTypes = ({
     sqlBuilder: WarehouseSqlBuilder;
     wrapChar?: string;
     fieldsContext?: FieldsContext;
+    dateRangePartKeys?: string[];
 }) => {
     const { escapeString } = withValuesMarkedAsData(sqlBuilder);
 
@@ -241,6 +243,7 @@ export const safeReplaceParametersWithTypes = ({
         parameterValuesMap,
         fieldsContext,
         sqlBuilder.escapeString.bind(sqlBuilder),
+        new Set(dateRangePartKeys),
     );
 
     const allowEmptyKeys = getEmptyReservedKeys(parameterValuesMap);

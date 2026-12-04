@@ -708,6 +708,47 @@ describe('QueryComposer date_range parameters', () => {
         );
     });
 
+    it('keeps a project range out of the top-level Liquid names', () => {
+        const liquidExplore = {
+            ...explore,
+            tables: {
+                ...explore.tables,
+                table1: {
+                    ...explore.tables.table1,
+                    dimensions: {
+                        ...explore.tables.table1.dimensions,
+                        dim1: {
+                            ...explore.tables.table1.dimensions.dim1,
+                            compiledSql:
+                                '{% if ld.parameters.start %}0{% else %}"table1".dim1{% endif %}',
+                        },
+                    },
+                },
+            },
+        };
+        const { query } = new QueryComposer(
+            { metricQuery, pivotConfiguration: undefined },
+            {
+                ...CONTEXT,
+                explore: liquidExplore,
+                availableParameterDefinitions: {
+                    period: { label: 'Period', type: 'date_range' },
+                },
+                parameters: {
+                    period: {
+                        operator: FilterOperator.IN_THE_PAST,
+                        values: [14],
+                        settings: {
+                            unitOfTime: UnitOfTime.days,
+                            completed: false,
+                        },
+                    },
+                },
+            },
+        ).compile();
+        expect(query).toContain('"table1".dim1 AS "table1_dim1"');
+    });
+
     it('reports the range itself as a used parameter', () => {
         const period: DateRangeParameterValue = {
             operator: FilterOperator.IN_THE_CURRENT,

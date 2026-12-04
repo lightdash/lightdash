@@ -223,6 +223,9 @@ export class QueryComposer {
             timezone,
             parameters: parametersWithReserved,
             parameterDefinitions: parameterDefinitionsWithReserved,
+            dateRangePartKeys: Object.keys(dateRanges.parameters).filter(
+                (key) => !(key in (parameters ?? {})),
+            ),
             pivotConfiguration,
             pivotDimensions,
             continueOnError,

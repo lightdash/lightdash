@@ -83,6 +83,8 @@ export const buildLiquidContext = (
     parameterValuesMap: Record<string, ParameterValue>,
     fieldsContext?: FieldsContext,
     escapeString?: (value: string) => string,
+    // A project range's `.start`/`.end`: nested only, never a short name
+    dateRangePartKeys: ReadonlySet<string> = new Set(),
 ): {
     ld: {
         parameters: LiquidParameters;
@@ -124,7 +126,9 @@ export const buildLiquidContext = (
                 };
                 parameters[tableName] = tableParameters;
             } else if (shortName !== key) {
-                parameters[shortName] = escapedValue;
+                if (!dateRangePartKeys.has(key)) {
+                    parameters[shortName] = escapedValue;
+                }
 
                 const [tableName, paramName] = parts;
                 const existing = parameters[tableName];
@@ -195,6 +199,7 @@ export const renderLiquidSql = (
     parameterValuesMap: Record<string, ParameterValue>,
     fieldsContext?: FieldsContext,
     escapeString?: (value: string) => string,
+    dateRangePartKeys?: ReadonlySet<string>,
 ): string => {
     // Only process SQL that contains Lightdash parameter or field references in Liquid tags.
     // This avoids accidentally processing unrelated {% %} syntax.
@@ -207,6 +212,7 @@ export const renderLiquidSql = (
             parameterValuesMap,
             fieldsContext,
             escapeString,
+            dateRangePartKeys,
         );
         // `$\0{` sets the template's own references apart from any `${` that
         // Liquid emits from a value, which must stay data.
