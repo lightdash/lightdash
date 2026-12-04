@@ -549,7 +549,7 @@ const BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN =
 // Matched against DuckDB's parse tree. These open paths, run SQL held in a
 // string, or write log files. `histogram` is also an aggregate, which stays.
 const BLOCKED_DUCKLAKE_FUNCTION_PATTERN =
-    /"function_name":"(?:sqlite_\w+|postgres_\w+|read_(?:blob|csv(?:_auto)?|duckdb|(?:nd)?json(?:_auto|_objects(?:_auto)?)?|parquet|text)|parquet_(?:scan|schema|bloom_probe|\w*metadata)|sniff_csv|glob|ducklake_add_data_files|query(?:_table)?|json_(?:execute_serialized_sql|serialize_plan)|enable_(?:logging|profiling)|histogram_values)"|"function":\{[^{}]*"function_name":"histogram"/i;
+    /"function_name":"(?:sqlite_(?:scan|query|attach)|postgres_(?:scan(?:_pushdown)?|query|execute|attach|configure_pool)|read_(?:blob|csv(?:_auto)?|duckdb|(?:nd)?json(?:_auto|_objects(?:_auto)?)?|parquet|text)|parquet_(?:scan|schema|bloom_probe|\w*metadata)|sniff_csv|glob|ducklake_add_data_files|query(?:_table)?|json_(?:execute_serialized_sql|serialize_plan)|enable_(?:logging|profiling)|histogram_values)"|"function":\{[^{}]*"function_name":"histogram"/i;
 
 // Schema, name and catalog of each table in DuckDB's parse tree
 const PARSED_TABLE_PATTERN =
@@ -557,7 +557,7 @@ const PARSED_TABLE_PATTERN =
 
 // Names that DuckDB opens as a file when no table has them
 const FILE_TABLE_NAME_PATTERN =
-    /^(?:\w+:)?\/|\.(?:csv|tsv|json|jsonl|ndjson|parquet|xlsx|db|ddb|duckdb)\b/i;
+    /^(?:\w+:)?\/|\.(?:csv|tsv|json|jsonl|ndjson|parquet|xlsx|db|ddb|duckdb)(?:\.(?:gz|zst))?(?:\?|$)/i;
 
 const BLOCKED_USER_SQL_FILE_TABLE_PATTERN = /\b(?:from|join)\s+'[^']*'/i;
 

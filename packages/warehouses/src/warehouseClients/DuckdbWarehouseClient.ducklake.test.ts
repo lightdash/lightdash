@@ -87,6 +87,9 @@ describe('DuckLake sessions', () => {
         const attach = (target: string) => [
             `ATTACH 'ducklake:${target}' AS lake (DATA_PATH '${directory}/data', DATA_INLINING_ROW_LIMIT 0)`,
             'CREATE TABLE lake.orders AS SELECT * FROM (VALUES (1), (2)) t(n)',
+            'CREATE SCHEMA lake.raw',
+            'CREATE TABLE lake.raw.json AS SELECT 1 AS n',
+            'CREATE MACRO lake.postgres_cents_to_usd(x) AS x / 100',
             'DETACH lake',
         ];
         await write([
@@ -175,11 +178,19 @@ describe('DuckLake sessions', () => {
         ).rejects.toThrow(/function that is not allowed/);
     });
 
-    it('allows aggregates that share a name with a file function', async () => {
+    it.each([
+        ['an aggregate', 'SELECT cardinality(histogram(n)) FROM lake.orders'],
+        ['a macro', 'SELECT lake.postgres_cents_to_usd(n) FROM lake.orders'],
+        [
+            'a CTE',
+            'WITH "orders.json-new" AS (FROM lake.orders) FROM "orders.json-new"',
+        ],
+        ['a table', 'SELECT * FROM lake.raw.json'],
+    ])('allows %s with a name that looks like a file', async (_kind, sql) => {
         const { rows } = await createClient(
             DucklakeCatalogType.SQLITE,
-        ).runQuery('SELECT cardinality(histogram(n)) AS n FROM lake.orders');
-        expect(Number(rows[0].n)).toBe(2);
+        ).runQuery(sql);
+        expect(rows.length).toBeGreaterThan(0);
     });
 
     it('takes storage settings from the project, not the path', async () => {
