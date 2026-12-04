@@ -1,0 +1,5 @@
+parameters:
+  refund_floor:
+    label: Refund floor
+    default: "0"
+    options: ["0", "10"]

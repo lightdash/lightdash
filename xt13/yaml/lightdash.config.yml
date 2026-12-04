@@ -1,0 +1,5 @@
+parameters:
+  yaml_method:
+    label: Payment method
+    default: credit_card
+    options: [credit_card, coupon, bank_transfer, gift_card]

@@ -1,0 +1,10 @@
+name: xt13_second
+version: '1.0.0'
+config-version: 2
+profile: xt13_second
+model-paths: ['models']
+target-path: target
+models:
+  xt13_second:
+    +materialized: view
+    +schema: xt13b

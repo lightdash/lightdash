@@ -1,0 +1,10 @@
+name: xt13_shop
+version: '1.0.0'
+config-version: 2
+profile: xt13_shop
+model-paths: ['models']
+target-path: target
+models:
+  xt13_shop:
+    +materialized: view
+    +schema: xt13

@@ -1,0 +1,23 @@
+version: 2
+models:
+  - name: xt13_refunds
+    meta:
+      joins:
+        - join: xt13_orders
+          sql_on: ${xt13_refunds.order_id} = ${xt13_orders.order_id}
+          relationship: one-to-one
+    columns:
+      - name: order_id
+        data_type: integer
+      - name: amount
+        data_type: numeric
+        meta:
+          metrics:
+            refunded:
+              type: sum
+  - name: xt13_customers
+    columns:
+      - name: customer_id
+        data_type: integer
+      - name: first_name
+        data_type: text

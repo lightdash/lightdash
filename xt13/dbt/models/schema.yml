@@ -1,0 +1,84 @@
+version: 2
+models:
+  - name: xt13_orders
+    description: Orders of the shop.
+    meta:
+      primary_key: order_id
+      group_label: Sales
+      joins:
+        - join: xt13_customers
+          sql_on: ${xt13_orders.customer_id} = ${xt13_customers.customer_id}
+          relationship: many-to-one
+      metrics:
+        orders_in_selected_status:
+          type: count_distinct
+          sql: CASE WHEN ${TABLE}.status = ${lightdash.parameters.order_status} THEN ${TABLE}.order_id END
+          label: Orders in selected status
+    columns:
+      - name: order_id
+        data_type: integer
+        meta:
+          metrics:
+            order_count:
+              type: count_distinct
+              spotlight:
+                categories: [finance]
+      - name: customer_id
+        data_type: integer
+      - name: order_date
+        data_type: date
+        meta:
+          dimension:
+            type: date
+            time_intervals: [DAY, MONTH, YEAR]
+      - name: status
+        data_type: text
+      - name: amount
+        data_type: numeric
+        meta:
+          metrics:
+            total_amount:
+              type: sum
+              round: 2
+            average_amount:
+              type: average
+              round: 2
+  - name: xt13_customers
+    description: Customers of the shop.
+    meta:
+      primary_key: customer_id
+    columns:
+      - name: customer_id
+        data_type: integer
+        meta:
+          metrics:
+            customer_count:
+              type: count_distinct
+      - name: first_name
+        data_type: text
+      - name: last_name
+        data_type: text
+      - name: created
+        data_type: timestamp
+  - name: xt13_payments
+    description: Payments of the shop.
+    meta:
+      primary_key: payment_id
+      joins:
+        - join: xt13_orders
+          sql_on: ${xt13_payments.order_id} = ${xt13_orders.order_id}
+          relationship: many-to-one
+    columns:
+      - name: payment_id
+        data_type: integer
+      - name: order_id
+        data_type: integer
+      - name: payment_method
+        data_type: text
+      - name: amount
+        data_type: numeric
+        meta:
+          metrics:
+            total_paid:
+              type: sum
+              round: 2

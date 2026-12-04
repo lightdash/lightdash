@@ -1,0 +1,26 @@
+type: model
+name: xt13y_orders
+label: Yaml orders
+sql_from: jaffle.orders
+primary_key: order_id
+metrics:
+  order_count:
+    type: count_distinct
+    sql: ${order_id}
+  total_amount:
+    type: sum
+    sql: ${amount}
+    round: 2
+dimensions:
+  - name: order_id
+    type: number
+    sql: ${TABLE}.order_id
+  - name: status
+    type: string
+    sql: ${TABLE}.status
+  - name: order_date
+    type: date
+    sql: ${TABLE}.order_date
+  - name: amount
+    type: number
+    sql: ${TABLE}.amount

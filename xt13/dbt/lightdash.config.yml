@@ -1,0 +1,19 @@
+spotlight:
+  default_visibility: show
+  categories:
+    finance:
+      label: Finance
+      color: green
+parameters:
+  order_status:
+    label: Order status
+    description: Status used by the metric Orders in selected status
+    default: completed
+    options:
+      - completed
+      - shipped
+      - returned
+      - placed
+      - return_pending
+defaults:
+  case_sensitive: false

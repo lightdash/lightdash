@@ -1,0 +1,30 @@
+type: model
+name: xt13y_payments
+label: Yaml payments
+sql_from: jaffle.payments
+primary_key: payment_id
+joins:
+  - join: xt13y_orders
+    sql_on: ${xt13y_payments.order_id} = ${xt13y_orders.order_id}
+    relationship: many-to-one
+metrics:
+  total_paid:
+    type: sum
+    sql: ${amount}
+    round: 2
+  paid_with_selected_method:
+    type: sum
+    sql: CASE WHEN ${payment_method} = ${lightdash.parameters.yaml_method} THEN ${amount} END
+dimensions:
+  - name: payment_id
+    type: number
+    sql: ${TABLE}.payment_id
+  - name: order_id
+    type: number
+    sql: ${TABLE}.order_id
+  - name: payment_method
+    type: string
+    sql: ${TABLE}.payment_method
+  - name: amount
+    type: number
+    sql: ${TABLE}.amount
