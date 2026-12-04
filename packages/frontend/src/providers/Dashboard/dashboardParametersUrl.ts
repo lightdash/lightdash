@@ -1,4 +1,5 @@
 import {
+    isValidParameterValueForDefinition,
     type DashboardParameterControl,
     type DashboardParameters,
     type ParametersValuesMap,
@@ -6,7 +7,17 @@ import {
 } from '@lightdash/common';
 import { isEqual } from 'es-toolkit/compat';
 
+const isDateRangeValue = (value: unknown): boolean =>
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    isValidParameterValueForDefinition(
+        { label: '', type: 'date_range' },
+        value,
+    );
+
 const isParameterValue = (value: unknown): value is ParameterValue => {
+    if (isDateRangeValue(value)) return true;
     if (typeof value === 'string') return true;
     if (typeof value === 'number') return Number.isFinite(value);
     if (!Array.isArray(value)) return false;
