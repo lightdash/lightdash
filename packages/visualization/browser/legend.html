@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <title>Legend layout harness</title>
+        <style>
+            body {
+                margin: 0;
+                font-family: Inter, sans-serif;
+            }
+            main {
+                display: flex;
+                flex-wrap: wrap;
+                align-items: flex-start;
+                gap: 16px;
+                padding: 16px;
+            }
+            section {
+                border: 1px solid #d0d0d5;
+                border-radius: 6px;
+            }
+            h2 {
+                margin: 8px;
+                font-size: 12px;
+                font-weight: 500;
+            }
+        </style>
+    </head>
+    <body>
+        <main id="cases"></main>
+        <script type="module" src="./legendHarness.ts"></script>
+    </body>
+</html>

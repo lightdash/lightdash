@@ -418,6 +418,7 @@ export const buildChart = (
                         options.legendSelection ??
                         config.eChartsConfig.legend?.selected,
                     chartWidth: size.width,
+                    chartHeight: size.height,
                 }) as EChartsOption | undefined,
             );
         }

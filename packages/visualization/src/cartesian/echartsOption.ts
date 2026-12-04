@@ -1588,6 +1588,136 @@ const calculateWidthText = (text: string | undefined): number => {
     return width;
 };
 
+const isCartesianLegendShown = (
+    legend: EchartsLegend | undefined,
+    series: EChartsSeries[],
+): boolean => {
+    const legendConfig = removeEmptyProperties(legend);
+    if (!legendConfig) return series.length > 1;
+    return 'show' in legendConfig ? legendConfig.show !== false : true;
+};
+
+/** Gap kept between a top legend and the plot. */
+const LEGEND_GRID_GAP = 16;
+/** Extra gap so a bottom legend does not read as part of the axis title. */
+const LEGEND_AXIS_TITLE_GAP = 8;
+/** A wrapped legend taking more of the chart height than this scrolls instead. */
+const MAX_WRAPPED_LEGEND_HEIGHT_RATIO = 0.25;
+
+/** A legend offset in px; null when it is not a px value (e.g. '10%'). */
+const parseLegendOffset = (value: unknown): number | null => {
+    if (value === undefined || value === 'auto') return 0;
+    if (typeof value === 'number') return value;
+    if (typeof value !== 'string') return null;
+    const match = value.trim().match(/^(\d+(?:\.\d+)?)(px)?$/);
+    return match ? Number(match[1]) : null;
+};
+
+const isLegendOffsetSet = (value: unknown): boolean =>
+    value !== undefined && value !== 'auto';
+
+export type HorizontalLegendLayout = {
+    edge: 'top' | 'bottom';
+    /** Px from the chart edge to the far side of the legend. */
+    size: number;
+    /** A wrapped legend too tall to keep, drawn scrolling instead. */
+    forceScroll: boolean;
+};
+
+/**
+ * Where a horizontal chart-area legend sits and how tall it draws. Null when
+ * the legend is vertical, outside, or positioned with non-px offsets.
+ */
+export const getHorizontalLegendLayout = (
+    legend: MergedLegendSettings,
+    legendStyle: Pick<
+        LegendStyle,
+        'itemWidth' | 'itemHeight' | 'itemGap' | 'textStyle'
+    >,
+    labels: string[],
+    chartSize: { width: number; height: number } | null,
+): HorizontalLegendLayout | null => {
+    if (legend.orient !== 'horizontal') return null;
+
+    const edge =
+        isLegendOffsetSet(legend.bottom) && !isLegendOffsetSet(legend.top)
+            ? 'bottom'
+            : 'top';
+    const offset = parseLegendOffset(legend[edge]);
+    if (offset === null) return null;
+
+    const sizeOf = (rows: number) =>
+        Math.ceil(
+            offset +
+                ECHARTS_LEGEND_BOX_PADDING +
+                rows * legendStyle.itemHeight +
+                (rows - 1) * legendStyle.itemGap,
+        );
+
+    // ECharts wraps unless told to scroll. Without a size the rows cannot
+    // be counted: reserve one, as before
+    if (legend.type === 'scroll' || chartSize === null) {
+        return { edge, size: sizeOf(1), forceScroll: false };
+    }
+
+    const [, paddingRight = 0, , paddingLeft = 0] =
+        legendStyle.textStyle.padding;
+    const maxWidth =
+        chartSize.width -
+        ECHARTS_LEGEND_BOX_PADDING -
+        (parseLegendOffset(legend.left) ?? 0) -
+        (parseLegendOffset(legend.right) ?? 0);
+    let rows = 1;
+    let x = 0;
+    for (const label of labels) {
+        const itemWidth =
+            legendStyle.itemWidth +
+            ECHARTS_LEGEND_ICON_LABEL_GAP +
+            paddingLeft +
+            paddingRight +
+            calculateWidthText(label);
+        if (x > 0 && x + itemWidth > maxWidth) {
+            rows += 1;
+            x = 0;
+        }
+        x += itemWidth + legendStyle.itemGap;
+    }
+
+    return rows > 1 &&
+        sizeOf(rows) > chartSize.height * MAX_WRAPPED_LEGEND_HEIGHT_RATIO
+        ? { edge, size: sizeOf(1), forceScroll: true }
+        : { edge, size: sizeOf(rows), forceScroll: false };
+};
+
+/** Makes room in the grid for the legend, on the edge the legend sits on. */
+export const applyLegendSpaceToGrid = (
+    grid: GridLike,
+    layout: HorizontalLegendLayout | null,
+    isLegendShown: boolean,
+    userGrid?: { top?: string; bottom?: string },
+): GridLike => {
+    if (!isLegendShown) return grid;
+    if (layout?.edge === 'bottom') {
+        return userGrid?.bottom === undefined && isPxValue(grid.bottom)
+            ? {
+                  ...grid,
+                  bottom: addPx(
+                      grid.bottom,
+                      layout.size + LEGEND_AXIS_TITLE_GAP,
+                  ),
+              }
+            : grid;
+    }
+    if (userGrid?.top !== undefined || !isPxValue(grid.top)) return grid;
+    const spacing = layout
+        ? Math.max(
+              legendTopSpacing,
+              layout.size + LEGEND_GRID_GAP - parseInt(defaultGrid.top, 10),
+          )
+        : legendTopSpacing;
+    return { ...grid, top: addPx(grid.top, spacing) };
+};
+
 const getLongestLabel = ({
     rows = [],
     axisId,
@@ -3364,13 +3494,15 @@ export type CartesianEchartsOptionInput = VisualizationContextInput & {
     theme: VisualizationTheme;
     /** Legend entries the viewer toggled off, by series name. */
     legendSelected?: LegendValues;
-    /** Rendered width in px, for outside legend label truncation. */
+    /** Rendered width in px, for outside legend label truncation and wrapped legend rows. */
     chartWidth?: number | null;
+    /** Rendered height in px, to cap how much of the chart a wrapped legend takes. */
+    chartHeight?: number | null;
 };
 
 export type CartesianChartDataInput = Omit<
     CartesianEchartsOptionInput,
-    'legendSelected' | 'chartWidth'
+    'legendSelected' | 'chartWidth' | 'chartHeight'
 >;
 
 const buildCartesianChartBase = ({
@@ -4331,17 +4463,10 @@ export const buildCartesianLegendState = (
         const legendConfig = removeEmptyProperties(
             validCartesianConfig?.eChartsConfig.legend,
         );
-        const isLegendShown = legendConfig
-            ? 'show' in legendConfig
-                ? legendConfig.show !== false
-                : true
-            : series.length > 1;
-
-        const hasExplicitTop =
-            validCartesianConfig?.eChartsConfig.grid?.top !== undefined;
-        if (isLegendShown && !hasExplicitTop && isPxValue(grid.top)) {
-            grid.top = addPx(grid.top, legendTopSpacing);
-        }
+        const isLegendShown = isCartesianLegendShown(
+            validCartesianConfig?.eChartsConfig.legend,
+            series,
+        );
 
         const gridWithPlacement = applyLegendPlacementToGrid(
             grid,
@@ -4553,8 +4678,9 @@ export const buildCartesianLegendState = (
 export type CartesianLegendState = ReturnType<typeof buildCartesianLegendState>;
 
 /**
- * Stage 3: the legend component and the final option. The chart width only
- * sizes outside-legend labels, so a resize re-runs this stage alone.
+ * Stage 3: the legend component, the room the grid leaves it, and the final
+ * option. The chart size only sizes the legend, so a resize re-runs this
+ * stage alone.
  */
 export const buildCartesianEchartsOptionFromData = (
     {
@@ -4568,8 +4694,13 @@ export const buildCartesianEchartsOptionFromData = (
     }: CartesianLegendState,
     {
         chartWidth = null,
+        chartHeight = null,
         now = new Date(),
-    }: { chartWidth?: number | null; now?: Date } = {},
+    }: {
+        chartWidth?: number | null;
+        chartHeight?: number | null;
+        now?: Date;
+    } = {},
 ) => {
     const {
         validCartesianConfig,
@@ -4584,7 +4715,7 @@ export const buildCartesianEchartsOptionFromData = (
 
     const legendLabelTooltipStyle = getLegendLabelTooltipStyle(theme);
 
-    const legendConfigWithInstructionsTooltip = (() => {
+    const legendAndGrid = (() => {
         // Use line icon only for line/area charts, otherwise use square with border radius
         const hasOnlyLineCharts = series.every(
             (s) =>
@@ -4614,11 +4745,44 @@ export const buildCartesianEchartsOptionFromData = (
             outsideLabelWidth,
         );
 
-        return composeLegendConfig(
+        const legendLabels = [
+            ...new Set(
+                series.flatMap((s) => {
+                    const name = s.name || s.dimensions?.[1]?.displayName;
+                    return typeof name === 'string' && name ? [name] : [];
+                }),
+            ),
+        ];
+        const layout = getHorizontalLegendLayout(
             mergedLegendConfig,
             legendStyle,
-            legendLabelTooltipStyle,
+            legendLabels,
+            chartWidth !== null &&
+                chartHeight !== null &&
+                chartWidth > 0 &&
+                chartHeight > 0
+                ? { width: chartWidth, height: chartHeight }
+                : null,
         );
+
+        return {
+            legend: composeLegendConfig(
+                layout?.forceScroll
+                    ? { ...mergedLegendConfig, type: 'scroll' }
+                    : mergedLegendConfig,
+                legendStyle,
+                legendLabelTooltipStyle,
+            ),
+            grid: applyLegendSpaceToGrid(
+                currentGrid,
+                layout,
+                isCartesianLegendShown(
+                    validCartesianConfig?.eChartsConfig.legend,
+                    series,
+                ),
+                validCartesianConfig?.eChartsConfig.grid,
+            ),
+        };
     })();
 
     const eChartsOptions = (() => {
@@ -4675,13 +4839,13 @@ export const buildCartesianEchartsOptionFromData = (
             useUTC: true,
             series: incompletePeriod.series,
             animation,
-            legend: legendConfigWithInstructionsTooltip,
+            legend: legendAndGrid.legend,
             dataset: {
                 id: 'lightdashResults',
                 source: incompletePeriod.rows,
             },
             tooltip: incompletePeriod.tooltip,
-            grid: currentGrid,
+            grid: legendAndGrid.grid,
             textStyle: {
                 fontFamily: sanitizeEchartsFontFamily(theme.chartFont),
             },
@@ -4734,6 +4898,7 @@ export const buildCartesianEchartsOptionFromData = (
 export const buildCartesianEchartsOption = ({
     legendSelected,
     chartWidth,
+    chartHeight,
     ...input
 }: CartesianEchartsOptionInput) =>
     buildCartesianEchartsOptionFromData(
@@ -4741,7 +4906,7 @@ export const buildCartesianEchartsOption = ({
             buildCartesianChartData(input),
             legendSelected,
         ),
-        { chartWidth },
+        { chartWidth, chartHeight },
     );
 
 export type CartesianEchartsOption = NonNullable<
