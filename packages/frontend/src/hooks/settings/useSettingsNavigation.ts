@@ -2,6 +2,7 @@ import { subject } from '@casl/ability';
 import { AGENT_IDENTITY_SETTINGS_PATH, LightdashMode } from '@lightdash/common';
 import {
     IconApps,
+    IconBell,
     IconBolt,
     IconBook2,
     IconBroadcast,
@@ -420,6 +421,31 @@ export const useSettingsNavigation = (
                     exact: true,
                 });
             }
+        }
+
+        if (
+            ability?.can(
+                'manage',
+                subject('Organization', {
+                    organizationUuid: organization?.organizationUuid,
+                }),
+            )
+        ) {
+            organizationItems.push({
+                label: 'Notifications',
+                to: '/generalSettings/organizationNotifications',
+                icon: IconBell,
+                keywords: [
+                    'organization',
+                    'everyone',
+                    'email',
+                    'comments',
+                    'mentions',
+                    'alerts',
+                ],
+                children: [],
+                exact: true,
+            });
         }
 
         if (ability?.can('manage', 'Organization')) {
