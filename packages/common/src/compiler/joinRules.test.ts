@@ -187,11 +187,11 @@ describe('bare join names across sources', () => {
 
         expect(explore.joinedTables).toEqual([]);
         expect(explore.warnings).toEqual([
-            {
+            expect.objectContaining({
                 type: InlineErrorType.MISSING_TABLE,
                 message:
                     'Join "customers" to table "customers" was skipped because source "billing" inventory is unavailable.',
-            },
+            }),
         ]);
     });
 
@@ -213,7 +213,7 @@ describe('bare join names across sources', () => {
         ]);
     });
 
-    it('lets another source take the plain name when its holder no longer has the model', async () => {
+    it('skips the join when the source that holds the plain explore name no longer has the model', async () => {
         const orders = joining('sales', 'customers');
         const explores = await compile(
             [orders, node('crm', 'customers'), node('billing', 'invoices')],
@@ -221,7 +221,33 @@ describe('bare join names across sources', () => {
         );
         const explore = exploreOf(explores, orders);
 
-        expect(joinedModel(explore)).toBe('model.crm_pkg.customers');
+        expect(explore.joinedTables).toEqual([]);
+        expect(explore.warnings).toEqual([
+            {
+                type: InlineErrorType.MISSING_TABLE,
+                message: expect.stringMatching(
+                    /^Join "customers" to table "billing__customers" was skipped because the model is not available in this project\./,
+                ),
+            },
+        ]);
+    });
+
+    it('skips the join when the joining source holds the plain explore name and no longer has the model', async () => {
+        const orders = joining('sales', 'customers');
+        const explores = await compile([orders, node('crm', 'customers')], {
+            plainExploreNameOwners: owners([['customers', 'sales']]),
+        });
+        const explore = exploreOf(explores, orders);
+
+        expect(explore.joinedTables).toEqual([]);
+        expect(explore.warnings).toEqual([
+            {
+                type: InlineErrorType.MISSING_TABLE,
+                message: expect.stringMatching(
+                    /^Join "customers" to table "sales__customers" was skipped because the model is not available in this project\./,
+                ),
+            },
+        ]);
     });
 
     it('keeps the ambiguous refusal without plain name owners', async () => {
@@ -271,11 +297,11 @@ describe('bare join names across sources', () => {
 
         expect(explore.joinedTables).toEqual([]);
         expect(explore.warnings).toEqual([
-            {
+            expect.objectContaining({
                 type: InlineErrorType.MISSING_TABLE,
                 message:
                     'Join "payments" to table "payments" was skipped because no source that Lightdash can read has the model, and Lightdash cannot read the models of these sources: cli_a, cli_b.',
-            },
+            }),
         ]);
     });
 
@@ -289,11 +315,11 @@ describe('bare join names across sources', () => {
 
         expect(explore.joinedTables).toEqual([]);
         expect(explore.warnings).toEqual([
-            {
+            expect.objectContaining({
                 type: InlineErrorType.MISSING_TABLE,
                 message:
                     'Join "customers" to table "customers" was skipped because the bare model name can also match a model in these sources, whose models Lightdash cannot read: cli_a. Use one of: crm__customers.',
-            },
+            }),
         ]);
     });
 

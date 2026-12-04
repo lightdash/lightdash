@@ -1985,13 +1985,48 @@ describe('join rules across connections when sources compile individually', () =
         orders.forEach((explore) => {
             expect(explore.joinedTables).toEqual([]);
             expect(explore.warnings).toEqual([
-                {
+                expect.objectContaining({
                     type: InlineErrorType.MISSING_TABLE,
                     message:
                         'Join "target" to table "shared__calendar" was skipped because source "shared" inventory is unavailable.',
-                },
+                }),
             ]);
         });
+    });
+
+    it('records the join skipped for a source that failed on another connection', async () => {
+        const { h, input } = setUp({
+            orders: ordersJoining('calendar', 'shared__calendar'),
+            failing: ['shared'],
+            owners: [['calendar', 'shared']],
+        });
+
+        const orders = await compiledOrders(h, input);
+
+        expect(orders.map((explore) => explore.warnings)).toEqual([
+            [
+                expect.objectContaining({
+                    skippedJoin: {
+                        alias: 'target',
+                        modelName: 'calendar',
+                        sources: [
+                            { sourceUuid: 'shared-uuid', sourceName: 'shared' },
+                        ],
+                    },
+                }),
+            ],
+            [
+                expect.objectContaining({
+                    skippedJoin: {
+                        alias: 'target',
+                        modelName: 'calendar',
+                        sources: [
+                            { sourceUuid: 'shared-uuid', sourceName: 'shared' },
+                        ],
+                    },
+                }),
+            ],
+        ]);
     });
 
     it('gives the models of a source alone on its connection its source name', async () => {

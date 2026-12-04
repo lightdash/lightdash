@@ -4,6 +4,7 @@ import {
     type CompiledTable,
     type Explore,
     type ExploreError,
+    type InlineError,
 } from '@lightdash/common';
 import knex from 'knex';
 import { getTracker, MockClient, type Tracker } from 'knex-mock-client';
@@ -15,9 +16,14 @@ import {
     planKeptJoiningExplores,
 } from './exploresJoiningFailedSources';
 
-const table = (name: string, dbtSourceUuid?: string): CompiledTable =>
+const table = (
+    name: string,
+    dbtSourceUuid?: string,
+    originalName?: string,
+): CompiledTable =>
     ({
         name,
+        ...(originalName !== undefined ? { originalName } : {}),
         dbtSourceUuid,
         dimensions: {},
         metrics: {},
@@ -25,8 +31,8 @@ const table = (name: string, dbtSourceUuid?: string): CompiledTable =>
 
 const explore = (
     name: string,
-    joins: { table: string; sourceUuid: string }[],
-    warnings: string[] = [],
+    joins: { table: string; sourceUuid: string; modelName?: string }[],
+    warnings: (string | InlineError)[] = [],
 ): Explore =>
     ({
         name,
@@ -42,23 +48,36 @@ const explore = (
             [name, table(name, 'source-b-uuid')],
             ...joins.map((join) => [
                 join.table,
-                table(join.table, join.sourceUuid),
+                table(join.table, join.sourceUuid, join.modelName),
             ]),
         ]),
         targetDatabase: 'postgres',
         ...(warnings.length > 0
             ? {
-                  warnings: warnings.map((message) => ({
-                      type: InlineErrorType.MISSING_TABLE,
-                      message,
-                  })),
+                  warnings: warnings.map((warning) =>
+                      typeof warning === 'string'
+                          ? {
+                                type: InlineErrorType.MISSING_TABLE,
+                                message: warning,
+                            }
+                          : warning,
+                  ),
               }
             : {}),
     }) as Explore;
 
 const failedA = { sourceUuid: 'source-a-uuid', sourceName: 'dbt_project' };
-const skippedOrders =
-    'Join "orders" to table "orders" was skipped because source "dbt_project" inventory is unavailable.';
+const skippedJoin = (
+    alias: string,
+    modelName: string,
+    sources: { sourceUuid: string; sourceName: string }[],
+    tableName = modelName,
+): InlineError => ({
+    type: InlineErrorType.MISSING_TABLE,
+    message: `Join "${alias}" to table "${tableName}" was skipped because source "${sources[0].sourceName}" inventory is unavailable.`,
+    skippedJoin: { alias, modelName, sources },
+});
+const skippedOrders = skippedJoin('orders', 'orders', [failedA]);
 
 describe('exploresJoiningFailedSources', () => {
     test('keeps the saved explore when its join into a failed source is skipped', () => {
@@ -115,6 +134,124 @@ describe('exploresJoiningFailedSources', () => {
         ]);
     });
 
+    test('uses the new explore when the saved explore joins another model of the failed source', () => {
+        const failedB = { sourceUuid: 'source-b2-uuid', sourceName: 'billing' };
+        expect(
+            exploresToKeepForFailedJoins({
+                compiled: [
+                    explore(
+                        'payments',
+                        [],
+                        [
+                            skippedJoin(
+                                'new_accounts',
+                                'new_accounts',
+                                [failedB],
+                                'billing__new_accounts',
+                            ),
+                        ],
+                    ),
+                ],
+                saved: new Map([
+                    [
+                        'payments',
+                        explore('payments', [
+                            {
+                                table: 'old_accounts',
+                                sourceUuid: 'source-b2-uuid',
+                            },
+                        ]),
+                    ],
+                ]),
+                failedSources: [failedB],
+            }),
+        ).toEqual([]);
+    });
+
+    test('uses the new explore when the skipped join keeps the alias of the saved join but joins another model', () => {
+        expect(
+            exploresToKeepForFailedJoins({
+                compiled: [
+                    explore(
+                        'payments',
+                        [],
+                        [skippedJoin('accounts', 'new_accounts', [failedA])],
+                    ),
+                ],
+                saved: new Map([
+                    [
+                        'payments',
+                        explore('payments', [
+                            {
+                                table: 'accounts',
+                                sourceUuid: 'source-a-uuid',
+                                modelName: 'old_accounts',
+                            },
+                        ]),
+                    ],
+                ]),
+                failedSources: [failedA],
+            }),
+        ).toEqual([]);
+    });
+
+    test('keeps the saved explore when the skipped join has the alias, model and source of the saved join', () => {
+        expect(
+            exploresToKeepForFailedJoins({
+                compiled: [
+                    explore(
+                        'payments',
+                        [],
+                        [skippedJoin('accounts', 'old_accounts', [failedA])],
+                    ),
+                ],
+                saved: new Map([
+                    [
+                        'payments',
+                        explore('payments', [
+                            {
+                                table: 'accounts',
+                                sourceUuid: 'source-a-uuid',
+                                modelName: 'old_accounts',
+                            },
+                        ]),
+                    ],
+                ]),
+                failedSources: [failedA],
+            }),
+        ).toEqual([
+            {
+                name: 'payments',
+                joins: [{ joinName: 'accounts', sourceName: 'dbt_project' }],
+            },
+        ]);
+    });
+
+    test('reads the skipped join from the compiler record, not from the warning text', () => {
+        expect(
+            exploresToKeepForFailedJoins({
+                compiled: [
+                    explore(
+                        'payments',
+                        [],
+                        [
+                            'Join "orders" to table "orders" was skipped because source "dbt_project" inventory is unavailable.',
+                        ],
+                    ),
+                ],
+                saved: new Map([
+                    [
+                        'payments',
+                        explore('payments', [
+                            { table: 'orders', sourceUuid: 'source-a-uuid' },
+                        ]),
+                    ],
+                ]),
+                failedSources: [failedA],
+            }),
+        ).toEqual([]);
+    });
+
     test('uses the new explore when no explore of that name is saved', () => {
         expect(
             exploresToKeepForFailedJoins({
@@ -153,8 +290,12 @@ describe('exploresJoiningFailedSources', () => {
     });
 
     test('does not keep an explore for a source that is never read, such as a CLI source', () => {
-        const cliSkip =
-            'Join "campaigns" to table "marketing_cli__campaigns" was skipped because source "marketing_cli" inventory is unavailable.';
+        const cliSkip = skippedJoin(
+            'campaigns',
+            'campaigns',
+            [{ sourceUuid: 'marketing_cli-uuid', sourceName: 'marketing_cli' }],
+            'marketing_cli__campaigns',
+        );
         expect(
             exploresToKeepForFailedJoins({
                 compiled: [explore('payments', [], [cliSkip])],
@@ -191,14 +332,19 @@ describe('exploresJoiningFailedSources', () => {
         ).toEqual([]);
     });
 
-    test('ignores a skipped join whose reason names another source', () => {
+    test('ignores a skipped join into another source', () => {
         expect(
             failedSourcesOfSkippedJoins(
                 explore(
                     'payments',
                     [],
                     [
-                        'Join "orders" to table "orders" was skipped because source "dbt_project_2" inventory is unavailable.',
+                        skippedJoin('orders', 'orders', [
+                            {
+                                sourceUuid: 'source-a2-uuid',
+                                sourceName: 'dbt_project_2',
+                            },
+                        ]),
                     ],
                 ),
                 [failedA],
@@ -206,14 +352,20 @@ describe('exploresJoiningFailedSources', () => {
         ).toEqual([]);
     });
 
-    test('reads a failed source from the list of sources that Lightdash cannot read', () => {
+    test('reads a failed source from the sources that Lightdash cannot read for a skipped join', () => {
         expect(
             failedSourcesOfSkippedJoins(
                 explore(
                     'payments',
                     [],
                     [
-                        'Join "orders" to table "orders" was skipped because no source that Lightdash can read has the model, and Lightdash cannot read the models of these sources: dbt_project, marketing_cli.',
+                        skippedJoin('orders', 'orders', [
+                            failedA,
+                            {
+                                sourceUuid: 'marketing_cli-uuid',
+                                sourceName: 'marketing_cli',
+                            },
+                        ]),
                     ],
                 ),
                 [failedA],

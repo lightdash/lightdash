@@ -18858,6 +18858,62 @@ describe('ProjectService.resolveCompileAdapter (single-source regression firewal
             },
         );
 
+        it('names a source whose stored connection cannot be read for the save when sources compile individually', async () => {
+            const projectService = buildService(2);
+            vi.spyOn(projectService.featureFlagModel, 'get').mockImplementation(
+                async (args) => {
+                    const { featureFlagId } = args as { featureFlagId: string };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            featureFlagId ===
+                            FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                },
+            );
+            vi.spyOn(projectService, 'buildSourceAdapter').mockResolvedValue(
+                buildAdapterWithManifest(
+                    buildManifest([
+                        {
+                            uniqueId: 'model.pkg_b.orders',
+                            name: 'orders',
+                            packageName: 'pkg_b',
+                        },
+                    ]),
+                ),
+            );
+
+            const { exploreNaming, failedDbtSourceUuids } =
+                await projectService.buildMergedManifestAdapter({
+                    ...baseArgs,
+                    primary: {
+                        ...primary,
+                        adapter: buildAdapterWithManifest(
+                            buildManifest([
+                                {
+                                    uniqueId: 'model.pkg_a.customers',
+                                    name: 'customers',
+                                    packageName: 'pkg_a',
+                                },
+                            ]),
+                        ),
+                    },
+                    sources: [
+                        buildSource('source-b'),
+                        {
+                            ...buildSource('source-c'),
+                            dbtConnection: null,
+                            hasCredentialError: true,
+                        },
+                    ],
+                });
+
+            expect(failedDbtSourceUuids).toEqual(['source-c-uuid']);
+            expect(exploreNaming?.failedSources).toEqual([
+                { sourceUuid: 'source-c-uuid', sourceName: 'source-c' },
+            ]);
+        });
+
         it('fails when every source fails and sources compile individually', async () => {
             const projectService = buildService(2);
             vi.spyOn(projectService.featureFlagModel, 'get').mockImplementation(
