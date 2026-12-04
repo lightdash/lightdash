@@ -33,7 +33,8 @@ import { getLiveSourceModels, type LiveSourceFieldState } from './source';
  * - a date's coarser grains are its `time_intervals`, without `DAY`: the
  *   date is its own day. A grain Lightdash would name otherwise stays a
  *   dimension of its own, and a date without grains has `time_intervals: OFF`
- * - fields and explores switched off are left out; admin edits to labels,
+ * - fields and explores switched off are left out, except a metric a ratio
+ *   in use reads, which stays `hidden`; admin edits to labels,
  *   descriptions, AI hints and groups are applied
  */
 
@@ -68,21 +69,24 @@ const toColumnSql = (
     return `\${TABLE}.${field.column}`;
 };
 
-/**
- * Whether a dimension is a coarser grain of a date that Lightdash names as
- * one of the date's time intervals, `<date>_<grain>`. A grain named any other
- * way stays a dimension of its own, so its id doesn't change.
- */
-const isTimeInterval = ({ name, timeInterval }: LiveDimensionDefinition) =>
-    timeInterval !== undefined &&
-    timeInterval.base !== name &&
-    name === `${timeInterval.base}_${timeInterval.grain.toLowerCase()}`;
-
 const DATE_TYPES: string[] = [DimensionType.DATE, DimensionType.TIMESTAMP];
 
 const toDimensions = (
     definition: LiveExploreDefinition,
 ): LightdashModelDimension[] => {
+    const dateNames = new Set(
+        definition.dimensions
+            .filter(({ type }) => DATE_TYPES.includes(type))
+            .map(({ name }) => name),
+    );
+    // A coarser grain of a date in the model, named as Lightdash names the
+    // date's time interval, `<date>_<grain>`. Any other grain stays a
+    // dimension of its own, so its id doesn't change.
+    const isTimeInterval = ({ name, timeInterval }: LiveDimensionDefinition) =>
+        timeInterval !== undefined &&
+        timeInterval.base !== name &&
+        dateNames.has(timeInterval.base) &&
+        name === `${timeInterval.base}_${timeInterval.grain.toLowerCase()}`;
     const intervals = definition.dimensions
         .filter(isTimeInterval)
         .reduce<Map<string, TimeFrames[]>>((byBase, { timeInterval }) => {
@@ -113,6 +117,7 @@ const toDimensions = (
 
 const toMetrics = (
     definition: LiveExploreDefinition,
+    hiddenMetrics: ReadonlySet<string>,
 ): Record<string, DbtModelLightdashMetric> =>
     Object.fromEntries(
         definition.metrics.map((metric) => {
@@ -134,6 +139,7 @@ const toMetrics = (
                     format: metric.format,
                     groups: metric.groups,
                     ai_hint: metric.aiHint,
+                    hidden: hiddenMetrics.has(metric.name) ? true : undefined,
                 }) as DbtModelLightdashMetric,
             ];
         }),
@@ -144,11 +150,14 @@ export const toLiveSourceModel = ({
     sourceName,
     definition,
     aiHints,
+    hiddenMetrics = new Set(),
 }: {
     sourceName: string;
     definition: LiveExploreDefinition;
     /** The admin's source hint, then the explore's own. */
     aiHints: string[];
+    /** Metrics switched off that a ratio in use reads: kept, hidden. */
+    hiddenMetrics?: ReadonlySet<string>;
 }): LightdashModel => {
     if (definition.table === undefined) {
         throw new Error(
@@ -164,7 +173,7 @@ export const toLiveSourceModel = ({
         live_source: sourceName,
         sql_from: definition.table,
         dimensions: toDimensions(definition),
-        metrics: toMetrics(definition),
+        metrics: toMetrics(definition, hiddenMetrics),
     });
 };
 
@@ -197,8 +206,21 @@ export const renderLiveSourceModels = ({
                 definition: model.definition,
                 edits: getLiveModelEdits(state.fields, model.editModel),
             });
+            // A ratio in use still reads its parts, so one switched off stays, hidden
+            const kept = new Set(edited.metrics.map(({ name }) => name));
+            const parts = new Set(
+                edited.metrics.flatMap(({ aggregation }) =>
+                    aggregation?.aggregation === 'ratio'
+                        ? [aggregation.numerator, aggregation.denominator]
+                        : [],
+                ),
+            );
+            const hidden = model.definition.metrics.filter(
+                ({ name }) => parts.has(name) && !kept.has(name),
+            );
             const definition: LiveExploreDefinition = {
                 ...edited,
+                metrics: [...edited.metrics, ...hidden],
                 label: exploreEdit?.label ?? edited.label,
                 // An empty description edit keeps the integration's, as the build does
                 description: exploreEdit?.description || edited.description,
@@ -211,6 +233,7 @@ export const renderLiveSourceModels = ({
                     state.aiHint,
                     exploreEdit?.aiHint ?? definition.aiHint,
                 ].filter((hint): hint is string => Boolean(hint)),
+                hiddenMetrics: new Set(hidden.map(({ name }) => name)),
             });
             return {
                 model: model.name,

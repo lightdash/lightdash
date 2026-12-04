@@ -72,50 +72,127 @@ describe('live source model YAML', () => {
         },
     );
 
+    /** The explores the files compile to as warehouse models, and the ones built today, by visible field id. */
+    const compareIds = async (
+        source: (typeof LIVE_SOURCES)[number],
+        state: Awaited<ReturnType<typeof refreshed>>['state'],
+        sourceName: string,
+    ) => {
+        const { name, apiSource } = source;
+        const built = buildLiveExplores({
+            connectionUuid: '03386598-7a51-45b2-b1f9-5ef55bd09016',
+            sourceName,
+            name,
+            apiSource,
+            state,
+        });
+        const compiled = await compileLightdashModels({
+            models: renderLiveSourceModels({
+                connector: apiSource.connector,
+                sourceName,
+                state,
+            }).map(({ model, yaml }) => {
+                const { live_source: liveSource, ...parsed } =
+                    parseLightdashModel(parse(yaml), model);
+                return { ...parsed, sourcePath: `${model}.yml` };
+            }),
+            warehouseSqlBuilder: warehouseSqlBuilderFromType(
+                SupportedDbtAdapter.DUCKDB,
+            ),
+            lightdashProjectConfig: { spotlight: DEFAULT_SPOTLIGHT_CONFIG },
+        });
+        const toIds = (explores: typeof compiled) =>
+            explores.map((explore) => {
+                if (isExploreError(explore)) {
+                    throw new Error(
+                        `${explore.name}: ${explore.errors.map(({ message }) => message).join('; ')}`,
+                    );
+                }
+                return {
+                    name: explore.name,
+                    fieldIds: Object.entries(getItemMap(explore))
+                        .filter(
+                            ([, item]) => !('hidden' in item && item.hidden),
+                        )
+                        .map(([fieldId]) => fieldId)
+                        .sort(),
+                };
+            });
+        return { rendered: toIds(compiled), built: toIds(built) };
+    };
+
     test.each(LIVE_SOURCES)(
         '$name renders today’s explore names and field ids',
         async (source) => {
-            const { name, apiSource } = source;
             const { sourceName, state } = await refreshed(source);
-            const built = buildLiveExplores({
-                connectionUuid: '03386598-7a51-45b2-b1f9-5ef55bd09016',
-                sourceName,
-                name,
-                apiSource,
+            const { rendered, built } = await compareIds(
+                source,
                 state,
-            });
-            // Compiled as warehouse models, the files give Lightdash's ids
-            const compiled = await compileLightdashModels({
-                models: renderLiveSourceModels({
-                    connector: apiSource.connector,
-                    sourceName,
-                    state,
-                }).map(({ model, yaml }) => {
-                    const { live_source: liveSource, ...parsed } =
-                        parseLightdashModel(parse(yaml), model);
-                    return { ...parsed, sourcePath: `${model}.yml` };
-                }),
-                warehouseSqlBuilder: warehouseSqlBuilderFromType(
-                    SupportedDbtAdapter.DUCKDB,
-                ),
-                lightdashProjectConfig: { spotlight: DEFAULT_SPOTLIGHT_CONFIG },
-            });
-            const toIds = (explores: typeof compiled) =>
-                explores.map((explore) => {
-                    if (isExploreError(explore)) {
-                        throw new Error(
-                            `${explore.name}: ${explore.errors.map(({ message }) => message).join('; ')}`,
-                        );
-                    }
-                    return {
-                        name: explore.name,
-                        fieldIds: Object.keys(getItemMap(explore)).sort(),
-                    };
-                });
-
-            expect(toIds(compiled)).toEqual(toIds(built));
+                sourceName,
+            );
+            expect(rendered).toEqual(built);
         },
     );
+
+    it('keeps a switched-off metric a ratio in use reads, hidden', async () => {
+        const source = LIVE_SOURCES.find(({ name }) => name === 'Meta Ads');
+        if (!source) throw new Error('No Meta Ads fixture');
+        const { sourceName, state } = await refreshed(source);
+        const clicksOff = {
+            ...state,
+            fields: {
+                ...state.fields,
+                clicks: { inUse: false, lastEdit: null },
+            },
+        };
+        const [file] = renderLiveSourceModels({
+            connector: source.apiSource.connector,
+            sourceName,
+            state: clicksOff,
+        });
+
+        expect(parse(file.yaml).metrics).toMatchObject({
+            clicks: { hidden: true },
+            ctr: {
+                type: 'number',
+                sql: '${clicks} / NULLIF(${impressions}, 0)',
+            },
+        });
+        const { rendered, built } = await compareIds(
+            source,
+            clicksOff,
+            sourceName,
+        );
+        expect(rendered).toEqual(built);
+    });
+
+    it('keeps a grain whose date is switched off as a dimension of its own', async () => {
+        const source = LIVE_SOURCES.find(({ name }) => name === 'Salesforce');
+        if (!source) throw new Error('No Salesforce fixture');
+        const { sourceName, state } = await refreshed(source);
+        const [model] = getLiveSourceModels(source.apiSource.connector, state);
+        const grain = model.definition.dimensions.find(
+            ({ name, timeInterval }) =>
+                timeInterval !== undefined &&
+                name ===
+                    `${timeInterval.base}_${timeInterval.grain.toLowerCase()}`,
+        );
+        if (!grain?.timeInterval) throw new Error('No grain in Salesforce');
+        const baseOff = {
+            ...state,
+            fields: {
+                ...state.fields,
+                [grain.timeInterval.base]: { inUse: false, lastEdit: null },
+            },
+        };
+        const { rendered, built } = await compareIds(
+            source,
+            baseOff,
+            sourceName,
+        );
+        expect(rendered).toEqual(built);
+        expect(built[0].fieldIds).toContain(`${built[0].name}_${grain.name}`);
+    });
 
     it('applies edits and the source hint, and leaves out what is switched off', async () => {
         const source = LIVE_SOURCES.find(
