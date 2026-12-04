@@ -35590,6 +35590,29 @@ describe('parameter data defaults', () => {
         expect(composerOf(0).getUsedParameters()).toEqual({ region: 'APAC' });
     });
 
+    test('a refresh that skips the cache also looks the default up fresh', async () => {
+        const { service, executeAsyncQuery } = harness([regionFromData]);
+
+        await service.executeAsyncMetricQuery({
+            account: sessionAccount,
+            projectUuid,
+            context: QueryExecutionContext.EXPLORE,
+            parameters: {},
+            invalidateCache: true,
+            metricQuery: {
+                ...metricQueryMock,
+                exploreName: attributeScopedExplore.name,
+                dimensions: ['a_region_param'],
+                metrics: [],
+                sorts: [],
+            },
+        });
+
+        expect(executeAsyncQuery.mock.calls[0][0]).toMatchObject({
+            invalidateCache: true,
+        });
+    });
+
     test('an explicit empty value is kept, not replaced by the data default', async () => {
         const { run, composerOf, executeAsyncQuery } = harness([
             regionFromData,

@@ -6942,6 +6942,7 @@ export class AsyncQueryService extends ProjectService {
         preloadedProjectTimezone,
         agentAvailableTags,
         skipParameterDataDefaults,
+        invalidateCache,
     }: Pick<
         ExecuteAsyncMetricQueryArgs,
         | 'account'
@@ -6955,6 +6956,7 @@ export class AsyncQueryService extends ProjectService {
         | 'totalConfiguration'
         | 'agentAvailableTags'
         | 'skipParameterDataDefaults'
+        | 'invalidateCache'
     > & {
         warehouseSqlBuilder: WarehouseSqlBuilder;
         explore: Explore;
@@ -7082,6 +7084,7 @@ export class AsyncQueryService extends ProjectService {
             userAttributeOverrides,
             intrinsicUserAttributeOverrides,
             agentAvailableTags,
+            invalidateCache,
         });
         return Object.keys(dataDefaults).length > 0
             ? buildComposer({ ...parameters, ...dataDefaults })
@@ -7102,6 +7105,7 @@ export class AsyncQueryService extends ProjectService {
         userAttributeOverrides,
         intrinsicUserAttributeOverrides,
         agentAvailableTags,
+        invalidateCache,
     }: Pick<
         ExecuteAsyncMetricQueryArgs,
         | 'account'
@@ -7110,6 +7114,7 @@ export class AsyncQueryService extends ProjectService {
         | 'userAttributeOverrides'
         | 'intrinsicUserAttributeOverrides'
         | 'agentAvailableTags'
+        | 'invalidateCache'
     > & {
         names: string[];
         definitions: ParameterDefinitions;
@@ -7146,6 +7151,7 @@ export class AsyncQueryService extends ProjectService {
                     userAttributeOverrides,
                     intrinsicUserAttributeOverrides,
                     skipParameterDataDefaults: true,
+                    invalidateCache,
                     metricQuery: {
                         exploreName: source.model,
                         dimensions: [],
@@ -8807,6 +8813,7 @@ export class AsyncQueryService extends ProjectService {
             preloadedProjectTimezone: projectTimezone,
             agentAvailableTags,
             skipParameterDataDefaults,
+            invalidateCache,
         });
         const fields = queryComposer.getFields();
         const prepareMs = Date.now() - prepareStart;
@@ -10301,6 +10308,7 @@ export class AsyncQueryService extends ProjectService {
             intrinsicUserAttributeOverrides,
             context,
             agentAvailableTags,
+            invalidateCache,
         });
         const fieldsWithOverrides = queryComposer.getFields();
 
@@ -11428,6 +11436,7 @@ export class AsyncQueryService extends ProjectService {
             intrinsicUserAttributeOverrides,
             context,
             agentAvailableTags,
+            invalidateCache,
         });
         const fieldsWithOverrides = queryComposer.getFields();
         const parameterReferences = queryComposer.getParameterReferences();
