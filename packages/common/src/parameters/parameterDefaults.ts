@@ -57,10 +57,7 @@ export const isRelativeParameterDefault = (
     definition: LightdashProjectParameter,
 ): boolean => {
     if (definition.type === 'date_range') {
-        const value =
-            typeof definition.default === 'string'
-                ? parseDateRangeDefault(definition.default)
-                : null;
+        const value = parseDateRangeDefault(definition.default);
         return value !== null && value.operator !== FilterOperator.IN_BETWEEN;
     }
     if (isTodayParameterDefault(definition)) return true;
@@ -84,9 +81,7 @@ export const resolveParameterDefault = (
     timezone?: string,
 ): ParameterValue | undefined => {
     if (definition.type === 'date_range') {
-        return typeof definition.default === 'string'
-            ? (parseDateRangeDefault(definition.default) ?? undefined)
-            : undefined;
+        return parseDateRangeDefault(definition.default) ?? undefined;
     }
     if (isTodayParameterDefault(definition))
         return formatDate(now, TimeFrames.DAY, false, timezone);
@@ -158,8 +153,7 @@ export const getUnreadableDateRangeDefaults = (
                 definition !== null &&
                 definition.type === 'date_range' &&
                 definition.default !== undefined &&
-                (typeof definition.default !== 'string' ||
-                    parseDateRangeDefault(definition.default) === null),
+                parseDateRangeDefault(definition.default) === null,
         )
         .map(([name]) => name);
 

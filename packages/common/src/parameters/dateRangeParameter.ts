@@ -172,14 +172,13 @@ const parseDateRangeGrammar = (
 };
 
 /**
- * A `date_range` default written in the filter grammar (`inThePast 14 days`,
- * `inTheNext 2 completed weeks`, `inTheCurrent quarter`,
- * `between 2024-01-01 and 2024-03-31`) as a range value; null when it names
- * no supported period or a value queries would refuse.
+ * A `date_range` default in the filter grammar (`inThePast 14 days`, `inTheCurrent quarter`,
+ * `between 2024-01-01 and 2024-03-31`) as a range value; null when queries would refuse it.
  */
 export const parseDateRangeDefault = (
-    input: string,
+    input: LightdashProjectParameter['default'],
 ): DateRangeParameterValue | null => {
+    if (typeof input !== 'string') return null;
     const value = parseDateRangeGrammar(input);
     return value && getDateRangeValueError(value) === null ? value : null;
 };
@@ -190,14 +189,11 @@ export const hasUsableParameterDefault = (
 ): boolean =>
     definition?.default !== undefined &&
     (definition.type !== 'date_range' ||
-        (typeof definition.default === 'string' &&
-            parseDateRangeDefault(definition.default) !== null));
+        parseDateRangeDefault(definition.default) !== null);
 
 /**
- * The first and last day a range value covers, both included, as
- * `YYYY-MM-DD`. Relative ranges count from today in `timezone`, with the same
- * period arithmetic as the date filter: weeks start on `startOfWeek`, and
- * month steps clamp to the month end.
+ * The first and last day a range covers, both included, as `YYYY-MM-DD`. Relative ranges
+ * count from today in `timezone` with the date filter's arithmetic.
  */
 export const resolveDateRange = (
     value: DateRangeParameterValue,
@@ -296,11 +292,8 @@ export const validateDateRangeParameterValues = (
 };
 
 /**
- * The values defined as `date_range` parameters, to validate on their own:
- * a value with no definition reaches nothing, and one whose definition is
- * another type falls back like an out-of-options value. With `rangesOnly`,
- * only range-shaped values are kept, for values mixed with saved ones that
- * may predate a type change.
+ * The values defined as `date_range` parameters. With `rangesOnly`, only range-shaped
+ * values are kept, for values mixed with saved ones that may predate a type change.
  */
 export const getDateRangeDefinedValues = (
     values: ParametersValuesMap,
@@ -390,12 +383,8 @@ export const getMalformedDateRangeValues = (
     );
 
 /**
- * Values and definitions as SQL reads them: each range value replaced by its
- * `.start` and `.end` dates, resolved now in `timezone`. Throws on a value
- * that doesn't fit a parameter the query references; one it doesn't reference is
- * ignored. The parts come first so a parameter named like a part's short name
- * (`start`) keeps its value in Liquid. `resolvedDateRanges` holds every range
- * resolved, by name.
+ * Values and definitions as SQL reads them: each range as its resolved `.start` and `.end`.
+ * Throws on a bad value only for a parameter the query references.
  */
 export const expandDateRangeParameters = ({
     parameters,
@@ -426,10 +415,8 @@ export const expandDateRangeParameters = ({
     const others: ParametersValuesMap = {};
     const resolvedDateRanges: ResolvedDateRanges = {};
     Object.entries(parameters).forEach(([name, value]) => {
-        const partOf = /^(.+)\.(?:start|end)$/.exec(name)?.[1];
         // Dates sent back from an earlier run never stand in for the rule
-        if (partOf !== undefined && definitions[partOf]?.type === 'date_range')
-            return;
+        if (getReferencedParameterName(name, definitions) !== name) return;
         if (!isDateRangeParameterValue(value)) {
             others[name] = value;
             return;
@@ -445,6 +432,7 @@ export const expandDateRangeParameters = ({
         parts[endName] = range.end;
         resolvedDateRanges[name] = range;
     });
+    // Parts first, so a parameter named like a part's short name keeps its Liquid value
     return {
         parameters: { ...parts, ...others },
         definitions: expandDateRangeParameterDefinitions(definitions),
