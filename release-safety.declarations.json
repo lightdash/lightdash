@@ -466,6 +466,20 @@
                     "mcp": []
                 }
             }
+        },
+        "live-source-hydra-integration-removed": {
+            "reason": "Removes the hydra value from the live source integration enum. Hydra was a seeded test integration behind a test-only flag and was never offered to customers, so no saved live source uses it.",
+            "requiredStop": false,
+            "impact": {
+                "kind": "no-external-callers",
+                "firstPartyOnly": "Only Lightdash's own seed data and tests created hydra live sources; it was never listed as an integration customers could connect.",
+                "covers": {
+                    "rest": [
+                        "POST /api/v1/projects/{projectUuid}/code/liveSources/{slug}"
+                    ],
+                    "mcp": []
+                }
+            }
         }
     }
 }
