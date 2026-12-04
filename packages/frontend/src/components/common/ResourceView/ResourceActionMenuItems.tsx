@@ -3,6 +3,7 @@ import {
     isResourceViewItemChart,
     isResourceViewItemDashboard,
     ResourceViewItemType,
+    type ContentReviewRequestType,
     type DirectAccessResourceType,
     type Project,
     type ResourceViewComposerChartItem,
@@ -55,7 +56,8 @@ type ResourceActionMenuItemsProps = {
     userCanPromoteChart: boolean | undefined;
     userCanManageVerification: boolean;
     canManagePinnedItems: boolean;
-    canRequestReview: boolean;
+    // Null when the viewer cannot request a review of this item
+    reviewRequestType: ContentReviewRequestType | null;
     hideVerification: boolean;
     allowDelete: boolean;
     userCanDelete: boolean;
@@ -97,7 +99,7 @@ export const ResourceActionMenuItems: FC<ResourceActionMenuItemsProps> = ({
     userCanPromoteChart,
     userCanManageVerification,
     canManagePinnedItems,
-    canRequestReview,
+    reviewRequestType,
     hideVerification,
     allowDelete,
     userCanDelete,
@@ -387,7 +389,7 @@ export const ResourceActionMenuItems: FC<ResourceActionMenuItemsProps> = ({
                         </Menu.Item>
                     )}
 
-                {canRequestReview && isChartOrDashboard && (
+                {reviewRequestType !== null && isChartOrDashboard && (
                     <Menu.Item
                         component="button"
                         role="menuitem"
@@ -400,6 +402,7 @@ export const ResourceActionMenuItems: FC<ResourceActionMenuItemsProps> = ({
                                 onAction({
                                     type: ResourceViewItemAction.REQUEST_REVIEW,
                                     item,
+                                    requestType: reviewRequestType,
                                 });
                             }
                         }}

@@ -3,6 +3,7 @@ import {
     ContentReviewRequestStatus,
     ContentReviewRequestView,
     getContentReviewRequestPath,
+    getContentReviewSpaceName,
     type ContentReviewRequestListItem,
 } from '@lightdash/common';
 import {
@@ -30,6 +31,7 @@ import { ContentIcon } from '../../../../components/common/ResourceIcon';
 import { useProjectUuid } from '../../../../hooks/useProjectUuid';
 import { useTimeAgo } from '../../../../hooks/useTimeAgo';
 import useApp from '../../../../providers/App/useApp';
+import ContentReviewRequestTypeBadge from '../components/ContentReviewRequestTypeBadge';
 import ContentReviewStatusBadge from '../components/ContentReviewStatusBadge';
 import ContentReviewUserChip from '../components/ContentReviewUserChip';
 import { useContentReviewAvailability } from '../hooks/useContentReviewAvailability';
@@ -157,15 +159,28 @@ const ContentReviewRequestsPage: FC = () => {
                     ),
                 },
                 {
-                    accessorKey: 'targetSpaceName',
-                    header: 'Moving to',
+                    accessorKey: 'requestType',
+                    header: 'Type',
+                    enableSorting: false,
+                    size: 170,
+                    Cell: ({ row }) => (
+                        <ContentReviewRequestTypeBadge
+                            requestType={row.original.requestType}
+                        />
+                    ),
+                },
+                {
+                    // The target for a move, the content's own space when it
+                    // is verified in place
+                    accessorKey: 'sourceSpaceName',
+                    header: 'Space',
                     enableSorting: false,
                     size: 180,
                     Cell: ({ row }) => (
                         <Group gap={6} wrap="nowrap">
                             <MantineIcon icon={SpaceIcon} color="dimmed" />
                             <Text fz="sm" truncate="end">
-                                {row.original.targetSpaceName ??
+                                {getContentReviewSpaceName(row.original) ??
                                     'Deleted space'}
                             </Text>
                         </Group>
@@ -226,8 +241,8 @@ const ContentReviewRequestsPage: FC = () => {
                 </Text>
                 <Text fz="xs" c="dimmed" ta="center" maw={360}>
                     {view === ContentReviewRequestView.TO_REVIEW
-                        ? 'Requests to move content into spaces you can edit will show up here.'
-                        : 'Open a chart or dashboard in your personal space and choose Request review.'}
+                        ? 'Requests for content in spaces you can edit will show up here.'
+                        : 'Open a chart or dashboard you can edit and choose Request review.'}
                 </Text>
             </Stack>
         ),
@@ -249,8 +264,8 @@ const ContentReviewRequestsPage: FC = () => {
                     <Stack gap={4}>
                         <Title order={3}>Review requests</Title>
                         <Text fz="sm" c="dimmed">
-                            Charts and dashboards waiting to move from a
-                            personal space into a shared one.
+                            Content waiting to move from a personal space into a
+                            shared one, or to be verified where it already is.
                         </Text>
                     </Stack>
                     {canManageSettings && (

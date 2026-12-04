@@ -1,6 +1,7 @@
 import {
     ContentReviewContentType,
     ContentReviewRequestStatus,
+    ContentReviewRequestType,
     DBFieldTypes,
     NotFoundError,
     type ChartSimilarityContext,
@@ -49,6 +50,7 @@ const parseRow = (
     projectUuid: row.project_uuid,
     contentType: row.content_type as ContentReviewContentType,
     contentUuid: row.content_uuid,
+    requestType: row.request_type as ContentReviewRequestType,
     sourceSpaceUuid: row.source_space_uuid,
     targetSpaceUuid: row.target_space_uuid,
     requestedBy: {
@@ -81,8 +83,9 @@ export type CreateContentReviewRequest = {
     projectUuid: string;
     contentType: ContentReviewContentType;
     contentUuid: string;
+    requestType: ContentReviewRequestType;
     sourceSpaceUuid: string;
-    targetSpaceUuid: string;
+    targetSpaceUuid: string | null;
     requestedByUserUuid: string;
     requestNote: string | null;
     similarContent: ContentReviewSimilarContentItem[];
@@ -266,6 +269,7 @@ export class ContentReviewRequestModel {
                 project_uuid: request.projectUuid,
                 content_type: request.contentType,
                 content_uuid: request.contentUuid,
+                request_type: request.requestType,
                 source_space_uuid: request.sourceSpaceUuid,
                 target_space_uuid: request.targetSpaceUuid,
                 requested_by_user_uuid: request.requestedByUserUuid,

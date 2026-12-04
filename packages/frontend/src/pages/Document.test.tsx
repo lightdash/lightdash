@@ -1,6 +1,7 @@
 import {
     ChartType,
     ContentReviewContentType,
+    ContentReviewRequestType,
     fromDocumentChartBlocks,
     type ContentReviewRequest,
     type Document,
@@ -22,7 +23,7 @@ const mocks = vi.hoisted(() => ({
     flag: { data: { enabled: true }, isInitialLoading: false, isError: false },
     eligibility: vi.fn(),
     pendingReview: null as ContentReviewRequest | null,
-    canRequestReview: false,
+    reviewRequestType: null as ContentReviewRequestType | null,
     actions: vi.fn(),
 }));
 
@@ -47,9 +48,9 @@ vi.mock('../ee/features/contentReview', () => ({
         mocks.eligibility(args);
         return {
             isAvailable: true,
-            isPersonalContent: true,
+            requestType: mocks.reviewRequestType,
             pendingRequest: mocks.pendingReview,
-            canRequest: mocks.canRequestReview,
+            canRequest: mocks.reviewRequestType !== null,
         };
     },
     PendingReviewBadge: () => <span>Review pending</span>,
@@ -262,7 +263,7 @@ describe('Document page', () => {
         mocks.eligibility.mockReset();
         mocks.actions.mockReset();
         mocks.pendingReview = null;
-        mocks.canRequestReview = false;
+        mocks.reviewRequestType = null;
         mocks.chartFails = false;
         mocks.chart.mockReset();
         mockedLightdashApi.mockReset();
@@ -275,7 +276,7 @@ describe('Document page', () => {
     });
 
     test('lets the author request a review of this Document', async () => {
-        mocks.canRequestReview = true;
+        mocks.reviewRequestType = ContentReviewRequestType.VERIFY_IN_PLACE;
         renderPage();
         await screen.findByRole('button', { name: 'Edit document' });
         expect(mocks.eligibility).toHaveBeenCalledWith(
@@ -283,10 +284,13 @@ describe('Document page', () => {
                 contentType: ContentReviewContentType.DOCUMENT,
                 contentUuid: document.documentUuid,
                 spaceUuid: document.spaceUuid,
+                canEdit: true,
             }),
         );
         expect(mocks.actions).toHaveBeenLastCalledWith(
-            expect.objectContaining({ canRequestReview: true }),
+            expect.objectContaining({
+                reviewRequestType: ContentReviewRequestType.VERIFY_IN_PLACE,
+            }),
         );
         expect(screen.queryByText('Review pending')).not.toBeInTheDocument();
     });

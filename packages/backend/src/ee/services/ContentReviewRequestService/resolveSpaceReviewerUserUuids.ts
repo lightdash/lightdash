@@ -7,12 +7,12 @@ type ResolveSpaceReviewerUserUuidsArgs = {
     directAccessModel: DirectAccessModel;
     organizationUuid: string;
     projectUuid: string;
-    targetSpaceUuid: string;
+    spaceUuid: string;
     requesterUuid: string;
 };
 
 /**
- * Editors and admins of the target space who can receive a direct-access
+ * Editors and admins of the review space who can receive a direct-access
  * grant. The space access list includes every org and project admin, among
  * them inactive service-account users and users with no project access path;
  * granting those would fail the whole request, so they are not reviewers.
@@ -22,11 +22,11 @@ export const resolveSpaceReviewerUserUuids = async ({
     directAccessModel,
     organizationUuid,
     projectUuid,
-    targetSpaceUuid,
+    spaceUuid,
     requesterUuid,
 }: ResolveSpaceReviewerUserUuidsArgs): Promise<string[]> => {
     const [{ data: access }, eligibleUsers] = await Promise.all([
-        spacePermissionService.getPaginatedSpaceAccess(targetSpaceUuid, {}),
+        spacePermissionService.getPaginatedSpaceAccess(spaceUuid, {}),
         directAccessModel.listUsers({ organizationUuid, projectUuid }),
     ]);
     const eligibleUserUuids = new Set(

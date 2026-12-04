@@ -1,8 +1,10 @@
 import {
     assertUnreachable,
     ContentReviewNotificationEvent,
+    ContentReviewRequestType,
     EE_SCHEDULER_TASKS,
     getContentReviewRequestPath,
+    getContentReviewSpaceUuid,
     type ContentReviewRequestListItem,
     type ContentReviewSettings,
     type NotificationContentReview,
@@ -34,11 +36,11 @@ type DispatchArgs = {
 const requesterName = (item: ContentReviewRequestListItem): string =>
     `${item.requestedBy.firstName} ${item.requestedBy.lastName}`.trim();
 
-export const buildContentReviewNotificationMessage = (
+const buildPromoteMessage = (
     item: ContentReviewRequestListItem,
     event: ContentReviewNotificationEvent,
+    contentName: string,
 ): string => {
-    const contentName = item.content?.name ?? 'Deleted content';
     const targetSpaceName = item.targetSpaceName ?? 'a shared space';
     switch (event) {
         case ContentReviewNotificationEvent.SUBMITTED:
@@ -53,6 +55,45 @@ export const buildContentReviewNotificationMessage = (
             return assertUnreachable(
                 event,
                 'Unknown content review notification event',
+            );
+    }
+};
+
+const buildVerifyInPlaceMessage = (
+    item: ContentReviewRequestListItem,
+    event: ContentReviewNotificationEvent,
+    contentName: string,
+): string => {
+    const spaceName = item.sourceSpaceName ?? 'its space';
+    switch (event) {
+        case ContentReviewNotificationEvent.SUBMITTED:
+            return `${requesterName(item)} asked for "${contentName}" in ${spaceName} to be verified`;
+        case ContentReviewNotificationEvent.APPROVED:
+            return `"${contentName}" was approved and verified in ${spaceName}`;
+        case ContentReviewNotificationEvent.REJECTED:
+            return `"${contentName}" was not approved for verification in ${spaceName}`;
+        default:
+            return assertUnreachable(
+                event,
+                'Unknown content review notification event',
+            );
+    }
+};
+
+export const buildContentReviewNotificationMessage = (
+    item: ContentReviewRequestListItem,
+    event: ContentReviewNotificationEvent,
+): string => {
+    const contentName = item.content?.name ?? 'Deleted content';
+    switch (item.requestType) {
+        case ContentReviewRequestType.PROMOTE:
+            return buildPromoteMessage(item, event, contentName);
+        case ContentReviewRequestType.VERIFY_IN_PLACE:
+            return buildVerifyInPlaceMessage(item, event, contentName);
+        default:
+            return assertUnreachable(
+                item.requestType,
+                'Unknown review request type',
             );
     }
 };
@@ -78,16 +119,16 @@ export class ContentReviewNotificationService extends BaseService {
     }
 
     // Mirrors the grant routing: the reviewer group, or whoever can edit the
-    // target space, never the requester
+    // review space, never the requester
     async resolveReviewerUserUuids({
         settings,
-        targetSpaceUuid,
+        reviewSpaceUuid,
         requesterUuid,
         organizationUuid,
         projectUuid,
     }: {
         settings: ContentReviewSettings;
-        targetSpaceUuid: string;
+        reviewSpaceUuid: string;
         requesterUuid: string;
         organizationUuid: string;
         projectUuid: string;
@@ -110,7 +151,7 @@ export class ContentReviewNotificationService extends BaseService {
             directAccessModel: this.directAccessModel,
             organizationUuid,
             projectUuid,
-            targetSpaceUuid,
+            spaceUuid: reviewSpaceUuid,
             requesterUuid,
         });
     }
@@ -124,10 +165,11 @@ export class ContentReviewNotificationService extends BaseService {
         settings: ContentReviewSettings;
         organizationUuid: string;
     }): Promise<void> {
-        if (item.targetSpaceUuid === null) return;
+        const reviewSpaceUuid = getContentReviewSpaceUuid(item);
+        if (reviewSpaceUuid === null) return;
         const recipientUserUuids = await this.resolveReviewerUserUuids({
             settings,
-            targetSpaceUuid: item.targetSpaceUuid,
+            reviewSpaceUuid,
             requesterUuid: item.requestedBy.userUuid,
             organizationUuid,
             projectUuid: item.projectUuid,

@@ -36,7 +36,11 @@ vi.mock('../../../features/comments', () => ({
 vi.mock('../../../ee/features/contentReview', () => ({
     PendingReviewBadge: () => null,
     RequestReviewModal: () => null,
-    useContentReviewEligibility: () => ({ pendingRequest: null }),
+    useContentReviewEligibility: () => ({
+        pendingRequest: null,
+        requestType: null,
+        canRequest: false,
+    }),
 }));
 vi.mock('../../DashboardTiles/AddTileButton', () => ({ default: () => null }));
 vi.mock('./DashboardRefreshButton', () => ({

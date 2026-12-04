@@ -2,6 +2,7 @@ import { Ability, type RawRuleOf } from '@casl/ability';
 import {
     ContentReviewContentType,
     ContentReviewRequestStatus,
+    ContentReviewRequestType,
     ContentReviewRequestView,
     ContentType,
     DashboardTileTypes,
@@ -116,6 +117,16 @@ const spaces = new Map<string, ContentReviewSpaceInfo>([
             deleted: false,
         },
     ],
+    [
+        NESTED_PERSONAL_SPACE,
+        {
+            uuid: NESTED_PERSONAL_SPACE,
+            name: 'Drafts',
+            projectUuid: PROJECT,
+            isDefaultUserSpace: false,
+            deleted: false,
+        },
+    ],
 ]);
 
 const defaultSettings: ContentReviewSettings = {
@@ -130,6 +141,7 @@ const pendingRequest: ContentReviewRequest = {
     projectUuid: PROJECT,
     contentType: ContentReviewContentType.CHART,
     contentUuid: CHART,
+    requestType: ContentReviewRequestType.PROMOTE,
     sourceSpaceUuid: PERSONAL_SPACE,
     targetSpaceUuid: SHARED_SPACE,
     requestedBy: { userUuid: REQUESTER, firstName: 'Test', lastName: 'User' },
@@ -315,6 +327,7 @@ const buildService = () => {
         groupsModel,
         projectModel,
         savedChartService,
+        spaceModel,
         spacePermissionService,
         analytics,
         contentReviewNotificationService,
@@ -327,6 +340,16 @@ const submitBody = {
     targetSpaceUuid: SHARED_SPACE,
     note: 'Useful for the weekly review',
     similarContent: [],
+};
+
+// Shared-space content is verified where it is, so the body names no target
+const { targetSpaceUuid: _omittedTarget, ...verifyInPlaceBody } = submitBody;
+
+const inPlaceRequest: ContentReviewRequest = {
+    ...pendingRequest,
+    requestType: ContentReviewRequestType.VERIFY_IN_PLACE,
+    sourceSpaceUuid: SHARED_SPACE,
+    targetSpaceUuid: null,
 };
 
 describe('ContentReviewRequestService', () => {
@@ -353,6 +376,7 @@ describe('ContentReviewRequestService', () => {
             expect(contentReviewRequestModel.create).toHaveBeenCalledWith(
                 expect.objectContaining({
                     contentUuid: CHART,
+                    requestType: ContentReviewRequestType.PROMOTE,
                     sourceSpaceUuid: PERSONAL_SPACE,
                     targetSpaceUuid: SHARED_SPACE,
                     requestedByUserUuid: REQUESTER,
@@ -366,6 +390,183 @@ describe('ContentReviewRequestService', () => {
                 slug: 'weekly-revenue',
             });
             expect(detail.targetSpaceName).toBe('Finance');
+        });
+
+        test('tracks a promotion as a request from a personal space', async () => {
+            const { service, analytics } = buildService();
+
+            await service.submit(requester, PROJECT, submitBody);
+
+            expect(analytics.track).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    event: 'content_review_request.submitted',
+                    properties: expect.objectContaining({
+                        targetSpaceId: SHARED_SPACE,
+                        sourceSpaceType: 'personal',
+                        requestType: ContentReviewRequestType.PROMOTE,
+                        movedItemCount: 1,
+                    }),
+                }),
+            );
+        });
+
+        test('verifies shared-space content in place when the requester can edit its space', async () => {
+            const {
+                service,
+                contentReviewRequestModel,
+                directAccessModel,
+                spacePermissionService,
+                analytics,
+                contentReviewNotificationService,
+            } = buildService();
+            contentReviewRequestModel.findChartLocations.mockResolvedValue([
+                { ...chartLocation, spaceUuid: SHARED_SPACE },
+            ]);
+            contentReviewRequestModel.create.mockResolvedValue(inPlaceRequest);
+
+            const detail = await service.submit(
+                requester,
+                PROJECT,
+                verifyInPlaceBody,
+            );
+
+            expect(spacePermissionService.can).toHaveBeenCalledWith(
+                'update',
+                requester,
+                [SHARED_SPACE],
+            );
+            // Reviewers come from the content's own space, which they can
+            // already open, so nobody is granted access
+            expect(
+                spacePermissionService.getPaginatedSpaceAccess,
+            ).toHaveBeenCalledWith(SHARED_SPACE, {});
+            expect(directAccessModel.upsertAccess).not.toHaveBeenCalled();
+            expect(contentReviewRequestModel.create).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    requestType: ContentReviewRequestType.VERIFY_IN_PLACE,
+                    sourceSpaceUuid: SHARED_SPACE,
+                    targetSpaceUuid: null,
+                    grantedPrincipals: [],
+                }),
+            );
+            expect(analytics.track).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    event: 'content_review_request.submitted',
+                    properties: expect.objectContaining({
+                        targetSpaceId: null,
+                        sourceSpaceType: 'shared',
+                        requestType: ContentReviewRequestType.VERIFY_IN_PLACE,
+                        movedItemCount: 0,
+                    }),
+                }),
+            );
+            expect(
+                contentReviewNotificationService.notifySubmitted,
+            ).toHaveBeenCalledOnce();
+            expect(detail.targetSpaceUuid).toBeNull();
+            expect(detail.sourceSpaceName).toBe('Finance');
+            expect(detail.moveSet).toEqual([]);
+        });
+
+        test('rejects shared-space content the requester cannot edit', async () => {
+            const {
+                service,
+                contentReviewRequestModel,
+                spacePermissionService,
+                directAccessModel,
+            } = buildService();
+            contentReviewRequestModel.findChartLocations.mockResolvedValue([
+                { ...chartLocation, spaceUuid: SHARED_SPACE },
+            ]);
+            spacePermissionService.can.mockImplementation(
+                async (action: string) => action !== 'update',
+            );
+
+            await expect(
+                service.submit(requester, PROJECT, verifyInPlaceBody),
+            ).rejects.toThrow('content you can edit');
+            expect(directAccessModel.upsertAccess).not.toHaveBeenCalled();
+            expect(contentReviewRequestModel.create).not.toHaveBeenCalled();
+        });
+
+        test('rejects a target space for shared-space content', async () => {
+            const { service, contentReviewRequestModel } = buildService();
+            contentReviewRequestModel.findChartLocations.mockResolvedValue([
+                { ...chartLocation, spaceUuid: SHARED_SPACE },
+            ]);
+
+            await expect(
+                service.submit(requester, PROJECT, submitBody),
+            ).rejects.toThrow('has no target space');
+            expect(contentReviewRequestModel.create).not.toHaveBeenCalled();
+        });
+
+        test('rejects personal-space content without a target space', async () => {
+            const { service, contentReviewRequestModel, directAccessModel } =
+                buildService();
+
+            await expect(
+                service.submit(requester, PROJECT, verifyInPlaceBody),
+            ).rejects.toThrow('Choose a shared space in this project to move');
+            expect(directAccessModel.upsertAccess).not.toHaveBeenCalled();
+            expect(contentReviewRequestModel.create).not.toHaveBeenCalled();
+        });
+
+        test('rejects verifying a shared-space SQL chart in place', async () => {
+            const { service, contentReviewRequestModel } = buildService();
+            contentReviewRequestModel.findSqlChartLocations.mockResolvedValue([
+                {
+                    ...chartLocation,
+                    uuid: 'sql-chart-uuid',
+                    spaceUuid: SHARED_SPACE,
+                },
+            ]);
+
+            await expect(
+                service.submit(requester, PROJECT, {
+                    ...verifyInPlaceBody,
+                    contentType: ContentReviewContentType.SQL_CHART,
+                    contentUuid: 'sql-chart-uuid',
+                }),
+            ).rejects.toThrow('SQL charts cannot be verified');
+            expect(contentReviewRequestModel.create).not.toHaveBeenCalled();
+        });
+
+        test('only the owner of a personal space can ask to promote what is in it', async () => {
+            const { service, contentReviewRequestModel, spaceModel } =
+                buildService();
+            // An admin browsing someone else's personal space
+            spaceModel.findPersonalSpace.mockResolvedValue({
+                uuid: 'admins-own-personal-space-uuid',
+                name: 'Personal',
+                slug: 'personal',
+            });
+
+            await expect(
+                service.submit(requester, PROJECT, submitBody),
+            ).rejects.toThrow('owner of a personal space');
+            expect(contentReviewRequestModel.create).not.toHaveBeenCalled();
+        });
+
+        test('rejects content whose space belongs to another project', async () => {
+            const { service, contentReviewRequestModel } = buildService();
+            contentReviewRequestModel.findSpaceInfo.mockResolvedValue(
+                new Map([
+                    ...spaces,
+                    [
+                        PERSONAL_SPACE,
+                        {
+                            ...spaces.get(PERSONAL_SPACE)!,
+                            projectUuid: 'other-project',
+                        },
+                    ],
+                ]),
+            );
+
+            await expect(
+                service.submit(requester, PROJECT, submitBody),
+            ).rejects.toThrow('Content not found');
+            expect(contentReviewRequestModel.create).not.toHaveBeenCalled();
         });
 
         test('skips space admins who cannot receive a grant instead of failing the request', async () => {
@@ -545,18 +746,7 @@ describe('ContentReviewRequestService', () => {
 
             await expect(
                 service.submit(requester, PROJECT, submitBody),
-            ).rejects.toThrow('Only content in your personal space');
-        });
-
-        test('rejects content that is not in the requester personal space', async () => {
-            const { service, contentReviewRequestModel } = buildService();
-            contentReviewRequestModel.findChartLocations.mockResolvedValue([
-                { ...chartLocation, spaceUuid: SHARED_SPACE },
-            ]);
-
-            await expect(
-                service.submit(requester, PROJECT, submitBody),
-            ).rejects.toThrow('Only content in your personal space');
+            ).rejects.toThrow('reviewed with that dashboard');
         });
 
         test('rejects the managed Default User Spaces parent as the target before granting access', async () => {
@@ -789,6 +979,171 @@ describe('ContentReviewRequestService', () => {
             ).toHaveBeenCalledWith(pendingRequest.uuid);
         });
 
+        test('tracks an approved promotion with its request type', async () => {
+            const { service, analytics } = buildService();
+
+            await service.approve(verifier, PROJECT, pendingRequest.uuid, {
+                verify: true,
+                note: null,
+            });
+
+            expect(analytics.track).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    event: 'content_review_request.approved',
+                    properties: expect.objectContaining({
+                        targetSpaceId: SHARED_SPACE,
+                        sourceSpaceType: 'personal',
+                        requestType: ContentReviewRequestType.PROMOTE,
+                        movedItemCount: 1,
+                        verified: true,
+                    }),
+                }),
+            );
+        });
+
+        test('verifies in place without moving anything', async () => {
+            const {
+                service,
+                savedChartService,
+                contentVerificationModel,
+                contentReviewRequestModel,
+                spacePermissionService,
+                directAccessModel,
+                analytics,
+            } = buildService();
+            contentReviewRequestModel.getByUuid.mockResolvedValue(
+                inPlaceRequest,
+            );
+            contentReviewRequestModel.findChartLocations.mockResolvedValue([
+                { ...chartLocation, spaceUuid: SHARED_SPACE },
+            ]);
+            contentReviewRequestModel.approve.mockResolvedValue({
+                ...inPlaceRequest,
+                status: ContentReviewRequestStatus.APPROVED,
+                verifiedOnApprove: true,
+            });
+
+            const detail = await service.approve(
+                verifier,
+                PROJECT,
+                inPlaceRequest.uuid,
+                { verify: true, note: null },
+            );
+
+            // Reviewing needs update rights on the content's own space
+            expect(spacePermissionService.can).toHaveBeenCalledWith(
+                'update',
+                verifier,
+                SHARED_SPACE,
+            );
+            expect(savedChartService.moveToSpace).not.toHaveBeenCalled();
+            expect(contentReviewRequestModel.approve).toHaveBeenCalledWith(
+                inPlaceRequest.uuid,
+                expect.objectContaining({
+                    verifiedOnApprove: true,
+                    movedContent: [],
+                }),
+                { tx: 'tx' },
+            );
+            expect(contentVerificationModel.verify).toHaveBeenCalledWith(
+                ContentReviewContentType.CHART,
+                CHART,
+                PROJECT,
+                REVIEWER,
+            );
+            expect(directAccessModel.revokeAccess).toHaveBeenCalledWith(
+                expect.objectContaining({ resourceUuid: CHART }),
+            );
+            expect(analytics.track).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    event: 'content_review_request.approved',
+                    properties: expect.objectContaining({
+                        targetSpaceId: null,
+                        sourceSpaceType: 'shared',
+                        requestType: ContentReviewRequestType.VERIFY_IN_PLACE,
+                        movedItemCount: 0,
+                        verified: true,
+                    }),
+                }),
+            );
+            expect(detail.status).toBe(ContentReviewRequestStatus.APPROVED);
+        });
+
+        test('approving in place conflicts once the content has moved', async () => {
+            const {
+                service,
+                contentReviewRequestModel,
+                contentVerificationModel,
+            } = buildService();
+            contentReviewRequestModel.getByUuid.mockResolvedValue(
+                inPlaceRequest,
+            );
+            contentReviewRequestModel.findChartLocations.mockResolvedValue([
+                { ...chartLocation, spaceUuid: 'another-shared-space-uuid' },
+            ]);
+
+            await expect(
+                service.approve(verifier, PROJECT, inPlaceRequest.uuid, {
+                    verify: true,
+                    note: null,
+                }),
+            ).rejects.toThrow('has moved since');
+            expect(contentVerificationModel.verify).not.toHaveBeenCalled();
+            expect(contentReviewRequestModel.approve).not.toHaveBeenCalled();
+        });
+
+        test('requesters cannot approve their own request, even in a space they edit', async () => {
+            const { service, contentReviewRequestModel } = buildService();
+            contentReviewRequestModel.getByUuid.mockResolvedValue(
+                inPlaceRequest,
+            );
+            const requesterWhoCanVerify = buildUser(REQUESTER, [
+                { subject: 'ContentVerification', action: 'manage' },
+            ]);
+
+            await expect(
+                service.approve(
+                    requesterWhoCanVerify,
+                    PROJECT,
+                    inPlaceRequest.uuid,
+                    { verify: true, note: null },
+                ),
+            ).rejects.toThrow('permission to review');
+            expect(contentReviewRequestModel.approve).not.toHaveBeenCalled();
+        });
+
+        test('approving in place must verify', async () => {
+            const { service, contentReviewRequestModel, savedChartService } =
+                buildService();
+            contentReviewRequestModel.getByUuid.mockResolvedValue(
+                inPlaceRequest,
+            );
+
+            await expect(
+                service.approve(verifier, PROJECT, inPlaceRequest.uuid, {
+                    verify: false,
+                    note: null,
+                }),
+            ).rejects.toThrow('verifies the content where it is');
+            expect(savedChartService.moveToSpace).not.toHaveBeenCalled();
+            expect(contentReviewRequestModel.approve).not.toHaveBeenCalled();
+        });
+
+        test('approving in place needs the verification permission', async () => {
+            const { service, contentReviewRequestModel } = buildService();
+            contentReviewRequestModel.getByUuid.mockResolvedValue(
+                inPlaceRequest,
+            );
+
+            await expect(
+                service.approve(reviewer, PROJECT, inPlaceRequest.uuid, {
+                    verify: true,
+                    note: null,
+                }),
+            ).rejects.toThrow('permission to verify');
+            expect(contentReviewRequestModel.approve).not.toHaveBeenCalled();
+        });
+
         test('refuses to verify without the verification permission', async () => {
             const { service, savedChartService } = buildService();
 
@@ -891,6 +1246,45 @@ describe('ContentReviewRequestService', () => {
                 pendingRequest.uuid,
             );
         });
+
+        test('reject and cancel track the request type and source space type', async () => {
+            const { service, contentReviewRequestModel, analytics } =
+                buildService();
+            contentReviewRequestModel.getByUuid.mockResolvedValue(
+                inPlaceRequest,
+            );
+            contentReviewRequestModel.reject.mockResolvedValue({
+                ...inPlaceRequest,
+                status: ContentReviewRequestStatus.REJECTED,
+            });
+            contentReviewRequestModel.cancel.mockResolvedValue({
+                ...inPlaceRequest,
+                status: ContentReviewRequestStatus.CANCELLED,
+            });
+            const inPlaceProperties = expect.objectContaining({
+                targetSpaceId: null,
+                sourceSpaceType: 'shared',
+                requestType: ContentReviewRequestType.VERIFY_IN_PLACE,
+            });
+
+            await service.reject(reviewer, PROJECT, inPlaceRequest.uuid, {
+                note: 'Not ready',
+            });
+            await service.cancel(requester, PROJECT, inPlaceRequest.uuid);
+
+            expect(analytics.track).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    event: 'content_review_request.rejected',
+                    properties: inPlaceProperties,
+                }),
+            );
+            expect(analytics.track).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    event: 'content_review_request.cancelled',
+                    properties: inPlaceProperties,
+                }),
+            );
+        });
     });
 
     describe('list and get', () => {
@@ -909,6 +1303,85 @@ describe('ContentReviewRequestService', () => {
 
             expect(result.data).toEqual([]);
             expect(result.pagination?.totalResults).toBe(0);
+        });
+
+        test('to-review checks in-place requests against the content space', async () => {
+            const {
+                service,
+                contentReviewRequestModel,
+                spacePermissionService,
+            } = buildService();
+            contentReviewRequestModel.list.mockResolvedValue({
+                data: [inPlaceRequest, pendingRequest],
+            });
+            contentReviewRequestModel.findChartLocations.mockResolvedValue([
+                { ...chartLocation, spaceUuid: SHARED_SPACE },
+            ]);
+
+            const result = await service.list(
+                reviewer,
+                PROJECT,
+                { view: ContentReviewRequestView.TO_REVIEW, status: null },
+                { page: 1, pageSize: 10 },
+            );
+
+            expect(
+                spacePermissionService.getAccessibleSpaceUuids,
+            ).toHaveBeenCalledWith('update', reviewer, [SHARED_SPACE]);
+            expect(result.data.map((r) => r.requestType)).toEqual([
+                ContentReviewRequestType.VERIFY_IN_PLACE,
+                ContentReviewRequestType.PROMOTE,
+            ]);
+            expect(result.data[0].targetSpaceName).toBeNull();
+            expect(result.data[0].sourceSpaceName).toBe('Finance');
+        });
+
+        test('to-review leaves out the caller own requests, even in spaces they edit', async () => {
+            const { service, contentReviewRequestModel } = buildService();
+            const someoneElsesRequest: ContentReviewRequest = {
+                ...inPlaceRequest,
+                uuid: 'other-request-uuid',
+                requestedBy: {
+                    userUuid: REVIEWER,
+                    firstName: 'Other',
+                    lastName: 'Editor',
+                },
+            };
+            contentReviewRequestModel.list.mockResolvedValue({
+                data: [inPlaceRequest, someoneElsesRequest],
+            });
+            contentReviewRequestModel.findChartLocations.mockResolvedValue([
+                { ...chartLocation, spaceUuid: SHARED_SPACE },
+            ]);
+
+            const result = await service.list(
+                requester,
+                PROJECT,
+                { view: ContentReviewRequestView.TO_REVIEW, status: null },
+                { page: 1, pageSize: 10 },
+            );
+
+            expect(result.data.map((r) => r.uuid)).toEqual([
+                'other-request-uuid',
+            ]);
+        });
+
+        test('get shows requesters their own in-place request as waiting, not reviewable', async () => {
+            const { service, contentReviewRequestModel } = buildService();
+            contentReviewRequestModel.getByUuid.mockResolvedValue(
+                inPlaceRequest,
+            );
+            contentReviewRequestModel.findChartLocations.mockResolvedValue([
+                { ...chartLocation, spaceUuid: SHARED_SPACE },
+            ]);
+
+            const detail = await service.get(
+                requester,
+                PROJECT,
+                inPlaceRequest.uuid,
+            );
+
+            expect(detail.canReview).toBe(false);
         });
 
         test('mine lists the caller requests with content and space names', async () => {

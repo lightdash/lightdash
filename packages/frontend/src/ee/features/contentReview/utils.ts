@@ -1,6 +1,8 @@
 import {
     assertUnreachable,
     ContentReviewContentType,
+    ContentReviewRequestType,
+    DEFAULT_USER_SPACES_PARENT_NAME,
     getDocumentUrl,
     type ContentReviewContentSummary,
     type ContentReviewUser,
@@ -120,6 +122,22 @@ export const getContentTypeLabel = (
     }
 };
 
+export const getRequestTypeLabel = (
+    requestType: ContentReviewRequestType,
+): string => {
+    switch (requestType) {
+        case ContentReviewRequestType.PROMOTE:
+            return 'Move to shared space';
+        case ContentReviewRequestType.VERIFY_IN_PLACE:
+            return 'Verify in place';
+        default:
+            return assertUnreachable(
+                requestType,
+                'Unknown review request type',
+            );
+    }
+};
+
 export const getSimilarityMatchLabel = (
     reason: ContentReviewSimilarContentItem['matchReason'],
 ): string => {
@@ -155,4 +173,21 @@ export const getSpaceTreeUuids = (
         return expanded.size === treeUuids.size ? treeUuids : expand(expanded);
     };
     return expand(new Set(rootSpaceUuids));
+};
+
+// Every personal space the viewer can see: their own, the folder that holds
+// everyone's, and anything nested under either
+export const getPersonalSpaceTreeUuids = (
+    spaces: Pick<SpaceSummary, 'uuid' | 'name' | 'parentSpaceUuid'>[],
+    personalSpaceUuid: string | undefined,
+): Set<string> => {
+    const personalRoots = spaces
+        .filter((space) => space.name === DEFAULT_USER_SPACES_PARENT_NAME)
+        .map((space) => space.uuid);
+    return getSpaceTreeUuids(
+        spaces,
+        personalSpaceUuid
+            ? [personalSpaceUuid, ...personalRoots]
+            : personalRoots,
+    );
 };
