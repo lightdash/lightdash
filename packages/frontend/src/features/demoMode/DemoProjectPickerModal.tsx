@@ -19,8 +19,11 @@ import useTracking from '../../providers/Tracking/useTracking';
 import { EventName } from '../../types/Events';
 import { useAppThumbnailUrl } from '../apps/hooks/useAppThumbnail';
 import classes from './DemoProjectPickerModal.module.css';
+import { getPickerColumns } from './getPickerColumns';
 
 const FALLBACK_TONES = ['violet', 'teal', 'orange', 'cyan', 'pink', 'lime'];
+
+const CARD_WIDTH = 260;
 
 /** The homepage's main heading: the first `# ` line of its first text block. */
 const getHomepageHeading = (
@@ -174,6 +177,8 @@ const DemoProjectPickerModal: FC<{
 
     if (!hasProjects) return null;
 
+    const columns = getPickerColumns(projects.length);
+
     return (
         <MantineModal
             opened={opened}
@@ -185,10 +190,14 @@ const DemoProjectPickerModal: FC<{
                 });
             }}
             title="What would you like to explore?"
-            size={1040}
+            size={columns * CARD_WIDTH}
             cancelLabel={false}
         >
-            <SimpleGrid cols={{ base: 1, xs: 2, md: 4 }} spacing="md">
+            <SimpleGrid
+                cols={{ base: 1, xs: Math.min(2, columns), md: columns }}
+                data-columns={columns}
+                spacing="md"
+            >
                 {projects.map((project, index) => (
                     <ProjectCard
                         key={project.projectUuid}

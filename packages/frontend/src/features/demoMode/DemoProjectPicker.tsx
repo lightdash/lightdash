@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState, type FC } from 'react';
+import { lazy, Suspense, useCallback, useState, type FC } from 'react';
+import { useMatch } from 'react-router';
 import useApp from '../../providers/App/useApp';
 import { useIsDemoMode } from './useIsDemoMode';
 
@@ -26,24 +27,34 @@ const markPickerSeen = () => {
 };
 
 /**
- * Public demo only: on a visitor's first landing in a browser session, asks
- * which project they'd like to explore. Renders nothing and makes no request
- * outside demo mode, when no projects are listed, or once it has been shown.
+ * Public demo only: the first time a visitor reaches a project homepage in a
+ * browser session, asks which project they'd like to explore. Renders nothing
+ * and makes no request outside demo mode, when no projects are listed, on any
+ * other page, or once it has been shown.
  */
 export const DemoProjectPicker: FC = () => {
     const isDemoMode = useIsDemoMode();
     const { health } = useApp();
     // `demo` is missing while an older backend is still serving health
     const projectUuids = health.data?.demo?.projectPickerProjectUuids;
+    const isHomepage = !!useMatch('/projects/:projectUuid/home');
     const [seenBeforeMount] = useState(hasSeenPicker);
+    // Once shown it stays mounted, so leaving the homepage and coming back
+    // can't open it a second time
+    const [shown, setShown] = useState(false);
+    const handleShown = useCallback(() => {
+        markPickerSeen();
+        setShown(true);
+    }, []);
 
     if (!isDemoMode || !projectUuids?.length || seenBeforeMount) return null;
+    if (!isHomepage && !shown) return null;
 
     return (
         <Suspense fallback={null}>
             <DemoProjectPickerModal
                 projectUuids={projectUuids}
-                onShown={markPickerSeen}
+                onShown={handleShown}
             />
         </Suspense>
     );

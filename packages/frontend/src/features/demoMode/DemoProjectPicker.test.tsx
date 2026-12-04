@@ -1,11 +1,12 @@
 import { LightdashMode } from '@lightdash/common';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, useLocation } from 'react-router';
+import { Link, MemoryRouter, useLocation } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import useApp from '../../providers/App/useApp';
 import { renderWithProviders } from '../../testing/testUtils';
 import { EventName } from '../../types/Events';
 import { DemoProjectPicker } from './DemoProjectPicker';
+import { getPickerColumns } from './getPickerColumns';
 
 const HOUSING = 'housing-uuid';
 const ENERGY = 'energy-uuid';
@@ -96,10 +97,13 @@ const Where = () => {
 const renderPicker = ({
     mode = LightdashMode.DEMO,
     projectUuids = [HOUSING, ENERGY, RETAIL],
-}: { mode?: LightdashMode; projectUuids?: string[] } = {}) =>
+    path = '/projects/start-uuid/home',
+}: { mode?: LightdashMode; projectUuids?: string[]; path?: string } = {}) =>
     renderWithProviders(
-        <MemoryRouter initialEntries={['/projects/start-uuid/home']}>
+        <MemoryRouter initialEntries={[path]}>
             <Where />
+            <Link to="/projects/start-uuid/home">Go home</Link>
+            <Link to="/projects/start-uuid/dashboards/d">Go to dashboard</Link>
             <DemoProjectPicker />
         </MemoryRouter>,
         { health: { mode, demo: { projectPickerProjectUuids: projectUuids } } },
@@ -307,5 +311,68 @@ describe('DemoProjectPicker', () => {
         expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
         expect(mocks.api).not.toHaveBeenCalled();
         expect(mocks.track).not.toHaveBeenCalled();
+    });
+
+    it('stays closed on a page that is not a project homepage', async () => {
+        renderPicker({ path: '/projects/start-uuid/dashboards/d' });
+
+        await waitFor(() =>
+            expect(screen.getByTestId('mode')).toHaveTextContent(
+                LightdashMode.DEMO,
+            ),
+        );
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(mocks.api).not.toHaveBeenCalled();
+        expect(mocks.track).not.toHaveBeenCalled();
+    });
+
+    it('opens when a visitor who landed elsewhere first reaches a homepage', async () => {
+        renderPicker({ path: '/projects/start-uuid/dashboards/d' });
+        await waitFor(() =>
+            expect(screen.getByTestId('mode')).toHaveTextContent(
+                LightdashMode.DEMO,
+            ),
+        );
+
+        fireEvent.click(screen.getByRole('link', { name: 'Go home' }));
+
+        expect(await findCards()).toHaveLength(3);
+    });
+
+    it('does not reopen after closing, leaving the homepage and returning', async () => {
+        renderPicker();
+        await findCards();
+        fireEvent.click(screen.getByRole('button', { name: /close/i }));
+        await waitFor(() =>
+            expect(screen.queryByRole('dialog')).not.toBeInTheDocument(),
+        );
+
+        fireEvent.click(screen.getByRole('link', { name: 'Go to dashboard' }));
+        fireEvent.click(screen.getByRole('link', { name: 'Go home' }));
+
+        await waitFor(() =>
+            expect(screen.getByTestId('path')).toHaveTextContent(
+                '/projects/start-uuid/home',
+            ),
+        );
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(eventsNamed(EventName.DEMO_PROJECT_PICKER_SHOWN)).toHaveLength(
+            1,
+        );
+    });
+
+    it.each([
+        [1, 1],
+        [3, 3],
+        [4, 4],
+        [5, 3],
+        [6, 3],
+        [7, 4],
+        [8, 4],
+        [9, 3],
+        [10, 4],
+        [12, 4],
+    ])('lays %i cards out %i across', (cards, columns) => {
+        expect(getPickerColumns(cards)).toBe(columns);
     });
 });
