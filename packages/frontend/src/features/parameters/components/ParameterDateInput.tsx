@@ -51,7 +51,11 @@ const ParameterDateInput: FC<Props> = ({
 
     return (
         <CalendarPickerInput
-            value={currentDate || defaultValue}
+            // A data default shows as the placeholder hint, like other inputs, not as a picked date
+            value={
+                currentDate ||
+                (parameter.default_from_dimension ? null : defaultValue)
+            }
             onChange={(date) =>
                 onParameterChange(paramKey, serializeParameterDateValue(date))
             }

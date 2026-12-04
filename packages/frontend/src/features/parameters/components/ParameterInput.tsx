@@ -612,7 +612,9 @@ export const ParameterInput: FC<ParameterInputProps> = ({
                 size={size}
                 disabled={disabled}
                 isError={isError}
-                placeholder={isDataDefaultUnavailable ? placeholder : undefined}
+                placeholder={
+                    parameter.default_from_dimension ? placeholder : undefined
+                }
             />
         );
     }

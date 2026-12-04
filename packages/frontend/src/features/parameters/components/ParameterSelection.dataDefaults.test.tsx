@@ -14,6 +14,16 @@ const status: LightdashProjectParameter = {
     },
 };
 
+const asOf: LightdashProjectParameter = {
+    label: 'As of',
+    type: 'date',
+    default_from_dimension: {
+        model: 'orders',
+        dimension: 'order_date',
+        aggregate: 'max',
+    },
+};
+
 const renderSelection = (
     parameterValues: Record<string, string>,
     dataDefaults: Record<string, string | null>,
@@ -49,5 +59,18 @@ describe('ParameterSelection with a data default', () => {
         expect(
             getByPlaceholderText("Couldn't load the default value"),
         ).toBeInTheDocument();
+    });
+
+    it('leaves a cleared date empty with the looked-up default as its hint', () => {
+        const { getByText } = renderWithProviders(
+            <ParameterSelection
+                parameters={{ asOf }}
+                parameterValues={{}}
+                onParameterChange={vi.fn()}
+                dataDefaults={{ asOf: '2026-03-03' }}
+            />,
+        );
+        // The picker renders its placeholder only while it has no value
+        expect(getByText(/\(default\)$/)).toBeInTheDocument();
     });
 });
