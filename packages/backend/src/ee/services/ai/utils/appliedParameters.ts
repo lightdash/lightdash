@@ -2,7 +2,6 @@ import {
     getExploreParameterDefinitions,
     getQueryParameterReferences,
     getReferencedParameterDefinitions,
-    isDateRangeParameterValue,
     isRelativeParameterDefault,
     resolveParameterDefaultAsPrimitive,
     type Explore,
@@ -46,15 +45,7 @@ export const getAppliedParameters = (
     const applied = Object.fromEntries(
         referenced.flatMap((name) => {
             const value = provided?.[name];
-            if (value === undefined) return [];
-            return [
-                [
-                    name,
-                    isDateRangeParameterValue(value)
-                        ? JSON.stringify(value)
-                        : value,
-                ] as const,
-            ];
+            return value === undefined ? [] : [[name, value] as const];
         }),
     );
     const defaulted = Object.fromEntries(

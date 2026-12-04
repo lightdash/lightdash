@@ -2,6 +2,7 @@ import {
     FilterOperator,
     MetricType,
     type AdditionalMetric,
+    type DateRangeParameterValue,
     type Explore,
 } from '@lightdash/common';
 import {
@@ -202,5 +203,46 @@ describe('getQueryTimezoneIfNeeded', () => {
                 async () => 'Pacific/Auckland',
             ),
         ).resolves.toBe('Pacific/Auckland');
+    });
+});
+
+describe('getAppliedParameters with date ranges', () => {
+    it('reports a provided range as the range itself', () => {
+        const range: DateRangeParameterValue = {
+            operator: FilterOperator.IN_BETWEEN,
+            values: ['2026-01-01', '2026-03-31'],
+            settings: null,
+        };
+        const rangeExplore = {
+            ...explore,
+            tables: {
+                orders: {
+                    ...explore.tables.orders,
+                    parameters: {
+                        period: { label: 'Period', type: 'date_range' },
+                    },
+                    dimensions: {
+                        in_range: {
+                            name: 'in_range',
+                            table: 'orders',
+                            parameterReferences: ['orders.period.start'],
+                        },
+                    },
+                },
+            },
+        } as unknown as Explore;
+        expect(
+            getAppliedParameters(
+                rangeExplore,
+                {},
+                { dimensions: ['orders_in_range'], metrics: [], filters: {} },
+                { 'orders.period': range },
+                'UTC',
+            ),
+        ).toEqual({
+            applied: { 'orders.period': range },
+            defaulted: {},
+            unset: [],
+        });
     });
 });
