@@ -2138,6 +2138,7 @@ describe('DataAppVizRenderer on an embedded dashboard', () => {
         mocks.vizContextOverrides.current = {};
         mocks.metricQueryData.current = undefined;
         mocks.canViewUnderlyingData.current = true;
+        mocks.canDrillInto.current = false;
     });
 
     it('offers the menu, underlying data and drill-down when the token grants them', () => {
@@ -2217,6 +2218,8 @@ describe('DataAppVizRenderer on an embedded dashboard', () => {
     });
 
     it('offers no action the token withholds', () => {
+        // The token, not the viewer's drill ability, decides drill in embeds
+        mocks.canDrillInto.current = true;
         const props = renderEmbedded({
             canViewUnderlyingData: false,
             canDrillDown: false,
