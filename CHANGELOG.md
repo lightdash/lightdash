@@ -1,3 +1,10 @@
+## [3.524.1](https://github.com/lightdash/lightdash/compare/3.524.0...3.524.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ai-agent:** truncate long pinned content names above chat messages ([#34159](https://github.com/lightdash/lightdash/issues/34159)) ([e4c3c56](https://github.com/lightdash/lightdash/commit/e4c3c5643fd8797b12c453943ff72b8acec2f703))
+
 # [3.524.0](https://github.com/lightdash/lightdash/compare/3.523.0...3.524.0) (2026-12-04)
 
 
