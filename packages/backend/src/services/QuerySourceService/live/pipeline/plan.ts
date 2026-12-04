@@ -70,12 +70,17 @@ const toLiveRowMetric = (
     const apiSource = getLiveExplore(explore);
     const apiNameOf = (fieldId: FieldId) => apiSource.fields[fieldId]?.apiName;
     const fieldId = getItemId(metric);
+    const { recordCount } = getLiveIntegration(apiSource.integration).query;
+    const column = apiNameOf(fieldId);
+    // A count the vendor keeps beside the records counts their ids
+    const reads =
+        recordCount && column === recordCount.column
+            ? recordCount.reads
+            : column;
     const dimension = Object.values(
         explore.tables[metric.table]?.dimensions ?? {},
     ).find(
-        (item) =>
-            !item.timeInterval &&
-            apiNameOf(getItemId(item)) === apiNameOf(fieldId),
+        (item) => !item.timeInterval && apiNameOf(getItemId(item)) === reads,
     );
     // Stored fields from older versions can read a column no dimension
     // reads any more, such as a count the vendor once computed
@@ -95,49 +100,6 @@ const toLiveRowMetric = (
                 ? dimension.type
                 : DimensionType.NUMBER,
     };
-};
-
-/**
- * The query's metrics the composer step computes from records: on a
- * Records source, a metric typed as a SQL function over a column. Null when
- * there are none, so the vendor answers the query as before. Each reads the
- * dimension over the same column, which the fetch selects.
- */
-const getLiveRowMetrics = (
-    explore: Explore,
-    metricQuery: MetricQuery,
-): LiveRegroupMetric[] | null => {
-    const apiSource = getLiveExplore(explore);
-    const { kind } = getLiveIntegration(apiSource.integration).model.catalog;
-    const table = explore.tables[explore.baseTable];
-    if (kind !== 'records' || !table) return null;
-    const metrics = metricQuery.metrics.map((fieldId) => {
-        const metric = Object.values(table.metrics).find(
-            (item) => getItemId(item) === fieldId,
-        );
-        if (!metric) {
-            throw new UnexpectedServerError(
-                `Live explore "${explore.name}" has no metric "${fieldId}"`,
-            );
-        }
-        return metric;
-    });
-    const aggregates = metrics.map((metric) => ({
-        metric,
-        aggregate: ROW_AGGREGATES[metric.type],
-    }));
-    const computed = aggregates.find(({ aggregate }) => aggregate);
-    if (!computed) return null;
-    const vendorValue = aggregates.find(({ aggregate }) => !aggregate);
-    if (vendorValue) {
-        throw refuseLiveQuery(
-            'live_source.refused.field_combination',
-            `${vendorValue.metric.label} can't be queried with ${computed.metric.label}. Query them separately.`,
-        );
-    }
-    return aggregates.flatMap(({ metric, aggregate }) =>
-        aggregate ? [toLiveRowMetric(explore, metric, aggregate)] : [],
-    );
 };
 
 const toLiveRowFilter = (
@@ -192,6 +154,79 @@ const splitDimensionFilters = (
         return false;
     });
     return { vendor: { ...group, and: kept }, where };
+};
+
+/**
+ * Whether the vendor counts the records the query reads in one call: the
+ * query reads only its record count, with no dimensions or metric filters,
+ * and filters the vendor applies all.
+ */
+const isVendorRecordCount = (
+    explore: Explore,
+    metricQuery: MetricQuery,
+    metrics: Metric[],
+): boolean => {
+    const apiSource = getLiveExplore(explore);
+    const { recordCount } = getLiveIntegration(apiSource.integration).query;
+    return (
+        recordCount !== undefined &&
+        metricQuery.dimensions.length === 0 &&
+        metrics.every(
+            (metric) =>
+                apiSource.fields[getItemId(metric)]?.apiName ===
+                recordCount.column,
+        ) &&
+        (!metricQuery.filters.metrics ||
+            flattenFilterGroup(metricQuery.filters.metrics).length === 0) &&
+        splitDimensionFilters(explore, metricQuery.filters.dimensions).where
+            .length === 0
+    );
+};
+
+/**
+ * The query's metrics the composer step computes from records: on a
+ * Records source, a metric typed as a SQL function over a column. Null when
+ * there are none, so the vendor answers the query as before, or when the
+ * vendor counts the records itself. Each reads the dimension over the same
+ * column, which the fetch selects.
+ */
+const getLiveRowMetrics = (
+    explore: Explore,
+    metricQuery: MetricQuery,
+): LiveRegroupMetric[] | null => {
+    const apiSource = getLiveExplore(explore);
+    const { kind } = getLiveIntegration(apiSource.integration).model.catalog;
+    const table = explore.tables[explore.baseTable];
+    if (kind !== 'records' || !table) return null;
+    const metrics = metricQuery.metrics.map((fieldId) => {
+        const metric = Object.values(table.metrics).find(
+            (item) => getItemId(item) === fieldId,
+        );
+        if (!metric) {
+            throw new UnexpectedServerError(
+                `Live explore "${explore.name}" has no metric "${fieldId}"`,
+            );
+        }
+        return metric;
+    });
+    const aggregates = metrics.map((metric) => ({
+        metric,
+        aggregate: ROW_AGGREGATES[metric.type],
+    }));
+    const computed = aggregates.find(({ aggregate }) => aggregate);
+    if (!computed || isVendorRecordCount(explore, metricQuery, metrics)) {
+        return null;
+    }
+    const vendorValue = aggregates.find(({ aggregate }) => !aggregate);
+    if (vendorValue) {
+        throw refuseLiveQuery(
+            'live_source.refused.field_combination',
+            `${vendorValue.metric.label} can't be queried with ${computed.metric.label}. Query them separately.`,
+        );
+    }
+    return aggregates.flatMap(({ metric, aggregate }) =>
+        aggregate ? [toLiveRowMetric(explore, metric, aggregate)] : [],
+    );
 };
 
 /**

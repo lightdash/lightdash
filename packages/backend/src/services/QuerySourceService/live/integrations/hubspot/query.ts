@@ -29,6 +29,8 @@ export const hubspotQuery: LiveQuery<ApiConnectorType.HUBSPOT, HubspotRequest> =
             }),
         run: runHubspotQuery,
         toError: toHubspotError,
+        // Count alone is the search total: one call, however many records
+        recordCount: { column: 'total', reads: 'id' },
         // One search takes one group of filters that all match. Dates are UTC days.
         capabilities: {
             filters: {

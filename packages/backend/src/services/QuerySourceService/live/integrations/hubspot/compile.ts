@@ -437,7 +437,8 @@ export const compileHubspotQuery = ({
     }
 
     if (metricQuery.metrics.length > 0) {
-        // The shared check only knows the declared fields, not scanned ones
+        // Count reaches the vendor only alone: split, the composer step
+        // counts the records
         if (metricQuery.dimensions.length > 0) {
             throw new ParameterError(HUBSPOT_COUNT_REASON);
         }
