@@ -555,6 +555,21 @@ export class ExploreCompiler {
             );
         }
 
+        const rangesWithOptions = Object.entries(meta.parameters ?? {})
+            .filter(
+                ([, parameter]) =>
+                    parameter?.type === 'date_range' &&
+                    parameter.options !== undefined,
+            )
+            .map(([parameterName]) => parameterName);
+        if (rangesWithOptions.length > 0) {
+            throw new CompileError(
+                `Failed to compile explore "${name}". date_range parameters take no options: ${rangesWithOptions.join(
+                    ', ',
+                )}.`,
+            );
+        }
+
         // Collisions with a reserved name don't fail compilation: the user parameter wins.
         // Warn so the override is discoverable rather than silent.
         if (reservedParameters.length > 0) {
