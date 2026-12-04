@@ -53,6 +53,7 @@ import { McpContextModel } from './McpContextModel';
 import { MigrationModel } from './MigrationModel/MigrationModel';
 import { MobileAppLinkModel } from './MobileAppLinkModel';
 import { MobileSignInCodeModel } from './MobileSignInCodeModel';
+import { NotificationPreferencesModel } from './NotificationPreferencesModel';
 import { NotificationsModel } from './NotificationsModel/NotificationsModel';
 import { OAuth2Model } from './OAuth2Model';
 import { OnboardingModel } from './OnboardingModel/OnboardingModel';
@@ -153,6 +154,7 @@ export type ModelManifest = {
     managedSignInModel: ManagedSignInModel;
     mcpContextModel: McpContextModel;
     migrationModel: MigrationModel;
+    notificationPreferencesModel: NotificationPreferencesModel;
     notificationsModel: NotificationsModel;
     oauthModel: OAuth2Model;
     onboardingModel: OnboardingModel;
@@ -649,6 +651,13 @@ export class ModelRepository
         return this.getModel(
             'migrationModel',
             () => new MigrationModel({ database: this.database }),
+        );
+    }
+
+    public getNotificationPreferencesModel(): NotificationPreferencesModel {
+        return this.getModel(
+            'notificationPreferencesModel',
+            () => new NotificationPreferencesModel({ database: this.database }),
         );
     }
 

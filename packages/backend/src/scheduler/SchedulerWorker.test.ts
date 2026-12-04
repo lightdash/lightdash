@@ -226,7 +226,7 @@ describe('Google Sheets failures', () => {
         const pauseScheduledSheetsForError = vi
             .fn()
             .mockResolvedValue(SheetsFailureAction.WARN_ONLY);
-        const deliverSheetsFailureNotice = vi.fn().mockResolvedValue(undefined);
+        const deliverSchedulerNotice = vi.fn().mockResolvedValue(undefined);
         const worker = new SheetsWorker({
             lightdashConfig: {
                 siteUrl: 'https://example.test',
@@ -245,7 +245,7 @@ describe('Google Sheets failures', () => {
                 },
                 logSchedulerJob: vi.fn().mockResolvedValue(undefined),
                 setSchedulerEnabled,
-                deliverSheetsFailureNotice,
+                deliverSchedulerNotice,
             },
         } as unknown as ConstructorParameters<typeof SchedulerWorker>[0]);
         const payload: GsheetsNotificationPayload = {
@@ -271,7 +271,7 @@ describe('Google Sheets failures', () => {
         return {
             owner,
             worker,
-            deliverSheetsFailureNotice,
+            deliverSchedulerNotice,
             run,
             reason,
             session,
@@ -358,7 +358,7 @@ describe('Google Sheets failures', () => {
         const {
             worker,
             run,
-            deliverSheetsFailureNotice,
+            deliverSchedulerNotice,
             pauseScheduledSheetsForError,
         } = setup();
         const reason =
@@ -376,10 +376,10 @@ describe('Google Sheets failures', () => {
         expect(
             worker.notifyGsheetsDeliveryFailure,
         ).toHaveBeenCalledExactlyOnceWith(error, 'job');
-        expect(deliverSheetsFailureNotice).not.toHaveBeenCalled();
+        expect(deliverSchedulerNotice).not.toHaveBeenCalled();
         expect(pauseScheduledSheetsForError).not.toHaveBeenCalled();
         await expect(run(occurrence, 6)).rejects.toBe(cause);
-        expect(deliverSheetsFailureNotice).toHaveBeenCalledExactlyOnceWith({
+        expect(deliverSchedulerNotice).toHaveBeenCalledExactlyOnceWith({
             schedulerUuid: 'schedule',
             channel: 'inApp',
             event: {
@@ -388,7 +388,7 @@ describe('Google Sheets failures', () => {
                 reason,
             },
         });
-        deliverSheetsFailureNotice.mockRejectedValue(
+        deliverSchedulerNotice.mockRejectedValue(
             new Error('Inbox unavailable'),
         );
         await expect(run(occurrence, 6)).rejects.toBe(cause);
@@ -410,7 +410,7 @@ describe('Google Sheets failures', () => {
             SheetsFailureAction.PAUSE_SYNC,
         );
         await expect(run(occurrence, 6)).resolves.toBeUndefined();
-        expect(deliverSheetsFailureNotice).toHaveBeenCalledTimes(2);
+        expect(deliverSchedulerNotice).toHaveBeenCalledTimes(2);
         expect(worker.notifyGsheetsDeliveryFailure).toHaveBeenCalledTimes(3);
     });
 

@@ -285,6 +285,11 @@ export enum FeatureFlags {
      * only, so user and organization overrides both apply.
      */
     LeftNavigation = 'left-navigation',
+    /**
+     * Org-scoped, off by default: DuckDB queries over other queries' results
+     * (Composer and merges) start as soon as those finish and read local copies.
+     */
+    FastDuckdbReferences = 'fast-duckdb-references',
 }
 
 export type FeatureFlag = {

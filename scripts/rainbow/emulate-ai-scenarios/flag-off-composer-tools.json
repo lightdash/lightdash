@@ -3,7 +3,7 @@
     "agent": "Emulated scenarios agent",
     "composerCharts": "off",
     "decision": null,
-    "title": "With composer-charts off the agent's composer tools behave as before the effort",
+    "title": "With composer-charts off the agent's fusion query tools behave as before the effort",
     "covers": [
       "flag off"
     ],
@@ -11,7 +11,7 @@
     "startFrom": "the agent's chat page",
     "prompt": "List the Emulator scenarios space and read its charts.",
     "expect": [
-      "listContent shows the classic and SQL charts and the dashboard, and no composer chart",
+      "listContent shows the classic and SQL charts and the dashboard, and no fusion query",
       "readContent composer_chart of the space-owned and the dashboard-owned chart: not found",
       "runContentQuery dashboardChart composer: not found",
       "readContent of the classic chart succeeds",
@@ -152,7 +152,7 @@
       "reply": [
         {
           "type": "text",
-          "text": "Composer charts are not available here. The classic chart is [Emulator classic payments](/projects/{{project}}/saved/{{classic_chart}}/view)."
+          "text": "Saved fusion queries are not available here. The classic chart is [Emulator classic payments](/projects/{{project}}/saved/{{classic_chart}}/view)."
         }
       ]
     }

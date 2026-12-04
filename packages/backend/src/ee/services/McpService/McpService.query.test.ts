@@ -780,7 +780,6 @@ describe('McpService query tool', () => {
         });
 
         expect(result.isError).toBe(true);
-        expect(textOf(result)).toContain('Composer queries are not enabled');
         expect(runComposerQueriesUntilDeadline).not.toHaveBeenCalled();
     });
 

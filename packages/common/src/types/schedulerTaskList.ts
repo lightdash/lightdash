@@ -22,6 +22,7 @@ import {
 import { type UUID } from './api/uuid';
 import { type SchedulerIndexCatalogJobPayload } from './catalog';
 import { type UploadGsheetPayload } from './gdrive';
+import { type NotificationEvent } from './notificationEvents';
 import { type RenameResourcesPayload } from './rename';
 import {
     type BackfillDefaultUserSpacesPayload,
@@ -246,6 +247,11 @@ export const EE_SCHEDULER_TASKS = {
     SWEEP_MOBILE_PUSH_LIVE_ACTIVITIES: 'sweepMobilePushLiveActivities',
 } as const;
 
+export type SchedulerPauseNotice = {
+    schedulerUuid: string;
+    event: { type: 'deliveryPaused'; notificationId: string; reason: string };
+};
+
 export type SheetsFailureNotice = {
     schedulerUuid: string;
     event: { type: 'paused'; scheduledTime: string; reason: string };
@@ -256,7 +262,13 @@ export type SheetsFailureNoticePayload = SheetsFailureNotice &
         channel: 'email' | 'slack';
     };
 
+export type HandleNotificationEventPayload = TraceTaskBase & {
+    event: NotificationEvent;
+};
+
 export const SCHEDULER_TASKS = {
+    HANDLE_NOTIFICATION_EVENT: 'handleNotificationEvent',
+    NOTIFY_SCHEDULER_PAUSE_IN_APP: 'notifySchedulerPauseInApp',
     NOTIFY_SHEETS_FAILURE: 'notifySheetsFailure',
     NOTIFY_SHEETS_PAUSE_IN_APP: 'notifySheetsPauseInApp',
     HANDLE_SCHEDULED_DELIVERY: 'handleScheduledDelivery',
@@ -321,6 +333,7 @@ export interface TaskPayloadMap {
     [SCHEDULER_TASKS.SYNC_ANALYTICS_CONTENT]: SyncAnalyticsContentPayload;
     [SCHEDULER_TASKS.CHECK_SEMANTIC_LAYER_DRAFT_IMPACT]: TraceTaskBase;
     [SCHEDULER_TASKS.COMPILE_SEMANTIC_STUDIO_BRANCH]: CompileSemanticStudioBranchPayload;
+    [SCHEDULER_TASKS.HANDLE_NOTIFICATION_EVENT]: HandleNotificationEventPayload;
     [SCHEDULER_TASKS.HANDLE_SCHEDULED_DELIVERY]: ScheduledDeliveryPayload;
     // Legacy individual notification tasks (deprecated)
     [SCHEDULER_TASKS.SEND_SLACK_NOTIFICATION]: SlackNotificationPayload;
@@ -332,6 +345,8 @@ export interface TaskPayloadMap {
     [SCHEDULER_TASKS.SEND_EMAIL_BATCH_NOTIFICATION]: EmailBatchNotificationPayload;
     [SCHEDULER_TASKS.SEND_MSTEAMS_BATCH_NOTIFICATION]: MsTeamsBatchNotificationPayload;
     [SCHEDULER_TASKS.SEND_GOOGLE_CHAT_BATCH_NOTIFICATION]: GoogleChatBatchNotificationPayload;
+    [SCHEDULER_TASKS.NOTIFY_SCHEDULER_PAUSE_IN_APP]: SchedulerPauseNotice &
+        Partial<TraceTaskBase>;
     [SCHEDULER_TASKS.NOTIFY_SHEETS_FAILURE]: SheetsFailureNoticePayload;
     [SCHEDULER_TASKS.NOTIFY_SHEETS_PAUSE_IN_APP]: SheetsFailureNotice &
         Partial<TraceTaskBase>;

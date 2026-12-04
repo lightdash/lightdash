@@ -3,7 +3,7 @@
     "agent": "Emulated scenarios agent",
     "composerCharts": "default",
     "decision": null,
-    "title": "Twin: agent repairs a dashboard composer tile whose stored series type is unknown",
+    "title": "Twin: agent repairs a dashboard fusion query tile whose stored series type is unknown",
     "covers": [
       "#33619",
       "#33622"

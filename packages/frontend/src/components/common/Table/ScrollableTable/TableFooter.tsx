@@ -1,11 +1,16 @@
-import { isNumericItem } from '@lightdash/common';
+import {
+    isCustomDimension,
+    isDimension,
+    isNumericItem,
+} from '@lightdash/common';
 import { flexRender } from '@tanstack/react-table';
+import { ROW_NUMBER_COLUMN_ID } from '../constants';
 import { FooterCell } from '../Table.styles';
 import { renderColumnGroups, type ColumnWindow } from '../useColumnWindow';
 import { useTableContext } from '../useTableContext';
 
 const TableFooter = ({ columnWindow }: { columnWindow?: ColumnWindow }) => {
-    const { table, data, footer } = useTableContext();
+    const { table, data, footer, exploreResults } = useTableContext();
     if (!footer?.show || data.length <= 0) {
         return null;
     }
@@ -16,6 +21,14 @@ const TableFooter = ({ columnWindow }: { columnWindow?: ColumnWindow }) => {
                 if (index === 1) {
                     return null;
                 }
+                // In Explore the label sits over the first column's values,
+                // when that column is a dimension and so has no total
+                const [rowNumberHeader, firstHeader] = footerGroup.headers;
+                const firstItem = firstHeader?.column.columnDef.meta?.item;
+                const labelInFirstColumn =
+                    !!exploreResults &&
+                    rowNumberHeader?.column.id === ROW_NUMBER_COLUMN_ID &&
+                    (isDimension(firstItem) || isCustomDimension(firstItem));
                 return (
                     <tr key={footerGroup.id}>
                         {renderColumnGroups(
@@ -24,6 +37,12 @@ const TableFooter = ({ columnWindow }: { columnWindow?: ColumnWindow }) => {
                             (columnIndex, colSpan, firstColumnIndex) => {
                                 const header = footerGroup.headers[columnIndex];
                                 const meta = header.column.columnDef.meta;
+                                const labelHeader =
+                                    labelInFirstColumn && columnIndex === 1
+                                        ? rowNumberHeader
+                                        : header;
+                                const isEmptied =
+                                    labelInFirstColumn && columnIndex === 0;
                                 return (
                                     <FooterCell
                                         {...meta?.styleProps}
@@ -46,12 +65,12 @@ const TableFooter = ({ columnWindow }: { columnWindow?: ColumnWindow }) => {
                                                 !!meta.item.richText)
                                         }
                                     >
-                                        {header.isPlaceholder
+                                        {header.isPlaceholder || isEmptied
                                             ? null
                                             : flexRender(
-                                                  header.column.columnDef
+                                                  labelHeader.column.columnDef
                                                       .footer,
-                                                  header.getContext(),
+                                                  labelHeader.getContext(),
                                               )}
                                     </FooterCell>
                                 );

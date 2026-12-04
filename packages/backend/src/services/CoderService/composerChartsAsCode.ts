@@ -117,7 +117,7 @@ export const assertNotComposerChartFile = (slug: string, body: unknown) => {
         body.contentType === ContentAsCodeType.COMPOSER_CHART
     ) {
         throw new ParameterError(
-            `Chart "${slug}" is a composer chart file. Upgrade your CLI to ${COMPOSER_CHART_MIN_CLI_VERSION} or later to upload composer charts.`,
+            `Chart "${slug}" is a fusion query file. Upgrade your CLI to ${COMPOSER_CHART_MIN_CLI_VERSION} or later to upload fusion queries.`,
         );
     }
 };
@@ -135,12 +135,12 @@ export const assertComposerChartOwnerTypeKept = (
         case 'dashboard':
             if (fileDashboardSlug !== null) return;
             throw new ComposerChartOwnerChangeError(
-                `Composer chart "${slug}" belongs to a dashboard. An upload cannot move a chart from a dashboard to a space, so the file must keep its dashboardSlug.`,
+                `Fusion query "${slug}" belongs to a dashboard. An upload cannot move it to a space, so the file must keep its dashboardSlug.`,
             );
         case 'space':
             if (fileDashboardSlug === null) return;
             throw new ComposerChartOwnerChangeError(
-                `Composer chart "${slug}" belongs to a space. You cannot move it to dashboard "${fileDashboardSlug}" by uploading a file. Remove dashboardSlug to keep it in a space. Change spaceSlug to move it between spaces.`,
+                `Fusion query "${slug}" belongs to a space. You cannot move it to dashboard "${fileDashboardSlug}" by uploading a file. Remove dashboardSlug to keep it in a space. Change spaceSlug to move it between spaces.`,
             );
         default:
             return assertUnreachable(existing, 'Unknown composer chart owner');

@@ -5,6 +5,9 @@ import {
     DbtProjectType,
     FeatureFlags,
     LightdashMode,
+    NOTIFICATION_SETTINGS_PATH,
+    NotificationCategory,
+    NotificationChannelId,
     ProjectType,
     SpaceMemberRole,
     type LightdashUserWithAbilityRules,
@@ -744,6 +747,96 @@ describe('Demo mode settings routes', () => {
         expect(screen.queryByText(notice)).not.toBeInTheDocument();
         expect(
             screen.queryByRole('link', { name: 'Appearance' }),
+        ).not.toBeInTheDocument();
+    });
+});
+
+describe('Notifications settings route', () => {
+    let viewport: ReturnType<typeof mockViewport>;
+    beforeEach(() => {
+        localStorage.clear();
+        viewport = mockViewport(1280);
+    });
+    afterEach(() => viewport.restore());
+
+    it('opens the Notifications page for organization admins', async () => {
+        nock(BASE_API_URL)
+            .get('/api/v1/org/notification-preferences')
+            .reply(200, {
+                status: 'ok',
+                results: [
+                    {
+                        category: NotificationCategory.COMMENTS,
+                        channel: NotificationChannelId.EMAIL,
+                        enabled: false,
+                        available: true,
+                    },
+                ],
+            });
+        renderSettings(
+            '',
+            [
+                viewProject,
+                {
+                    action: 'manage',
+                    subject: 'Organization',
+                    conditions: { organizationUuid: 'org' },
+                },
+            ],
+            true,
+            '/generalSettings/organizationNotifications',
+        );
+
+        expect(
+            await screen.findByRole('heading', { name: 'Notifications' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: 'Notifications' }),
+        ).toHaveAttribute('href', '/generalSettings/organizationNotifications');
+        expect(
+            await screen.findByRole('switch', { name: 'Email for comments' }),
+        ).toBeInTheDocument();
+    });
+
+    it('opens My notifications for everyone', async () => {
+        nock(BASE_API_URL)
+            .get('/api/v1/user/me/notification-preferences')
+            .reply(200, {
+                status: 'ok',
+                results: [
+                    {
+                        category: NotificationCategory.COMMENTS,
+                        channel: NotificationChannelId.EMAIL,
+                        status: 'on',
+                    },
+                ],
+            });
+        renderSettings('', [viewProject], true, NOTIFICATION_SETTINGS_PATH);
+
+        expect(
+            await screen.findByRole('heading', { name: 'My notifications' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole('link', { name: 'My notifications' }),
+        ).toHaveAttribute('href', NOTIFICATION_SETTINGS_PATH);
+        expect(
+            await screen.findByRole('switch', { name: 'Email for comments' }),
+        ).toBeChecked();
+    });
+
+    it('sends everyone else to Profile', async () => {
+        renderSettings(
+            '',
+            [viewProject],
+            true,
+            '/generalSettings/organizationNotifications',
+        );
+
+        expect(
+            await screen.findByRole('heading', { name: 'Profile' }),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole('link', { name: 'Notifications' }),
         ).not.toBeInTheDocument();
     });
 });

@@ -1672,6 +1672,8 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                         models.getWarehouseConnectionIdentityModel(),
                     emailModel: models.getEmailModel(),
                     schedulerClient: clients.getSchedulerClient(),
+                    queryCompletionNotifier:
+                        repository.getQueryCompletionNotifier(),
                     natsClient: clients.getNatsClient(),
                     downloadFileModel: models.getDownloadFileModel(),
                     fileStorageClient: clients.getFileStorageClient(),
@@ -2073,6 +2075,8 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                 aiUsageLedgerModel: context.models.getAiUsageLedgerModel(),
                 learnSandboxService:
                     context.serviceRepository.getLearnSandboxService(),
+                notificationsService:
+                    context.serviceRepository.getNotificationService(),
                 composerChartService:
                     context.serviceRepository.getComposerChartService(),
                 managedAgentService:

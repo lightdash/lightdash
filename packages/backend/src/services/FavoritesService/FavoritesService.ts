@@ -234,7 +234,7 @@ export class FavoritesService extends BaseService {
             }
             case ContentType.COMPOSER_CHART:
                 throw new NotSupportedError(
-                    'Favoriting composer charts is not supported',
+                    'Favoriting fusion queries is not supported',
                 );
             default:
                 return assertUnreachable(

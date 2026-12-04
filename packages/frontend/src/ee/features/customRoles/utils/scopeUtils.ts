@@ -19,6 +19,11 @@ const GROUP_DISPLAY_NAMES: Record<ScopeGroup, string> = {
     [ScopeGroup.SPOTLIGHT]: 'Spotlight Features',
 };
 
+// Scopes whose name differs from the feature's product name
+const SCOPE_LABELS: Partial<Record<string, string>> = {
+    'manage:ComposerChart': 'Manage Fusion Query',
+} satisfies Partial<Record<ScopeName, string>>;
+
 export type GroupedScopes = {
     group: ScopeGroup;
     groupName: string;
@@ -68,7 +73,7 @@ export const getScopesByGroup = (
  * e.g., "manage:Dashboard" -> "Manage Dashboard"
  */
 export const formatScopeName = (scopeName: string): string => {
-    return startCase(scopeName.replace(':', ' '));
+    return SCOPE_LABELS[scopeName] ?? startCase(scopeName.replace(':', ' '));
 };
 
 export const getScopeDependencies = (scopeName: string): ScopeDependency[] => {

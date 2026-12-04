@@ -1118,7 +1118,7 @@
         },
         "ComposerChartAsCode": {
             "additionalProperties": false,
-            "description": "A composer chart has a pipeline of nodes and a chart over its result columns. It belongs to a dashboard or a space.",
+            "description": "A fusion query has a pipeline of nodes and a chart over its result columns. It belongs to a dashboard or a space.",
             "properties": {
                 "chart": {
                     "$ref": "#/$defs/ComposerStoredChartAsCode"
@@ -1227,7 +1227,7 @@
                     "$ref": "#/$defs/StoredNode_Omit_MergeSourceQuery.pivotConfiguration__"
                 }
             ],
-            "description": "A node of a stored composer chart pipeline; kinds a dashboard viewer can run."
+            "description": "A node of a stored fusion query pipeline; kinds a dashboard viewer can run."
         },
         "ComposerStoredChartAsCode": {
             "allOf": [
@@ -1993,7 +1993,7 @@
             "type": "string"
         },
         "DuckdbSourceQuery": {
-            "description": "A DuckDB compose query as a source query. References expose other queries'\nresults as named tables the SQL can select from; a referenced result's\ncolumn names are those of the upstream query's result (field ids for\nsemanticLayer queries, SELECT output names for sql queries).\n\nReferences that name queries still running are waited on: this query\nexecutes once every referenced result is ready, and fails if any\nreferenced query fails.",
+            "description": "DuckDB SQL on the fusion query engine as a source query. References expose other queries'\nresults as named tables the SQL can select from; a referenced result's\ncolumn names are those of the upstream query's result (field ids for\nsemanticLayer queries, SELECT output names for sql queries).\n\nReferences that name queries still running are waited on: this query\nexecutes once every referenced result is ready, and fails if any\nreferenced query fails.",
             "properties": {
                 "description": {
                     "description": "One-line note on what this query does, shown under the title.",
@@ -3091,7 +3091,7 @@
                     "type": "string"
                 },
                 "sql": {
-                    "description": "Legacy SQL expression. Kept required for API/storage compatibility;\nformula calculations store an empty string here and compile `formula`\non the compose engine instead.",
+                    "description": "Legacy SQL expression. Kept required for API/storage compatibility;\nformula calculations store an empty string here and compile `formula`\non the fusion query engine instead.",
                     "type": "string"
                 }
             },
@@ -5943,7 +5943,7 @@
     },
     "$id": "https://schemas.lightdash.com/lightdash/chart-as-code.json",
     "$schema": "http://json-schema.org/draft-07/schema#",
-    "description": "Schema for defining Lightdash charts (semantic layer, SQL and composer charts) in YAML format for version control",
+    "description": "Schema for defining Lightdash charts (semantic layer charts, SQL charts and fusion queries) in YAML format for version control",
     "else": {
         "else": {
             "$ref": "#/$defs/ChartAsCode"

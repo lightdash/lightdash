@@ -758,7 +758,7 @@ export const createAnalyticsExplores = (): Explore[] => {
                     pre_aggregate_duckdb: 'Pre-aggregate (DuckDB)',
                     pre_aggregate_warehouse: 'Pre-aggregate (warehouse)',
                     external_source_duckdb: 'External source (DuckDB)',
-                    composer_duckdb: 'Composer (DuckDB)',
+                    composer_duckdb: 'Fusion query engine (DuckDB)',
                     live_source: 'Live source',
                 },
                 missing: notRecorded,

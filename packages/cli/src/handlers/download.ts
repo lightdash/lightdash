@@ -473,7 +473,7 @@ const getSlugTooLongWarning = (
         case 'sqlChart':
             return `Skipped SQL chart "${slug}": the slug is too long to use as a file name.`;
         case 'composerChart':
-            return `Skipped composer chart "${slug}": the slug is too long to use as a file name.`;
+            return `Skipped fusion query "${slug}": the slug is too long to use as a file name.`;
         default:
             return assertUnreachable(contentType, 'getSlugTooLongWarning');
     }
@@ -940,7 +940,7 @@ const getContentTypeConfig = (
         case 'composerCharts':
             return {
                 endpoint: `/api/v1/projects/${projectId}/code/composerCharts`,
-                displayName: 'composer charts',
+                displayName: 'fusion queries',
                 supportsLanguageMap: false,
             };
         default:
@@ -1267,7 +1267,7 @@ const downloadComposerCharts = async (
     } catch (error) {
         if (error instanceof LightdashError && error.statusCode === 404) {
             GlobalState.debug(
-                `Composer charts are not available: ${getErrorMessage(error)}`,
+                `Fusion queries are not available: ${getErrorMessage(error)}`,
             );
             return null;
         }
@@ -2726,7 +2726,7 @@ export const downloadHandler = async (
                 allMetadataEntries = [...allMetadataEntries, ...sqlChartMeta];
 
                 const composerCharts = await output.runItem({
-                    label: 'Composer charts',
+                    label: 'Fusion queries',
                     action: () =>
                         downloadComposerCharts(
                             options.charts,

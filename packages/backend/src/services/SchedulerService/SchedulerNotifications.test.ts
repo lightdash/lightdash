@@ -4,9 +4,9 @@ import {
     mockOrgAdmin2,
 } from '../AdminNotificationService/AdminNotificationService.mock';
 import {
-    notifySheetsFailure,
-    type SheetsFailureNotification,
-} from './SheetsFailureNotifications';
+    notifySchedulerFailure,
+    type SchedulerNotification,
+} from './SchedulerNotifications';
 
 const org = mockOrgAdmin1.organizationUuid;
 const notice = {
@@ -21,7 +21,7 @@ const notice = {
         scheduledTime: '2026-11-26T12:00:00Z',
         reason: 'Google Sheets rejected the upload.',
     },
-} satisfies SheetsFailureNotification;
+} satisfies SchedulerNotification;
 
 function fixture() {
     return {
@@ -64,7 +64,7 @@ describe('Google Sheets failure notifications', () => {
     it('writes the same recipient and reason to the bell even when SMTP is disabled', async () => {
         const deps = fixture();
         deps.emailClient.canSendEmail.mockReturnValue(false);
-        await notifySheetsFailure(deps, notice, 'inApp');
+        await notifySchedulerFailure(deps, notice, 'inApp');
         expect(
             deps.notificationsModel.createInAppNotification,
         ).toHaveBeenCalledExactlyOnceWith({
@@ -87,7 +87,7 @@ describe('Google Sheets failure notifications', () => {
             eventKey: 'sheets-warning:job:2',
             reason: 'Not found: Table demo:analytics.orders was not found in location EU',
         } as const;
-        await notifySheetsFailure(deps, { ...notice, event }, 'inApp');
+        await notifySchedulerFailure(deps, { ...notice, event }, 'inApp');
         expect(
             deps.notificationsModel.createInAppNotification,
         ).toHaveBeenCalledExactlyOnceWith({
@@ -103,7 +103,7 @@ describe('Google Sheets failure notifications', () => {
 
     it('sends the pause reason and settings link to the verified owner', async () => {
         const deps = fixture();
-        await notifySheetsFailure(deps, notice, 'email');
+        await notifySchedulerFailure(deps, notice, 'email');
         expect(
             deps.organizationMemberProfileModel.getOrganizationMemberByUuid,
         ).toHaveBeenCalledWith(org, notice.ownerUuid);
@@ -149,7 +149,7 @@ describe('Google Sheets failure notifications', () => {
                 new NotFoundError('No primary email'),
             );
         }
-        await notifySheetsFailure(deps, notice, 'email');
+        await notifySchedulerFailure(deps, notice, 'email');
         expect(
             deps.organizationMemberProfileModel.getOrganizationAdmins,
         ).toHaveBeenCalledWith(org);
@@ -198,7 +198,7 @@ describe('Google Sheets failure notifications', () => {
             );
             const reason =
                 'This Google Sheets sync does not have access to a required resource.';
-            await notifySheetsFailure(
+            await notifySchedulerFailure(
                 deps,
                 {
                     ...notice,
@@ -234,7 +234,7 @@ describe('Google Sheets failure notifications', () => {
 
     it('sends the pause to the configured organization channel', async () => {
         const deps = fixture();
-        await notifySheetsFailure(deps, notice, 'slack');
+        await notifySchedulerFailure(deps, notice, 'slack');
         expect(deps.slackClient.getNotificationChannel).toHaveBeenCalledWith(
             org,
         );
@@ -251,8 +251,8 @@ describe('Google Sheets failure notifications', () => {
         const deps = fixture();
         deps.emailClient.canSendEmail.mockReturnValue(false);
         deps.slackClient.getNotificationChannel.mockResolvedValue(undefined);
-        await notifySheetsFailure(deps, notice, 'email');
-        await notifySheetsFailure(deps, notice, 'slack');
+        await notifySchedulerFailure(deps, notice, 'email');
+        await notifySchedulerFailure(deps, notice, 'slack');
         expect(
             deps.organizationMemberProfileModel.getOrganizationMemberByUuid,
         ).not.toHaveBeenCalled();
@@ -266,7 +266,7 @@ describe('Google Sheets failure notifications', () => {
             isVerified: false,
         });
         await expect(
-            notifySheetsFailure(deps, notice, 'email'),
+            notifySchedulerFailure(deps, notice, 'email'),
         ).rejects.toThrow(
             'No active owner, service account creator, or organization admin',
         );
@@ -274,7 +274,7 @@ describe('Google Sheets failure notifications', () => {
             new Error('database unavailable'),
         );
         await expect(
-            notifySheetsFailure(deps, notice, 'email'),
+            notifySchedulerFailure(deps, notice, 'email'),
         ).rejects.toThrow('database unavailable');
         expect(
             deps.emailClient.sendGenericNotificationEmail,
@@ -287,14 +287,14 @@ describe('Google Sheets failure notifications', () => {
             new Error('SMTP down'),
         );
         await expect(
-            notifySheetsFailure(deps, notice, 'email'),
+            notifySchedulerFailure(deps, notice, 'email'),
         ).rejects.toThrow('SMTP down');
-        await notifySheetsFailure(deps, notice, 'slack');
+        await notifySchedulerFailure(deps, notice, 'slack');
         deps.slackClient.postMessage.mockRejectedValue(
             new Error('channel unavailable'),
         );
         await expect(
-            notifySheetsFailure(deps, notice, 'slack'),
+            notifySchedulerFailure(deps, notice, 'slack'),
         ).rejects.toThrow('channel unavailable');
         expect(
             deps.emailClient.sendGenericNotificationEmail,

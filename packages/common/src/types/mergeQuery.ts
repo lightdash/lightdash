@@ -128,7 +128,7 @@ export type MergeTableCalculation = {
     /**
      * Legacy SQL expression. Kept required for API/storage compatibility;
      * formula calculations store an empty string here and compile `formula`
-     * on the compose engine instead.
+     * on the fusion query engine instead.
      */
     sql: string;
     /** Spreadsheet-like formula over merged field ids. */
@@ -915,7 +915,7 @@ export const getMergeCompiledSqlText = (
     });
     return [
         ...legs,
-        `-- Merge: runs on the compose engine over the results above, read as merge_source_0, merge_source_1, ...\n${formatSql(compiled.sql, WarehouseTypes.DUCKDB)}`,
+        `-- Merge: runs on the fusion query engine over the results above, read as merge_source_0, merge_source_1, ...\n${formatSql(compiled.sql, WarehouseTypes.DUCKDB)}`,
     ].join('\n\n');
 };
 

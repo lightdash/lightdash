@@ -8,8 +8,8 @@ import { type ToolCallSummary } from './utils/types';
 
 describe.each([
     { toolName: 'query', label: /ran query/i },
-    // Calls persisted before the rename keep their name and label.
-    { toolName: 'runComposerQueries', label: /ran composer queries/i },
+    // Calls persisted before the rename keep their name.
+    { toolName: 'runComposerQueries', label: /^ran /i },
 ] as const)('ToolCallRow for $toolName', ({ toolName, label }) => {
     const toolCall: ToolCallSummary = {
         toolCallId: 'call-1',

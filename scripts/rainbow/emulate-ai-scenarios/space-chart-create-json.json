@@ -3,7 +3,7 @@
     "agent": "Emulated scenarios agent",
     "composerCharts": "default",
     "decision": "approved",
-    "title": "Agent creates a composer chart into a space; the answer's link opens it",
+    "title": "Agent creates a fusion query into a space; the answer's link opens it",
     "covers": [
       "#33617"
     ],

@@ -1411,6 +1411,12 @@ export const REST_OPERATION_CAPABILITIES = {
     'OrganizationHomepageSettingsController.updateSettings': [
         AgentCapability.Administration,
     ],
+    'OrganizationNotificationPreferencesController.getPreferences': [
+        AgentCapability.ReadDiscover,
+    ],
+    'OrganizationNotificationPreferencesController.updatePreference': [
+        AgentCapability.Administration,
+    ],
     'OrganizationRolesController.duplicateRole': [
         AgentCapability.Administration,
     ],
@@ -2220,6 +2226,12 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.Administration,
     ],
     'UserController.updateWarehouseCredentials': [
+        AgentCapability.Administration,
+    ],
+    'UserNotificationPreferencesController.getPreferences': [
+        AgentCapability.ReadDiscover,
+    ],
+    'UserNotificationPreferencesController.updatePreference': [
         AgentCapability.Administration,
     ],
     'UserService.verifyEmail': [AgentCapability.Administration],

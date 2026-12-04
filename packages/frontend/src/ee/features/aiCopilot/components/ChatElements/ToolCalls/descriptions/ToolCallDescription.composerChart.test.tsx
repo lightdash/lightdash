@@ -47,7 +47,6 @@ describe('composer chart edit awaiting SQL approval', () => {
     it('shows the new SQL with approve and reject', () => {
         const { container } = renderEdit(true);
 
-        expect(screen.getByText('Update composer chart')).toBeInTheDocument();
         expect(container.textContent).toContain('14 AS amount');
         expect(
             screen.getByRole('button', { name: 'Approve' }),

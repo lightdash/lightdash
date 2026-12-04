@@ -178,9 +178,9 @@ const buildUser = (
         ability: new Ability<PossibleAbilities>(abilities),
     }) as unknown as SessionUser;
 
-const buildService = (sendSheetsNotice = vi.fn()) =>
+const buildService = (sendSchedulerNotice = vi.fn()) =>
     new SchedulerService({
-        sendSheetsNotice,
+        sendSchedulerNotice,
         lightdashConfig: lightdashConfigMock,
         analytics: analyticsMock,
         schedulerModel: schedulerModel as unknown as SchedulerModel,
@@ -221,7 +221,7 @@ describe('SchedulerService', () => {
             scheduledTime: '2026-11-26T12:00:00.000Z',
             reason: 'A resource required by this Google Sheets sync could not be found.',
         } as const;
-        await buildService(send).deliverSheetsFailureNotice({
+        await buildService(send).deliverSchedulerNotice({
             schedulerUuid: scheduler.schedulerUuid,
             event,
             channel: 'email',
@@ -240,6 +240,28 @@ describe('SchedulerService', () => {
                 deliveryUrl: `${lightdashConfigMock.siteUrl}/generalSettings/projectManagement/${projectUuid}/scheduledDeliveries?needsAttention=true&nameSearch=Sales+%28EU%29+%26+Ops`,
             },
             'email',
+        );
+    });
+
+    it('links a paused delivery directly to its scheduler editor', async () => {
+        const send = vi.fn();
+        const scheduler = { ...chartSchedulerInPrivateSpace, projectUuid };
+        schedulerModel.getScheduler.mockResolvedValueOnce(scheduler);
+        await buildService(send).deliverSchedulerNotice({
+            schedulerUuid: scheduler.schedulerUuid,
+            event: {
+                type: 'deliveryPaused',
+                notificationId: 'pause-id',
+                reason: 'No destinations',
+            },
+            channel: 'inApp',
+        });
+        expect(send).toHaveBeenCalledWith(
+            expect.objectContaining({
+                ownerUuid: scheduler.createdBy,
+                deliveryUrl: `/projects/${projectUuid}/saved/${scheduler.savedChartUuid}/view?scheduler_uuid=${scheduler.schedulerUuid}`,
+            }),
+            'inApp',
         );
     });
 
@@ -529,7 +551,7 @@ describe('SchedulerService', () => {
                     joinChannels: vi.fn(async () => {}),
                 };
                 const appSendService = new SchedulerService({
-                    sendSheetsNotice: vi.fn(),
+                    sendSchedulerNotice: vi.fn(),
                     lightdashConfig: lightdashConfigMock,
                     analytics: analyticsMock,
                     schedulerModel: {} as SchedulerModel,
@@ -1052,7 +1074,7 @@ describe('SchedulerService', () => {
                 ),
             };
             const appListService = new SchedulerService({
-                sendSheetsNotice: vi.fn(),
+                sendSchedulerNotice: vi.fn(),
                 lightdashConfig: lightdashConfigMock,
                 analytics: analyticsMock,
                 schedulerModel:
@@ -1222,7 +1244,7 @@ describe('SchedulerService', () => {
             };
 
             const reassignService = new SchedulerService({
-                sendSheetsNotice: vi.fn(),
+                sendSchedulerNotice: vi.fn(),
                 lightdashConfig: lightdashConfigMock,
                 analytics: analyticsMock,
                 schedulerModel:
@@ -1346,7 +1368,7 @@ describe('SchedulerService', () => {
             };
 
             const updateService = new SchedulerService({
-                sendSheetsNotice: vi.fn(),
+                sendSchedulerNotice: vi.fn(),
                 lightdashConfig: lightdashConfigMock,
                 analytics: analyticsMock,
                 schedulerModel:
@@ -1551,7 +1573,7 @@ describe('SchedulerService', () => {
             };
             const getRefreshToken = vi.fn().mockResolvedValue('refresh-token');
             const appService = new SchedulerService({
-                sendSheetsNotice: vi.fn(),
+                sendSchedulerNotice: vi.fn(),
                 lightdashConfig: lightdashConfigMock,
                 analytics: analyticsMock,
                 schedulerModel: appSchedulerModel as unknown as SchedulerModel,
@@ -2041,7 +2063,7 @@ describe('SchedulerService', () => {
             };
             const addScheduledDeliveryJob = vi.fn(async () => ({}));
             const appUpdateService = new SchedulerService({
-                sendSheetsNotice: vi.fn(),
+                sendSchedulerNotice: vi.fn(),
                 lightdashConfig: lightdashConfigMock,
                 analytics: analyticsMock,
                 schedulerModel:
@@ -2380,7 +2402,7 @@ describe('checkForStuckJobs', () => {
         };
         const model = { logSchedulerJob: vi.fn(async () => {}) };
         const service = new SchedulerService({
-            sendSheetsNotice: vi.fn(),
+            sendSchedulerNotice: vi.fn(),
             lightdashConfig: {
                 ...lightdashConfigMock,
                 scheduler: {

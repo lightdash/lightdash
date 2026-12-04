@@ -408,6 +408,8 @@ export const OAUTH_CASL_CHECKED_ROUTES: readonly string[] = [
     'OrganizationDomainVerificationController.listVerifiedDomains',
     'OrganizationDomainVerificationController.requestVerification',
     'OrganizationHomepageSettingsController.updateSettings',
+    'OrganizationNotificationPreferencesController.getPreferences',
+    'OrganizationNotificationPreferencesController.updatePreference',
     'OrganizationRolesController.duplicateRole',
     'OrganizationRolesController.getCustomRoleByUuid',
     'OrganizationRolesController.getOrganizationUserRoleSet',

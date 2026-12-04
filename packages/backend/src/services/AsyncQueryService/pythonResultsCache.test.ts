@@ -30,6 +30,7 @@ import type {
     PythonSandboxRunArgs,
     PythonSandboxRunResult,
 } from './python/PythonSandboxRunner';
+import { QueryCompletionNotifier } from './QueryCompletionNotifier';
 
 const { projectUuid, organizationUuid } = projectSummary;
 const ordersUuid = '0b7c9c62-4b6e-4b1a-9c3e-4f6a0c8d2e11';
@@ -233,6 +234,7 @@ const buildHarness = ({
         ),
     };
     const service = new AsyncQueryService({
+        queryCompletionNotifier: new QueryCompletionNotifier(),
         lightdashConfig: lightdashConfigMock,
         analytics: analyticsMock,
         queryHistoryModel,

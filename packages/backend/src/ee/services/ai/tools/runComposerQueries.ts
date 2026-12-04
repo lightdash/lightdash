@@ -304,7 +304,7 @@ export const getRunComposerQueries = ({
                     await renderState({ kind: 'running', sql: approvalSql });
                 }
 
-                await updateProgress('Running composer queries...');
+                await updateProgress('Running fusion queries...');
 
                 const [run, review] = await Promise.all([
                     runComposerQueries({
@@ -403,7 +403,7 @@ export const getRunComposerQueries = ({
                     });
                 }
 
-                const artifactTitle = title ?? 'Composer query results';
+                const artifactTitle = title ?? 'Fusion query results';
                 const metadata: ToolComposerQueriesSuccessMetadata = {
                     status: 'success',
                     queryUuid: terminal.queryUuid,
@@ -476,7 +476,7 @@ export const getRunComposerQueries = ({
                               review,
                           });
                 const resultSummary = [
-                    `Composer query complete. Terminal node "${resolvedTerminalNodeId}" returned ${terminal.rowCount} rows.${renderOtherUnreadNodesNote(
+                    `Pipeline complete. Terminal node "${resolvedTerminalNodeId}" returned ${terminal.rowCount} rows.${renderOtherUnreadNodesNote(
                         otherUnreadNodeIds,
                     )}`,
                     `Nodes in this pipeline:\n${nodeSummary}`,
@@ -552,7 +552,7 @@ export const getRunComposerQueries = ({
                     }).catch(() => {});
                 }
                 return persistIfResumed(
-                    toolErrorOutput(e, 'Error running composer queries.'),
+                    toolErrorOutput(e, 'Error running the pipeline.'),
                 );
             }
         },

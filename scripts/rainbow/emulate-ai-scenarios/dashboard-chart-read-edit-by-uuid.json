@@ -3,7 +3,7 @@
     "agent": "Emulated scenarios agent",
     "composerCharts": "default",
     "decision": null,
-    "title": "Twin: agent reads and edits a dashboard-owned composer chart by its uuid",
+    "title": "Twin: agent reads and edits a dashboard-owned fusion query by its uuid",
     "covers": [
       "#33619",
       "#33622"

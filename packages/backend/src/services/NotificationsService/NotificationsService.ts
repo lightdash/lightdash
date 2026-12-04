@@ -1,23 +1,358 @@
+import { subject } from '@casl/ability';
 import {
     ApiNotificationResourceType,
     ApiNotificationUpdateParams,
     assertUnreachable,
+    ForbiddenError,
+    getErrorMessage,
+    InvalidUser,
     Notification,
+    NotificationChannelId,
+    notificationEventSchema,
+    ParameterError,
+    SCHEDULER_TASKS,
+    type HandleNotificationEventPayload,
+    type NotificationCategory,
+    type NotificationEvent,
+    type NotificationPreference,
+    type NotificationReason,
+    type NotificationSubject,
+    type NotificationSubjectKind,
+    type NotificationSubjectRef,
+    type OrganizationNotificationPreference,
+    type RegisteredAccount,
     type SessionUser,
+    type UserNotificationPreference,
+    type UUID,
 } from '@lightdash/common';
-import { NotificationsModel } from '../../models/NotificationsModel/NotificationsModel';
+import * as Sentry from '@sentry/node';
+import type { NotificationMessageOutcome } from '../../database/entities/notifications';
+import type { NotificationPreferencesModel } from '../../models/NotificationPreferencesModel';
+import {
+    NotificationsModel,
+    type NotificationMessageKey,
+} from '../../models/NotificationsModel/NotificationsModel';
+import type { UserModel } from '../../models/UserModel';
+import type { SchedulerClient } from '../../scheduler/SchedulerClient';
 import { BaseService } from '../BaseService';
+import type {
+    NotificationChannels,
+    NotificationContent,
+} from './channels/NotificationChannel';
+import type { NotificationLoaders } from './NotificationLoaders';
+
+const HANDLE_EVENT_MAX_ATTEMPTS = 3;
+
+/** An older version may have queued the event, so its shape is not known yet. */
+type QueuedEvent = Omit<HandleNotificationEventPayload, 'event'> & {
+    event: unknown;
+};
 
 type NotificationsServiceArguments = {
     notificationsModel: NotificationsModel;
+    notificationPreferencesModel: NotificationPreferencesModel;
+    userModel: Pick<UserModel, 'findSessionUserAndOrgByUuid'>;
+    schedulerClient: Pick<SchedulerClient, 'scheduleTask'>;
+    loaders: NotificationLoaders;
+    channels: NotificationChannels;
 };
 
 export class NotificationsService extends BaseService {
-    notificationsModel: NotificationsModel;
+    private readonly notificationsModel: NotificationsModel;
 
-    constructor({ notificationsModel }: NotificationsServiceArguments) {
+    private readonly notificationPreferencesModel: NotificationPreferencesModel;
+
+    private readonly userModel: NotificationsServiceArguments['userModel'];
+
+    private readonly schedulerClient: NotificationsServiceArguments['schedulerClient'];
+
+    private readonly loaders: NotificationLoaders;
+
+    private readonly channels: NotificationChannels;
+
+    constructor(args: NotificationsServiceArguments) {
         super();
-        this.notificationsModel = notificationsModel;
+        this.notificationsModel = args.notificationsModel;
+        this.notificationPreferencesModel = args.notificationPreferencesModel;
+        this.userModel = args.userModel;
+        this.schedulerClient = args.schedulerClient;
+        this.loaders = args.loaders;
+        this.channels = args.channels;
+    }
+
+    /** Queues the event. Never throws, so it cannot fail the caller's request. */
+    async raise(event: NotificationEvent): Promise<void> {
+        if (Object.keys(event.recipients).length === 0) return;
+        try {
+            await this.schedulerClient.scheduleTask(
+                SCHEDULER_TASKS.HANDLE_NOTIFICATION_EVENT,
+                {
+                    organizationUuid: event.organizationUuid,
+                    projectUuid: event.projectUuid,
+                    userUuid: event.actorUserUuid,
+                    event,
+                },
+                undefined,
+                HANDLE_EVENT_MAX_ATTEMPTS,
+            );
+        } catch (error) {
+            this.logger.error('Failed to queue notification event', {
+                eventKey: event.eventKey,
+                organizationUuid: event.organizationUuid,
+                userUuid: event.actorUserUuid,
+                error: getErrorMessage(error),
+            });
+            Sentry.captureException(error);
+        }
+    }
+
+    /** Safe to run more than once for the same event. */
+    async handleEvent(job: QueuedEvent): Promise<void> {
+        const { data: event, error } = notificationEventSchema.safeParse(
+            job.event,
+        );
+        if (!event) {
+            this.logger.warn('Dropped an unknown notification event', {
+                organizationUuid: job.organizationUuid,
+                userUuid: job.userUuid,
+                error: getErrorMessage(error),
+            });
+            return;
+        }
+
+        const messages = Object.entries(event.recipients)
+            .filter(([userUuid]) => userUuid !== event.actorUserUuid)
+            .flatMap(([userUuid, reason]) =>
+                Object.values(NotificationChannelId).map((channel) => ({
+                    userUuid,
+                    reason,
+                    channel,
+                })),
+            );
+        const isOn = await Promise.all(
+            messages.map((message) =>
+                this.notificationPreferencesModel.isChannelOn({
+                    organizationUuid: event.organizationUuid,
+                    category: event.category,
+                    ...message,
+                }),
+            ),
+        );
+        const wanted = messages.filter((_, index) => isOn[index]);
+        if (wanted.length === 0) return;
+
+        const notification = await this.load(event);
+        await Promise.all(
+            wanted.map(async ({ userUuid, reason, channel }) => {
+                const message = {
+                    organizationUuid: event.organizationUuid,
+                    userUuid,
+                    category: event.category,
+                    type: event.type,
+                    eventKey: event.eventKey,
+                    channel,
+                };
+                // Must come before the claim: if it throws, the job retries
+                const recipient = await this.findRecipient(message);
+                if (!recipient) return;
+                const canView = await notification?.canView(recipient);
+                if (!(await this.notificationsModel.claimMessage(message))) {
+                    return;
+                }
+                await this.notificationsModel.recordMessageOutcome(
+                    message,
+                    notification && canView
+                        ? await this.send(
+                              message,
+                              recipient,
+                              notification.getContent(reason),
+                          )
+                        : {
+                              status: 'skipped',
+                              reason: notification
+                                  ? 'recipient_cannot_view'
+                                  : 'content_deleted',
+                          },
+                );
+            }),
+        );
+    }
+
+    private async findRecipient({
+        userUuid,
+        organizationUuid,
+    }: NotificationMessageKey): Promise<SessionUser | null> {
+        try {
+            return await this.userModel.findSessionUserAndOrgByUuid(
+                userUuid,
+                organizationUuid,
+            );
+        } catch (error) {
+            if (error instanceof InvalidUser) return null;
+            throw error;
+        }
+    }
+
+    // Both generic, so TypeScript pairs each loader with its own input
+    private async loadSubject<K extends NotificationSubjectKind>(
+        kind: K,
+        ref: NotificationSubjectRef<K>,
+    ) {
+        return this.loaders.subjects[kind](ref);
+    }
+
+    private async loadCategory<C extends NotificationCategory>(
+        category: C,
+        event: NotificationEvent<C>,
+        loadedSubject: NotificationSubject<
+            NotificationEvent<C>['subject']['kind']
+        >,
+    ) {
+        return this.loaders.categories[category](event, loadedSubject);
+    }
+
+    /** Returns null when the subject, or what happened to it, no longer exists. */
+    private async load(event: NotificationEvent) {
+        const loaded = await this.loadSubject(
+            event.subject.kind,
+            event.subject,
+        );
+        if (!loaded) return null;
+        const category = await this.loadCategory(
+            event.category,
+            event,
+            loaded.subject,
+        );
+        if (!category) return null;
+        return {
+            canView: async (recipient: SessionUser) =>
+                category.canView(recipient) &&
+                (await loaded.canView(recipient)),
+            getContent: (reason: NotificationReason): NotificationContent => ({
+                ...category.getWords(reason),
+                subject: loaded.subject,
+            }),
+        };
+    }
+
+    private async send(
+        message: NotificationMessageKey,
+        recipient: SessionUser,
+        content: NotificationContent,
+    ): Promise<NotificationMessageOutcome> {
+        const channel = this.channels[message.channel];
+        try {
+            if (!(await channel.isAvailable(message.organizationUuid))) {
+                return { status: 'skipped', reason: 'channel_unavailable' };
+            }
+            return await channel.send(recipient, content);
+        } catch (error) {
+            this.logger.error('Failed to send notification message', {
+                ...message,
+                error: getErrorMessage(error),
+            });
+            return { status: 'failed', reason: getErrorMessage(error) };
+        }
+    }
+
+    private assertCanManageOrganization(account: RegisteredAccount): string {
+        const organizationUuid = account.organization?.organizationUuid;
+        if (
+            !organizationUuid ||
+            this.createAuditedAbility(account).cannot(
+                'manage',
+                subject('Organization', { organizationUuid }),
+            )
+        ) {
+            throw new ForbiddenError();
+        }
+        return organizationUuid;
+    }
+
+    private async getPreferencesWithAvailability(
+        organizationUuid: UUID,
+    ): Promise<OrganizationNotificationPreference[]> {
+        const preferences =
+            await this.notificationPreferencesModel.getOrganizationPreferences(
+                organizationUuid,
+            );
+        return Promise.all(
+            preferences.map(async (preference) => ({
+                ...preference,
+                available:
+                    await this.channels[preference.channel].isAvailable(
+                        organizationUuid,
+                    ),
+            })),
+        );
+    }
+
+    async getOrganizationPreferences(
+        account: RegisteredAccount,
+    ): Promise<OrganizationNotificationPreference[]> {
+        return this.getPreferencesWithAvailability(
+            this.assertCanManageOrganization(account),
+        );
+    }
+
+    async updateOrganizationPreference(
+        account: RegisteredAccount,
+        preference: NotificationPreference,
+    ): Promise<OrganizationNotificationPreference[]> {
+        const organizationUuid = this.assertCanManageOrganization(account);
+        await this.notificationPreferencesModel.upsertOrganizationPreference(
+            organizationUuid,
+            preference,
+        );
+        return this.getPreferencesWithAvailability(organizationUuid);
+    }
+
+    private static getUserInOrganization(account: RegisteredAccount) {
+        const { organizationUuid } = account.organization;
+        if (!organizationUuid) throw new ForbiddenError();
+        return { organizationUuid, userUuid: account.user.userUuid };
+    }
+
+    async getUserPreferences(
+        account: RegisteredAccount,
+    ): Promise<UserNotificationPreference[]> {
+        const user = NotificationsService.getUserInOrganization(account);
+        const preferences =
+            await this.notificationPreferencesModel.getUserPreferences(user);
+        return Promise.all(
+            preferences.map(async (preference) => {
+                const isAvailable = await this.channels[
+                    preference.channel
+                ].isAvailable(user.organizationUuid);
+                return isAvailable
+                    ? preference
+                    : { ...preference, status: 'channel_unavailable' };
+            }),
+        );
+    }
+
+    async updateUserPreference(
+        account: RegisteredAccount,
+        preference: NotificationPreference,
+    ): Promise<UserNotificationPreference[]> {
+        const user = NotificationsService.getUserInOrganization(account);
+        const current =
+            await this.notificationPreferencesModel.getUserPreferences(user);
+        if (
+            current.some(
+                ({ category, channel, status }) =>
+                    category === preference.category &&
+                    channel === preference.channel &&
+                    status === 'off_for_organization',
+            )
+        ) {
+            throw new ParameterError('This is off for everyone');
+        }
+        await this.notificationPreferencesModel.updateUserPreference(
+            user,
+            preference,
+        );
+        return this.getUserPreferences(account);
     }
 
     async getNotifications(

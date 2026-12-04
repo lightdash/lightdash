@@ -85,6 +85,7 @@ const CollapsableCard: FC<React.PropsWithChildren<CollapsableCardProps>> = ({
             {!hideHeading && (
                 <Flex
                     ref={headingRef}
+                    data-collapsable-card-heading
                     gap="xxs"
                     align="center"
                     mr="xs"

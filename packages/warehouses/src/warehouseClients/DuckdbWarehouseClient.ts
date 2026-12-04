@@ -257,6 +257,8 @@ export type DuckdbWarehouseClientOptions = {
      * use for anything else on disk or on the network.
      */
     objectStorageOnly?: boolean;
+    /** Confine an isolated session to exactly these local files. */
+    localFiles?: readonly string[];
 };
 
 export const mapFieldTypeFromTypeId = (typeId: number): DimensionType => {
@@ -752,6 +754,8 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
 
     private readonly objectStorageOnly: boolean;
 
+    private readonly localFiles?: readonly string[];
+
     private allowsPreAggregateFileReads = false;
 
     private hasWarnedAboutMotherduckTimezone = false;
@@ -905,6 +909,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             options?.organizationConcurrencyAcquireTimeoutMs ?? 0;
         this.processConcurrencyLimit = options?.processConcurrencyLimit;
         this.objectStorageOnly = options?.objectStorageOnly ?? false;
+        this.localFiles = options?.localFiles;
     }
 
     private static hashDucklakeConfig(
@@ -921,6 +926,22 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         options?: DuckdbWarehouseClientOptions,
     ): DuckdbWarehouseClient {
         const client = new DuckdbWarehouseClient(credentials, options);
+        client.allowsPreAggregateFileReads = true;
+        return client;
+    }
+
+    /** An isolated client that can read these files and nothing else. */
+    static createForLocalFiles(
+        localFiles: readonly string[],
+        options: {
+            resourceLimits: DuckdbResourceLimits;
+            logger?: DuckdbLogger;
+        },
+    ): DuckdbWarehouseClient {
+        const client = new DuckdbWarehouseClient(undefined, {
+            ...options,
+            localFiles,
+        });
         client.allowsPreAggregateFileReads = true;
         return client;
     }
@@ -2357,7 +2378,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         db: DuckdbConnection,
         tempDir: string,
     ): Promise<void> {
-        if (!this.ducklakeConfig) {
+        if (!this.ducklakeConfig && !this.localFiles) {
             await this.loadExtension(db, 'httpfs');
             await this.loadAwsExtensionForCredentialChain(db);
         }
@@ -2394,6 +2415,16 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
         }
 
         await DuckdbWarehouseClient.hardenInstance(db);
+
+        if (this.localFiles) {
+            const paths = this.localFiles.map(
+                (file) => `'${DuckdbWarehouseClient.escapeDuckdbString(file)}'`,
+            );
+            await db.run(`SET allowed_paths = [${paths.join(', ')}];`);
+            await db.run('SET enable_external_access = false;');
+            await db.run("SET allowed_configs = ['TimeZone'];");
+            await db.run('SET lock_configuration = true;');
+        }
 
         this.logger?.info(
             `DuckDB isolated bootstrap: memory_limit=${this.resourceLimits?.memoryLimit ?? 'default'} threads=${this.resourceLimits?.threads ?? 'default'} s3=${this.s3Config ? 'configured' : 'none'} ducklake=${this.ducklakeConfig ? 'configured' : 'none'}`,
@@ -2761,7 +2792,7 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 );
             }
 
-            if (this.hasResourceLimits()) {
+            if (this.localFiles || this.hasResourceLimits()) {
                 return await this.withIsolatedSession(callback, onPhaseTiming);
             }
 

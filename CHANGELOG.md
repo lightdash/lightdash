@@ -1,3 +1,76 @@
+## [3.526.2](https://github.com/lightdash/lightdash/compare/3.526.1...3.526.2) (2026-12-04)
+
+
+### Performance Improvements
+
+* **composer:** run DuckDB queries on local copies of their references ([#34080](https://github.com/lightdash/lightdash/issues/34080)) ([4a7d133](https://github.com/lightdash/lightdash/commit/4a7d133b67aaa76aa79266ac46cf68dfd0f5ab87))
+
+## [3.526.1](https://github.com/lightdash/lightdash/compare/3.526.0...3.526.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* keep pause warnings visible in delivery summaries ([#34041](https://github.com/lightdash/lightdash/issues/34041)) ([7267a02](https://github.com/lightdash/lightdash/commit/7267a0279fb5a4671dbe84ab91962de9c0dbf400))
+
+# [3.526.0](https://github.com/lightdash/lightdash/compare/3.525.0...3.526.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **explorer:** section bars and quieter rules so the results table reads in dark mode ([#34160](https://github.com/lightdash/lightdash/issues/34160)) ([668b21a](https://github.com/lightdash/lightdash/commit/668b21a25434720acad65344287d76f0cd5fdb21))
+
+
+### Features
+
+* **comments:** let people turn comment emails off for themselves ([#34158](https://github.com/lightdash/lightdash/issues/34158)) ([3115b95](https://github.com/lightdash/lightdash/commit/3115b956bef2e403e4a0e9d407fc5e2cf28cb0ee))
+* **scheduler:** notify owners when a delivery loses its last destination ([#34033](https://github.com/lightdash/lightdash/issues/34033)) ([cdf3334](https://github.com/lightdash/lightdash/commit/cdf333481da1ef933ed6b35d1751bf389962ba42))
+
+# [3.525.0](https://github.com/lightdash/lightdash/compare/3.524.1...3.525.0) (2026-12-04)
+
+
+### Features
+
+* **charts:** expose null gaps for mixed line charts ([#32528](https://github.com/lightdash/lightdash/issues/32528)) ([77ef3b7](https://github.com/lightdash/lightdash/commit/77ef3b7a5554624442184e4f16ee155fae00f7aa))
+
+## [3.524.1](https://github.com/lightdash/lightdash/compare/3.524.0...3.524.1) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ai-agent:** truncate long pinned content names above chat messages ([#34159](https://github.com/lightdash/lightdash/issues/34159)) ([e4c3c56](https://github.com/lightdash/lightdash/commit/e4c3c5643fd8797b12c453943ff72b8acec2f703))
+
+# [3.524.0](https://github.com/lightdash/lightdash/compare/3.523.0...3.524.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* **ai:** make "High reasoning" raise Claude's reasoning effort ([#34032](https://github.com/lightdash/lightdash/issues/34032)) ([f6b6e4f](https://github.com/lightdash/lightdash/commit/f6b6e4ffc9d03c3fd046d518cae1c1084b558ef8))
+
+
+### Features
+
+* **ai:** call composer charts fusion queries in agent and MCP text ([#34136](https://github.com/lightdash/lightdash/issues/34136)) ([0727d1f](https://github.com/lightdash/lightdash/commit/0727d1f7a20ec9b791bb225a62fe85520da37a39))
+* call composer queries fusion queries in user-facing copy ([#34131](https://github.com/lightdash/lightdash/issues/34131)) ([0383952](https://github.com/lightdash/lightdash/commit/038395203569cd12e68ca6f12b76d7aefb770d62))
+
+# [3.523.0](https://github.com/lightdash/lightdash/compare/3.522.0...3.523.0) (2026-12-04)
+
+
+### Features
+
+* **comments:** let admins turn mention emails on in settings ([#34042](https://github.com/lightdash/lightdash/issues/34042)) ([c1c6345](https://github.com/lightdash/lightdash/commit/c1c63453d3e0b252ee56e678d7c96d7617e5d3e4))
+
+# [3.522.0](https://github.com/lightdash/lightdash/compare/3.521.2...3.522.0) (2026-12-04)
+
+
+### Bug Fixes
+
+* pre-select the user's Google account in BigQuery sign-in ([#34142](https://github.com/lightdash/lightdash/issues/34142)) ([8cbff27](https://github.com/lightdash/lightdash/commit/8cbff2738089f3a0a1c0c3827d5962e57c5cb704))
+
+
+### Features
+
+* **comments:** email people mentioned in dashboard comments ([#34026](https://github.com/lightdash/lightdash/issues/34026)) ([36a2239](https://github.com/lightdash/lightdash/commit/36a22394d5e7cf6a8edda4fcff80366a6f7e881e))
+
 ## [3.521.2](https://github.com/lightdash/lightdash/compare/3.521.1...3.521.2) (2026-12-04)
 
 
