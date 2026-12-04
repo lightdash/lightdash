@@ -287,6 +287,7 @@ import {
     type ExploreNaming,
 } from './exploreNameAllocation';
 import { validateExplorePublication } from './explorePublication';
+import { keepExploresJoiningFailedSources } from './exploresJoiningFailedSources';
 import { normalizeStoredDbtConnection } from './normalizeStoredDbtConnection';
 import { planPlainExploreNameOwners } from './plainExploreNameOwners';
 import { omitProjectUuid, replaceProjectUuid } from './previewContent';
@@ -5032,6 +5033,37 @@ export class ProjectModel {
                                 ),
                             );
                         }
+                        const keptJoining =
+                            named && naming?.failedSources?.length
+                                ? await keepExploresJoiningFailedSources(
+                                      trx,
+                                      projectUuid,
+                                      saveUuid,
+                                      named.explores,
+                                      naming.failedSources,
+                                  )
+                                : null;
+                        if (named && keptJoining?.stagedNames.length) {
+                            const dropped = new Set(keptJoining.stagedNames);
+                            const remaining = named.explores.filter(
+                                (explore) => !dropped.has(explore.name),
+                            );
+                            named.explores.splice(
+                                0,
+                                named.explores.length,
+                                ...remaining,
+                            );
+                            stagedNameOrder.splice(
+                                0,
+                                stagedNameOrder.length,
+                                ...stagedNameOrder.filter(
+                                    (name) => !dropped.has(name),
+                                ),
+                            );
+                            dropped.forEach((name) =>
+                                stagedBindings.delete(name),
+                            );
+                        }
                         const carriedResult =
                             await ProjectModel.stageCarriedExplores(
                                 trx,
@@ -5040,6 +5072,7 @@ export class ProjectModel {
                                 carry,
                                 named?.activeSourceUuids,
                                 [...carriedSources.keys()],
+                                keptJoining?.carriedNames,
                             );
                         const managedResult = await trx.raw<{
                             rows: { name: string }[];
@@ -5169,7 +5202,10 @@ export class ProjectModel {
                             ),
                             carriedNames: carriedResult,
                             namedExplores: named?.explores ?? [],
-                            namingWarnings: named?.warnings ?? [],
+                            namingWarnings: [
+                                ...(named?.warnings ?? []),
+                                ...(keptJoining?.warnings ?? []),
+                            ],
                         };
                     });
                     if (naming) {
@@ -5235,6 +5271,7 @@ export class ProjectModel {
         carry: MultiConnectionCarry,
         activeSourceUuids?: string[],
         failedSourceNames: string[] = [],
+        keptExploreNames: string[] = [],
     ): Promise<string[]> {
         const carriedQuery = trx(CachedExploreTableName)
             .select(
@@ -5263,7 +5300,8 @@ export class ProjectModel {
             case 'connections':
                 if (
                     carry.warehouseConnectionUuids.length === 0 &&
-                    !carry.dbtSourceUuids?.length
+                    !carry.dbtSourceUuids?.length &&
+                    keptExploreNames.length === 0
                 )
                     return [];
                 void carriedQuery.where((query) => {
@@ -5273,6 +5311,8 @@ export class ProjectModel {
                     );
                     if (carry.dbtSourceUuids?.length)
                         query.orWhereIn('name', failedSourceNames);
+                    if (keptExploreNames.length > 0)
+                        query.orWhereIn('name', keptExploreNames);
                 });
                 break;
             case 'dbtSources':

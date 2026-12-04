@@ -27,12 +27,14 @@ import {
 } from '../../database/entities/projects';
 import { rewriteAllocatedExplore } from './allocatedExploreReferences';
 import { planExploreNameClaims } from './exploreNameReservationPolicy';
+import { type FailedDbtSource } from './exploresJoiningFailedSources';
 
 export type ExploreNaming = {
     mode: 'refresh' | 'deploy';
     compileSourcesIndividually?: boolean;
     models: DbtExploreIdentity[];
     refreshedSourceUuids: string[];
+    failedSources?: readonly FailedDbtSource[];
     warnings: string[];
     onPublished?: (explores: (Explore | ExploreError)[]) => void;
     cachedExploreSources?: ReadonlyMap<string, string>;

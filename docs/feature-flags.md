@@ -737,7 +737,29 @@ When another source also has a model with that name, the explore gets a warning.
 The warning says which source the join uses and which name reaches the other
 model. A source that is added later does not change the join. When the source of
 the joined model fails, the join is skipped with "source ... inventory is
-unavailable". The join never moves to another model with the same name. While a
+unavailable". The join never moves to another model with the same name.
+
+When a join is skipped because the source of the joined model failed in this
+refresh, and the project has a saved explore of the same name that has that
+join, the refresh keeps the saved explore, whole, instead of the new one. This
+is also true when the explore has other joins that still work. The refresh
+result gets a warning that names the explore, the join and the failed source,
+and says that the explore is from the last successful refresh. The kept
+explore and its pre-aggregate explores are saved in the same way as the
+explores of the failed source. While the source fails, an edit to the model of
+the kept explore does not show. The first refresh after the source compiles
+again compiles the explore as usual. When no saved explore has the name, or
+the saved explore does not have the join, the refresh uses the new explore
+without the join. A saved explore keeps the join only when it records the
+source of the joined table, so an explore saved before Lightdash recorded
+sources is not kept. A source that Lightdash does not read, such as a CLI
+source or the project's own source when the project has no dbt connection,
+does not fail: a join to it is skipped and no explore is kept. A connection
+that fails counts as a failure of each of its sources. A saved explore never
+has a join across connections, so no explore is kept for that join. With the
+flag off, no explore is kept for a skipped join.
+
+While a
 source fails or is a CLI source, a bare name with no plain name owner is
 skipped. The warning names the sources whose models Lightdash cannot read and,
 when a source that Lightdash reads has a model with the name, the names to use.
@@ -819,9 +841,11 @@ With the flag on, the primary source is no longer special in three places:
   the refresh replaces it with the project context of the sources of the
   compile. With the flag off, the config comes from the primary source only.
 - **Failure.** A primary source that fails to load is skipped like any other
-  source and keeps its explores from the last successful refresh. The compile
-  fails only when no source compiles. With the flag off, a failure of the
-  primary source fails the compile.
+  source and keeps its explores from the last successful refresh. An explore
+  of another source that has a join to a model of the failed source also
+  keeps its version from the last successful refresh (see the join rules
+  above). The compile fails only when no source compiles. With the flag off,
+  a failure of the primary source fails the compile.
 - **Warehouse connection.** On a project with multiple connections, the
   primary source can be bound to any connection with the existing source
   binding endpoint. With the flag off, the endpoint refuses the primary

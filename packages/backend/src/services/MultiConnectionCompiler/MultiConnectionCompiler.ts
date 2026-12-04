@@ -977,6 +977,25 @@ export class MultiConnectionCompiler {
             }, Promise.resolve());
             warnings.push(...projectConfigWarnings);
         }
+        const failedSources = compileSourcesIndividually
+            ? [originalPlan, ...extraPlans].flatMap((plan) =>
+                  plan.sources
+                      .filter(
+                          (source) =>
+                              isolation.failedSourceUuids.includes(
+                                  source.projectDbtSourceUuid,
+                              ) ||
+                              (plan.warehouseConnectionUuid !== null &&
+                                  failedConnectionUuids.includes(
+                                      plan.warehouseConnectionUuid,
+                                  )),
+                      )
+                      .map((source) => ({
+                          sourceUuid: source.projectDbtSourceUuid,
+                          sourceName: source.name,
+                      })),
+              )
+            : [];
         return {
             originalAdapter,
             exploreStream: MultiConnectionCompiler.groupExplores(
@@ -997,22 +1016,7 @@ export class MultiConnectionCompiler {
                               : []),
                       ],
                 mixedWarehouseConnectionsEnabled,
-                compileSourcesIndividually
-                    ? [originalPlan, ...extraPlans]
-                          .flatMap((plan) =>
-                              plan.sources.filter(
-                                  (source) =>
-                                      isolation.failedSourceUuids.includes(
-                                          source.projectDbtSourceUuid,
-                                      ) ||
-                                      (plan.warehouseConnectionUuid !== null &&
-                                          failedConnectionUuids.includes(
-                                              plan.warehouseConnectionUuid,
-                                          )),
-                              ),
-                          )
-                          .map((source) => source.name)
-                    : [],
+                failedSources.map(({ sourceName }) => sourceName),
             ),
             bindingOf: (exploreName) => extraBindings.get(exploreName) ?? null,
             carry: {
@@ -1027,6 +1031,7 @@ export class MultiConnectionCompiler {
                 mode: 'refresh',
                 compileSourcesIndividually,
                 warnings,
+                ...(failedSources.length > 0 ? { failedSources } : {}),
                 refreshedSourceUuids: [
                     ...(compileSourcesIndividually
                         ? []

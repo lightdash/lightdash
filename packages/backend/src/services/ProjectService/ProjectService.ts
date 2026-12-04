@@ -9769,6 +9769,16 @@ export class ProjectService
             await previous;
             await appendCompileWarning(warning);
         }, Promise.resolve());
+        const failedSources = compileSourcesIndividually
+            ? tasks
+                  .filter(({ context }) =>
+                      isolation.failedSourceUuids.includes(context.uuid),
+                  )
+                  .map(({ context }) => ({
+                      sourceUuid: context.uuid,
+                      sourceName: context.name,
+                  }))
+            : [];
         return {
             adapter: compileAdapter,
             stagedMergedManifest,
@@ -9784,6 +9794,7 @@ export class ProjectService
                 mode: 'refresh',
                 compileSourcesIndividually,
                 warnings: [],
+                ...(failedSources.length > 0 ? { failedSources } : {}),
                 refreshedSourceUuids: successful.map(
                     ({ task }) => task.context.uuid,
                 ),
