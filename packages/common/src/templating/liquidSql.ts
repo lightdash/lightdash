@@ -96,6 +96,10 @@ export const buildLiquidContext = (
     };
 } => {
     const parameters: LiquidParameters = {};
+    // A project range owns its name: a model parameter's short alias can't replace it
+    const dateRangeNames = new Set(
+        [...dateRangePartKeys].map((key) => key.replace(/\.(start|end)$/, '')),
+    );
 
     for (const [key, value] of Object.entries(parameterValuesMap)) {
         if (isSafeParameterKey(key)) {
@@ -126,7 +130,10 @@ export const buildLiquidContext = (
                 };
                 parameters[tableName] = tableParameters;
             } else if (shortName !== key) {
-                if (!dateRangePartKeys.has(key)) {
+                if (
+                    !dateRangePartKeys.has(key) &&
+                    !dateRangeNames.has(shortName)
+                ) {
                     parameters[shortName] = escapedValue;
                 }
 
