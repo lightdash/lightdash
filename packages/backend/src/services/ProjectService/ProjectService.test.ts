@@ -11175,6 +11175,123 @@ describe('ProjectService', () => {
             },
         );
 
+        test.each([true, false])(
+            'records the skipped sources in the compile log report (flag %s)',
+            async (flagEnabled) => {
+                const compileJobUuid = 'compile-job-uuid';
+                const skippedSources = [
+                    {
+                        kind: 'source' as const,
+                        name: 'Finance models',
+                        message:
+                            'Source "Finance models" failed: could not parse, list models, or validate the manifest; kept its 2 explores from the last successful refresh.',
+                    },
+                    {
+                        kind: 'connection' as const,
+                        name: 'Finance warehouse',
+                        message:
+                            'Connection "Finance warehouse" failed to compile, so its previous explores are kept.',
+                    },
+                ];
+                vi.spyOn(
+                    (
+                        service as unknown as {
+                            featureFlagModel: FeatureFlagModel;
+                        }
+                    ).featureFlagModel,
+                    'get',
+                ).mockImplementation(async (args) => {
+                    const { featureFlagId } = args as {
+                        featureFlagId: string;
+                    };
+                    return {
+                        id: featureFlagId,
+                        enabled:
+                            flagEnabled &&
+                            featureFlagId ===
+                                FeatureFlags.IndividualDbtSourceCompile,
+                    };
+                });
+                vi.spyOn(
+                    service as unknown as {
+                        refreshTablesAndProjectConfig: RefreshForTest;
+                    },
+                    'refreshTablesAndProjectConfig',
+                ).mockImplementationOnce(
+                    async (_user, _projectUuid, _method, _jobUuid, consume) =>
+                        (
+                            consume as unknown as (prepared: {
+                                exploreStream: AsyncIterable<Explore>;
+                                lightdashProjectConfig: LightdashProjectConfig;
+                                projectContext: undefined;
+                                connectionWarnings: string[];
+                                skippedSources: typeof skippedSources;
+                            }) => ReturnType<typeof consume>
+                        )({
+                            exploreStream: (async function* stream() {
+                                yield validExplore;
+                            })(),
+                            lightdashProjectConfig: {
+                                spotlight: {
+                                    ...DEFAULT_SPOTLIGHT_CONFIG,
+                                    categories: {},
+                                },
+                                parameters: {},
+                                table_groups: {},
+                            },
+                            projectContext: undefined,
+                            connectionWarnings: skippedSources.map(
+                                (skipped) => skipped.message,
+                            ),
+                            skippedSources,
+                        }),
+                );
+                projectCompileLogModel.insert.mockClear();
+
+                await service.compileProject(
+                    compileUser,
+                    projectUuid,
+                    RequestMethod.WEB_APP,
+                    compileJobUuid,
+                );
+
+                expect(projectCompileLogModel.insert).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        jobUuid: compileJobUuid,
+                        report: expect.objectContaining({
+                            errorExploresCount: 0,
+                            totalExploresCount: 1,
+                            connectionWarnings: skippedSources.map(
+                                (skipped) => skipped.message,
+                            ),
+                            skippedSources,
+                        }),
+                    }),
+                );
+            },
+        );
+
+        test('adds no skipped sources to the compile log report when every source compiles', async () => {
+            stubCompile();
+            projectCompileLogModel.insert.mockClear();
+
+            await service.compileProject(
+                compileUser,
+                projectUuid,
+                RequestMethod.WEB_APP,
+                'compile-job-uuid',
+            );
+
+            expect(projectCompileLogModel.insert).toHaveBeenCalledTimes(1);
+            expect(projectCompileLogModel.insert).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    report: expect.not.objectContaining({
+                        skippedSources: expect.anything(),
+                    }),
+                }),
+            );
+        });
+
         test('adds no skipped source fields to the job results when every source compiles', async () => {
             const compileJobUuid = 'compile-job-uuid';
             stubCompile();
