@@ -1,3 +1,10 @@
+## [3.518.3](https://github.com/lightdash/lightdash/compare/3.518.2...3.518.3) (2026-12-04)
+
+
+### Bug Fixes
+
+* preserve special characters in string filters ([#34119](https://github.com/lightdash/lightdash/issues/34119)) ([4bba376](https://github.com/lightdash/lightdash/commit/4bba3765f1980492f41f0add09e20820f50232f0))
+
 ## [3.518.2](https://github.com/lightdash/lightdash/compare/3.518.1...3.518.2) (2026-12-04)
 
 
