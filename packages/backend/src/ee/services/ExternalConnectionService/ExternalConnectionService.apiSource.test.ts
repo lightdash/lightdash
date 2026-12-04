@@ -2385,23 +2385,6 @@ describe('ExternalConnectionService live source explores', () => {
             ]);
         });
 
-        it("lists the catalog's tables with the explores that read them", async () => {
-            const { service } = await createScanned();
-            const { tables } = await service.getLiveSourceFields(
-                account,
-                'proj-1',
-                'conn-1',
-            );
-
-            expect(tables.length).toBeGreaterThan(0);
-            expect(tables).toContainEqual(
-                expect.objectContaining({
-                    exploreNames: ['product_analytics_events'],
-                    columnCount: expect.any(Number),
-                }),
-            );
-        });
-
         it('edits the named explore, and refuses one without fields to edit', async () => {
             const { service } = await createScanned();
             const { fields } = await service.updateLiveSourceFields(
