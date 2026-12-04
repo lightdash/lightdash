@@ -549,11 +549,15 @@ const BLOCKED_USER_SQL_FILE_FUNCTION_PATTERN =
 // Matched against DuckDB's parse tree. These read paths, run SQL held in a
 // string, or write log files. `histogram` is also an aggregate, which stays.
 const BLOCKED_DUCKLAKE_FUNCTION_PATTERN =
-    /"function_name":"(?:sqlite_\w+|postgres_(?:scan\w*|attach)|(?:read|parquet)_\w+|sniff_csv|ducklake_add_data_files|query(?:_table)?|json_(?:execute_serialized_sql|serialize_plan)|enable_(?:logging|profiling)|histogram_values)"|"function":\{[^{}]*"function_name":"histogram"/i;
+    /"function_name":"(?:sqlite_\w+|postgres_\w+|read_(?:blob|csv|duckdb|json|ndjson|parquet|text)\w*|parquet_(?:scan|schema|bloom_probe|\w*metadata)|sniff_csv|ducklake_add_data_files|query(?:_table)?|json_(?:execute_serialized_sql|serialize_plan)|enable_(?:logging|profiling)|histogram_values)"|"function":\{[^{}]*"function_name":"histogram"/i;
 
-// DuckDB 1.5 does not resolve `..` in URLs when it checks allowed directories
+// Absolute paths and URLs. DuckDB 1.5 does not resolve `..` in URLs when it
+// checks allowed directories.
 const BLOCKED_DUCKLAKE_TABLE_PATTERN =
-    /"(?:catalog|schema|table)_name":"\w+:\/\//i;
+    /"(?:catalog|schema|table)_name":"(?:\w+:)?\//i;
+
+const DUCKLAKE_FILE_NOT_ALLOWED_PATTERN =
+    /Cannot access file .* disabled by configuration/s;
 
 const BLOCKED_USER_SQL_FILE_TABLE_PATTERN = /\b(?:from|join)\s+'[^']*'/i;
 
@@ -1196,13 +1200,17 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
     }
 
     /**
-     * Limit a DuckLake instance to its data path, plus the catalog and temp
-     * files DuckDB allows itself. Runs last in bootstrap.
+     * Limit a DuckLake instance to its data path and registered data files,
+     * plus the catalog and temp files DuckDB allows itself. Runs last in
+     * bootstrap.
      */
     private static async restrictToDucklake(
         db: DuckdbConnection,
-        { dataPath }: CreateDuckdbDucklakeCredentials,
+        { catalogAlias, dataPath }: CreateDuckdbDucklakeCredentials,
     ): Promise<void> {
+        const metadata = DuckdbWarehouseClient.quoteIdent(
+            `__ducklake_metadata_${catalogAlias ?? 'ducklake'}`,
+        );
         if (
             dataPath.type === DucklakeDataPathType.S3 ||
             dataPath.type === DucklakeDataPathType.GCS
@@ -1210,15 +1218,23 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             // A path only names a file; its query string cannot change the secret's settings
             await db.run('SET GLOBAL s3_url_compatibility_mode = true;');
         }
-        const directory =
-            dataPath.type === DucklakeDataPathType.LOCAL
-                ? dataPath.path
-                : dataPath.url;
+        // The catalog knows its data path, and the files tables use from elsewhere
         await db.run(
-            `SET allowed_directories = ['${DuckdbWarehouseClient.escapeDuckdbString(
-                directory,
-            )}'];`,
+            `SET VARIABLE directories = (
+                SELECT list(value) FROM ${metadata}.ducklake_metadata WHERE key = 'data_path'
+            );`,
         );
+        await db.run(
+            `SET VARIABLE files = (
+                SELECT coalesce(list(DISTINCT path), []) FROM (
+                    SELECT path, path_is_relative FROM ${metadata}.ducklake_data_file
+                    UNION ALL
+                    SELECT path, path_is_relative FROM ${metadata}.ducklake_delete_file
+                ) WHERE NOT path_is_relative
+            );`,
+        );
+        await db.run("SET allowed_directories = getvariable('directories');");
+        await db.run("SET allowed_paths = getvariable('files');");
         await db.run('SET enable_external_access = false;');
     }
 
@@ -2870,6 +2886,10 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
                 return await this.withIsolatedSession(callback, onPhaseTiming);
             }
 
+            if (this.ducklakeConfig) {
+                return await this.withDucklakeSession(callback, retryable);
+            }
+
             if (this.instanceCacheKey) {
                 return await this.withSharedSession(callback);
             }
@@ -2877,6 +2897,35 @@ export class DuckdbWarehouseClient extends WarehouseBaseClient<CreateDuckdbMothe
             return await this.withEphemeralQuerySession(callback);
         } finally {
             releaseOrganizationConcurrency?.();
+        }
+    }
+
+    /** A file registered after the shared instance started needs a new instance. */
+    private async withDucklakeSession<T>(
+        callback: (db: DuckdbConnection) => Promise<T>,
+        retryable: () => boolean,
+    ): Promise<T> {
+        const cacheKey = this.getRequiredInstanceCacheKey();
+        const instance = DuckdbWarehouseClient.sharedInstances.get(cacheKey);
+        try {
+            return await this.withSharedSession(callback);
+        } catch (error) {
+            if (
+                !instance ||
+                !retryable() ||
+                !DUCKLAKE_FILE_NOT_ALLOWED_PATTERN.test(getErrorMessage(error))
+            ) {
+                throw error;
+            }
+            if (
+                DuckdbWarehouseClient.sharedInstances.get(cacheKey) === instance
+            ) {
+                await DuckdbWarehouseClient.clearSharedInstance(
+                    cacheKey,
+                    this.logger,
+                );
+            }
+            return this.withSharedSession(callback);
         }
     }
 

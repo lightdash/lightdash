@@ -92,10 +92,37 @@ describe('DuckLake sessions', () => {
                 // eslint-disable-next-line no-await-in-loop
                 await expect(
                     client.runQuery(`SELECT * FROM "${file}"`),
+                ).rejects.toThrow(/file table paths are not allowed/);
+                // runSql skips the user SQL checks, so this is the session's own limit
+                // eslint-disable-next-line no-await-in-loop
+                await expect(
+                    client.runSql(`SELECT * FROM "${file}"`),
                 ).rejects.toThrow(/disabled by configuration/);
             }
         },
     );
+
+    it('reads files registered outside the data path, before and after it starts', async () => {
+        const client = createClient(DucklakeCatalogType.SQLITE);
+        const register = (n: number) => {
+            const file = path.join(directory, `existing-${n}.parquet`);
+            return write([
+                `ATTACH 'ducklake:sqlite:${directory}/catalog.sqlite' AS lake`,
+                `CREATE TABLE IF NOT EXISTS lake.existing (n INTEGER)`,
+                `COPY (SELECT ${n}::INTEGER AS n) TO '${file}'`,
+                `CALL ducklake_add_data_files('lake', 'existing', '${file}')`,
+            ]);
+        };
+        const read = async () =>
+            (await client.runQuery('SELECT n FROM lake.existing ORDER BY n'))
+                .rows;
+        await register(1);
+        expect(await read()).toEqual([{ n: 1 }]);
+        await register(2);
+        expect(await Promise.all([read(), read(), read()])).toEqual(
+            Array(3).fill([{ n: 1 }, { n: 2 }]),
+        );
+    });
 
     it('still spills to disk under the memory limit', async () => {
         const { rows } = await createClient(
@@ -175,7 +202,6 @@ describe('DuckLake sessions', () => {
         });
         clients.push(client);
         try {
-            // runSql skips the user SQL checks, so this is the session's own limit
             await expect(
                 client.runSql(
                     `SELECT * FROM "s3://bucket/lake/t.parquet?s3_endpoint=${other.host}"`,
