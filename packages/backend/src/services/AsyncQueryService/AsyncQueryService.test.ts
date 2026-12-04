@@ -474,6 +474,10 @@ const createQueryComposerMock = ({
         getUseTimezoneAwareDateTrunc: () => useTimezoneAwareDateTrunc,
         getUserAccessControls: () => userAccessControls,
         getAvailableParameterDefinitions: () => availableParameterDefinitions,
+        getDateRangeSettings: () => ({
+            timezone: timezone ?? 'UTC',
+            startOfWeek: WeekDay.MONDAY,
+        }),
     }) as unknown as QueryComposer;
 
 const projectModel = {
