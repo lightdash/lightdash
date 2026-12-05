@@ -197,15 +197,25 @@ it.each([false, true])(
             return { delay, ready, scheduled };
         });
         const fakeSetTimeout = global.setTimeout;
+        const fakeClearTimeout = global.clearTimeout;
+        const pending = new Map<unknown, number | undefined>();
         vi.spyOn(global, 'setTimeout').mockImplementation(
             (callback, delay, ...args) => {
-                const timer = fakeSetTimeout(callback, delay, ...args);
+                const timer = fakeSetTimeout(() => {
+                    pending.delete(timer);
+                    callback(...args);
+                }, delay);
+                pending.set(timer, delay);
                 backoffs
                     .find((backoff) => backoff.delay === delay)
                     ?.scheduled();
                 return timer;
             },
         );
+        vi.spyOn(global, 'clearTimeout').mockImplementation((timer) => {
+            pending.delete(timer);
+            fakeClearTimeout(timer);
+        });
         const began = Date.now();
         const result = deploy([compiledExplore], options).then(
             () => null,
@@ -215,7 +225,7 @@ it.each([false, true])(
             await previous;
             await server.waitForRequest(2 + index);
             await backoffs[index].ready;
-            expect(vi.getTimerCount()).toBe(1);
+            expect([...pending.values()]).toEqual([delay]);
             expect(Date.now() - began).toBe([0, 500, 1500][index]);
             await vi.advanceTimersByTimeAsync(delay - 1);
             expect(server.requests.length).toBe(2 + index);
