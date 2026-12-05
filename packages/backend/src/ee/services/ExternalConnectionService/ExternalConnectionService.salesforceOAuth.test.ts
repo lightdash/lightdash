@@ -60,15 +60,17 @@ const buildService = ({
     canManage?: boolean;
 } = {}) => {
     const externalConnectionModel = {
+        findByUuid: vi.fn().mockResolvedValue(existingConnection),
+        getProjectOrganizationUuid: vi.fn().mockResolvedValue('org-1'),
+        create: vi.fn(async () => existingConnection),
+        update: vi.fn(async () => existingConnection),
+    };
+    const liveSourceModel = {
         listHeldLiveSourceNames: vi.fn(async () => new Set<string>()),
         claimLiveSourceName: vi.fn(
             async (_project: string, _uuid: string, names: string[]) =>
                 names[0],
         ),
-        findByUuid: vi.fn().mockResolvedValue(existingConnection),
-        getProjectOrganizationUuid: vi.fn().mockResolvedValue('org-1'),
-        create: vi.fn(async () => existingConnection),
-        update: vi.fn(async () => existingConnection),
         setApiSourceSchema: vi.fn().mockResolvedValue(undefined),
     };
     const fetchToken = vi.fn().mockResolvedValue({
@@ -92,6 +94,7 @@ const buildService = ({
         },
         allowedPrivateHostCidrs: {},
         externalConnectionModel,
+        liveSourceModel,
         analytics: { track: vi.fn() },
         oauthAuthorizationCodeTokenClient:
             new OAuthAuthorizationCodeTokenClient({
@@ -115,7 +118,7 @@ const buildService = ({
         service as unknown as { createAuditedAbility: () => unknown },
         'createAuditedAbility',
     ).mockReturnValue({ can: () => canManage, cannot: () => !canManage });
-    return { service, externalConnectionModel, fetchToken };
+    return { service, externalConnectionModel, liveSourceModel, fetchToken };
 };
 
 const SESSION: SalesforceOAuthSession = {
@@ -170,7 +173,12 @@ describe('Salesforce sign-in', () => {
     });
 
     it('signs a sandbox in at test.salesforce.com and saves its token URL', async () => {
-        const { service, externalConnectionModel, fetchToken } = buildService();
+        const {
+            service,
+            externalConnectionModel,
+            liveSourceModel,
+            fetchToken,
+        } = buildService();
         const { authorizeUrl, session } = await start(service, {
             environment: 'sandbox',
         });
@@ -197,7 +205,8 @@ describe('Salesforce sign-in', () => {
     });
 
     it('reconnects a sandbox source on its own login host', async () => {
-        const { service, externalConnectionModel } = buildService();
+        const { service, externalConnectionModel, liveSourceModel } =
+            buildService();
         externalConnectionModel.findByUuid.mockResolvedValue({
             ...existingConnection,
             oauthTokenUrl: 'https://test.salesforce.com/services/oauth2/token',
@@ -225,7 +234,12 @@ describe('Salesforce sign-in', () => {
     });
 
     it('refuses to finish for a user who cannot manage live sources, before exchanging the code', async () => {
-        const { service, fetchToken, externalConnectionModel } = buildService({
+        const {
+            service,
+            fetchToken,
+            externalConnectionModel,
+            liveSourceModel,
+        } = buildService({
             canManage: false,
         });
         await expect(
@@ -236,7 +250,8 @@ describe('Salesforce sign-in', () => {
     });
 
     it('refuses to reconnect a source that is not a Salesforce one', async () => {
-        const { service, externalConnectionModel } = buildService();
+        const { service, externalConnectionModel, liveSourceModel } =
+            buildService();
         externalConnectionModel.findByUuid.mockResolvedValue({
             ...existingConnection,
             apiSource: { connector: ApiConnectorType.HUBSPOT },
@@ -260,7 +275,12 @@ describe('Salesforce sign-in', () => {
     });
 
     it("stores the sign-in on the org's own My Domain once the user can read the objects", async () => {
-        const { service, externalConnectionModel, fetchToken } = buildService();
+        const {
+            service,
+            externalConnectionModel,
+            liveSourceModel,
+            fetchToken,
+        } = buildService();
         await service.completeSalesforceOAuth(account, SESSION, 'the-code');
 
         const [tokenUrl, tokenOptions] = fetchToken.mock.calls[0];
@@ -320,14 +340,15 @@ describe('Salesforce sign-in', () => {
         ['no instance', { instance_url: undefined }],
         ['no refresh token', { refresh_token: undefined }],
     ])('saves nothing for a token with %s', async (_, override) => {
-        const { service, externalConnectionModel } = buildService({
-            tokenResponse: {
-                access_token: 'sf_token',
-                refresh_token: 'sf_refresh',
-                instance_url: ORG,
-                ...override,
-            },
-        });
+        const { service, externalConnectionModel, liveSourceModel } =
+            buildService({
+                tokenResponse: {
+                    access_token: 'sf_token',
+                    refresh_token: 'sf_refresh',
+                    instance_url: ORG,
+                    ...override,
+                },
+            });
         await expect(
             service.completeSalesforceOAuth(account, SESSION, 'the-code'),
         ).rejects.toThrow(WarehouseConnectionError);
@@ -336,13 +357,14 @@ describe('Salesforce sign-in', () => {
     });
 
     it('refuses a reconnect signed in to another org', async () => {
-        const { service, externalConnectionModel } = buildService({
-            tokenResponse: {
-                access_token: 'sf_token',
-                refresh_token: 'sf_refresh',
-                instance_url: 'https://other.my.salesforce.com',
-            },
-        });
+        const { service, externalConnectionModel, liveSourceModel } =
+            buildService({
+                tokenResponse: {
+                    access_token: 'sf_token',
+                    refresh_token: 'sf_refresh',
+                    instance_url: 'https://other.my.salesforce.com',
+                },
+            });
         await expect(
             service.completeSalesforceOAuth(
                 account,
@@ -357,7 +379,8 @@ describe('Salesforce sign-in', () => {
         mockSecureFetch
             .mockResolvedValueOnce(jsonResponse(200, { fields: [] }))
             .mockResolvedValue(jsonResponse(403, []));
-        const { service, externalConnectionModel } = buildService();
+        const { service, externalConnectionModel, liveSourceModel } =
+            buildService();
         await service.completeSalesforceOAuth(account, SESSION, 'the-code');
         expect(externalConnectionModel.create).toHaveBeenCalled();
     });
@@ -366,7 +389,8 @@ describe('Salesforce sign-in', () => {
         'saves nothing when every object check returns %s',
         async (status) => {
             mockSecureFetch.mockResolvedValue(jsonResponse(status, []));
-            const { service, externalConnectionModel } = buildService();
+            const { service, externalConnectionModel, liveSourceModel } =
+                buildService();
             await expect(
                 service.completeSalesforceOAuth(account, SESSION, 'the-code'),
             ).rejects.toThrow(WarehouseConnectionError);
@@ -377,7 +401,8 @@ describe('Salesforce sign-in', () => {
 
 describe('Salesforce sign-in explore prefix', () => {
     it('keeps the explore prefix the admin typed through sign-in', async () => {
-        const { service, externalConnectionModel } = buildService();
+        const { service, externalConnectionModel, liveSourceModel } =
+            buildService();
         const { session } = await start(service, { explorePrefix: 'crm' });
         expect(session.explorePrefix).toBe('crm');
 
@@ -387,8 +412,8 @@ describe('Salesforce sign-in explore prefix', () => {
             'the-code',
         );
 
-        expect(
-            externalConnectionModel.claimLiveSourceName.mock.calls[0][2],
-        ).toEqual(['crm']);
+        expect(liveSourceModel.claimLiveSourceName.mock.calls[0][2]).toEqual([
+            'crm',
+        ]);
     });
 });

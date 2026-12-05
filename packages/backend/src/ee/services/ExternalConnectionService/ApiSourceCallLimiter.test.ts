@@ -8,7 +8,7 @@ import { pylonQuery } from '../../../services/QuerySourceService/live/integratio
 import type {
     ApiSourceRateCharge,
     ApiSourceRateTurn,
-} from '../../models/ExternalConnectionModel';
+} from '../../models/LiveSourceModel';
 import {
     ApiSourceCallLimiter,
     getCallTarget,

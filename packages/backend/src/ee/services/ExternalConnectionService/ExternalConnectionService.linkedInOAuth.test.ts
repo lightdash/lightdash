@@ -48,15 +48,17 @@ const buildService = ({
     clientId = 'client-1',
 }: { clientId?: string | null } = {}) => {
     const externalConnectionModel = {
+        findByUuid: vi.fn().mockResolvedValue(existingConnection),
+        getProjectOrganizationUuid: vi.fn().mockResolvedValue('org-1'),
+        create: vi.fn(async () => existingConnection),
+        update: vi.fn(async () => existingConnection),
+    };
+    const liveSourceModel = {
         listHeldLiveSourceNames: vi.fn(async () => new Set<string>()),
         claimLiveSourceName: vi.fn(
             async (_project: string, _uuid: string, names: string[]) =>
                 names[0],
         ),
-        findByUuid: vi.fn().mockResolvedValue(existingConnection),
-        getProjectOrganizationUuid: vi.fn().mockResolvedValue('org-1'),
-        create: vi.fn(async () => existingConnection),
-        update: vi.fn(async () => existingConnection),
         setApiSourceSchema: vi.fn().mockResolvedValue(undefined),
     };
     const fetchToken = vi.fn().mockResolvedValue({
@@ -83,6 +85,7 @@ const buildService = ({
         },
         allowedPrivateHostCidrs: {},
         externalConnectionModel,
+        liveSourceModel,
         analytics: { track: vi.fn() },
         oauthAuthorizationCodeTokenClient:
             new OAuthAuthorizationCodeTokenClient({
@@ -105,7 +108,7 @@ const buildService = ({
         service as unknown as { createAuditedAbility: () => unknown },
         'createAuditedAbility',
     ).mockReturnValue({ can: () => true, cannot: () => false });
-    return { service, externalConnectionModel, fetchToken };
+    return { service, externalConnectionModel, liveSourceModel, fetchToken };
 };
 
 const SESSION: LinkedInAdsOAuthSession = {
@@ -177,7 +180,12 @@ describe('LinkedIn Ads sign-in', () => {
     });
 
     it('stores the sign-in once the member can read the account', async () => {
-        const { service, externalConnectionModel, fetchToken } = buildService();
+        const {
+            service,
+            externalConnectionModel,
+            liveSourceModel,
+            fetchToken,
+        } = buildService();
         await service.completeLinkedInAdsOAuth(account, SESSION, 'the-code');
 
         const tokenBody = new URLSearchParams(
@@ -222,7 +230,8 @@ describe('LinkedIn Ads sign-in', () => {
         'saves nothing when the account check returns %s',
         async (status) => {
             mockSecureFetch.mockResolvedValue(jsonResponse(status, {}));
-            const { service, externalConnectionModel } = buildService();
+            const { service, externalConnectionModel, liveSourceModel } =
+                buildService();
             await expect(
                 service.completeLinkedInAdsOAuth(account, SESSION, 'the-code'),
             ).rejects.toThrow(WarehouseConnectionError);
@@ -233,7 +242,8 @@ describe('LinkedIn Ads sign-in', () => {
 
 describe('LinkedIn Ads sign-in explore prefix', () => {
     it('keeps the explore prefix the admin typed through sign-in', async () => {
-        const { service, externalConnectionModel } = buildService();
+        const { service, externalConnectionModel, liveSourceModel } =
+            buildService();
         const { session } = await start(service, { explorePrefix: 'li_ads' });
         expect(session.explorePrefix).toBe('li_ads');
 
@@ -243,8 +253,8 @@ describe('LinkedIn Ads sign-in explore prefix', () => {
             'the-code',
         );
 
-        expect(
-            externalConnectionModel.claimLiveSourceName.mock.calls[0][2],
-        ).toEqual(['li_ads']);
+        expect(liveSourceModel.claimLiveSourceName.mock.calls[0][2]).toEqual([
+            'li_ads',
+        ]);
     });
 });

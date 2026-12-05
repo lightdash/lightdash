@@ -62,6 +62,7 @@ import { EmbedModel } from './models/EmbedModel';
 import { ExternalConnectionModel } from './models/ExternalConnectionModel';
 import { ExternalSourceModel } from './models/ExternalSourceModel';
 import { HomepageRecommendedActionSkipsModel } from './models/HomepageRecommendedActionSkipsModel';
+import { LiveSourceModel } from './models/LiveSourceModel';
 import { ManagedAgentModel } from './models/ManagedAgentModel';
 import { McpToolCallModel } from './models/McpToolCallModel';
 import { MobilePushNotificationModel } from './models/MobilePushNotificationModel';
@@ -1286,6 +1287,7 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     analytics: context.lightdashAnalytics,
                     externalConnectionModel:
                         models.getExternalConnectionModel(),
+                    liveSourceModel: models.getLiveSourceModel(),
                     appModel: models.getAppModel(),
                     schedulerClient:
                         clients.getSchedulerClient() as CommercialSchedulerClient,
@@ -1974,6 +1976,8 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     database,
                     encryptionUtil: utils.getEncryptionUtil(),
                 }),
+            liveSourceModel: ({ database }) =>
+                new LiveSourceModel({ database }),
             managedAgentModel: ({ database }) =>
                 new ManagedAgentModel({ database }),
             mobilePushNotificationModel: ({ database, utils }) =>
@@ -2003,7 +2007,7 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
         schedulerWorkerFactory: (context) =>
             new CommercialSchedulerWorker({
                 apiSourceCallLog:
-                    context.models.getExternalConnectionModel<ExternalConnectionModel>(),
+                    context.models.getLiveSourceModel<LiveSourceModel>(),
                 analyticsProjectService:
                     context.serviceRepository.getAnalyticsProjectService<AnalyticsProjectService>(),
                 getAgentConnectionGrantService: () =>
@@ -2094,6 +2098,8 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     context.models.getAiOrganizationSettingsModel<AiOrganizationSettingsModel>(),
                 externalConnectionModel:
                     context.models.getExternalConnectionModel<ExternalConnectionModel>(),
+                liveSourceModel:
+                    context.models.getLiveSourceModel<LiveSourceModel>(),
                 aiAgentReviewNotificationService:
                     context.serviceRepository.getAiAgentReviewNotificationService<AiAgentReviewNotificationService>(),
                 jiraAppService: context.serviceRepository.getJiraAppService(),

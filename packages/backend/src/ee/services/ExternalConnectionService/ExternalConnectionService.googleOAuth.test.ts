@@ -104,17 +104,10 @@ const buildService = ({
     let storedSecret: string | null = secret;
     const connection = searchConsoleConnection();
     const externalConnectionModel = {
-        listHeldLiveSourceNames: vi.fn(async () => new Set<string>()),
-        claimLiveSourceName: vi.fn(
-            async (_project: string, _uuid: string, names: string[]) =>
-                names[0],
-        ),
         findByUuid: vi.fn().mockResolvedValue(connection),
         getProjectOrganizationUuid: vi.fn().mockResolvedValue('org-1'),
-        purgeLiveSourceCache: vi.fn().mockResolvedValue(undefined),
         getDecryptedSecret: vi.fn(async () => storedSecret),
         // Never refreshed: the access rules come from the declared explores
-        getLiveSourceFieldState: vi.fn(async () => ({ scan: null })),
         updateSecretLocked: vi.fn(
             async (
                 _uuid: string,
@@ -134,6 +127,15 @@ const buildService = ({
             ) => searchConsoleConnection({ apiSource: config.apiSource }),
         ),
         update: vi.fn(async () => connection),
+    };
+    const liveSourceModel = {
+        listHeldLiveSourceNames: vi.fn(async () => new Set<string>()),
+        claimLiveSourceName: vi.fn(
+            async (_project: string, _uuid: string, names: string[]) =>
+                names[0],
+        ),
+        purgeLiveSourceCache: vi.fn().mockResolvedValue(undefined),
+        getLiveSourceFieldState: vi.fn(async () => ({ scan: null })),
         chargeApiSourceRateBuckets: vi.fn().mockResolvedValue({
             charged: true,
             now: new Date(),
@@ -166,6 +168,7 @@ const buildService = ({
         },
         allowedPrivateHostCidrs: {},
         externalConnectionModel,
+        liveSourceModel,
         analytics: { track: vi.fn() },
         oauthAuthorizationCodeTokenClient:
             new OAuthAuthorizationCodeTokenClient({
@@ -211,6 +214,7 @@ const buildService = ({
     return {
         service,
         externalConnectionModel,
+        liveSourceModel,
         fetchToken,
         getStoredSecret: () => storedSecret,
     };
@@ -284,7 +288,12 @@ describe('Google sign-in for live sources', () => {
     });
 
     it('saves the source straight away when the account can read one site', async () => {
-        const { service, externalConnectionModel, fetchToken } = buildService();
+        const {
+            service,
+            externalConnectionModel,
+            liveSourceModel,
+            fetchToken,
+        } = buildService();
         mockSecureFetch.mockResolvedValueOnce(
             sitesResponse(
                 ['sc-domain:lightdash.com', 'siteOwner'],
@@ -330,7 +339,8 @@ describe('Google sign-in for live sources', () => {
     });
 
     it('keeps the explore prefix the admin typed when one site is readable', async () => {
-        const { service, externalConnectionModel } = buildService();
+        const { service, externalConnectionModel, liveSourceModel } =
+            buildService();
         mockSecureFetch.mockResolvedValueOnce(
             sitesResponse(['sc-domain:lightdash.com', 'siteOwner']),
         );
@@ -341,13 +351,14 @@ describe('Google sign-in for live sources', () => {
             'code-1',
         );
 
-        expect(
-            externalConnectionModel.claimLiveSourceName.mock.calls[0][2],
-        ).toEqual(['web_events']);
+        expect(liveSourceModel.claimLiveSourceName.mock.calls[0][2]).toEqual([
+            'web_events',
+        ]);
     });
 
     it('keeps the explore prefix the admin typed through the site picker', async () => {
-        const { service, externalConnectionModel } = buildService();
+        const { service, externalConnectionModel, liveSourceModel } =
+            buildService();
         mockSecureFetch.mockResolvedValueOnce(
             sitesResponse(
                 ['sc-domain:lightdash.com', 'siteOwner'],
@@ -370,13 +381,14 @@ describe('Google sign-in for live sources', () => {
             'sc-domain:lightdash.com',
         );
 
-        expect(
-            externalConnectionModel.claimLiveSourceName.mock.calls[0][2],
-        ).toEqual(['web_events']);
+        expect(liveSourceModel.claimLiveSourceName.mock.calls[0][2]).toEqual([
+            'web_events',
+        ]);
     });
 
     it('holds a sign-in that can read several sites until the admin picks one', async () => {
-        const { service, externalConnectionModel } = buildService();
+        const { service, externalConnectionModel, liveSourceModel } =
+            buildService();
         mockSecureFetch.mockResolvedValueOnce(
             sitesResponse(
                 ['https://lightdash.com/', 'siteFullUser'],
@@ -456,7 +468,8 @@ describe('Google sign-in for live sources', () => {
     });
 
     it('reconnects only an account that can still read the same site', async () => {
-        const { service, externalConnectionModel } = buildService();
+        const { service, externalConnectionModel, liveSourceModel } =
+            buildService();
         mockSecureFetch.mockResolvedValueOnce(
             sitesResponse(['https://lightdash.com/', 'siteOwner']),
         );

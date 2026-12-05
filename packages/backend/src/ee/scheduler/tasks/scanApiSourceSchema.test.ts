@@ -16,7 +16,7 @@ const buildDeps = (getSession: () => Promise<SessionUser>) => ({
     externalConnectionService: {
         scanApiSourceSchema: vi.fn().mockResolvedValue(undefined),
     },
-    externalConnectionModel: {
+    liveSourceModel: {
         setApiSourceSchema: vi.fn().mockResolvedValue(undefined),
     },
 });
@@ -41,9 +41,7 @@ describe('scanApiSourceSchema task', () => {
             'proj-1',
             'conn-1',
         );
-        expect(
-            deps.externalConnectionModel.setApiSourceSchema,
-        ).not.toHaveBeenCalled();
+        expect(deps.liveSourceModel.setApiSourceSchema).not.toHaveBeenCalled();
     });
 
     it('marks the scan failed when the user is gone', async () => {
@@ -54,9 +52,7 @@ describe('scanApiSourceSchema task', () => {
         await expect(scanApiSourceSchema(deps)(payload)).rejects.toThrow(
             'User not found',
         );
-        expect(
-            deps.externalConnectionModel.setApiSourceSchema,
-        ).toHaveBeenCalledWith(
+        expect(deps.liveSourceModel.setApiSourceSchema).toHaveBeenCalledWith(
             'conn-1',
             expect.objectContaining({
                 status: 'failed',

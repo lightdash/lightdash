@@ -32,10 +32,11 @@ import { type AiAgentReviewClassifierModel } from '../models/AiAgentReviewClassi
 import { type AiAgentReviewNotificationModel } from '../models/AiAgentReviewNotificationModel';
 import { type AiOrganizationSettingsModel } from '../models/AiOrganizationSettingsModel';
 import { type AppStateModel } from '../models/AppStateModel';
+import { type ExternalConnectionModel } from '../models/ExternalConnectionModel';
 import {
     API_SOURCE_SCHEMA_SCAN_TIMEOUT_MS,
-    type ExternalConnectionModel,
-} from '../models/ExternalConnectionModel';
+    type LiveSourceModel,
+} from '../models/LiveSourceModel';
 import { type McpToolCallModel } from '../models/McpToolCallModel';
 import { type ScimRequestLogModel } from '../models/ScimRequestLogModel';
 import { AiAgentAdminService } from '../services/AiAgentAdminService';
@@ -103,6 +104,7 @@ type CommercialSchedulerWorkerArguments = SchedulerWorkerArguments & {
     openIdIdentityModel: OpenIdIdentityModel;
     mcpToolCallModel: McpToolCallModel;
     externalConnectionModel: ExternalConnectionModel;
+    liveSourceModel: LiveSourceModel;
     scimRequestLogModel: ScimRequestLogModel;
     appStateModel: AppStateModel;
     projectHomepageService: Pick<
@@ -214,6 +216,8 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
 
     protected readonly externalConnectionModel: ExternalConnectionModel;
 
+    protected readonly liveSourceModel: LiveSourceModel;
+
     protected readonly scimRequestLogModel: ScimRequestLogModel;
 
     protected readonly appStateModel: AppStateModel;
@@ -267,6 +271,7 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
         this.openIdIdentityModel = args.openIdIdentityModel;
         this.mcpToolCallModel = args.mcpToolCallModel;
         this.externalConnectionModel = args.externalConnectionModel;
+        this.liveSourceModel = args.liveSourceModel;
         this.scimRequestLogModel = args.scimRequestLogModel;
         this.appStateModel = args.appStateModel;
         this.projectHomepageService = args.projectHomepageService;
@@ -567,7 +572,7 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                     Date.now() - API_SOURCE_RATE_LIMIT_RETENTION_MS,
                 );
                 const deleted =
-                    await this.externalConnectionModel.deleteApiSourceRateLimitsBefore(
+                    await this.liveSourceModel.deleteApiSourceRateLimitsBefore(
                         cutoff,
                     );
                 Logger.info(
@@ -1186,14 +1191,13 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                                 userService: this.userService,
                                 externalConnectionService:
                                     this.externalConnectionService,
-                                externalConnectionModel:
-                                    this.externalConnectionModel,
+                                liveSourceModel: this.liveSourceModel,
                             })(payload),
                     ),
                     helpers.job,
                     API_SOURCE_SCHEMA_SCAN_TIMEOUT_MS,
                     async (_job, error) =>
-                        this.externalConnectionModel.setApiSourceSchema(
+                        this.liveSourceModel.setApiSourceSchema(
                             payload.externalConnectionUuid,
                             toFailedScan(error),
                         ),

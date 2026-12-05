@@ -101,17 +101,10 @@ const buildService = ({
     let storedSecret: string | null = secret;
     const connection = signedInConnection();
     const externalConnectionModel = {
-        listHeldLiveSourceNames: vi.fn(async () => new Set<string>()),
-        claimLiveSourceName: vi.fn(
-            async (_project: string, _uuid: string, names: string[]) =>
-                names[0],
-        ),
         findByUuid: vi.fn().mockResolvedValue(connection),
         getProjectOrganizationUuid: vi.fn().mockResolvedValue('org-1'),
-        purgeLiveSourceCache: vi.fn().mockResolvedValue(undefined),
         getDecryptedSecret: vi.fn(async () => storedSecret),
         // Never refreshed: the access rules come from the declared explores
-        getLiveSourceFieldState: vi.fn(async () => ({ scan: null })),
         updateSecretLocked: vi.fn(
             async (
                 _uuid: string,
@@ -123,6 +116,16 @@ const buildService = ({
             },
         ),
         create: vi.fn(async () => connection),
+        update: vi.fn(async () => connection),
+    };
+    const liveSourceModel = {
+        listHeldLiveSourceNames: vi.fn(async () => new Set<string>()),
+        claimLiveSourceName: vi.fn(
+            async (_project: string, _uuid: string, names: string[]) =>
+                names[0],
+        ),
+        purgeLiveSourceCache: vi.fn().mockResolvedValue(undefined),
+        getLiveSourceFieldState: vi.fn(async () => ({ scan: null })),
         chargeApiSourceRateBuckets: vi.fn().mockResolvedValue({
             charged: true,
             now: new Date(),
@@ -138,7 +141,6 @@ const buildService = ({
         tryTakeApiSourceRateSlot: vi.fn().mockResolvedValue(true),
         releaseApiSourceRateSlot: vi.fn().mockResolvedValue(undefined),
         setApiSourceSchema: vi.fn().mockResolvedValue(undefined),
-        update: vi.fn(async () => connection),
     };
     const fetchToken = vi.fn();
     const service = new ExternalConnectionService({
@@ -159,6 +161,7 @@ const buildService = ({
         },
         allowedPrivateHostCidrs: {},
         externalConnectionModel,
+        liveSourceModel,
         analytics: { track: vi.fn() },
         oauthAuthorizationCodeTokenClient:
             new OAuthAuthorizationCodeTokenClient({
@@ -186,6 +189,7 @@ const buildService = ({
     return {
         service,
         externalConnectionModel,
+        liveSourceModel,
         fetchToken,
         getStoredSecret: () => storedSecret,
     };
@@ -289,7 +293,12 @@ describe('PostHog sign-in', () => {
     });
 
     it('creates a signed-in source with the explore prefix the admin typed', async () => {
-        const { service, externalConnectionModel, fetchToken } = buildService();
+        const {
+            service,
+            externalConnectionModel,
+            liveSourceModel,
+            fetchToken,
+        } = buildService();
         fetchToken.mockResolvedValue(
             jsonResponse(200, {
                 access_token: 'pha_1',
@@ -307,13 +316,18 @@ describe('PostHog sign-in', () => {
 
         await service.completePostHogOAuth(account, session, 'code-1');
 
-        expect(
-            externalConnectionModel.claimLiveSourceName.mock.calls[0][2],
-        ).toEqual(['web_events']);
+        expect(liveSourceModel.claimLiveSourceName.mock.calls[0][2]).toEqual([
+            'web_events',
+        ]);
     });
 
     it('creates a signed-in source for the project the user picked', async () => {
-        const { service, externalConnectionModel, fetchToken } = buildService();
+        const {
+            service,
+            externalConnectionModel,
+            liveSourceModel,
+            fetchToken,
+        } = buildService();
         fetchToken.mockResolvedValue(
             jsonResponse(200, {
                 access_token: 'pha_1',
@@ -404,10 +418,8 @@ describe('PostHog sign-in', () => {
         };
 
         it('refreshes the sign-in when the same project is granted', async () => {
-            const { complete, externalConnectionModel } = await reconnect(
-                'us',
-                [7],
-            );
+            const { complete, externalConnectionModel, liveSourceModel } =
+                await reconnect('us', [7]);
 
             await complete();
 
@@ -429,15 +441,13 @@ describe('PostHog sign-in', () => {
             );
             // The new sign-in may read differently from the old one.
             expect(
-                externalConnectionModel.purgeLiveSourceCache,
+                liveSourceModel.purgeLiveSourceCache,
             ).toHaveBeenCalledExactlyOnceWith('conn-1', expect.any(Date));
         });
 
         it('refuses a grant for another project', async () => {
-            const { complete, externalConnectionModel } = await reconnect(
-                'us',
-                [8],
-            );
+            const { complete, externalConnectionModel, liveSourceModel } =
+                await reconnect('us', [8]);
 
             const result = complete();
             await expect(result).rejects.toBeInstanceOf(ParameterError);
@@ -448,8 +458,12 @@ describe('PostHog sign-in', () => {
         });
 
         it('refuses a sign-in in the other region', async () => {
-            const { complete, externalConnectionModel, fetchToken } =
-                await reconnect('eu', [7]);
+            const {
+                complete,
+                externalConnectionModel,
+                liveSourceModel,
+                fetchToken,
+            } = await reconnect('eu', [7]);
 
             const result = complete();
             await expect(result).rejects.toBeInstanceOf(ParameterError);
@@ -511,6 +525,7 @@ describe('querying a signed-in PostHog source', () => {
             service,
             fetchToken,
             externalConnectionModel,
+            liveSourceModel,
             getStoredSecret,
         } = buildService({ secret: storedTokens('pha_old', Date.now() - 1) });
         fetchToken.mockResolvedValue(
