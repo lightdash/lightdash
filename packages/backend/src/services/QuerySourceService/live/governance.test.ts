@@ -87,6 +87,12 @@ describe('live query governance', async () => {
                         },
                         additionalMetrics: [
                             {
+                                name: 'big_amount',
+                                table: TABLE,
+                                type: MetricType.SUM,
+                                sql: `CASE WHEN \${${TABLE}.amount} > \${lightdash.attributes.floor} THEN 1 END`,
+                            },
+                            {
                                 name: 'distinct_owners',
                                 table: TABLE,
                                 type: MetricType.COUNT_DISTINCT,
@@ -97,6 +103,7 @@ describe('live query governance', async () => {
                         metrics: [
                             'salesforce_opportunities_count',
                             `${TABLE}_distinct_owners`,
+                            `${TABLE}_big_amount`,
                         ],
                     }),
                 ),
@@ -106,6 +113,7 @@ describe('live query governance', async () => {
                     'salesforce_opportunities_stage_name',
                     'salesforce_opportunities_count',
                     'salesforce_opportunities_region__c',
+                    'salesforce_opportunities_amount',
                     'salesforce_opportunities_owner_id',
                 ],
             });

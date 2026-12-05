@@ -40,6 +40,7 @@ describe('getLiveSqlTables', () => {
     it.each<[string, string[]]>([
         ['SELECT a FROM live.events', ['events']],
         ['SELECT a FROM LIVE.events e', ['events']],
+        ['SELECT a FROM "live"."events"', ['events']],
         ['SELECT a FROM live.a, live.b', ['a', 'b']],
         ['SELECT a FROM (SELECT a FROM live.events) t', ['events']],
         ['SELECT a FROM analytics.events', []],
@@ -112,6 +113,36 @@ describe('SQL on SQL-kind live tables', async () => {
         ).toBe(
             'SELECT StageName c0, COUNT(Id) c1 FROM Opportunity WHERE IsWon = TRUE GROUP BY StageName LIMIT 2000',
         );
+    });
+
+    it('truncates a timestamp with no time frames of its own, as the model compiler would', async () => {
+        const { metricQuery, compiled } = await toVendorQuery(
+            `SELECT date_trunc('day', posthog_events_timestamp), posthog_events_event_count
+             FROM live.posthog_events
+             GROUP BY 1`,
+            EVENTS,
+        );
+
+        expect(metricQuery.dimensions).toEqual([
+            'posthog_events_timestamp_lql_day',
+        ]);
+        expect(metricQuery.customDimensions).toMatchObject([
+            {
+                id: 'posthog_events_timestamp_lql_day',
+                sql: expect.stringContaining('toStartOfDay'),
+            },
+        ]);
+        expect(String(compiled.query)).toContain('toStartOfDay');
+    });
+
+    it('refuses a week, whose first day differs between DuckDB and the vendor', async () => {
+        await expect(
+            compileLiveSql({
+                sql: `SELECT date_trunc('week', posthog_events_timestamp) FROM live.posthog_events`,
+                explore: EVENTS,
+                limit: 10,
+            }),
+        ).rejects.toThrow(/week/);
     });
 
     it('takes the smaller of the SQL limit and the runner limit', async () => {

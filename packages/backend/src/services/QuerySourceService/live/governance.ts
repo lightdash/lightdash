@@ -16,10 +16,14 @@ export type LiveQueryReads = {
     fieldIds: FieldId[];
 };
 
+/** Namespaces of `${...}` references that aren't fields. */
+const NOT_FIELDS = new Set(['lightdash', 'ld', 'parameters']);
+
 /** `${table.field}` references in a custom field's SQL, as field ids. */
 const getSqlReferences = (sql: string): FieldId[] =>
-    [...sql.matchAll(/\$\{([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)\}/g)].map(
-        ([, table, field]) => `${table}_${field}`,
+    [...sql.matchAll(/\$\{([a-zA-Z0-9_]+)\.([a-zA-Z0-9_]+)\}/g)].flatMap(
+        ([, table, field]) =>
+            NOT_FIELDS.has(table) ? [] : [`${table}_${field}`],
     );
 
 /**

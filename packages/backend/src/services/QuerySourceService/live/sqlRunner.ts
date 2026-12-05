@@ -24,7 +24,10 @@ import { getLiveIntegration, isLiveIntegrationRegistered } from './registry';
 export { LIVE_SQL_SCHEMA };
 
 /** Whether SQL could name a live table at all, before parsing it. */
-const LIVE_SCHEMA_PATTERN = new RegExp(`\\b"?${LIVE_SQL_SCHEMA}"?\\s*\\.`, 'i');
+const LIVE_SCHEMA_PATTERN = new RegExp(
+    `\\b${LIVE_SQL_SCHEMA}\\b"?\\s*\\.`,
+    'i',
+);
 
 /** Every `live.<table>` a parse tree names, wherever it sits (joins, subqueries). */
 const findLiveTables = (node: unknown): string[] => {

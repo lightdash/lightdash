@@ -1,15 +1,18 @@
 import {
+    CustomDimensionType,
+    DimensionType,
     FilterOperator,
     getCustomMetricType,
     getDimensions,
     getItemId,
     getMetrics,
     MetricType,
+    timeFrameConfigs,
     TimeFrames,
     type AdditionalMetric,
     type CompiledDimension,
     type CompiledMetric,
-    type DimensionType,
+    type CustomSqlDimension,
     type Explore,
     type FilterGroup,
     type FilterGroupItem,
@@ -49,6 +52,7 @@ type Context = {
     /** Names a column reference may qualify itself with. */
     tableNames: Set<string>;
     additionalMetrics: AdditionalMetric[];
+    customDimensions: CustomSqlDimension[];
     nextFilterId: () => string;
 };
 
@@ -222,24 +226,54 @@ const resolveDatePart = (ctx: Context, node: LqlFunction): Column | null => {
         );
     }
     const resolved = resolveColumn(ctx, source);
-    const base =
-        resolved.kind === 'dimension'
-            ? (resolved.field.timeIntervalBaseDimensionName ??
-              resolved.field.name)
-            : undefined;
+    const { field } = resolved;
+    if (
+        resolved.kind !== 'dimension' ||
+        (field.type !== DimensionType.DATE &&
+            field.type !== DimensionType.TIMESTAMP)
+    ) {
+        return refuse(
+            `${name.toUpperCase()}() reads a date or timestamp, and ${getFieldId(resolved)} isn't one`,
+        );
+    }
+    if (
+        field.type === DimensionType.DATE &&
+        [
+            TimeFrames.HOUR,
+            TimeFrames.MINUTE,
+            TimeFrames.HOUR_OF_DAY_NUM,
+        ].includes(frame)
+    ) {
+        return refuse(`${getFieldId(resolved)} is a date, with no time of day`);
+    }
+    const base = resolved.field.timeIntervalBaseDimensionName ?? field.name;
     const match = [...ctx.fields.values()].find(
         (each) =>
             each.kind === 'dimension' &&
-            each.field.table === resolved.field.table &&
+            each.field.table === field.table &&
             each.field.timeIntervalBaseDimensionName === base &&
             each.field.timeInterval === frame,
     );
-    if (!match) {
-        return refuse(
-            `${resolved.field.label} has no ${frame.toLowerCase().replace(/_/g, ' ')} column to read ${name.toUpperCase()}('${part}', ...) from`,
-        );
+    if (match) return { fieldId: getFieldId(match), kind: 'dimension', name };
+    // No time frame of its own: a custom dimension, as the model compiler writes one
+    const config = timeFrameConfigs[frame];
+    const dimension: CustomSqlDimension = {
+        id: `${field.table}_${field.name}_lql_${frame.toLowerCase()}`,
+        name: `${field.name}_lql_${frame.toLowerCase()}`,
+        table: field.table,
+        type: CustomDimensionType.SQL,
+        sql: config.getSql(
+            ctx.explore.targetDatabase,
+            frame,
+            `\${${field.table}.${field.name}}`,
+            field.type,
+        ),
+        dimensionType: config.getDimensionType(field.type),
+    };
+    if (!ctx.customDimensions.some(({ id }) => id === dimension.id)) {
+        ctx.customDimensions.push(dimension);
     }
-    return { fieldId: getFieldId(match), kind: 'dimension', name };
+    return { fieldId: dimension.id, kind: 'dimension', name };
 };
 
 /** An aggregate expression or a field, as a result column; null when it is neither. */
@@ -648,6 +682,7 @@ export const compileLqlToMetricQuery = (
                 .map((name) => name.toLowerCase()),
         ),
         additionalMetrics: [],
+        customDimensions: [],
         nextFilterId: () => {
             filterId += 1;
             return `lql_${filterId}`;
@@ -715,5 +750,8 @@ export const compileLqlToMetricQuery = (
         limit,
         tableCalculations: [],
         additionalMetrics: ctx.additionalMetrics,
+        ...(ctx.customDimensions.length > 0
+            ? { customDimensions: ctx.customDimensions }
+            : {}),
     };
 };
