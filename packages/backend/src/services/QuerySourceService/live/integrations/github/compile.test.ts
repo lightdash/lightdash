@@ -21,7 +21,7 @@ import {
 } from '../../explores/definition';
 import { connectLiveSource } from '../../liveSource.mock';
 import {
-    composeLiveFetches,
+    runLiveLocalStepOnFetches,
     toNarrowedRowLimitError,
 } from '../../pipeline/pipeline';
 import { getSingleLiveFetch, planLiveQuery } from '../../pipeline/plan';
@@ -443,7 +443,7 @@ describe('GitHub Count', () => {
             .catch((error) => {
                 throw toNarrowedRowLimitError(fetch, error);
             });
-        return composeLiveFetches({
+        return runLiveLocalStepOnFetches({
             pipeline,
             resultsByNodeId: { vendor: result },
             fields: getItemMap(PULL_REQUESTS),
@@ -461,7 +461,7 @@ describe('GitHub Count', () => {
             ),
         });
 
-        expect(plan(countQuery).compose.kind).toBe('pass_through');
+        expect(plan(countQuery).local.kind).toBe('pass_through');
         const { rows } = await runQuery(countQuery, send);
 
         expect(send).toHaveBeenCalledTimes(1);
@@ -484,7 +484,7 @@ describe('GitHub Count', () => {
             sorts: [{ fieldId: pr('count'), descending: true }],
         });
 
-        expect(plan(splitQuery).compose).toMatchObject({
+        expect(plan(splitQuery).local).toMatchObject({
             kind: 'regroup',
             metrics: [
                 {

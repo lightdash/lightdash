@@ -150,7 +150,7 @@ describe('custom fields from stored YAML on a Records source', () => {
         };
     };
 
-    it('builds the custom fields as composed, reading columns through fields', () => {
+    it('builds the custom fields as local, reading columns through fields', () => {
         const rules = CHARGES.apiSource!.fields;
         expect(rules[field('amount_band')].local?.sql).toBe(
             "CASE WHEN ${amount} >= 20 THEN 'large' ELSE 'small' END",

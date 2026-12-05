@@ -518,7 +518,7 @@ export const buildLiveExplores = ({
 /**
  * Compiles a metric query on a live source explore into its
  * integration's request. Callers refuse the query first, with
- * `assertLiveQuery` or the composer-aware check, so it runs once.
+ * `assertLiveQuery` or the local-step-aware check, so it runs once.
  */
 export const compileLiveMetricQuery = ({
     explore,

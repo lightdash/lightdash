@@ -5,7 +5,7 @@ import {
 } from '@lightdash/common';
 import { toNumber } from './bins';
 
-/** Operators the composer step applies to rows, as Lightdash's SQL would. */
+/** Operators the local step applies to rows, as Lightdash's SQL would. */
 export const LIVE_ROW_FILTER_OPERATORS = [
     FilterOperator.NULL,
     FilterOperator.NOT_NULL,
@@ -23,7 +23,7 @@ export const LIVE_ROW_FILTER_OPERATORS = [
 
 export type LiveRowFilterOperator = (typeof LIVE_ROW_FILTER_OPERATORS)[number];
 
-/** One filter the composer step applies to a field of every row. */
+/** One filter the local step applies to a field of every row. */
 export type LiveRowFilter = {
     fieldId: FieldId;
     operator: LiveRowFilterOperator;

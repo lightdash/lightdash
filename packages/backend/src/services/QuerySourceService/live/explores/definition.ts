@@ -57,7 +57,7 @@ type ApiSourceFieldDefinition = {
     /** Stored YAML reads this catalog column, which the catalog no longer has. */
     missingUpstream?: string;
     /**
-     * Stored YAML computes the field from other fields, in the composer
+     * Stored YAML computes the field from other fields, in the local
      * step: `sql` references them as `${field name}`. The vendor never sees it.
      */
     local?: { sql: string };

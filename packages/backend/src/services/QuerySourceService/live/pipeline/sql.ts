@@ -9,7 +9,7 @@ import { toNumber } from './bins';
 import type { LiveRows } from './pipeline';
 
 /**
- * A column the composer step adds to every row, computed by DuckDB from the
+ * A column the local step adds to every row, computed by DuckDB from the
  * row's other columns. `sql` is a DuckDB expression whose column
  * references are quoted field ids, as `toLiveSqlColumnRef` writes them.
  */
