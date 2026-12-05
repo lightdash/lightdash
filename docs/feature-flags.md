@@ -723,8 +723,10 @@ dashboard keep the top navbar.
 ## Live source integrations
 
 Each live source integration (PostHog, HubSpot, GA4 and so on) can have its
-own flag that turns it on or off for every organization or for one. None
-declares one today, so every integration is always on.
+own flag that turns it on or off for every organization or for one. The
+storage integrations (Google Drive, Amazon S3, Microsoft) declare one, stored
+off by a migration so they stay hidden until switched on; every other
+integration is always on.
 
 To put an integration behind a flag, for example Attio:
 

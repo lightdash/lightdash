@@ -86,6 +86,7 @@ export enum ApiConnectorType {
     SENTRY = 'sentry',
     AIRTABLE = 'airtable',
     STATSIG = 'statsig',
+    GOOGLE_DRIVE = 'google_drive',
 }
 
 /** The source name of sources built before names were stored, from their id. */
