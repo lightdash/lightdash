@@ -103,9 +103,22 @@ export const getSkippedSourcesReport = (
     const skippedSources = results.skippedSources ?? [];
     if (skippedSources.length === 0) return { lines: [], failure: undefined };
     const failsRefresh = results.skippedSourcesFailRefresh === true;
+    const connectionCount = failsRefresh
+        ? skippedSources.filter((skipped) => skipped.kind === 'connection')
+              .length
+        : 0;
+    const sourceCount = skippedSources.length - connectionCount;
+    const skippedLabel = [
+        sourceCount > 0 ? pluralSources(sourceCount) : '',
+        connectionCount > 0
+            ? `${connectionCount} ${connectionCount === 1 ? 'connection' : 'connections'}`
+            : '',
+    ]
+        .filter(Boolean)
+        .join(' and ');
     const lines = [
         styles.warning(
-            `${pluralSources(skippedSources.length)} failed to compile and ${
+            `${skippedLabel} failed to compile and ${
                 skippedSources.length === 1 ? 'was' : 'were'
             } skipped:`,
         ),
@@ -121,9 +134,7 @@ export const getSkippedSourcesReport = (
         lines,
         failure:
             failsRefresh && !options.ignoreSourceErrors
-                ? `Refresh failed because ${pluralSources(
-                      skippedSources.length,
-                  )} did not compile. To exit with code 0 when a source fails, add the --ignore-source-errors flag`
+                ? `Refresh failed because ${skippedLabel} did not compile. To exit with code 0, add the --ignore-source-errors flag`
                 : undefined,
     };
 };

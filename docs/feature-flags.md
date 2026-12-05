@@ -851,9 +851,16 @@ The result of a refresh job lists the skipped sources in `skippedSources`. Each
 entry has a `kind` (`source`, or `connection` when the multi-connection compile
 skips a whole connection), a `name` and a `message`. The message is the same
 text as the warning in the job step. The job still ends DONE. The result also
-has `skippedSourcesFailRefresh`. It is true when the flag is on for the
-organisation and at least one source or connection is skipped. With the flag
-off it is false. Both fields are absent when no source is skipped.
+has `skippedSourcesFailRefresh`. It is true when the job uses individual
+source compilation and skips at least one source or connection. It is false
+when the job uses the merged manifest. Both fields are absent when no source
+or connection is skipped.
+
+When `skippedSourcesFailRefresh` is true, the AI agent sync tool reports the
+compile failure and gives the reason for each skip. AI remediation stops
+before it verifies the preview. Semantic Studio keeps showing the draft
+for a reused preview if one is available. After a merge, Semantic Studio
+reports that the update failed.
 
 The compile log report of that refresh has the same `skippedSources` list. The
 compilation history page shows that refresh with a yellow warning icon. The
@@ -929,9 +936,10 @@ The `project.compiled` event gives `skippedSourceCount` and
 `keptExploresCount`. The `compile.completed` log line does not count kept
 explores as removed.
 
-`lightdash refresh` prints each skipped source with its reason, with the flag
-on and off. When `skippedSourcesFailRefresh` is true, it says that the explores
-of the sources that compiled are saved and exits with code 1. With
+`lightdash refresh` prints each skipped entry with its reason, with the flag
+on and off. When `skippedSourcesFailRefresh` is true, it counts skipped sources
+and skipped connections separately. It says that the explores of the sources
+that compiled are saved and exits with code 1. With
 `--ignore-source-errors` it exits with code 0 and still prints the skipped
 sources. With the flag off, a failure of the primary source fails the job, and
 the CLI exits with code 1 as before; a skipped additional source does not change

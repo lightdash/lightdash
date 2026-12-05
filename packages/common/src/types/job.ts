@@ -82,6 +82,22 @@ type CreateProjectJob = BaseJob & {
 
 export type Job = CompileJob | CreateProjectJob;
 
+export function getSkippedSourcesFailure(
+    results: Job['jobResults'],
+): string | null {
+    if (
+        !results ||
+        !('skippedSourcesFailRefresh' in results) ||
+        results.skippedSourcesFailRefresh !== true
+    ) {
+        return null;
+    }
+    return (
+        results.skippedSources?.map(({ message }) => message).join('\n') ||
+        'One or more sources or connections were skipped.'
+    );
+}
+
 export function isCompileJob(value: unknown): value is CompileJob {
     return (
         typeof value === 'object' &&

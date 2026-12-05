@@ -4987,10 +4987,7 @@ export class ProjectService
 
         const skippedSourcesFailRefresh =
             skippedSources.length > 0
-                ? await this.isIndividualDbtSourceCompileEnabled(
-                      userUuid,
-                      organizationUuid,
-                  )
+                ? compiledSources?.strategy === 'individual_sources'
                 : undefined;
         const compilationReport = summary.historyReport({
             connectionWarnings,
