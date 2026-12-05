@@ -6151,6 +6151,12 @@ export class AiAgentToolsService extends BaseService {
                     columns: Object.keys(queryResults.columns),
                     rowCount: rows.length,
                     executionStats,
+                    ...(queryResults.metadata?.liveResultNotices
+                        ? {
+                              liveResultNotices:
+                                  queryResults.metadata.liveResultNotices,
+                          }
+                        : {}),
                 };
             }
 

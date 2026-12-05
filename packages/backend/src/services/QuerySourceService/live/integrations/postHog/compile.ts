@@ -1,46 +1,31 @@
 import {
     FilterOperator,
-    flattenFilterGroup,
     UnitOfTime,
     type ApiSourceExplore,
     type Explore,
-    type FieldId,
     type FilterRule,
     type MetricQuery,
     type WarehouseSqlBuilder,
 } from '@lightdash/common';
+import { getLiveDefaultDateRange } from '../../query/defaultDateRange';
 import {
     compileMetricQuery,
-    getApiName,
     getLiveExplore,
     MetricQueryBuilder,
     type LiveCompiledRequest,
 } from '../../sdk';
 
-/** Null checks don't bound the dates read, so they keep the default. */
-const UNBOUNDED_OPERATORS = [FilterOperator.NULL, FilterOperator.NOT_NULL];
-
 const withDefaultDateRange = (
     apiSource: ApiSourceExplore,
     metricQuery: MetricQuery,
-    dateRange: { fieldId: FieldId; defaultDays: number },
 ): MetricQuery => {
-    const { dimensions } = metricQuery.filters;
     // The date, week, month and time fields all read the event timestamp:
     // a filter on any of them chooses the dates instead of the default
-    const timestamp = getApiName(apiSource, dateRange.fieldId);
-    const isDateFiltered = (
-        dimensions ? flattenFilterGroup(dimensions) : []
-    ).some(
-        (rule) =>
-            !rule.disabled &&
-            !UNBOUNDED_OPERATORS.includes(rule.operator) &&
-            Object.hasOwn(apiSource.fields, rule.target.fieldId) &&
-            getApiName(apiSource, rule.target.fieldId) === timestamp,
-    );
-    if (isDateFiltered) {
+    const dateRange = getLiveDefaultDateRange(apiSource, metricQuery);
+    if (!dateRange) {
         return metricQuery;
     }
+    const { dimensions } = metricQuery.filters;
     const defaultRule: FilterRule = {
         id: 'live-source-default-date-range',
         target: { fieldId: dateRange.fieldId },
@@ -81,9 +66,7 @@ export const compilePostHogQuery = ({
     timezone: string;
 }): LiveCompiledRequest => {
     const apiSource = getLiveExplore(explore);
-    const query = apiSource.dateRange
-        ? withDefaultDateRange(apiSource, metricQuery, apiSource.dateRange)
-        : metricQuery;
+    const query = withDefaultDateRange(apiSource, metricQuery);
     const { query: selectSql } = new MetricQueryBuilder({
         explore,
         compiledMetricQuery: compileMetricQuery({

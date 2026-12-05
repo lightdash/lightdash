@@ -12,13 +12,12 @@ type Props = {
 };
 
 /**
- * Says a live source result was cut off at the row limit or the
- * integration's cap. The server writes the message, so the panel and the AI
- * agent say the same thing.
+ * Says what a live source result left out: rows cut off at the row limit or
+ * the integration's cap, or the default dates it read. The server writes the
+ * messages, so the panel and the AI agent say the same thing.
  */
 export const LiveResultNotices: FC<Props> = ({ notices }) => {
-    const truncated = getTruncatedLiveResultNotice(notices);
-    if (!truncated) return null;
+    if (!notices?.length) return null;
     return (
         <Alert
             color="yellow"
@@ -27,7 +26,11 @@ export const LiveResultNotices: FC<Props> = ({ notices }) => {
             icon={<MantineIcon icon={IconAlertTriangle} />}
             data-testid="live-result-notices"
         >
-            <Text fz="xs">{truncated.message}</Text>
+            {notices.map((notice) => (
+                <Text key={notice.type} fz="xs">
+                    {notice.message}
+                </Text>
+            ))}
         </Alert>
     );
 };

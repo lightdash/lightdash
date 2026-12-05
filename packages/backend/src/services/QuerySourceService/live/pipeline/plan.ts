@@ -61,7 +61,7 @@ const unique = (fieldIds: FieldId[]) => [...new Set(fieldIds)];
  * fetch has more rows than one query reads: a date first, then the fields
  * the query groups by, then the rest.
  */
-const getNarrowingFields = (
+export const getNarrowingFields = (
     explore: Explore,
     table: string,
     groupBy: FieldId[],
@@ -1879,3 +1879,22 @@ export const getSingleLiveFetch = ({
     }
     return fetches[0];
 };
+
+/**
+ * A plan whose live query must return every row it matches, because SQL
+ * reads all of them: its fetch refuses when cut short, naming the fields
+ * that narrow it, instead of answering from part of the rows.
+ */
+export const readEveryLiveRow = (
+    explore: Explore,
+    pipeline: LivePipeline,
+): LivePipeline => ({
+    ...pipeline,
+    fetches: pipeline.fetches.map((fetch) => ({
+        ...fetch,
+        needsEveryRow: true,
+        narrowBy:
+            fetch.narrowBy ??
+            getNarrowingFields(explore, explore.baseTable, []),
+    })),
+});

@@ -1,6 +1,7 @@
 import {
     ApiConnectorType,
     DimensionType,
+    ExploreType,
     FieldType,
     FilterOperator,
     MetricType,
@@ -672,7 +673,12 @@ describe('getMetadata live source tables', () => {
     const liveExplore = (integration: ApiConnectorType) => {
         const explore = makeExplore({});
         explore.tables.orders.sqlTable = 'events';
-        explore.apiSource = { integration } as ApiSourceExplore;
+        explore.type = ExploreType.API_SOURCE;
+        explore.apiSource = {
+            integration,
+            fields: {},
+            dateRange: { fieldId: 'orders_created_at', defaultDays: 30 },
+        } as unknown as ApiSourceExplore;
         return explore;
     };
 
@@ -682,7 +688,13 @@ describe('getMetadata live source tables', () => {
         ]);
 
         expect(output.result).toContain(
-            '  warehouse table: live.sales\n  live SQL: SQL runs as a live query: SELECT its field ids as columns, without AS, FROM this one table; no joins, subqueries or window functions\n',
+            [
+                '  warehouse table: live.sales',
+                "  live SQL: DuckDB SQL whose columns are this table's field ids. The SELECT reading it runs as a live query when it only selects fields and metrics, filters, groups and sorts; CTEs, subqueries, window functions, CASE and arithmetic run in DuckDB over its rows. Read it once, joined with nothing but its own CTEs",
+                '  live SQL row cap: 49,999 rows per live query; past it the query refuses, never samples',
+                '  live SQL default dates: without a WHERE on orders_created_at it reads the last 30 days',
+                '',
+            ].join('\n'),
         );
         expect(output.structuredContent).toMatchObject({
             explores: [

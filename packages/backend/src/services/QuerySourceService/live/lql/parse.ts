@@ -57,3 +57,26 @@ export const parseLql = async (sql: string): Promise<unknown> => {
         connection.closeSync();
     }
 };
+
+/** A parse tree (`json_serialize_sql`'s shape) as SQL again, written by DuckDB. */
+export const toLqlSql = async (tree: unknown): Promise<string> => {
+    const connection = await (await getParser()).connect();
+    try {
+        const reader = await connection.runAndReadAll(
+            'SELECT json_deserialize_sql($tree::JSON) AS sql',
+            {
+                // A node with no place in the SQL is at 2^64 - 1, past what
+                // JSON numbers read back exactly: it's only for messages
+                tree: JSON.stringify(tree, (key, value) =>
+                    key === 'query_location' && !Number.isSafeInteger(value)
+                        ? 0
+                        : value,
+                ),
+            },
+        );
+        const [row] = reader.getRowObjectsJS();
+        return String(row?.sql);
+    } finally {
+        connection.closeSync();
+    }
+};

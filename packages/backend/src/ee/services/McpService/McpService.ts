@@ -2670,13 +2670,21 @@ export class McpService extends BaseService {
         const columns = Object.values(result.columns).map(
             (column) => column.reference,
         );
+        // What a live source left out or chose, such as the dates it read
+        const noticesNote = getLiveResultNoticesNote(
+            result.metadata?.liveResultNotices,
+        ).trim();
+        const withNotes = (text: string) =>
+            noticesNote ? `${text}\n\n${noticesNote}` : text;
 
         if (rows.length === 0) {
             const header =
                 columns.length > 0 ? `Columns: ${columns.join(', ')}` : '';
             return this.buildScopedResponse(
                 ctx,
-                `Query returned 0 rows.${header ? ` ${header}` : ''}`,
+                withNotes(
+                    `Query returned 0 rows.${header ? ` ${header}` : ''}`,
+                ),
                 {
                     result: {
                         ...(includeStatus ? { queryUuid } : {}),
@@ -2699,7 +2707,7 @@ export class McpService extends BaseService {
 
         return this.buildScopedResponse(
             ctx,
-            csv,
+            withNotes(csv),
             {
                 result: {
                     ...(includeStatus ? { queryUuid } : {}),

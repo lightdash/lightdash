@@ -298,6 +298,7 @@ import {
 import { buildLiveExplores } from '../QuerySourceService/live/explores/build';
 import { LIVE_SOURCES } from '../QuerySourceService/live/explores/liveSources.fixtures';
 import { tooManyRowsError } from '../QuerySourceService/live/query/rows';
+import { compileLiveSql } from '../QuerySourceService/live/sqlRunner';
 import { QuerySourceRegistry } from '../QuerySourceService/QuerySourceRegistry';
 import { QuerySourceService } from '../QuerySourceService/QuerySourceService';
 import { SemanticLayerQuerySource } from '../QuerySourceService/sources/SemanticLayerQuerySource';
@@ -2636,6 +2637,80 @@ describe('AsyncQueryService', () => {
             });
             expect(shaped.rows).toEqual([
                 { [channel]: 'Direct', [sessions]: 5 },
+            ]);
+        });
+
+        test('runs SQL on a live table over its rows, saying which dates PostHog read', async () => {
+            const postHog = LIVE_SOURCES.find(({ name }) => name === 'PostHog');
+            if (!postHog) throw new Error('No PostHog fixture');
+            const [events] = buildLiveExplores({
+                connectionUuid: CONNECTION_UUID,
+                sourceName: 'posthog',
+                name: 'PostHog',
+                apiSource: postHog.apiSource,
+            });
+            const event = `${events.name}_event`;
+            const { metricQuery, ...liveSql } = await compileLiveSql({
+                sql: `SELECT ${event} AS event, RANK() OVER (ORDER BY ${event}) AS place FROM live.${events.name}`,
+                explore: events,
+                limit: 10,
+            });
+            const source = {
+                integration: {
+                    label: 'PostHog',
+                    query: { limits: { maxRows: 49999 } },
+                },
+            };
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                getLiveSourceForExplore: vi.fn(async () => source),
+            } as never);
+            (service as AnyType).assertOrganizationNotBlocked = vi.fn();
+            const submitLiveQuery = vi.fn(async () => ({
+                queryUuid: 'live-query-uuid',
+                reusable: null,
+            }));
+            (service as AnyType).submitLiveQuery = submitLiveQuery;
+
+            await (service as AnyType).executePreparedAsyncQuery(
+                {
+                    account: sessionAccount,
+                    projectUuid,
+                    context: QueryExecutionContext.SQL_RUNNER,
+                    queryComposer: createQueryComposerMock({
+                        explore: events,
+                        metricQuery,
+                        fields: getItemMap(events),
+                        timezone: 'UTC',
+                    }) as QueryComposer,
+                    liveSql,
+                },
+                {},
+                'org-uuid',
+            );
+
+            const [[submitted]] = submitLiveQuery.mock.calls as AnyType;
+            // The SQL is part of what the result is cached by
+            expect(JSON.parse(submitted.cacheKeySql).sql.sql).toContain(
+                'rank() OVER',
+            );
+            expect(submitted.history.fields).toBeNull();
+            expect(submitted.notices).toEqual([
+                expect.objectContaining({
+                    type: 'default_date_range',
+                    days: 30,
+                }),
+            ]);
+            const shaped = await submitted.toResult({
+                rows: [
+                    { c0: 'signup', c1: 1 },
+                    { c0: 'pageview', c1: 2 },
+                ],
+                columns: [],
+            });
+            expect(shaped.rows).toEqual([
+                { event: 'pageview', place: 1 },
+                { event: 'pageview', place: 1 },
+                { event: 'signup', place: 3 },
             ]);
         });
 

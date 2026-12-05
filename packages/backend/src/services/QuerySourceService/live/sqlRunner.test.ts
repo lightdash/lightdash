@@ -12,7 +12,12 @@ const NOW = new Date('2026-11-23T12:00:00Z');
 
 /** What the vendor is sent for a SQL query, after the planner: the whole query, no local step. */
 const toVendorQuery = async (sql: string, explore: Explore, limit?: number) => {
-    const metricQuery = await compileLiveSql({ sql, explore, limit });
+    const { metricQuery, local } = await compileLiveSql({
+        sql,
+        explore,
+        limit,
+    });
+    expect(local).toBeNull();
     assertLiveQuery(explore, metricQuery);
     const pipeline = planLiveQuery({
         explore,
@@ -135,60 +140,42 @@ describe('SQL on SQL-kind live tables', async () => {
         expect(String(compiled.query)).toContain('toStartOfDay');
     });
 
-    it('refuses a week, whose first day differs between DuckDB and the vendor', async () => {
-        await expect(
-            compileLiveSql({
-                sql: `SELECT date_trunc('week', posthog_events_timestamp) FROM live.posthog_events`,
-                explore: EVENTS,
-                limit: 10,
-            }),
-        ).rejects.toThrow(/week/);
+    it('truncates to a week in DuckDB, whose first day differs from the vendor', async () => {
+        const { metricQuery, local } = await compileLiveSql({
+            sql: `SELECT date_trunc('week', posthog_events_timestamp) FROM live.posthog_events`,
+            explore: EVENTS,
+            limit: 10,
+        });
+
+        expect(metricQuery.dimensions).toEqual(['posthog_events_timestamp']);
+        expect(metricQuery.metrics).toEqual(['posthog_events_event_count']);
+        expect(local?.sql).toContain('date_trunc');
     });
 
     it('takes the smaller of the SQL limit and the runner limit', async () => {
         const sql =
             'SELECT posthog_events_event FROM live.posthog_events LIMIT 50';
         expect(
-            (await compileLiveSql({ sql, explore: EVENTS, limit: 10 })).limit,
+            (await compileLiveSql({ sql, explore: EVENTS, limit: 10 }))
+                .metricQuery.limit,
         ).toBe(10);
         expect(
-            (await compileLiveSql({ sql, explore: EVENTS, limit: 100 })).limit,
+            (await compileLiveSql({ sql, explore: EVENTS, limit: 100 }))
+                .metricQuery.limit,
         ).toBe(50);
     });
 
     it.each<[string, string, string]>([
         [
-            'a subquery',
-            `SELECT salesforce_opportunities_stage_name FROM (
-                SELECT salesforce_opportunities_stage_name FROM live.salesforce_opportunities
-             ) deals GROUP BY salesforce_opportunities_stage_name`,
-            "Can't run this SQL on Salesforce: subqueries aren't supported on live tables. Query the live table itself.",
-        ],
-        [
             'two tables',
             'SELECT salesforce_opportunities_stage_name FROM live.salesforce_opportunities, live.salesforce_accounts',
-            "Can't run this SQL on Salesforce: it reads more than one table. Query one live table: the joins its model defines are already its columns.",
+            "Can't run this SQL on Salesforce: it reads more than one live table: live.salesforce_opportunities and live.salesforce_accounts. Query each on its own.",
         ],
         [
             'a join',
             `SELECT salesforce_opportunities_stage_name FROM live.salesforce_opportunities o
              JOIN live.salesforce_accounts a ON o.salesforce_opportunities_account_id = a.salesforce_accounts_record_id`,
-            "Can't run this SQL on Salesforce: it reads more than one table. Query one live table: the joins its model defines are already its columns.",
-        ],
-        [
-            'a window function',
-            'SELECT salesforce_opportunities_stage_name, ROW_NUMBER() OVER () FROM live.salesforce_opportunities',
-            "Can't run this SQL on Salesforce: window functions aren't supported on live tables.",
-        ],
-        [
-            'a column selected twice',
-            'SELECT salesforce_opportunities_stage_name, salesforce_opportunities_stage_name FROM live.salesforce_opportunities',
-            "Can't run this SQL on Salesforce: it selects salesforce_opportunities_stage_name twice. Select each column once.",
-        ],
-        [
-            'a renamed column',
-            'SELECT salesforce_opportunities_stage_name AS stage FROM live.salesforce_opportunities',
-            `Can't run this SQL on Salesforce: "stage" renames salesforce_opportunities_stage_name. Live tables return each column under its column key, so select it without AS.`,
+            "Can't run this SQL on Salesforce: it reads more than one live table: live.salesforce_opportunities and live.salesforce_accounts. Query each on its own.",
         ],
     ])('refuses %s, naming it', async (_, sql, message) => {
         const refusal = await refusalOf(() =>
@@ -201,7 +188,7 @@ describe('SQL on SQL-kind live tables', async () => {
     });
 
     it('reads filters, qualified names, date parts and HAVING on COUNT(*)', async () => {
-        const metricQuery = await compileLiveSql({
+        const { metricQuery } = await compileLiveSql({
             sql: `SELECT o.salesforce_opportunities_stage_name,
                     date_trunc('month', live.salesforce_opportunities.salesforce_opportunities_created_at),
                     COUNT(*)
@@ -289,24 +276,14 @@ describe('SQL on SQL-kind live tables', async () => {
             'Can\'t run this SQL on Salesforce: it doesn\'t parse: syntax error at or near "SELEC".',
         ],
         [
-            'an expression over columns',
+            'an expression over a total in the SELECT reading the table',
             'SELECT salesforce_opportunities_sum_amount * 2 FROM live.salesforce_opportunities',
-            "Can't run this SQL on Salesforce: the * operator isn't a column of Opportunities. Expressions over columns aren't supported on live tables.",
+            "Can't run this SQL on Salesforce: Amount (sum) is a total Salesforce computes over a group of rows, so the SELECT reading it from live.salesforce_opportunities can only select fields, filter, group and sort: read it in a CTE, and compute the rest over that.",
         ],
         [
             'a filter on a total in WHERE',
             'SELECT salesforce_opportunities_count FROM live.salesforce_opportunities WHERE salesforce_opportunities_count > 1',
-            "Can't run this SQL on Salesforce: WHERE can't filter the total salesforce_opportunities_count. Filter it in HAVING.",
-        ],
-        [
-            'a GROUP BY on a column not selected',
-            'SELECT salesforce_opportunities_count FROM live.salesforce_opportunities GROUP BY salesforce_opportunities_stage_name',
-            "Can't run this SQL on Salesforce: GROUP BY salesforce_opportunities_stage_name isn't in the SELECT list. Select it too.",
-        ],
-        [
-            'a LIKE pattern with a wildcard inside',
-            "SELECT salesforce_opportunities_stage_name FROM live.salesforce_opportunities WHERE salesforce_opportunities_stage_name LIKE 'a%b'",
-            "Can't run this SQL on Salesforce: LIKE 'a%b' isn't supported on live tables. Use '%text%', 'text%', '%text' or 'text'.",
+            "Can't run this SQL on Salesforce: Count is a total Salesforce computes over a group of rows, so the SELECT reading it from live.salesforce_opportunities can only select fields, filter, group and sort: read it in a CTE, and compute the rest over that.",
         ],
     ])('refuses %s, naming it', async (_, sql, message) => {
         const refusal = await refusalOf(() =>
@@ -373,7 +350,7 @@ describe('SQL on Records live tables', async () => {
              FROM live.hubspot_deals
              WHERE hubspot_deals_created_at > '2026-01-01'
              GROUP BY hubspot_deals_dealstage`;
-        const metricQuery = await compileLiveSql({
+        const { metricQuery } = await compileLiveSql({
             sql,
             explore: DEALS,
             limit: undefined,
@@ -427,24 +404,7 @@ describe('SQL on Records live tables', async () => {
         );
 
         expect(refusal.message).toBe(
-            "Can't run this SQL on HubSpot: COUNT(*) isn't a metric of Deals, and HubSpot can't compute it in SQL. Select one of its metrics, or add COUNT(*) to its model as a metric.",
-        );
-    });
-
-    it('refuses a total HubSpot has no metric for, naming it', async () => {
-        const refusal = await refusalOf(() =>
-            compileLiveSql({
-                sql: 'SELECT hubspot_deals_dealstage, SUM(hubspot_deals_amount) FROM live.hubspot_deals GROUP BY 1',
-                explore: DEALS,
-                limit: undefined,
-            }),
-        );
-
-        expect(refusal.data).toMatchObject({
-            liveSourceErrorCode: 'live_source.refused.sql',
-        });
-        expect(refusal.message).toBe(
-            "Can't run this SQL on HubSpot: SUM(amount) isn't a metric of Deals, and HubSpot can't compute it in SQL. Select one of its metrics, or add SUM(amount) to its model as a metric.",
+            "Can't run this SQL on HubSpot: Deals has no Count to read its rows with. Select its metrics, or add a Count to its model.",
         );
     });
 });
