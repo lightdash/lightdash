@@ -23,3 +23,13 @@ export const isExploreOfDisabledLiveIntegration = (
  */
 export const excludeLiveIntegrationsSql = (exploreColumn: string) =>
     `NOT COALESCE(${exploreColumn}->>'type' = '${ExploreType.API_SOURCE}' AND ${exploreColumn}->'apiSource'->>'integration' = ANY(?), false)`;
+
+/**
+ * The same test on the copies of those two keys a catalog row carries
+ * (`explore_type`, `explore_live_integration`), so the explore JSON is not
+ * read. Keep it in step with `excludeLiveIntegrationsSql`.
+ */
+export const excludeLiveIntegrationsFromCatalogRowsSql = (
+    catalogTable: string,
+) =>
+    `NOT COALESCE(${catalogTable}.explore_type = '${ExploreType.API_SOURCE}' AND ${catalogTable}.explore_live_integration = ANY(?), false)`;
