@@ -290,7 +290,7 @@ describe('SQL on Records live tables', async () => {
         });
 
         expect(metricQuery.metrics).toEqual(['hubspot_deals_count']);
-        expect(pipeline.compose.kind).toBe('regroup');
+        expect(pipeline.local.kind).toBe('regroup');
         expect(
             JSON.parse(String(getSingleLiveFetch(pipeline).compiled.query)),
         ).toMatchObject({
