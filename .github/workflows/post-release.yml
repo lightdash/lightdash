@@ -122,6 +122,7 @@ jobs:
             SENTRY_FRONTEND_PROJECT=lightdash-frontend
             SENTRY_BACKEND_PROJECT=lightdash-backend
             SENTRY_ENVIRONMENT=cloud_beta
+            SENTRY_COMMIT=${{ github.repository }}@${{ github.sha }}
 
   # Asset retention is opt-in until the regional buckets and writer IAM exist.
   push-static-assets:
