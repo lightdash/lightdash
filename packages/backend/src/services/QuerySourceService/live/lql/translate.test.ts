@@ -33,6 +33,7 @@ describe('LQL to HogQL', () => {
         ['COUNT(*)', 'count()'],
         ['COUNT(DISTINCT ${a})', 'count(DISTINCT ${a})'],
         ['TRUE', 'true'],
+        ["${a} = '${b}'", "(${a}) = ('${b}')"],
     ])('%s', async (sql, expected) => {
         expect(await hogql(sql)).toBe(expected);
     });

@@ -59,7 +59,15 @@ const translateNode = (
     const literal = getLqlLiteral(node);
     if (literal !== undefined) {
         if (literal === null) return 'NULL';
-        if (typeof literal === 'string') return dialect.string(literal);
+        if (typeof literal === 'string') {
+            // A reference inside a string is compiled there too
+            return dialect.string(
+                literal.replace(
+                    /lql_reference_(\d+)/g,
+                    (_, position: string) => references[Number(position)],
+                ),
+            );
+        }
         if (typeof literal === 'boolean') return literal ? 'true' : 'false';
         if (typeof literal === 'number' && Number.isFinite(literal)) {
             return String(literal);

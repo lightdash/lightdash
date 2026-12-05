@@ -2525,12 +2525,12 @@ export class ExternalConnectionService extends BaseService {
                     tags: state.tags,
                 };
                 // Composed fields run in the vendor's dialect where their LQL translates
-                const built = buildLiveExplores({
-                    ...buildArgs,
-                    vendorSql: await translateLiveComposedSql(
-                        buildLiveExplores(buildArgs),
-                    ),
-                });
+                const local = buildLiveExplores(buildArgs);
+                const vendorSql = await translateLiveComposedSql(local);
+                const built =
+                    Object.keys(vendorSql).length > 0
+                        ? buildLiveExplores({ ...buildArgs, vendorSql })
+                        : local;
                 // An explore the scan added can't take a name something else in the project has
                 const added = getLiveSourceModels(apiSource.connector, state)
                     .filter(({ isDeclared }) => !isDeclared)
