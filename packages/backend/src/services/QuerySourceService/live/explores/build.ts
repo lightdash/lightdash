@@ -10,6 +10,8 @@ import {
     mergeApiSourceDateRules,
     SupportedDbtAdapter,
     UnexpectedServerError,
+    type CompiledExploreJoin,
+    type DbtModelJoin,
     type Explore,
     type ExternalConnectionApiSource,
     type ItemsMap,
@@ -21,6 +23,7 @@ import {
 import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { createHash } from 'crypto';
 import { isPlainObject, memoize } from 'es-toolkit/compat';
+import { type LiveCatalog } from '../catalog/catalog';
 import { tooManyRowsError } from '../query/rows';
 import { getLiveIntegration, isLiveIntegrationRegistered } from '../registry';
 import { type LiveCapabilities } from '../types';
@@ -40,7 +43,20 @@ import {
     type LiveSourceExploreEdits,
     type LiveSourceFieldEdits,
 } from './fields';
-import { getLiveSourceModels, type LiveSourceFieldState } from './source';
+import {
+    buildStoredLiveExploreDefinition,
+    getStoredLiveModelHints,
+} from './fromYaml';
+import {
+    getLiveSourceCatalog,
+    getLiveSourceModels,
+    type LiveSourceFieldState,
+    type LiveSourceModel,
+} from './source';
+import {
+    parseLiveSourceStoredModel,
+    type LiveSourceStoredModels,
+} from './stored';
 
 const DEFAULT_SQL_BUILDER = warehouseSqlBuilderFromType(
     SupportedDbtAdapter.DUCKDB,
@@ -196,6 +212,7 @@ export const getLostLiveFieldIds = ({
     rebuilt,
     edits,
     exploreEdits = {},
+    storedModels = [],
     sourceName,
     firstModel,
 }: {
@@ -203,6 +220,8 @@ export const getLostLiveFieldIds = ({
     rebuilt: Explore[];
     edits: LiveSourceFieldEdits;
     exploreEdits?: LiveSourceExploreEdits;
+    /** Models built from stored YAML, which says which fields they have. */
+    storedModels?: string[];
     /** Names the explores of edits keyed `<model>.<name>`. */
     sourceName: string;
     /** The model of the first explore, whose edits have bare keys. */
@@ -221,10 +240,14 @@ export const getLostLiveFieldIds = ({
                   name: key.slice(dot + 1),
               });
     };
-    // Charts on a switched-off explore lose it on purpose
-    const switchedOff = Object.keys(exploreEdits)
-        .filter((model) => !isLiveExploreInUse(exploreEdits, model))
-        .map((model) => `${getLiveExploreName(sourceName, model)}_`);
+    // Charts on a switched-off explore, or on a field its stored YAML
+    // leaves out, lose it on purpose
+    const switchedOff = [
+        ...Object.keys(exploreEdits).filter(
+            (model) => !isLiveExploreInUse(exploreEdits, model),
+        ),
+        ...storedModels,
+    ].map((model) => `${getLiveExploreName(sourceName, model)}_`);
     const kept = new Set([
         ...rebuilt.flatMap(({ apiSource }) =>
             Object.keys(apiSource?.fields ?? {}),
@@ -285,9 +308,100 @@ const NEVER_CURATED = {
 };
 
 /**
+ * The definition and hints of a model's stored YAML, over its catalog
+ * table; undefined when nothing is stored, or what is stored no longer
+ * parses or reads a table the catalog has, so the generated model is used.
+ */
+const getStoredLiveModel = ({
+    storedModels,
+    catalog,
+    model,
+}: {
+    storedModels: LiveSourceStoredModels;
+    catalog: LiveCatalog | undefined;
+    model: LiveSourceModel;
+}) => {
+    const saved = Object.hasOwn(storedModels, model.name)
+        ? storedModels[model.name]
+        : undefined;
+    const parsed = saved && parseLiveSourceStoredModel(saved.yaml, model.name);
+    const table = catalog?.tables.find(
+        ({ name }) => name === model.definition.table,
+    );
+    if (!parsed || !catalog || !table || parsed.sql_from !== table.name) {
+        return undefined;
+    }
+    return {
+        definition: buildStoredLiveExploreDefinition({
+            model: parsed,
+            kind: catalog.kind,
+            table,
+            generated: model.definition,
+        }),
+        aiHints: getStoredLiveModelHints(parsed),
+        joins: parsed.joins ?? [],
+    };
+};
+
+/**
+ * An explore with the tables its stored YAML joins: each another explore
+ * of the same live source, whose table and field rules it takes on. A join
+ * naming an explore the source doesn't build is left out.
+ */
+const withLiveJoins = (
+    explore: Explore,
+    joins: DbtModelJoin[],
+    explores: Explore[],
+): Explore => {
+    const joined = joins.flatMap((join) => {
+        const other = explores.find(({ name }) => name === join.join);
+        return other && other.name !== explore.name ? [{ join, other }] : [];
+    });
+    if (joined.length === 0 || !explore.apiSource) return explore;
+    return {
+        ...explore,
+        tables: {
+            ...explore.tables,
+            ...Object.fromEntries(
+                joined.map(({ other }) => [
+                    other.baseTable,
+                    other.tables[other.baseTable],
+                ]),
+            ),
+        },
+        joinedTables: [
+            ...explore.joinedTables,
+            ...joined.map(({ join, other }): CompiledExploreJoin => ({
+                table: other.baseTable,
+                sqlOn: join.sql_on,
+                compiledSqlOn: '',
+                ...(join.type ? { type: join.type } : {}),
+                ...(join.relationship
+                    ? { relationship: join.relationship }
+                    : {}),
+                ...(join.always ? { always: join.always } : {}),
+                ...(join.hidden ? { hidden: join.hidden } : {}),
+            })),
+        ],
+        apiSource: {
+            ...explore.apiSource,
+            fields: {
+                ...explore.apiSource.fields,
+                ...Object.assign(
+                    {},
+                    ...joined.map(({ other }) => other.apiSource?.fields ?? {}),
+                ),
+            },
+        },
+    };
+};
+
+/**
  * The explores a live source answers metric queries with: every
- * explore that is on, declared or found by a Refresh alike, with its field
- * edits and its label, description and AI hint overrides.
+ * explore that is on, declared or found by a Refresh alike. An explore
+ * with stored YAML is built from it over the source's catalog; any other
+ * from its generated model, with its field edits and its label,
+ * description and AI hint overrides.
  */
 export const buildLiveExplores = ({
     connectionUuid,
@@ -295,6 +409,7 @@ export const buildLiveExplores = ({
     name: label,
     apiSource,
     state = NEVER_CURATED,
+    storedModels = {},
     aiHint,
     accessRule = null,
     tags,
@@ -306,54 +421,99 @@ export const buildLiveExplores = ({
     /** What the source stored: its last Refresh and its edits. Omitted, a source never refreshed or edited. */
     state?: Pick<LiveSourceFieldState, 'scan' | 'fields' | 'explores'> &
         Partial<Pick<LiveSourceFieldState, 'legacy'>>;
+    /** The model YAML people saved, by model name. */
+    storedModels?: LiveSourceStoredModels;
     /** The target first, then the admin's source hint; each explore's own hint follows. */
     aiHint?: string[];
     /** Who can query the source; copied onto each explore's base table. */
     accessRule?: LiveSourceAccessRule | null;
     /** The source's tags, carried by each of its explores. */
     tags?: string[];
-}): Explore[] =>
-    getLiveSourceModels(apiSource.connector, state)
-        .filter((model) =>
-            isLiveExploreInUse(state.explores, model.name, model.onByDefault),
-        )
-        .map((model) => {
-            const exploreEdit = getLiveExploreEdit(state.explores, model.name);
-            const definition = applyLiveSourceFieldEdits({
-                definition: model.definition,
-                edits: getLiveModelEdits(state.fields, model.editModel),
-            });
+}): Explore[] => {
+    const { connector } = apiSource;
+    const models = getLiveSourceModels(connector, state).filter((model) =>
+        isLiveExploreInUse(state.explores, model.name, model.onByDefault),
+    );
+    const catalog = models.some(({ name }) => Object.hasOwn(storedModels, name))
+        ? getLiveSourceCatalog(connector, state)
+        : undefined;
+    const joinsByExplore = new Map<string, DbtModelJoin[]>();
+    const explores = models.map((model) => {
+        // A deploy rebuilds a source whose code output changed
+        const definitionHash = getLiveDefinitionHash(
+            connector,
+            model.definition,
+        );
+        const stored = getStoredLiveModel({
+            storedModels,
+            catalog,
+            model,
+        });
+        if (stored) {
+            if (stored.joins.length > 0) {
+                joinsByExplore.set(
+                    getLiveExploreName(sourceName, model.name),
+                    stored.joins,
+                );
+            }
             return withAccessRule(
-                buildDefinitionExplore(apiSource.connector, {
-                    definition: exploreEdit?.description
-                        ? {
-                              ...definition,
-                              description: exploreEdit.description,
-                          }
-                        : definition,
+                buildDefinitionExplore(connector, {
+                    definition: stored.definition,
                     exploreName: getLiveExploreName(sourceName, model.name),
-                    // Every explore is named by its model and grouped under the
-                    // source, even when the source has only one
-                    label: exploreEdit?.label ?? definition.label,
+                    label: stored.definition.label,
                     groupLabel: label,
                     connectionUuid,
-                    // A deploy rebuilds a source whose code output changed
-                    definitionHash: getLiveDefinitionHash(
-                        apiSource.connector,
-                        model.definition,
-                    ),
-                    // An admin's hint replaces the integration's
+                    definitionHash,
+                    // The source hints, then the model's own, each once
                     aiHint: [
-                        ...(aiHint ?? []),
-                        ...[exploreEdit?.aiHint ?? definition.aiHint].filter(
-                            (hint): hint is string => Boolean(hint),
-                        ),
+                        ...new Set([...(aiHint ?? []), ...stored.aiHints]),
                     ],
                     tags,
                 }),
                 accessRule,
             );
+        }
+        const exploreEdit = getLiveExploreEdit(state.explores, model.name);
+        const definition = applyLiveSourceFieldEdits({
+            definition: model.definition,
+            edits: getLiveModelEdits(state.fields, model.editModel),
         });
+        return withAccessRule(
+            buildDefinitionExplore(connector, {
+                definition: exploreEdit?.description
+                    ? {
+                          ...definition,
+                          description: exploreEdit.description,
+                      }
+                    : definition,
+                exploreName: getLiveExploreName(sourceName, model.name),
+                // Every explore is named by its model and grouped under the
+                // source, even when the source has only one
+                label: exploreEdit?.label ?? definition.label,
+                groupLabel: label,
+                connectionUuid,
+                definitionHash,
+                // An admin's hint replaces the integration's
+                aiHint: [
+                    ...(aiHint ?? []),
+                    ...[exploreEdit?.aiHint ?? definition.aiHint].filter(
+                        (hint): hint is string => Boolean(hint),
+                    ),
+                ],
+                tags,
+            }),
+            accessRule,
+        );
+    });
+    // Joined tables are other explores of the source, as built
+    return explores.map((explore) =>
+        withLiveJoins(
+            explore,
+            joinsByExplore.get(explore.name) ?? [],
+            explores,
+        ),
+    );
+};
 
 /**
  * Compiles a metric query on a live source explore into its
@@ -365,11 +525,14 @@ export const compileLiveMetricQuery = ({
     metricQuery,
     timezone,
     now,
+    readsEveryRow,
 }: {
     explore: Explore;
     metricQuery: MetricQuery;
     timezone: string;
     now: Date;
+    /** See `LiveCompileArgs.readsEveryRow`. */
+    readsEveryRow?: boolean;
 }): CompiledLiveQuery => {
     const { apiSource } = explore;
     if (!apiSource) {
@@ -394,6 +557,7 @@ export const compileLiveMetricQuery = ({
         metricQuery: mergeApiSourceDateRules(apiSource, metricQuery),
         timezone,
         now,
+        ...(readsEveryRow ? { readsEveryRow } : {}),
     });
     const getPeriodColumns = (formats: typeof periodFormats & object) => {
         const columnByFieldId = new Map(
@@ -431,7 +595,8 @@ export const compileLiveMetricQuery = ({
     };
 };
 
-const compareValues = (left: unknown, right: unknown): number => {
+/** Orders two values: numbers numerically, others as text, missing ones last. */
+export const compareValues = (left: unknown, right: unknown): number => {
     if (left === right) {
         return 0;
     }

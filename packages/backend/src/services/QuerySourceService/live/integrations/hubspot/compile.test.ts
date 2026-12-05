@@ -11,11 +11,20 @@ import {
 } from '@lightdash/common';
 import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { hubspotIntegration } from '.';
+import { type LiveTransport } from '../../calls';
 import { compileLiveMetricQuery } from '../../explores/build';
 import {
+    assertLiveQuery,
     buildLiveExplore,
     type LiveExploreDefinition,
 } from '../../explores/definition';
+import { connectLiveSource } from '../../liveSource.mock';
+import {
+    composeLiveFetches,
+    toNarrowedRowLimitError,
+} from '../../pipeline/pipeline';
+import { getSingleLiveFetch, planLiveQuery } from '../../pipeline/plan';
+import { type LiveHttpResponse } from '../../types';
 import { HUBSPOT_MAX_ROWS } from './api';
 import {
     isHubspotSystemProperty,
@@ -27,6 +36,8 @@ import {
     HUBSPOT_DEAL_PROPERTIES,
     HUBSPOT_OWNER_PROPERTIES,
     HUBSPOT_OWNERS,
+    hubspotDeal,
+    hubspotSearchPage,
 } from './hubspot.fixtures';
 import { HUBSPOT_EXPLORES } from './models';
 
@@ -619,7 +630,7 @@ describe('compileHubspotQuery', () => {
         ).toThrow("HubSpot search returns one total, so Count can't be split");
     });
 
-    it('lets the shared check refuse Count by a declared field', () => {
+    it('lets the shared check pass Count split by a declared field', () => {
         const issues = getApiSourceQueryIssues(
             DEALS.apiSource!,
             query({
@@ -628,9 +639,7 @@ describe('compileHubspotQuery', () => {
             }),
             { itemsMap: getItemMap(DEALS) },
         );
-        expect(issues.map(({ code }) => code)).toContain(
-            'live_source.refused.field_combination',
-        );
+        expect(issues).toEqual([]);
     });
 
     it('lets the shared check refuse OR filters', () => {
@@ -901,5 +910,167 @@ describe('compileHubspotQuery pipeline stages', () => {
             { itemsMap: getItemMap(PIPELINES) },
         );
         expect(issues.length).toBeGreaterThan(0);
+    });
+});
+
+describe('HubSpot Count', () => {
+    const NOW = new Date('2026-11-19T12:00:00Z');
+
+    const plan = (metricQuery: MetricQuery) =>
+        planLiveQuery({
+            explore: DEALS,
+            metricQuery,
+            timezone: 'UTC',
+            now: NOW,
+        });
+
+    const deal = (id: string, dealstage: string) => {
+        const record = hubspotDeal(id);
+        return { ...record, properties: { ...record.properties, dealstage } };
+    };
+
+    const page = (body: unknown): LiveHttpResponse => ({
+        status: 200,
+        headers: {},
+        body,
+    });
+
+    /** Plans the query, runs its one fetch on HubSpot and composes the rows. */
+    const runQuery = async (metricQuery: MetricQuery, send: LiveTransport) => {
+        const source = connectLiveSource(
+            hubspotIntegration,
+            { connector: ApiConnectorType.HUBSPOT },
+            send,
+        );
+        const pipeline = plan(metricQuery);
+        const fetch = getSingleLiveFetch(pipeline);
+        // As the async query path runs it: a refusal for too many rows
+        // names the filters that narrow it
+        const result = await source
+            .run({
+                query: fetch.query.payload.query,
+                limit: fetch.query.limit!,
+            })
+            .catch((error) => {
+                throw toNarrowedRowLimitError(fetch, error);
+            });
+        return composeLiveFetches({
+            pipeline,
+            resultsByNodeId: { vendor: result },
+            fields: getItemMap(DEALS),
+            label: 'HubSpot',
+            maxRows: HUBSPOT_MAX_ROWS,
+        });
+    };
+
+    it('answers Count alone from the search total, in one call, however many records match', async () => {
+        const send = vi
+            .fn()
+            .mockResolvedValue(page(hubspotSearchPage([], 12_345)));
+        const countQuery = query({
+            dimensions: [],
+            metrics: [field('count')],
+            ...filtered(
+                rule('dealstage', FilterOperator.EQUALS, ['closedwon']),
+            ),
+        });
+
+        expect(plan(countQuery).compose.kind).toBe('pass_through');
+        const { rows } = await runQuery(countQuery, send);
+
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(rows).toEqual([{ [field('count')]: 12_345 }]);
+    });
+
+    it('counts the records by the fields Count is split by', async () => {
+        const send = vi
+            .fn()
+            .mockResolvedValue(
+                page(
+                    hubspotSearchPage(
+                        [
+                            deal('1', 'closedwon'),
+                            deal('2', 'closedwon'),
+                            deal('3', 'closedlost'),
+                        ],
+                        3,
+                    ),
+                ),
+            );
+        const splitQuery = query({
+            dimensions: [field('dealstage')],
+            metrics: [field('count')],
+            sorts: [{ fieldId: field('count'), descending: true }],
+        });
+
+        expect(() => assertLiveQuery(DEALS, splitQuery)).not.toThrow();
+        expect(plan(splitQuery).compose).toMatchObject({
+            kind: 'regroup',
+            metrics: [
+                {
+                    fieldId: field('count'),
+                    aggregate: 'count',
+                    reads: field('record_id'),
+                },
+            ],
+        });
+        const { rows } = await runQuery(splitQuery, send);
+
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(send.mock.calls[0][0].body.properties).toEqual(['dealstage']);
+        expect(rows).toEqual([
+            { [field('dealstage')]: 'closedwon', [field('count')]: 2 },
+            { [field('dealstage')]: 'closedlost', [field('count')]: 1 },
+        ]);
+    });
+
+    it('refuses Count split by a field when more records match than it reads', async () => {
+        const send = vi.fn().mockImplementation(async () =>
+            page(
+                hubspotSearchPage(
+                    Array.from({ length: 200 }, (_, index) =>
+                        deal(`${index}`, 'closedwon'),
+                    ),
+                    5000,
+                    'next',
+                ),
+            ),
+        );
+
+        await expect(
+            runQuery(
+                query({
+                    dimensions: [field('dealstage')],
+                    metrics: [field('count')],
+                }),
+                send,
+            ),
+        ).rejects.toThrow(
+            'This HubSpot query has more than 1,000 rows, the most one query can read, so its result would be incomplete. Narrow the date range, add a filter or remove a dimension. Filter by Create Date, Deal Stage (internal value) or Record ID to narrow it.',
+        );
+        // The first page's total says so: no page past it is read
+        expect(send).toHaveBeenCalledTimes(1);
+    });
+
+    it('plans Count alone with a metric filter as a count of records, not the search total', () => {
+        const filteredCount = query({
+            dimensions: [],
+            metrics: [field('count')],
+            filters: {
+                metrics: {
+                    id: 'metrics',
+                    and: [
+                        {
+                            id: 'over',
+                            target: { fieldId: field('count') },
+                            operator: FilterOperator.GREATER_THAN,
+                            values: [10],
+                        },
+                    ],
+                },
+            },
+        });
+
+        expect(plan(filteredCount).compose.kind).toBe('regroup');
     });
 });

@@ -1,6 +1,7 @@
 import {
     ApiConnectorType,
     FilterOperator,
+    MetricType,
     type HubspotApiSource,
     type MetricQuery,
 } from '@lightdash/common';
@@ -166,6 +167,8 @@ describe('HubSpot custom objects', () => {
         expect(dimensions.seats.type).toBe('number');
         expect(Object.keys(metrics)).toEqual(['total']);
         expect(metrics.total.label).toBe('Count');
+        // Counted from records when split, like the declared objects' Count
+        expect(metrics.total.type).toBe(MetricType.COUNT);
     });
 
     it('searches the custom object by its id, with its own created-date property', async () => {

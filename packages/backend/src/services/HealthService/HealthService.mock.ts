@@ -16,6 +16,9 @@ export const BaseResponse: HealthState = {
     },
     version: '0.1.0',
     mode: LightdashMode.DEFAULT,
+    demo: {
+        projectPickerProjectUuids: [],
+    },
     mobile: {
         minimumSupportedVersion: {
             android: null,

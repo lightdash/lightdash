@@ -307,6 +307,20 @@ describe('compileAttioQuery', () => {
         });
     });
 
+    it('reads every record, refused past the cap, when the local step combines them', () => {
+        const { query: request } = compileAttioQuery({
+            explore: DEALS,
+            metricQuery: query({ dimensions: [field('name')] }),
+            today: '2026-11-17',
+            readsEveryRow: true,
+        });
+        expect(JSON.parse(request)).toEqual({
+            object: 'deals',
+            columns: ['name'],
+            readsAllRecords: true,
+        });
+    });
+
     it('filters text and names by their property, several values with $or', () => {
         expect(
             filterBy({

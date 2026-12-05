@@ -10482,8 +10482,7 @@
                     "supabase",
                     "sentry",
                     "airtable",
-                    "statsig",
-                    "hydra"
+                    "statsig"
                 ],
                 "type": "string"
             },
@@ -10563,6 +10562,50 @@
                             "missingSlugs",
                             "liveSources"
                         ],
+                        "type": "object"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "LiveSourceModelAsCode": {
+                "properties": {
+                    "stored": {
+                        "type": "boolean",
+                        "description": "Whether someone saved this YAML, rather than it being generated."
+                    },
+                    "yaml": {
+                        "type": "string"
+                    },
+                    "exploreName": {
+                        "type": "string"
+                    },
+                    "model": {
+                        "type": "string",
+                        "description": "The model's name, which names its file."
+                    }
+                },
+                "required": ["stored", "yaml", "exploreName", "model"],
+                "type": "object",
+                "description": "One explore's model file of a live source: the YAML saved for it, or the\ngenerated YAML while nothing is saved."
+            },
+            "ApiLiveSourceModelsAsCodeResponse": {
+                "properties": {
+                    "results": {
+                        "properties": {
+                            "models": {
+                                "items": {
+                                    "$ref": "#/components/schemas/LiveSourceModelAsCode"
+                                },
+                                "type": "array"
+                            }
+                        },
+                        "required": ["models"],
                         "type": "object"
                     },
                     "status": {
@@ -13031,6 +13074,49 @@
                 "required": ["liveSource"],
                 "type": "object",
                 "description": "A flat wrapper, for the same TSOA reason as ApiExternalConnectionAsCodeUpsertRequest."
+            },
+            "ApiLiveSourceModelAsCodeUpsertResponse": {
+                "properties": {
+                    "results": {
+                        "properties": {
+                            "warnings": {
+                                "items": {
+                                    "type": "string"
+                                },
+                                "type": "array",
+                                "description": "Fields saved charts use that the upload removed or redefined, and fields whose column is missing upstream."
+                            },
+                            "action": {
+                                "anyOf": [
+                                    {
+                                        "$ref": "#/components/schemas/PromotionAction.UPDATE"
+                                    },
+                                    {
+                                        "$ref": "#/components/schemas/PromotionAction.NO_CHANGES"
+                                    }
+                                ]
+                            }
+                        },
+                        "required": ["warnings", "action"],
+                        "type": "object"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "ApiLiveSourceModelAsCodeUpsertRequest": {
+                "properties": {
+                    "yaml": {
+                        "type": "string"
+                    }
+                },
+                "required": ["yaml"],
+                "type": "object"
             },
             "Pick_DocumentSummary.name-or-slug-or-description_": {
                 "properties": {
@@ -17184,77 +17270,6 @@
                 "type": "object",
                 "description": "A Statsig project, read through the Console API with a Console API key.\nThe key belongs to one project, so the source stores nothing else."
             },
-            "ApiConnectorType.HYDRA": {
-                "enum": ["hydra"],
-                "type": "string"
-            },
-            "HydraObjectField": {
-                "properties": {
-                    "system": {
-                        "type": "boolean",
-                        "description": "A field the vendor keeps for itself, such as a sync timestamp."
-                    },
-                    "type": {
-                        "type": "string",
-                        "enum": ["string", "number", "date", "boolean"]
-                    },
-                    "label": {
-                        "type": "string"
-                    },
-                    "id": {
-                        "type": "string"
-                    }
-                },
-                "required": ["type", "label", "id"],
-                "type": "object"
-            },
-            "HydraObject": {
-                "properties": {
-                    "fields": {
-                        "items": {
-                            "$ref": "#/components/schemas/HydraObjectField"
-                        },
-                        "type": "array"
-                    },
-                    "recordCount": {
-                        "type": "number",
-                        "format": "double",
-                        "description": "Records seeded."
-                    },
-                    "label": {
-                        "type": "string"
-                    },
-                    "id": {
-                        "type": "string",
-                        "description": "The vendor id, e.g. `Invoice__c`; letters, digits and underscores."
-                    }
-                },
-                "required": ["fields", "label", "id"],
-                "type": "object",
-                "description": "One object a Hydra workspace made."
-            },
-            "HydraApiSource": {
-                "properties": {
-                    "objects": {
-                        "items": {
-                            "$ref": "#/components/schemas/HydraObject"
-                        },
-                        "type": "array",
-                        "description": "Objects the workspace made; each becomes an explore, as a CRM's own objects do."
-                    },
-                    "rowCount": {
-                        "type": "number",
-                        "format": "double",
-                        "description": "Events seeded, over the last 90 days."
-                    },
-                    "connector": {
-                        "$ref": "#/components/schemas/ApiConnectorType.HYDRA"
-                    }
-                },
-                "required": ["connector"],
-                "type": "object",
-                "description": "Hydra, an integration with seeded data and no vendor behind it: it\nanswers from rows it makes itself, so it calls nothing. Every setting is\noptional; one left out takes its default (`HYDRA_DEFAULT_SETTINGS`)."
-            },
             "ExternalConnectionApiSource": {
                 "anyOf": [
                     {
@@ -17313,9 +17328,6 @@
                     },
                     {
                         "$ref": "#/components/schemas/StatsigApiSource"
-                    },
-                    {
-                        "$ref": "#/components/schemas/HydraApiSource"
                     }
                 ],
                 "description": "Connector settings of a live source; the server fixes its access rules."
@@ -18648,8 +18660,244 @@
                     }
                 ]
             },
+            "LiveSourceCatalogColumnChange": {
+                "properties": {
+                    "details": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "description": "For a changed column, what differs: `type: string → number`, `options`."
+                    },
+                    "kind": {
+                        "type": "string",
+                        "enum": ["added", "removed", "changed"]
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "key": {
+                        "type": "string",
+                        "description": "The column key, as model YAML reads it: `${TABLE}.<key>`."
+                    }
+                },
+                "required": ["details", "kind", "label", "key"],
+                "type": "object",
+                "description": "One column of a catalog table that a Refresh found new, gone or different upstream."
+            },
+            "LiveSourceCatalogChange": {
+                "properties": {
+                    "contentAfter": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "The table in the catalog as YAML after the Refresh; null for a removed table."
+                    },
+                    "contentBefore": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "The table in the catalog as YAML before the Refresh; null for a new table."
+                    },
+                    "columns": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveSourceCatalogColumnChange"
+                        },
+                        "type": "array"
+                    },
+                    "details": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "description": "For a changed table, what differs on the table itself: `label: Deals → Deal`."
+                    },
+                    "kind": {
+                        "type": "string",
+                        "enum": ["added", "removed", "changed"]
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "table": {
+                        "type": "string",
+                        "description": "The table key, as model YAML names it in `sql_from`."
+                    }
+                },
+                "required": [
+                    "contentAfter",
+                    "contentBefore",
+                    "columns",
+                    "details",
+                    "kind",
+                    "label",
+                    "table"
+                ],
+                "type": "object",
+                "description": "One catalog table a Refresh found new, gone or different upstream."
+            },
+            "LiveSourceContentUsage": {
+                "properties": {
+                    "hiddenDashboardCount": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "dashboards": {
+                        "items": {
+                            "properties": {
+                                "name": {
+                                    "type": "string"
+                                },
+                                "uuid": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": ["name", "uuid"],
+                            "type": "object"
+                        },
+                        "type": "array",
+                        "description": "Dashboards showing any of the charts, or holding one of them."
+                    },
+                    "hiddenChartCount": {
+                        "type": "number",
+                        "format": "double",
+                        "description": "Charts in spaces the caller can't open, counted but not named."
+                    },
+                    "charts": {
+                        "items": {
+                            "properties": {
+                                "name": {
+                                    "type": "string"
+                                },
+                                "uuid": {
+                                    "type": "string"
+                                }
+                            },
+                            "required": ["name", "uuid"],
+                            "type": "object"
+                        },
+                        "type": "array",
+                        "description": "The charts the caller can open."
+                    }
+                },
+                "required": [
+                    "hiddenDashboardCount",
+                    "dashboards",
+                    "hiddenChartCount",
+                    "charts"
+                ],
+                "type": "object",
+                "description": "Saved content one item of a live source is used by."
+            },
+            "LiveSourceTouchedField": {
+                "properties": {
+                    "usage": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/LiveSourceContentUsage"
+                            }
+                        ],
+                        "nullable": true,
+                        "description": "The saved content reading it; null when it wasn't looked up, past the first fields of a very large change."
+                    },
+                    "kind": {
+                        "type": "string",
+                        "enum": ["changed", "removed", "missing_upstream"],
+                        "description": "`changed` keeps the field with a different definition; `missing_upstream` keeps it in saved YAML, but queries using it refuse."
+                    },
+                    "column": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "The catalog column it reads; null for a field that reads no one column, as a ratio does."
+                    },
+                    "label": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "fieldId": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "usage",
+                    "kind",
+                    "column",
+                    "label",
+                    "name",
+                    "fieldId"
+                ],
+                "type": "object",
+                "description": "A field of a model that a Refresh's catalog change removed, redefined or left missing upstream."
+            },
+            "LiveSourceAffectedModel": {
+                "properties": {
+                    "fields": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveSourceTouchedField"
+                        },
+                        "type": "array"
+                    },
+                    "contentAfter": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "A generated model's YAML after the Refresh; null when it removed the model, or for saved YAML."
+                    },
+                    "contentBefore": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "A generated model's YAML before the Refresh; null when it added the model, or for saved YAML."
+                    },
+                    "saved": {
+                        "type": "boolean",
+                        "description": "Saved YAML, kept as it is; only its fields missing upstream show."
+                    },
+                    "exploreName": {
+                        "type": "string"
+                    },
+                    "model": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "fields",
+                    "contentAfter",
+                    "contentBefore",
+                    "saved",
+                    "exploreName",
+                    "model"
+                ],
+                "type": "object",
+                "description": "A model over a changed table: generated from the catalog, or saved YAML a Refresh never edits."
+            },
+            "LiveSourceCatalogChangeImpact": {
+                "allOf": [
+                    {
+                        "$ref": "#/components/schemas/LiveSourceCatalogChange"
+                    },
+                    {
+                        "properties": {
+                            "models": {
+                                "items": {
+                                    "$ref": "#/components/schemas/LiveSourceAffectedModel"
+                                },
+                                "type": "array"
+                            }
+                        },
+                        "required": ["models"],
+                        "type": "object"
+                    }
+                ],
+                "description": "A catalog change with the models it affects."
+            },
             "LiveSourceRefreshSummary": {
                 "properties": {
+                    "changes": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveSourceCatalogChangeImpact"
+                        },
+                        "type": "array",
+                        "description": "The catalog tables the Refresh found changed upstream, with the models and saved content each affects. Empty when nothing changed."
+                    },
                     "removedFields": {
                         "$ref": "#/components/schemas/Record_string.string-Array_",
                         "description": "Fields gone from the source's explores, by explore name."
@@ -18674,6 +18922,7 @@
                     }
                 },
                 "required": [
+                    "changes",
                     "removedFields",
                     "addedFields",
                     "removedExplores",
@@ -18817,9 +19066,9 @@
                         "type": "string",
                         "enum": ["dimension", "metric"]
                     },
-                    "apiName": {
+                    "column": {
                         "type": "string",
-                        "description": "What the integration calls the field, shown as \"Source\"."
+                        "description": "The catalog column the field reads, as model YAML names it; shown as \"Source\"."
                     },
                     "name": {
                         "type": "string",
@@ -18839,7 +19088,7 @@
                     "label",
                     "type",
                     "kind",
-                    "apiName",
+                    "column",
                     "name"
                 ],
                 "type": "object",
@@ -19023,6 +19272,135 @@
                 "required": ["results", "status"],
                 "type": "object"
             },
+            "LiveSourceModelChangeSource": {
+                "type": "string",
+                "enum": ["refresh", "edit", "reset", "as_code"],
+                "description": "What made a change to a live source's model YAML."
+            },
+            "LiveSourceModelChange": {
+                "properties": {
+                    "byUserUuid": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "by": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Who made the change; null when that person is gone."
+                    },
+                    "otherModels": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "description": "The other models the same change wrote."
+                    },
+                    "contentAfter": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Null when the change deleted the model."
+                    },
+                    "contentBefore": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Null when the change added the model."
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "source": {
+                        "$ref": "#/components/schemas/LiveSourceModelChangeSource"
+                    },
+                    "changeSetUuid": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "byUserUuid",
+                    "by",
+                    "otherModels",
+                    "contentAfter",
+                    "contentBefore",
+                    "createdAt",
+                    "source",
+                    "changeSetUuid"
+                ],
+                "type": "object",
+                "description": "One change to a live source model's YAML, as Semantic Studio keeps a model's history."
+            },
+            "ApiLiveSourceModelHistoryResponse": {
+                "properties": {
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveSourceModelChange"
+                        },
+                        "type": "array",
+                        "description": "Newest first."
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
+            "LiveSourceRefresh": {
+                "properties": {
+                    "changes": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveSourceCatalogChange"
+                        },
+                        "type": "array"
+                    },
+                    "byUserUuid": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "by": {
+                        "type": "string",
+                        "nullable": true,
+                        "description": "Who ran it; null when that person is gone."
+                    },
+                    "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "refreshUuid": {
+                        "type": "string",
+                        "description": "Also the change set of the model files it rewrote, in their history."
+                    }
+                },
+                "required": [
+                    "changes",
+                    "byUserUuid",
+                    "by",
+                    "createdAt",
+                    "refreshUuid"
+                ],
+                "type": "object",
+                "description": "One Refresh that found the catalog changed upstream, as a live source keeps them."
+            },
+            "ApiLiveSourceRefreshesResponse": {
+                "properties": {
+                    "results": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveSourceRefresh"
+                        },
+                        "type": "array",
+                        "description": "Newest first."
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
             "ApiLiveSourceModelResponse": {
                 "properties": {
                     "results": {
@@ -19045,59 +19423,6 @@
                 },
                 "required": ["yaml"],
                 "type": "object"
-            },
-            "LiveSourceContentUsage": {
-                "properties": {
-                    "hiddenDashboardCount": {
-                        "type": "number",
-                        "format": "double"
-                    },
-                    "dashboards": {
-                        "items": {
-                            "properties": {
-                                "name": {
-                                    "type": "string"
-                                },
-                                "uuid": {
-                                    "type": "string"
-                                }
-                            },
-                            "required": ["name", "uuid"],
-                            "type": "object"
-                        },
-                        "type": "array",
-                        "description": "Dashboards showing any of the charts, or holding one of them."
-                    },
-                    "hiddenChartCount": {
-                        "type": "number",
-                        "format": "double",
-                        "description": "Charts in spaces the caller can't open, counted but not named."
-                    },
-                    "charts": {
-                        "items": {
-                            "properties": {
-                                "name": {
-                                    "type": "string"
-                                },
-                                "uuid": {
-                                    "type": "string"
-                                }
-                            },
-                            "required": ["name", "uuid"],
-                            "type": "object"
-                        },
-                        "type": "array",
-                        "description": "The charts the caller can open."
-                    }
-                },
-                "required": [
-                    "hiddenDashboardCount",
-                    "dashboards",
-                    "hiddenChartCount",
-                    "charts"
-                ],
-                "type": "object",
-                "description": "Saved content one item of a live source is used by."
             },
             "ApiLiveSourceContentUsageResponse": {
                 "properties": {
@@ -23014,8 +23339,70 @@
                 "type": "object",
                 "description": "Back-reference stamped on explores generated from an external source table.\nThe source type is denormalized so the sidebar can pick an icon without\nfetching the source list."
             },
+            "ApiSourceMetricAggregation": {
+                "anyOf": [
+                    {
+                        "properties": {
+                            "aggregation": {
+                                "type": "string",
+                                "enum": ["additive"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["aggregation"],
+                        "type": "object"
+                    },
+                    {
+                        "properties": {
+                            "denominator": {
+                                "type": "string"
+                            },
+                            "numerator": {
+                                "type": "string"
+                            },
+                            "aggregation": {
+                                "type": "string",
+                                "enum": ["ratio"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["denominator", "numerator", "aggregation"],
+                        "type": "object"
+                    },
+                    {
+                        "properties": {
+                            "aggregation": {
+                                "type": "string",
+                                "enum": ["non_additive"],
+                                "nullable": false
+                            }
+                        },
+                        "required": ["aggregation"],
+                        "type": "object"
+                    }
+                ],
+                "description": "Whether a metric's values can be summed when rows are re-grouped. A wrong\ntag puts wrong numbers in saved charts, so tags follow the API's docs and\nanything unlisted is `non_additive`."
+            },
             "ApiSourceFieldRule": {
                 "properties": {
+                    "local": {
+                        "properties": {
+                            "sql": {
+                                "type": "string"
+                            }
+                        },
+                        "required": ["sql"],
+                        "type": "object",
+                        "description": "A field the stored YAML computes from other fields of the explore,\nwhich the vendor never sees: the live query runs `sql` itself, over\nthe fetched rows. References are `${field name}`; columns are read\nthrough the fields over them."
+                    },
+                    "missingUpstream": {
+                        "type": "string",
+                        "description": "The catalog column the field reads, when the live source's catalog no\nlonger has it: the field stays, and queries using it refuse."
+                    },
+                    "regroup": {
+                        "$ref": "#/components/schemas/ApiSourceMetricAggregation",
+                        "description": "For a metric: how its values regroup, from the catalog column it\nreads, never from its type. Ratio parts are metric names. Absent: the\nvendor's value, which never regroups."
+                    },
                     "valueLabels": {
                         "$ref": "#/components/schemas/Record_string.string_",
                         "description": "Display labels by the API's internal value, for fields that show an\noption's label: filters on the field turn labels back into values."
@@ -23118,50 +23505,6 @@
                 "type": "string",
                 "enum": ["native", "refused", "local"],
                 "description": "How a live source answers a query feature: `native` compiles it into\nthe API call, `refused` rejects the query. `local` (computing it on the\nreturned rows) is reserved for later and no connector uses it yet."
-            },
-            "ApiSourceMetricAggregation": {
-                "anyOf": [
-                    {
-                        "properties": {
-                            "aggregation": {
-                                "type": "string",
-                                "enum": ["additive"],
-                                "nullable": false
-                            }
-                        },
-                        "required": ["aggregation"],
-                        "type": "object"
-                    },
-                    {
-                        "properties": {
-                            "denominator": {
-                                "type": "string"
-                            },
-                            "numerator": {
-                                "type": "string"
-                            },
-                            "aggregation": {
-                                "type": "string",
-                                "enum": ["ratio"],
-                                "nullable": false
-                            }
-                        },
-                        "required": ["denominator", "numerator", "aggregation"],
-                        "type": "object"
-                    },
-                    {
-                        "properties": {
-                            "aggregation": {
-                                "type": "string",
-                                "enum": ["non_additive"],
-                                "nullable": false
-                            }
-                        },
-                        "required": ["aggregation"],
-                        "type": "object"
-                    }
-                ],
-                "description": "Whether a metric's values can be summed when rows are re-grouped. A wrong\ntag puts wrong numbers in saved charts, so tags follow the API's docs and\nanything unlisted is `non_additive`."
             },
             "Record_string.ApiSourceMetricAggregation_": {
                 "properties": {},
@@ -40794,10 +41137,10 @@
                                                                         "kind": {
                                                                             "type": "string",
                                                                             "enum": [
+                                                                                "edit",
                                                                                 "stage",
                                                                                 "read",
                                                                                 "compile",
-                                                                                "edit",
                                                                                 "search"
                                                                             ]
                                                                         }
@@ -82980,7 +83323,7 @@
     },
     "info": {
         "title": "Lightdash API",
-        "version": "3.527.0",
+        "version": "3.532.0",
         "description": "Open API documentation for all public Lightdash API endpoints. # Authentication Authenticate using the Authorization header with either 'ApiKey <personal-access-token>' or 'Bearer <service-account-token>'. Create a Personal Access Token by following this guide: https://docs.lightdash.com/references/personal_tokens Self-hosted provisioning can use the admin token configured with LD_SETUP_SERVICE_ACCOUNT_TOKEN to create scoped service accounts through the Service Accounts API.\n",
         "license": {
             "name": "MIT"
@@ -84896,6 +85239,55 @@
                 ]
             }
         },
+        "/api/v1/projects/{projectUuid}/code/liveSources/{slug}/models": {
+            "get": {
+                "operationId": "getCodeLiveSourceModels",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiLiveSourceModelsAsCodeResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Get a live source's model files, one per explore in use: the YAML\nsaved for it, or the generated YAML while nothing is saved.\nEnterprise only; requires the manage LiveSource permission.",
+                "summary": "List a live source's model files as code",
+                "tags": ["Projects"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "slug",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ]
+            }
+        },
         "/api/v1/projects/{projectUuid}/code/virtualViews/{slug}": {
             "post": {
                 "operationId": "upsertCodeVirtualView",
@@ -85643,6 +86035,73 @@
                         "application/json": {
                             "schema": {
                                 "$ref": "#/components/schemas/ApiLiveSourceAsCodeUpsertRequest"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/api/v1/projects/{projectUuid}/code/liveSources/{slug}/models/{model}": {
+            "post": {
+                "operationId": "upsertCodeLiveSourceModel",
+                "responses": {
+                    "200": {
+                        "description": "Success",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiLiveSourceModelAsCodeUpsertResponse"
+                                }
+                            }
+                        }
+                    },
+                    "default": {
+                        "description": "Error",
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/ApiErrorPayload"
+                                }
+                            }
+                        }
+                    }
+                },
+                "description": "Store one model file of a live source, checked against its catalog\nand recorded in its history as code. A file that matches the current\none changes nothing, so there is no force. Enterprise only; requires the manage LiveSource\npermission.",
+                "summary": "Upsert a live source's model file as code",
+                "tags": ["Projects"],
+                "security": [],
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "projectUuid",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "slug",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "path",
+                        "name": "model",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "required": true,
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/ApiLiveSourceModelAsCodeUpsertRequest"
                             }
                         }
                     }

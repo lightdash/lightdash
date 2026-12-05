@@ -2,6 +2,7 @@ import {
     ApiConnectorType,
     FilterOperator,
     getApiSourceQueryIssues,
+    getItemMap,
     SupportedDbtAdapter,
     UnitOfTime,
     type FilterRule,
@@ -9,6 +10,7 @@ import {
 } from '@lightdash/common';
 import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { githubIntegration } from '.';
+import { type LiveTransport } from '../../calls';
 import {
     assertLiveResultComplete,
     compileLiveMetricQuery,
@@ -17,6 +19,13 @@ import {
     buildLiveExplore,
     type LiveExploreDefinition,
 } from '../../explores/definition';
+import { connectLiveSource } from '../../liveSource.mock';
+import {
+    composeLiveFetches,
+    toNarrowedRowLimitError,
+} from '../../pipeline/pipeline';
+import { getSingleLiveFetch, planLiveQuery } from '../../pipeline/plan';
+import { type LiveHttpResponse } from '../../types';
 import { compileGithubQuery } from './compile';
 import {
     GITHUB_CONTRIBUTORS_EXPLORE,
@@ -271,7 +280,7 @@ describe('the shared check on pull requests', () => {
             ({ code }) => code,
         );
 
-    it('refuses Count split by a dimension', () => {
+    it('allows Count split by a dimension', () => {
         expect(
             issues(
                 query('github_pull_requests', {
@@ -279,7 +288,7 @@ describe('the shared check on pull requests', () => {
                     metrics: [pr('count')],
                 }),
             ),
-        ).toEqual(['live_source.refused.field_combination']);
+        ).toEqual([]);
     });
 
     it('allows Count filtered by a dimension', () => {
@@ -372,5 +381,147 @@ describe('compileGithubQuery on contributors', () => {
             excludeAuthors: ['semantic-release-bot'],
         });
         expect(localSorts).toEqual(metricQuery.sorts);
+    });
+});
+
+describe('GitHub Count', () => {
+    const NOW = new Date('2026-11-17T12:00:00Z');
+
+    const plan = (metricQuery: MetricQuery) =>
+        planLiveQuery({
+            explore: PULL_REQUESTS,
+            metricQuery,
+            timezone: 'UTC',
+            now: NOW,
+        });
+
+    const search = (
+        totalCount: number,
+        items: unknown[],
+    ): LiveHttpResponse => ({
+        status: 200,
+        headers: {},
+        body: { total_count: totalCount, incomplete_results: false, items },
+    });
+
+    const item = (number: number, login: string) => ({
+        number,
+        title: `PR ${number}`,
+        html_url: `https://github.com/lightdash/lightdash/pull/${number}`,
+        state: 'open',
+        user: { login },
+        assignee: null,
+        labels: [],
+        draft: false,
+        comments: 0,
+        created_at: '2026-10-01T09:00:00Z',
+        updated_at: '2026-10-02T09:00:00Z',
+        closed_at: null,
+        pull_request: { merged_at: null },
+    });
+
+    /** Plans the query, runs its one fetch on GitHub and composes the rows. */
+    const runQuery = async (metricQuery: MetricQuery, send: LiveTransport) => {
+        const source = connectLiveSource(
+            githubIntegration,
+            {
+                connector: ApiConnectorType.GITHUB,
+                owner: 'lightdash',
+                repo: 'lightdash',
+            },
+            send,
+        );
+        const pipeline = plan(metricQuery);
+        const fetch = getSingleLiveFetch(pipeline);
+        // As the async query path runs it: a refusal for too many rows
+        // names the filters that narrow it
+        const result = await source
+            .run({
+                query: fetch.query.payload.query,
+                limit: fetch.query.limit!,
+            })
+            .catch((error) => {
+                throw toNarrowedRowLimitError(fetch, error);
+            });
+        return composeLiveFetches({
+            pipeline,
+            resultsByNodeId: { vendor: result },
+            fields: getItemMap(PULL_REQUESTS),
+            label: 'GitHub',
+            maxRows: GITHUB_MAX_QUERY_ROWS,
+        });
+    };
+
+    it('answers Count alone from the search total, in one call', async () => {
+        const send = vi.fn().mockResolvedValue(search(4321, []));
+        const countQuery = query('github_pull_requests', {
+            metrics: [pr('count')],
+            filters: filters(
+                rule(pr('state'), FilterOperator.EQUALS, ['open']),
+            ),
+        });
+
+        expect(plan(countQuery).compose.kind).toBe('pass_through');
+        const { rows } = await runQuery(countQuery, send);
+
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(rows).toEqual([{ [pr('count')]: 4321 }]);
+    });
+
+    it('counts the pull requests by the dimensions Count is split by', async () => {
+        const send = vi
+            .fn()
+            .mockResolvedValue(
+                search(3, [
+                    item(1, 'octocat'),
+                    item(2, 'octocat'),
+                    item(3, 'hubot'),
+                ]),
+            );
+        const splitQuery = query('github_pull_requests', {
+            dimensions: [pr('author')],
+            metrics: [pr('count')],
+            sorts: [{ fieldId: pr('count'), descending: true }],
+        });
+
+        expect(plan(splitQuery).compose).toMatchObject({
+            kind: 'regroup',
+            metrics: [
+                {
+                    fieldId: pr('count'),
+                    aggregate: 'count',
+                    reads: pr('number'),
+                },
+            ],
+        });
+        const { rows } = await runQuery(splitQuery, send);
+
+        expect(send).toHaveBeenCalledTimes(1);
+        expect(rows).toEqual([
+            { [pr('author')]: 'octocat', [pr('count')]: 2 },
+            { [pr('author')]: 'hubot', [pr('count')]: 1 },
+        ]);
+    });
+
+    it('refuses Count split by a dimension when more pull requests match than it reads', async () => {
+        // Full pages until the search cap: 5,000 match, 999 can be read
+        const send = vi.fn().mockImplementation(async () =>
+            search(
+                5000,
+                Array.from({ length: 100 }, (_, index) => item(index, 'a')),
+            ),
+        );
+
+        await expect(
+            runQuery(
+                query('github_pull_requests', {
+                    dimensions: [pr('author')],
+                    metrics: [pr('count')],
+                }),
+                send,
+            ),
+        ).rejects.toThrow('Filter by Created, Author or Title to narrow it.');
+        // The first page's total says so: no page past it is read
+        expect(send).toHaveBeenCalledTimes(1);
     });
 });

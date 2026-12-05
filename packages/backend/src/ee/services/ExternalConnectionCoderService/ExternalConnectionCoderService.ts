@@ -18,6 +18,7 @@ import {
     type ExternalConnectionAuthType,
     type ExternalConnectionMethod,
     type LiveSourceAsCode,
+    type LiveSourceModelAsCode,
     type RegisteredAccount,
     type UpdateExternalConnection,
 } from '@lightdash/common';
@@ -693,5 +694,92 @@ export class ExternalConnectionCoderService extends BaseService {
             { name, apiSource },
         );
         return { action: PromotionAction.UPDATE };
+    }
+
+    /** The live source whose explore prefix is this slug, for its model files. */
+    private async findLiveSourceBySlug(
+        account: RegisteredAccount,
+        projectUuid: string,
+        slug: string,
+        action: 'view' | 'manage',
+    ): Promise<LiveSourceConnection> {
+        const organizationUuid = await this.assertCanUseLiveSourcesAsCode(
+            account,
+            projectUuid,
+            action,
+        );
+        const liveSource = (
+            await this.listLiveSources(projectUuid, organizationUuid)
+        ).find((connection) => getExplorePrefix(connection) === slug);
+        if (!liveSource) {
+            throw new NotFoundError(`Live source '${slug}' was not found`);
+        }
+        return liveSource;
+    }
+
+    /**
+     * A live source's model files, one per explore in use: the YAML saved
+     * for it, or the generated YAML while nothing is saved.
+     */
+    async downloadLiveSourceModels(
+        account: RegisteredAccount,
+        projectUuid: string,
+        slug: string,
+    ): Promise<{ models: LiveSourceModelAsCode[] }> {
+        const { externalConnectionUuid } = await this.findLiveSourceBySlug(
+            account,
+            projectUuid,
+            slug,
+            'view',
+        );
+        const files =
+            await this.externalConnectionService.getLiveSourceModelFiles(
+                account,
+                projectUuid,
+                externalConnectionUuid,
+            );
+        return {
+            models: files.map(({ model, exploreName, yaml, stored }) => ({
+                model,
+                exploreName,
+                yaml,
+                stored,
+            })),
+        };
+    }
+
+    /**
+     * Stores one model file of a live source, checked against its catalog
+     * and recorded in its history as code. A file that matches the current
+     * one changes nothing.
+     */
+    async upsertLiveSourceModel(
+        account: RegisteredAccount,
+        projectUuid: string,
+        slug: string,
+        model: string,
+        yaml: string,
+    ): Promise<{
+        action: PromotionAction.UPDATE | PromotionAction.NO_CHANGES;
+        warnings: string[];
+    }> {
+        if (typeof yaml !== 'string' || yaml.trim() === '') {
+            throw new ParameterError(
+                `Live source '${slug}' model '${model}' has no YAML`,
+            );
+        }
+        const { externalConnectionUuid } = await this.findLiveSourceBySlug(
+            account,
+            projectUuid,
+            slug,
+            'manage',
+        );
+        return this.externalConnectionService.upsertLiveSourceModelAsCode(
+            account,
+            projectUuid,
+            externalConnectionUuid,
+            model,
+            yaml,
+        );
     }
 }

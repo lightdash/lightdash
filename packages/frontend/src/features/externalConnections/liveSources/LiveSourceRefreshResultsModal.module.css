@@ -1,0 +1,8 @@
+.fileList {
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+.fileView {
+    overflow: auto;
+}

@@ -3,15 +3,22 @@ import {
     AlreadyExistsError,
     ApiConnectorType,
     ForbiddenError,
+    getHubspotSearchPath,
     getLiveSourceFeatureFlag,
+    HUBSPOT_ORIGIN,
+    HUBSPOT_OWNERS_PATH,
+    HUBSPOT_PATH_PREFIXES,
+    HUBSPOT_SCHEMAS_PATH,
     NotFoundError,
     ParameterError,
+    PromotionAction,
     QueryExecutionContext,
     TimeoutError,
     type CreateExternalConnection,
+    type Explore,
     type ExternalConnection,
-    type HydraObject,
     type LiveSourceAccessRule,
+    type LiveSourceCatalogChange,
     type PossibleAbilities,
     type UpdateExternalConnection,
 } from '@lightdash/common';
@@ -27,6 +34,11 @@ import {
     type LiveSourceStoredModel,
     type LiveSourceStoredModels,
 } from '../../../services/QuerySourceService/live/explores/stored';
+import { hubspotIntegration } from '../../../services/QuerySourceService/live/integrations/hubspot';
+import {
+    HUBSPOT_CUSTOM_OBJECT_SCHEMAS,
+    hubspotSearchPage,
+} from '../../../services/QuerySourceService/live/integrations/hubspot/hubspot.fixtures';
 import { POSTHOG_EVENTS_EXPLORE } from '../../../services/QuerySourceService/live/integrations/postHog/models';
 import { runLiveRequest } from '../../../services/QuerySourceService/live/query/run';
 import { SecureFetchError } from '../../../utils/secureFetch/secureFetch';
@@ -37,14 +49,14 @@ import {
 } from '../../models/ExternalConnectionModel';
 import { ExternalConnectionService } from './ExternalConnectionService';
 
-// No integration declares a flag yet, so the tests declare one for every
-// integration but Hydra.
+// The tests declare a flag for every integration but Statsig, which stands in
+// for an integration that declares none.
 vi.mock('@lightdash/common', async (importOriginal) => {
     const actual = await importOriginal<typeof import('@lightdash/common')>();
     return {
         ...actual,
         getLiveSourceFeatureFlag: (connector: string) =>
-            connector === actual.ApiConnectorType.HYDRA
+            connector === actual.ApiConnectorType.STATSIG
                 ? undefined
                 : `live-source-${connector}`,
     };
@@ -124,6 +136,16 @@ const buildService = ({
     disabledIntegrations?: ApiConnectorType[];
 } = {}) => {
     let storedModels: LiveSourceStoredModels = {};
+    const modelChanges: {
+        source: string;
+        model: string;
+        contentBefore: string | null;
+        contentAfter: string | null;
+    }[] = [];
+    const refreshes: {
+        refreshUuid: string;
+        changes: LiveSourceCatalogChange[];
+    }[] = [];
     let fieldState: LiveSourceFieldState = {
         scan: null,
         legacy: null,
@@ -278,6 +300,54 @@ const buildService = ({
                         ? { ...others, [model]: stored }
                         : others;
                 },
+            ),
+        recordLiveSourceModelChanges: vi.fn().mockImplementation(
+            async ({
+                source,
+                changes,
+            }: {
+                source: string;
+                changes: {
+                    model: string;
+                    contentBefore: string | null;
+                    contentAfter: string | null;
+                }[];
+            }) => {
+                const written = changes.filter(
+                    ({ contentBefore, contentAfter }) =>
+                        contentBefore !== contentAfter,
+                );
+                modelChanges.push(
+                    ...written.map(
+                        ({ model, contentBefore, contentAfter }) => ({
+                            source,
+                            model,
+                            contentBefore,
+                            contentAfter,
+                        }),
+                    ),
+                );
+                return written.length > 0 ? 'change-set-1' : null;
+            },
+        ),
+        recordLiveSourceRefresh: vi
+            .fn()
+            .mockImplementation(
+                async ({ changes }: { changes: LiveSourceCatalogChange[] }) => {
+                    const refreshUuid = `refresh-${refreshes.length + 1}`;
+                    refreshes.push({ refreshUuid, changes });
+                    return refreshUuid;
+                },
+            ),
+        getLiveSourceRefreshes: vi
+            .fn()
+            .mockImplementation(async () => [...refreshes].reverse()),
+        getLiveSourceModelHistory: vi
+            .fn()
+            .mockImplementation(async (_uuid: string, model: string) =>
+                modelChanges
+                    .filter((change) => change.model === model)
+                    .reverse(),
             ),
         updateLiveSourceEdits: vi
             .fn()
@@ -1946,19 +2016,22 @@ describe('ExternalConnectionService live source explores', () => {
 
         it('leaves a source whose only missing explore is switched off', async () => {
             const hashes = getLiveSourceDefinitionHashes(
-                ApiConnectorType.HYDRA,
+                ApiConnectorType.SENTRY,
                 neverCurated,
             );
             const { service, projectModel, externalConnectionModel } = setUp([
-                { connectionUuid: 'conn-1', definitionHash: hashes.events },
+                { connectionUuid: 'conn-1', definitionHash: hashes.errors },
             ]);
             externalConnectionModel.listLiveSourceRefs.mockResolvedValue([
                 {
                     ...refs[0],
-                    connector: ApiConnectorType.HYDRA,
+                    connector: ApiConnectorType.SENTRY,
                     state: {
                         ...neverCurated,
-                        explores: { users: { inUse: false } },
+                        explores: {
+                            issues: { inUse: false },
+                            sessions: { inUse: false },
+                        },
                     },
                 },
             ]);
@@ -2021,6 +2094,318 @@ describe('ExternalConnectionService live source explores', () => {
             await built.service.create(account, 'proj-1', postHogSource);
             return built;
         };
+
+        describe('Refresh diff', () => {
+            /** The event properties PostHog reports on the next Refresh; person properties stay as created. */
+            const respondWithProperties = (
+                properties: { name: string; property_type: string }[],
+            ) => {
+                mockSecureFetch.mockImplementation(async (url) => ({
+                    status: 200,
+                    contentType: 'application/json',
+                    headers: {},
+                    bodyText: JSON.stringify({
+                        results: String(url).includes('type=event')
+                            ? properties
+                            : [{ name: 'plan', property_type: 'String' }],
+                    }),
+                }));
+            };
+            const refresh = (
+                service: ReturnType<typeof buildService>['service'],
+            ) => service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
+
+            it('says nothing changed when a Refresh finds the same fields', async () => {
+                const { service } = await createScanned();
+                respondWithProperties([
+                    { name: 'plan', property_type: 'String' },
+                ]);
+
+                const summary = await refresh(service);
+
+                expect(summary.changes).toEqual([]);
+                await expect(
+                    service.getLiveSourceRefreshes(account, 'proj-1', 'conn-1'),
+                ).resolves.toEqual([]);
+                await expect(
+                    service.getLiveSourceModelHistory(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                        'events',
+                    ),
+                ).resolves.toEqual([]);
+            });
+
+            it('leads with the column that changed upstream, then the model it redefines, and records both', async () => {
+                const { service } = await createScanned();
+                respondWithProperties([
+                    { name: 'plan', property_type: 'Numeric' },
+                ]);
+
+                const { changes } = await refresh(service);
+
+                expect(changes).toHaveLength(1);
+                const [change] = changes;
+                expect(change).toMatchObject({
+                    table: 'events',
+                    kind: 'changed',
+                    columns: [
+                        {
+                            key: 'properties_plan',
+                            kind: 'changed',
+                            details: ['type: string → number'],
+                        },
+                    ],
+                });
+                expect(change.models).toHaveLength(1);
+                const [model] = change.models;
+                expect(model).toMatchObject({
+                    model: 'events',
+                    exploreName: 'product_analytics_events',
+                    saved: false,
+                });
+                const plan = (yaml: string | null) =>
+                    parse(yaml ?? '').dimensions.find(
+                        ({ name }: { name: string }) =>
+                            name === 'properties_plan',
+                    );
+                expect(plan(model.contentBefore)).toMatchObject({
+                    type: 'string',
+                });
+                expect(plan(model.contentAfter)).toMatchObject({
+                    type: 'number',
+                });
+                expect(model.fields).toEqual([
+                    expect.objectContaining({
+                        fieldId: 'product_analytics_events_properties_plan',
+                        column: 'properties_plan',
+                        kind: 'changed',
+                    }),
+                ]);
+                const { models: _models, ...recorded } = change;
+                await expect(
+                    service.getLiveSourceRefreshes(account, 'proj-1', 'conn-1'),
+                ).resolves.toEqual([
+                    { refreshUuid: 'refresh-1', changes: [recorded] },
+                ]);
+                await expect(
+                    service.getLiveSourceModelHistory(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                        'events',
+                    ),
+                ).resolves.toEqual([
+                    expect.objectContaining({
+                        source: 'refresh',
+                        contentBefore: model.contentBefore,
+                        contentAfter: model.contentAfter,
+                    }),
+                ]);
+            });
+
+            it('removes a column charts use and lists those charts under it', async () => {
+                const { service, savedChartModel } = await createScanned();
+                savedChartModel.getContentOnExplore.mockImplementation(
+                    async (_project: string, _explore: string, fieldId) =>
+                        fieldId === 'product_analytics_events_properties_plan'
+                            ? {
+                                  charts: [
+                                      {
+                                          uuid: 'chart-1',
+                                          name: 'Plans',
+                                          spaceUuid: 'space-1',
+                                      },
+                                      {
+                                          uuid: 'chart-2',
+                                          name: 'Private plans',
+                                          spaceUuid: 'private-space',
+                                      },
+                                  ],
+                                  dashboards: [],
+                              }
+                            : { charts: [], dashboards: [] },
+                );
+                respondWithProperties([]);
+
+                const { changes, removedFields } = await refresh(service);
+
+                expect(removedFields).toEqual({
+                    product_analytics_events: ['properties_plan'],
+                });
+                expect(changes[0].columns).toEqual([
+                    {
+                        key: 'properties_plan',
+                        label: expect.any(String),
+                        kind: 'removed',
+                        details: [],
+                    },
+                ]);
+                const [model] = changes[0].models;
+                expect(model.contentAfter).not.toContain(
+                    '- name: properties_plan',
+                );
+                expect(model.contentBefore).toContain(
+                    '- name: properties_plan',
+                );
+                expect(model.fields).toEqual([
+                    {
+                        fieldId: 'product_analytics_events_properties_plan',
+                        name: 'properties_plan',
+                        label: expect.any(String),
+                        column: 'properties_plan',
+                        kind: 'removed',
+                        usage: {
+                            charts: [{ uuid: 'chart-1', name: 'Plans' }],
+                            hiddenChartCount: 1,
+                            dashboards: [],
+                            hiddenDashboardCount: 0,
+                        },
+                    },
+                ]);
+            });
+
+            it('keeps saved YAML and lists the field whose column a Refresh no longer finds', async () => {
+                const { service } = await createScanned();
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                await service.saveLiveSourceModelFile(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    generated.model,
+                    stringify({
+                        ...parse(generated.yaml),
+                        label: 'Product events',
+                    }),
+                );
+                respondWithProperties([]);
+
+                const { changes } = await refresh(service);
+
+                expect(changes).toHaveLength(1);
+                expect(changes[0].columns).toEqual([
+                    expect.objectContaining({
+                        key: 'properties_plan',
+                        kind: 'removed',
+                    }),
+                ]);
+                expect(changes[0].models).toEqual([
+                    expect.objectContaining({
+                        saved: true,
+                        contentBefore: null,
+                        contentAfter: null,
+                        fields: [
+                            expect.objectContaining({
+                                name: 'properties_plan',
+                                column: 'properties_plan',
+                                kind: 'missing_upstream',
+                            }),
+                        ],
+                    }),
+                ]);
+                const history = await service.getLiveSourceModelHistory(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    generated.model,
+                );
+                expect(history.map(({ source }) => source)).toEqual(['edit']);
+            });
+
+            it('still refreshes when the diff of its models fails', async () => {
+                const { service, externalConnectionModel, projectModel } =
+                    await createScanned();
+                // The diff's read fails; the rebuild's, in its transaction, doesn't
+                const read =
+                    externalConnectionModel.getLiveSourceStoredModels.getMockImplementation();
+                externalConnectionModel.getLiveSourceStoredModels.mockImplementation(
+                    (uuid: string, trx?: unknown) =>
+                        trx
+                            ? (read?.(uuid, trx) ?? Promise.resolve({}))
+                            : Promise.reject(new Error('no YAML')),
+                );
+                respondWithProperties([]);
+                projectModel.replaceApiSourceExplores.mockClear();
+
+                const summary = await refresh(service);
+
+                expect(summary).toMatchObject({
+                    removedFields: {
+                        product_analytics_events: ['properties_plan'],
+                    },
+                    changes: [],
+                });
+                expect(
+                    projectModel.replaceApiSourceExplores,
+                ).toHaveBeenCalled();
+            });
+
+            it('shows a model history and past Refreshes only to people who manage the source', async () => {
+                const { service } = buildService({ canManage: false });
+                await expect(
+                    service.getLiveSourceRefreshes(account, 'proj-1', 'conn-1'),
+                ).rejects.toThrow(ForbiddenError);
+                await expect(
+                    service.getLiveSourceModelHistory(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                        'events',
+                    ),
+                ).rejects.toThrow(ForbiddenError);
+            });
+
+            it('keeps edits and resets in the history, newest first', async () => {
+                const { service } = await createScanned();
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                const edited = stringify({
+                    ...parse(generated.yaml),
+                    label: 'Product events',
+                });
+                await service.saveLiveSourceModelFile(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    generated.model,
+                    edited,
+                );
+                await service.resetLiveSourceModelFile(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    generated.model,
+                );
+
+                await expect(
+                    service.getLiveSourceModelHistory(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                        generated.model,
+                    ),
+                ).resolves.toEqual([
+                    expect.objectContaining({
+                        source: 'reset',
+                        contentBefore: edited,
+                        contentAfter: generated.yaml,
+                    }),
+                    expect.objectContaining({
+                        source: 'edit',
+                        contentBefore: generated.yaml,
+                        contentAfter: edited,
+                    }),
+                ]);
+            });
+        });
 
         it('puts a field in use with its edits and rebuilds the explore', async () => {
             const { service, projectModel } = await createScanned();
@@ -2441,6 +2826,50 @@ describe('ExternalConnectionService live source explores', () => {
             });
         });
 
+        it('rebuilds the explores from saved YAML, with the save, and from the generated YAML on reset', async () => {
+            const { service, projectModel, externalConnectionModel } =
+                await createScanned();
+            const [generated] = await service.getLiveSourceModelFiles(
+                account,
+                'proj-1',
+                'conn-1',
+            );
+            const builtLabel = () =>
+                (
+                    projectModel.replaceApiSourceExplores.mock.calls.at(
+                        -1,
+                    )?.[2] as Explore[]
+                ).find(({ name }) => name === generated.exploreName)?.label;
+            projectModel.replaceApiSourceExplores.mockClear();
+
+            await service.saveLiveSourceModelFile(
+                account,
+                'proj-1',
+                'conn-1',
+                generated.model,
+                stringify({
+                    ...parse(generated.yaml),
+                    label: 'Product events',
+                }),
+            );
+            expect(builtLabel()).toBe('Product events');
+            // The save and the rebuild share the build lock's transaction
+            const trx = projectModel.replaceApiSourceExplores.mock.calls[0][3];
+            expect(
+                externalConnectionModel.saveLiveSourceStoredModel.mock.calls.at(
+                    -1,
+                )?.[3],
+            ).toBe(trx);
+
+            await service.resetLiveSourceModelFile(
+                account,
+                'proj-1',
+                'conn-1',
+                generated.model,
+            );
+            expect(builtLabel()).toBe(parse(generated.yaml).label);
+        });
+
         it('still lists and saves an explore whose saved YAML no longer parses', async () => {
             const { service, externalConnectionModel } = await createScanned();
             const [generated] = await service.getLiveSourceModelFiles(
@@ -2517,6 +2946,140 @@ describe('ExternalConnectionService live source explores', () => {
                     'events',
                 ),
             ).rejects.toThrow(ForbiddenError);
+        });
+
+        describe('model YAML as code', () => {
+            const upload = (
+                service: ReturnType<typeof buildService>['service'],
+                yaml: string,
+            ) =>
+                service.upsertLiveSourceModelAsCode(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                    'events',
+                    yaml,
+                );
+
+            it('changes nothing when the downloaded YAML comes back unedited', async () => {
+                const { service } = await createScanned();
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+
+                await expect(
+                    upload(service, `${generated.yaml}\n`),
+                ).resolves.toEqual({
+                    action: PromotionAction.NO_CHANGES,
+                    warnings: [],
+                });
+                const [after] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                expect(after).toMatchObject({ stored: false });
+                await expect(
+                    service.getLiveSourceModelHistory(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                        'events',
+                    ),
+                ).resolves.toEqual([]);
+            });
+
+            it('stores edited YAML as code and warns about the charts a removed field breaks', async () => {
+                const { service, savedChartModel } = await createScanned();
+                savedChartModel.getContentOnExplore.mockImplementation(
+                    async (_project: string, _explore: string, fieldId) =>
+                        fieldId === 'product_analytics_events_properties_plan'
+                            ? {
+                                  charts: [
+                                      {
+                                          uuid: 'chart-1',
+                                          name: 'Plans',
+                                          spaceUuid: 'space-1',
+                                      },
+                                      {
+                                          uuid: 'chart-2',
+                                          name: 'Private plans',
+                                          spaceUuid: 'private-space',
+                                      },
+                                  ],
+                                  dashboards: [],
+                              }
+                            : { charts: [], dashboards: [] },
+                );
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                const model = parse(generated.yaml);
+                const yaml = stringify({
+                    ...model,
+                    dimensions: model.dimensions.filter(
+                        ({ name }: { name: string }) =>
+                            name !== 'properties_plan',
+                    ),
+                });
+
+                await expect(upload(service, yaml)).resolves.toEqual({
+                    action: PromotionAction.UPDATE,
+                    warnings: [
+                        'events.yml: "properties_plan" is removed, and 2 saved charts use it',
+                    ],
+                });
+                const [stored] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+                expect(stored).toMatchObject({ yaml, stored: true });
+                await expect(
+                    service.getLiveSourceModelHistory(
+                        account,
+                        'proj-1',
+                        'conn-1',
+                        'events',
+                    ),
+                ).resolves.toEqual([
+                    expect.objectContaining({
+                        source: 'as_code',
+                        contentBefore: generated.yaml,
+                        contentAfter: yaml,
+                    }),
+                ]);
+                await expect(upload(service, yaml)).resolves.toMatchObject({
+                    action: PromotionAction.NO_CHANGES,
+                });
+            });
+
+            it('checks uploaded YAML against the catalog as a save does', async () => {
+                const { service } = await createScanned();
+                const [generated] = await service.getLiveSourceModelFiles(
+                    account,
+                    'proj-1',
+                    'conn-1',
+                );
+
+                await expect(
+                    upload(
+                        service,
+                        stringify({ ...parse(generated.yaml), name: 'events' }),
+                    ),
+                ).rejects.toThrow(/it must stay "product_analytics_events"/);
+            });
+
+            it('uploads model YAML only for people who manage the source', async () => {
+                const { service } = buildService({ canManage: false });
+                await expect(upload(service, 'type: model')).rejects.toThrow(
+                    ForbiddenError,
+                );
+            });
         });
 
         it('lists the first explore under `explores` too, for integrations scanning one explore', async () => {
@@ -3812,17 +4375,17 @@ describe('ExternalConnectionService integration feature flags', () => {
             connections: [
                 posthogConnection({
                     apiSource: {
-                        connector: ApiConnectorType.HYDRA,
+                        connector: ApiConnectorType.STATSIG,
                     } as ExternalConnection['apiSource'],
                 }),
             ],
-            disabledIntegrations: [ApiConnectorType.HYDRA],
+            disabledIntegrations: [ApiConnectorType.STATSIG],
         });
 
         await expect(service.list(account, 'proj-1')).resolves.toHaveLength(1);
         expect(featureFlagModel.get).not.toHaveBeenCalledWith(
             expect.objectContaining({
-                featureFlagId: expect.stringContaining('hydra'),
+                featureFlagId: expect.stringContaining('statsig'),
             }),
         );
     });
@@ -3885,42 +4448,35 @@ describe('ExternalConnectionService integration feature flags', () => {
     });
 });
 
-describe('ExternalConnectionService explores found by a Refresh, through Hydra', () => {
-    const DEALS: HydraObject = {
-        id: 'Deals',
-        label: 'Deals',
-        recordCount: 20,
-        fields: [
-            { id: 'stage', label: 'Stage', type: 'string' as const },
-            { id: 'amount', label: 'Amount', type: 'number' as const },
-            {
-                id: 'sync_token',
-                label: 'Sync token',
-                type: 'string',
-                system: true,
-            },
-        ],
+describe('ExternalConnectionService explores found by a Refresh, through HubSpot custom objects', () => {
+    const [SUBSCRIPTIONS] = HUBSPOT_CUSTOM_OBJECT_SCHEMAS.results;
+    /** A custom object whose name a declared explore has. */
+    const DEALS_OBJECT = {
+        ...SUBSCRIPTIONS,
+        objectTypeId: '2-777',
+        name: 'deals',
+        fullyQualifiedName: 'p_deals',
+        labels: { singular: 'Deal', plural: 'Deals' },
     };
-    const EVENTS: HydraObject = {
-        id: 'Events',
-        label: 'Events',
-        fields: [{ id: 'kind', label: 'Kind', type: 'string' as const }],
-    };
-    const hydraConnection = (objects: HydraObject[]) =>
+    const DECLARED_EXPLORES = hubspotIntegration.model.explores.map(
+        ({ name }) => `crm_${name}`,
+    );
+    /** The custom objects HubSpot's account has, as the next Refresh sees them. */
+    let customObjects: unknown[] = [];
+    const hubspotConnection = () =>
         posthogConnection({
-            origin: 'https://hydra.lightdash.dev',
-            allowedPathPrefixes: ['/v1/'],
+            origin: HUBSPOT_ORIGIN,
+            allowedPathPrefixes: HUBSPOT_PATH_PREFIXES,
             allowedMethods: ['GET', 'POST'],
             liveSourceName: 'crm',
-            apiSource: { connector: ApiConnectorType.HYDRA, objects },
+            apiSource: { connector: ApiConnectorType.HUBSPOT },
         });
-    /** Changes the objects Hydra's workspace has, as the next Refresh sees them. */
-    const setObjects = (
-        connection: ExternalConnection,
-        objects: HydraObject[],
-    ) => {
-        Object.assign(connection.apiSource ?? {}, { objects });
-    };
+    const json = (body: unknown) => ({
+        status: 200,
+        contentType: 'application/json',
+        headers: {},
+        bodyText: JSON.stringify(body),
+    });
     const lastExplores = (
         projectModel: ReturnType<typeof buildService>['projectModel'],
     ) =>
@@ -3944,13 +4500,35 @@ describe('ExternalConnectionService explores found by a Refresh, through Hydra',
             [{ exploreName, inUse: true }],
         );
 
-    it('starts an object it finds off, under the name it keeps, and reports it', async () => {
-        const connection = hydraConnection([]);
-        const { service, externalConnectionModel } = buildService({
-            connections: [connection],
+    beforeEach(() => {
+        customObjects = [];
+        mockSecureFetch.mockReset();
+        // Property lists and owners are empty; the schemas call lists the
+        // custom objects; a subscriptions search matches 20 records.
+        mockSecureFetch.mockImplementation(async (url) => {
+            const { pathname } = new URL(String(url));
+            if (pathname === HUBSPOT_SCHEMAS_PATH) {
+                return json({ results: customObjects });
+            }
+            if (
+                pathname.startsWith('/crm/v3/properties/') ||
+                pathname === HUBSPOT_OWNERS_PATH
+            ) {
+                return json({ results: [] });
+            }
+            if (pathname === getHubspotSearchPath(SUBSCRIPTIONS.objectTypeId)) {
+                return json(hubspotSearchPage([], 20));
+            }
+            throw new Error(`unexpected call to ${url}`);
+        });
+    });
+
+    it('starts a custom object it finds off, under the name it keeps, and reports it', async () => {
+        const { service } = buildService({
+            connections: [hubspotConnection()],
         });
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
-        setObjects(connection, [DEALS]);
+        customObjects = [SUBSCRIPTIONS];
 
         const summary = await service.refreshApiSourceExplores(
             account,
@@ -3958,59 +4536,63 @@ describe('ExternalConnectionService explores found by a Refresh, through Hydra',
             'conn-1',
         );
 
-        expect(summary.addedExplores).toEqual(['crm_deals']);
+        expect(summary.addedExplores).toEqual(['crm_subscriptions']);
         const { explores } = await service.getLiveSourceFields(
             account,
             'proj-1',
             'conn-1',
         );
         expect(
-            explores.find(({ exploreName }) => exploreName === 'crm_deals'),
+            explores.find(
+                ({ exploreName }) => exploreName === 'crm_subscriptions',
+            ),
         ).toMatchObject({ inUse: false });
     });
 
-    it('builds the explore of an object an admin turns on, with off-by-default fields hidden', async () => {
-        const connection = hydraConnection([DEALS]);
+    it('builds the explore of a custom object an admin turns on, with off-by-default fields hidden', async () => {
+        customObjects = [SUBSCRIPTIONS];
         const { service, projectModel } = buildService({
-            connections: [connection],
+            connections: [hubspotConnection()],
         });
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
         expect(
             lastExplores(projectModel).map(({ name }) => name),
-        ).not.toContain('crm_deals');
+        ).not.toContain('crm_subscriptions');
 
-        await turnOn(service, 'crm_deals');
+        await turnOn(service, 'crm_subscriptions');
 
-        const deals = lastExplores(projectModel).find(
-            ({ name }) => name === 'crm_deals',
+        const subscriptions = lastExplores(projectModel).find(
+            ({ name }) => name === 'crm_subscriptions',
         );
-        expect(deals?.apiSource?.apiName).toBe('Deals');
-        const { dimensions } = deals!.tables.crm_deals;
+        expect(subscriptions?.apiSource?.apiName).toBe('2-123456');
+        const { dimensions } = subscriptions!.tables.crm_subscriptions;
         expect(Object.keys(dimensions)).toEqual(
-            expect.arrayContaining(['id', 'stage', 'amount']),
+            expect.arrayContaining(['id', 'plan', 'plan_label', 'seats']),
         );
-        expect(dimensions.sync_token).toBeUndefined();
+        // A HubSpot hs_ system property starts off
+        expect(dimensions.hs_merged_object_ids).toBeUndefined();
     });
 
-    it('leaves out an object whose name another explore of the project holds', async () => {
-        const connection = hydraConnection([DEALS]);
+    it('leaves out a custom object whose name another explore of the project holds', async () => {
+        customObjects = [SUBSCRIPTIONS];
         const { service, projectModel } = buildService({
-            connections: [connection],
-            takenExploreNames: ['crm_deals'],
+            connections: [hubspotConnection()],
+            takenExploreNames: ['crm_subscriptions'],
         });
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
 
-        await turnOn(service, 'crm_deals');
+        await turnOn(service, 'crm_subscriptions');
 
-        expect(lastExplores(projectModel).map(({ name }) => name)).toEqual([
-            'crm_events',
-            'crm_users',
-        ]);
+        expect(lastExplores(projectModel).map(({ name }) => name)).toEqual(
+            DECLARED_EXPLORES,
+        );
     });
 
-    it('leaves out an object whose name a declared explore has', async () => {
-        const connection = hydraConnection([EVENTS]);
-        const { service } = buildService({ connections: [connection] });
+    it('leaves out a custom object whose name a declared explore has', async () => {
+        customObjects = [DEALS_OBJECT];
+        const { service, projectModel } = buildService({
+            connections: [hubspotConnection()],
+        });
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
 
         const { explores } = await service.getLiveSourceFields(
@@ -4018,29 +4600,31 @@ describe('ExternalConnectionService explores found by a Refresh, through Hydra',
             'proj-1',
             'conn-1',
         );
-        expect(explores.map(({ exploreName }) => exploreName)).toEqual([
-            'crm_events',
-            'crm_users',
-        ]);
+        expect(explores.map(({ exploreName }) => exploreName)).toEqual(
+            DECLARED_EXPLORES,
+        );
+        expect(
+            lastExplores(projectModel).find(({ name }) => name === 'crm_deals')
+                ?.apiSource?.apiName,
+        ).not.toBe(DEALS_OBJECT.objectTypeId);
     });
 
-    it('keeps an object explore the source has built when a deploy rebuilds it', async () => {
-        const connection = hydraConnection([DEALS]);
+    it('keeps a custom object explore the source has built when a deploy rebuilds it', async () => {
+        customObjects = [SUBSCRIPTIONS];
         const { service, projectModel, externalConnectionModel } = buildService(
-            { connections: [connection] },
+            { connections: [hubspotConnection()] },
         );
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
-        // Built while object explores still started on
+        // Built while custom object explores still started on
         projectModel.getApiSourceExploreNames.mockResolvedValue([
-            'crm_events',
-            'crm_users',
-            'crm_deals',
+            ...DECLARED_EXPLORES,
+            'crm_subscriptions',
         ]);
         externalConnectionModel.listLiveSourceRefs.mockResolvedValue([
             {
                 externalConnectionUuid: 'conn-1',
                 projectUuid: 'proj-1',
-                connector: ApiConnectorType.HYDRA,
+                connector: ApiConnectorType.HUBSPOT,
                 state: await externalConnectionModel.getLiveSourceFieldState(
                     'conn-1',
                 ),
@@ -4055,28 +4639,33 @@ describe('ExternalConnectionService explores found by a Refresh, through Hydra',
         ).resolves.toEqual({ rebuilt: 1, failed: 0 });
 
         expect(lastExplores(projectModel).map(({ name }) => name)).toEqual([
-            'crm_events',
-            'crm_users',
-            'crm_deals',
+            ...DECLARED_EXPLORES,
+            'crm_subscriptions',
         ]);
         const state =
             await externalConnectionModel.getLiveSourceFieldState('conn-1');
-        expect(state.explores).toMatchObject({ deals: { inUse: true } });
+        expect(state.explores).toMatchObject({
+            subscriptions: { inUse: true },
+        });
     });
 
     it('refuses to edit an explore the source does not have', async () => {
-        const connection = hydraConnection([DEALS]);
-        const { service } = buildService({ connections: [connection] });
+        customObjects = [SUBSCRIPTIONS];
+        const { service } = buildService({
+            connections: [hubspotConnection()],
+        });
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
 
         await expect(turnOn(service, 'crm_x')).rejects.toThrow(ParameterError);
     });
 
-    it('queries an object explore, and refuses an object it does not have', async () => {
-        const connection = hydraConnection([DEALS]);
-        const { service } = buildService({ connections: [connection] });
+    it('queries a custom object explore, and refuses a custom object it does not have', async () => {
+        customObjects = [SUBSCRIPTIONS];
+        const { service } = buildService({
+            connections: [hubspotConnection()],
+        });
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
-        await turnOn(service, 'crm_deals');
+        await turnOn(service, 'crm_subscriptions');
         const source = await service.getLiveSource(
             account,
             'proj-1',
@@ -4086,49 +4675,41 @@ describe('ExternalConnectionService explores found by a Refresh, through Hydra',
 
         const result = await runLiveRequest(source, {
             query: JSON.stringify({
-                object: 'Deals',
-                dimensions: ['stage'],
-                metrics: ['record_count'],
+                kind: 'count',
+                object: SUBSCRIPTIONS.objectTypeId,
                 filters: [],
-                orderBy: [],
-                limit: 10,
             }),
-            limit: 10,
+            limit: 1,
         });
-        const total = result.rows.reduce(
-            (sum, row) => sum + Number(row.record_count),
-            0,
-        );
-        expect(total).toBe(20);
+        expect(result.rows).toEqual([{ total: 20 }]);
 
+        mockSecureFetch.mockClear();
         await expect(
             runLiveRequest(source, {
                 query: JSON.stringify({
-                    object: 'Other',
-                    dimensions: ['stage'],
-                    metrics: ['record_count'],
+                    kind: 'count',
+                    object: '2-999',
                     filters: [],
-                    orderBy: [],
-                    limit: 10,
                 }),
-                limit: 10,
+                limit: 1,
             }),
-        ).rejects.toThrow('Hydra has no object Other');
+        ).rejects.toThrow();
+        expect(mockSecureFetch).not.toHaveBeenCalled();
     });
 
-    it('drops the explore of an object a Refresh no longer finds, and reports it', async () => {
-        const connection = hydraConnection([DEALS]);
+    it('drops the explore of a custom object a Refresh no longer finds, and reports it', async () => {
+        customObjects = [SUBSCRIPTIONS];
         const { service, projectModel } = buildService({
-            connections: [connection],
+            connections: [hubspotConnection()],
         });
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
-        await turnOn(service, 'crm_deals');
+        await turnOn(service, 'crm_subscriptions');
         projectModel.getApiSourceFieldIds.mockResolvedValue(
             lastExplores(projectModel).flatMap(({ apiSource }) =>
                 Object.keys(apiSource?.fields ?? {}),
             ),
         );
-        setObjects(connection, []);
+        customObjects = [];
 
         const summary = await service.refreshApiSourceExplores(
             account,
@@ -4136,32 +4717,39 @@ describe('ExternalConnectionService explores found by a Refresh, through Hydra',
             'conn-1',
         );
 
-        expect(summary.removedExplores).toEqual(['crm_deals']);
+        expect(summary.removedExplores).toEqual(['crm_subscriptions']);
         expect(
             lastExplores(projectModel).map(({ name }) => name),
-        ).not.toContain('crm_deals');
+        ).not.toContain('crm_subscriptions');
     });
 
     it('starts new fields of an explore it has as their definition says', async () => {
-        const connection = hydraConnection([DEALS]);
-        const { service } = buildService({ connections: [connection] });
+        customObjects = [SUBSCRIPTIONS];
+        const { service } = buildService({
+            connections: [hubspotConnection()],
+        });
         await service.refreshApiSourceExplores(account, 'proj-1', 'conn-1');
-        await turnOn(service, 'crm_deals');
-        setObjects(connection, [
+        await turnOn(service, 'crm_subscriptions');
+        customObjects = [
             {
-                ...DEALS,
-                fields: [
-                    ...DEALS.fields,
-                    { id: 'owner', label: 'Owner', type: 'string' },
+                ...SUBSCRIPTIONS,
+                properties: [
+                    ...SUBSCRIPTIONS.properties,
                     {
-                        id: 'etag',
+                        name: 'region',
+                        label: 'Region',
+                        type: 'string',
+                        fieldType: 'text',
+                    },
+                    {
+                        name: 'hs_etag',
                         label: 'Etag',
                         type: 'string',
-                        system: true,
+                        fieldType: 'text',
                     },
                 ],
             },
-        ]);
+        ];
 
         const summary = await service.refreshApiSourceExplores(
             account,
@@ -4169,21 +4757,24 @@ describe('ExternalConnectionService explores found by a Refresh, through Hydra',
             'conn-1',
         );
 
-        expect(summary.addedFields).toEqual({ crm_deals: ['owner', 'etag'] });
+        expect(summary.addedFields).toEqual({
+            crm_subscriptions: ['region', 'hs_etag'],
+        });
         const { explores } = await service.getLiveSourceFields(
             account,
             'proj-1',
             'conn-1',
         );
-        const deals =
-            explores.find(({ exploreName }) => exploreName === 'crm_deals')
-                ?.fields ?? [];
-        expect(deals.find(({ name }) => name === 'owner')).toMatchObject({
-            inUse: true,
-        });
-        expect(deals.find(({ name }) => name === 'etag')).toMatchObject({
-            inUse: false,
-        });
+        const subscriptions =
+            explores.find(
+                ({ exploreName }) => exploreName === 'crm_subscriptions',
+            )?.fields ?? [];
+        expect(
+            subscriptions.find(({ name }) => name === 'region'),
+        ).toMatchObject({ inUse: true });
+        expect(
+            subscriptions.find(({ name }) => name === 'hs_etag'),
+        ).toMatchObject({ inUse: false });
     });
 });
 

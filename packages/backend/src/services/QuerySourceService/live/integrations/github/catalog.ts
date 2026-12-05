@@ -109,7 +109,10 @@ const SEARCH_COLUMNS: LiveCatalogColumn[] = [
     }),
 ];
 
-/** GitHub search's total for the filters. */
+/**
+ * GitHub search's total for the filters: the rows COUNT over their numbers
+ * counts (the query's `recordCount`).
+ */
 const TOTAL_COUNT_COLUMN = column({
     vendorKey: 'total_count',
     type: DimensionType.NUMBER,
@@ -117,7 +120,7 @@ const TOTAL_COUNT_COLUMN = column({
     regroup: ADDITIVE,
 });
 
-/** A table read through GitHub search: its total can't be split by a column. */
+/** A table read through GitHub search, with its total. */
 const toSearchTable = (
     name: string,
     columns: LiveCatalogColumn[],
@@ -126,14 +129,7 @@ const toSearchTable = (
     maxDimensions: null,
     maxMetrics: null,
     dateRange: null,
-    incompatible: [
-        {
-            columns: [TOTAL_COUNT_COLUMN.key],
-            with: columns.map(({ key }) => key),
-            reason: "GitHub search returns one total, so Count can't be split by a dimension. Filter by it instead, or list rows without Count.",
-            selectedOnly: true,
-        },
-    ],
+    incompatible: [],
     columns: [...columns, TOTAL_COUNT_COLUMN],
 });
 

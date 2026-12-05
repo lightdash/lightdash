@@ -2627,14 +2627,26 @@ describe('AsyncQueryService', () => {
             expect(JSON.parse(submitted.cacheKeySql).connectionUuid).toBe(
                 CONNECTION_UUID,
             );
-            expect(
-                submitted.toResult({
-                    rows: [
-                        { sessionDefaultChannelGroup: 'Direct', sessions: 5 },
-                    ],
-                    columns: [],
-                }).rows,
-            ).toEqual([{ [channel]: 'Direct', [sessions]: 5 }]);
+            const shaped = await submitted.toResult({
+                rows: [{ sessionDefaultChannelGroup: 'Direct', sessions: 5 }],
+                columns: [],
+            });
+            expect(shaped.rows).toEqual([
+                { [channel]: 'Direct', [sessions]: 5 },
+            ]);
+        });
+
+        test('leaves a refusal for too many rows as it is when the vendor answers the query itself', async () => {
+            const { execute, submitLiveQuery } = setup();
+
+            await execute();
+
+            const [[submitted]] = submitLiveQuery.mock.calls as AnyType;
+            const refusal = new ParameterError('too many rows', {
+                liveSourceErrorCode: 'live_source.refused.row_limit',
+            });
+            // A pass-through fetch names no filters to narrow it
+            expect(submitted.toError(refusal)).toBe(refusal);
         });
 
         test('passes the live explore so its results are fingerprinted like the read check', async () => {

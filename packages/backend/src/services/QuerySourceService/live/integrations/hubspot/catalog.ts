@@ -98,15 +98,13 @@ const RECORD_COLUMNS = [
         description: 'Number of records that match the filters.',
         type: DimensionType.NUMBER,
         filterOperators: [],
-        // HubSpot search's total counts the matching records
+        // HubSpot search's total counts the matching records, as COUNT
+        // over their IDs does (the query's `recordCount`)
         regroup: ADDITIVE,
     }),
 ];
 
-/**
- * One object's table, read through HubSpot search. Its rules only see the
- * declared columns; compile refuses the total with a scanned property too.
- */
+/** One object's table, read through HubSpot search. */
 const toHubspotObjectTable = (
     name: string,
     apiName?: string,
@@ -116,14 +114,7 @@ const toHubspotObjectTable = (
     maxDimensions: null,
     maxMetrics: null,
     dateRange: null,
-    incompatible: [
-        {
-            columns: ['total'],
-            with: ['id', 'created_at', 'updated_at'],
-            reason: "HubSpot search returns one total, so Count can't be split by a field. Filter by the field instead, or list records without Count.",
-            selectedOnly: true,
-        },
-    ],
+    incompatible: [],
     columns: RECORD_COLUMNS,
 });
 

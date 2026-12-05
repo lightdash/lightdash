@@ -164,6 +164,12 @@ export class HealthService extends BaseService {
                 readiness?.status === 'ready' ? readiness.warnings : undefined,
             license: this.licenseService.getLicenseStatus(),
             mode: this.lightdashConfig.mode,
+            demo: {
+                projectPickerProjectUuids:
+                    this.lightdashConfig.mode === LightdashMode.DEMO
+                        ? this.lightdashConfig.demo.projectPickerProjectUuids
+                        : [],
+            },
             version: VERSION,
             mobile: this.lightdashConfig.mobile,
             localDbtEnabled,

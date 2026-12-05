@@ -1702,6 +1702,10 @@ export type LightdashConfig = {
     postmark: PostmarkConfig;
     rudder: RudderConfig;
     mode: LightdashMode;
+    demo: {
+        /** Projects the demo's project picker offers, in display order */
+        projectPickerProjectUuids: string[];
+    };
     mobile: HealthState['mobile'];
     mobilePushNotifications: MobilePushNotificationsConfig;
     mobileAppAssociation: MobileAppAssociationConfig;
@@ -3769,6 +3773,11 @@ export const parseConfig = (): LightdashConfig => {
         },
         headway: {
             enabled: process.env.HEADWAY_ENABLED !== 'false',
+        },
+        demo: {
+            projectPickerProjectUuids: getArrayFromCommaSeparatedList(
+                'DEMO_PROJECT_PICKER_PROJECT_UUIDS',
+            ),
         },
         carto: {
             apiKey: process.env.CARTO_API_KEY?.trim() || null,

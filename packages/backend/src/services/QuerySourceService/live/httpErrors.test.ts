@@ -157,15 +157,14 @@ describe('getLiveHttpError', () => {
         ).toBeInstanceOf(UnexpectedServerError);
     });
 
-    it('gives Hydra, which maps no status itself, the shared 401', () => {
-        const hydra = getLiveIntegration(ApiConnectorType.HYDRA);
+    it('gives a 401 an integration leaves unknown the shared mapping', () => {
         const error = getLiveHttpError(
-            hydra,
+            unmapped,
             { status: 401, headers: {}, body: { message: 'Bad key' } },
             settings,
         );
         expect(error).toBeInstanceOf(WarehouseConnectionError);
-        expect(error.message).toContain('Hydra says: Bad key.');
+        expect(error.message).toContain('Acme says: Bad key.');
     });
 
     it("keeps an integration's own mapping", () => {

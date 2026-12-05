@@ -312,6 +312,14 @@ export type LiveQuery<
     periodFormats?: Partial<Record<TimeFrames, LivePeriodFormat>>;
     /** Defaults to DuckDB, which only runs the compiled explore's SQL shape. */
     warehouseSqlBuilder?: WarehouseSqlBuilder;
+    /**
+     * On a Records source, a column the vendor counts records in, such as a
+     * search's total: a metric reading it is COUNT over the `reads` column.
+     * Queried alone, with no dimensions and every filter the vendor's, the
+     * vendor answers it in one call; otherwise the composer step counts the
+     * records.
+     */
+    recordCount?: { column: string; reads: string };
 };
 
 /**
@@ -341,6 +349,12 @@ export type LiveCompileArgs = {
     metricQuery: MetricQuery;
     timezone: string;
     now: Date;
+    /**
+     * The local step combines the fetch's rows, so it needs every matching
+     * row: past the cap it is refused, as early as the API can tell,
+     * instead of read up to the cap and refused then.
+     */
+    readsEveryRow?: boolean;
 };
 
 export type LiveRunArgs<C extends ApiConnectorType, Request> = {

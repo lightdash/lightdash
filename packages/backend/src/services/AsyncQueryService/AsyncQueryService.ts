@@ -421,7 +421,10 @@ import type {
 } from '../QuerySourceService/live/calls';
 import { toLiveQueryError } from '../QuerySourceService/live/explores/definition';
 import { getLiveLimits } from '../QuerySourceService/live/integration';
-import { composeLiveFetches } from '../QuerySourceService/live/pipeline/pipeline';
+import {
+    runLivePipeline,
+    toNarrowedRowLimitError,
+} from '../QuerySourceService/live/pipeline/pipeline';
 import {
     getSingleLiveFetch,
     planLiveQuery,
@@ -812,11 +815,18 @@ type ExecuteAsyncQueryArgs = Pick<
     liveFieldValuesMatch?: LiveFieldValuesMatch | null;
 };
 
-/** Turns a live query's rows into the rows and columns a result stores. */
-type ApiResultShaper = (result: LiveQueryResult) => {
+type ApiShapedResult = {
     rows: Record<string, unknown>[];
     columns: ResultColumns;
 };
+
+/**
+ * Turns a live query's rows into the rows and columns a result stores; it
+ * can make the calls that depend on them, such as a joined table's fetch.
+ */
+type ApiResultShaper = (
+    result: LiveQueryResult,
+) => ApiShapedResult | Promise<ApiShapedResult>;
 
 type PreparedAsyncQueryArgs = Omit<
     ExecuteAsyncQueryArgs,
@@ -13366,7 +13376,8 @@ export class AsyncQueryService extends ProjectService {
             context,
         );
         // The planner splits the query into vendor fetches and a composer
-        // step; today the vendor answers all of it, through one fetch
+        // step. One fetch is the recorded call; fetches that depend on its
+        // rows, such as a joined table's, run as it is shaped
         const pipeline = planLiveQuery({
             explore,
             metricQuery,
@@ -13392,6 +13403,18 @@ export class AsyncQueryService extends ProjectService {
                 ...(pipeline.compose.kind === 'pass_through'
                     ? {}
                     : { compose: pipeline.compose }),
+                // What each dependent fetch reads; its keys come from the rows
+                ...(pipeline.dependentFetches?.length
+                    ? {
+                          dependentFetches: pipeline.dependentFetches.map(
+                              ({ nodeId, metricQuery: query, key }) => ({
+                                  nodeId,
+                                  metricQuery: query,
+                                  key,
+                              }),
+                          ),
+                      }
+                    : {}),
                 ...(liveFieldValuesMatch ? { liveFieldValuesMatch } : {}),
             }),
             context,
@@ -13401,17 +13424,24 @@ export class AsyncQueryService extends ProjectService {
                 args.invalidateCache ??
                 false,
             history: { fields, requestParameters, metricQuery, explore },
-            toResult: (result) => {
+            toResult: async (result) => {
                 const {
                     label,
                     query: {
                         limits: { maxRows },
                     },
                 } = source.integration;
-                const shaped = composeLiveFetches({
+                const shaped = await runLivePipeline({
                     pipeline,
                     resultsByNodeId: { [fetch.query.nodeId]: result },
-                    fields,
+                    runFetch: ({ query }) =>
+                        runLiveRequest(source, {
+                            query: query.payload.query,
+                            limit: query.limit ?? maxRows,
+                        }),
+                    // Fetches also read fields the query doesn't select,
+                    // such as what a custom field reads: type them too
+                    fields: { ...getItemMap(explore), ...fields },
                     label,
                     maxRows,
                 });
@@ -13425,6 +13455,8 @@ export class AsyncQueryService extends ProjectService {
                       }
                     : shaped;
             },
+            // A refusal for too many rows names the filters that narrow it
+            toError: (error) => toNarrowedRowLimitError(fetch, error),
         });
         return {
             queryUuid,
@@ -13454,6 +13486,7 @@ export class AsyncQueryService extends ProjectService {
         invalidateCache,
         history,
         toResult,
+        toError,
     }: {
         account: Account;
         projectUuid: string;
@@ -13473,6 +13506,8 @@ export class AsyncQueryService extends ProjectService {
             explore: Explore | null;
         };
         toResult: ApiResultShaper;
+        /** Rewrites an error the request fails with, such as a refusal. */
+        toError?: (error: unknown) => unknown;
     }): Promise<{
         queryUuid: string;
         reusable: StoredLiveResult | null;
@@ -13599,6 +13634,7 @@ export class AsyncQueryService extends ProjectService {
                 fields: history.fields,
                 exploreName: history.explore?.name ?? null,
                 toResult,
+                toError,
             });
         const answer =
             reuse?.kind === 'in_flight'
@@ -13782,6 +13818,7 @@ export class AsyncQueryService extends ProjectService {
         fields,
         exploreName,
         toResult,
+        toError,
     }: {
         account: Account;
         queryUuid: string;
@@ -13797,6 +13834,7 @@ export class AsyncQueryService extends ProjectService {
         /** The live explore a compiled metric query reads; null for a raw api query. */
         exploreName: string | null;
         toResult: ApiResultShaper;
+        toError?: (error: unknown) => unknown;
     }): Promise<void> {
         const connectorType = source.integration.connector;
         const attributes = {
@@ -13850,6 +13888,7 @@ export class AsyncQueryService extends ProjectService {
                                     payload,
                                     limit,
                                     toResult,
+                                    toError,
                                 ),
                         );
                     executeMs = Date.now() - startedAt;
@@ -14128,9 +14167,10 @@ export class AsyncQueryService extends ProjectService {
         payload: ApiSourcePayload,
         limit: number,
         toResult: ApiResultShaper,
+        toError: (error: unknown) => unknown = (error) => error,
     ): Promise<{
         result: LiveQueryResult;
-        shaped: ReturnType<ApiResultShaper>;
+        shaped: ApiShapedResult;
     }> {
         const connectorType = source.integration.connector;
         const startedAt = Date.now();
@@ -14140,7 +14180,7 @@ export class AsyncQueryService extends ProjectService {
                 query: payload.query,
                 limit,
             });
-            const shaped = toResult(result);
+            const shaped = await toResult(result);
             this.prometheusMetrics?.observeApiSourceRequest(
                 connectorType,
                 'ok',
@@ -14158,7 +14198,7 @@ export class AsyncQueryService extends ProjectService {
                 getLiveQueryOutcome(error),
                 Date.now() - startedAt,
             );
-            throw error;
+            throw toError(error);
         } finally {
             this.prometheusMetrics?.trackApiSourceInflight(connectorType, -1);
         }

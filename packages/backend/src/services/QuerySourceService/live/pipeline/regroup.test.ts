@@ -1,13 +1,15 @@
 import {
     ApiConnectorType,
     DimensionType,
+    getApiSourceCapabilities,
     getItemMap,
-    HYDRA_DEFAULT_SOURCE,
     ParameterError,
     UnexpectedServerError,
+    type Explore,
     type MetricQuery,
 } from '@lightdash/common';
 import { buildLiveExplores, compileLiveMetricQuery } from '../explores/build';
+import { getLiveExplore } from '../explores/definition';
 import {
     composeLiveFetches,
     toLiveFetchNode,
@@ -29,15 +31,8 @@ const [ADS] = buildLiveExplores({
         loginCustomerId: null,
     },
 });
-const [EVENTS] = buildLiveExplores({
-    connectionUuid: 'c2',
-    sourceName: 'hydra',
-    name: 'Hydra',
-    apiSource: HYDRA_DEFAULT_SOURCE,
-});
 
 const ads = (name: string) => `${ADS.name}_${name}`;
-const events = (name: string) => `${EVENTS.name}_${name}`;
 
 const column = (reference: string, type: DimensionType) => ({
     reference,
@@ -109,21 +104,83 @@ describe('toLiveRegroupMetrics', () => {
     it('refuses a non-additive metric, naming it and the regrouped field', () => {
         const regroup = () =>
             toLiveRegroupMetrics({
-                explore: EVENTS,
-                metricIds: [events('event_count'), events('unique_users')],
+                explore: ADS,
+                metricIds: [ads('clicks'), ads('average_cpm')],
                 across: 'Date',
             });
         expect(regroup).toThrow(ParameterError);
         expect(regroup).toThrow(
-            "Unique users can't be combined across Date; use a built-in grain.",
+            "Average CPM can't be combined across Date; use a built-in grain.",
         );
+    });
+
+    it("reads the catalog's regrouping from the field rule, not the explore's tags", () => {
+        const apiSource = getLiveExplore(ADS);
+        const capabilities = getApiSourceCapabilities(apiSource);
+        const explore: Explore = {
+            ...ADS,
+            apiSource: {
+                ...apiSource,
+                fields: {
+                    ...apiSource.fields,
+                    [ads('clicks')]: {
+                        ...apiSource.fields[ads('clicks')],
+                        regroup: { aggregation: 'non_additive' },
+                    },
+                },
+                capabilities: {
+                    ...capabilities,
+                    metrics: {
+                        ...capabilities.metrics,
+                        clicks: { aggregation: 'additive' },
+                    },
+                },
+            },
+        };
+        expect(() =>
+            toLiveRegroupMetrics({
+                explore,
+                metricIds: [ads('clicks')],
+                across: 'Date',
+            }),
+        ).toThrow("Clicks can't be combined across Date");
+    });
+
+    it('regroups an explore built before field rules carried it by its tags', () => {
+        const apiSource = getLiveExplore(ADS);
+        const explore: Explore = {
+            ...ADS,
+            apiSource: {
+                ...apiSource,
+                fields: Object.fromEntries(
+                    Object.entries(apiSource.fields).map(
+                        ([fieldId, { regroup, ...rule }]) => [fieldId, rule],
+                    ),
+                ),
+            },
+        };
+        expect(
+            toLiveRegroupMetrics({
+                explore,
+                metricIds: [ads('clicks'), ads('ctr')],
+                across: 'Date',
+            }),
+        ).toEqual([
+            { fieldId: ads('clicks'), combine: 'sum' },
+            {
+                fieldId: ads('ctr'),
+                combine: 'ratio',
+                numerator: ads('clicks'),
+                denominator: ads('impressions'),
+            },
+        ]);
     });
 
     it('refuses a metric the explore lacks as our error', () => {
         expect(() =>
             toLiveRegroupMetrics({
-                explore: EVENTS,
-                metricIds: [events('missing')],
+                explore: ADS,
+                metricIds: [ads('missing')],
                 across: 'Date',
             }),
         ).toThrow(UnexpectedServerError);

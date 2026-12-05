@@ -14,12 +14,11 @@ import {
 import { HUBSPOT_MAX_FILTERS, HUBSPOT_MAX_ROWS } from './api';
 import { HUBSPOT_TABLES } from './catalog';
 
-const CUSTOM_OBJECT_AI_HINT = `Read live from HubSpot search, one row per record; listing reads at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')} records. Count is HubSpot's search total for the filters (one call, any size) and cannot be split by any field: query Count alone with filters, or list records without Count. At most ${HUBSPOT_MAX_FILTERS} filters per query. Dropdown properties come as two fields: the internal value and the label HubSpot shows. Owner properties also come as two fields, the ID and the owner's name, once the token can read owners. Checkbox (multi-select) values are separated by semicolons. Text 'contains' matches whole words or part of a word.`;
+const CUSTOM_OBJECT_AI_HINT = `Read live from HubSpot search, one row per record; listing reads at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')} records. Count alone is HubSpot's search total for the filters (one call, any size); split by fields, it counts the records read, so it covers at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')} records. At most ${HUBSPOT_MAX_FILTERS} filters per query. Dropdown properties come as two fields: the internal value and the label HubSpot shows. Owner properties also come as two fields, the ID and the owner's name, once the token can read owners. Checkbox (multi-select) values are separated by semicolons. Text 'contains' matches whole words or part of a word.`;
 
-const COUNT_AI_HINT =
-    "HubSpot's search total: cannot be split by any field. Query it alone with filters, or list records without it.";
+const COUNT_AI_HINT = `Number of records. Alone, it is HubSpot's search total for the filters (one call, any size); split by fields, it counts the records read, at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')}.`;
 
-const OBJECT_AI_HINT = `Read live from HubSpot search, one row per record; listing reads at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')} records. Count is HubSpot's search total for the filters (one call, any size) and cannot be split by any field: query Count alone with filters, or list records without Count. At most ${HUBSPOT_MAX_FILTERS} filters per query. Dropdown properties come as two fields: the internal value and the label HubSpot shows; filter the label field with labels and the internal-value field with internal values. Checkbox (multi-select) values are separated by semicolons. Text 'contains' matches whole words or part of a word. Most hs_ properties start hidden. Pipelines and stages also come as two fields, the ID and the name HubSpot shows, and so do owners and teams once the token can read owners (otherwise they show IDs only), so no merge is needed for names; the Pipeline stages explore adds stage order, probability and whether a stage is closed.`;
+const OBJECT_AI_HINT = `Read live from HubSpot search, one row per record; listing reads at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')} records. Count alone is HubSpot's search total for the filters (one call, any size); split by fields, it counts the records read, so it covers at most ${HUBSPOT_MAX_ROWS.toLocaleString('en-US')} records. At most ${HUBSPOT_MAX_FILTERS} filters per query. Dropdown properties come as two fields: the internal value and the label HubSpot shows; filter the label field with labels and the internal-value field with internal values. Checkbox (multi-select) values are separated by semicolons. Text 'contains' matches whole words or part of a word. Most hs_ properties start hidden. Pipelines and stages also come as two fields, the ID and the name HubSpot shows, and so do owners and teams once the token can read owners (otherwise they show IDs only), so no merge is needed for names; the Pipeline stages explore adds stage order, probability and whether a stage is closed.`;
 
 /** The record's ID and dates, as every object's model names them. */
 const RECORD_DIMENSIONS: LiveModelDimension[] = [
@@ -41,12 +40,12 @@ const RECORD_DIMENSIONS: LiveModelDimension[] = [
     },
 ];
 
-/** HubSpot search's total, as Count. */
+/** Count: COUNT over the record IDs, or HubSpot search's total when queried alone. */
 const toCountMetric = (description: string): LiveModelMetric => ({
     name: 'count',
     column: 'total',
     label: 'Count',
-    type: MetricType.NUMBER,
+    type: MetricType.COUNT,
     description,
     aiHint: COUNT_AI_HINT,
 });
@@ -224,7 +223,7 @@ export const hubspotModels: LiveModels = {
     }),
     describeColumn: (col, table) => {
         if (col.regroup) {
-            return { aiHint: COUNT_AI_HINT };
+            return { type: MetricType.COUNT, aiHint: COUNT_AI_HINT };
         }
         return col.derived
             ? describeLabels(

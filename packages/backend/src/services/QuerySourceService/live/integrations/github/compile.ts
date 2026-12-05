@@ -181,11 +181,13 @@ const compileSearch = ({
     metricQuery,
     type,
     today,
+    readsEveryRow,
 }: {
     explore: Explore;
     metricQuery: MetricQuery;
     type: 'pr' | 'issue';
     today: string;
+    readsEveryRow?: boolean;
 }): LiveCompiledRequest => {
     const apiSource = getLiveExplore(explore);
     const apiName = (fieldId: string) => getApiName(apiSource, fieldId);
@@ -194,7 +196,7 @@ const compileSearch = ({
             toQualifier(apiName(rule.target.fieldId), rule, { type, today }),
         )
         .join(' ');
-    // Count with a dimension is refused by the shared check
+    // Count reaches the vendor only alone: split, the local step counts rows
     if (metricQuery.metrics.length > 0) {
         const request: GithubRequest = {
             kind: 'search',
@@ -214,8 +216,9 @@ const compileSearch = ({
             { kind: 'search' }
         >['columns'],
         ...sort,
-        // Sorted here, so every row is needed: refuse from the first page's total
-        ...(localSorts.length > 0 ? { readAll: true } : {}),
+        // Sorted here, or combined in the local step, so every row is
+        // needed: refuse from the first page's total
+        ...(localSorts.length > 0 || readsEveryRow ? { readAll: true } : {}),
     };
     return { query: JSON.stringify(request), localSorts };
 };
@@ -277,21 +280,31 @@ export const compileGithubQuery = ({
     explore,
     metricQuery,
     today,
+    readsEveryRow,
 }: {
     explore: Explore;
     metricQuery: MetricQuery;
     today: string;
+    /** See `LiveCompileArgs.readsEveryRow`. */
+    readsEveryRow?: boolean;
 }): LiveCompiledRequest => {
     const definition = getLiveDefinitionName(explore);
     switch (definition) {
         case 'pull_requests':
-            return compileSearch({ explore, metricQuery, type: 'pr', today });
+            return compileSearch({
+                explore,
+                metricQuery,
+                type: 'pr',
+                today,
+                readsEveryRow,
+            });
         case 'issues':
             return compileSearch({
                 explore,
                 metricQuery,
                 type: 'issue',
                 today,
+                readsEveryRow,
             });
         case 'contributors':
             return compileContributors({ explore, metricQuery, today });

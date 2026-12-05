@@ -1,6 +1,5 @@
 import {
     ApiConnectorType,
-    HYDRA_DEFAULT_SOURCE,
     ParameterError,
     type ExternalConnectionApiSource,
     type MetricQuery,
@@ -44,30 +43,6 @@ const SAMPLE_METADATA: Partial<Record<ApiConnectorType, unknown>> = {
 
 /** What a Refresh stores for an integration whose scan adds to its catalog. */
 const CATALOG_METADATA: Partial<Record<ApiConnectorType, unknown>> = {
-    [ApiConnectorType.HYDRA]: {
-        objects: [
-            {
-                id: 'Invoice',
-                label: 'Invoices',
-                recordIdField: 'id',
-                fields: [
-                    { id: 'id', label: 'ID', type: 'string', system: false },
-                    {
-                        id: 'AmountUsd',
-                        label: 'Amount',
-                        type: 'number',
-                        system: false,
-                    },
-                    {
-                        id: 'record_count',
-                        label: 'Record count',
-                        type: 'string',
-                        system: false,
-                    },
-                ],
-            },
-        ],
-    },
     [ApiConnectorType.HUBSPOT]: {
         properties: {
             deals: HUBSPOT_DEAL_PROPERTIES,
@@ -158,13 +133,7 @@ const SAMPLE_SETTINGS: {
     [ApiConnectorType.HUBSPOT]: { connector: ApiConnectorType.HUBSPOT },
     [ApiConnectorType.SALESFORCE]: { connector: ApiConnectorType.SALESFORCE },
     [ApiConnectorType.STRIPE]: { connector: ApiConnectorType.STRIPE },
-    [ApiConnectorType.HYDRA]: HYDRA_DEFAULT_SOURCE,
 };
-
-/** Integrations that answer from their own data, so they call nothing. */
-const CALLS_NOTHING: ReadonlySet<ApiConnectorType> = new Set([
-    ApiConnectorType.HYDRA,
-]);
 
 const SERVER_ERROR: LiveHttpResponse = {
     status: 500,
@@ -335,12 +304,6 @@ describe.each(Object.values(SAMPLE_SETTINGS))(
                 query: compiled.query,
                 limit: compiled.requestLimit,
             });
-            if (CALLS_NOTHING.has(settings.connector)) {
-                await expect(run).resolves.toBeDefined();
-                expect(send).not.toHaveBeenCalled();
-                return;
-            }
-
             await expect(run).rejects.toThrow();
             await expect(run).rejects.not.toBeInstanceOf(ParameterError);
             expect(send).toHaveBeenCalled();
@@ -359,9 +322,7 @@ describe.each(Object.values(SAMPLE_SETTINGS))(
                 settings,
                 integration.model.explores,
             );
-            expect(rules.length > 0).toBe(
-                !CALLS_NOTHING.has(settings.connector),
-            );
+            expect(rules.length).toBeGreaterThan(0);
             rules.forEach((rule) => {
                 expect(rule.effect).toBe('read');
                 expect(rule.path).toMatch(/^\//);

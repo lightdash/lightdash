@@ -774,6 +774,14 @@ import {
     HomepageRecommendedActionSkipsTableName,
 } from '../ee/database/entities/homepageRecommendedActionSkips';
 import {
+    LiveSourceModelChangesTable,
+    LiveSourceModelChangesTableName,
+} from '../ee/database/entities/liveSourceModelChanges';
+import {
+    LiveSourceRefreshesTable,
+    LiveSourceRefreshesTableName,
+} from '../ee/database/entities/liveSourceRefreshes';
+import {
     ManagedAgentActionsTable,
     ManagedAgentActionsTableName,
     ManagedAgentProtectionsTable,
@@ -1028,6 +1036,8 @@ declare module 'knex/types/tables' {
         [ProjectModelRevisionsTableName]: ProjectModelRevisionsTable;
         [ProjectModelDraftChangesTableName]: ProjectModelDraftChangesTable;
         [SemanticStudioWorkspacesTableName]: SemanticStudioWorkspacesTable;
+        [LiveSourceModelChangesTableName]: LiveSourceModelChangesTable;
+        [LiveSourceRefreshesTableName]: LiveSourceRefreshesTable;
         [SemanticStudioBranchCompilesTableName]: SemanticStudioBranchCompilesTable;
         [ProjectModelDraftImpactsTableName]: ProjectModelDraftImpactsTable;
         [AiAgentTableName]: AiAgentTable;

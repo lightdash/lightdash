@@ -10,6 +10,7 @@ import {
 import { z } from 'zod';
 import {
     assertMaxRows,
+    tooManyRowsError,
     type LiveColumn,
     type LiveRunArgs,
     type LiveRunResult,
@@ -139,6 +140,11 @@ export const hubspotRequestSchema = z.discriminatedUnion('kind', [
                 })
                 .strict()
                 .optional(),
+            /**
+             * The query needs every matching record, so it is refused once
+             * the first page's total passes the cap.
+             */
+            readsAll: z.boolean().optional(),
         })
         .strict(),
     z
@@ -369,6 +375,13 @@ const runRecords = async (
             },
             searchResponseSchema,
         );
+        // The total already says the records won't fit: no more calls
+        if (request.readsAll && response.total > HUBSPOT_MAX_ROWS) {
+            throw tooManyRowsError({
+                label: 'HubSpot',
+                maxRows: HUBSPOT_MAX_ROWS,
+            });
+        }
         results.push(...response.results);
         total = response.total;
         after = response.paging?.next?.after;
