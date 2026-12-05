@@ -24,11 +24,12 @@ import {
 
 export const githubQuery: LiveQuery<ApiConnectorType.GITHUB, GithubRequest> = {
     request: githubRequestSchema,
-    compile: ({ explore, metricQuery, now }) =>
+    compile: ({ explore, metricQuery, now, readsEveryRow }) =>
         compileGithubQuery({
             explore,
             metricQuery,
             today: getIsoDateInTimeZone(now, 'UTC'),
+            readsEveryRow,
         }),
     run: runGithubQuery,
     toError: (response, settings) => toGithubError(response, settings),

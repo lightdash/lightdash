@@ -365,11 +365,14 @@ export const compileLiveMetricQuery = ({
     metricQuery,
     timezone,
     now,
+    readsEveryRow,
 }: {
     explore: Explore;
     metricQuery: MetricQuery;
     timezone: string;
     now: Date;
+    /** See `LiveCompileArgs.readsEveryRow`. */
+    readsEveryRow?: boolean;
 }): CompiledLiveQuery => {
     const { apiSource } = explore;
     if (!apiSource) {
@@ -394,6 +397,7 @@ export const compileLiveMetricQuery = ({
         metricQuery: mergeApiSourceDateRules(apiSource, metricQuery),
         timezone,
         now,
+        ...(readsEveryRow ? { readsEveryRow } : {}),
     });
     const getPeriodColumns = (formats: typeof periodFormats & object) => {
         const columnByFieldId = new Map(

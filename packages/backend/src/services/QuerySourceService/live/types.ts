@@ -349,6 +349,12 @@ export type LiveCompileArgs = {
     metricQuery: MetricQuery;
     timezone: string;
     now: Date;
+    /**
+     * The local step combines the fetch's rows, so it needs every matching
+     * row: past the cap it is refused, as early as the API can tell,
+     * instead of read up to the cap and refused then.
+     */
+    readsEveryRow?: boolean;
 };
 
 export type LiveRunArgs<C extends ApiConnectorType, Request> = {

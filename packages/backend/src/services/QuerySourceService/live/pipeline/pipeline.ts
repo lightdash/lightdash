@@ -1,6 +1,7 @@
 import {
     assertUnreachable,
     FilterOperator,
+    ParameterError,
     QuerySourceType,
     UnexpectedServerError,
     type ApiSourceQuery,
@@ -37,6 +38,11 @@ export type LiveFetchNode = {
      * sorted on our side need every row.
      */
     needsEveryRow: boolean;
+    /**
+     * Fields the vendor filters on, named when the fetch is refused for
+     * having more rows than one query reads.
+     */
+    narrowBy?: string[];
 };
 
 /**
@@ -56,6 +62,8 @@ export type LiveDependentFetchNode = {
     key: { reads: QueryNodeId; from: FieldId; to: FieldId };
     timezone: string;
     now: Date;
+    /** See `LiveFetchNode.narrowBy`. */
+    narrowBy?: string[];
 };
 
 /**
@@ -96,6 +104,7 @@ export const toLiveFetchNode = ({
     connectionUuid,
     compiled,
     needsEveryRow,
+    narrowBy,
 }: {
     nodeId: QueryNodeId;
     /** What the user calls what this fetch reads, such as the explore's label. */
@@ -103,6 +112,7 @@ export const toLiveFetchNode = ({
     connectionUuid: string;
     compiled: CompiledLiveQuery;
     needsEveryRow: boolean;
+    narrowBy?: string[];
 }): LiveFetchNode => ({
     query: {
         sourceType: QuerySourceType.API,
@@ -114,7 +124,35 @@ export const toLiveFetchNode = ({
     },
     compiled,
     needsEveryRow,
+    ...(narrowBy && narrowBy.length > 0 ? { narrowBy } : {}),
 });
+
+/** "A", "A or B", "A, B or C". */
+const toOrList = (items: string[]) =>
+    items.length > 1
+        ? `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}`
+        : (items[0] ?? '');
+
+/**
+ * A refusal for too many rows, naming the fields that would narrow the
+ * fetch; any other error as it is.
+ */
+export const toNarrowedRowLimitError = (
+    fetch: Pick<LiveFetchNode, 'narrowBy'>,
+    error: unknown,
+): unknown => {
+    if (
+        !(error instanceof ParameterError) ||
+        error.data?.liveSourceErrorCode !== 'live_source.refused.row_limit' ||
+        !fetch.narrowBy?.length
+    ) {
+        return error;
+    }
+    return refuseLiveQuery(
+        'live_source.refused.row_limit',
+        `${error.message} Filter by ${toOrList(fetch.narrowBy)} to narrow it.`,
+    );
+};
 
 /**
  * The rows one fetch hands the composer step: every row the query needs, or
@@ -134,9 +172,12 @@ export const toLiveFetchRows = ({
     maxRows: number;
 }): LiveRows => {
     if (fetch.needsEveryRow && result.hasMoreRows) {
-        throw refuseLiveQuery(
-            'live_source.refused.row_limit',
-            `${tooManyRowsError({ label, maxRows }).message} "${fetch.query.title}" was cut off.`,
+        throw toNarrowedRowLimitError(
+            fetch,
+            refuseLiveQuery(
+                'live_source.refused.row_limit',
+                `${tooManyRowsError({ label, maxRows }).message} "${fetch.query.title}" was cut off.`,
+            ),
         );
     }
     assertLiveResultComplete({
@@ -314,8 +355,10 @@ const toDependentFetchNode = (
             },
             timezone: dependent.timezone,
             now: dependent.now,
+            readsEveryRow: true,
         }),
         needsEveryRow: true,
+        narrowBy: dependent.narrowBy,
     });
 };
 
@@ -367,11 +410,14 @@ export const runLivePipeline = async ({
                 }
                 const fetch = toDependentFetchNode(dependent, keys);
                 assertReadsEveryRow(fetch);
+                const result = await runFetch(fetch).catch((error) => {
+                    throw toNarrowedRowLimitError(fetch, error);
+                });
                 return [
                     dependent.nodeId,
                     toLiveFetchRows({
                         fetch,
-                        result: await runFetch(fetch),
+                        result,
                         fields,
                         label,
                         maxRows,

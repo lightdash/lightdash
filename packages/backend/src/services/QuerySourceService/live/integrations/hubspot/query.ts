@@ -21,11 +21,12 @@ import {
 export const hubspotQuery: LiveQuery<ApiConnectorType.HUBSPOT, HubspotRequest> =
     {
         request: hubspotRequestSchema,
-        compile: ({ explore, metricQuery, now }) =>
+        compile: ({ explore, metricQuery, now, readsEveryRow }) =>
             compileHubspotQuery({
                 explore,
                 metricQuery,
                 today: getIsoDateInTimeZone(now, 'UTC'),
+                readsEveryRow,
             }),
         run: runHubspotQuery,
         toError: toHubspotError,

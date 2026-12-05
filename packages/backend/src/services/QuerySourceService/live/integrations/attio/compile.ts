@@ -228,10 +228,13 @@ export const compileAttioQuery = ({
     explore,
     metricQuery,
     today,
+    readsEveryRow,
 }: {
     explore: Explore;
     metricQuery: MetricQuery;
     today: string;
+    /** See `LiveCompileArgs.readsEveryRow`. */
+    readsEveryRow?: boolean;
 }): LiveCompiledRequest => {
     const apiSource = getLiveExplore(explore);
     const itemsMap = getItemMap(explore);
@@ -292,8 +295,11 @@ export const compileAttioQuery = ({
         columns,
         ...(filter ? { filter } : {}),
         ...(sorts ? { sorts } : {}),
-        // Rows sorted here need every match, so a read past the cap is refused up front
-        ...(localSorts.length > 0 ? { readsAllRecords: true } : {}),
+        // Rows sorted here, or combined in the local step, need every match,
+        // so a read past the cap is refused up front
+        ...(localSorts.length > 0 || readsEveryRow
+            ? { readsAllRecords: true }
+            : {}),
     };
     return { query: JSON.stringify(request), localSorts };
 };
