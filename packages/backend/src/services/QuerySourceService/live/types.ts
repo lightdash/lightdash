@@ -26,6 +26,8 @@ import type {
     LiveMetricDefinition,
     LivePeriodFormat,
 } from './explores/definition';
+import { type LqlSemantics } from './lql/semantics';
+import { type LqlDialect } from './lql/translate';
 import type {
     LiveIntegrationKind,
     LiveIntegrationSpec,
@@ -326,6 +328,18 @@ export type LiveQuery<
      * request, or the query refuses naming what the vendor can't run.
      */
     wholeQuery?: true;
+    /**
+     * The vendor's SQL dialect, for an integration whose query language is
+     * SQL: stored YAML's composed fields translate from LQL into it where
+     * the translation means the same, and run in the vendor query.
+     */
+    lql?: LqlDialect;
+    /**
+     * What the vendor's query language means by the operators engines
+     * disagree on, for an integration whose language is SQL; checked by the
+     * grid in `lql/semantics.test.ts` against what the local step means.
+     */
+    semantics?: LqlSemantics;
 };
 
 /**
