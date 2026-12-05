@@ -86,7 +86,7 @@ describe('Lightdash catalog all tables and fields', () => {
             );
             expect(seedItem).toBeDefined();
             const resp = await admin.get<Body<ContentResults>>(
-                `${apiUrl}/content?spaceUuids=${seedItem.space.uuid}`,
+                `${apiUrl}/content?spaceUuids=${seedItem.space.uuid}&pageSize=999`,
             );
             expect(resp.status).toBe(200);
             expect(resp.body.results.data.length).toBeGreaterThan(0);
