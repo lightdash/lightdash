@@ -194,7 +194,7 @@ const compileSearch = ({
             toQualifier(apiName(rule.target.fieldId), rule, { type, today }),
         )
         .join(' ');
-    // Count with a dimension is refused by the shared check
+    // Count reaches the vendor only alone: split, the local step counts rows
     if (metricQuery.metrics.length > 0) {
         const request: GithubRequest = {
             kind: 'search',
