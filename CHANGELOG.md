@@ -1,3 +1,16 @@
+# [3.537.0](https://github.com/lightdash/lightdash/compare/3.536.0...3.537.0) (2026-12-05)
+
+
+### Bug Fixes
+
+* **live-sources:** limit native queries on live sources to project admins ([#34242](https://github.com/lightdash/lightdash/issues/34242)) ([e80dd79](https://github.com/lightdash/lightdash/commit/e80dd79c4486933712db5f91332eaa1b5eb469ec))
+* **live-sources:** say the narrow-by hint once in row-cap refusals ([#34247](https://github.com/lightdash/lightdash/issues/34247)) ([f7f8343](https://github.com/lightdash/lightdash/commit/f7f83434280d75d9405b081520f09d6e60d896aa))
+
+
+### Features
+
+* **live-sources:** run Salesforce CASE fields across lookup joins ([#34245](https://github.com/lightdash/lightdash/issues/34245)) ([c58c63e](https://github.com/lightdash/lightdash/commit/c58c63e7844c318b2128c6dd57f5fee01484c928))
+
 # [3.536.0](https://github.com/lightdash/lightdash/compare/3.535.1...3.536.0) (2026-12-05)
 
 
