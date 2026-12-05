@@ -7,11 +7,11 @@ import {
 } from '@lightdash/common';
 import { buildAccount } from '../../../auth/account/account.mock';
 import * as secureFetchModule from '../../../utils/secureFetch/secureFetch';
+import { OAuthAuthorizationCodeTokenClient } from '../ExternalConnectionService/OAuthAuthorizationCodeTokenClient';
 import {
-    ExternalConnectionService,
+    LiveSourceService,
     type LinkedInAdsOAuthSession,
-} from './ExternalConnectionService';
-import { OAuthAuthorizationCodeTokenClient } from './OAuthAuthorizationCodeTokenClient';
+} from './LiveSourceService';
 
 vi.mock('../../../utils/secureFetch/secureFetch', async (importOriginal) => {
     const actual =
@@ -70,7 +70,7 @@ const buildService = ({
             expires_in: 5_184_000,
         }),
     });
-    const service = new ExternalConnectionService({
+    const service = new LiveSourceService({
         featureFlagModel: {
             get: vi.fn().mockResolvedValue({ id: 'flag', enabled: true }),
         },
@@ -121,7 +121,7 @@ const SESSION: LinkedInAdsOAuthSession = {
 };
 
 const start = (
-    service: ExternalConnectionService,
+    service: LiveSourceService,
     overrides: {
         adAccountId?: string;
         connectionUuid?: string | null;

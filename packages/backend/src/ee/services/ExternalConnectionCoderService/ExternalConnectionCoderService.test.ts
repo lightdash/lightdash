@@ -120,6 +120,7 @@ const buildService = ({
     const service = new ExternalConnectionCoderService({
         externalConnectionModel: externalConnectionModel as never,
         externalConnectionService: externalConnectionService as never,
+        liveSourceService: {} as never,
         lightdashConfig: lightdashConfigMock,
     });
     return { service, externalConnectionModel, externalConnectionService };

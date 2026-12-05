@@ -6,14 +6,11 @@ import { fromSession } from '../../../auth/account';
 import { toFailedScan } from '../../../services/QuerySourceService/live/integrations/postHog/catalog';
 import { type UserService } from '../../../services/UserService';
 import { type LiveSourceModel } from '../../models/LiveSourceModel';
-import { type ExternalConnectionService } from '../../services/ExternalConnectionService/ExternalConnectionService';
+import { type LiveSourceService } from '../../services/LiveSourceService/LiveSourceService';
 
 type Dependencies = {
     userService: Pick<UserService, 'getSessionByUserUuidAndOrg'>;
-    externalConnectionService: Pick<
-        ExternalConnectionService,
-        'scanApiSourceSchema'
-    >;
+    liveSourceService: Pick<LiveSourceService, 'scanApiSourceSchema'>;
     liveSourceModel: Pick<LiveSourceModel, 'setApiSourceSchema'>;
 };
 
@@ -34,7 +31,7 @@ export const scanApiSourceSchema =
             );
             throw error;
         }
-        await deps.externalConnectionService.scanApiSourceSchema(
+        await deps.liveSourceService.scanApiSourceSchema(
             fromSession(user),
             payload.projectUuid,
             payload.externalConnectionUuid,

@@ -21,6 +21,7 @@ import { SavedChartService } from '../../../services/SavedChartsService/SavedCha
 import * as secureFetchModule from '../../../utils/secureFetch/secureFetch';
 import { AppGenerateService } from '../AppGenerateService/AppGenerateService';
 import { EmbedService } from '../EmbedService/EmbedService';
+import { LiveSourceService } from '../LiveSourceService/LiveSourceService';
 import { ExternalConnectionService } from './ExternalConnectionService';
 
 vi.mock('../../../utils/secureFetch/secureFetch', async (importOriginal) => ({
@@ -257,7 +258,7 @@ function buildService({
             upstreamProjectUuid: null,
         }),
     };
-    const service = new ExternalConnectionService({
+    const serviceArgs = {
         featureFlagModel: {
             get: vi.fn().mockResolvedValue({ id: 'flag', enabled: true }),
         },
@@ -276,7 +277,21 @@ function buildService({
         externalConnectionModel,
         spacePermissionService,
         analytics: { trackAccount: vi.fn() },
+    };
+    const liveSourceService = new LiveSourceService(serviceArgs as never);
+    const service = new ExternalConnectionService({
+        ...serviceArgs,
+        liveSourceService,
     } as never);
+    vi.spyOn(
+        liveSourceService as unknown as { createAuditedAbility: () => unknown },
+        'createAuditedAbility',
+    ).mockImplementation(() =>
+        (
+            service as unknown as { createAuditedAbility: () => unknown }
+        ).createAuditedAbility(),
+    );
+
     return {
         service,
         externalConnectionModel,

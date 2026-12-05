@@ -28,6 +28,7 @@ import { BaseService } from '../../../services/BaseService';
 import { paginateAsCode } from '../../../services/CoderService/pagination';
 import { type ExternalConnectionModel } from '../../models/ExternalConnectionModel';
 import { type ExternalConnectionService } from '../ExternalConnectionService/ExternalConnectionService';
+import { type LiveSourceService } from '../LiveSourceService/LiveSourceService';
 
 const EXTERNAL_CONNECTION_AS_CODE_VERSION =
     CONTENT_AS_CODE_VERSIONS.external_connection;
@@ -209,6 +210,7 @@ const getComparableConnection = (document: ExternalConnectionAsCode) => ({
 type Dependencies = {
     externalConnectionModel: ExternalConnectionModel;
     externalConnectionService: ExternalConnectionService;
+    liveSourceService: LiveSourceService;
     lightdashConfig: LightdashConfig;
 };
 
@@ -217,16 +219,20 @@ export class ExternalConnectionCoderService extends BaseService {
 
     private readonly externalConnectionService: ExternalConnectionService;
 
+    private readonly liveSourceService: LiveSourceService;
+
     private readonly lightdashConfig: LightdashConfig;
 
     constructor({
         externalConnectionModel,
         externalConnectionService,
+        liveSourceService,
         lightdashConfig,
     }: Dependencies) {
         super({ serviceName: 'ExternalConnectionCoderService' });
         this.externalConnectionModel = externalConnectionModel;
         this.externalConnectionService = externalConnectionService;
+        this.liveSourceService = liveSourceService;
         this.lightdashConfig = lightdashConfig;
     }
 
@@ -655,7 +661,7 @@ export class ExternalConnectionCoderService extends BaseService {
                 );
             }
             const usesApiKey = liveSource.authType === 'api_key';
-            await this.externalConnectionService.createDisconnectedLiveSource(
+            await this.liveSourceService.createDisconnectedLiveSource(
                 account,
                 projectUuid,
                 {
@@ -732,12 +738,11 @@ export class ExternalConnectionCoderService extends BaseService {
             slug,
             'view',
         );
-        const files =
-            await this.externalConnectionService.getLiveSourceModelFiles(
-                account,
-                projectUuid,
-                externalConnectionUuid,
-            );
+        const files = await this.liveSourceService.getLiveSourceModelFiles(
+            account,
+            projectUuid,
+            externalConnectionUuid,
+        );
         return {
             models: files.map(({ model, exploreName, yaml, stored }) => ({
                 model,
@@ -774,7 +779,7 @@ export class ExternalConnectionCoderService extends BaseService {
             slug,
             'manage',
         );
-        return this.externalConnectionService.upsertLiveSourceModelAsCode(
+        return this.liveSourceService.upsertLiveSourceModelAsCode(
             account,
             projectUuid,
             externalConnectionUuid,
