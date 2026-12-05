@@ -18,6 +18,7 @@ import {
     type ApiLiveSourceModelsResponse,
     type ApiLiveSourceRefreshesResponse,
     type ApiLiveSourceRefreshResponse,
+    type ApiLiveStorageBrowseResponse,
     type ApiProposeExternalConnectionConfigRequest,
     type ApiProposeExternalConnectionConfigResponse,
     type ApiReattachableLiveSourcesResponse,
@@ -378,6 +379,36 @@ export class ExternalConnectionController extends BaseController {
                 projectUuid,
                 connectionUuid,
                 body,
+            ),
+        };
+    }
+
+    /**
+     * One page of a folder of a storage live source, for picking the files
+     * and folders it covers. Omit `parentId` for the root; pass the last
+     * page's `cursor` for the next one.
+     * @summary Browse a storage live source
+     */
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @SuccessResponse('200', 'Success')
+    @Get('external-connections/{connectionUuid}/storage/browse')
+    @OperationId('browseLiveSourceStorage')
+    async browseLiveSourceStorage(
+        @Request() req: express.Request,
+        @Path() projectUuid: string,
+        @Path() connectionUuid: string,
+        @Query() parentId?: string,
+        @Query() cursor?: string,
+    ): Promise<ApiLiveStorageBrowseResponse> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        return {
+            status: 'ok',
+            results: await this.getService().browseLiveStorage(
+                req.account,
+                projectUuid,
+                connectionUuid,
+                { parentId: parentId ?? null, cursor: cursor ?? null },
             ),
         };
     }

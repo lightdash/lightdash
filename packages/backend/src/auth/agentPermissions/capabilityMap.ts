@@ -890,6 +890,9 @@ export const REST_OPERATION_CAPABILITIES = {
     'ExploreController.SetExplores': [AgentCapability.DeployUpload],
     'ExploreController.ValidateFormula': [AgentCapability.Query],
     'ExploreController.getChartsByExploreName': [AgentCapability.ReadDiscover],
+    'ExternalConnectionController.browseLiveSourceStorage': [
+        AgentCapability.Administration,
+    ],
     'ExternalConnectionController.checkLiveSourceExplorePrefix': [
         AgentCapability.Administration,
     ],

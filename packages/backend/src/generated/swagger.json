@@ -18957,6 +18957,69 @@
                 "type": "object",
                 "description": "Null puts the source back on its integration's default."
             },
+            "LiveStorageBrowseItem": {
+                "properties": {
+                    "unsupportedReason": {
+                        "type": "string",
+                        "description": "Absent for a folder or a file Lightdash reads; otherwise why it can't be picked."
+                    },
+                    "size": {
+                        "type": "number",
+                        "format": "double"
+                    },
+                    "mimeType": {
+                        "type": "string"
+                    },
+                    "parentId": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "kind": {
+                        "type": "string",
+                        "enum": ["folder", "file"]
+                    },
+                    "name": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    }
+                },
+                "required": ["parentId", "kind", "name", "id"],
+                "type": "object",
+                "description": "A file or folder the storage picker lists."
+            },
+            "LiveStorageBrowsePage": {
+                "properties": {
+                    "cursor": {
+                        "type": "string",
+                        "nullable": true
+                    },
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/LiveStorageBrowseItem"
+                        },
+                        "type": "array"
+                    }
+                },
+                "required": ["cursor", "items"],
+                "type": "object",
+                "description": "One page of a folder; `cursor` reads the next page, null at the end."
+            },
+            "ApiLiveStorageBrowseResponse": {
+                "properties": {
+                    "results": {
+                        "$ref": "#/components/schemas/LiveStorageBrowsePage"
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["ok"],
+                        "nullable": false
+                    }
+                },
+                "required": ["results", "status"],
+                "type": "object"
+            },
             "LiveSourceAccess": {
                 "allOf": [
                     {

@@ -231,6 +231,7 @@ export const OAUTH_CASL_CHECKED_ROUTES: readonly string[] = [
     'ExploreController.GetExplores',
     'ExploreController.SetExplores',
     'ExploreController.getChartsByExploreName',
+    'ExternalConnectionController.browseLiveSourceStorage',
     'ExternalConnectionController.checkLiveSourceExplorePrefix',
     'ExternalConnectionController.createExternalConnection',
     'ExternalConnectionController.deleteExternalConnection',
