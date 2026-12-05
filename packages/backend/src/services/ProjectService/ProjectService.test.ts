@@ -549,6 +549,7 @@ const projectModel = {
     })),
     findExploreByTableName: vi.fn(async () => validExplore),
     getAllExploresFromCache: vi.fn(async () => ({})),
+    copyProjectCliExploresToPreview: vi.fn(async () => undefined),
     getPreAggregateRefreshSummary:
         vi.fn<ProjectModel['getPreAggregateRefreshSummary']>(),
     getTableGroups: vi.fn(async () => ({})),
@@ -4586,6 +4587,52 @@ describe('ProjectService', () => {
                 asyncCopyContent,
             );
         };
+
+        test.each([true, false])(
+            'seeds project-level CLI explores before handing off an app preview (flag %s)',
+            async (enabled) => {
+                const flag = vi
+                    .spyOn(service.featureFlagModel, 'get')
+                    .mockImplementation(async ({ featureFlagId }) => ({
+                        id: featureFlagId,
+                        enabled:
+                            enabled &&
+                            featureFlagId ===
+                                FeatureFlags.IndividualDbtSourceCompile,
+                    }));
+                const hasPulledSources = vi
+                    .spyOn(
+                        service.projectDbtSourcesModel,
+                        'hasServerCompiledSources',
+                    )
+                    .mockResolvedValue(true);
+                try {
+                    const result = await createWithoutCompile();
+
+                    if (!enabled) {
+                        expect(
+                            projectModel.copyProjectCliExploresToPreview,
+                        ).not.toHaveBeenCalled();
+                        return;
+                    }
+                    expect(
+                        projectModel.copyProjectCliExploresToPreview,
+                    ).toHaveBeenCalledWith(
+                        upstreamProjectUuid,
+                        result.project.projectUuid,
+                    );
+                    expect(
+                        projectModel.copyProjectCliExploresToPreview.mock
+                            .invocationCallOrder[0],
+                    ).toBeLessThan(
+                        mocks.copyContentSpy.mock.invocationCallOrder[0],
+                    );
+                } finally {
+                    hasPulledSources.mockRestore();
+                    flag.mockRestore();
+                }
+            },
+        );
 
         test('queues an opted-in preview without copying in the request', async () => {
             const result = await createWithoutCompile({

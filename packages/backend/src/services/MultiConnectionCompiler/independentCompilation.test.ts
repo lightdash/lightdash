@@ -2819,6 +2819,28 @@ describe('explores that join a source that failed', () => {
         ]);
     });
 
+    it('keeps the first source by identity when its new connection fails', async () => {
+        const h = harness({ extraCredentials: postgres });
+        const { input } = compileInputWithPrimarySource(h, {
+            ...primaryDbtSource(),
+            warehouseConnectionUuid: 'extra',
+        });
+
+        const compilation = await h.compiler.compile({
+            ...input,
+            loadExtraCredentials: vi
+                .fn()
+                .mockRejectedValue(new Error('credentials unavailable')),
+        });
+
+        expect(await collect(compilation.exploreStream)).not.toHaveLength(0);
+        expect(compilation.carry).toMatchObject({
+            kind: 'connections',
+            warehouseConnectionUuids: ['extra'],
+            dbtSourceUuids: expect.arrayContaining(['primary-uuid']),
+        });
+    });
+
     it('names no source when every source compiles', async () => {
         const h = harness({ extraCredentials: postgres });
         const input = failingPrimaryInput(h);

@@ -47,8 +47,10 @@ import { FunctionQueryMatcher } from 'knex-mock-client/types/mock-client';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import { DashboardsTableName } from '../../database/entities/dashboards';
 import { DashboardSlugMappingsTableName } from '../../database/entities/dashboardSlugMappings';
+import { DbtSourceRefCatalogsTableName } from '../../database/entities/dbtSourceRefCatalogs';
 import { OrganizationMembershipCustomRolesTableName } from '../../database/entities/organizationMembershipCustomRoles';
 import { OrganizationMembershipsTableName } from '../../database/entities/organizationMemberships';
+import { ProjectDbtSourcesTableName } from '../../database/entities/projectDbtSources';
 import { ProjectGroupAccessTableName } from '../../database/entities/projectGroupAccess';
 import { ProjectGroupAccessCustomRolesTableName } from '../../database/entities/projectGroupAccessCustomRoles';
 import { ProjectMembershipCustomRolesTableName } from '../../database/entities/projectMembershipCustomRoles';
@@ -372,6 +374,90 @@ describe('ProjectModel', () => {
         await expect(
             model.getDbtSourceIdentity(projectUuid),
         ).rejects.toBeInstanceOf(NotFoundError);
+    });
+    test('copies only project-level CLI explores into a preview', async () => {
+        const previewUuid = 'preview-project';
+        const upstreamSourceUuid = 'upstream-primary-source';
+        const previewSourceUuid = 'preview-primary-source';
+        const pulledSourceUuid = 'pulled-source';
+        const cachedExplore = {
+            ...exploreWithMetricFilters,
+            dbtModelIdentity: {
+                sourceUuid: upstreamSourceUuid,
+                sourceName: 'core',
+                packageName: 'core',
+                uniqueId: 'model.core.payments',
+                modelName: 'payments',
+            },
+        };
+        const { name, baseTable, tables } = cachedExplore;
+        tracker.on
+            .select(queryMatcher(ProjectTableName, [projectUuid, 1]))
+            .responseOnce([
+                {
+                    dbt_connection_type: DbtProjectType.NONE,
+                    dbt_source_uuid: upstreamSourceUuid,
+                },
+            ]);
+        tracker.on
+            .select(queryMatcher(ProjectTableName, [projectUuid, 1]))
+            .responseOnce([{ dbt_source_uuid: upstreamSourceUuid }]);
+        tracker.on
+            .select(queryMatcher(ProjectTableName, [previewUuid]))
+            .responseOnce([
+                {
+                    dbt_source_uuid: previewSourceUuid,
+                    dbt_source_name: 'preview_core',
+                },
+            ]);
+        tracker.on
+            .select(ProjectDbtSourcesTableName)
+            .response([{ project_dbt_source_uuid: pulledSourceUuid }]);
+        tracker.on.select(DbtSourceRefCatalogsTableName).responseOnce([]);
+        tracker.on.select(CachedExploreTableName).responseOnce([
+            { name, sourceUuid: upstreamSourceUuid, packageName: 'core' },
+            {
+                name: 'pulled',
+                sourceUuid: pulledSourceUuid,
+                packageName: 'pulled',
+            },
+        ]);
+        tracker.on.select(CachedExploreTableName).responseOnce([
+            {
+                name,
+                table_names: Object.keys(tables),
+                explore: cachedExplore,
+            },
+        ]);
+        tracker.on.insert(CachedExploreTableName).responseOnce([]);
+
+        await model.copyProjectCliExploresToPreview(projectUuid, previewUuid);
+
+        expect(tracker.history.select.at(-1)?.bindings).toEqual([
+            projectUuid,
+            [name],
+        ]);
+        expect(tracker.history.insert[0].bindings).toEqual([
+            JSON.stringify({
+                ...cachedExplore,
+                dbtModelIdentity: {
+                    ...cachedExplore.dbtModelIdentity,
+                    sourceUuid: previewSourceUuid,
+                    sourceName: 'preview_core',
+                },
+                tables: {
+                    ...tables,
+                    [baseTable]: {
+                        ...tables[baseTable],
+                        dbtSourceUuid: previewSourceUuid,
+                        dbtSourceName: 'preview_core',
+                    },
+                },
+            }),
+            name,
+            previewUuid,
+            Object.keys(tables),
+        ]);
     });
     describe('hasPrimaryExploreNameAllocations', () => {
         test('reads the explore names that the first source owns', async () => {

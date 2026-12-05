@@ -1,6 +1,11 @@
-import { DbtProjectType, ParameterError } from '@lightdash/common';
+import {
+    DbtProjectType,
+    getLightdashYamlProjectNameSuffix,
+    ParameterError,
+} from '@lightdash/common';
 import knex, { type Knex } from 'knex';
 import { getTracker, MockClient, type Tracker } from 'knex-mock-client';
+import { ExploreNameAllocationsTableName } from '../database/entities/exploreNameAllocations';
 import {
     ProjectDbtSourcesTableName,
     type DbProjectDbtSource,
@@ -97,6 +102,126 @@ describe('ProjectDbtSourcesModel', () => {
         );
         expect(encryptionUtil.decrypt).not.toHaveBeenCalled();
         expect(encryptionUtil.encrypt).not.toHaveBeenCalled();
+    });
+
+    it('copies saved preview explore names with their new source IDs and keeps reservations', async () => {
+        const previewFinanceUuid = '55555555-5555-4555-8555-555555555555';
+        const previewMarketingUuid = '66666666-6666-4666-8666-666666666666';
+        const financeAllocation = {
+            name: 'finance_models__orders',
+            source_key: sources[0].project_dbt_source_uuid,
+            source_name: 'finance_models',
+            package_name: 'finance',
+            model_unique_id: 'model.finance.orders',
+            model_name: 'orders',
+            is_reserved: false,
+        };
+        const reservation = {
+            name: 'orders',
+            source_key: '__reserved__',
+            source_name: null,
+            package_name: '__reserved__',
+            model_unique_id: '__reserved__',
+            model_name: 'orders',
+            is_reserved: true,
+        };
+        const primaryAllocation = {
+            ...financeAllocation,
+            name: 'invoices',
+            source_key: 'primary',
+            source_name: 'core',
+            package_name: 'core',
+            model_unique_id: 'model.core.invoices',
+            model_name: 'invoices',
+        };
+        const yamlPackage = (sourceUuid: string) =>
+            `lightdash_yaml_sales${getLightdashYamlProjectNameSuffix(sourceUuid)}`;
+        const yamlAllocation = {
+            ...financeAllocation,
+            name: 'marketing_models__revenue',
+            source_key: sources[1].project_dbt_source_uuid,
+            source_name: 'marketing_models',
+            package_name: yamlPackage(sources[1].project_dbt_source_uuid),
+            model_unique_id: `model.${yamlPackage(sources[1].project_dbt_source_uuid)}.revenue`,
+            model_name: 'revenue',
+        };
+        tracker.on.select(ProjectDbtSourcesTableName).responseOnce(sources);
+        tracker.on.insert(ProjectDbtSourcesTableName).responseOnce([
+            {
+                name: 'finance_models',
+                project_dbt_source_uuid: previewFinanceUuid,
+            },
+            {
+                name: 'marketing_models',
+                project_dbt_source_uuid: previewMarketingUuid,
+            },
+        ]);
+        tracker.on.select(ExploreNameAllocationsTableName).responseOnce([
+            financeAllocation,
+            reservation,
+            primaryAllocation,
+            yamlAllocation,
+            {
+                ...financeAllocation,
+                name: 'stale',
+                source_key: 'removed-source',
+            },
+        ]);
+        tracker.on.insert(ExploreNameAllocationsTableName).responseOnce([]);
+
+        await model.copySources(upstreamProjectUuid, previewProjectUuid, {
+            copyExploreNames: true,
+        });
+
+        const [copiedNames] = tracker.history.insert.filter(({ sql }) =>
+            sql.includes(ExploreNameAllocationsTableName),
+        );
+        expect(copiedNames?.bindings).toEqual([
+            false,
+            'orders',
+            'model.finance.orders',
+            'finance_models__orders',
+            'finance',
+            previewProjectUuid,
+            previewFinanceUuid,
+            'finance_models',
+            true,
+            'orders',
+            '__reserved__',
+            'orders',
+            '__reserved__',
+            previewProjectUuid,
+            '__reserved__',
+            null,
+            false,
+            'invoices',
+            'model.core.invoices',
+            'invoices',
+            'core',
+            previewProjectUuid,
+            'primary',
+            'core',
+            false,
+            'revenue',
+            `model.${yamlPackage(previewMarketingUuid)}.revenue`,
+            'marketing_models__revenue',
+            yamlPackage(previewMarketingUuid),
+            previewProjectUuid,
+            previewMarketingUuid,
+            'marketing_models',
+        ]);
+        expect(tracker.history.transactions).toHaveLength(1);
+        expect(tracker.history.transactions[0]).toMatchObject({
+            state: 'committed',
+            queries: expect.arrayContaining([
+                expect.objectContaining({
+                    sql: expect.stringContaining(
+                        `insert into "${ProjectDbtSourcesTableName}"`,
+                    ),
+                }),
+                expect.objectContaining({ sql: copiedNames.sql }),
+            ]),
+        });
     });
 
     describe('readers of additional sources', () => {
