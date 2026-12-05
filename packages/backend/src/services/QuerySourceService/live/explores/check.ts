@@ -11,6 +11,12 @@ import {
     type LiveCatalogTable,
 } from '../catalog/catalog';
 import { type LiveIntegrationKind } from '../spec/types';
+import {
+    formatDialect,
+    getYamlDialect,
+    isVendorDialect,
+    type LiveNativeFields,
+} from './dialect';
 
 /**
  * The save check for a live source's stored model YAML. A stored model
@@ -29,6 +35,10 @@ import { type LiveIntegrationKind } from '../spec/types';
  *
  * A column the catalog dropped stays in the YAML, missing upstream, as long
  * as the file it replaces read it too.
+ *
+ * A field with `dialect` set to the integration's own language, such as
+ * `hogql`, is the vendor's to run as written: it reads what the vendor
+ * reads, and only the integration's own check applies.
  */
 
 /** What a field reads: a catalog column, or for a metric, two metrics divided. */
@@ -42,6 +52,8 @@ type ModelField = {
     source: FieldSource | null;
     sql: string | undefined;
     metricType?: MetricType;
+    /** The language `sql` is in, as the YAML says it; absent for LQL. */
+    dialect?: string;
 };
 
 const COLUMN_SQL = /^\$\{TABLE\}\.([A-Za-z0-9_]+)$/;
@@ -64,36 +76,79 @@ const toSource = (
         : null;
 };
 
+/** A field in the vendor's language reads nothing Lightdash resolves. */
+const toField = (field: ModelField): ModelField =>
+    isVendorDialect(field) ? { ...field, source: null } : field;
+
 /** Every field of a model with what it reads; null when its SQL is neither form. */
-const toFields = (model: LightdashModel): ModelField[] => [
-    ...model.dimensions.flatMap((dimension): ModelField[] => [
-        {
-            name: dimension.name,
-            role: 'dimension',
-            sql: dimension.sql,
-            source: toSource(dimension.sql, 'dimension'),
-        },
-        // A metric on a dimension without SQL of its own reads the dimension's column
-        ...Object.entries(dimension.metrics ?? {}).map(
+const toFields = (model: LightdashModel): ModelField[] =>
+    [
+        ...model.dimensions.flatMap((dimension): ModelField[] => [
+            {
+                name: dimension.name,
+                role: 'dimension',
+                sql: dimension.sql,
+                source: toSource(dimension.sql, 'dimension'),
+                dialect: dimension.dialect,
+            },
+            // A metric on a dimension without SQL of its own reads the
+            // dimension's column, in the dimension's language
+            ...Object.entries(dimension.metrics ?? {}).map(
+                ([name, metric]): ModelField => ({
+                    name,
+                    role: 'metric',
+                    sql: metric.sql ?? dimension.sql,
+                    source: toSource(metric.sql ?? dimension.sql, 'metric'),
+                    metricType: metric.type,
+                    dialect:
+                        metric.dialect ??
+                        (metric.sql === undefined
+                            ? dimension.dialect
+                            : undefined),
+                }),
+            ),
+        ]),
+        ...Object.entries(model.metrics ?? {}).map(
             ([name, metric]): ModelField => ({
                 name,
                 role: 'metric',
-                sql: metric.sql ?? dimension.sql,
-                source: toSource(metric.sql ?? dimension.sql, 'metric'),
+                sql: metric.sql,
+                source: metric.sql ? toSource(metric.sql, 'metric') : null,
                 metricType: metric.type,
+                dialect: metric.dialect,
             }),
         ),
-    ]),
-    ...Object.entries(model.metrics ?? {}).map(
-        ([name, metric]): ModelField => ({
-            name,
-            role: 'metric',
-            sql: metric.sql,
-            source: metric.sql ? toSource(metric.sql, 'metric') : null,
-            metricType: metric.type,
-        }),
-    ),
-];
+    ].map(toField);
+
+/**
+ * Problems with `dialect`: a field may be LQL or in the integration's own
+ * language, which the integration's check accepts.
+ */
+const getDialectProblems = (
+    fields: ModelField[],
+    integrationLabel: string,
+    nativeFields: LiveNativeFields | undefined,
+): string[] =>
+    fields.filter(isVendorDialect).flatMap((field): string[] => {
+        const label = `${field.role} "${field.name}"`;
+        const dialect = getYamlDialect(field);
+        if (nativeFields?.dialect !== dialect) {
+            return [
+                `${label} is in ${formatDialect(dialect)}, but ${integrationLabel} YAML is ${
+                    nativeFields ? `lql or ${nativeFields.dialect}` : 'lql only'
+                }`,
+            ];
+        }
+        if (!field.sql?.trim()) {
+            return [
+                `${label} is in ${formatDialect(dialect)}, so it needs sql`,
+            ];
+        }
+        const reason = nativeFields.check?.(field.sql);
+        return reason
+            ? [`${label} can't run on ${integrationLabel}: ${reason}`]
+            : [];
+    });
 
 const readColumn = (field: ModelField): string | undefined =>
     field.source?.kind === 'column' ? field.source.column : undefined;
@@ -192,7 +247,10 @@ const getCustomSqlProblems = (
     model: LightdashModel,
     fields: ModelField[],
 ): string[] => {
-    const custom = fields.filter(({ source }) => source?.kind !== 'column');
+    // The vendor runs fields in its own language as written
+    const custom = fields.filter(
+        (field) => field.source?.kind !== 'column' && !isVendorDialect(field),
+    );
     const dimensionNames = new Set([
         ...model.dimensions.map(({ name }) => name),
         // A date's coarser grains are fields too
@@ -332,6 +390,8 @@ export const checkLiveSourceModelYaml = ({
     table,
     current,
     joinable,
+    integrationLabel = 'This live source',
+    nativeFields,
 }: {
     yaml: string;
     /** The model's explore name, which saved charts use. */
@@ -345,6 +405,10 @@ export const checkLiveSourceModelYaml = ({
     current: LightdashModel;
     /** The explore names of the source's other models, which joins may name. */
     joinable?: string[];
+    /** The integration, as problems name it. */
+    integrationLabel?: string;
+    /** The integration's own language, when its YAML fields may use it. */
+    nativeFields?: LiveNativeFields;
 }): LightdashModel => {
     const fail = (problems: string[]): never => {
         throw new ParameterError(
@@ -393,7 +457,11 @@ export const checkLiveSourceModelYaml = ({
     const readBefore = new Set(
         currentFields.map(readColumn).filter((col) => col !== undefined),
     );
+    problems.push(
+        ...getDialectProblems(fields, integrationLabel, nativeFields),
+    );
     fields.forEach((field) => {
+        if (isVendorDialect(field)) return;
         // A column dropped upstream may stay while the replaced file read it
         getTableColumns(field.sql ?? '').forEach((column) => {
             if (!columns.has(column) && !readBefore.has(column)) {

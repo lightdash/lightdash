@@ -2,9 +2,11 @@ import {
     assertUnreachable,
     FilterOperator,
     getItemMap,
+    getLiveNativeDialect,
     ParameterError,
     QuerySourceType,
     UnexpectedServerError,
+    type ApiConnectorType,
     type ApiSourceQuery,
     type Explore,
     type FieldId,
@@ -14,7 +16,7 @@ import {
     type ResultColumns,
 } from '@lightdash/common';
 import { compileLiveMetricQuery, toLiveResult } from '../explores/build';
-import type { CompiledLiveQuery } from '../explores/definition';
+import { getLiveExplore, type CompiledLiveQuery } from '../explores/definition';
 import { refuseLiveQuery } from '../query/refuse';
 import { tooManyRowsError } from '../query/rows';
 import type { LiveQueryResult } from '../query/run';
@@ -109,6 +111,7 @@ export const toLiveFetchNode = ({
     nodeId,
     title,
     connectionUuid,
+    integration,
     compiled,
     needsEveryRow,
     narrowBy,
@@ -117,6 +120,8 @@ export const toLiveFetchNode = ({
     /** What the user calls what this fetch reads, such as the explore's label. */
     title: string;
     connectionUuid: string;
+    /** The source's integration, whose own language the request is in. */
+    integration: ApiConnectorType;
     compiled: CompiledLiveQuery;
     needsEveryRow: boolean;
     narrowBy?: string[];
@@ -126,7 +131,11 @@ export const toLiveFetchNode = ({
         nodeId,
         title,
         connectionUuid,
-        payload: { kind: 'query', query: compiled.query },
+        payload: {
+            kind: 'query',
+            query: compiled.query,
+            dialect: getLiveNativeDialect(integration),
+        },
         limit: compiled.requestLimit,
     },
     compiled,
@@ -373,6 +382,7 @@ const toDependentFetchNode = (
         nodeId: dependent.nodeId,
         title: dependent.title,
         connectionUuid: dependent.connectionUuid,
+        integration: getLiveExplore(dependent.explore).integration,
         compiled,
         needsEveryRow: true,
         narrowBy: dependent.narrowBy,

@@ -41,6 +41,11 @@ type LiveIntegrationCatalogFields<C extends ApiConnectorType> = {
     messageLabel: string;
     /** The name AI agents read and repeat. */
     agentLabel: string;
+    /**
+     * The name of the vendor's own query language, as `dialect` keys say
+     * it. Defaults to the connector's name.
+     */
+    dialect?: string;
     description: string;
     setup: LiveSourceSetupKind;
     /** Exact scope or permission names a key needs, for sources added with one. */
@@ -83,6 +88,7 @@ export const LIVE_INTEGRATION_CATALOG: {
         defaultName: 'PostHog',
         messageLabel: 'PostHog',
         agentLabel: 'PostHog',
+        dialect: 'hogql',
         description: 'Events, persons and sessions',
         setup: 'posthog',
         scopes: ['query:read', 'property_definition:read'],
@@ -264,6 +270,7 @@ export const LIVE_INTEGRATION_CATALOG: {
         defaultName: 'Salesforce',
         messageLabel: 'Salesforce',
         agentLabel: 'Salesforce',
+        dialect: 'soql',
         description: 'Opportunities, accounts, leads and contacts',
         setup: 'salesforce',
         settings: z.object({
@@ -418,6 +425,10 @@ export const getLiveIntegrationCatalogEntry = (
         getTarget: entry.getTarget as LiveIntegrationCatalogEntry['getTarget'],
     };
 };
+
+/** The name of an integration's own query language, as `dialect` keys say it. */
+export const getLiveNativeDialect = (connector: ApiConnectorType): string =>
+    LIVE_INTEGRATION_CATALOG[connector].dialect ?? connector;
 
 /** The integration's feature flag, if it has one. */
 export const getLiveSourceFeatureFlag = (connector: ApiConnectorType) =>

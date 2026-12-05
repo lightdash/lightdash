@@ -22175,6 +22175,7 @@ const models: TsoaRoute.Models = {
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                dialect: { dataType: 'string' },
                 local: {
                     dataType: 'nestedObjectLiteral',
                     nestedProperties: {
@@ -31709,6 +31710,7 @@ const models: TsoaRoute.Models = {
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                dialect: { dataType: 'string' },
                 query: { dataType: 'string', required: true },
                 kind: { dataType: 'enum', enums: ['query'], required: true },
             },

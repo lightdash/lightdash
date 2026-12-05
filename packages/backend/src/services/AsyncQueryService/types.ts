@@ -322,6 +322,13 @@ export type ExecuteAsyncApiQueryArgs = CommonAsyncQueryArgs & {
     limit?: number;
 };
 
+/** LQL sent to one live source's connection through an api query. */
+export type ExecuteAsyncApiLqlQueryArgs = CommonAsyncQueryArgs & {
+    connectionUuid: string;
+    sql: string;
+    limit?: number;
+};
+
 export type ExecuteAsyncExternalSqlQueryArgs = CommonAsyncQueryArgs & {
     sql: string;
     limit?: number;

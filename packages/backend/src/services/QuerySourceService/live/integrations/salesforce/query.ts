@@ -18,7 +18,11 @@ import {
 } from './catalog';
 import { compileSalesforceQuery } from './compile';
 import { runSalesforceQuery } from './run';
-import { salesforceRequestSchema, type SalesforceRequest } from './soql';
+import {
+    parseSalesforceExpression,
+    salesforceRequestSchema,
+    type SalesforceRequest,
+} from './soql';
 
 export const salesforceQuery: LiveQuery<
     ApiConnectorType.SALESFORCE,
@@ -35,6 +39,14 @@ export const salesforceQuery: LiveQuery<
     toError: toSalesforceError,
     // SOQL answers the whole query or it refuses: no local step
     wholeQuery: true,
+    // A YAML field in SOQL is the field, date grain or total the request reads
+    nativeFields: {
+        as: 'apiName',
+        check: (sql) =>
+            parseSalesforceExpression(sql.trim())
+                ? undefined
+                : 'SOQL fields are a field (Amount, Account.Name), a date function of one (CALENDAR_MONTH(CloseDate)) or a total of one (SUM(Amount))',
+    },
     // SOQL takes any AND/OR tree in WHERE and HAVING. Dates group by UTC
     // calendar periods.
     capabilities: {

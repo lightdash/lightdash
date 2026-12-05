@@ -2137,7 +2137,7 @@ describe('AsyncQueryService', () => {
                     }),
                     logCall: vi.fn(async () => undefined),
                 } as never,
-                payload: { kind: 'query', query: 'select 1' },
+                payload: { kind: 'query', query: 'select 1', dialect: 'hogql' },
                 limit,
             });
         };
@@ -2256,7 +2256,7 @@ describe('AsyncQueryService', () => {
                     }),
                     logCall: vi.fn(async () => undefined),
                 } as never,
-                payload: { kind: 'query', query: 'select 1' },
+                payload: { kind: 'query', query: 'select 1', dialect: 'hogql' },
             });
 
             expect(service.queryHistoryModel.update).toHaveBeenCalledWith(
@@ -14932,6 +14932,61 @@ describe('AsyncQueryService', () => {
                 );
             });
 
+            it("runs an api query's LQL on its connection's live table, governed as the SQL runner runs it", async () => {
+                const { service, executeAsyncMetricQuery, prepareSql } =
+                    setup(events);
+
+                const result = await service.executeAsyncApiLqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    connectionUuid: '03386598-7a51-45b2-b1f9-5ef55bd09016',
+                    sql: `SELECT ${events.name}_event FROM live.${events.name} GROUP BY 1`,
+                    limit: 10,
+                    context: QueryExecutionContext.API,
+                });
+
+                expect(result.queryUuid).toBe('live-query-uuid');
+                expect(prepareSql).not.toHaveBeenCalled();
+                expect(executeAsyncMetricQuery).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        metricQuery: expect.objectContaining({
+                            exploreName: events.name,
+                            limit: 10,
+                        }),
+                    }),
+                );
+            });
+
+            it("refuses an api query's LQL that reads no live table of its connection", async () => {
+                const { service, executeAsyncMetricQuery, prepareSql } =
+                    setup(events);
+                const runLql = (connectionUuid: string, sql: string) =>
+                    service.executeAsyncApiLqlQuery({
+                        account: sessionAccount,
+                        projectUuid,
+                        connectionUuid,
+                        sql,
+                        context: QueryExecutionContext.API,
+                    });
+
+                await expect(
+                    runLql(
+                        '11111111-1111-4111-8111-111111111111',
+                        `SELECT ${events.name}_event FROM live.${events.name}`,
+                    ),
+                ).rejects.toThrow(
+                    'An LQL query reads a live table of its connection',
+                );
+                await expect(
+                    runLql(
+                        '03386598-7a51-45b2-b1f9-5ef55bd09016',
+                        'SELECT event FROM events',
+                    ),
+                ).rejects.toThrow('set "dialect" to it');
+                expect(prepareSql).not.toHaveBeenCalled();
+                expect(executeAsyncMetricQuery).not.toHaveBeenCalled();
+            });
+
             it('runs on the warehouse when live.<table> is no live table', async () => {
                 const { service, executeAsyncMetricQuery, prepareSql } =
                     setup(null);
@@ -27392,7 +27447,7 @@ describe('fresh stored result read boundary', () => {
                 }),
                 logCall: vi.fn(async () => undefined),
             } as never,
-            payload: { kind: 'query', query: 'select 1' },
+            payload: { kind: 'query', query: 'select 1', dialect: 'hogql' },
         });
         const [, created] = vi
             .mocked(f.service.queryHistoryModel.create)

@@ -340,6 +340,17 @@ export type LiveQuery<
      * grid in `lql/semantics.test.ts` against what the local step means.
      */
     semantics?: LqlSemantics;
+    /**
+     * How stored YAML fields written in the vendor's own language
+     * (`dialect: hogql`) reach its request: `sql` compiles the expression
+     * into the request as written, `apiName` reads it as the field's API
+     * name. Absent, YAML fields are LQL only. `check` says why the vendor
+     * can't run an expression, when it can't.
+     */
+    nativeFields?: {
+        as: 'sql' | 'apiName';
+        check?: (sql: string) => string | undefined;
+    };
 };
 
 /**

@@ -1,4 +1,5 @@
 import {
+    ApiConnectorType,
     ForbiddenError,
     ParameterError,
     QueryExecutionContext,
@@ -16,12 +17,19 @@ const hogql =
     'SELECT toStartOfWeek(timestamp) AS week, count(DISTINCT person_id) AS wau FROM events GROUP BY week';
 
 const connectionUuid = '22222222-2222-4222-8222-222222222222';
-const liveSource = {} as MeteredLiveSource;
+const liveSource = {
+    integration: { connector: ApiConnectorType.POSTHOG, label: 'PostHog' },
+} as MeteredLiveSource;
+const lql = 'SELECT browser, COUNT(*) FROM live.posthog_events GROUP BY 1';
 
 const createSource = () => {
     const executeAsyncApiQuery = vi
         .fn()
         .mockResolvedValue({ queryUuid: 'api-query-uuid' });
+    const executeAsyncApiLqlQuery = vi.fn().mockResolvedValue({
+        queryUuid: 'lql-query-uuid',
+        cacheMetadata: { cacheHit: true },
+    });
     const getLiveSource = vi.fn().mockResolvedValue(liveSource);
     const listSchemaTables = vi.fn().mockResolvedValue([
         {
@@ -33,11 +41,15 @@ const createSource = () => {
     ]);
     return {
         source: new ApiQuerySource({
-            asyncQueryService: { executeAsyncApiQuery },
+            asyncQueryService: {
+                executeAsyncApiQuery,
+                executeAsyncApiLqlQuery,
+            },
             getLiveSource,
             listSchemaTables,
         }),
         executeAsyncApiQuery,
+        executeAsyncApiLqlQuery,
         getLiveSource,
         listSchemaTables,
     };
@@ -47,8 +59,13 @@ const apiQuery: ApiSourceQuery = {
     sourceType: QuerySourceType.API,
     nodeId: 'weekly_active_users',
     connectionUuid,
-    payload: { kind: 'query', query: hogql },
+    payload: { kind: 'query', query: hogql, dialect: 'hogql' },
     limit: 100,
+};
+
+const lqlQuery: ApiSourceQuery = {
+    ...apiQuery,
+    payload: { kind: 'query', query: lql },
 };
 
 const submitArgs = (query: ApiSourceQuery): SubmitSourceQueryArgs => ({
@@ -128,13 +145,57 @@ describe('ApiQuerySource', () => {
             projectUuid,
             connectionUuid,
             source: liveSource,
-            payload: { kind: 'query', query: hogql },
+            payload: { kind: 'query', query: hogql, dialect: 'hogql' },
             limit: 100,
             parameters: {},
             invalidateCache: false,
             context: QueryExecutionContext.AI,
             querySurface: undefined,
         });
+    });
+
+    it('runs LQL, the default dialect, as a governed live query', async () => {
+        const {
+            source,
+            executeAsyncApiQuery,
+            executeAsyncApiLqlQuery,
+            getLiveSource,
+        } = createSource();
+
+        const result = await source.submitQuery(submitArgs(lqlQuery));
+
+        expect(result).toEqual({ queryUuid: 'lql-query-uuid', cacheHit: true });
+        expect(executeAsyncApiLqlQuery).toHaveBeenCalledExactlyOnceWith({
+            account,
+            projectUuid,
+            connectionUuid,
+            sql: lql,
+            limit: 100,
+            parameters: {},
+            invalidateCache: false,
+            userAttributeOverrides: {},
+            intrinsicUserAttributeOverrides: null,
+            context: QueryExecutionContext.AI,
+            querySurface: undefined,
+        });
+        expect(getLiveSource).not.toHaveBeenCalled();
+        expect(executeAsyncApiQuery).not.toHaveBeenCalled();
+    });
+
+    it("refuses a dialect that isn't LQL or the integration's own", async () => {
+        const { source, executeAsyncApiQuery } = createSource();
+
+        await expect(
+            source.submitQuery(
+                submitArgs({
+                    ...apiQuery,
+                    payload: { kind: 'query', query: hogql, dialect: 'soql' },
+                }),
+            ),
+        ).rejects.toThrow(
+            'PostHog queries are in "lql" or "hogql", not "soql"',
+        );
+        expect(executeAsyncApiQuery).not.toHaveBeenCalled();
     });
 
     it('does not run when the connection is refused', async () => {

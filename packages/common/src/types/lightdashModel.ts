@@ -24,7 +24,12 @@ export type LightdashModelDimension = DbtColumnLightdashDimension & {
     name: string; // Required in YAML (optional in dbt because it comes from column name)
     type: NonNullable<DbtColumnLightdashDimension['type']>; // Required in YAML
     sql: string; // Required in YAML - custom SQL expression for this dimension
-    metrics?: Record<string, DbtColumnLightdashMetric>;
+    /**
+     * The language `sql` is in, on a live source model: `lql` (the default)
+     * or the integration's own, such as `hogql`, which only the vendor runs.
+     */
+    dialect?: string;
+    metrics?: Record<string, LightdashModelMetric>;
     additional_dimensions?: Record<string, LightdashModelAdditionalDimension>;
 };
 
@@ -39,10 +44,12 @@ export type LightdashModelAdditionalDimension =
     };
 
 /**
- * Metric definition in Lightdash Model
- * Reuses DbtColumnLightdashMetric directly - no changes needed
+ * Metric definition in Lightdash Model: a dbt metric, plus the language
+ * of its `sql` on a live source model (see `LightdashModelDimension`).
  */
-export type LightdashModelMetric = DbtColumnLightdashMetric;
+export type LightdashModelMetric = DbtColumnLightdashMetric & {
+    dialect?: string;
+};
 
 /**
  * Explore configuration in Lightdash Model
@@ -78,7 +85,7 @@ export type LightdashModelExplore = {
  */
 export type LightdashModel = Omit<
     DbtModelLightdashConfig,
-    'joins' | 'explores' | 'sql_from'
+    'joins' | 'explores' | 'sql_from' | 'metrics'
 > & {
     type: 'model' | 'model/v1beta' | 'model/v1';
     name: string;
@@ -94,6 +101,13 @@ export type LightdashModel = Omit<
     joins?: DbtModelJoin[]; // Reuses DbtModelJoin directly
     explores?: Record<string, LightdashModelExplore>; // Override to use RequiredFilter
     dimensions: LightdashModelDimension[]; // Required: array of dimensions with types
+    /** Model-level metrics, each optionally in a live source's own language (see `LightdashModelDimension`). */
+    metrics?: Record<
+        string,
+        NonNullable<DbtModelLightdashConfig['metrics']>[string] & {
+            dialect?: string;
+        }
+    >;
 };
 
 export type LightdashModelWithSource = LightdashModel & {

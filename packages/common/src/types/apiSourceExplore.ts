@@ -92,6 +92,12 @@ export type ApiSourceFieldRule = {
      * through the fields over them.
      */
     local?: { sql: string };
+    /**
+     * The vendor's own language a stored YAML field is written in, such as
+     * `hogql`: the vendor's query computes it, and a query that would need
+     * the local step to compute it refuses.
+     */
+    dialect?: string;
 };
 
 /** Fields the API refuses to return in the same query. */

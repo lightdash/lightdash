@@ -91,15 +91,28 @@ export const getLegacyLiveSourceName = (
     connectionUuid: string,
 ) => `${connector}_${connectionUuid.replace(/-/g, '').slice(0, 8)}`;
 
+/** LQL, the SQL Lightdash reads live tables in, governed like any live query. */
+export const LQL_DIALECT = 'lql';
+
 /**
- * What an api query asks its connector to run. Only `query` exists: a query
- * in the connector's own language, such as HogQL for PostHog. APIs without a
- * query language will add another kind rather than change this one.
+ * What an api query asks its connector to run: `query`, in the language
+ * `dialect` names. LQL (the default) reads the connection's live tables as
+ * `live.<table>` and runs governed, like the SQL runner. The integration's
+ * own language, such as `hogql` for PostHog or `soql` for Salesforce, goes
+ * to the vendor as written, bypassing Lightdash permissions.
  */
 export type ApiSourcePayload = {
     kind: 'query';
-    /** A query in the connector's language, e.g. HogQL for PostHog. */
+    /**
+     * The query, in `dialect`: LQL over `live.<table>`, or the integration's
+     * own language, e.g. HogQL for PostHog.
+     */
     query: string;
+    /**
+     * `lql` (the default), or the integration's own language: `hogql` for
+     * PostHog, `soql` for Salesforce, the connector's name for the others.
+     */
+    dialect?: string;
 };
 
 /**

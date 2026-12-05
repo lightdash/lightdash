@@ -2,10 +2,10 @@ import {
     friendlyName,
     MetricType,
     type ApiSourceMetricAggregation,
-    type DbtColumnLightdashMetric,
     type DimensionType,
     type LightdashModel,
     type LightdashModelDimension,
+    type LightdashModelMetric,
     type TimeFrames,
 } from '@lightdash/common';
 import {
@@ -18,6 +18,11 @@ import {
     type LiveExploreDefinition,
     type LiveMetricDefinition,
 } from './definition';
+import {
+    getYamlDialect,
+    isVendorDialect,
+    type LiveNativeFields,
+} from './dialect';
 import { getRequiredFieldNames } from './fields';
 
 /**
@@ -41,6 +46,9 @@ import { getRequiredFieldNames } from './fields';
  * - the table's rules (date range, size limits, columns that clash) come
  *   from the catalog, over whichever fields read their columns. The date
  *   every query filters by stays, as generated, when the YAML leaves it out
+ * - a field in the integration's own language (`dialect: hogql`) goes to
+ *   the vendor as written, and never to the local step; one in any other
+ *   language is left out (the save check refuses it)
  */
 
 type YamlField = {
@@ -51,6 +59,7 @@ type YamlField = {
     groups?: string[];
     aiHint?: string;
     hidden?: boolean;
+    dialect?: string;
 };
 
 type YamlMetric = YamlField & {
@@ -88,11 +97,13 @@ const toHint = (hint: string | string[] | undefined): string | undefined =>
 
 const toYamlMetric = (
     name: string,
-    metric: DbtColumnLightdashMetric,
+    metric: LightdashModelMetric,
     sql: string,
+    dialect: string | undefined,
 ): YamlMetric => ({
     name,
     sql,
+    dialect,
     type: metric.type,
     label: metric.label,
     description: metric.description,
@@ -105,6 +116,7 @@ const toYamlMetric = (
 const toYamlDimension = (dimension: LightdashModelDimension): YamlField => ({
     name: dimension.name,
     sql: dimension.sql,
+    dialect: dimension.dialect,
     label: dimension.label,
     description: dimension.description,
     groups: toGroups(dimension.groups, dimension.group_label),
@@ -363,11 +375,33 @@ const buildLocalFields = ({
     };
 };
 
+/**
+ * A field the vendor computes from an expression in its own language: the
+ * request reads it as written (`sql`), or as the field's API name.
+ */
+const toNativeField = <F extends YamlField>(
+    field: F,
+    nativeFields: LiveNativeFields,
+) =>
+    compact({
+        name: field.name,
+        apiName: nativeFields.as === 'apiName' ? field.sql.trim() : field.name,
+        label: field.label ?? friendlyName(field.name),
+        description: field.description,
+        filterOperators: [],
+        sql: nativeFields.as === 'sql' ? field.sql : undefined,
+        aiHint: field.aiHint,
+        groups: field.groups,
+        hidden: field.hidden || undefined,
+        dialect: nativeFields.dialect,
+    });
+
 export const buildStoredLiveExploreDefinition = ({
-    model,
+    model: storedModel,
     kind,
     table,
     generated,
+    nativeFields,
 }: {
     /** The stored model, already checked against the catalog when saved. */
     model: LightdashModel;
@@ -376,7 +410,25 @@ export const buildStoredLiveExploreDefinition = ({
     table: LiveCatalogTable;
     /** The generated definition of the same model, before edits. */
     generated: LiveExploreDefinition;
+    /** The integration's own language, when its YAML fields may use it. */
+    nativeFields?: LiveNativeFields;
 }): LiveExploreDefinition => {
+    const isNative = (field: { dialect?: string }) =>
+        nativeFields !== undefined &&
+        getYamlDialect(field) === nativeFields.dialect;
+    // Everything below reads LQL fields; the vendor's own come last
+    const model: LightdashModel = {
+        ...storedModel,
+        dimensions: storedModel.dimensions.filter(
+            (dimension) => !isVendorDialect(dimension),
+        ),
+    };
+    const nativeDimensions: LiveDimensionDefinition[] = nativeFields
+        ? storedModel.dimensions.filter(isNative).map((dimension) => ({
+              ...toNativeField(toYamlDimension(dimension), nativeFields),
+              type: dimension.type as DimensionType,
+          }))
+        : [];
     const columns = new Map(table.columns.map((col) => [col.key, col]));
     const generatedDimensions = new Map(
         generated.dimensions.map((field) => [field.name, field]),
@@ -486,16 +538,35 @@ export const buildStoredLiveExploreDefinition = ({
             : { ...dimension, timeInterval: { base, grain: grain.grain } };
     });
 
-    const yamlMetrics: YamlMetric[] = [
-        ...model.dimensions.flatMap((dimension) =>
+    const allMetrics: YamlMetric[] = [
+        ...storedModel.dimensions.flatMap((dimension) =>
             Object.entries(dimension.metrics ?? {}).map(([name, metric]) =>
-                toYamlMetric(name, metric, metric.sql ?? dimension.sql),
+                // Without SQL of its own, a metric reads the dimension's
+                toYamlMetric(
+                    name,
+                    metric,
+                    metric.sql ?? dimension.sql,
+                    metric.dialect ??
+                        (metric.sql === undefined
+                            ? dimension.dialect
+                            : undefined),
+                ),
             ),
         ),
         ...Object.entries(model.metrics ?? {}).map(([name, metric]) =>
-            toYamlMetric(name, metric, metric.sql ?? ''),
+            toYamlMetric(name, metric, metric.sql ?? '', metric.dialect),
         ),
     ];
+    const yamlMetrics = allMetrics.filter((metric) => !isVendorDialect(metric));
+    const nativeMetrics: LiveMetricDefinition[] = nativeFields
+        ? allMetrics.filter(isNative).map((metric) =>
+              compact({
+                  ...toNativeField(metric, nativeFields),
+                  type: metric.type,
+                  format: metric.format,
+              }),
+          )
+        : [];
     const columnOf = new Map(
         yamlMetrics.flatMap((metric) => {
             const key = readColumn(metric.sql);
@@ -596,8 +667,11 @@ export const buildStoredLiveExploreDefinition = ({
         claimed.add(field.column);
         return true;
     };
-    const vendorDimensions = [...dimensions, ...required].filter(isOwnColumn);
-    const ownMetrics = vendorMetrics.filter(isOwnColumn);
+    const vendorDimensions = [
+        ...[...dimensions, ...required].filter(isOwnColumn),
+        ...nativeDimensions,
+    ];
+    const ownMetrics = [...vendorMetrics.filter(isOwnColumn), ...nativeMetrics];
     const local = buildLocalFields({
         model,
         yamlMetrics,

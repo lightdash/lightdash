@@ -1,6 +1,8 @@
 import {
     assertRegisteredAccount,
     FeatureFlags,
+    getLiveNativeDialect,
+    LQL_DIALECT,
     ParameterError,
     QuerySourceType,
     type ApiSourceQuery,
@@ -36,7 +38,10 @@ export type ApiSchemaTablesResolver = (
 ) => Promise<QuerySourceSchemaTable[]>;
 
 type ApiQuerySourceArguments = {
-    asyncQueryService: Pick<AsyncQueryService, 'executeAsyncApiQuery'>;
+    asyncQueryService: Pick<
+        AsyncQueryService,
+        'executeAsyncApiQuery' | 'executeAsyncApiLqlQuery'
+    >;
     getLiveSource: LiveSourceResolver;
     listSchemaTables: ApiSchemaTablesResolver;
 };
@@ -50,7 +55,7 @@ export class ApiQuerySource implements QuerySourceClient {
         sourceType: QuerySourceType.API,
         label: 'Live source',
         description:
-            'A query sent live to an external API when the pipeline runs, through one of the project\'s API connections named by connectionUuid. A PostHog connection takes {"kind": "query", "query": "<HogQL>"}: HogQL is ClickHouse SQL over PostHog tables such as events, persons and sessions. Name every column with AS using letters, digits and underscores. Results are capped at limit rows and PostHog stops queries after 10 seconds. Api queries read no other results; join them with a referencing duckdb query.',
+            'A query sent live to an external API when the pipeline runs, through one of the project\'s API connections named by connectionUuid. {"kind": "query", "query": "<LQL>"} reads the connection\'s live tables as live.<table>, governed like any live query. {"kind": "query", "dialect": "hogql", "query": "<HogQL>"} sends a query in the integration\'s own language (hogql for PostHog, soql for Salesforce) as written, bypassing Lightdash permissions: HogQL is ClickHouse SQL over PostHog tables such as events, persons and sessions; name every column with AS using letters, digits and underscores. Results are capped at limit rows and PostHog stops queries after 10 seconds. Api queries read no other results; join them with a referencing duckdb query.',
     };
 
     readonly supportsPivot = false;
@@ -105,15 +110,45 @@ export class ApiQuerySource implements QuerySourceClient {
         query,
         parameters,
         invalidateCache,
+        userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
     }: SubmitSourceQueryArgs): Promise<SourceQuerySubmissionResult> {
         const sourceQuery = ApiQuerySource.assertSourceQuery(query);
         assertRegisteredAccount(account);
+        const dialect = (
+            sourceQuery.payload.dialect ?? LQL_DIALECT
+        ).toLowerCase();
+        if (dialect === LQL_DIALECT) {
+            // Governed like the SQL runner: the user's access to the
+            // explore decides what it reads
+            const { queryUuid, cacheMetadata } =
+                await this.asyncQueryService.executeAsyncApiLqlQuery({
+                    account,
+                    projectUuid,
+                    connectionUuid: sourceQuery.connectionUuid,
+                    sql: sourceQuery.payload.query,
+                    limit: sourceQuery.limit,
+                    parameters,
+                    invalidateCache,
+                    userAttributeOverrides,
+                    intrinsicUserAttributeOverrides,
+                    context,
+                    querySurface,
+                });
+            return { queryUuid, cacheHit: cacheMetadata.cacheHit };
+        }
         const source = await this.getLiveSource(
             account,
             projectUuid,
             sourceQuery.connectionUuid,
             context,
         );
+        const native = getLiveNativeDialect(source.integration.connector);
+        if (dialect !== native) {
+            throw new ParameterError(
+                `${source.integration.label} queries are in "${LQL_DIALECT}" or "${native}", not "${dialect}"`,
+            );
+        }
         const { queryUuid } = await this.asyncQueryService.executeAsyncApiQuery(
             {
                 account,

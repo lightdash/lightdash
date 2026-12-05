@@ -133,6 +133,7 @@ import {
     getMissingUpstreamFields,
 } from '../../../services/QuerySourceService/live/explores/check';
 import { type LiveExploreDefinition } from '../../../services/QuerySourceService/live/explores/definition';
+import { getLiveNativeFields } from '../../../services/QuerySourceService/live/explores/dialect';
 import { diffLiveSourceModelFiles } from '../../../services/QuerySourceService/live/explores/diff';
 import {
     applyLiveSourceExploreChanges,
@@ -2679,6 +2680,7 @@ export class ExternalConnectionService extends BaseService {
         ]);
         return {
             sourceName,
+            connector: apiSource.connector,
             ...ExternalConnectionService.toLiveSourceModelFiles({
                 connector: apiSource.connector,
                 sourceName,
@@ -2929,6 +2931,8 @@ export class ExternalConnectionService extends BaseService {
             joinable: files.generated
                 .filter((each) => each.model !== model)
                 .map(({ exploreName }) => exploreName),
+            integrationLabel: getLiveIntegration(files.connector).label,
+            nativeFields: getLiveNativeFields(files.connector),
         });
         const lastEdit: LiveSourceFieldEditor = {
             userUuid: account.user.id,

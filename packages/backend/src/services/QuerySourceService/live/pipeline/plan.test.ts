@@ -79,7 +79,11 @@ describe('planLiveQuery', () => {
                         nodeId: 'vendor',
                         title: ADS.label,
                         connectionUuid: CONNECTION_UUID,
-                        payload: { kind: 'query', query: compiled.query },
+                        payload: {
+                            kind: 'query',
+                            query: compiled.query,
+                            dialect: 'google_ads',
+                        },
                         limit: compiled.requestLimit,
                     },
                     compiled,

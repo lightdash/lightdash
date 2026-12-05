@@ -13,6 +13,7 @@ import {
     isMetric,
     JoinRelationship,
     MetricType,
+    ParameterError,
     UnexpectedServerError,
     type CompiledDimension,
     type CompiledExploreJoin,
@@ -28,6 +29,7 @@ import {
 } from '@lightdash/common';
 import { compileLiveMetricQuery, toResultColumnType } from '../explores/build';
 import { assertLiveQuery, getLiveExplore } from '../explores/definition';
+import { formatDialect } from '../explores/dialect';
 import { refuseLiveQuery } from '../query/refuse';
 import { getLiveIntegration } from '../registry';
 import { isLiveRowFilterOperator, type LiveRowFilter } from './filter';
@@ -348,6 +350,7 @@ const planRowMetrics = ({
                 nodeId: VENDOR_NODE_ID,
                 title: explore.label,
                 connectionUuid: apiSource.connectionUuid,
+                integration: apiSource.integration,
                 compiled: compileLiveMetricQuery({
                     explore,
                     metricQuery: fetchQuery,
@@ -450,6 +453,7 @@ const planLocalBins = ({
                 nodeId: VENDOR_NODE_ID,
                 title: explore.label,
                 connectionUuid: apiSource.connectionUuid,
+                integration: apiSource.integration,
                 compiled: compileLiveMetricQuery({
                     explore,
                     metricQuery: fetchQuery,
@@ -747,6 +751,7 @@ const toRecordsJoinFetches = ({
                 nodeId: VENDOR_NODE_ID,
                 title: getTableLabel(explore, explore.baseTable),
                 connectionUuid: apiSource.connectionUuid,
+                integration: apiSource.integration,
                 compiled: compileLiveMetricQuery({
                     explore: toTableExplore(explore, explore.baseTable),
                     metricQuery: toFetchQuery(
@@ -1104,6 +1109,7 @@ const planReportsJoins = ({
                 nodeId: VENDOR_NODE_ID,
                 title: getTableLabel(explore, base.table),
                 connectionUuid: apiSource.connectionUuid,
+                integration: apiSource.integration,
                 compiled: compileLiveMetricQuery({
                     explore: base.explore,
                     metricQuery: base.fetchQuery,
@@ -1490,6 +1496,7 @@ const planLocalFields = ({
                 nodeId: VENDOR_NODE_ID,
                 title: explore.label,
                 connectionUuid: apiSource.connectionUuid,
+                integration: apiSource.integration,
                 compiled: compileLiveMetricQuery({
                     explore,
                     metricQuery: fetchQuery,
@@ -1540,6 +1547,7 @@ const planLocalRows = ({
                 nodeId: VENDOR_NODE_ID,
                 title: explore.label,
                 connectionUuid: apiSource.connectionUuid,
+                integration: apiSource.integration,
                 compiled,
                 needsEveryRow: true,
                 narrowBy: getNarrowingFields(
@@ -1583,6 +1591,7 @@ const planPassThrough = ({
             nodeId: VENDOR_NODE_ID,
             title: explore.label,
             connectionUuid: getLiveExplore(explore).connectionUuid,
+            integration: getLiveExplore(explore).integration,
             compiled: compileLiveMetricQuery({
                 explore,
                 metricQuery,
@@ -1697,6 +1706,7 @@ const planQuery = ({
                 nodeId: VENDOR_NODE_ID,
                 title: explore.label,
                 connectionUuid: getLiveExplore(explore).connectionUuid,
+                integration: getLiveExplore(explore).integration,
                 compiled,
                 // The pass-through step returns the fetch as the vendor sent it
                 needsEveryRow: false,
@@ -1710,13 +1720,89 @@ const planQuery = ({
     };
 };
 
-/** `planQuery`, with the filters its fetch couldn't apply run by the local step. */
+/** The metrics a query reads that stored YAML wrote in the vendor's language. */
+const getVendorDialectMetrics = (
+    explore: Explore,
+    metricQuery: MetricQuery,
+): { fieldId: FieldId; dialect: string }[] => {
+    const { fields } = getLiveExplore(explore);
+    return unique([
+        ...metricQuery.metrics,
+        ...getFilterFieldIds(metricQuery.filters.metrics),
+    ]).flatMap((fieldId) => {
+        const dialect = Object.hasOwn(fields, fieldId)
+            ? fields[fieldId].dialect
+            : undefined;
+        return dialect ? [{ fieldId, dialect }] : [];
+    });
+};
+
+/**
+ * A metric written in the vendor's own language only the vendor computes:
+ * a plan whose local step would regroup it refuses, naming it.
+ */
+const refuseVendorDialectMetric = (
+    explore: Explore,
+    { fieldId, dialect }: { fieldId: FieldId; dialect: string },
+) => {
+    const item = getItemMap(explore)[fieldId];
+    const label = item ? getItemLabelWithoutTableName(item) : fieldId;
+    const integration = getLiveIntegration(
+        getLiveExplore(explore).integration,
+    ).label;
+    return refuseLiveQuery(
+        'live_source.refused.custom_sql',
+        `${label} is written in ${formatDialect(dialect)}, so only ${integration} can compute it, and this query needs Lightdash to compute it from ${integration}'s rows. Remove ${label} or the fields that split the query, or write ${label} in LQL.`,
+    );
+};
+
+/**
+ * `planQuery`, with the filters its fetch couldn't apply run by the local
+ * step. A metric in the vendor's own language refuses when the local step
+ * would compute it.
+ */
 export const planLiveQuery = (args: {
     explore: Explore;
     metricQuery: MetricQuery;
     timezone: string;
     now: Date;
-}): LivePipeline => withFetchFilters(args.explore, planQuery(args));
+}): LivePipeline => {
+    const vendorMetrics = getVendorDialectMetrics(
+        args.explore,
+        args.metricQuery,
+    );
+    if (vendorMetrics.length === 0) {
+        return withFetchFilters(args.explore, planQuery(args));
+    }
+    const pipeline = (() => {
+        try {
+            return withFetchFilters(args.explore, planQuery(args));
+        } catch (error) {
+            // The local step can't regroup the vendor's value: say why
+            if (
+                error instanceof ParameterError &&
+                error.data?.liveSourceErrorCode ===
+                    'live_source.refused.non_additive'
+            ) {
+                throw refuseVendorDialectMetric(args.explore, vendorMetrics[0]);
+            }
+            throw error;
+        }
+    })();
+    const { local } = pipeline;
+    const computed =
+        local.kind === 'regroup'
+            ? vendorMetrics.find(({ fieldId }) =>
+                  local.metrics.some(
+                      (metric) =>
+                          metric.fieldId === fieldId &&
+                          metric.combine !== 'only',
+                  ),
+              )
+            : undefined;
+    if (computed) throw refuseVendorDialectMetric(args.explore, computed);
+    return pipeline;
+};
 
 /** The one fetch of a plan the async query path runs as a single api call. */
 export const getSingleLiveFetch = ({

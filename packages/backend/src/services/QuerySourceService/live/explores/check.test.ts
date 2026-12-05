@@ -8,6 +8,7 @@ import { parse, stringify } from 'yaml';
 import { connectLiveSource } from '../liveSource.mock';
 import { getLiveIntegration } from '../registry';
 import { checkLiveSourceModelYaml, getMissingUpstreamFields } from './check';
+import { getLiveNativeFields } from './dialect';
 import { getLiveFieldEditKey, type LiveSourceFieldEdits } from './fields';
 import { answerBy, LIVE_SOURCES } from './liveSources.fixtures';
 import { getLiveSourceCatalog, getLiveSourceModels } from './source';
@@ -57,6 +58,8 @@ const refreshed = async (sourceLabel: string) => {
                 kind: catalog.kind,
                 table,
                 current,
+                integrationLabel: getLiveIntegration(connector).label,
+                nativeFields: getLiveNativeFields(connector),
             });
         return { file, table, current, check };
     });
@@ -192,6 +195,87 @@ describe('live source model YAML save check', () => {
                     },
                 } as LightdashModel['metrics'],
             })),
+        ).not.toThrow();
+    });
+
+    it("saves fields in the integration's own language, which only the vendor runs", async () => {
+        const { check } = await firstFile('PostHog');
+        expect(() =>
+            check((model) => ({
+                ...model,
+                dimensions: [
+                    ...model.dimensions,
+                    {
+                        name: 'browser_family',
+                        type: 'string',
+                        dialect: 'hogql',
+                        // Reads no catalog column, so no column check applies
+                        sql: 'lower(${TABLE}.properties.$browser)',
+                    },
+                ] as LightdashModel['dimensions'],
+                metrics: {
+                    ...model.metrics,
+                    p90_duration: {
+                        type: 'number',
+                        dialect: 'HogQL',
+                        sql: 'quantile(0.9)(properties.$session_duration)',
+                    },
+                } as LightdashModel['metrics'],
+            })),
+        ).not.toThrow();
+    });
+
+    it("refuses a language the integration doesn't run, and SOQL it can't read", async () => {
+        const posthog = await firstFile('PostHog');
+        expect(
+            problemOf(() =>
+                posthog.check(
+                    withMetric('opportunities', {
+                        type: 'sum',
+                        dialect: 'soql',
+                        sql: 'SUM(Amount)',
+                    }),
+                ),
+            ),
+        ).toContain(
+            'metric "opportunities" is in SOQL, but PostHog YAML is lql or hogql',
+        );
+        const ga4 = await firstFile('Google Analytics');
+        expect(
+            problemOf(() =>
+                ga4.check(
+                    withMetric('visits', {
+                        type: 'sum',
+                        dialect: 'ga4',
+                        sql: 'sessions',
+                    }),
+                ),
+            ),
+        ).toContain(
+            'metric "visits" is in ga4, but Google Analytics YAML is lql only',
+        );
+        const salesforce = await firstFile('Salesforce');
+        expect(
+            problemOf(() =>
+                salesforce.check(
+                    withMetric('median_amount', {
+                        type: 'number',
+                        dialect: 'soql',
+                        sql: 'MEDIAN(Amount) + 1',
+                    }),
+                ),
+            ),
+        ).toContain(
+            'metric "median_amount" can\'t run on Salesforce: SOQL fields are a field',
+        );
+        expect(() =>
+            salesforce.check(
+                withMetric('total_amount', {
+                    type: 'sum',
+                    dialect: 'soql',
+                    sql: 'SUM(Amount)',
+                }),
+            ),
         ).not.toThrow();
     });
 

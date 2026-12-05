@@ -23385,6 +23385,10 @@
             },
             "ApiSourceFieldRule": {
                 "properties": {
+                    "dialect": {
+                        "type": "string",
+                        "description": "The vendor's own language a stored YAML field is written in, such as\n`hogql`: the vendor's query computes it, and a query that would need\nthe local step to compute it refuses."
+                    },
                     "local": {
                         "properties": {
                             "sql": {
@@ -33642,9 +33646,13 @@
             },
             "ApiSourcePayload": {
                 "properties": {
+                    "dialect": {
+                        "type": "string",
+                        "description": "`lql` (the default), or the integration's own language: `hogql` for\nPostHog, `soql` for Salesforce, the connector's name for the others."
+                    },
                     "query": {
                         "type": "string",
-                        "description": "A query in the connector's language, e.g. HogQL for PostHog."
+                        "description": "The query, in `dialect`: LQL over `live.<table>`, or the integration's\nown language, e.g. HogQL for PostHog."
                     },
                     "kind": {
                         "type": "string",
@@ -33654,7 +33662,7 @@
                 },
                 "required": ["query", "kind"],
                 "type": "object",
-                "description": "What an api query asks its connector to run. Only `query` exists: a query\nin the connector's own language, such as HogQL for PostHog. APIs without a\nquery language will add another kind rather than change this one."
+                "description": "What an api query asks its connector to run: `query`, in the language\n`dialect` names. LQL (the default) reads the connection's live tables as\n`live.<table>` and runs governed, like the SQL runner. The integration's\nown language, such as `hogql` for PostHog or `soql` for Salesforce, goes\nto the vendor as written, bypassing Lightdash permissions."
             },
             "ExecuteAsyncApiQueryRequestParams": {
                 "allOf": [

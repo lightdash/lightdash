@@ -34,6 +34,7 @@ import {
     type LiveExploreDefinition,
     type LivePeriodFormat,
 } from './definition';
+import { getLiveNativeFields, type LiveNativeFields } from './dialect';
 import {
     applyLiveSourceFieldEdits,
     getLiveExploreEdit,
@@ -321,10 +322,12 @@ const getStoredLiveModel = ({
     storedModels,
     catalog,
     model,
+    nativeFields,
 }: {
     storedModels: LiveSourceStoredModels;
     catalog: LiveCatalog | undefined;
     model: LiveSourceModel;
+    nativeFields: LiveNativeFields | undefined;
 }) => {
     const saved = Object.hasOwn(storedModels, model.name)
         ? storedModels[model.name]
@@ -342,6 +345,7 @@ const getStoredLiveModel = ({
             kind: catalog.kind,
             table,
             generated: model.definition,
+            nativeFields,
         }),
         aiHints: getStoredLiveModelHints(parsed),
         joins: parsed.joins ?? [],
@@ -445,6 +449,7 @@ export const buildLiveExplores = ({
     const catalog = models.some(({ name }) => Object.hasOwn(storedModels, name))
         ? getLiveSourceCatalog(connector, state)
         : undefined;
+    const nativeFields = catalog ? getLiveNativeFields(connector) : undefined;
     const joinsByExplore = new Map<string, DbtModelJoin[]>();
     const explores = models.map((model) => {
         // A deploy rebuilds a source whose code output changed
@@ -456,6 +461,7 @@ export const buildLiveExplores = ({
             storedModels,
             catalog,
             model,
+            nativeFields,
         });
         if (stored) {
             if (stored.joins.length > 0) {

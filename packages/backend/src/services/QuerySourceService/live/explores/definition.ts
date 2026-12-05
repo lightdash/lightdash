@@ -63,6 +63,12 @@ type ApiSourceFieldDefinition = {
      * runs Lightdash SQL, whose query then computes it.
      */
     local?: { sql: string };
+    /**
+     * Stored YAML wrote the field in the vendor's own language, such as
+     * `hogql`: the vendor computes it from `sql` (or reads it as `apiName`),
+     * and a query that needs the local step to compute it refuses.
+     */
+    dialect?: string;
 };
 
 export type LiveDimensionDefinition = ApiSourceFieldDefinition & {
@@ -182,6 +188,39 @@ const toVendorComposedFields = (
     };
 };
 
+/**
+ * Fields in the vendor's own language filter with the operators the
+ * vendor takes for their type, as any field it computes does.
+ */
+const withNativeFieldOperators = (
+    definition: LiveExploreDefinition,
+    { filters }: LiveCapabilities,
+): LiveExploreDefinition => {
+    const withOperators = <F extends ApiSourceFieldDefinition>(
+        field: F,
+        operators: FilterOperator[] | undefined,
+    ): F =>
+        field.dialect && field.filterOperators.length === 0
+            ? { ...field, filterOperators: operators ?? [] }
+            : field;
+    if (
+        ![...definition.dimensions, ...definition.metrics].some(
+            ({ dialect }) => dialect,
+        )
+    ) {
+        return definition;
+    }
+    return {
+        ...definition,
+        dimensions: definition.dimensions.map((dimension) =>
+            withOperators(dimension, filters.operators[dimension.type]),
+        ),
+        metrics: definition.metrics.map((metric) =>
+            withOperators(metric, filters.operators.metric),
+        ),
+    };
+};
+
 const buildExplore = ({
     definition,
     exploreName,
@@ -284,6 +323,7 @@ const buildExplore = ({
             ? { missingUpstream: field.missingUpstream }
             : {}),
         ...(field.local ? { local: field.local } : {}),
+        ...(field.dialect ? { dialect: field.dialect } : {}),
     });
 
     const explore = new ExploreCompiler(warehouseSqlBuilder).compileExplore({
@@ -388,17 +428,24 @@ export const buildLiveExplore = ({
     /** Composed fields' SQL in the vendor's dialect; see `toVendorComposedFields`. */
     vendorSql?: Record<string, string | null>;
 }): Explore => {
+    const base = {
+        ...args,
+        definition: withNativeFieldOperators(
+            args.definition,
+            args.capabilities,
+        ),
+    };
     const definition = toVendorComposedFields(
-        args.definition,
+        base.definition,
         args.capabilities,
         vendorSql,
     );
-    if (definition === args.definition) return buildExplore(args);
+    if (definition === base.definition) return buildExplore(base);
     try {
-        return buildExplore({ ...args, definition });
+        return buildExplore({ ...base, definition });
     } catch (error) {
         if (!(error instanceof CompileError)) throw error;
-        return buildExplore(args);
+        return buildExplore(base);
     }
 };
 

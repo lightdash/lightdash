@@ -71,6 +71,7 @@ import {
     getFieldsFromMetricQuery,
     getItemId,
     getItemMap,
+    getLiveNativeDialect,
     getLiveSourceErrorOrigin,
     getMergeColumnTotals,
     getMetricOverridesWithPopInheritance,
@@ -108,6 +109,7 @@ import {
     KnexPaginatedData,
     LightdashError,
     LiveExploreSwitchedOffError,
+    LQL_DIALECT,
     MAX_RESULTS_CACHE_INVALIDATION_EXPLORES,
     MAX_RESULTS_CACHE_TTL_SECONDS,
     MergeQuery,
@@ -607,6 +609,7 @@ import {
     type DuckdbQueryPlan,
     type DuckdbQueryPlanComposer,
     type DuckdbQueryReferences,
+    type ExecuteAsyncApiLqlQueryArgs,
     type ExecuteAsyncApiQueryArgs,
     type ExecuteAsyncComposeSqlQueryArgs,
     type ExecuteAsyncDashboardChartQueryArgs,
@@ -13246,6 +13249,14 @@ export class AsyncQueryService extends ProjectService {
     }: ExecuteAsyncApiQueryArgs): Promise<{ queryUuid: string }> {
         assertIsAccountWithOrg(account);
         this.getLiveSourceResolver();
+        const nativeDialect = getLiveNativeDialect(
+            source.integration.connector,
+        );
+        if ((payload.dialect ?? LQL_DIALECT).toLowerCase() !== nativeDialect) {
+            throw new ParameterError(
+                `A native ${source.integration.label} query is in "${nativeDialect}"`,
+            );
+        }
 
         const { organizationUuid } =
             await this.projectModel.getSummary(projectUuid);
@@ -13307,6 +13318,39 @@ export class AsyncQueryService extends ProjectService {
             }),
         });
         return { queryUuid };
+    }
+
+    /**
+     * Runs LQL an api query sends to one live source: SQL over that
+     * source's live tables (`live.<table>`), checked and governed exactly
+     * as the SQL runner runs it. SQL reading anything else refuses, so it
+     * never reaches the warehouse.
+     */
+    async executeAsyncApiLqlQuery({
+        connectionUuid,
+        ...args
+    }: ExecuteAsyncApiLqlQueryArgs): Promise<ApiExecuteAsyncSqlQueryResults> {
+        const exploreName = await this.findLiveSqlExploreName(
+            args.projectUuid,
+            args.sql,
+        );
+        const explore = exploreName
+            ? await this.projectModel.getExploreFromCache(
+                  args.projectUuid,
+                  exploreName,
+              )
+            : null;
+        if (
+            !explore ||
+            isExploreError(explore) ||
+            explore.apiSource?.connectionUuid !== connectionUuid
+        ) {
+            throw refuseLiveQuery(
+                'live_source.refused.sql',
+                `An LQL query reads a live table of its connection as ${LIVE_SQL_SCHEMA}.<table>. To send a query in the integration's own language, set "dialect" to it.`,
+            );
+        }
+        return this.executeAsyncSqlQuery(args);
     }
 
     /**

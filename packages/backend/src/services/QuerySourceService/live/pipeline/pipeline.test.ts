@@ -79,6 +79,7 @@ const handBuilt = (query: MetricQuery): LivePipeline => ({
             title: 'Ad performance',
             needsEveryRow: false,
             connectionUuid: CONNECTION_UUID,
+            integration: ApiConnectorType.GOOGLE_ADS,
             compiled: compile(query),
         }),
     ],
@@ -100,7 +101,11 @@ describe('live pipeline', () => {
             nodeId: 'vendor',
             title: 'Ad performance',
             connectionUuid: CONNECTION_UUID,
-            payload: { kind: 'query', query: fetch.compiled.query },
+            payload: {
+                kind: 'query',
+                query: fetch.compiled.query,
+                dialect: 'google_ads',
+            },
             limit: fetch.compiled.requestLimit,
         });
     });
@@ -178,6 +183,7 @@ describe('live pipeline', () => {
                     title: 'Campaigns',
                     needsEveryRow: true,
                     connectionUuid: CONNECTION_UUID,
+                    integration: ApiConnectorType.GOOGLE_ADS,
                     compiled: compile(metricQuery()),
                 }),
                 toLiveFetchNode({
@@ -185,6 +191,7 @@ describe('live pipeline', () => {
                     title: 'Ad performance',
                     needsEveryRow: performanceNeedsEveryRow,
                     connectionUuid: CONNECTION_UUID,
+                    integration: ApiConnectorType.GOOGLE_ADS,
                     compiled: compile(metricQuery()),
                 }),
             ],

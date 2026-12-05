@@ -299,6 +299,7 @@ describe('a regroup local step', () => {
                 nodeId: 'vendor',
                 title: 'Performance',
                 connectionUuid: 'c1',
+                integration: ApiConnectorType.GOOGLE_ADS,
                 compiled,
                 needsEveryRow,
             }),

@@ -101,4 +101,6 @@ export const postHogQuery: LiveQuery<ApiConnectorType.POSTHOG, string> = {
         weekStart: 'sunday',
         nullOrder: { ascending: 'last', descending: 'last' },
     },
+    // A YAML field in HogQL compiles into the query as written
+    nativeFields: { as: 'sql' },
 };
