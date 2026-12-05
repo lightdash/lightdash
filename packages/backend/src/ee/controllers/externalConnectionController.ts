@@ -13,8 +13,10 @@ import {
     type ApiLiveSourceAccessResponse,
     type ApiLiveSourceContentUsageResponse,
     type ApiLiveSourceFieldsResponse,
+    type ApiLiveSourceModelHistoryResponse,
     type ApiLiveSourceModelResponse,
     type ApiLiveSourceModelsResponse,
+    type ApiLiveSourceRefreshesResponse,
     type ApiLiveSourceRefreshResponse,
     type ApiProposeExternalConnectionConfigRequest,
     type ApiProposeExternalConnectionConfigResponse,
@@ -548,6 +550,62 @@ export class ExternalConnectionController extends BaseController {
         return {
             status: 'ok',
             results: await this.getService().getLiveSourceModelFiles(
+                req.account,
+                projectUuid,
+                connectionUuid,
+            ),
+        };
+    }
+
+    /**
+     * The changes to one explore's model YAML of a live source, newest
+     * first: each Refresh that changed it, and each edit, reset and
+     * upload. Needs the same access as editing the source.
+     * @summary Get the history of a live source explore's model YAML
+     */
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @SuccessResponse('200', 'Success')
+    @Get('external-connections/{connectionUuid}/models/{model}/history')
+    @OperationId('getLiveSourceModelHistory')
+    async getLiveSourceModelHistory(
+        @Request() req: express.Request,
+        @Path() projectUuid: string,
+        @Path() connectionUuid: string,
+        @Path() model: string,
+    ): Promise<ApiLiveSourceModelHistoryResponse> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        return {
+            status: 'ok',
+            results: await this.getService().getLiveSourceModelHistory(
+                req.account,
+                projectUuid,
+                connectionUuid,
+                model,
+            ),
+        };
+    }
+
+    /**
+     * The Refreshes that found the live source's catalog changed upstream,
+     * newest first, with the tables and columns each found new, gone or
+     * different. Needs the same access as editing the source.
+     * @summary List a live source's Refreshes that changed its catalog
+     */
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @SuccessResponse('200', 'Success')
+    @Get('external-connections/{connectionUuid}/refreshes')
+    @OperationId('getLiveSourceRefreshes')
+    async getLiveSourceRefreshes(
+        @Request() req: express.Request,
+        @Path() projectUuid: string,
+        @Path() connectionUuid: string,
+    ): Promise<ApiLiveSourceRefreshesResponse> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        return {
+            status: 'ok',
+            results: await this.getService().getLiveSourceRefreshes(
                 req.account,
                 projectUuid,
                 connectionUuid,

@@ -72,13 +72,16 @@ import {
     type LightdashModel,
     type LiveSourceAccess,
     type LiveSourceAccessRule,
+    type LiveSourceCatalogChangeImpact,
     type LiveSourceContentUsage,
     type LiveSourceExploreChange,
     type LiveSourceExploreFields,
     type LiveSourceFieldChange,
     type LiveSourceFieldEditor,
     type LiveSourceFields,
+    type LiveSourceModelChange,
     type LiveSourceModelFile,
+    type LiveSourceRefresh,
     type LiveSourceRefreshSummary,
     type LiveSourceStoredModelFile,
     type QuerySourceSchemaTable,
@@ -112,6 +115,7 @@ import {
     type LiveTransport,
     type MeteredLiveSource,
 } from '../../../services/QuerySourceService/live/calls';
+import { diffLiveCatalogs } from '../../../services/QuerySourceService/live/catalog/diff';
 import {
     buildLiveExplores,
     describeLiveTarget,
@@ -126,6 +130,7 @@ import {
     getMissingUpstreamFields,
 } from '../../../services/QuerySourceService/live/explores/check';
 import { type LiveExploreDefinition } from '../../../services/QuerySourceService/live/explores/definition';
+import { diffLiveSourceModelFiles } from '../../../services/QuerySourceService/live/explores/diff';
 import {
     applyLiveSourceExploreChanges,
     applyLiveSourceFieldChanges,
@@ -149,6 +154,7 @@ import {
     type LiveSourceFieldState,
     type LiveSourceModel,
 } from '../../../services/QuerySourceService/live/explores/source';
+import { type LiveSourceStoredModels } from '../../../services/QuerySourceService/live/explores/stored';
 import { renderLiveSourceModels } from '../../../services/QuerySourceService/live/explores/yaml';
 import {
     extendLiveModel,
@@ -186,6 +192,7 @@ import {
     normalizeCredentialUrlOrigin,
 } from '../../../utils/credentialDestination';
 import type { EncryptionUtil } from '../../../utils/EncryptionUtil/EncryptionUtil';
+import { runWithConcurrency } from '../../../utils/runWithConcurrency';
 import {
     getSecureFetchTimeoutMs,
     SECURE_FETCH_HARD_MAX_TIMEOUT_MS,
@@ -398,7 +405,11 @@ const EMPTY_REFRESH_SUMMARY: LiveSourceRefreshSummary = {
     removedExplores: [],
     addedFields: {},
     removedFields: {},
+    changes: [],
 };
+
+/** The most fields of one Refresh whose saved content is looked up. */
+const MAX_REFRESH_USAGE_FIELDS = 50;
 
 /** A Google sign-in that can read several properties, waiting for the admin to pick one. */
 export type PendingGoogleLiveSource = {
@@ -2257,14 +2268,145 @@ export class ExternalConnectionService extends BaseService {
             apiSource,
         );
         // A source never refreshed has nothing to compare with
-        return !hasLiveRefresh(previous) || !scanned
-            ? EMPTY_REFRESH_SUMMARY
-            : getLiveRefreshSummary({
-                  previous: getLiveSourceModels(connector, previous),
-                  next: getLiveSourceModels(connector, current),
-                  toExploreName: (model) =>
-                      getLiveExploreName(sourceName, model),
-              });
+        if (!hasLiveRefresh(previous) || !scanned) {
+            return EMPTY_REFRESH_SUMMARY;
+        }
+        return {
+            ...getLiveRefreshSummary({
+                previous: getLiveSourceModels(connector, previous),
+                next: getLiveSourceModels(connector, current),
+                toExploreName: (model) => getLiveExploreName(sourceName, model),
+            }),
+            changes: await this.recordLiveRefreshChanges(account, connection, {
+                sourceName,
+                previous,
+                current,
+            }).catch((error) => {
+                // The explores are rebuilt already; only the diff is lost
+                this.logger.warn(
+                    `Live source ${externalConnectionUuid} refreshed without a model diff: ${getErrorMessage(error)}`,
+                );
+                return [];
+            }),
+        };
+    }
+
+    /**
+     * What a Refresh found changed upstream: catalog tables and columns new,
+     * gone or different, each with the models over it and the saved content
+     * its removed, redefined or newly missing fields are used by. Records
+     * the catalog diff, and each generated model's new YAML in its history.
+     * Saved YAML stays as it is; only its missing fields show. Throws when
+     * a state's YAML can't render, as a source stored before catalogs can't
+     * before its first Refresh.
+     */
+    private async recordLiveRefreshChanges(
+        account: RegisteredAccount,
+        connection: ExternalConnection,
+        {
+            sourceName,
+            previous,
+            current,
+        }: {
+            sourceName: string;
+            previous: LiveSourceFieldState;
+            current: LiveSourceFieldState;
+        },
+    ): Promise<LiveSourceCatalogChangeImpact[]> {
+        const { externalConnectionUuid, projectUuid } = connection;
+        const { connector } =
+            ExternalConnectionService.getLiveSourceSettings(connection);
+        const catalogChanges = diffLiveCatalogs(
+            getLiveSourceCatalog(connector, previous),
+            getLiveSourceCatalog(connector, current),
+        );
+        if (catalogChanges.length === 0) return [];
+        const stored =
+            await this.externalConnectionModel.getLiveSourceStoredModels(
+                externalConnectionUuid,
+            );
+        const toFiles = (state: LiveSourceFieldState) => {
+            const { generated, toFile } =
+                ExternalConnectionService.toLiveSourceModelFiles({
+                    connector,
+                    sourceName,
+                    state,
+                    stored,
+                });
+            return generated.map(toFile);
+        };
+        const modelDiff = diffLiveSourceModelFiles(
+            toFiles(previous),
+            toFiles(current),
+        );
+        const refreshUuid =
+            await this.externalConnectionModel.recordLiveSourceRefresh({
+                externalConnectionUuid,
+                userUuid: account.user.id,
+                changes: catalogChanges,
+            });
+        await this.externalConnectionModel.recordLiveSourceModelChanges({
+            externalConnectionUuid,
+            source: 'refresh',
+            userUuid: account.user.id,
+            changeSetUuid: refreshUuid,
+            changes: modelDiff,
+        });
+        const looked = modelDiff
+            .flatMap(({ exploreName, fields }) =>
+                fields.map(({ fieldId }) => ({ exploreName, fieldId })),
+            )
+            .slice(0, MAX_REFRESH_USAGE_FIELDS);
+        const usage = await runWithConcurrency(
+            looked,
+            4,
+            ({ exploreName, fieldId }) =>
+                this.findLiveContentUsage(
+                    account,
+                    projectUuid,
+                    exploreName,
+                    fieldId,
+                ),
+        );
+        const usageById = new Map(
+            looked.map(({ fieldId }, index) => [fieldId, usage[index]]),
+        );
+        const models = modelDiff.map(
+            ({ table, saved, contentBefore, contentAfter, ...model }) => ({
+                table,
+                model: model.model,
+                exploreName: model.exploreName,
+                saved,
+                // Saved YAML is kept as it is, so there's no YAML to compare
+                contentBefore: saved ? null : contentBefore,
+                contentAfter: saved ? null : contentAfter,
+                fields: model.fields.map((field) => ({
+                    ...field,
+                    usage: usageById.get(field.fieldId) ?? null,
+                })),
+            }),
+        );
+        return catalogChanges.map((change) => ({
+            ...change,
+            models: models
+                .filter(({ table }) => table === change.table)
+                .map(({ table, ...model }) => model),
+        }));
+    }
+
+    /**
+     * The Refreshes that found a live source's catalog changed upstream,
+     * newest first. Admins only, like its YAML.
+     */
+    async getLiveSourceRefreshes(
+        account: RegisteredAccount,
+        projectUuid: string,
+        connectionUuid: string,
+    ): Promise<LiveSourceRefresh[]> {
+        await this.getOwnedConnection(account, projectUuid, connectionUuid);
+        return this.externalConnectionModel.getLiveSourceRefreshes(
+            connectionUuid,
+        );
     }
 
     /** Every explore name a source has: its declared explores, and the ones its scan adds. */
@@ -2525,7 +2667,29 @@ export class ExternalConnectionService extends BaseService {
                 connection.externalConnectionUuid,
             ),
         ]);
-        const { connector } = apiSource;
+        return {
+            sourceName,
+            ...ExternalConnectionService.toLiveSourceModelFiles({
+                connector: apiSource.connector,
+                sourceName,
+                state,
+                stored,
+            }),
+        };
+    }
+
+    /** A live source's model files as one state of its catalog makes them. */
+    private static toLiveSourceModelFiles({
+        connector,
+        sourceName,
+        state,
+        stored,
+    }: {
+        connector: ApiConnectorType;
+        sourceName: string;
+        state: LiveSourceFieldState;
+        stored: LiveSourceStoredModels;
+    }) {
         const catalog = getLiveSourceCatalog(connector, state);
         const tables = new Map(
             getLiveSourceModels(connector, state).map(
@@ -2566,7 +2730,6 @@ export class ExternalConnectionService extends BaseService {
             };
         };
         return {
-            sourceName,
             kind: catalog.kind,
             tables,
             generated: renderLiveSourceModels({ connector, sourceName, state }),
@@ -2646,6 +2809,14 @@ export class ExternalConnectionService extends BaseService {
             model,
             { yaml, lastEdit },
         );
+        await this.externalConnectionModel.recordLiveSourceModelChanges({
+            externalConnectionUuid: connectionUuid,
+            source: 'edit',
+            userUuid: account.user.id,
+            changes: [
+                { model, contentBefore: current.yaml, contentAfter: yaml },
+            ],
+        });
         return {
             ...file,
             yaml,
@@ -2665,11 +2836,58 @@ export class ExternalConnectionService extends BaseService {
         connectionUuid: string,
         model: string,
     ): Promise<void> {
-        await this.getOwnedConnection(account, projectUuid, connectionUuid);
+        const connection = await this.getOwnedConnection(
+            account,
+            projectUuid,
+            connectionUuid,
+        );
+        const saved = (
+            await this.externalConnectionModel.getLiveSourceStoredModels(
+                connectionUuid,
+            )
+        )[model];
         await this.externalConnectionModel.saveLiveSourceStoredModel(
             connectionUuid,
             model,
             null,
+        );
+        if (!saved) return;
+        // History only: a source that can't render its YAML still resets
+        const generated = await this.readLiveSourceModelFiles(connection)
+            .then((files) =>
+                files.generated.find((each) => each.model === model),
+            )
+            .catch(() => undefined);
+        if (generated) {
+            await this.externalConnectionModel.recordLiveSourceModelChanges({
+                externalConnectionUuid: connectionUuid,
+                source: 'reset',
+                userUuid: account.user.id,
+                changes: [
+                    {
+                        model,
+                        contentBefore: saved.yaml,
+                        contentAfter: generated.yaml,
+                    },
+                ],
+            });
+        }
+    }
+
+    /**
+     * The changes to one model file of a live source, newest first:
+     * Refreshes, edits, resets and uploads. Admins only, like its YAML.
+     */
+    async getLiveSourceModelHistory(
+        account: RegisteredAccount,
+        projectUuid: string,
+        connectionUuid: string,
+        model: string,
+    ): Promise<LiveSourceModelChange[]> {
+        await this.getOwnedConnection(account, projectUuid, connectionUuid);
+        return this.externalConnectionModel.getLiveSourceModelHistory(
+            connectionUuid,
+            model,
         );
     }
 
@@ -2839,12 +3057,27 @@ export class ExternalConnectionService extends BaseService {
                 `"${exploreName}" isn't an explore of this source.`,
             );
         }
-        const content = await this.savedChartModel.getContentOnExplore(
+        return this.findLiveContentUsage(
+            account,
             projectUuid,
             exploreName,
             fieldName === null
                 ? null
                 : getItemId({ table: exploreName, name: fieldName }),
+        );
+    }
+
+    /** The saved charts on an explore, or on one of its fields, and their dashboards, naming only those the caller can open. */
+    private async findLiveContentUsage(
+        account: RegisteredAccount,
+        projectUuid: string,
+        exploreName: string,
+        fieldId: string | null,
+    ): Promise<LiveSourceContentUsage> {
+        const content = await this.savedChartModel.getContentOnExplore(
+            projectUuid,
+            exploreName,
+            fieldId,
         );
         // Name only what the editor can open; the rest is counted
         const viewable = new Set(

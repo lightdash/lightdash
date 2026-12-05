@@ -958,6 +958,12 @@ export const REST_OPERATION_CAPABILITIES = {
     'ExternalConnectionController.reattachLiveSource': [
         AgentCapability.Administration,
     ],
+    'ExternalConnectionController.getLiveSourceModelHistory': [
+        AgentCapability.Administration,
+    ],
+    'ExternalConnectionController.getLiveSourceRefreshes': [
+        AgentCapability.Administration,
+    ],
     'ExternalConnectionController.resetLiveSourceModel': [
         AgentCapability.Administration,
     ],

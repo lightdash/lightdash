@@ -136,6 +136,62 @@ export type ApiLiveSourceContentUsageResponse = {
     results: LiveSourceContentUsage;
 };
 
+/** A field of a model that a Refresh's catalog change removed, redefined or left missing upstream. */
+export type LiveSourceTouchedField = {
+    fieldId: string;
+    name: string;
+    label: string;
+    /** The catalog column it reads; null for a field that reads no one column, as a ratio does. */
+    column: string | null;
+    /** `changed` keeps the field with a different definition; `missing_upstream` keeps it in saved YAML, but queries using it refuse. */
+    kind: 'changed' | 'removed' | 'missing_upstream';
+    /** The saved content reading it; null when it wasn't looked up, past the first fields of a very large change. */
+    usage: LiveSourceContentUsage | null;
+};
+
+/** One column of a catalog table that a Refresh found new, gone or different upstream. */
+export type LiveSourceCatalogColumnChange = {
+    /** The column key, as model YAML reads it: `${TABLE}.<key>`. */
+    key: string;
+    label: string;
+    kind: 'added' | 'removed' | 'changed';
+    /** For a changed column, what differs: `type: string → number`, `options`. */
+    details: string[];
+};
+
+/** A model over a changed table: generated from the catalog, or saved YAML a Refresh never edits. */
+export type LiveSourceAffectedModel = {
+    model: string;
+    exploreName: string;
+    /** Saved YAML, kept as it is; only its fields missing upstream show. */
+    saved: boolean;
+    /** A generated model's YAML before the Refresh; null when it added the model, or for saved YAML. */
+    contentBefore: string | null;
+    /** A generated model's YAML after the Refresh; null when it removed the model, or for saved YAML. */
+    contentAfter: string | null;
+    fields: LiveSourceTouchedField[];
+};
+
+/** One catalog table a Refresh found new, gone or different upstream. */
+export type LiveSourceCatalogChange = {
+    /** The table key, as model YAML names it in `sql_from`. */
+    table: string;
+    label: string;
+    kind: 'added' | 'removed' | 'changed';
+    /** For a changed table, what differs on the table itself: `label: Deals → Deal`. */
+    details: string[];
+    columns: LiveSourceCatalogColumnChange[];
+    /** The table in the catalog as YAML before the Refresh; null for a new table. */
+    contentBefore: string | null;
+    /** The table in the catalog as YAML after the Refresh; null for a removed table. */
+    contentAfter: string | null;
+};
+
+/** A catalog change with the models it affects. */
+export type LiveSourceCatalogChangeImpact = LiveSourceCatalogChange & {
+    models: LiveSourceAffectedModel[];
+};
+
 /** What a Refresh changed: explores and fields the integration added or removed. */
 export type LiveSourceRefreshSummary = {
     /** Explores found for the first time, by explore name. */
@@ -146,6 +202,54 @@ export type LiveSourceRefreshSummary = {
     addedFields: Record<string, string[]>;
     /** Fields gone from the source's explores, by explore name. */
     removedFields: Record<string, string[]>;
+    /** The catalog tables the Refresh found changed upstream, with the models and saved content each affects. Empty when nothing changed. */
+    changes: LiveSourceCatalogChangeImpact[];
+};
+
+/** What made a change to a live source's model YAML. */
+export type LiveSourceModelChangeSource =
+    | 'refresh'
+    | 'edit'
+    | 'reset'
+    | 'as_code';
+
+/** One change to a live source model's YAML, as Semantic Studio keeps a model's history. */
+export type LiveSourceModelChange = {
+    changeSetUuid: string;
+    source: LiveSourceModelChangeSource;
+    createdAt: Date;
+    /** Null when the change added the model. */
+    contentBefore: string | null;
+    /** Null when the change deleted the model. */
+    contentAfter: string | null;
+    /** The other models the same change wrote. */
+    otherModels: string[];
+    /** Who made the change; null when that person is gone. */
+    by: string | null;
+    byUserUuid: string | null;
+};
+
+/** One Refresh that found the catalog changed upstream, as a live source keeps them. */
+export type LiveSourceRefresh = {
+    /** Also the change set of the model files it rewrote, in their history. */
+    refreshUuid: string;
+    createdAt: Date;
+    /** Who ran it; null when that person is gone. */
+    by: string | null;
+    byUserUuid: string | null;
+    changes: LiveSourceCatalogChange[];
+};
+
+export type ApiLiveSourceRefreshesResponse = {
+    status: 'ok';
+    /** Newest first. */
+    results: LiveSourceRefresh[];
+};
+
+export type ApiLiveSourceModelHistoryResponse = {
+    status: 'ok';
+    /** Newest first. */
+    results: LiveSourceModelChange[];
 };
 
 export type ApiLiveSourceRefreshResponse = {
