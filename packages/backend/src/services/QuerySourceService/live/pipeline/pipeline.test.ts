@@ -135,16 +135,8 @@ describe('live pipeline', () => {
 
     it('refuses a fetch cut short before the local step reads it', () => {
         const [vendor] = handBuilt(metricQuery()).fetches;
-        // Rows sorted on our side need every row the API has
-        const fetch = {
-            ...vendor,
-            compiled: {
-                ...vendor.compiled,
-                localSorts: [
-                    { fieldId: field(ADS, 'campaign_name'), descending: false },
-                ],
-            },
-        };
+        // Rows the local step sorts or combines need every row the API has
+        const fetch = { ...vendor, needsEveryRow: true };
         expect(() =>
             toLiveFetchRows({
                 fetch,

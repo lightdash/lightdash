@@ -1215,6 +1215,88 @@ const planLocalFields = ({
 };
 
 /**
+ * A query the vendor answers but can't sort, or can't be trusted to
+ * filter: it sends every row the query reads, with the fields those
+ * filters read, and the local step filters, sorts and limits them. Each
+ * row stays a row.
+ */
+const planLocalRows = ({
+    explore,
+    metricQuery,
+    timezone,
+    now,
+}: {
+    explore: Explore;
+    metricQuery: MetricQuery;
+    timezone: string;
+    now: Date;
+}): LivePipeline => {
+    const apiSource = getLiveExplore(explore);
+    const toFetch = (dimensions: FieldId[]) =>
+        compileLiveMetricQuery({
+            explore,
+            metricQuery: {
+                ...metricQuery,
+                dimensions,
+                // Sorted and limited by the local step, over every row
+                sorts: [],
+                limit: getLiveIntegration(apiSource.integration).query.limits
+                    .maxRows,
+            },
+            timezone,
+            now,
+            readsEveryRow: true,
+        });
+    const { localFilters } = toFetch(metricQuery.dimensions);
+    const where = localFilters.map((rule) => {
+        const filter = toLiveRowFilter(explore, rule);
+        if (!filter) {
+            throw new UnexpectedServerError(
+                `Live explore "${explore.name}" filters "${rule.target.fieldId}" on our side with "${rule.operator}", which the local step can't apply`,
+            );
+        }
+        return filter;
+    });
+    const compiled = toFetch(
+        unique([
+            ...metricQuery.dimensions,
+            ...where.map(({ fieldId }) => fieldId),
+        ]),
+    );
+    return {
+        fetches: [
+            toLiveFetchNode({
+                nodeId: VENDOR_NODE_ID,
+                title: explore.label,
+                connectionUuid: apiSource.connectionUuid,
+                compiled,
+                needsEveryRow: true,
+                narrowBy: getNarrowingFields(
+                    explore,
+                    explore.baseTable,
+                    metricQuery.dimensions,
+                ),
+            }),
+        ],
+        local: {
+            kind: 'regroup',
+            nodeId: LOCAL_STEP_ID,
+            reads: VENDOR_NODE_ID,
+            keepsRows: true,
+            groupBy: metricQuery.dimensions,
+            bins: [],
+            metrics: metricQuery.metrics.map((fieldId) => ({
+                fieldId,
+                combine: 'only',
+            })),
+            ...(where.length > 0 ? { where } : {}),
+            sorts: metricQuery.sorts,
+            limit: metricQuery.limit,
+        },
+    };
+};
+
+/**
  * Splits a query on a live source explore into vendor fetches and a local
  * step. On a Records source, metrics typed as SQL functions are computed in
  * the local step from the records one fetch reads. Otherwise the vendor
@@ -1254,18 +1336,22 @@ export const planLiveQuery = ({
     if (bins.length > 0) {
         return planLocalBins({ explore, metricQuery, bins, timezone, now });
     }
+    const compiled = compileLiveMetricQuery({
+        explore,
+        metricQuery,
+        timezone,
+        now,
+    });
+    if (compiled.localSorts.length > 0 || compiled.localFilters.length > 0) {
+        return planLocalRows({ explore, metricQuery, timezone, now });
+    }
     return {
         fetches: [
             toLiveFetchNode({
                 nodeId: VENDOR_NODE_ID,
                 title: explore.label,
                 connectionUuid: getLiveExplore(explore).connectionUuid,
-                compiled: compileLiveMetricQuery({
-                    explore,
-                    metricQuery,
-                    timezone,
-                    now,
-                }),
+                compiled,
                 // The pass-through step returns the fetch as the vendor sent it
                 needsEveryRow: false,
             }),

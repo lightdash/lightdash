@@ -267,7 +267,7 @@ export const compileLiveLocalStep = (
     const binIds = new Set(local.bins.map(({ id }) => id));
     const groupBy = local.groupBy.filter((fieldId) => binned.has(fieldId));
     const grouped: Scope = new Map();
-    const groupSelect = [
+    const toGroupSelect = () => [
         ...local.groupBy.map((fieldId) => {
             grouped.set(fieldId, {
                 sql: ref(fieldId),
@@ -297,15 +297,33 @@ export const compileLiveLocalStep = (
         local.groupBy.length === 0 &&
         local.metrics.length > 0 &&
         local.metrics.every(({ combine }) => combine === 'aggregate');
+    // Rows that stay rows keep their own values and their place
+    const toRowSelect = () => [
+        ...[
+            ...new Set([
+                ...local.groupBy,
+                ...local.metrics.map(({ fieldId }) => fieldId),
+            ]),
+        ].map((fieldId) => {
+            grouped.set(fieldId, {
+                sql: ref(fieldId),
+                type: valueOf(binned, fieldId).type,
+            });
+            return `${valueOf(binned, fieldId).sql} AS ${ref(fieldId)}`;
+        }),
+        `${LIVE_ROW_ORDINAL} AS ${FIRST}`,
+    ];
     add(
         'grouped',
-        `SELECT ${groupSelect.join(', ')} FROM binned${
-            groupBy.length > 0
-                ? ` GROUP BY ${groupBy
-                      .map((fieldId) => valueOf(binned, fieldId).sql)
-                      .join(', ')}`
-                : ''
-        }${groupBy.length === 0 && !answersEmpty ? ' HAVING count(*) > 0' : ''}`,
+        local.keepsRows
+            ? `SELECT ${toRowSelect().join(', ')} FROM binned`
+            : `SELECT ${toGroupSelect().join(', ')} FROM binned${
+                  groupBy.length > 0
+                      ? ` GROUP BY ${groupBy
+                            .map((fieldId) => valueOf(binned, fieldId).sql)
+                            .join(', ')}`
+                      : ''
+              }${groupBy.length === 0 && !answersEmpty ? ' HAVING count(*) > 0' : ''}`,
     );
 
     // Columns computed from the groups, such as metrics of metrics

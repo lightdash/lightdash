@@ -72,12 +72,20 @@ const filters = (...rules: FilterRule[]): MetricQuery['filters'] => ({
 });
 
 const compile = (explore: typeof ISSUES, metricQuery: MetricQuery) => {
-    const { query: request, localSorts } = compilePylonQuery({
+    const {
+        query: request,
+        localSorts,
+        localFilters,
+    } = compilePylonQuery({
         explore,
         metricQuery,
         today: '2026-11-17',
     });
-    return { request: JSON.parse(request), localSorts };
+    return {
+        request: JSON.parse(request),
+        localSorts,
+        ...(localFilters?.length ? { localFilters } : {}),
+    };
 };
 
 const issue = (name: string) => `pylon_issues_${name}`;
@@ -257,7 +265,7 @@ describe('compilePylonQuery issues', () => {
     });
 
     it('sends null checks on account and assignee, which have no values', () => {
-        const { request } = compile(
+        const { request, localFilters } = compile(
             ISSUES,
             query('pylon_issues', {
                 dimensions: [issue('number')],
@@ -272,14 +280,15 @@ describe('compilePylonQuery issues', () => {
             { field: 'account_id', operator: 'is_unset' },
             { field: 'assignee_id', operator: 'is_set' },
         ]);
-        expect(request.localFilters).toEqual([
-            { column: 'account_id', operator: 'is_null' },
-            { column: 'assignee_id', operator: 'is_not_null' },
+        // Pylon may not apply them, so the local step does too
+        expect(localFilters).toEqual([
+            rule(issue('account_id'), FilterOperator.NULL, []),
+            rule(issue('assignee_email'), FilterOperator.NOT_NULL, []),
         ]);
     });
 
-    it('filters first response here, on the minutes the column reports', () => {
-        const { request } = compile(
+    it('leaves first response to the local step, on the minutes the column reports', () => {
+        const { request, localFilters } = compile(
             ISSUES,
             query('pylon_issues', {
                 dimensions: [issue('number')],
@@ -293,12 +302,12 @@ describe('compilePylonQuery issues', () => {
             }),
         );
         expect(request.filters).toEqual([LAST_30_DAYS]);
-        expect(request.localFilters).toEqual([
-            {
-                column: 'first_response_minutes',
-                operator: 'greater_than',
-                value: 90,
-            },
+        expect(localFilters).toEqual([
+            rule(
+                issue('first_response_minutes'),
+                FilterOperator.GREATER_THAN,
+                [90],
+            ),
         ]);
     });
 

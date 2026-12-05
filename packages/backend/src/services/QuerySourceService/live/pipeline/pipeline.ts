@@ -12,11 +12,7 @@ import {
     type QueryNodeId,
     type ResultColumns,
 } from '@lightdash/common';
-import {
-    assertLiveResultComplete,
-    compileLiveMetricQuery,
-    toLiveResult,
-} from '../explores/build';
+import { compileLiveMetricQuery, toLiveResult } from '../explores/build';
 import type { CompiledLiveQuery } from '../explores/definition';
 import { refuseLiveQuery } from '../query/refuse';
 import { tooManyRowsError } from '../query/rows';
@@ -34,10 +30,9 @@ export type LiveFetchNode = {
     query: ApiSourceQuery & { nodeId: QueryNodeId; title: string };
     compiled: CompiledLiveQuery;
     /**
-     * The local step combines this fetch's rows (regroups, joins), so a
-     * fetch the API cut short refuses the query instead of totalling the
-     * rows it read. A pass-through fetch keeps today's rule: only rows
-     * sorted on our side need every row.
+     * The local step combines, filters or sorts this fetch's rows, so a
+     * fetch the API cut short refuses the query instead of answering from
+     * the rows it read. A pass-through fetch returns its first rows.
      */
     needsEveryRow: boolean;
     /**
@@ -188,12 +183,6 @@ export const toLiveFetchRows = ({
             ),
         );
     }
-    assertLiveResultComplete({
-        compiled: fetch.compiled,
-        hasMoreRows: result.hasMoreRows,
-        label,
-        maxRows,
-    });
     return toLiveResult({
         compiled: fetch.compiled,
         rows: result.rows,
@@ -259,11 +248,20 @@ const readLiveFetches = ({
     maxRows: number;
 }): Record<QueryNodeId, LiveRows> => {
     const { local } = pipeline;
-    if (local.kind === 'regroup') {
-        const fetch = pipeline.fetches.find(
-            ({ query }) => query.nodeId === local.reads,
+    const read = pipeline.fetches.find(
+        ({ query }) => query.nodeId === local.reads,
+    );
+    if (read && local.kind === 'regroup') assertReadsEveryRow(read);
+    // Rows the vendor can't sort or filter itself go through the local step
+    if (
+        read &&
+        local.kind === 'pass_through' &&
+        (read.compiled.localSorts.length > 0 ||
+            read.compiled.localFilters.length > 0)
+    ) {
+        throw new UnexpectedServerError(
+            `Live pipeline passes fetch "${read.query.nodeId}" through, which needs the local step`,
         );
-        if (fetch) assertReadsEveryRow(fetch);
     }
     return Object.fromEntries(
         pipeline.fetches.map((fetch) => {
