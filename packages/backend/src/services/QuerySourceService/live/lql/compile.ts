@@ -320,7 +320,7 @@ const resolveReportsAggregate = (
     const resolved = resolveColumn(ctx, argument);
     if (node.distinct || !REPORTS_AGGREGATES.has(name)) {
         return refuse(
-            `${expression(column)} can't run on ${label}: the vendor's values at the GROUP BY grain can't be recombined that way. Use SUM, MIN or MAX over an additive column, or select ${column} under GROUP BY for the vendor's value`,
+            `${expression(column)} would recombine the vendor's values at the GROUP BY grain, which don't combine that way. Use SUM, MIN or MAX over an additive column, or select ${column} under GROUP BY for the vendor's value`,
         );
     }
     if (resolved.kind === 'dimension') {
@@ -330,7 +330,7 @@ const resolveReportsAggregate = (
     }
     if (!reports.isAdditive(resolved.field)) {
         return refuse(
-            `${expression(column)} can't run on ${label}: ${column} isn't additive, so its values don't add up across rows. Select ${column} without an aggregate for the vendor's value at the GROUP BY grain`,
+            `${expression(column)} combines ${column} across rows, and ${column} isn't additive. Select ${column} without an aggregate for the vendor's value at the GROUP BY grain`,
         );
     }
     return {

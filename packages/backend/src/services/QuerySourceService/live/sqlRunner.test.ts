@@ -508,22 +508,22 @@ describe('SQL on Reports live tables', async () => {
         [
             'SUM over a non-additive column',
             `SELECT ${field('date')}, SUM(${field('ctr')}) FROM ${table} GROUP BY 1`,
-            `SUM(${field('ctr')}) can't run on {label}: ${field('ctr')} isn't additive, so its values don't add up across rows. Select ${field('ctr')} without an aggregate for the vendor's value at the GROUP BY grain`,
+            `SUM(${field('ctr')}) combines ${field('ctr')} across rows, and ${field('ctr')} isn't additive. Select ${field('ctr')} without an aggregate for the vendor's value at the GROUP BY grain`,
         ],
         [
             'MAX over a non-additive column in HAVING',
             `SELECT ${field('date')}, ${field('position')} FROM ${table} GROUP BY 1 HAVING MAX(${field('position')}) < 3`,
-            `MAX(${field('position')}) can't run on {label}: ${field('position')} isn't additive, so its values don't add up across rows. Select ${field('position')} without an aggregate for the vendor's value at the GROUP BY grain`,
+            `MAX(${field('position')}) combines ${field('position')} across rows, and ${field('position')} isn't additive. Select ${field('position')} without an aggregate for the vendor's value at the GROUP BY grain`,
         ],
         [
             'AVG',
             `SELECT ${field('date')}, AVG(${field('clicks')}) FROM ${table} GROUP BY 1`,
-            `AVG(${field('clicks')}) can't run on {label}: the vendor's values at the GROUP BY grain can't be recombined that way. Use SUM, MIN or MAX over an additive column, or select ${field('clicks')} under GROUP BY for the vendor's value`,
+            `AVG(${field('clicks')}) would recombine the vendor's values at the GROUP BY grain, which don't combine that way. Use SUM, MIN or MAX over an additive column, or select ${field('clicks')} under GROUP BY for the vendor's value`,
         ],
         [
             'COUNT(DISTINCT)',
             `SELECT ${field('date')}, COUNT(DISTINCT ${field('query')}) FROM ${table} GROUP BY 1`,
-            `COUNT(DISTINCT ${field('query')}) can't run on {label}: the vendor's values at the GROUP BY grain can't be recombined that way. Use SUM, MIN or MAX over an additive column, or select ${field('query')} under GROUP BY for the vendor's value`,
+            `COUNT(DISTINCT ${field('query')}) would recombine the vendor's values at the GROUP BY grain, which don't combine that way. Use SUM, MIN or MAX over an additive column, or select ${field('query')} under GROUP BY for the vendor's value`,
         ],
         [
             'SUM over a dimension',
