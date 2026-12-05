@@ -1,3 +1,13 @@
+# [3.530.0](https://github.com/lightdash/lightdash/compare/3.529.0...3.530.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** lightdash download and upload carry each live source's model YAML ([#34188](https://github.com/lightdash/lightdash/issues/34188)) ([1896e6b](https://github.com/lightdash/lightdash/commit/1896e6b55cf2952e3f7e4ca9ac9fd41d80263602))
+* **live-sources:** Refresh records a catalog diff with the models and charts it affects ([#34166](https://github.com/lightdash/lightdash/issues/34166)) ([f1813ae](https://github.com/lightdash/lightdash/commit/f1813aefdc4b0028cca8903668d1bf410666e297))
+* **live-sources:** Refresh results show a diff of what changed in the catalog ([#34169](https://github.com/lightdash/lightdash/issues/34169)) ([7cbb5b7](https://github.com/lightdash/lightdash/commit/7cbb5b7d6ccc116854f8dcdf31fcbfe040251868))
+* **live-sources:** Semantic Studio downloads and uploads a live source's model YAML ([#34190](https://github.com/lightdash/lightdash/issues/34190)) ([0ee4a10](https://github.com/lightdash/lightdash/commit/0ee4a1031b7bd366f5dbff9eadb3e442d60d4a61))
+
 # [3.529.0](https://github.com/lightdash/lightdash/compare/3.528.0...3.529.0) (2026-12-05)
 
 

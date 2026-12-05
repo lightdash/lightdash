@@ -1,14 +1,30 @@
 {
   "schemaVersion": "2",
-  "version": "3.529.0",
-  "previousVersion": "3.528.0",
-  "releaseDate": "2026-12-05T00:35:27.632Z",
+  "version": "3.530.0",
+  "previousVersion": "3.529.0",
+  "releaseDate": "2026-12-05T01:12:36.797Z",
   "migrations": {
-    "present": false,
-    "count": 0,
+    "present": true,
+    "count": 1,
     "coreCount": 0,
-    "eeCount": 0,
-    "files": []
+    "eeCount": 1,
+    "files": [
+      {
+        "name": "20261204180000_create_live_source_model_changes.ts",
+        "edition": "ee",
+        "tables": [
+          "external_connections",
+          "live_source_model_changes",
+          "live_source_refreshes",
+          "users"
+        ],
+        "heaviness": {
+          "locksTable": true,
+          "rewritesTable": false,
+          "scansTable": true
+        }
+      }
+    ]
   },
   "compatibility": {
     "rollingUpdateSafe": true,
@@ -17,11 +33,9 @@
   "api": {
     "rest": {
       "checked": true,
-      "breaking": true,
-      "changes": [
-        "POST /api/v1/projects/{projectUuid}/code/liveSources/{slug} — removed the enum value `hydra` of the request property `liveSource/integration`"
-      ],
-      "breakingCount": 1,
+      "breaking": false,
+      "changes": [],
+      "breakingCount": 0,
       "advisories": [],
       "advisoryCount": 0
     },
@@ -44,21 +58,5 @@
     "requiredStops": []
   },
   "declaredBreaks": [],
-  "declaredAdvisories": [
-    {
-      "id": "live-source-hydra-integration-removed",
-      "reason": "Removes the hydra value from the live source integration enum. Hydra was a seeded test integration behind a test-only flag and was never offered to customers, so no saved live source uses it.",
-      "requiredStop": false,
-      "impact": {
-        "kind": "no-external-callers",
-        "firstPartyOnly": "Only Lightdash's own seed data and tests created hydra live sources; it was never listed as an integration customers could connect.",
-        "covers": {
-          "rest": [
-            "POST /api/v1/projects/{projectUuid}/code/liveSources/{slug}"
-          ],
-          "mcp": []
-        }
-      }
-    }
-  ]
+  "declaredAdvisories": []
 }
