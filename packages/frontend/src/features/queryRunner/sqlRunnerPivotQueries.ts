@@ -213,7 +213,11 @@ export const getDashboardSqlChartPivotChartData = async (
         invalidateCache?: boolean;
     },
 ): Promise<
-    PivotChartData & { queryUuid: string; originalColumns: ResultColumns }
+    PivotChartData & {
+        queryUuid: string;
+        originalColumns: ResultColumns;
+        usedParametersValues: ParametersValuesMap;
+    }
 > => {
     const pivotResults = await executeDashboardSqlChartPivotQuery(
         lightdashApi,
@@ -260,7 +264,11 @@ export const getEmbedDashboardSqlChartPivotChartData = async (
         invalidateCache?: boolean;
     },
 ): Promise<
-    PivotChartData & { queryUuid: string; originalColumns: ResultColumns }
+    PivotChartData & {
+        queryUuid: string;
+        originalColumns: ResultColumns;
+        usedParametersValues: ParametersValuesMap;
+    }
 > => {
     const pivotResults = await executeEmbedDashboardSqlChartPivotQuery(
         lightdashApi,

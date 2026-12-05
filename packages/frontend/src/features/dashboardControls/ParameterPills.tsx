@@ -390,7 +390,12 @@ const ParameterPill: FC<{
                                 </Text>
                             ) : isNotSet && !showsDefault ? (
                                 <Text span c="dimmed">
-                                    {getUiString('controls.parameter.isNotSet')}
+                                    {getUiString(
+                                        parameters[0]?.definition
+                                            .default_from_dimension
+                                            ? 'parameters.defaultFromData'
+                                            : 'controls.parameter.isNotSet',
+                                    )}
                                 </Text>
                             ) : (
                                 <>

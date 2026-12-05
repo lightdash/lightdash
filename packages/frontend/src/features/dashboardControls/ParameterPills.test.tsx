@@ -314,6 +314,39 @@ describe('ParameterPills', () => {
             expect(pill('currency')).not.toHaveAttribute('data-in-effect');
         });
 
+        it('says "Default from data" until a tile reports the looked-up default, then shows it', () => {
+            const { store } = setup({
+                controls: [control('currency')],
+                references: { 'tile-1': ['currency'] },
+                parameterDefinitions: {
+                    ...definitions,
+                    currency: {
+                        ...definitions.currency,
+                        default_from_dimension: {
+                            model: 'orders',
+                            dimension: 'currency',
+                            aggregate: 'max',
+                        },
+                    },
+                },
+            });
+            expect(pill('currency')).toHaveTextContent(
+                'Currency Default from data',
+            );
+            expect(pill('currency')).not.toHaveAttribute('data-missing');
+            act(() => {
+                store.dispatch(
+                    dashboardParametersActions.reportParameterDataDefaults({
+                        sentValues: {},
+                        excludedKeys: [],
+                        usedValues: { currency: 'USD' },
+                    }),
+                );
+            });
+            expect(pill('currency')).toHaveTextContent('Currency is USD');
+            expect(pill('currency')).not.toHaveAttribute('data-in-effect');
+        });
+
         it('shows the default for a combined control whose keys share it', () => {
             setup({
                 controls: [

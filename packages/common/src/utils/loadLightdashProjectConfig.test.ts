@@ -325,3 +325,51 @@ content_as_code:
         });
     });
 });
+
+describe('default_from_dimension', () => {
+    const config = (extra: string) => `parameters:
+  as_of:
+    label: As of
+    type: date
+${extra}`;
+    const source = `    default_from_dimension:
+      model: orders
+      dimension: order_date_day
+      aggregate: max
+`;
+
+    it('loads a data default', async () => {
+        const loaded = await loadLightdashProjectConfig(
+            config(`    allow_custom_values: true\n${source}`),
+        );
+        expect(loaded.parameters?.as_of.default_from_dimension).toEqual({
+            model: 'orders',
+            dimension: 'order_date_day',
+            aggregate: 'max',
+        });
+    });
+
+    it.each([
+        [
+            'with a static default',
+            `    allow_custom_values: true\n    default: '2026-01-01'\n${source}`,
+        ],
+        ['as the only setting', source],
+        [
+            'with an unknown aggregate',
+            `    allow_custom_values: true\n${source.replace('max', 'sum')}`,
+        ],
+        [
+            'without an aggregate',
+            `    allow_custom_values: true\n${source.replace('      aggregate: max\n', '')}`,
+        ],
+        [
+            'with an extra key',
+            `    allow_custom_values: true\n${source}      label: x\n`,
+        ],
+    ])('rejects a data default %s', async (_name, extra) => {
+        await expect(loadLightdashProjectConfig(config(extra))).rejects.toThrow(
+            ParseError,
+        );
+    });
+});

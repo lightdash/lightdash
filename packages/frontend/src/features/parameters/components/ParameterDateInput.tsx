@@ -6,6 +6,7 @@ import {
 import { type FC } from 'react';
 import CalendarPickerInput from '../../../components/common/DatePickers/CalendarPickerInput';
 import { Z_INDEX_FLOATING } from '../../../components/common/Page/constants';
+import { useUiStrings } from '../../../ee/providers/Embed/useUiStrings';
 import { useProjectQueryTimezone } from '../hooks/useProjectQueryTimezone';
 import {
     parseParameterDateValue,
@@ -37,6 +38,7 @@ const ParameterDateInput: FC<Props> = ({
 }) => {
     const currentDate = parseParameterDateValue(currentValue);
     const timezone = useProjectQueryTimezone();
+    const getUiString = useUiStrings();
     const resolvedDefault = resolveParameterDefault(
         parameter,
         new Date(),
@@ -56,6 +58,11 @@ const ParameterDateInput: FC<Props> = ({
             firstDayOfWeek={0}
             size={size}
             clearable
+            placeholder={
+                parameter.default_from_dimension
+                    ? getUiString('parameters.defaultFromData')
+                    : undefined
+            }
             disabled={disabled}
             error={isError}
             minDate={MIN_PARAMETER_DATE}

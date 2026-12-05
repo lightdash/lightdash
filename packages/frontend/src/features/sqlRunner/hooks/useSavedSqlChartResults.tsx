@@ -93,6 +93,8 @@ type UseSavedSqlChartResults = {
     fileUrl: string;
     chartUnderlyingData: PivotTableData | undefined;
     originalColumns: ResultColumns;
+    /** Values the dashboard start call used; null outside a dashboard. */
+    usedParametersValues: ParametersValuesMap | null;
 };
 
 export const useSavedSqlChartResults = (
@@ -162,6 +164,7 @@ export const useSavedSqlChartResults = (
                 const chart = chartQuery.data!;
 
                 let pivotResult;
+                let usedParametersValues: ParametersValuesMap | null = null;
                 if (isEmbedDashboardArgs(args)) {
                     pivotResult = await getEmbedDashboardSqlChartPivotChartData(
                         lightdashApi,
@@ -175,6 +178,7 @@ export const useSavedSqlChartResults = (
                             invalidateCache: args.invalidateCache,
                         },
                     );
+                    usedParametersValues = pivotResult.usedParametersValues;
                 } else if (isRegisteredDashboardArgs(args) && savedSqlUuid) {
                     pivotResult = await sendTileRequest(
                         queryClient,
@@ -192,6 +196,7 @@ export const useSavedSqlChartResults = (
                             invalidateCache: args.invalidateCache,
                         }),
                     );
+                    usedParametersValues = pivotResult.usedParametersValues;
                 } else {
                     pivotResult = await getSqlChartPivotChartData(
                         lightdashApi,
@@ -237,6 +242,7 @@ export const useSavedSqlChartResults = (
                     resultsRunner,
                     chartUnderlyingData,
                     originalColumns,
+                    usedParametersValues,
                 };
             } catch (e) {
                 if (isApiError(e)) {

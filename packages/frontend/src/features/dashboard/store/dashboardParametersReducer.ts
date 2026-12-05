@@ -49,6 +49,8 @@ export type DashboardParametersState = {
     /** Ids of the controls as last synced from the dashboard: any other is not saved yet */
     savedParameterControlIds: string[];
     haveParameterControlsChanged: boolean;
+    /** Values the server looked up for data defaults, shown on the controls only */
+    dataDefaultParameterValues: ParametersValuesMap;
 };
 
 export const initialDashboardParametersState: DashboardParametersState = {
@@ -76,6 +78,7 @@ export const initialDashboardParametersState: DashboardParametersState = {
     areParameterControlsSaved: false,
     savedParameterControlIds: [],
     haveParameterControlsChanged: false,
+    dataDefaultParameterValues: {},
 };
 
 export const dashboardParametersActions = {
@@ -177,6 +180,12 @@ export const dashboardParametersActions = {
     setHaveParameterControlsChanged: createAction<boolean>(
         'dashboardParameters/setHaveParameterControlsChanged',
     ),
+    /** A tile's used values; kept only for data defaults it sent no value for */
+    reportParameterDataDefaults: createAction<{
+        sentValues: ParametersValuesMap;
+        excludedKeys: string[];
+        usedValues: ParametersValuesMap;
+    }>('dashboardParameters/reportParameterDataDefaults'),
     /** Drops per-tile parameter state for tiles no longer on the dashboard */
     keepTileParameterState: createAction<string[]>(
         'dashboardParameters/keepTileParameterState',
@@ -603,6 +612,27 @@ export const dashboardParametersReducer = (
             ),
             tileParameterStateSources: { ...recorded, ...sources },
         };
+    }
+    if (dashboardParametersActions.reportParameterDataDefaults.match(action)) {
+        const { sentValues, excludedKeys, usedValues } = action.payload;
+        const dataDefaultParameterValues = {
+            ...state.dataDefaultParameterValues,
+            ...Object.fromEntries(
+                Object.entries(usedValues).filter(
+                    ([key]) =>
+                        state.parameterDefinitions[key]
+                            ?.default_from_dimension !== undefined &&
+                        sentValues[key] === undefined &&
+                        !excludedKeys.includes(key),
+                ),
+            ),
+        };
+        return isEqual(
+            dataDefaultParameterValues,
+            state.dataDefaultParameterValues,
+        )
+            ? state
+            : { ...state, dataDefaultParameterValues };
     }
     if (dashboardParametersActions.setTileChartSavedParameters.match(action)) {
         const { tileUuid, values } = action.payload;

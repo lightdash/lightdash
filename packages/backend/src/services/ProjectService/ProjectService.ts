@@ -144,6 +144,7 @@ import {
     getUnaccountedDimensions,
     GroupType,
     hasConnectionChanges,
+    hasParameterDefault,
     hasWarehouseCredentials,
     IntrinsicUserAttributes,
     isAdditionalMetric,
@@ -20897,7 +20898,7 @@ export class ProjectService
             if (!definition && isReservedParameterName(name)) return false;
             return (
                 !(name in (parameterValues ?? {})) &&
-                definition?.config.default === undefined
+                !hasParameterDefault(definition?.config)
             );
         });
         if (missing.length > 0) {

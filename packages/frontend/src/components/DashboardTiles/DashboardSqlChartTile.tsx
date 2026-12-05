@@ -25,9 +25,11 @@ import { AskAiAgentButton } from '../../ee/features/aiCopilot/components/AskAiAg
 import { AskAiAgentMenuItem } from '../../ee/features/aiCopilot/components/AskAiAgentMenuItem/AskAiAgentMenuItem';
 import useIsEmbedded from '../../ee/providers/Embed/useIsEmbedded';
 import {
+    dashboardParametersActions,
     selectInvalidateCache,
     selectParameterValues,
     selectRefreshCounter,
+    useDashboardDispatch,
     useDashboardSelector,
     useTileDashboardParameterInputs,
 } from '../../features/dashboard/store';
@@ -124,8 +126,11 @@ const SqlChartTile: FC<Props> = ({
         (c) => c.updateSqlChartTilesMetadata,
     );
     const appliedParameterValues = useDashboardSelector(selectParameterValues);
-    const { dashboardValues: parameters, excludedParameterKeys } =
-        useTileDashboardParameterInputs(tile.uuid, appliedParameterValues);
+    const {
+        dashboardValues: parameters,
+        excludedKeys,
+        excludedParameterKeys,
+    } = useTileDashboardParameterInputs(tile.uuid, appliedParameterValues);
     const invalidateCache = useDashboardSelector(selectInvalidateCache);
     const refreshCounter = useDashboardSelector(selectRefreshCounter);
     const addParameterReferences = useDashboardContext(
@@ -258,6 +263,19 @@ const SqlChartTile: FC<Props> = ({
         if (parameterReport === null) return;
         addParameterReferences(tile.uuid, parameterReport.references);
     }, [addParameterReferences, tile.uuid, parameterReport]);
+
+    const dispatch = useDashboardDispatch();
+    const usedParametersValues = chartResultsData?.usedParametersValues;
+    useEffect(() => {
+        if (!usedParametersValues) return;
+        dispatch(
+            dashboardParametersActions.reportParameterDataDefaults({
+                sentValues: parameters,
+                excludedKeys,
+                usedValues: usedParametersValues,
+            }),
+        );
+    }, [usedParametersValues, parameters, excludedKeys, dispatch]);
 
     // Update SQL chart columns in the dashboard context
     useEffect(() => {

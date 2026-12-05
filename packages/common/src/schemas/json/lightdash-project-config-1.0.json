@@ -145,9 +145,36 @@
                                 }
                             },
                             "required": ["model", "dimension"]
+                        },
+                        "default_from_dimension": {
+                            "description": "Take the default value from the max or min of a dimension, looked up when a query runs without a value. Cannot be combined with default. A date parameter needs a date dimension.",
+                            "type": "object",
+                            "properties": {
+                                "model": {
+                                    "description": "The model containing the dimension",
+                                    "type": "string"
+                                },
+                                "dimension": {
+                                    "description": "The dimension to take the default from",
+                                    "type": "string"
+                                },
+                                "aggregate": {
+                                    "description": "Whether the default is the largest or smallest value",
+                                    "type": "string",
+                                    "enum": ["max", "min"]
+                                }
+                            },
+                            "required": ["model", "dimension", "aggregate"],
+                            "additionalProperties": false
                         }
                     },
                     "required": ["label"],
+                    "dependencies": {
+                        "default_from_dimension": {
+                            "not": { "required": ["default"] },
+                            "errorMessage": "Cannot have both default and default_from_dimension"
+                        }
+                    },
                     "anyOf": [
                         {
                             "required": ["options_from_dimension"],

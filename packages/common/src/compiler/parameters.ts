@@ -13,6 +13,7 @@ import lightdashDbtYamlSchema from '../schemas/json/lightdash-dbt-2.0.json';
 import { CompileError } from '../types/errors';
 import type { CompiledTable, Explore, Table } from '../types/explore';
 import {
+    hasParameterDefault,
     isLightdashParameterOption,
     type LightdashProjectParameter,
 } from '../types/lightdashProjectConfig';
@@ -155,9 +156,9 @@ export const hasReservedParameterReference = (
 ): boolean => parameterReferences.some(isReservedParameterName);
 
 /**
- * Which referenced parameters still need a value (no value and no default). Both checks
- * use key presence, so an explicit falsy value or default (`0`, `''`, `[]`) counts as
- * supplied, matching the backend's `default !== undefined`. Reserved params never count.
+ * Which referenced parameters still need a value (no value and no default, static or from
+ * data). An explicit falsy value or default (`0`, `''`, `[]`) counts as supplied. Reserved
+ * params never count.
  */
 export const getMissingRequiredParameters = (
     parameterReferences: string[],
@@ -167,9 +168,7 @@ export const getMissingRequiredParameters = (
     parameterReferences.filter((name) => {
         if (isReservedParameterName(name)) return false;
         const hasValue = name in (parameterValues ?? {});
-        const definition = parameterDefinitions?.[name];
-        const hasDefault = definition !== undefined && 'default' in definition;
-        return !hasValue && !hasDefault;
+        return !hasValue && !hasParameterDefault(parameterDefinitions?.[name]);
     });
 
 /**

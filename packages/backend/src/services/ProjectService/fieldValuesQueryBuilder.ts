@@ -38,7 +38,7 @@ const FIELD_VALUES_FORBIDDEN_MESSAGE =
 
 /** Dimensions visible to the caller after user-attribute filtering; a gated
  *  base table surfaces as the field values refusal. */
-const getVisibleDimensionsForField = (
+export const getVisibleDimensionsForField = (
     account: Account,
     projectUuid: string,
     explore: Explore,
