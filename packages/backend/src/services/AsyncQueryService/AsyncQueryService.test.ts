@@ -232,7 +232,10 @@ import { buildComposeMergeSql } from '../../utils/QueryBuilder/composeMergeSql';
 import { applyMergeTerminalWrapper } from '../../utils/QueryBuilder/MergeQueryBuilder';
 import { warehouseClientMock } from '../../utils/QueryBuilder/MetricQueryBuilder.mock';
 import { QueryComposer } from '../../utils/QueryBuilder/QueryComposer';
-import { SQL_QUERY_MOCK_EXPLORER_NAME } from '../../utils/QueryBuilder/SqlQueryComposer';
+import {
+    SQL_QUERY_MOCK_EXPLORER_NAME,
+    SqlQueryComposer,
+} from '../../utils/QueryBuilder/SqlQueryComposer';
 import {
     getModelAccessFingerprint,
     getResultEntitlementFingerprint,
@@ -299,7 +302,10 @@ import { buildLiveExplores } from '../QuerySourceService/live/explores/build';
 import { LIVE_SOURCES } from '../QuerySourceService/live/explores/liveSources.fixtures';
 import { runLiveSqlLocalStep } from '../QuerySourceService/live/pipeline/sqlQuery';
 import { tooManyRowsError } from '../QuerySourceService/live/query/rows';
-import { compileLiveSql } from '../QuerySourceService/live/sqlRunner';
+import {
+    compileLiveSql,
+    compileLiveSqlRows,
+} from '../QuerySourceService/live/sqlRunner';
 import { QuerySourceRegistry } from '../QuerySourceService/QuerySourceRegistry';
 import { QuerySourceService } from '../QuerySourceService/QuerySourceService';
 import { SemanticLayerQuerySource } from '../QuerySourceService/sources/SemanticLayerQuerySource';
@@ -2713,6 +2719,124 @@ describe('AsyncQueryService', () => {
                 { event: 'pageview', place: 1 },
                 { event: 'signup', place: 3 },
             ]);
+        });
+
+        test("stores a pivoted SQL chart's pivot with its result, as the warehouse path does", async () => {
+            const postHog = LIVE_SOURCES.find(({ name }) => name === 'PostHog');
+            if (!postHog) throw new Error('No PostHog fixture');
+            const [events] = buildLiveExplores({
+                connectionUuid: CONNECTION_UUID,
+                sourceName: 'posthog',
+                name: 'PostHog',
+                apiSource: postHog.apiSource,
+            });
+            const pivotConfiguration = {
+                indexColumn: {
+                    reference: 'event',
+                    type: VizIndexType.CATEGORY,
+                },
+                valuesColumns: [
+                    {
+                        reference: 'events',
+                        aggregation: VizAggregationOptions.SUM,
+                    },
+                ],
+                groupByColumns: [{ reference: 'browser' }],
+                sortBy: undefined,
+            };
+            const composer = new SqlQueryComposer({
+                userSql: `SELECT ${events.name}_event AS event, ${events.name}_browser AS browser, ${events.name}_event_count AS events FROM live.${events.name} GROUP BY ${events.name}_event, ${events.name}_browser`,
+                columns: [
+                    { name: 'event', type: DimensionType.STRING },
+                    { name: 'browser', type: DimensionType.STRING },
+                    { name: 'events', type: DimensionType.NUMBER },
+                ],
+                warehouseClient: warehouses.warehouseSqlBuilderFromType(
+                    SupportedDbtAdapter.DUCKDB,
+                ),
+                pivotConfiguration,
+                limit: 500,
+                parameters: {},
+                dashboardFilters: undefined,
+                tileUuid: undefined,
+                dashboardSorts: undefined,
+            });
+            const { metricQuery, ...liveSql } = await compileLiveSqlRows({
+                sql: composer.getSql({ columnLimit: 200 }),
+                explore: events,
+                limit: undefined,
+            });
+            const chart = {
+                pivotConfiguration,
+                itemsMap: composer.getFields(),
+                usedParameters: {},
+                originalColumns: {
+                    event: { reference: 'event', type: DimensionType.STRING },
+                },
+            };
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                getLiveSourceForExplore: vi.fn(async () => ({
+                    integration: {
+                        label: 'PostHog',
+                        query: { limits: { maxRows: 49999 } },
+                    },
+                })),
+            } as never);
+            (service as AnyType).assertOrganizationNotBlocked = vi.fn();
+            const submitLiveQuery = vi.fn(async () => ({
+                queryUuid: 'live-query-uuid',
+                reusable: null,
+            }));
+            (service as AnyType).submitLiveQuery = submitLiveQuery;
+
+            await (service as AnyType).executePreparedAsyncQuery(
+                {
+                    account: sessionAccount,
+                    projectUuid,
+                    context: QueryExecutionContext.SQL_CHART,
+                    queryComposer: createQueryComposerMock({
+                        explore: events,
+                        metricQuery,
+                        fields: getItemMap(events),
+                        timezone: 'UTC',
+                    }) as QueryComposer,
+                    liveSql: { ...liveSql, chart },
+                },
+                {},
+                'org-uuid',
+            );
+
+            const [[submitted]] = submitLiveQuery.mock.calls as AnyType;
+            // Results are read back pivoted, with the chart's fields
+            expect(submitted.history.pivotConfiguration).toEqual(
+                pivotConfiguration,
+            );
+            expect(submitted.history.fields).toBe(chart.itemsMap);
+            // A different pivot is a different result
+            expect(
+                JSON.parse(submitted.cacheKeySql).pivotConfiguration,
+            ).toEqual(pivotConfiguration);
+            const shaped = await submitted.toResult({
+                // The vendor's rows, keyed by the live query's column order
+                rows: [
+                    { c0: 'signup', c1: 'Chrome', c2: 3 },
+                    { c0: 'pageview', c1: 'Safari', c2: 4 },
+                ],
+                columns: [],
+            });
+            expect(shaped.rows).toEqual([
+                { event: 'pageview', events_sum_Safari: 4 },
+                { event: 'signup', events_sum_Chrome: 3 },
+            ]);
+            expect(shaped.pivot).toEqual({
+                valuesColumns: expect.objectContaining({
+                    events_sum_Chrome: expect.objectContaining({
+                        referenceField: 'events',
+                    }),
+                }),
+                totalColumnCount: 2,
+                originalColumns: chart.originalColumns,
+            });
         });
 
         test('leaves a refusal for too many rows as it is when the vendor answers the query itself', async () => {
@@ -15049,26 +15173,48 @@ describe('AsyncQueryService', () => {
                 expect(executeAsyncMetricQuery).not.toHaveBeenCalled();
             });
 
-            it('refuses a pivoted chart on a live table', async () => {
+            it("pivots a SQL runner chart on a live table as a saved chart's pivot", async () => {
                 const { service, executeAsyncMetricQuery } = setup(events);
-
-                await expect(
-                    run(
-                        service,
-                        `SELECT ${events.name}_event FROM live.${events.name}`,
+                vi.spyOn(service, 'getUserAttributes').mockResolvedValue({
+                    userAttributes: {},
+                    intrinsicUserAttributes: {},
+                });
+                const runLive = vi
+                    .spyOn(
+                        service as AnyType,
+                        'runAsyncMetricQueryWithoutPermissionCheck',
+                    )
+                    .mockResolvedValue({
+                        queryUuid: 'live-query-uuid',
+                        cacheMetadata: { cacheHit: false },
+                    });
+                const pivotConfiguration = {
+                    indexColumn: {
+                        reference: 'event',
+                        type: VizIndexType.CATEGORY,
+                    },
+                    valuesColumns: [
                         {
-                            pivotConfiguration: {
-                                indexColumn: undefined,
-                                valuesColumns: [],
-                                groupByColumns: [],
-                                sortBy: undefined,
-                            },
+                            reference: 'events',
+                            aggregation: VizAggregationOptions.SUM,
                         },
-                    ),
-                ).rejects.toThrow(
-                    "Charts in the SQL runner can't pivot live tables yet. Pivot it from the explorer.",
+                    ],
+                    groupByColumns: [{ reference: 'browser' }],
+                    sortBy: undefined,
+                };
+
+                const result = await run(
+                    service,
+                    `SELECT ${events.name}_event AS event, ${events.name}_browser AS browser, ${events.name}_event_count AS events FROM live.${events.name} GROUP BY ${events.name}_event, ${events.name}_browser`,
+                    { pivotConfiguration },
                 );
+
+                expect(result.queryUuid).toBe('live-query-uuid');
                 expect(executeAsyncMetricQuery).not.toHaveBeenCalled();
+                const [[{ liveSql }]] = runLive.mock.calls as AnyType;
+                expect(liveSql.chart.pivotConfiguration).toEqual(
+                    pivotConfiguration,
+                );
             });
 
             describe('saved SQL charts', () => {

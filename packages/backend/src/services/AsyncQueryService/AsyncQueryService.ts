@@ -11808,11 +11808,25 @@ export class AsyncQueryService extends ProjectService {
                 ? await this.findLiveSqlExploreName(projectUuid, sql)
                 : null;
         if (liveExploreName) {
+            // A chart's pivot runs as a saved SQL chart's does
             if (pivotConfiguration) {
-                throw refuseLiveQuery(
-                    'live_source.refused.pivot',
-                    "Charts in the SQL runner can't pivot live tables yet. Pivot it from the explorer.",
-                );
+                const { appliedDashboardFilters: _, ...liveResult } =
+                    await this.executeLiveSqlChartQuery({
+                        account,
+                        projectUuid,
+                        organizationUuid,
+                        exploreName: liveExploreName,
+                        sql,
+                        pivotConfiguration,
+                        context,
+                        querySurface,
+                        invalidateCache,
+                        limit,
+                        parameters: parameters ?? {},
+                        userAttributeOverrides,
+                        intrinsicUserAttributeOverrides,
+                    });
+                return liveResult;
             }
             const { metricQuery, ...liveSql } = await compileLiveSql({
                 sql,
@@ -13452,7 +13466,7 @@ export class AsyncQueryService extends ProjectService {
     }
 
     /**
-     * A saved SQL chart or dashboard SQL tile on a live table, as a thin
+     * A saved SQL chart, dashboard SQL tile or SQL runner pivot on a live table, as a thin
      * layer: the chart's wrapping SQL (grouping, pivot, sort, dashboard
      * filters, parameters) runs over the user's SQL as its CTE, and the whole
      * runs as SQL on a live table does. Callers authorize the chart first.
@@ -13464,6 +13478,7 @@ export class AsyncQueryService extends ProjectService {
         exploreName,
         sql,
         config,
+        pivotConfiguration,
         context,
         querySurface,
         invalidateCache,
@@ -13480,7 +13495,9 @@ export class AsyncQueryService extends ProjectService {
         organizationUuid: string;
         exploreName: string;
         sql: string;
-        config: SqlChart['config'];
+        /** A saved chart's config, or the SQL runner's pivot */
+        config?: SqlChart['config'];
+        pivotConfiguration?: PivotConfiguration;
         context: QueryExecutionContext;
         querySurface?: QuerySurface;
         invalidateCache?: boolean;
@@ -13547,7 +13564,7 @@ export class AsyncQueryService extends ProjectService {
                 warehouseClient: sqlBuilder,
                 pivotConfiguration:
                     AsyncQueryService.getSqlChartPivotConfiguration(
-                        undefined,
+                        pivotConfiguration,
                         config,
                     ),
                 limit,
