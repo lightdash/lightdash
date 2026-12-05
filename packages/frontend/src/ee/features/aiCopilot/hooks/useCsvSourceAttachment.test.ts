@@ -415,6 +415,39 @@ describe('useCsvSourceAttachment', () => {
         expect(mocks.deleteSource).not.toHaveBeenCalled();
     });
 
+    it.each([
+        ['before', true],
+        ['after', false],
+    ])(
+        'deletes a retained attachment released %s the composer is gone',
+        async (_when, releaseFirst) => {
+            const { result, unmount } = renderHook(() =>
+                useCsvSourceAttachment({
+                    projectUuid: 'project-1',
+                    onReady: vi.fn(),
+                }),
+            );
+
+            await act(() =>
+                result.current.attachFile(
+                    new File(['amount\n42'], 'finance.csv', {
+                        type: 'text/csv',
+                    }),
+                ),
+            );
+            const { releaseSources, retainSources } = result.current;
+            act(() => retainSources([source.sourceUuid]));
+            if (releaseFirst) releaseSources([source.sourceUuid]);
+            unmount();
+            if (!releaseFirst) releaseSources([source.sourceUuid]);
+
+            expect(mocks.deleteSource).toHaveBeenCalledExactlyOnceWith(
+                expect.anything(),
+                { projectUuid: 'project-1', sourceUuid: source.sourceUuid },
+            );
+        },
+    );
+
     it('deletes prepared attachments when the draft is abandoned', async () => {
         const { result, unmount } = renderHook(() =>
             useCsvSourceAttachment({

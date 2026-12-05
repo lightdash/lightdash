@@ -3,7 +3,7 @@ import {
     type AiPromptContext,
     type AiPromptContextInput,
 } from '@lightdash/common';
-import { Avatar, Center, Loader, Stack, Text } from '@mantine/core';
+import { Avatar, Box, Center, Loader, Stack, Text } from '@mantine/core';
 import {
     useCallback,
     useEffect,
@@ -310,7 +310,7 @@ const NewThreadPanel: FC<{
         isLocked,
         isPickingAgent,
         sortedCandidates,
-        waitingPrompt,
+        waiting,
     } = useAiAgentLauncherRouter({
         agent,
         agents,
@@ -320,6 +320,8 @@ const NewThreadPanel: FC<{
         isPinnedContextReady,
         previewItems: previewItemsWithPageContext,
         projectUuid,
+        // The composer keeps a draft with images until its conversation exists.
+        untilCreated: true,
     });
     // A prompt handed over by another surface is sent once, when ready.
     const pendingPrompt = useAiAgentStoreSelector(
@@ -328,7 +330,10 @@ const NewThreadPanel: FC<{
     useEffect(() => {
         if (!pendingPrompt || !isPinnedContextReady || isLocked) return;
         dispatch(clearPendingPrompt());
-        void handleSubmit({ message: pendingPrompt, toolHints: [] });
+        // The creation mutation reports its own failure.
+        void handleSubmit({ message: pendingPrompt, toolHints: [] }).catch(
+            () => undefined,
+        );
     }, [dispatch, handleSubmit, isLocked, isPinnedContextReady, pendingPrompt]);
 
     const displayName = isAuto ? 'Auto' : agent.name;
@@ -344,6 +349,7 @@ const NewThreadPanel: FC<{
                 agents={agents}
                 title={displayName}
                 threadId={null}
+                showAgentSwitcher={!isLocked}
             />
             <div className={styles.panelBody}>
                 <Stack
@@ -390,40 +396,42 @@ const NewThreadPanel: FC<{
                     <LauncherAgentPicker
                         candidates={sortedCandidates}
                         onPick={confirmPick}
-                        waitingPrompt={waitingPrompt}
+                        waiting={waiting}
                     />
                 )}
-                <AgentChatInput
-                    accessCalloutVariant="inline"
-                    key={composerSeed ?? 'composer'}
-                    defaultValue={composerSeed ?? undefined}
-                    onSubmit={handleSubmit}
-                    imageAttachmentsUnavailableReason={
-                        isAuto ? 'Choose an agent to attach images' : undefined
-                    }
-                    onStartDeepResearch={
-                        concreteAgent && canStartDeepResearch
-                            ? handleStartDeepResearch
-                            : undefined
-                    }
-                    loading={isLocked && !isPickingAgent}
-                    disabled={!isPinnedContextReady || isPickingAgent}
-                    placeholder={
-                        pinnedContextPlaceholder ??
-                        `Ask ${displayName} anything...`
-                    }
-                    projectUuid={projectUuid}
-                    agentUuid={concreteAgent?.uuid}
-                    fullWidth
-                    sqlMode={sqlModeAvailable && !isAuto ? sqlMode : undefined}
-                    onSqlModeChange={
-                        sqlModeAvailable && !isAuto
-                            ? setSqlModeOverride
-                            : undefined
-                    }
-                    contentMentionPriorityItems={contentMentionItems}
-                    pinnedContext={pinnedContextNode}
-                />
+                {/* Hidden, not unmounted: it holds the draft shown above. */}
+                <Box display={isPickingAgent ? 'none' : undefined}>
+                    <AgentChatInput
+                        accessCalloutVariant="inline"
+                        key={composerSeed ?? 'composer'}
+                        defaultValue={composerSeed ?? undefined}
+                        onSubmit={handleSubmit}
+                        onStartDeepResearch={
+                            concreteAgent && canStartDeepResearch
+                                ? handleStartDeepResearch
+                                : undefined
+                        }
+                        loading={isLocked && !isPickingAgent}
+                        disabled={!isPinnedContextReady || isPickingAgent}
+                        placeholder={
+                            pinnedContextPlaceholder ??
+                            `Ask ${displayName} anything...`
+                        }
+                        projectUuid={projectUuid}
+                        agentUuid={concreteAgent?.uuid}
+                        fullWidth
+                        sqlMode={
+                            sqlModeAvailable && !isAuto ? sqlMode : undefined
+                        }
+                        onSqlModeChange={
+                            sqlModeAvailable && !isAuto
+                                ? setSqlModeOverride
+                                : undefined
+                        }
+                        contentMentionPriorityItems={contentMentionItems}
+                        pinnedContext={pinnedContextNode}
+                    />
+                </Box>
             </div>
         </LauncherPanelFrame>
     );

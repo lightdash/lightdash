@@ -237,6 +237,21 @@ test('image submit retains before invoking the real promise, preserves rejected 
     expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
 });
 
+test('a submission rejected after the composer is gone still releases its uploads', async () => {
+    const request = deferred();
+    const { unmount } = renderInput({ onSubmit: () => request.promise });
+    attachReadyImage();
+    send();
+    expect(mocks.retain).toHaveBeenCalledWith(['image-1']);
+    unmount();
+    expect(mocks.release).not.toHaveBeenCalled();
+    await act(async () => {
+        request.reject(new Error('The agent pick was abandoned'));
+        await request.promise.catch(() => undefined);
+    });
+    expect(mocks.release).toHaveBeenCalledExactlyOnceWith(['image-1']);
+});
+
 test('successful image submission clears draft and releases preview resources only after acknowledgment', async () => {
     const request = deferred();
     const onSubmit = vi.fn(() => request.promise);
@@ -397,8 +412,43 @@ test('magic-sniffed images route before filename-based CSV fallback while docume
     expect(mocks.documents).toHaveBeenCalledWith([notes, csv]);
 });
 
+const autoComposer = {
+    agentUuid: undefined,
+    threadUuid: undefined,
+    selectedAgent: 'auto',
+    agents: [],
+} satisfies Partial<ComponentProps<typeof AgentChatInput>>;
+const pickerAccept = () =>
+    screen.getByLabelText('Attachments').getAttribute('accept');
+
+test.each([
+    ['takes images', true],
+    ['takes no images with the flag off', false],
+])('with the router picking the agent, the attach picker %s', (_l, flagOn) => {
+    mocks.imagesEnabled = flagOn;
+    renderInput(autoComposer);
+    expect(pickerAccept()?.includes('image/')).toBe(flagOn);
+});
+
+test('with the router picking the agent, pasted and dropped images are attached', async () => {
+    const { container } = renderInput(autoComposer);
+    const pasted = new File(['png'], 'clipboard.png', { type: 'image/png' });
+    expect(paste(pasted)).toBe(false);
+    expect(mocks.images).toHaveBeenCalledWith([pasted]);
+    mocks.images.mockClear();
+    const dropped = new File(
+        [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])],
+        'chart.png',
+    );
+    fireEvent.drop(screen.getByRole('textbox').parentElement ?? container, {
+        dataTransfer: { types: ['Files'], files: [dropped] },
+    });
+    await waitFor(() => expect(mocks.images).toHaveBeenCalledWith([dropped]));
+    expect(mocks.toast).not.toHaveBeenCalled();
+});
+
 test('unsupported host modes hide the picker and block image paste/drop without changing document routing', async () => {
-    const reason = 'Choose an agent to attach images';
+    const reason = 'Start a single conversation to attach images';
     const { container } = renderInput({
         imageAttachmentsUnavailableReason: reason,
     });
@@ -416,7 +466,7 @@ test('unsupported host modes hide the picker and block image paste/drop without 
     expect(mocks.images).not.toHaveBeenCalled();
 });
 
-test('changing to battle/auto after attachment blocks submit before retain and preserves every draft resource', () => {
+test('changing to battle mode after attachment blocks submit before retain and preserves every draft resource', () => {
     const onSubmit = vi.fn();
     const { rerenderInput } = renderInput({ onSubmit });
     attachReadyImage();

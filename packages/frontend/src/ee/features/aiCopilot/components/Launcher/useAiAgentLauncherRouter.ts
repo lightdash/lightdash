@@ -43,6 +43,7 @@ export const useAiAgentLauncherRouter = ({
     isPinnedContextReady,
     previewItems,
     projectUuid,
+    untilCreated,
 }: {
     agent: NonNullable<LauncherSelectedAgent>;
     agents: AiAgentSummary[];
@@ -52,28 +53,22 @@ export const useAiAgentLauncherRouter = ({
     isPinnedContextReady: boolean;
     previewItems: AiPromptContext;
     projectUuid: string;
+    /** Submit settles when the conversation exists, not when the router answers. */
+    untilCreated: boolean;
 }) => {
     const {
         confirmPick,
-        handleSubmit: handleRouterSubmit,
+        handleSubmit: submitUntilRouted,
         isLocked,
         isPickingAgent,
         isRouting,
         phase,
         sortedCandidates,
-    } = useAiAgentRouterFlow({
-        agents,
-        createThreadForAgent,
-        onRouteError: ({ fallbackAgent, ...args }) => {
-            if (fallbackAgent) {
-                void createThreadForAgent({
-                    ...args,
-                    agentUuid: fallbackAgent.uuid,
-                });
-            }
-        },
-        projectUuid,
-    });
+        submitUntilCreated,
+    } = useAiAgentRouterFlow({ agents, createThreadForAgent, projectUuid });
+    const submitToRouter = untilCreated
+        ? submitUntilCreated
+        : submitUntilRouted;
 
     const handleSubmit = useCallback(
         async ({
@@ -82,7 +77,8 @@ export const useAiAgentLauncherRouter = ({
             context,
             optimisticContext,
         }: SubmitArgs) => {
-            if (!isPinnedContextReady) return;
+            if (!isPinnedContextReady)
+                throw new Error('The page context is still loading');
 
             const mergedContext = mergeAiPromptContextInput(
                 contextInput,
@@ -103,8 +99,7 @@ export const useAiAgentLauncherRouter = ({
                 });
             }
 
-            // Auto routing may resolve at the picker, before creation; the host gates images there.
-            return handleRouterSubmit({
+            return submitToRouter({
                 message,
                 context: mergedContext,
                 optimisticContext: mergedOptimisticContext,
@@ -115,9 +110,9 @@ export const useAiAgentLauncherRouter = ({
             agent,
             contextInput,
             createThreadForAgent,
-            handleRouterSubmit,
             isPinnedContextReady,
             previewItems,
+            submitToRouter,
         ],
     );
 
@@ -128,7 +123,15 @@ export const useAiAgentLauncherRouter = ({
         isPickingAgent,
         isRouting,
         // The message held back until the user picks an agent.
-        waitingPrompt: phase.kind === 'picker' ? phase.prompt : null,
+        waiting:
+            phase.kind === 'picker'
+                ? {
+                      prompt: phase.prompt,
+                      images: (phase.optimisticContext ?? []).filter(
+                          (item) => item.type === 'thread_image',
+                      ),
+                  }
+                : null,
         sortedCandidates,
     };
 };
