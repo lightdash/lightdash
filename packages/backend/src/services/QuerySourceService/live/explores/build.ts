@@ -23,6 +23,7 @@ import { warehouseSqlBuilderFromType } from '@lightdash/warehouses';
 import { createHash } from 'crypto';
 import { isPlainObject, memoize } from 'es-toolkit/compat';
 import { type LiveCatalog } from '../catalog/catalog';
+import { translateLqlFields } from '../lql/translate';
 import { getLiveIntegration, isLiveIntegrationRegistered } from '../registry';
 import { type LiveCapabilities } from '../types';
 import {
@@ -123,11 +124,17 @@ const buildDefinitionExplore = (
         | 'definitionHash'
         | 'aiHint'
         | 'tags'
+        | 'vendorSql'
     >,
 ) => {
     const { baseVersion, capabilities } = getLiveBaseLayer(connector);
+    const { semantics } = getLiveIntegration(connector).query;
     return buildLiveExplore({
         ...args,
+        // A vendor whose `=` ignores case filters that way everywhere
+        ...(semantics?.stringEquality === 'case_insensitive'
+            ? { caseSensitive: false as const }
+            : {}),
         integration: connector,
         baseVersion,
         capabilities,
@@ -411,6 +418,7 @@ export const buildLiveExplores = ({
     aiHint,
     accessRule = null,
     tags,
+    vendorSql,
 }: {
     connectionUuid: string;
     sourceName: string;
@@ -427,6 +435,8 @@ export const buildLiveExplores = ({
     accessRule?: LiveSourceAccessRule | null;
     /** The source's tags, carried by each of its explores. */
     tags?: string[];
+    /** Composed fields' SQL in the vendor's dialect, from `translateLiveComposedSql`; omitted, they stay local. */
+    vendorSql?: Record<string, string | null>;
 }): Explore[] => {
     const { connector } = apiSource;
     const models = getLiveSourceModels(connector, state).filter((model) =>
@@ -467,6 +477,7 @@ export const buildLiveExplores = ({
                         ...new Set([...(aiHint ?? []), ...stored.aiHints]),
                     ],
                     tags,
+                    vendorSql,
                 }),
                 accessRule,
             );
@@ -732,3 +743,25 @@ export const findSwitchedOffLiveExplore = (
                 })),
         )
         .at(0);
+
+/**
+ * The vendor's translation of each composed field's LQL across the
+ * explores built without one, for `buildLiveExplores`' `vendorSql`. An
+ * integration with no LQL dialect gets none, so its fields stay local.
+ */
+export const translateLiveComposedSql = async (
+    explores: Explore[],
+): Promise<Record<string, string | null>> => {
+    const [apiSource] = explores.flatMap((explore) =>
+        explore.apiSource ? [explore.apiSource] : [],
+    );
+    const dialect =
+        apiSource && getLiveIntegration(apiSource.integration).query.lql;
+    if (!dialect) return {};
+    const sqls = explores.flatMap((explore) =>
+        Object.values(explore.apiSource?.fields ?? {}).flatMap(({ local }) =>
+            local ? [local.sql] : [],
+        ),
+    );
+    return sqls.length > 0 ? translateLqlFields(sqls, dialect) : {};
+};
