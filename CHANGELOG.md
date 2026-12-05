@@ -1,3 +1,23 @@
+# [3.530.0](https://github.com/lightdash/lightdash/compare/3.529.0...3.530.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** lightdash download and upload carry each live source's model YAML ([#34188](https://github.com/lightdash/lightdash/issues/34188)) ([1896e6b](https://github.com/lightdash/lightdash/commit/1896e6b55cf2952e3f7e4ca9ac9fd41d80263602))
+* **live-sources:** Refresh records a catalog diff with the models and charts it affects ([#34166](https://github.com/lightdash/lightdash/issues/34166)) ([f1813ae](https://github.com/lightdash/lightdash/commit/f1813aefdc4b0028cca8903668d1bf410666e297))
+* **live-sources:** Refresh results show a diff of what changed in the catalog ([#34169](https://github.com/lightdash/lightdash/issues/34169)) ([7cbb5b7](https://github.com/lightdash/lightdash/commit/7cbb5b7d6ccc116854f8dcdf31fcbfe040251868))
+* **live-sources:** Semantic Studio downloads and uploads a live source's model YAML ([#34190](https://github.com/lightdash/lightdash/issues/34190)) ([0ee4a10](https://github.com/lightdash/lightdash/commit/0ee4a1031b7bd366f5dbff9eadb3e442d60d4a61))
+
+# [3.529.0](https://github.com/lightdash/lightdash/compare/3.528.0...3.529.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** compute Records metrics and filters in composer ([#34153](https://github.com/lightdash/lightdash/issues/34153)) ([9783405](https://github.com/lightdash/lightdash/commit/9783405dfb12154b1a26392b87a590a1cb7936cf))
+* **live-sources:** count GitHub search rows locally when Count is split ([#34214](https://github.com/lightdash/lightdash/issues/34214)) ([861084c](https://github.com/lightdash/lightdash/commit/861084c5f45f529a9f842c974a0055ebd8cf1cab))
+* **live-sources:** run Records joins as dependent fetches joined in composer ([#34168](https://github.com/lightdash/lightdash/issues/34168)) ([88c1150](https://github.com/lightdash/lightdash/commit/88c1150bbb996c8ca7e99431856e1a10fdce6777))
+* **live-sources:** split HubSpot Count by fields, counted from records ([#34187](https://github.com/lightdash/lightdash/issues/34187)) ([34656b2](https://github.com/lightdash/lightdash/commit/34656b2f61a73c500863373ba26d40516c13abb3))
+
 # [3.528.0](https://github.com/lightdash/lightdash/compare/3.527.0...3.528.0) (2026-12-04)
 
 

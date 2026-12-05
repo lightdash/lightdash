@@ -109,6 +109,7 @@ const liveSource = (connection: ExternalConnectionListItem): Source => ({
     status: null,
     integration: connection.apiSource?.connector,
     connectionUuid: connection.externalConnectionUuid,
+    liveSourceSlug: liveSourceName(connection) ?? undefined,
     // Managed on the live sources page, not in settings.
     settingsPath: null,
 });

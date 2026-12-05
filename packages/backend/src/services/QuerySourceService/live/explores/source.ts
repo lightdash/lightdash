@@ -720,7 +720,7 @@ export const getLiveRefreshSummary = ({
     previous: LiveSourceModel[];
     next: LiveSourceModel[];
     toExploreName: (model: string) => string;
-}): LiveSourceRefreshSummary => {
+}): Omit<LiveSourceRefreshSummary, 'changes'> => {
     const fieldNames = (model: LiveSourceModel) =>
         [...model.definition.dimensions, ...model.definition.metrics].map(
             ({ name }) => name,

@@ -21,11 +21,12 @@ import { attioRequestSchema, runAttioQuery, type AttioRequest } from './run';
 
 export const attioQuery: LiveQuery<ApiConnectorType.ATTIO, AttioRequest> = {
     request: attioRequestSchema,
-    compile: ({ explore, metricQuery, now }) =>
+    compile: ({ explore, metricQuery, now, readsEveryRow }) =>
         compileAttioQuery({
             explore,
             metricQuery,
             today: getIsoDateInTimeZone(now, 'UTC'),
+            readsEveryRow,
         }),
     run: runAttioQuery,
     toError: (response) => toAttioError(response),

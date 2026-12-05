@@ -10,6 +10,7 @@ import {
     Badge,
     Box,
     Button,
+    FileButton,
     Group,
     Kbd,
     Paper,
@@ -26,8 +27,10 @@ import {
 import {
     IconArrowBackUp,
     IconArrowForwardUp,
+    IconDownload,
     IconFileCode,
     IconLock,
+    IconUpload,
 } from '@tabler/icons-react';
 import dayjs from 'dayjs';
 import {
@@ -44,7 +47,10 @@ import MantineIcon from '../../components/common/MantineIcon';
 import useToaster from '../../hooks/toaster/useToaster';
 import useTracking from '../../providers/Tracking/useTracking';
 import { EventName } from '../../types/Events';
-import { useLiveSourceModelFiles } from '../externalConnections/hooks/useLiveSourceFields';
+import {
+    useLiveSourceModelFiles,
+    useUploadLiveSourceModel,
+} from '../externalConnections/hooks/useLiveSourceFields';
 import { SECTION_GAP } from '../externalConnections/liveSources/settingsLayout';
 import {
     PIERRE_HIGHLIGHTER_OPTIONS,
@@ -521,26 +527,56 @@ export const ModelCodeView: FC<{
     );
 };
 
+/** Saves a model file as `lightdash download` writes it. */
+const downloadYaml = (fileName: string, yaml: string) => {
+    const url = URL.createObjectURL(
+        new Blob([yaml], { type: 'application/yaml' }),
+    );
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = fileName;
+    anchor.click();
+    URL.revokeObjectURL(url);
+};
+
 /**
  * A live source explore's model YAML, rendered from the source's settings.
- * It is read here and never edited: the source's fields change it.
+ * It is not edited here: the source's fields change it, and a file
+ * downloaded and uploaded again replaces it, as `lightdash upload` does.
  */
 export const LiveSourceCodeView: FC<{
     projectUuid: string;
     connectionUuid: string;
     exploreName: string;
+    /** The live source's name in `lightdash download`; null when it has none yet. */
+    slug: string | null;
     fieldName: string | null;
     /** Whether the person manages the live source, which reading its YAML needs. */
     canManage: boolean;
-}> = ({ projectUuid, connectionUuid, exploreName, fieldName, canManage }) => {
+}> = ({
+    projectUuid,
+    connectionUuid,
+    exploreName,
+    slug,
+    fieldName,
+    canManage,
+}) => {
     const colorScheme = useComputedColorScheme('light');
     const { data: files, error } = useLiveSourceModelFiles({
         projectUuid,
         connectionUuid,
         enabled: canManage,
     });
-    const content =
-        files?.find((file) => file.exploreName === exploreName)?.yaml ?? null;
+    const modelFile =
+        files?.find((file) => file.exploreName === exploreName) ?? null;
+    const content = modelFile?.yaml ?? null;
+    // Clears the picked file, so picking the same file again uploads it again
+    const resetPicked = useRef<() => void>(null);
+    const upload = useUploadLiveSourceModel({
+        projectUuid,
+        connectionUuid,
+        slug: slug ?? '',
+    });
     const block =
         fieldName && content ? findFieldBlock(content, fieldName) : null;
     const editor = useRef<HTMLDivElement>(null);
@@ -571,6 +607,55 @@ export const LiveSourceCodeView: FC<{
                         {LIVE_SOURCE_CODE_READ_ONLY}
                     </Text>
                 </Group>
+                {modelFile ? (
+                    <Group gap={4} wrap="nowrap">
+                        <Tooltip label={`Download ${modelFile.model}.yml`}>
+                            <ActionIcon
+                                variant="subtle"
+                                color="gray"
+                                aria-label="Download YAML"
+                                onClick={() =>
+                                    downloadYaml(
+                                        `${modelFile.model}.yml`,
+                                        modelFile.yaml,
+                                    )
+                                }
+                            >
+                                <MantineIcon icon={IconDownload} />
+                            </ActionIcon>
+                        </Tooltip>
+                        {slug ? (
+                            <FileButton
+                                accept=".yml,.yaml"
+                                resetRef={resetPicked}
+                                onChange={async (picked) => {
+                                    if (!picked) return;
+                                    resetPicked.current?.();
+                                    upload.mutate({
+                                        model: modelFile.model,
+                                        yaml: await picked.text(),
+                                    });
+                                }}
+                            >
+                                {(props) => (
+                                    <Tooltip
+                                        label={`Upload YAML as ${modelFile.model}.yml`}
+                                    >
+                                        <ActionIcon
+                                            {...props}
+                                            variant="subtle"
+                                            color="gray"
+                                            aria-label="Upload YAML"
+                                            loading={upload.isLoading}
+                                        >
+                                            <MantineIcon icon={IconUpload} />
+                                        </ActionIcon>
+                                    </Tooltip>
+                                )}
+                            </FileButton>
+                        ) : null}
+                    </Group>
+                ) : null}
             </Group>
             <Box className={classes.codeEditor} ref={editor}>
                 {message !== null ? (

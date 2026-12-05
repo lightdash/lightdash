@@ -5,6 +5,7 @@ import {
     type LiveSourceFieldChange,
     type LiveSourceFieldEditor,
 } from '@lightdash/common';
+import { toLiveColumnKey } from '../catalog/catalog';
 import {
     type LiveDimensionDefinition,
     type LiveExploreDefinition,
@@ -143,7 +144,7 @@ export const listLiveSourceFields = ({
             const edit = getEdit(edits, field.name);
             return {
                 name: field.name,
-                apiName: field.apiName,
+                column: field.column ?? toLiveColumnKey(field.apiName),
                 kind,
                 type: field.type,
                 label: edit?.label ?? field.label,

@@ -62,6 +62,8 @@ export type Source = {
     integration?: ApiConnectorType;
     /** The live source's connection, for saving its fields. */
     connectionUuid?: string;
+    /** The live source's name, which prefixes its explores and names it in `lightdash download`. */
+    liveSourceSlug?: string;
     /** Its settings page; null when it has none. */
     settingsPath: string | null;
 };

@@ -958,6 +958,12 @@ export const REST_OPERATION_CAPABILITIES = {
     'ExternalConnectionController.reattachLiveSource': [
         AgentCapability.Administration,
     ],
+    'ExternalConnectionController.getLiveSourceModelHistory': [
+        AgentCapability.Administration,
+    ],
+    'ExternalConnectionController.getLiveSourceRefreshes': [
+        AgentCapability.Administration,
+    ],
     'ExternalConnectionController.resetLiveSourceModel': [
         AgentCapability.Administration,
     ],
@@ -1553,6 +1559,9 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.ReadDiscover,
     ],
     'ProjectCoderController.getHomepagesAsCode': [AgentCapability.ReadDiscover],
+    'ProjectCoderController.getLiveSourceModelsAsCode': [
+        AgentCapability.ReadDiscover,
+    ],
     'ProjectCoderController.getLiveSourcesAsCode': [
         AgentCapability.ReadDiscover,
     ],
@@ -1670,6 +1679,9 @@ export const REST_OPERATION_CAPABILITIES = {
         AgentCapability.ContentWrite,
     ],
     'ProjectCoderController.upsertLiveSourceAsCode': [
+        AgentCapability.Administration,
+    ],
+    'ProjectCoderController.upsertLiveSourceModelAsCode': [
         AgentCapability.Administration,
     ],
     'ProjectCoderController.upsertScheduledDeliveryAsCode': [
