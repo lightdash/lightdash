@@ -216,3 +216,39 @@ export const withoutClientBindings = (
           }
         : stripped;
 };
+
+export const stampCliDeployExplore = (
+    explore: Explore | ExploreError,
+    {
+        dbtSourceUuid,
+        dbtSourceName,
+    }: {
+        dbtSourceUuid: string;
+        dbtSourceName: string;
+    },
+): Explore | ExploreError => {
+    const source = { dbtSourceUuid, dbtSourceName };
+    const stamped = explore.tables
+        ? {
+              ...explore,
+              tables: Object.fromEntries(
+                  Object.entries(explore.tables).map(([name, table]) => [
+                      name,
+                      name === explore.baseTable
+                          ? { ...table, ...source }
+                          : { ...table },
+                  ]),
+              ),
+          }
+        : { ...explore, dbtSourceUuid };
+    return stamped.dbtModelIdentity
+        ? {
+              ...stamped,
+              dbtModelIdentity: {
+                  ...stamped.dbtModelIdentity,
+                  sourceUuid: dbtSourceUuid,
+                  sourceName: dbtSourceName,
+              },
+          }
+        : stamped;
+};

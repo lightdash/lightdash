@@ -71,6 +71,7 @@ import { runWithConcurrency } from '../../utils/runWithConcurrency';
 import {
     getCliDeployDestinations,
     resolveCliDeployDestination,
+    stampCliDeployExplore,
 } from '../cliDeploy';
 import {
     listUnlistedProjectSources,
@@ -1348,42 +1349,10 @@ export class MultiConnectionCompiler {
             projectUuid,
             projectDbtSourceUuid,
         );
-        const withSourceIdentity = (
-            explore: Explore | ExploreError,
-        ): Explore | ExploreError =>
-            explore.tables
-                ? {
-                      ...explore,
-                      tables: Object.fromEntries(
-                          Object.entries(explore.tables).map(
-                              ([name, table]) => [
-                                  name,
-                                  name === explore.baseTable
-                                      ? {
-                                            ...table,
-                                            dbtSourceUuid,
-                                            dbtSourceName,
-                                        }
-                                      : { ...table },
-                              ],
-                          ),
-                      ),
-                  }
-                : stampedError(explore, dbtSourceUuid);
         const warnings: string[] = [];
-        const deployed = explores.map((explore) => {
-            const stamped = withSourceIdentity(explore);
-            return stamped.dbtModelIdentity
-                ? {
-                      ...stamped,
-                      dbtModelIdentity: {
-                          ...stamped.dbtModelIdentity,
-                          sourceUuid: dbtSourceUuid,
-                          sourceName: dbtSourceName,
-                      },
-                  }
-                : stamped;
-        });
+        const deployed = explores.map((explore) =>
+            stampCliDeployExplore(explore, { dbtSourceUuid, dbtSourceName }),
+        );
         return {
             deployedSource: {
                 sourceUuid: dbtSourceUuid,

@@ -7,12 +7,13 @@ export const DEPLOY_SOURCE_REMOVED_MESSAGE =
 export const assertDeploySourceStillPresent = (
     atStart: DeploySourcePresence,
     atPublication: DeploySourcePresence,
+    message = DEPLOY_SOURCE_REMOVED_MESSAGE,
 ): void => {
     if (
         atPublication === 'missing' ||
         (atStart === 'first_source_with_dbt_connection' &&
             atPublication === 'first_source_without_dbt_connection')
     ) {
-        throw new ConflictError(DEPLOY_SOURCE_REMOVED_MESSAGE);
+        throw new ConflictError(message);
     }
 };

@@ -4923,7 +4923,7 @@ export class ProjectModel {
 
     async getDeploySourcePresence(
         projectUuid: string,
-        sourceUuid: string,
+        sourceUuid: string | null,
         database: Knex = this.database,
     ): Promise<DeploySourcePresence> {
         const project = await database(ProjectTableName)
@@ -4931,7 +4931,10 @@ export class ProjectModel {
             .where('project_uuid', projectUuid)
             .first();
         if (!project) return 'missing';
-        if (sourceUuid === (project.dbt_source_uuid ?? projectUuid)) {
+        if (
+            sourceUuid === null ||
+            sourceUuid === (project.dbt_source_uuid ?? projectUuid)
+        ) {
             return project.dbt_connection_type === DbtProjectType.NONE
                 ? 'first_source_without_dbt_connection'
                 : 'first_source_with_dbt_connection';

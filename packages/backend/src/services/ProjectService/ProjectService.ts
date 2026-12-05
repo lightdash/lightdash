@@ -574,6 +574,7 @@ import { BaseService } from '../BaseService';
 import {
     NO_CLI_DEPLOY_SELECTION,
     resolveCliDeploySource,
+    stampCliDeployExplore,
     withoutClientBindings,
     type CliDeploySelection,
 } from '../cliDeploy';
@@ -600,6 +601,7 @@ import {
     assertFlagOffCompileSupported,
     assertFlagOffPreviewCopySupported,
 } from '../perSourceCompileState';
+import { remapPreviewExploreSources } from '../previewExploreSources';
 import { assertLiveQuery } from '../QuerySourceService/live/explores/definition';
 import {
     getSingleLiveFetch,
@@ -4220,6 +4222,7 @@ export class ProjectService
         },
         checkRefresh: boolean,
         hasAdditionalDbtSources: boolean | null = null,
+        assertSourcePresent?: (trx: Knex.Transaction) => Promise<void>,
     ) {
         const { explores, ...metadata } = args;
         const hasDbtSources =
@@ -4241,9 +4244,16 @@ export class ProjectService
             ...metadata,
             connectionWarnings: [],
             saveExplores: async (summary) => {
-                const [beforeWrite] = this.getConnectionExploreWriteChecks(
+                const [checkConnection] = this.getConnectionExploreWriteChecks(
                     args.projectUuid,
                 );
+                const beforeWrite: ExploreWriteCheck | undefined =
+                    assertSourcePresent
+                        ? async (trx, pending) => {
+                              await checkConnection?.(trx, pending);
+                              await assertSourcePresent(trx);
+                          }
+                        : checkConnection;
                 const writeCheckArgs: [undefined?, ExploreWriteCheck?] =
                     beforeWrite ? [undefined, beforeWrite] : [];
                 const saved = await this.projectModel.saveExploresToCache(
@@ -4345,11 +4355,35 @@ export class ProjectService
         }
     }
 
+    private checkFirstSourceAtPublication(
+        projectUuid: string,
+        message?: string,
+    ): (trx: Knex.Transaction) => Promise<void> {
+        return async (trx) => {
+            assertDeploySourceStillPresent(
+                'first_source_with_dbt_connection',
+                await this.projectModel.getDeploySourcePresence(
+                    projectUuid,
+                    null,
+                    trx,
+                ),
+                message,
+            );
+        };
+    }
+
     async saveDeployExplores(
         args: SaveCompiledExploresArgs & {
             explores: (Explore | ExploreError)[];
             cliDeploy: CliDeploySelection;
         },
+        project?: Pick<
+            Project,
+            | 'type'
+            | 'upstreamProjectUuid'
+            | 'organizationUuid'
+            | 'dbtConnection'
+        >,
     ): Promise<string> {
         if (agentExecutionContext.getStore()?.agentConnectionExecution)
             await this.assertConnectionPreAggregateRefresh(
@@ -4365,16 +4399,48 @@ export class ProjectService
             args.projectUuid,
             { kind: 'original' },
         );
-        const hasAdditionalDbtSources =
-            args.complete === true
-                ? await this.projectDbtSourcesModel.hasSources(args.projectUuid)
-                : null;
+        const isComplete = args.complete === true;
+        const hasAdditionalDbtSources = isComplete
+            ? await this.projectDbtSourcesModel.hasSources(args.projectUuid)
+            : null;
         const deployProject =
-            hasAdditionalDbtSources === true
-                ? await this.projectModel.getSummary(args.projectUuid)
+            project ?? (await this.projectModel.getSummary(args.projectUuid));
+        const individualCompile =
+            (!isComplete ||
+                hasAdditionalDbtSources === true ||
+                project?.dbtConnection.type !== DbtProjectType.NONE) &&
+            (await this.isIndividualDbtSourceCompileEnabled(
+                args.userUuid,
+                deployProject.organizationUuid,
+            ));
+        const incompleteDeployError =
+            'A deploy to a project with multiple connections must send every explore of its dbt source';
+        if (!isComplete && individualCompile) {
+            if (await this.projectDbtSourcesModel.hasSources(args.projectUuid))
+                throw new ParameterError(incompleteDeployError);
+            if (cliDeploy.sourceUuid !== null)
+                throw new ParameterError(
+                    'A deploy with --source must send every explore of its dbt source',
+                );
+        }
+        const presenceAtStart =
+            individualCompile && (cliDeploy.sourceUuid !== null || !project)
+                ? await this.projectModel.getDeploySourcePresence(
+                      args.projectUuid,
+                      cliDeploy.sourceUuid,
+                  )
                 : null;
+        const firstSourceHadDbtConnection =
+            individualCompile &&
+            (project
+                ? project.dbtConnection.type !== DbtProjectType.NONE
+                : presenceAtStart === 'first_source_with_dbt_connection');
+        const assertFirstSourcePresent = firstSourceHadDbtConnection
+            ? this.checkFirstSourceAtPublication(args.projectUuid)
+            : undefined;
         const previewResolution =
-            deployProject?.type === ProjectType.PREVIEW &&
+            hasAdditionalDbtSources === true &&
+            deployProject.type === ProjectType.PREVIEW &&
             args.dbtModelNames === undefined
                 ? await resolveCliPreviewDeploy(
                       {
@@ -4393,14 +4459,6 @@ export class ProjectService
                   )
                 : null;
         const previewSources = previewResolution?.sourcesByPackage ?? null;
-        const isDeployIndividualDbtSourceCompileEnabled = async () =>
-            this.isIndividualDbtSourceCompileEnabled(
-                args.userUuid,
-                (
-                    deployProject ??
-                    (await this.projectModel.getSummary(args.projectUuid))
-                ).organizationUuid,
-            );
         const sourceSelection =
             hasAdditionalDbtSources === true && previewSources === null
                 ? await inferCliDeploySource(
@@ -4411,12 +4469,11 @@ export class ProjectService
                               this.dbtSourceRefCatalogModel,
                           warehouseConnectionModel:
                               this.warehouseConnectionModel,
-                          isIndividualDbtSourceCompileEnabled:
-                              isDeployIndividualDbtSourceCompileEnabled,
+                          isIndividualDbtSourceCompileEnabled: async () =>
+                              individualCompile,
                           loadCompileState: async () => {
-                              const project = await this.projectModel.get(
-                                  args.projectUuid,
-                              );
+                              const configuredProject =
+                                  await this.projectModel.get(args.projectUuid);
                               return loadModelSourceCompileState(
                                   {
                                       featureFlagModel: this.featureFlagModel,
@@ -4426,10 +4483,10 @@ export class ProjectService
                                   {
                                       projectUuid: args.projectUuid,
                                       dbtConnectionType:
-                                          project.dbtConnection.type,
+                                          configuredProject.dbtConnection.type,
                                       userUuid: args.userUuid,
                                       organizationUuid:
-                                          project.organizationUuid,
+                                          configuredProject.organizationUuid,
                                       includeCliDeployedSources: true,
                                   },
                               );
@@ -4452,15 +4509,12 @@ export class ProjectService
                 return this.saveExploresToCacheAndIndexCatalogWithRefreshCheck(
                     deploy,
                     false,
-                    hasAdditionalDbtSources,
+                    individualCompile ? false : hasAdditionalDbtSources,
+                    assertFirstSourcePresent,
                 );
             }
             const savedModelNames =
-                args.complete !== true &&
-                (await isDeployIndividualDbtSourceCompileEnabled()) &&
-                !(await this.projectDbtSourcesModel.hasSources(
-                    args.projectUuid,
-                ))
+                !isComplete && individualCompile
                     ? await this.projectModel.getPlainPrimaryExploreModelNames(
                           args.projectUuid,
                       )
@@ -4475,17 +4529,26 @@ export class ProjectService
                     ),
                 )
             ) {
+                const identity = await this.projectModel.getDbtSourceIdentity(
+                    args.projectUuid,
+                );
                 return this.saveExploresToCacheAndIndexCatalogWithRefreshCheck(
-                    deploy,
+                    {
+                        ...deploy,
+                        explores: deploy.explores.map((explore) =>
+                            isUserManagedExplore(explore)
+                                ? explore
+                                : stampCliDeployExplore(explore, identity),
+                        ),
+                    },
                     false,
                     false,
+                    assertFirstSourcePresent,
                 );
             }
         }
         if (args.complete !== true) {
-            throw new ParameterError(
-                'A deploy to a project with multiple connections must send every explore of its dbt source',
-            );
+            throw new ParameterError(incompleteDeployError);
         }
         const previewSourceUuids = previewResolution?.sourceUuids ?? [];
         if (
@@ -4543,18 +4606,30 @@ export class ProjectService
                       args.projectUuid,
                       selection,
                   );
-        const deploySourcePresence =
-            sourceSelection &&
-            deployProject &&
-            (await this.isIndividualDbtSourceCompileEnabled(
-                args.userUuid,
-                deployProject.organizationUuid,
-            ))
-                ? await this.projectModel.getDeploySourcePresence(
-                      args.projectUuid,
-                      sourceSelection.sourceUuid,
-                  )
-                : null;
+        const sourcePresence = individualCompile
+            ? await Promise.all(
+                  (previewSources
+                      ? previewSourceUuids
+                      : [projectDbtSourceUuid]
+                  ).map(async (sourceUuid) => {
+                      const presence =
+                          sourceUuid === cliDeploy.sourceUuid && presenceAtStart
+                              ? presenceAtStart
+                              : await this.projectModel.getDeploySourcePresence(
+                                    args.projectUuid,
+                                    sourceUuid,
+                                );
+                      return {
+                          sourceUuid,
+                          presence:
+                              firstSourceHadDbtConnection &&
+                              presence === 'first_source_without_dbt_connection'
+                                  ? ('first_source_with_dbt_connection' as const)
+                                  : presence,
+                      };
+                  }),
+              )
+            : [];
         const { explores: uploadedExplores, ...metadata } = deploy;
         const uploadedExploreCount = uploadedExplores.length;
         const explores = sourceSelection?.explores ?? uploadedExplores;
@@ -4596,21 +4671,29 @@ export class ProjectService
                 let writeChecks = this.getConnectionStagedWriteChecks(
                     args.projectUuid,
                 );
-                if (sourceSelection || previewSources) {
+                if (
+                    sourcePresence.length ||
+                    sourceSelection ||
+                    previewSources
+                ) {
                     const [checkWrite] = writeChecks;
                     writeChecks = [
                         async (trx, saveUuid) => {
                             await checkWrite?.(trx, saveUuid);
-                            if (sourceSelection && deploySourcePresence) {
-                                assertDeploySourceStillPresent(
-                                    deploySourcePresence,
-                                    await this.projectModel.getDeploySourcePresence(
-                                        args.projectUuid,
-                                        sourceSelection.sourceUuid,
-                                        trx,
-                                    ),
-                                );
-                            }
+                            await Promise.all(
+                                sourcePresence.map(
+                                    async ({ sourceUuid, presence }) =>
+                                        assertDeploySourceStillPresent(
+                                            presence,
+                                            await this.projectModel.getDeploySourcePresence(
+                                                args.projectUuid,
+                                                sourceUuid,
+                                                trx,
+                                            ),
+                                        ),
+                                ),
+                            );
+                            if (!sourceSelection && !previewSources) return;
                             await this.projectModel.assertSourceDeployOwnership(
                                 args.projectUuid,
                                 sourceSelection?.sourceUuid ?? null,
@@ -4714,6 +4797,7 @@ export class ProjectService
             onCompiled?: (summary: ExploreCompilationSummary) => void;
             multiConnection: PreparedMultiConnectionSave | null;
             exploreNaming?: ExploreNaming;
+            beforeWrite?: StagedExploreWriteCheck;
         },
     ) {
         const {
@@ -4725,6 +4809,7 @@ export class ProjectService
             failedDbtSourceUuids = [],
             skippedSources = [],
             compiledSources,
+            beforeWrite,
             ...metadata
         } = args;
         const multiConnection =
@@ -4767,6 +4852,16 @@ export class ProjectService
             compiledSources:
                 compiledSources ?? preparedMultiConnection?.compiledSources,
             saveExplores: async (summary) => {
+                const [checkConnection] = this.getConnectionStagedWriteChecks(
+                    args.projectUuid,
+                );
+                const publicationCheck: StagedExploreWriteCheck | undefined =
+                    beforeWrite
+                        ? async (trx, saveUuid) => {
+                              await checkConnection?.(trx, saveUuid);
+                              await beforeWrite(trx, saveUuid);
+                          }
+                        : checkConnection;
                 async function* observedExplores() {
                     for await (const explore of exploreStream) {
                         if (!multiConnection?.naming)
@@ -4808,9 +4903,9 @@ export class ProjectService
                                 ? { persistArtifacts: async () => {} }
                                 : {}),
                         },
-                        ...this.getConnectionStagedWriteChecks(
-                            args.projectUuid,
-                        ),
+                        ...(publicationCheck
+                            ? ([publicationCheck] as const)
+                            : []),
                     );
                     publishedWarnings.splice(
                         0,
@@ -4824,7 +4919,7 @@ export class ProjectService
                 return this.projectModel.saveExploreStreamToCache(
                     args.projectUuid,
                     observedExplores(),
-                    this.getConnectionStagedWriteChecks(args.projectUuid)[0],
+                    publicationCheck,
                     failedDbtSourceUuids,
                 );
             },
@@ -6599,19 +6694,22 @@ export class ProjectService
             startOfWeekByExplore,
         });
 
-        await this.saveDeployExplores({
-            userUuid: user.userUuid,
-            projectUuid,
-            explores: exploresWithPreAggregates,
-            // TODO: Do not hardcode CLI information here
-            compilationSource: 'cli_deploy',
-            jobUuid: null,
-            requestMethod: 'cli',
-            cliVersion,
-            complete,
-            dbtModelNames,
-            cliDeploy,
-        });
+        await this.saveDeployExplores(
+            {
+                userUuid: user.userUuid,
+                projectUuid,
+                explores: exploresWithPreAggregates,
+                // TODO: Do not hardcode CLI information here
+                compilationSource: 'cli_deploy',
+                jobUuid: null,
+                requestMethod: 'cli',
+                cliVersion,
+                complete,
+                dbtModelNames,
+                cliDeploy,
+            },
+            project,
+        );
 
         if (agentExecutionContext.getStore()?.agentConnectionExecution)
             await this.assertAgentConnectionEffect(
@@ -7428,11 +7526,12 @@ export class ProjectService
                     job.jobUuid,
                     JobStepType.COMPILING,
                     async () => {
-                        await this.assertProjectCompilesWithFlagOff(
-                            user.userUuid,
-                            user.organizationUuid,
-                            projectUuid,
-                        );
+                        const individualCompile =
+                            await this.assertProjectCompilesWithFlagOff(
+                                user.userUuid,
+                                user.organizationUuid,
+                                projectUuid,
+                            );
                         // Merge additional dbt sources (flag-gated, N=0
                         // short-circuit) so "Test & deploy" yields the same
                         // combined explore set as "Refresh dbt".
@@ -7588,6 +7687,15 @@ export class ProjectService
                             );
                             timings.parameters.end = performance.now();
                             timings.cacheExplores.start = performance.now();
+                            const assertFirstSourcePresent =
+                                individualCompile &&
+                                updatedProject.dbtConnection.type !==
+                                    DbtProjectType.NONE
+                                    ? this.checkFirstSourceAtPublication(
+                                          projectUuid,
+                                          'A source was removed while this project compiled. Run Test & deploy again.',
+                                      )
+                                    : undefined;
                             const result =
                                 await this.saveExploreStreamToCacheAndIndexCatalog(
                                     {
@@ -7600,6 +7708,7 @@ export class ProjectService
                                         skippedSources,
                                         compiledSources,
                                         exploreNaming,
+                                        beforeWrite: assertFirstSourcePresent,
                                         compilationSource,
                                         jobUuid: job.jobUuid,
                                         requestMethod: method,
@@ -14669,39 +14778,41 @@ export class ProjectService
         userUuid: string,
         organizationUuid: string,
         projectUuid: string,
-    ): Promise<void> {
+    ): Promise<boolean> {
         if (
             await this.isIndividualDbtSourceCompileEnabled(
                 userUuid,
                 organizationUuid,
             )
         )
-            return;
+            return true;
         assertFlagOffCompileSupported({
             sources:
                 await this.projectDbtSourcesModel.getAllSourcesWithBindings(
                     projectUuid,
                 ),
         });
+        return false;
     }
 
     private async assertPreviewCopiesUpstreamWithFlagOff(
         userUuid: string,
         organizationUuid: string,
         projectUuid: string,
-    ): Promise<void> {
+    ): Promise<boolean> {
         if (
             await this.isIndividualDbtSourceCompileEnabled(
                 userUuid,
                 organizationUuid,
             )
         )
-            return;
+            return true;
         assertFlagOffPreviewCopySupported(
             await this.projectDbtSourcesModel.getAllSourcesWithBindings(
                 projectUuid,
             ),
         );
+        return false;
     }
 
     private async serverCompilesProject(
@@ -14797,11 +14908,12 @@ export class ProjectService
                 user,
             ))
         ) {
-            await this.assertPreviewCopiesUpstreamWithFlagOff(
-                user.userUuid,
-                project.organizationUuid,
-                projectUuid,
-            );
+            const individualCompile =
+                await this.assertPreviewCopiesUpstreamWithFlagOff(
+                    user.userUuid,
+                    project.organizationUuid,
+                    projectUuid,
+                );
             const { upstreamProjectUuid } = project;
             const multiUpstreamExplores = await this.getMultiUpstreamExplores(
                 upstreamProjectUuid,
@@ -14818,12 +14930,24 @@ export class ProjectService
                 this.projectParametersModel.find(upstreamProjectUuid),
                 this.projectModel.getTableGroups(upstreamProjectUuid),
             ]);
+            const upstreamStream =
+                multiUpstreamExplores?.exploreStream ??
+                (async function* cachedUpstreamExplores() {
+                    yield* Object.values(upstreamExplores);
+                })();
+            const exploreStream = individualCompile
+                ? remapPreviewExploreSources(
+                      {
+                          projectModel: this.projectModel,
+                          projectDbtSourcesModel: this.projectDbtSourcesModel,
+                      },
+                      upstreamProjectUuid,
+                      projectUuid,
+                      upstreamStream,
+                  )
+                : upstreamStream;
             return consume({
-                exploreStream:
-                    multiUpstreamExplores?.exploreStream ??
-                    (async function* upstreamStream() {
-                        yield* Object.values(upstreamExplores);
-                    })(),
+                exploreStream,
                 lightdashProjectConfig: {
                     spotlight: DEFAULT_SPOTLIGHT_CONFIG,
                     parameters: Object.fromEntries(

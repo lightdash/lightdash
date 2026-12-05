@@ -1112,8 +1112,9 @@ the names of the project's own models stay after the other sources are removed.
 With the flag on, a project with one warehouse connection and no other source
 then still accepts a CLI deploy that does not send every explore: a deploy with
 `--select`, or a deploy from a CLI version that does not say whether the deploy
-is complete. The deploy saves its explores as before the other source was
-added. Lightdash accepts it only when every saved name is the plain model name
+is complete. The deploy saves the explores with the project's own source ID.
+Leave out `--source` for a partial deploy. Lightdash accepts it only when
+every saved name is the plain model name
 of the project's own source and the deploy brings no model without a saved
 name. Otherwise the deploy is refused with "A deploy to a project with multiple
 connections must send every explore of its dbt source": deploy every explore
@@ -1122,7 +1123,8 @@ refused in the same way.
 
 A removal is refused while a "Refresh dbt" compile of the project runs. Try
 again when the compile ends. A "Test & deploy" compile does not take the
-project lock, so a removal during it is not refused.
+project lock, so a removal during it can succeed. When it removes the first
+source, "Test & deploy" refuses to publish the compiled explores.
 
 The sources API adds, renames and removes the sources of one project one at a
 time, with the flag on or off. A second request waits for the first to end,
@@ -1288,7 +1290,9 @@ An app preview also starts with the explores that the CLI deployed directly to
 the upstream project. The preview keeps those explores
 when it refreshes its pulled sources. A preview whose upstream
 project has its own dbt connection, and a preview with no sources, still copy
-the upstream explores. A CLI deploy that matches no source is refused, as on a
+the upstream explores. A copy uses the preview's source IDs for matching
+sources and omits explores whose upstream CLI source is missing from the
+preview. A CLI deploy that matches no source is refused, as on a
 CLI project with sources, and the error lists only the sources the project
 has. A deploy that names the first source of such a project is refused
 in the same way when no source provides its dbt project. The Semantic layer page, the source editor and the branch list still read
@@ -1384,7 +1388,8 @@ CLI sources have these limits:
   those explores.
 - A preview of a project that also has pulled sources has the CLI source and
   no explores for it, until someone deploys to the preview.
-- A partial deploy to a project with sources is still refused.
+- A partial deploy that names a source or targets a project with additional
+  sources is refused.
 
 Preview environments turn the flag on by default, like most flags; see
 [Feature flags in preview environments](preview-feature-flags.md). Turn it off

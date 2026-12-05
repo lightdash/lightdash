@@ -13,7 +13,6 @@ import {
     SessionUser,
     type AgentConnectionTaskEffect,
     type ApiDeployExploresResults,
-    type ProjectDefaults,
     type WeekDay,
 } from '@lightdash/common';
 import { DeploySessionModel } from '../models/DeploySessionModel';
@@ -27,6 +26,7 @@ import {
     assertPreAggregateRefresh,
     EMPTY_PRE_AGGREGATE_REFRESH,
 } from './ProjectService/preAggregateRefresh';
+import type { ProjectService } from './ProjectService/ProjectService';
 
 export type DeployExploreEnhancer = (
     explores: (Explore | ExploreError)[],
@@ -46,19 +46,7 @@ type ProjectServiceInterface = {
         projectUuid: string,
         explores?: (Explore | ExploreError)[],
     ) => Promise<void>;
-    saveDeployExplores: (args: {
-        userUuid: string;
-        projectUuid: string;
-        explores: (Explore | ExploreError)[];
-        compilationSource: 'cli_deploy' | 'refresh_dbt' | 'create_project';
-        jobUuid?: string | null;
-        requestMethod?: string | null;
-        projectConfigDefaults?: ProjectDefaults;
-        cliVersion?: string | null;
-        complete?: boolean;
-        dbtModelNames?: string[];
-        cliDeploy: CliDeploySelection;
-    }) => Promise<string>;
+    saveDeployExplores: ProjectService['saveDeployExplores'];
     getDeployStartOfWeekByExplore: (args: {
         userUuid: string;
         organizationUuid: string;
@@ -354,18 +342,21 @@ export class DeployService extends BaseService {
 
             // Use the existing saveExploresToCache method from ProjectService
             // This ensures we maintain the same validation and caching logic
-            await this.projectService.saveDeployExplores({
-                userUuid: user.userUuid,
-                projectUuid,
-                explores,
-                compilationSource: 'cli_deploy',
-                jobUuid: null,
-                requestMethod: 'cli',
-                cliVersion,
-                complete: deployData.complete,
-                dbtModelNames,
-                cliDeploy,
-            });
+            await this.projectService.saveDeployExplores(
+                {
+                    userUuid: user.userUuid,
+                    projectUuid,
+                    explores,
+                    compilationSource: 'cli_deploy',
+                    jobUuid: null,
+                    requestMethod: 'cli',
+                    cliVersion,
+                    complete: deployData.complete,
+                    dbtModelNames,
+                    cliDeploy,
+                },
+                project,
+            );
 
             // Schedule validation (same as in original finalizeDeploy)
             if (agentExecutionContext.getStore()?.agentConnectionExecution)
