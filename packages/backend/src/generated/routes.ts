@@ -10223,6 +10223,7 @@ const models: TsoaRoute.Models = {
             'airtable',
             'statsig',
             'google_drive',
+            'amazon_s3',
         ],
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
@@ -17120,6 +17121,45 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    'ApiConnectorType.AMAZON_S3': {
+        dataType: 'refEnum',
+        enums: ['amazon_s3'],
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    AmazonS3ApiSource: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                selection: { ref: 'LiveStorageSelection', required: true },
+                endpoint: {
+                    dataType: 'union',
+                    subSchemas: [
+                        { dataType: 'string' },
+                        { dataType: 'enum', enums: [null] },
+                    ],
+                    required: true,
+                },
+                prefix: {
+                    dataType: 'union',
+                    subSchemas: [
+                        { dataType: 'string' },
+                        { dataType: 'enum', enums: [null] },
+                    ],
+                    required: true,
+                },
+                accessKeyId: { dataType: 'string', required: true },
+                region: { dataType: 'string', required: true },
+                bucket: { dataType: 'string', required: true },
+                connector: {
+                    ref: 'ApiConnectorType.AMAZON_S3',
+                    required: true,
+                },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     ExternalConnectionApiSource: {
         dataType: 'refAlias',
         type: {
@@ -17145,6 +17185,7 @@ const models: TsoaRoute.Models = {
                 { ref: 'AirtableApiSource' },
                 { ref: 'StatsigApiSource' },
                 { ref: 'GoogleDriveApiSource' },
+                { ref: 'AmazonS3ApiSource' },
             ],
             validators: {},
         },

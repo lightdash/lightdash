@@ -11,6 +11,7 @@ import type {
     TimeFrames,
     WarehouseSqlBuilder,
 } from '@lightdash/common';
+import type { Agent } from 'https';
 import type { z } from 'zod';
 import type {
     LiveCatalog,
@@ -455,6 +456,26 @@ export type LiveRuntime = {
      * service sets it; other integrations never get it.
      */
     storage?: LiveStorageRuntime;
+    /**
+     * For a storage integration whose vendor SDK makes its own requests,
+     * such as S3's: the source's secret and a vetted https agent. The
+     * service sets it; HTTP integrations never get it.
+     */
+    storageHost?: LiveStorageHost;
+};
+
+export type LiveStorageHost = {
+    /** The source's stored secret, such as an S3 secret access key. */
+    readSecret: () => Promise<string | null>;
+    /**
+     * An https agent pinned to the URL's host, refusing private addresses
+     * as every live source call does.
+     */
+    httpsAgent: (url: string) => Promise<Agent>;
+    /** Largest file read, in bytes. */
+    maxFileBytes: number;
+    /** How long one request may take, as for the source's HTTP calls. */
+    timeoutMs: number;
 };
 
 export type LiveStorageRuntime = {

@@ -119,6 +119,23 @@ export type GoogleDriveApiSource = {
 };
 
 /**
+ * Files in an Amazon S3 bucket, or a bucket of an S3-compatible service
+ * (MinIO, R2) at `endpoint`. The secret access key is the source's secret.
+ */
+export type AmazonS3ApiSource = {
+    connector: ApiConnectorType.AMAZON_S3;
+    bucket: string;
+    region: string;
+    accessKeyId: string;
+    /** The folder the source sees as its root, ending in `/`; null for the whole bucket. */
+    prefix: string | null;
+    /** An S3-compatible service's https URL; null for Amazon S3. */
+    endpoint: string | null;
+    /** The picked files and folders, each file read as one table per sheet. */
+    selection: LiveStorageSelection;
+};
+
+/**
  * A Statsig project, read through the Console API with a Console API key.
  * The key belongs to one project, so the source stores nothing else.
  */
@@ -261,7 +278,8 @@ export type ExternalConnectionApiSource =
     | SentryApiSource
     | AirtableApiSource
     | StatsigApiSource
-    | GoogleDriveApiSource;
+    | GoogleDriveApiSource
+    | AmazonS3ApiSource;
 
 /** The settings of one integration's sources. */
 export type ApiSourceOf<C extends ApiConnectorType> = Extract<
@@ -300,6 +318,15 @@ export const getMetaAdsInsightsPath = (adAccountId: string) =>
     `/${META_ADS_API_VERSION}/act_${adAccountId}/insights`;
 
 export const GITHUB_ORIGIN = 'https://api.github.com';
+
+/** Amazon S3 sources call no HTTP API directly; the origin only names the service. */
+export const AMAZON_S3_ORIGIN = 'https://s3.amazonaws.com';
+/** A bucket name, as S3 allows them. */
+export const AMAZON_S3_BUCKET = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
+/** An AWS region, such as eu-west-1. */
+export const AMAZON_S3_REGION = /^[a-z]{2}(-[a-z]+)+-\d$/;
+/** An access key id: AWS keys are AKIA and 16 more characters; MinIO keys can be shorter. */
+export const AMAZON_S3_ACCESS_KEY_ID = /^[A-Za-z0-9]{3,128}$/;
 
 export const GOOGLE_DRIVE_ORIGIN = 'https://www.googleapis.com';
 /** The only Drive scope storage sources ask for: files the admin picked. */
