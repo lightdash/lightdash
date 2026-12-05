@@ -13439,7 +13439,9 @@ export class AsyncQueryService extends ProjectService {
                             query: query.payload.query,
                             limit: query.limit ?? maxRows,
                         }),
-                    fields,
+                    // Fetches also read fields the query doesn't select,
+                    // such as what a custom field reads: type them too
+                    fields: { ...getItemMap(explore), ...fields },
                     label,
                     maxRows,
                 });

@@ -156,7 +156,11 @@ import {
     type LiveSourceFieldState,
     type LiveSourceModel,
 } from '../../../services/QuerySourceService/live/explores/source';
-import { type LiveSourceStoredModels } from '../../../services/QuerySourceService/live/explores/stored';
+import {
+    parseLiveSourceStoredModel,
+    type LiveSourceStoredModel,
+    type LiveSourceStoredModels,
+} from '../../../services/QuerySourceService/live/explores/stored';
 import { renderLiveSourceModels } from '../../../services/QuerySourceService/live/explores/yaml';
 import {
     extendLiveModel,
@@ -2440,17 +2444,22 @@ export class ExternalConnectionService extends BaseService {
         return this.externalConnectionModel.withLiveSourceBuildLock(
             externalConnectionUuid,
             async (lockTrx) => {
-                const [sourceName, loaded, stored] = await Promise.all([
-                    this.resolveLiveSourceName(connection, apiSource),
-                    this.externalConnectionModel.getLiveSourceFieldState(
-                        externalConnectionUuid,
-                        lockTrx,
-                    ),
-                    // The rule stored now, not the one the caller loaded
-                    this.externalConnectionModel.findByUuid(
-                        externalConnectionUuid,
-                    ),
-                ]);
+                const [sourceName, loaded, stored, storedModels] =
+                    await Promise.all([
+                        this.resolveLiveSourceName(connection, apiSource),
+                        this.externalConnectionModel.getLiveSourceFieldState(
+                            externalConnectionUuid,
+                            lockTrx,
+                        ),
+                        // The rule stored now, not the one the caller loaded
+                        this.externalConnectionModel.findByUuid(
+                            externalConnectionUuid,
+                        ),
+                        this.externalConnectionModel.getLiveSourceStoredModels(
+                            externalConnectionUuid,
+                            lockTrx,
+                        ),
+                    ]);
                 const storedFieldIds = keepFields
                     ? await this.projectModel.getApiSourceFieldIds(
                           projectUuid,
@@ -2501,6 +2510,7 @@ export class ExternalConnectionService extends BaseService {
                     name: connection.name,
                     apiSource,
                     state,
+                    storedModels,
                     aiHint: [
                         describeLiveTarget(
                             apiSource,
@@ -2535,6 +2545,7 @@ export class ExternalConnectionService extends BaseService {
                         rebuilt: explores,
                         edits: state.fields,
                         exploreEdits: state.explores,
+                        storedModels: Object.keys(storedModels),
                         sourceName,
                         firstModel: getLiveBaseLayer(apiSource.connector)
                             .definitions[0]?.name,
@@ -2641,18 +2652,6 @@ export class ExternalConnectionService extends BaseService {
         );
     }
 
-    /** Saved model YAML, or null when it no longer parses as a model. */
-    private static parseStoredLiveModel(
-        yaml: string,
-        model: string,
-    ): LightdashModel | null {
-        try {
-            return parseLightdashModel(parse(yaml), `${model}.yml`);
-        } catch {
-            return null;
-        }
-    }
-
     /**
      * What a live source's model files are made from: its catalog, its
      * explores in use with their generated YAML, and the YAML people saved.
@@ -2716,7 +2715,7 @@ export class ExternalConnectionService extends BaseService {
                     missingUpstream: [],
                 };
             }
-            const model = ExternalConnectionService.parseStoredLiveModel(
+            const model = parseLiveSourceStoredModel(
                 saved.yaml,
                 generated.model,
             );
@@ -2779,7 +2778,7 @@ export class ExternalConnectionService extends BaseService {
         );
         const files = await this.readLiveSourceModelFiles(connection);
         return this.storeLiveSourceModelFile(account, {
-            connectionUuid,
+            connection,
             files,
             model,
             yaml,
@@ -2818,7 +2817,7 @@ export class ExternalConnectionService extends BaseService {
             return { action: PromotionAction.NO_CHANGES, warnings: [] };
         }
         const saved = await this.storeLiveSourceModelFile(account, {
-            connectionUuid,
+            connection,
             files,
             model,
             yaml,
@@ -2879,20 +2878,21 @@ export class ExternalConnectionService extends BaseService {
 
     /**
      * Checks YAML for one explore in use against the live source's catalog,
-     * then stores it and records it in the model's history: names stay,
-     * fields read the table's columns, and on a Reports table metrics agree
-     * with how their columns regroup. Refresh never changes it.
+     * then stores it, rebuilds the explores and records it in the model's
+     * history: names stay, fields read the table's columns or other fields,
+     * metrics over a Reports column agree with how it regroups, and joins
+     * name other models of this live source. Refresh never changes it.
      */
     private async storeLiveSourceModelFile(
         account: RegisteredAccount,
         {
-            connectionUuid,
+            connection,
             files,
             model,
             yaml,
             source,
         }: {
-            connectionUuid: string;
+            connection: ExternalConnection;
             files: Awaited<
                 ReturnType<
                     ExternalConnectionService['readLiveSourceModelFiles']
@@ -2903,6 +2903,7 @@ export class ExternalConnectionService extends BaseService {
             source: LiveSourceModelChangeSource;
         },
     ): Promise<LiveSourceStoredModelFile> {
+        const connectionUuid = connection.externalConnectionUuid;
         const { file, table, current } =
             ExternalConnectionService.findLiveSourceModelFile(files, model);
         checkLiveSourceModelYaml({
@@ -2913,10 +2914,12 @@ export class ExternalConnectionService extends BaseService {
             table,
             // Saved YAML a later schema no longer reads is replaced as if generated
             current:
-                ExternalConnectionService.parseStoredLiveModel(
-                    current.yaml,
-                    model,
-                ) ?? parseLightdashModel(parse(file.yaml), `${model}.yml`),
+                parseLiveSourceStoredModel(current.yaml, model) ??
+                parseLightdashModel(parse(file.yaml), `${model}.yml`),
+            // Joins name the source's other explores in use
+            joinable: files.generated
+                .filter((each) => each.model !== model)
+                .map(({ exploreName }) => exploreName),
         });
         const lastEdit: LiveSourceFieldEditor = {
             userUuid: account.user.id,
@@ -2924,11 +2927,10 @@ export class ExternalConnectionService extends BaseService {
                 `${account.user.firstName ?? ''} ${account.user.lastName ?? ''}`.trim(),
             at: new Date().toISOString(),
         };
-        await this.externalConnectionModel.saveLiveSourceStoredModel(
-            connectionUuid,
-            model,
-            { yaml, lastEdit },
-        );
+        await this.saveLiveSourceModelAndRebuild(connection, model, {
+            yaml,
+            lastEdit,
+        });
         await this.externalConnectionModel.recordLiveSourceModelChanges({
             externalConnectionUuid: connectionUuid,
             source,
@@ -2966,11 +2968,7 @@ export class ExternalConnectionService extends BaseService {
                 connectionUuid,
             )
         )[model];
-        await this.externalConnectionModel.saveLiveSourceStoredModel(
-            connectionUuid,
-            model,
-            null,
-        );
+        await this.saveLiveSourceModelAndRebuild(connection, model, null);
         if (!saved) return;
         // History only: a source that can't render its YAML still resets
         const generated = await this.readLiveSourceModelFiles(connection)
@@ -2992,6 +2990,33 @@ export class ExternalConnectionService extends BaseService {
                 ],
             });
         }
+    }
+
+    /**
+     * Saves or removes one model's YAML and rebuilds the source's explores
+     * from it, together: a failed rebuild leaves both as they were.
+     */
+    private async saveLiveSourceModelAndRebuild(
+        connection: ExternalConnection,
+        model: string,
+        stored: LiveSourceStoredModel | null,
+    ): Promise<void> {
+        const apiSource =
+            ExternalConnectionService.getLiveSourceSettings(connection);
+        await this.externalConnectionModel.withLiveSourceBuildLock(
+            connection.externalConnectionUuid,
+            async (trx) => {
+                await this.externalConnectionModel.saveLiveSourceStoredModel(
+                    connection.externalConnectionUuid,
+                    model,
+                    stored,
+                    trx,
+                );
+                await this.rebuildApiSourceExplores(connection, apiSource, {
+                    trx,
+                });
+            },
+        );
     }
 
     /**

@@ -163,6 +163,38 @@ describe('getApiSourceQueryIssues', () => {
         ]);
     });
 
+    test('refuses a field whose catalog column the live source dropped, naming it', () => {
+        const dropped: ApiSourceExplore = {
+            ...apiSource,
+            fields: {
+                ...apiSource.fields,
+                report_channel: {
+                    ...apiSource.fields.report_channel,
+                    missingUpstream: 'channel',
+                },
+            },
+        };
+        expect(
+            getApiSourceQueryIssues(
+                dropped,
+                query({ dimensions: ['report_channel'] }),
+            ),
+        ).toEqual([
+            {
+                code: 'live_source.refused.missing_upstream',
+                fieldId: 'report_channel',
+                message:
+                    '"report_channel" reads column "channel", which Google Analytics no longer has.',
+            },
+        ]);
+        expect(
+            getApiSourceQueryIssues(
+                apiSource,
+                query({ dimensions: ['report_channel'] }),
+            ),
+        ).toEqual([]);
+    });
+
     test('treats object prototype keys as unknown fields', () => {
         expect(messages(query({ dimensions: ['constructor'] }))).toEqual([
             '"constructor" isn\'t available from this live source.',

@@ -10,7 +10,9 @@ import {
     type Explore,
     type MetricQuery,
 } from '@lightdash/common';
+import { parse, stringify } from 'yaml';
 import { buildLiveExplores } from '../explores/build';
+import { renderLiveSourceModels } from '../explores/yaml';
 import { pylonIntegration } from '../integrations/pylon';
 import { connectLiveSource } from '../liveSource.mock';
 import { type LiveQueryResult } from '../query/run';
@@ -506,5 +508,155 @@ describe('Records joins in the composer step', () => {
                 "Customers can't be joined on this live source: it can't be looked up by customer_id.",
             );
         });
+    });
+});
+
+describe('joins declared in live source YAML', () => {
+    const sourceName = 'pylon';
+    const state = { scan: null, fields: {}, explores: {}, aiHint: null };
+    const files = renderLiveSourceModels({
+        connector: PYLON_SOURCE.connector,
+        sourceName,
+        state,
+    });
+    const fileOf = (model: string) => {
+        const file = files.find((each) => each.model === model);
+        if (!file) throw new Error(`No ${model} model`);
+        return file;
+    };
+    /** The generated model with metrics over its dimensions' columns. */
+    const withMetrics = (
+        model: string,
+        metrics: Record<string, { type: string; reads: string }>,
+        extra: Record<string, unknown> = {},
+    ) => {
+        const parsed = parse(fileOf(model).yaml);
+        const sqlOf = (name: string) =>
+            parsed.dimensions.find(
+                (dimension: { name: string }) => dimension.name === name,
+            ).sql;
+        return stringify({
+            ...parsed,
+            ...extra,
+            metrics: Object.fromEntries(
+                Object.entries(metrics).map(([name, { type, reads }]) => [
+                    name,
+                    { type, sql: sqlOf(reads) },
+                ]),
+            ),
+        });
+    };
+    const fromYaml = buildLiveExplores({
+        connectionUuid: CONNECTION_UUID,
+        sourceName,
+        name: sourceName,
+        apiSource: PYLON_SOURCE,
+        state,
+        storedModels: {
+            issues: {
+                lastEdit: null,
+                yaml: withMetrics(
+                    'issues',
+                    {
+                        issues: { type: 'count', reads: 'number' },
+                        total_touches: { type: 'sum', reads: 'touches' },
+                    },
+                    {
+                        joins: [
+                            {
+                                join: 'pylon_accounts',
+                                sql_on: '${pylon_issues.account_id} = ${pylon_accounts.id}',
+                                type: 'left',
+                                relationship: 'many-to-one',
+                            },
+                        ],
+                    },
+                ),
+            },
+            accounts: {
+                lastEdit: null,
+                yaml: withMetrics('accounts', {
+                    accounts: { type: 'count_distinct', reads: 'id' },
+                }),
+            },
+        },
+    });
+    const ISSUES_FROM_YAML = byName(fromYaml, 'pylon_issues');
+
+    it('builds the joined model as a joined table, with its field rules', () => {
+        expect(ISSUES_FROM_YAML.joinedTables).toEqual([
+            expect.objectContaining({
+                table: 'pylon_accounts',
+                sqlOn: '${pylon_issues.account_id} = ${pylon_accounts.id}',
+                type: 'left',
+                relationship: JoinRelationship.MANY_TO_ONE,
+            }),
+        ]);
+        expect(Object.keys(ISSUES_FROM_YAML.tables).sort()).toEqual([
+            'pylon_accounts',
+            'pylon_issues',
+        ]);
+        expect(
+            ISSUES_FROM_YAML.apiSource?.fields[field(ACCOUNTS, 'name')],
+        ).toBeDefined();
+    });
+
+    it('returns the same joined rows as the same join built by hand', async () => {
+        const query = metricQuery({ exploreName: ISSUES_FROM_YAML.name });
+        const [byYaml, byHand] = [
+            await runQuery(query, undefined, ISSUES_FROM_YAML),
+            await runQuery(query),
+        ];
+
+        expect(byYaml.composed.rows.length).toBeGreaterThan(0);
+        expect(byYaml.composed).toEqual(byHand.composed);
+    });
+
+    it('refuses custom fields with a joined table', () => {
+        const withCustom = buildLiveExplores({
+            connectionUuid: CONNECTION_UUID,
+            sourceName,
+            name: sourceName,
+            apiSource: PYLON_SOURCE,
+            state,
+            storedModels: {
+                issues: {
+                    lastEdit: null,
+                    yaml: stringify({
+                        ...parse(
+                            withMetrics(
+                                'issues',
+                                {},
+                                {
+                                    joins: [
+                                        {
+                                            join: 'pylon_accounts',
+                                            sql_on: '${pylon_issues.account_id} = ${pylon_accounts.id}',
+                                        },
+                                    ],
+                                },
+                            ),
+                        ),
+                        metrics: {
+                            doubled_touches: {
+                                type: 'sum',
+                                sql: '${touches} * 2',
+                            },
+                        },
+                    }),
+                },
+            },
+        });
+        const explore = byName(withCustom, 'pylon_issues');
+        expect(() =>
+            plan(
+                metricQuery({
+                    exploreName: explore.name,
+                    metrics: [field(ISSUES, 'doubled_touches')],
+                    sorts: [],
+                }),
+                explore,
+            ),
+        ).toThrow(/Custom fields can't be queried with joined tables yet/);
     });
 });

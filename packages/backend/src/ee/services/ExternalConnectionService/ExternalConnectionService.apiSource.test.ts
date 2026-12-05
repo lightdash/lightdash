@@ -15,6 +15,7 @@ import {
     QueryExecutionContext,
     TimeoutError,
     type CreateExternalConnection,
+    type Explore,
     type ExternalConnection,
     type LiveSourceAccessRule,
     type LiveSourceCatalogChange,
@@ -2319,8 +2320,14 @@ describe('ExternalConnectionService live source explores', () => {
             it('still refreshes when the diff of its models fails', async () => {
                 const { service, externalConnectionModel, projectModel } =
                     await createScanned();
-                externalConnectionModel.getLiveSourceStoredModels.mockRejectedValueOnce(
-                    new Error('no YAML'),
+                // The diff's read fails; the rebuild's, in its transaction, doesn't
+                const read =
+                    externalConnectionModel.getLiveSourceStoredModels.getMockImplementation();
+                externalConnectionModel.getLiveSourceStoredModels.mockImplementation(
+                    (uuid: string, trx?: unknown) =>
+                        trx
+                            ? (read?.(uuid, trx) ?? Promise.resolve({}))
+                            : Promise.reject(new Error('no YAML')),
                 );
                 respondWithProperties([]);
                 projectModel.replaceApiSourceExplores.mockClear();
@@ -2817,6 +2824,50 @@ describe('ExternalConnectionService live source explores', () => {
                 yaml: generated.yaml,
                 stored: false,
             });
+        });
+
+        it('rebuilds the explores from saved YAML, with the save, and from the generated YAML on reset', async () => {
+            const { service, projectModel, externalConnectionModel } =
+                await createScanned();
+            const [generated] = await service.getLiveSourceModelFiles(
+                account,
+                'proj-1',
+                'conn-1',
+            );
+            const builtLabel = () =>
+                (
+                    projectModel.replaceApiSourceExplores.mock.calls.at(
+                        -1,
+                    )?.[2] as Explore[]
+                ).find(({ name }) => name === generated.exploreName)?.label;
+            projectModel.replaceApiSourceExplores.mockClear();
+
+            await service.saveLiveSourceModelFile(
+                account,
+                'proj-1',
+                'conn-1',
+                generated.model,
+                stringify({
+                    ...parse(generated.yaml),
+                    label: 'Product events',
+                }),
+            );
+            expect(builtLabel()).toBe('Product events');
+            // The save and the rebuild share the build lock's transaction
+            const trx = projectModel.replaceApiSourceExplores.mock.calls[0][3];
+            expect(
+                externalConnectionModel.saveLiveSourceStoredModel.mock.calls.at(
+                    -1,
+                )?.[3],
+            ).toBe(trx);
+
+            await service.resetLiveSourceModelFile(
+                account,
+                'proj-1',
+                'conn-1',
+                generated.model,
+            );
+            expect(builtLabel()).toBe(parse(generated.yaml).label);
         });
 
         it('still lists and saves an explore whose saved YAML no longer parses', async () => {

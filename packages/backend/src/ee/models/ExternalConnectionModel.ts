@@ -1560,19 +1560,20 @@ export class ExternalConnectionModel {
         uuid: string,
         model: string,
         stored: LiveSourceStoredModel | null,
+        trx: Knex = this.database,
     ): Promise<void> {
         const models = `COALESCE(api_source->'models', '{}'::jsonb)`;
-        const count = await this.database(ExternalConnectionsTableName)
+        const count = await trx(ExternalConnectionsTableName)
             .where('external_connection_uuid', uuid)
             .whereNull('deleted_at')
             .whereNotNull('api_source')
             .update({
                 api_source: (stored
-                    ? this.database.raw(
+                    ? trx.raw(
                           `jsonb_set(api_source, '{models}', ${models} || jsonb_build_object(?::text, ?::jsonb))`,
                           [model, JSON.stringify(stored)],
                       )
-                    : this.database.raw(
+                    : trx.raw(
                           `jsonb_set(api_source, '{models}', ${models} - ?::text)`,
                           [model],
                       )) as unknown as string,

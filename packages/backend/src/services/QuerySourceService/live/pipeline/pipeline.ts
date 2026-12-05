@@ -22,7 +22,8 @@ import { refuseLiveQuery } from '../query/refuse';
 import { tooManyRowsError } from '../query/rows';
 import type { LiveQueryResult } from '../query/run';
 import { joinLiveRows, type LiveJoin } from './join';
-import { regroupLiveRows, type LiveRegroup } from './regroup';
+import { finishLiveRows, groupLiveRows, type LiveRegroup } from './regroup';
+import { addLiveSqlColumns, type LiveSqlColumn } from './sql';
 
 /**
  * A vendor fetch: an api node whose request the integration compiled from a
@@ -70,7 +71,9 @@ export type LiveDependentFetchNode = {
  * The composer step over the fetches' rows: pass-through returns the one
  * fetch it reads as it is; regroup groups its rows by fewer or coarser
  * dimensions, combining each metric by its additivity, after joining the
- * rows of the fetches its joins read.
+ * rows of the fetches its joins read. DuckDB adds `derive` columns to the
+ * rows before they regroup, and `compute` columns to the regrouped rows
+ * before they are filtered, sorted and limited.
  */
 export type LiveComposeNode =
     | { kind: 'pass_through'; nodeId: QueryNodeId; reads: QueryNodeId }
@@ -79,6 +82,10 @@ export type LiveComposeNode =
           nodeId: QueryNodeId;
           reads: QueryNodeId;
           joins?: LiveJoin[];
+          /** Columns each fetched row gains, such as custom dimensions. */
+          derive?: LiveSqlColumn[];
+          /** Columns each regrouped row gains, such as metrics of metrics. */
+          compute?: LiveSqlColumn[];
       } & LiveRegroup);
 
 /**
@@ -193,9 +200,9 @@ export const toLiveFetchRows = ({
     });
 };
 
-/** Runs the composer step over the rows of every fetch, by node id. */
-export const runLiveCompose = (
-    { compose }: LivePipeline,
+/** The rows a composer step reads, with the rows its joins read joined on. */
+const getComposeRows = (
+    compose: LiveComposeNode,
     rowsByNodeId: Record<QueryNodeId, LiveRows>,
 ): LiveRows => {
     const rows = rowsByNodeId[compose.reads];
@@ -204,28 +211,69 @@ export const runLiveCompose = (
             `Live pipeline fetch "${compose.reads}" returned no rows`,
         );
     }
+    if (compose.kind !== 'regroup') return rows;
+    return joinLiveRows(
+        rows,
+        (compose.joins ?? []).map((join) => {
+            const joined = rowsByNodeId[join.reads];
+            if (!joined) {
+                throw new UnexpectedServerError(
+                    `Live pipeline fetch "${join.reads}" returned no rows`,
+                );
+            }
+            return { join, rows: joined };
+        }),
+    );
+};
+
+const hasSqlColumns = (compose: LiveComposeNode) =>
+    compose.kind === 'regroup' &&
+    ((compose.derive ?? []).length > 0 || (compose.compute ?? []).length > 0);
+
+/**
+ * Runs the composer step over the rows of every fetch, by node id. For
+ * steps without SQL columns, which run with `runLivePipeline`.
+ */
+export const runLiveCompose = (
+    { compose }: LivePipeline,
+    rowsByNodeId: Record<QueryNodeId, LiveRows>,
+): LiveRows => {
+    if (hasSqlColumns(compose)) {
+        throw new UnexpectedServerError(
+            'Live composer step has SQL columns, which run with runLivePipeline',
+        );
+    }
+    const rows = getComposeRows(compose, rowsByNodeId);
     switch (compose.kind) {
         case 'pass_through':
             return rows;
         case 'regroup':
-            return regroupLiveRows(
-                joinLiveRows(
-                    rows,
-                    (compose.joins ?? []).map((join) => {
-                        const joined = rowsByNodeId[join.reads];
-                        if (!joined) {
-                            throw new UnexpectedServerError(
-                                `Live pipeline fetch "${join.reads}" returned no rows`,
-                            );
-                        }
-                        return { join, rows: joined };
-                    }),
-                ),
-                compose,
-            );
+            return finishLiveRows(groupLiveRows(rows, compose), compose);
         default:
             return assertUnreachable(compose, 'Unknown live composer step');
     }
+};
+
+/**
+ * Runs the composer step, with its SQL columns: DuckDB adds the derived
+ * columns to the rows before they regroup, and the computed ones to the
+ * regrouped rows before they are filtered, sorted and limited.
+ */
+const runLiveComposeWithSql = async (
+    pipeline: LivePipeline,
+    rowsByNodeId: Record<QueryNodeId, LiveRows>,
+): Promise<LiveRows> => {
+    const { compose } = pipeline;
+    if (compose.kind !== 'regroup' || !hasSqlColumns(compose)) {
+        return runLiveCompose(pipeline, rowsByNodeId);
+    }
+    const derived = await addLiveSqlColumns(
+        getComposeRows(compose, rowsByNodeId),
+        compose.derive ?? [],
+    );
+    const grouped = groupLiveRows(derived, compose);
+    const computed = await addLiveSqlColumns(grouped, compose.compute ?? []);
+    return finishLiveRows({ ...computed, binIds: grouped.binIds }, compose);
 };
 
 /** A fetch the composer step combines must read every row it needs. */
@@ -285,7 +333,7 @@ const readLiveFetches = ({
 
 /**
  * Reads every fetch's result, complete or refused, then runs the composer
- * step. For pipelines without dependent fetches.
+ * step. For pipelines without dependent fetches or SQL columns.
  */
 export const composeLiveFetches = (args: {
     pipeline: LivePipeline;
@@ -426,7 +474,7 @@ export const runLivePipeline = async ({
             },
         ),
     );
-    return runLiveCompose(pipeline, {
+    return runLiveComposeWithSql(pipeline, {
         ...rowsByNodeId,
         ...Object.fromEntries(dependentRows),
     });

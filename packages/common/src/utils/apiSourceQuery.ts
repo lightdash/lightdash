@@ -361,6 +361,32 @@ const getUnknownFieldIssues = (
         }));
 };
 
+/** Refuses a field whose catalog column the live source no longer has. */
+const getMissingUpstreamIssues = (
+    apiSource: ApiSourceExplore,
+    names: IssueNames,
+    metricQuery: MetricQuery,
+): ApiSourceQueryIssue[] =>
+    [
+        ...new Set([
+            ...metricQuery.dimensions,
+            ...metricQuery.metrics,
+            ...metricQuery.sorts.map((sort) => sort.fieldId),
+            ...getFilterFieldIds(metricQuery),
+        ]),
+    ].flatMap((fieldId) => {
+        const column = getFieldRule(apiSource, fieldId)?.missingUpstream;
+        return column === undefined
+            ? []
+            : [
+                  {
+                      code: 'live_source.refused.missing_upstream' as const,
+                      fieldId,
+                      message: `${names.field(fieldId)} reads column "${column}", which ${names.source} no longer has.`,
+                  },
+              ];
+    });
+
 /**
  * Refuses a metric used as a dimension, a dimension used as a metric, and a
  * sort on a field the query doesn't select: the API can't run them, and
@@ -938,6 +964,7 @@ export const getApiSourceQueryIssues = (
             context.itemsMap,
         ),
         ...getUnknownFieldIssues(apiSource, capabilities, metricQuery),
+        ...getMissingUpstreamIssues(apiSource, names, metricQuery),
         ...getFieldKindIssues(names, metricQuery, context.itemsMap),
         ...filterIssues(dimensions, 'dimensions'),
         ...filterIssues(metrics, 'metrics'),
