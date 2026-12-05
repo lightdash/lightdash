@@ -70,6 +70,7 @@ import {
     type LiveSourceRefresh,
     type LiveSourceRefreshSummary,
     type LiveSourceStoredModelFile,
+    type LiveStorageBrowsePage,
     type QuerySourceSchemaTable,
     type ReattachableLiveSource,
     type RegisteredAccount,
@@ -169,6 +170,7 @@ import { runLiveRequest } from '../../../services/QuerySourceService/live/query/
 import { LIVE_RATE_LIMIT_DEADLINES_MS } from '../../../services/QuerySourceService/live/rateLimitDeadlines';
 import { getLiveIntegration } from '../../../services/QuerySourceService/live/registry';
 import { type LiveRateLimits } from '../../../services/QuerySourceService/live/spec/types';
+import { browseStorage } from '../../../services/QuerySourceService/live/storage/browse';
 import { type StorageCopies } from '../../../services/QuerySourceService/live/storage/copy';
 import { createStorageRuntime } from '../../../services/QuerySourceService/live/storage/runtime';
 import {
@@ -4174,6 +4176,48 @@ export class LiveSourceService extends BaseService {
                 : runtime,
             usage,
         };
+    }
+
+    /**
+     * One page of a folder of a storage source, for its file picker: what
+     * the source's sign-in can see, with files no format reads marked.
+     */
+    async browseLiveStorage(
+        account: RegisteredAccount,
+        projectUuid: string,
+        connectionUuid: string,
+        {
+            parentId,
+            cursor,
+        }: { parentId: string | null; cursor: string | null },
+    ): Promise<LiveStorageBrowsePage> {
+        const connection = await this.getOwnedLiveSource(
+            account,
+            projectUuid,
+            connectionUuid,
+        );
+        await this.assertLiveIntegrationEnabled(
+            connection.organizationUuid,
+            connection.apiSource.connector,
+        );
+        const { integration, settings, runtime } = this.createLiveSource(
+            account,
+            connection,
+            {
+                isPerQuery: false,
+                rateLimitDeadlineMs: LIVE_RATE_LIMIT_DEADLINES_MS.sync,
+            },
+        );
+        const { storage } = integration;
+        if (!storage) {
+            throw new ParameterError(`"${connection.name}" doesn't read files`);
+        }
+        return browseStorage({
+            client: storage.system.connect({ settings, runtime }),
+            formats: storage.formats,
+            parentId,
+            cursor,
+        });
     }
 
     /**

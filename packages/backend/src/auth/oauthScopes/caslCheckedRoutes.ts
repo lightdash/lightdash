@@ -307,6 +307,7 @@ export const OAUTH_CASL_CHECKED_ROUTES: readonly string[] = [
     'HomepageRecommendedActionSkipsController.list',
     'HomepageRecommendedActionSkipsController.skip',
     'HomepageRecommendedActionSkipsController.unskip',
+    'LiveSourceController.browseLiveSourceStorage',
     'LiveSourceController.checkLiveSourceExplorePrefix',
     'LiveSourceController.createLiveSource',
     'LiveSourceController.deleteLiveSource',
