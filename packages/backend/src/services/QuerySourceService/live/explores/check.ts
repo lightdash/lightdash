@@ -21,7 +21,7 @@ import { type LiveIntegrationKind } from '../spec/types';
  * - `sum` or `count` only over a column that adds up
  * - anything else only over a vendor-only column
  *
- * Any other field is custom SQL the composer step runs: it reads columns as
+ * Any other field is custom SQL the local step runs: it reads columns as
  * `${TABLE}.<column>` and fields as `${field}`. A dimension reads columns
  * and dimensions; a metric of type count, count_distinct, sum, min, max or
  * average aggregates columns and dimensions; a metric of type number,
@@ -278,7 +278,7 @@ const JOIN_ON =
 /**
  * Problems with joins: each names another model of the live source, by its
  * explore name, and matches a dimension of this model with a field of it,
- * `${this.field} = ${other.field}`, as the composer step joins rows.
+ * `${this.field} = ${other.field}`, as the local step joins rows.
  */
 const getJoinProblems = (
     model: LightdashModel,

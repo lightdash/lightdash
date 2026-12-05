@@ -15,7 +15,7 @@ import { buildLiveExplores, compileLiveMetricQuery } from '../explores/build';
 import { googleAdsIntegration } from '../integrations/googleAds';
 import { GOOGLE_ADS_MAX_QUERY_ROWS } from '../integrations/googleAds/run';
 import { connectLiveSource } from '../liveSource.mock';
-import { composeLiveFetches } from './pipeline';
+import { runLiveLocalStepOnFetches } from './pipeline';
 import { getSingleLiveFetch, planLiveQuery } from './plan';
 
 const CONNECTION_UUID = '9b0c3f6e-0d0a-4c55-9a26-5e6d4b7c2a11';
@@ -58,7 +58,7 @@ const metricQuery: MetricQuery = {
 };
 
 describe('planLiveQuery', () => {
-    it('plans one vendor fetch of the compiled request and a pass-through composer step', () => {
+    it('plans one vendor fetch of the compiled request and a pass-through local step', () => {
         const pipeline = planLiveQuery({
             explore: ADS,
             metricQuery,
@@ -86,9 +86,9 @@ describe('planLiveQuery', () => {
                     needsEveryRow: false,
                 },
             ],
-            compose: {
+            local: {
                 kind: 'pass_through',
-                nodeId: 'composer',
+                nodeId: 'local',
                 reads: 'vendor',
             },
         });
@@ -164,9 +164,9 @@ describe("planLiveQuery with bins the vendor can't group by", () => {
                 now: NOW,
             }),
         );
-        expect(pipeline.compose).toEqual({
+        expect(pipeline.local).toEqual({
             kind: 'regroup',
-            nodeId: 'composer',
+            nodeId: 'local',
             reads: 'vendor',
             groupBy: ['region'],
             bins: [region],
@@ -187,7 +187,7 @@ describe("planLiveQuery with bins the vendor can't group by", () => {
                 sorts: [],
             }),
         );
-        expect(pipeline.compose.kind).toBe('pass_through');
+        expect(pipeline.local.kind).toBe('pass_through');
     });
 
     it("refuses a metric that can't be combined across the binned dimension", () => {
@@ -203,7 +203,7 @@ describe("planLiveQuery with bins the vendor can't group by", () => {
                 metrics: [field('average_cpm')],
             }),
         );
-        expect(pipeline.compose).toMatchObject({
+        expect(pipeline.local).toMatchObject({
             metrics: [{ fieldId: field('average_cpm'), combine: 'only' }],
         });
     });
@@ -240,7 +240,7 @@ describe("planLiveQuery with bins the vendor can't group by", () => {
         const run = async (query: MetricQuery) => {
             const pipeline = plan(query);
             const fetch = getSingleLiveFetch(pipeline);
-            return composeLiveFetches({
+            return runLiveLocalStepOnFetches({
                 pipeline,
                 resultsByNodeId: {
                     vendor: await source.run({
