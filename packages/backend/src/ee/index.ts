@@ -129,6 +129,7 @@ import { ExternalSourceService } from './services/ExternalSourceService/External
 import { HomepageRecommendedActionSkipsService } from './services/HomepageRecommendedActionSkipsService';
 import { EnterpriseInstanceBrandService } from './services/InstanceBrandService/InstanceBrandService';
 import { EnterpriseLicenseService } from './services/LicenseService/LicenseService';
+import { LiveSourceService } from './services/LiveSourceService/LiveSourceService';
 import { ManagedAgentService } from './services/ManagedAgentService/ManagedAgentService';
 import { McpService } from './services/McpService/McpService';
 import { MobilePushNotificationReconciler } from './services/MobilePushNotificationService/MobilePushNotificationReconciler';
@@ -660,7 +661,7 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                             queryContext,
                         ) =>
                             repository
-                                .getExternalConnectionService<ExternalConnectionService>()
+                                .getLiveSourceService<LiveSourceService>()
                                 .getLiveSource(
                                     account,
                                     projectUuid,
@@ -669,7 +670,7 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                                 ),
                         listSchemaTables: (account, projectUuid) =>
                             repository
-                                .getExternalConnectionService<ExternalConnectionService>()
+                                .getLiveSourceService<LiveSourceService>()
                                 .listApiSourceSchemaTables(
                                     account,
                                     projectUuid,
@@ -939,8 +940,8 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     catalogService: repository.getCatalogService(),
                     asyncQueryService: repository.getAsyncQueryService(),
                     querySourceService: repository.getQuerySourceService(),
-                    externalConnectionService:
-                        repository.getExternalConnectionService<ExternalConnectionService>(),
+                    liveSourceService:
+                        repository.getLiveSourceService<LiveSourceService>(),
                     queryHistoryModel: models.getQueryHistoryModel(),
                     userAttributesModel: models.getUserAttributesModel(),
                     searchModel: models.getSearchModel(),
@@ -1272,7 +1273,7 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     projectModel: models.getProjectModel(),
                     rolesModel: models.getRolesModel(),
                 }),
-            externalConnectionService: ({
+            liveSourceService: ({
                 models,
                 context,
                 repository,
@@ -1280,7 +1281,7 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                 clients,
                 prometheusMetrics,
             }) =>
-                new ExternalConnectionService({
+                new LiveSourceService({
                     allowedPrivateHostCidrs:
                         context.lightdashConfig.appRuntime
                             .externalConnectionAllowedPrivateHostCidrs,
@@ -1288,7 +1289,6 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     externalConnectionModel:
                         models.getExternalConnectionModel(),
                     liveSourceModel: models.getLiveSourceModel(),
-                    appModel: models.getAppModel(),
                     schedulerClient:
                         clients.getSchedulerClient() as CommercialSchedulerClient,
                     projectModel: models.getProjectModel(),
@@ -1296,6 +1296,36 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     savedChartModel: models.getSavedChartModel(),
                     featureFlagModel: models.getFeatureFlagModel(),
                     encryptionUtil: utils.getEncryptionUtil(),
+                    spacePermissionService:
+                        repository.getSpacePermissionService(),
+                    googleTokenProvider:
+                        new GoogleServiceAccountTokenProvider(),
+                    oauthClientCredentialsTokenProvider:
+                        new OAuthClientCredentialsTokenProvider({
+                            allowedPrivateHostCidrs:
+                                context.lightdashConfig.appRuntime
+                                    .externalConnectionAllowedPrivateHostCidrs,
+                        }),
+                    oauthAuthorizationCodeTokenClient:
+                        new OAuthAuthorizationCodeTokenClient({
+                            allowedPrivateHostCidrs:
+                                context.lightdashConfig.appRuntime
+                                    .externalConnectionAllowedPrivateHostCidrs,
+                        }),
+                    lightdashConfig: context.lightdashConfig,
+                    prometheusMetrics,
+                }),
+            externalConnectionService: ({ models, context, repository }) =>
+                new ExternalConnectionService({
+                    allowedPrivateHostCidrs:
+                        context.lightdashConfig.appRuntime
+                            .externalConnectionAllowedPrivateHostCidrs,
+                    analytics: context.lightdashAnalytics,
+                    externalConnectionModel:
+                        models.getExternalConnectionModel(),
+                    liveSourceService:
+                        repository.getLiveSourceService<LiveSourceService>(),
+                    appModel: models.getAppModel(),
                     appGenerateService:
                         repository.getAppGenerateService<AppGenerateService>(),
                     embedService: repository.getEmbedService<EmbedService>(),
@@ -1316,7 +1346,6 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                                     .externalConnectionAllowedPrivateHostCidrs,
                         }),
                     lightdashConfig: context.lightdashConfig,
-                    prometheusMetrics,
                     orgAiCopilotConfigResolver: new OrgAiCopilotConfigResolver({
                         lightdashConfig: context.lightdashConfig,
                         featureFlagModel: models.getFeatureFlagModel(),
@@ -1334,6 +1363,8 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                         models.getExternalConnectionModel(),
                     externalConnectionService:
                         repository.getExternalConnectionService<ExternalConnectionService>(),
+                    liveSourceService:
+                        repository.getLiveSourceService<LiveSourceService>(),
                 }),
             slackIntegrationService: ({ models, context, clients }) =>
                 new CommercialSlackIntegrationService({
@@ -1711,7 +1742,7 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                         queryContext,
                     ) =>
                         repository
-                            .getExternalConnectionService<ExternalConnectionService>()
+                            .getLiveSourceService<LiveSourceService>()
                             .getLiveSourceForExplore(
                                 account,
                                 projectUuid,
@@ -2120,8 +2151,8 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     context.serviceRepository.getProjectHomepageService<ProjectHomepageService>(),
                 externalSourceService:
                     context.serviceRepository.getExternalSourceService<ExternalSourceService>(),
-                externalConnectionService:
-                    context.serviceRepository.getExternalConnectionService<ExternalConnectionService>(),
+                liveSourceService:
+                    context.serviceRepository.getLiveSourceService<LiveSourceService>(),
                 aiThreadFileService:
                     context.serviceRepository.getAiThreadFileService<AiThreadFileService>(),
                 mobilePushNotificationService:

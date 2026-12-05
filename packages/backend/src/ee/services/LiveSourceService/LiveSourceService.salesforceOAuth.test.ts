@@ -8,11 +8,11 @@ import {
 } from '@lightdash/common';
 import { buildAccount } from '../../../auth/account/account.mock';
 import * as secureFetchModule from '../../../utils/secureFetch/secureFetch';
+import { OAuthAuthorizationCodeTokenClient } from '../ExternalConnectionService/OAuthAuthorizationCodeTokenClient';
 import {
-    ExternalConnectionService,
+    LiveSourceService,
     type SalesforceOAuthSession,
-} from './ExternalConnectionService';
-import { OAuthAuthorizationCodeTokenClient } from './OAuthAuthorizationCodeTokenClient';
+} from './LiveSourceService';
 
 vi.mock('../../../utils/secureFetch/secureFetch', async (importOriginal) => {
     const actual =
@@ -79,7 +79,7 @@ const buildService = ({
         headers: {},
         bodyText: JSON.stringify(tokenResponse),
     });
-    const service = new ExternalConnectionService({
+    const service = new LiveSourceService({
         featureFlagModel: {
             get: vi.fn().mockResolvedValue({ id: 'flag', enabled: true }),
         },
@@ -132,7 +132,7 @@ const SESSION: SalesforceOAuthSession = {
 };
 
 const start = (
-    service: ExternalConnectionService,
+    service: LiveSourceService,
     overrides: {
         connectionUuid?: string | null;
         environment?: string;

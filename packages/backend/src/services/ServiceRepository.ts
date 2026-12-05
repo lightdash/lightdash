@@ -280,6 +280,7 @@ interface ServiceManifest {
     cacheService: unknown;
     serviceAccountService: unknown;
     externalConnectionService: unknown;
+    liveSourceService: unknown;
     externalConnectionCoderService: unknown;
     instanceConfigurationService: unknown;
     managedAgentService: unknown;
@@ -2589,6 +2590,12 @@ export class ServiceRepository
         ExternalConnectionServiceImplT,
     >(): ExternalConnectionServiceImplT {
         return this.getService('externalConnectionService');
+    }
+
+    public getLiveSourceService<
+        LiveSourceServiceImplT,
+    >(): LiveSourceServiceImplT {
+        return this.getService('liveSourceService');
     }
 
     public getExternalConnectionCoderService<

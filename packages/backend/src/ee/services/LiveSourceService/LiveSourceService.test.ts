@@ -47,7 +47,8 @@ import {
     type DeletedLiveSource,
     type LiveSourceEdits,
 } from '../../models/LiveSourceModel';
-import { ExternalConnectionService } from './ExternalConnectionService';
+import { ExternalConnectionService } from '../ExternalConnectionService/ExternalConnectionService';
+import { LiveSourceService } from './LiveSourceService';
 
 // The tests declare a flag for every integration but Statsig, which stands in
 // for an integration that declares none.
@@ -425,7 +426,7 @@ const buildService = ({
                 ),
         ),
     };
-    const service = new ExternalConnectionService({
+    const serviceArgs = {
         featureFlagModel,
         projectModel,
         savedChartModel,
@@ -436,7 +437,21 @@ const buildService = ({
         analytics,
         schedulerClient,
         userAttributesModel,
+    };
+    const service = new LiveSourceService(serviceArgs as never);
+    const connectionService = new ExternalConnectionService({
+        ...serviceArgs,
+        liveSourceService: service,
     } as never);
+    vi.spyOn(
+        connectionService as unknown as { createAuditedAbility: () => unknown },
+        'createAuditedAbility',
+    ).mockImplementation(() =>
+        (
+            service as unknown as { createAuditedAbility: () => unknown }
+        ).createAuditedAbility(),
+    );
+
     vi.spyOn(
         service as unknown as { createAuditedAbility: () => unknown },
         'createAuditedAbility',
@@ -446,6 +461,7 @@ const buildService = ({
     });
     return {
         service,
+        connectionService,
         externalConnectionModel,
         liveSourceModel,
         analytics,
@@ -490,7 +506,7 @@ beforeEach(() => {
     });
 });
 
-describe('ExternalConnectionService api sources', () => {
+describe('LiveSourceService api sources', () => {
     it('runs a PostHog query through the guarded fetch with the stored key', async () => {
         const { service } = buildService();
         const source = await service.getLiveSource(
@@ -941,7 +957,7 @@ describe('ExternalConnectionService api sources', () => {
     });
 });
 
-describe('ExternalConnectionService rate-limit usage', () => {
+describe('LiveSourceService rate-limit usage', () => {
     it('reads the shared buckets of the source under its integration limits', async () => {
         const { service, externalConnectionModel, liveSourceModel } =
             buildService();
@@ -981,7 +997,7 @@ describe('ExternalConnectionService rate-limit usage', () => {
     });
 });
 
-describe('ExternalConnectionService api source schema scans', () => {
+describe('LiveSourceService api source schema scans', () => {
     it('scans events and property keys in two calls and stores the result', async () => {
         mockSecureFetch
             .mockResolvedValueOnce(
@@ -1182,7 +1198,7 @@ describe('ExternalConnectionService api source schema scans', () => {
     });
 });
 
-describe('ExternalConnectionService live source writes', () => {
+describe('LiveSourceService live source writes', () => {
     const postHogCreate: CreateExternalConnection = {
         name: 'PostHog',
         type: 'bearer_token',
@@ -1200,11 +1216,12 @@ describe('ExternalConnectionService live source writes', () => {
     it('queues a schema scan when a PostHog source is created', async () => {
         const {
             service,
+            connectionService,
             externalConnectionModel,
             liveSourceModel,
             schedulerClient,
         } = buildService();
-        await service.create(account, 'proj-1', postHogCreate);
+        await connectionService.create(account, 'proj-1', postHogCreate);
 
         expect(liveSourceModel.setApiSourceSchema).toHaveBeenCalledWith(
             'conn-1',
@@ -1221,6 +1238,7 @@ describe('ExternalConnectionService live source writes', () => {
     it('marks the scan failed when it cannot be queued', async () => {
         const {
             service,
+            connectionService,
             externalConnectionModel,
             liveSourceModel,
             schedulerClient,
@@ -1228,7 +1246,7 @@ describe('ExternalConnectionService live source writes', () => {
         schedulerClient.scanApiSourceSchema.mockRejectedValueOnce(
             new Error('queue down'),
         );
-        await service.create(account, 'proj-1', postHogCreate);
+        await connectionService.create(account, 'proj-1', postHogCreate);
 
         expect(liveSourceModel.setApiSourceSchema).toHaveBeenLastCalledWith(
             'conn-1',
@@ -1237,9 +1255,9 @@ describe('ExternalConnectionService live source writes', () => {
     });
 
     it('tracks a live source by kind and integration', async () => {
-        const { service, analytics } = buildService();
-        await service.create(account, 'proj-1', postHogCreate);
-        await service.delete(account, 'proj-1', 'conn-1');
+        const { service, connectionService, analytics } = buildService();
+        await connectionService.create(account, 'proj-1', postHogCreate);
+        await connectionService.delete(account, 'proj-1', 'conn-1');
 
         const tracked = analytics.track.mock.calls.map(([event]) => event);
         expect(tracked).toEqual([
@@ -1261,13 +1279,13 @@ describe('ExternalConnectionService live source writes', () => {
     });
 
     it('refuses to turn a data app connection into a live source', async () => {
-        const { service } = buildService({
+        const { service, connectionService } = buildService({
             connections: [
                 posthogConnection({ kind: 'data_app', apiSource: null }),
             ],
         });
         await expect(
-            service.update(account, 'proj-1', 'conn-1', {
+            connectionService.update(account, 'proj-1', 'conn-1', {
                 apiSource: {
                     connector: ApiConnectorType.POSTHOG,
                     projectId: '303731',
@@ -1277,14 +1295,16 @@ describe('ExternalConnectionService live source writes', () => {
     });
 
     it('refuses to drop the connector settings of a live source', async () => {
-        const { service } = buildService();
+        const { service, connectionService } = buildService();
         await expect(
-            service.update(account, 'proj-1', 'conn-1', { apiSource: null }),
+            connectionService.update(account, 'proj-1', 'conn-1', {
+                apiSource: null,
+            }),
         ).rejects.toThrow(ParameterError);
     });
 });
 
-describe('ExternalConnectionService live source rate limits', () => {
+describe('LiveSourceService live source rate limits', () => {
     const settings = {
         buckets: { hour: 100, day: 500 },
         callsPerSecond: null,
@@ -1443,7 +1463,7 @@ describe('ExternalConnectionService live source rate limits', () => {
     });
 });
 
-describe('ExternalConnectionService live source cache', () => {
+describe('LiveSourceService live source cache', () => {
     it('shares results across the source with its integration window by default', async () => {
         const { service } = buildService();
         const source = await service.getLiveSourceForExplore(
@@ -1542,7 +1562,7 @@ describe('ExternalConnectionService live source cache', () => {
     });
 });
 
-describe('ExternalConnectionService live source explores', () => {
+describe('LiveSourceService live source explores', () => {
     const PROPERTY_DEFINITIONS = '/api/projects/303731/property_definitions/';
     const postHogSource: CreateExternalConnection = {
         name: 'Product analytics',
@@ -1588,8 +1608,8 @@ describe('ExternalConnectionService live source explores', () => {
 
     it('puts the properties it found in use when a source is created', async () => {
         respondToScan('ok');
-        const { service, projectModel } = buildService();
-        await service.create(account, 'proj-1', postHogSource);
+        const { service, connectionService, projectModel } = buildService();
+        await connectionService.create(account, 'proj-1', postHogSource);
 
         const fieldIds = savedFieldIds(projectModel);
         expect(fieldIds).toContain('product_analytics_events_event');
@@ -1620,8 +1640,8 @@ describe('ExternalConnectionService live source explores', () => {
 
     it('saves the base layer alone when a new source cannot be scanned', async () => {
         respondToScan('fail');
-        const { service, projectModel } = buildService();
-        await service.create(account, 'proj-1', postHogSource);
+        const { service, connectionService, projectModel } = buildService();
+        await connectionService.create(account, 'proj-1', postHogSource);
 
         const fieldIds = savedFieldIds(projectModel);
         expect(fieldIds).toContain('product_analytics_events_event');
@@ -1632,9 +1652,11 @@ describe('ExternalConnectionService live source explores', () => {
 
     it('keeps the current explores, and the edit, when a source that was never scanned cannot be scanned', async () => {
         respondToScan('fail');
-        const { service, projectModel } = buildService();
+        const { service, connectionService, projectModel } = buildService();
         await expect(
-            service.update(account, 'proj-1', 'conn-1', { name: 'Renamed' }),
+            connectionService.update(account, 'proj-1', 'conn-1', {
+                name: 'Renamed',
+            }),
         ).resolves.toMatchObject({ externalConnectionUuid: 'conn-1' });
         expect(projectModel.replaceApiSourceExplores).not.toHaveBeenCalled();
     });
@@ -1643,11 +1665,12 @@ describe('ExternalConnectionService live source explores', () => {
         respondToScan('ok');
         const {
             service,
+            connectionService,
             projectModel,
             externalConnectionModel,
             liveSourceModel,
         } = buildService();
-        await service.create(account, 'proj-1', postHogSource);
+        await connectionService.create(account, 'proj-1', postHogSource);
         respondToScan('fail');
         externalConnectionModel.update.mockResolvedValue(
             posthogConnection({
@@ -1657,7 +1680,9 @@ describe('ExternalConnectionService live source explores', () => {
         );
         projectModel.replaceApiSourceExplores.mockClear();
 
-        await service.update(account, 'proj-1', 'conn-1', { name: 'Renamed' });
+        await connectionService.update(account, 'proj-1', 'conn-1', {
+            name: 'Renamed',
+        });
 
         const [explore] =
             projectModel.replaceApiSourceExplores.mock.calls[0][2];
@@ -1670,11 +1695,12 @@ describe('ExternalConnectionService live source explores', () => {
         respondToScan('ok');
         const {
             service,
+            connectionService,
             projectModel,
             externalConnectionModel,
             liveSourceModel,
         } = buildService();
-        await service.create(account, 'proj-1', postHogSource);
+        await connectionService.create(account, 'proj-1', postHogSource);
         respondToScan('fail');
         externalConnectionModel.update.mockResolvedValue(
             posthogConnection({
@@ -1686,7 +1712,7 @@ describe('ExternalConnectionService live source explores', () => {
         );
         projectModel.replaceApiSourceExplores.mockClear();
 
-        await service.update(account, 'proj-1', 'conn-1', {
+        await connectionService.update(account, 'proj-1', 'conn-1', {
             apiSource: {
                 connector: ApiConnectorType.POSTHOG,
                 projectId: '999',
@@ -1698,8 +1724,12 @@ describe('ExternalConnectionService live source explores', () => {
 
     it("stops reusing the old target's results when the target changes", async () => {
         respondToScan('ok');
-        const { service, externalConnectionModel, liveSourceModel } =
-            buildService();
+        const {
+            service,
+            connectionService,
+            externalConnectionModel,
+            liveSourceModel,
+        } = buildService();
         const target = {
             connector: ApiConnectorType.POSTHOG,
             projectId: '999',
@@ -1708,7 +1738,7 @@ describe('ExternalConnectionService live source explores', () => {
             posthogConnection({ apiSource: target }),
         );
 
-        await service.update(account, 'proj-1', 'conn-1', {
+        await connectionService.update(account, 'proj-1', 'conn-1', {
             apiSource: target,
         });
 
@@ -1719,13 +1749,22 @@ describe('ExternalConnectionService live source explores', () => {
 
     it("stops reusing the old key's results when the secret changes", async () => {
         respondToScan('ok');
-        const { service, externalConnectionModel, liveSourceModel } =
-            buildService();
+        const {
+            service,
+            connectionService,
+            externalConnectionModel,
+            liveSourceModel,
+        } = buildService();
 
-        await service.update(account, 'proj-1', 'conn-1', {
+        await connectionService.update(account, 'proj-1', 'conn-1', {
             secret: 'phx_new',
         });
-        await service.rotateSecret(account, 'proj-1', 'conn-1', 'phx_newer');
+        await connectionService.rotateSecret(
+            account,
+            'proj-1',
+            'conn-1',
+            'phx_newer',
+        );
 
         expect(liveSourceModel.purgeLiveSourceCache).toHaveBeenCalledTimes(2);
     });
@@ -1735,8 +1774,12 @@ describe('ExternalConnectionService live source explores', () => {
             connector: ApiConnectorType.POSTHOG,
             projectId: '999',
         } as const;
-        const { service, externalConnectionModel, liveSourceModel } =
-            buildService();
+        const {
+            service,
+            connectionService,
+            externalConnectionModel,
+            liveSourceModel,
+        } = buildService();
         externalConnectionModel.update.mockResolvedValue(
             posthogConnection({
                 origin: 'https://us.posthog.com',
@@ -1744,7 +1787,7 @@ describe('ExternalConnectionService live source explores', () => {
             }),
         );
 
-        await service.update(account, 'proj-1', 'conn-1', {
+        await connectionService.update(account, 'proj-1', 'conn-1', {
             origin: 'https://us.posthog.com',
             apiSource: target,
             secret: 'phx_us',
@@ -1768,11 +1811,15 @@ describe('ExternalConnectionService live source explores', () => {
     });
 
     it('asks for the key again to move a key source to another region', async () => {
-        const { service, externalConnectionModel, liveSourceModel } =
-            buildService();
+        const {
+            service,
+            connectionService,
+            externalConnectionModel,
+            liveSourceModel,
+        } = buildService();
 
         await expect(
-            service.update(account, 'proj-1', 'conn-1', {
+            connectionService.update(account, 'proj-1', 'conn-1', {
                 origin: 'https://us.posthog.com',
             }),
         ).rejects.toThrow('Re-enter the secret to change the origin');
@@ -1782,13 +1829,19 @@ describe('ExternalConnectionService live source explores', () => {
 
     it('keeps reusing results after a rename', async () => {
         respondToScan('ok');
-        const { service, externalConnectionModel, liveSourceModel } =
-            buildService();
+        const {
+            service,
+            connectionService,
+            externalConnectionModel,
+            liveSourceModel,
+        } = buildService();
         externalConnectionModel.update.mockResolvedValue(
             posthogConnection({ name: 'Renamed' }),
         );
 
-        await service.update(account, 'proj-1', 'conn-1', { name: 'Renamed' });
+        await connectionService.update(account, 'proj-1', 'conn-1', {
+            name: 'Renamed',
+        });
 
         expect(liveSourceModel.purgeLiveSourceCache).not.toHaveBeenCalled();
     });
@@ -1797,6 +1850,7 @@ describe('ExternalConnectionService live source explores', () => {
         it('rebuilds from the stored scan, without calling the integration', async () => {
             const {
                 service,
+                connectionService,
                 projectModel,
                 externalConnectionModel,
                 liveSourceModel,
@@ -1808,7 +1862,7 @@ describe('ExternalConnectionService live source explores', () => {
                 aiHint: 'EU project',
                 targetLabel: null,
             });
-            await service.update(account, 'proj-1', 'conn-1', {
+            await connectionService.update(account, 'proj-1', 'conn-1', {
                 aiHint: '  EU project  ',
             });
 
@@ -1828,9 +1882,15 @@ describe('ExternalConnectionService live source explores', () => {
         });
 
         it('clears an empty hint and keeps the target', async () => {
-            const { service, externalConnectionModel, liveSourceModel } =
-                buildService();
-            await service.update(account, 'proj-1', 'conn-1', { aiHint: '  ' });
+            const {
+                service,
+                connectionService,
+                externalConnectionModel,
+                liveSourceModel,
+            } = buildService();
+            await connectionService.update(account, 'proj-1', 'conn-1', {
+                aiHint: '  ',
+            });
             expect(externalConnectionModel.update).toHaveBeenCalledWith(
                 'conn-1',
                 expect.anything(),
@@ -1839,10 +1899,14 @@ describe('ExternalConnectionService live source explores', () => {
         });
 
         it('rejects a hint over the limit', async () => {
-            const { service, externalConnectionModel, liveSourceModel } =
-                buildService();
+            const {
+                service,
+                connectionService,
+                externalConnectionModel,
+                liveSourceModel,
+            } = buildService();
             await expect(
-                service.update(account, 'proj-1', 'conn-1', {
+                connectionService.update(account, 'proj-1', 'conn-1', {
                     aiHint: 'x'.repeat(501),
                 }),
             ).rejects.toThrow('at most 500');
@@ -1854,6 +1918,7 @@ describe('ExternalConnectionService live source explores', () => {
         it('stores trimmed, unique tags and puts them on the explores', async () => {
             const {
                 service,
+                connectionService,
                 projectModel,
                 externalConnectionModel,
                 liveSourceModel,
@@ -1866,7 +1931,7 @@ describe('ExternalConnectionService live source explores', () => {
                 targetLabel: null,
                 tags: ['marketing', 'web'],
             });
-            await service.update(account, 'proj-1', 'conn-1', {
+            await connectionService.update(account, 'proj-1', 'conn-1', {
                 tags: [' marketing ', 'web', 'marketing', '  '],
             });
 
@@ -1882,18 +1947,24 @@ describe('ExternalConnectionService live source explores', () => {
         });
 
         it('refuses tags on a connection that is not a live source', async () => {
-            const { service, externalConnectionModel, liveSourceModel } =
-                buildService({
-                    connections: [
-                        {
-                            ...posthogConnection(),
-                            kind: 'data_app',
-                            apiSource: null,
-                        } as ExternalConnection,
-                    ],
-                });
+            const {
+                service,
+                connectionService,
+                externalConnectionModel,
+                liveSourceModel,
+            } = buildService({
+                connections: [
+                    {
+                        ...posthogConnection(),
+                        kind: 'data_app',
+                        apiSource: null,
+                    } as ExternalConnection,
+                ],
+            });
             await expect(
-                service.update(account, 'proj-1', 'conn-1', { tags: ['a'] }),
+                connectionService.update(account, 'proj-1', 'conn-1', {
+                    tags: ['a'],
+                }),
             ).rejects.toThrow('Only live sources have tags');
             expect(externalConnectionModel.update).not.toHaveBeenCalled();
         });
@@ -1906,10 +1977,10 @@ describe('ExternalConnectionService live source explores', () => {
             ],
             ['a tag that is too long', ['x'.repeat(101)], 'at most 100'],
         ])('rejects %s', async (_case, tags, message) => {
-            const { service, externalConnectionModel, liveSourceModel } =
+            const { connectionService, externalConnectionModel } =
                 buildService();
             await expect(
-                service.update(account, 'proj-1', 'conn-1', { tags }),
+                connectionService.update(account, 'proj-1', 'conn-1', { tags }),
             ).rejects.toThrow(message);
             expect(externalConnectionModel.update).not.toHaveBeenCalled();
         });
@@ -1917,6 +1988,7 @@ describe('ExternalConnectionService live source explores', () => {
         it('puts the old tags back when the explores fail to rebuild', async () => {
             const {
                 service,
+                connectionService,
                 projectModel,
                 externalConnectionModel,
                 liveSourceModel,
@@ -1932,7 +2004,7 @@ describe('ExternalConnectionService live source explores', () => {
                 new Error('db down'),
             );
             await expect(
-                service.update(account, 'proj-1', 'conn-1', {
+                connectionService.update(account, 'proj-1', 'conn-1', {
                     tags: ['marketing'],
                 }),
             ).rejects.toThrow('db down');
@@ -1945,12 +2017,16 @@ describe('ExternalConnectionService live source explores', () => {
         });
 
         it('refuses new tags saved with other settings', async () => {
-            const { service, externalConnectionModel, liveSourceModel } =
-                buildService({
-                    connections: [posthogConnection({ tags: ['finance'] })],
-                });
+            const {
+                service,
+                connectionService,
+                externalConnectionModel,
+                liveSourceModel,
+            } = buildService({
+                connections: [posthogConnection({ tags: ['finance'] })],
+            });
             await expect(
-                service.update(account, 'proj-1', 'conn-1', {
+                connectionService.update(account, 'proj-1', 'conn-1', {
                     name: 'Renamed',
                     tags: ['marketing'],
                 }),
@@ -1961,6 +2037,7 @@ describe('ExternalConnectionService live source explores', () => {
         it('only logs a failed rebuild when the tags stay the same', async () => {
             const {
                 service,
+                connectionService,
                 projectModel,
                 externalConnectionModel,
                 liveSourceModel,
@@ -1970,7 +2047,7 @@ describe('ExternalConnectionService live source explores', () => {
             projectModel.replaceApiSourceExplores.mockRejectedValue(
                 new Error('db down'),
             );
-            await service.update(account, 'proj-1', 'conn-1', {
+            await connectionService.update(account, 'proj-1', 'conn-1', {
                 tags: ['finance'],
             });
 
@@ -2134,7 +2211,11 @@ describe('ExternalConnectionService live source explores', () => {
         const createScanned = async (options = {}) => {
             respondToScan('ok');
             const built = buildService(options);
-            await built.service.create(account, 'proj-1', postHogSource);
+            await built.connectionService.create(
+                account,
+                'proj-1',
+                postHogSource,
+            );
             return built;
         };
 
@@ -3206,9 +3287,13 @@ describe('ExternalConnectionService live source explores', () => {
 
     it('stores the name a new source gets, so later builds reuse it', async () => {
         respondToScan('ok');
-        const { service, externalConnectionModel, liveSourceModel } =
-            buildService();
-        await service.create(account, 'proj-1', postHogSource);
+        const {
+            service,
+            connectionService,
+            externalConnectionModel,
+            liveSourceModel,
+        } = buildService();
+        await connectionService.create(account, 'proj-1', postHogSource);
 
         const [[projectUuid, uuid, candidates]] =
             liveSourceModel.claimLiveSourceName.mock.calls;
@@ -3262,9 +3347,13 @@ describe('ExternalConnectionService live source explores', () => {
 
     it('creates a source with the explore prefix the admin typed', async () => {
         respondToScan('ok');
-        const { service, externalConnectionModel, liveSourceModel } =
-            buildService();
-        await service.create(account, 'proj-1', {
+        const {
+            service,
+            connectionService,
+            externalConnectionModel,
+            liveSourceModel,
+        } = buildService();
+        await connectionService.create(account, 'proj-1', {
             ...postHogSource,
             explorePrefix: 'web_events',
         });
@@ -3275,12 +3364,16 @@ describe('ExternalConnectionService live source explores', () => {
     });
 
     it("refuses a deleted source's prefix and suggests a free one", async () => {
-        const { service, externalConnectionModel, liveSourceModel } =
-            buildService({
-                deletedSources: [deletedSource()],
-            });
+        const {
+            service,
+            connectionService,
+            externalConnectionModel,
+            liveSourceModel,
+        } = buildService({
+            deletedSources: [deletedSource()],
+        });
         await expect(
-            service.create(account, 'proj-1', {
+            connectionService.create(account, 'proj-1', {
                 ...postHogSource,
                 explorePrefix: 'posthog',
             }),
@@ -3294,13 +3387,17 @@ describe('ExternalConnectionService live source explores', () => {
 
     it('takes the next free prefix when no form asked the admin for one', async () => {
         respondToScan('ok');
-        const { service, externalConnectionModel, liveSourceModel } =
-            buildService({
-                connections: [
-                    posthogConnection({ liveSourceName: 'product_analytics' }),
-                ],
-            });
-        await service.create(account, 'proj-1', postHogSource);
+        const {
+            service,
+            connectionService,
+            externalConnectionModel,
+            liveSourceModel,
+        } = buildService({
+            connections: [
+                posthogConnection({ liveSourceName: 'product_analytics' }),
+            ],
+        });
+        await connectionService.create(account, 'proj-1', postHogSource);
 
         expect(liveSourceModel.claimLiveSourceName.mock.calls[0][2]).toEqual([
             'product_analytics_2',
@@ -3308,12 +3405,16 @@ describe('ExternalConnectionService live source explores', () => {
     });
 
     it('undoes a create that loses its prefix to one started at the same time', async () => {
-        const { service, externalConnectionModel, liveSourceModel } =
-            buildService({
-                namesHeldAtClaim: ['web_events'],
-            });
+        const {
+            service,
+            connectionService,
+            externalConnectionModel,
+            liveSourceModel,
+        } = buildService({
+            namesHeldAtClaim: ['web_events'],
+        });
         await expect(
-            service.create(account, 'proj-1', {
+            connectionService.create(account, 'proj-1', {
                 ...postHogSource,
                 explorePrefix: 'web_events',
             }),
@@ -3324,9 +3425,9 @@ describe('ExternalConnectionService live source explores', () => {
     });
 
     it('refuses a badly formatted prefix', async () => {
-        const { service } = buildService();
+        const { service, connectionService } = buildService();
         await expect(
-            service.create(account, 'proj-1', {
+            connectionService.create(account, 'proj-1', {
                 ...postHogSource,
                 explorePrefix: 'Web Events',
             }),
@@ -3566,7 +3667,7 @@ describe('ExternalConnectionService live source explores', () => {
 
     it('brings field edits back when reattaching', async () => {
         respondToScan('ok');
-        const { service, projectModel } = buildService({
+        const { service, connectionService, projectModel } = buildService({
             deletedSources: [
                 deletedSource({
                     fieldEdits: {
@@ -3579,7 +3680,7 @@ describe('ExternalConnectionService live source explores', () => {
                 }),
             ],
         });
-        await service.create(account, 'proj-1', postHogSource);
+        await connectionService.create(account, 'proj-1', postHogSource);
         projectModel.replaceApiSourceExplores.mockClear();
 
         await service.reattachLiveSource(
@@ -3596,10 +3697,10 @@ describe('ExternalConnectionService live source explores', () => {
 
     it('keeps every field in use when reattaching a source deleted before fields were curated', async () => {
         respondToScan('ok');
-        const { service, projectModel } = buildService({
+        const { service, connectionService, projectModel } = buildService({
             deletedSources: [deletedSource()],
         });
-        await service.create(account, 'proj-1', postHogSource);
+        await connectionService.create(account, 'proj-1', postHogSource);
         projectModel.replaceApiSourceExplores.mockClear();
 
         await service.reattachLiveSource(
@@ -3758,8 +3859,8 @@ describe('ExternalConnectionService live source explores', () => {
     });
 
     it('removes the explores of a deleted source', async () => {
-        const { service, projectModel } = buildService();
-        await service.delete(account, 'proj-1', 'conn-1');
+        const { service, connectionService, projectModel } = buildService();
+        await connectionService.delete(account, 'proj-1', 'conn-1');
         expect(
             projectModel.deleteApiSourceExplores,
         ).toHaveBeenCalledExactlyOnceWith('proj-1', 'conn-1');
@@ -3831,6 +3932,7 @@ describe('ExternalConnectionService live source explores', () => {
         it('renames one and keeps it without explores', async () => {
             const {
                 service,
+                connectionService,
                 externalConnectionModel,
                 liveSourceModel,
                 projectModel,
@@ -3842,7 +3944,7 @@ describe('ExternalConnectionService live source explores', () => {
             );
 
             await expect(
-                service.update(account, 'proj-1', 'conn-1', {
+                connectionService.update(account, 'proj-1', 'conn-1', {
                     name: 'Renamed',
                 }),
             ).resolves.toMatchObject({ name: 'Renamed' });
@@ -3855,6 +3957,7 @@ describe('ExternalConnectionService live source explores', () => {
             respondToScan('ok');
             const {
                 service,
+                connectionService,
                 externalConnectionModel,
                 liveSourceModel,
                 projectModel,
@@ -3865,7 +3968,7 @@ describe('ExternalConnectionService live source explores', () => {
                 posthogConnection({ hasSecret: true }),
             );
 
-            await service.update(account, 'proj-1', 'conn-1', {
+            await connectionService.update(account, 'proj-1', 'conn-1', {
                 secret: 'phx_secret',
             });
 
@@ -3874,7 +3977,7 @@ describe('ExternalConnectionService live source explores', () => {
     });
 });
 
-describe('ExternalConnectionService live source access rule', () => {
+describe('LiveSourceService live source access rule', () => {
     const rule: LiveSourceAccessRule = {
         required: { team: ['sales', 'support'] },
         any: { region: ['emea'] },
@@ -4075,7 +4178,7 @@ describe('ExternalConnectionService live source access rule', () => {
     });
 });
 
-describe('ExternalConnectionService integration feature flags', () => {
+describe('LiveSourceService integration feature flags', () => {
     const postHogCreate: CreateExternalConnection = {
         name: 'Product analytics',
         type: 'bearer_token',
@@ -4094,8 +4197,8 @@ describe('ExternalConnectionService integration feature flags', () => {
     };
 
     it('checks the organization-wide flag of the integration', async () => {
-        const { service, featureFlagModel } = buildService();
-        await service.create(account, 'proj-1', postHogCreate);
+        const { service, connectionService, featureFlagModel } = buildService();
+        await connectionService.create(account, 'proj-1', postHogCreate);
 
         expect(featureFlagModel.get).toHaveBeenCalledWith({
             user: { organizationUuid: 'org-1' },
@@ -4104,11 +4207,15 @@ describe('ExternalConnectionService integration feature flags', () => {
     });
 
     it('refuses to add an integration the organization has turned off', async () => {
-        const { service, externalConnectionModel, liveSourceModel } =
-            buildService(turnedOff);
+        const {
+            service,
+            connectionService,
+            externalConnectionModel,
+            liveSourceModel,
+        } = buildService(turnedOff);
 
         await expect(
-            service.create(account, 'proj-1', postHogCreate),
+            connectionService.create(account, 'proj-1', postHogCreate),
         ).rejects.toThrow(
             new ForbiddenError(
                 'The PostHog integration is turned off for this organization',
@@ -4143,22 +4250,28 @@ describe('ExternalConnectionService integration feature flags', () => {
     });
 
     it('refuses to edit, test or reattach a source of a turned-off integration', async () => {
-        const { service, externalConnectionModel, liveSourceModel } =
-            buildService({
-                ...turnedOff,
-                deletedSources: [],
-            });
+        const {
+            service,
+            connectionService,
+            externalConnectionModel,
+            liveSourceModel,
+        } = buildService({
+            ...turnedOff,
+            deletedSources: [],
+        });
 
         await expect(
-            service.update(account, 'proj-1', 'conn-1', { name: 'Renamed' }),
+            connectionService.update(account, 'proj-1', 'conn-1', {
+                name: 'Renamed',
+            }),
         ).rejects.toThrow(ForbiddenError);
         await expect(
-            service.testConnection(account, 'proj-1', 'conn-1', {
+            connectionService.testConnection(account, 'proj-1', 'conn-1', {
                 path: '/api/projects/303731/query/',
             }),
         ).rejects.toThrow(ForbiddenError);
         await expect(
-            service.testConfig(account, 'proj-1', postHogCreate, {
+            connectionService.testConfig(account, 'proj-1', postHogCreate, {
                 path: '/api/projects/303731/query/',
             }),
         ).rejects.toThrow(ForbiddenError);
@@ -4206,11 +4319,11 @@ describe('ExternalConnectionService integration feature flags', () => {
 
         it('sends the request of the integration, whatever the admin asks for', async () => {
             upstream(200, { data: [{ 'count()': 7 }] });
-            const { service } = buildService({
+            const { service, connectionService } = buildService({
                 connections: [sentryConnection()],
             });
 
-            await service.testConnection(
+            await connectionService.testConnection(
                 account,
                 'proj-1',
                 'conn-1',
@@ -4230,19 +4343,19 @@ describe('ExternalConnectionService integration feature flags', () => {
         ])(
             'answers a %i with the check alone, for a saved and an unsaved source',
             async (status, body) => {
-                const { service } = buildService({
+                const { connectionService } = buildService({
                     connections: [sentryConnection()],
                 });
 
                 upstream(status, body);
-                const saved = await service.testConnection(
+                const saved = await connectionService.testConnection(
                     account,
                     'proj-1',
                     'conn-1',
                     otherProject,
                 );
                 upstream(status, body);
-                const unsaved = await service.testConfig(
+                const unsaved = await connectionService.testConfig(
                     account,
                     'proj-1',
                     sentryCreate,
@@ -4314,14 +4427,14 @@ describe('ExternalConnectionService integration feature flags', () => {
                 async (_, config, message) => {
                     upstream(200, { teams: [{ name: 'Payments' }] });
                     const {
-                        service,
+                        connectionService,
                         externalConnectionModel,
                         liveSourceModel,
                     } = buildService({
                         connections: [sentryConnection()],
                     });
 
-                    const test = service.testConnection(
+                    const test = connectionService.testConnection(
                         account,
                         'proj-1',
                         'conn-1',
@@ -4342,11 +4455,11 @@ describe('ExternalConnectionService integration feature flags', () => {
 
             it('tests the saved settings when the edit changes none of them', async () => {
                 upstream(200, { data: [{ 'count()': 7 }] });
-                const { service } = buildService({
+                const { service, connectionService } = buildService({
                     connections: [sentryConnection()],
                 });
 
-                const result = await service.testConnection(
+                const result = await connectionService.testConnection(
                     account,
                     'proj-1',
                     'conn-1',
@@ -4373,12 +4486,16 @@ describe('ExternalConnectionService integration feature flags', () => {
                 data: [{ 'count()': 7 }],
                 teams: [{ name: 'Payments' }],
             });
-            const { service, externalConnectionModel, liveSourceModel } =
-                buildService({
-                    connections: [sentryConnection()],
-                });
+            const {
+                service,
+                connectionService,
+                externalConnectionModel,
+                liveSourceModel,
+            } = buildService({
+                connections: [sentryConnection()],
+            });
 
-            const result = await service.testConnection(
+            const result = await connectionService.testConnection(
                 account,
                 'proj-1',
                 'conn-1',
@@ -4419,18 +4536,23 @@ describe('ExternalConnectionService integration feature flags', () => {
                 headers: {},
                 bodyText: JSON.stringify({ results: [] }),
             });
-            const { service } = buildService();
+            const { service, connectionService } = buildService();
 
-            await service.testConnection(account, 'proj-1', 'conn-1', {
-                method: 'POST',
-                path: '/api/projects/42/query/',
-                config: {
-                    apiSource: {
-                        connector: ApiConnectorType.POSTHOG,
-                        projectId: '42',
+            await connectionService.testConnection(
+                account,
+                'proj-1',
+                'conn-1',
+                {
+                    method: 'POST',
+                    path: '/api/projects/42/query/',
+                    config: {
+                        apiSource: {
+                            connector: ApiConnectorType.POSTHOG,
+                            projectId: '42',
+                        },
                     },
                 },
-            });
+            );
 
             const [url, init] = mockSecureFetch.mock.calls[0];
             expect(new URL(url).pathname).toBe('/api/projects/42/query/');
@@ -4465,7 +4587,7 @@ describe('ExternalConnectionService integration feature flags', () => {
     });
 
     it('never gates an integration that declares no feature flag', async () => {
-        const { service, featureFlagModel } = buildService({
+        const { service, connectionService, featureFlagModel } = buildService({
             connections: [
                 posthogConnection({
                     apiSource: {
@@ -4476,7 +4598,9 @@ describe('ExternalConnectionService integration feature flags', () => {
             disabledIntegrations: [ApiConnectorType.STATSIG],
         });
 
-        await expect(service.list(account, 'proj-1')).resolves.toHaveLength(1);
+        await expect(
+            connectionService.list(account, 'proj-1'),
+        ).resolves.toHaveLength(1);
         expect(featureFlagModel.get).not.toHaveBeenCalledWith(
             expect.objectContaining({
                 featureFlagId: expect.stringContaining('statsig'),
@@ -4491,12 +4615,12 @@ describe('ExternalConnectionService integration feature flags', () => {
                 connector: ApiConnectorType.HUBSPOT,
             } as ExternalConnection['apiSource'],
         });
-        const { service } = buildService({
+        const { service, connectionService } = buildService({
             connections: [posthogConnection(), hubSpot],
             disabledIntegrations: [ApiConnectorType.POSTHOG],
         });
 
-        const listed = await service.list(account, 'proj-1');
+        const listed = await connectionService.list(account, 'proj-1');
         const queryable = await service.listApiSourceConnections(
             account,
             'proj-1',
@@ -4531,18 +4655,22 @@ describe('ExternalConnectionService integration feature flags', () => {
     });
 
     it('still reads and deletes a source of a turned-off integration', async () => {
-        const { service, externalConnectionModel, liveSourceModel } =
-            buildService(turnedOff);
+        const {
+            service,
+            connectionService,
+            externalConnectionModel,
+            liveSourceModel,
+        } = buildService(turnedOff);
 
         await expect(
-            service.get(account, 'proj-1', 'conn-1'),
+            connectionService.get(account, 'proj-1', 'conn-1'),
         ).resolves.toMatchObject({ externalConnectionUuid: 'conn-1' });
-        await service.delete(account, 'proj-1', 'conn-1');
+        await connectionService.delete(account, 'proj-1', 'conn-1');
         expect(externalConnectionModel.softDelete).toHaveBeenCalled();
     });
 });
 
-describe('ExternalConnectionService explores found by a Refresh, through HubSpot custom objects', () => {
+describe('LiveSourceService explores found by a Refresh, through HubSpot custom objects', () => {
     const [SUBSCRIPTIONS] = HUBSPOT_CUSTOM_OBJECT_SCHEMAS.results;
     /** A custom object whose name a declared explore has. */
     const DEALS_OBJECT = {
@@ -4872,7 +5000,7 @@ describe('ExternalConnectionService explores found by a Refresh, through HubSpot
     });
 });
 
-describe('ExternalConnectionService explores found by a Refresh, through Supabase', () => {
+describe('LiveSourceService explores found by a Refresh, through Supabase', () => {
     const supabaseConnection = () =>
         posthogConnection({
             type: 'api_key',

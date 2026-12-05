@@ -65,6 +65,7 @@ import {
 } from '../../controllers/authentication';
 import { BaseController } from '../../controllers/baseController';
 import { ExternalConnectionService } from '../services/ExternalConnectionService/ExternalConnectionService';
+import { LiveSourceService } from '../services/LiveSourceService/LiveSourceService';
 
 type ApiExternalConnectionResponse = {
     status: 'ok';
@@ -155,7 +156,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().getApiSourceUsage(
+            results: await this.getLiveSourceService().getApiSourceUsage(
                 req.account,
                 projectUuid,
             ),
@@ -179,7 +180,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().getApiSourceSchema(
+            results: await this.getLiveSourceService().getApiSourceSchema(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -204,11 +205,12 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().getApiSourceRateLimitUsage(
-                req.account,
-                projectUuid,
-                connectionUuid,
-            ),
+            results:
+                await this.getLiveSourceService().getApiSourceRateLimitUsage(
+                    req.account,
+                    projectUuid,
+                    connectionUuid,
+                ),
         };
     }
 
@@ -341,11 +343,12 @@ export class ExternalConnectionController extends BaseController {
         @Path() connectionUuid: string,
     ): Promise<ApiLiveSourceRefreshResponse> {
         assertRegisteredAccount(req.account);
-        const results = await this.getService().refreshApiSourceExplores(
-            req.account,
-            projectUuid,
-            connectionUuid,
-        );
+        const results =
+            await this.getLiveSourceService().refreshApiSourceExplores(
+                req.account,
+                projectUuid,
+                connectionUuid,
+            );
         this.setStatus(200);
         return { status: 'ok', results };
     }
@@ -373,7 +376,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().updateLiveSourceCache(
+            results: await this.getLiveSourceService().updateLiveSourceCache(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -400,7 +403,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().getLiveSourceAccess(
+            results: await this.getLiveSourceService().getLiveSourceAccess(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -432,7 +435,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().updateLiveSourceAccess(
+            results: await this.getLiveSourceService().updateLiveSourceAccess(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -465,12 +468,13 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().updateLiveSourceRateLimits(
-                req.account,
-                projectUuid,
-                connectionUuid,
-                body,
-            ),
+            results:
+                await this.getLiveSourceService().updateLiveSourceRateLimits(
+                    req.account,
+                    projectUuid,
+                    connectionUuid,
+                    body,
+                ),
         };
     }
 
@@ -496,7 +500,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().purgeLiveSourceCache(
+            results: await this.getLiveSourceService().purgeLiveSourceCache(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -522,7 +526,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().getLiveSourceFields(
+            results: await this.getLiveSourceService().getLiveSourceFields(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -549,7 +553,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().getLiveSourceModelFiles(
+            results: await this.getLiveSourceService().getLiveSourceModelFiles(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -577,12 +581,13 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().getLiveSourceModelHistory(
-                req.account,
-                projectUuid,
-                connectionUuid,
-                model,
-            ),
+            results:
+                await this.getLiveSourceService().getLiveSourceModelHistory(
+                    req.account,
+                    projectUuid,
+                    connectionUuid,
+                    model,
+                ),
         };
     }
 
@@ -605,7 +610,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().getLiveSourceRefreshes(
+            results: await this.getLiveSourceService().getLiveSourceRefreshes(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -637,13 +642,14 @@ export class ExternalConnectionController extends BaseController {
         @Body() body: ApiSaveLiveSourceModelRequest,
     ): Promise<ApiLiveSourceModelResponse> {
         assertRegisteredAccount(req.account);
-        const results = await this.getService().saveLiveSourceModelFile(
-            req.account,
-            projectUuid,
-            connectionUuid,
-            model,
-            body.yaml,
-        );
+        const results =
+            await this.getLiveSourceService().saveLiveSourceModelFile(
+                req.account,
+                projectUuid,
+                connectionUuid,
+                model,
+                body.yaml,
+            );
         this.setStatus(200);
         return { status: 'ok', results };
     }
@@ -669,7 +675,7 @@ export class ExternalConnectionController extends BaseController {
         @Path() model: string,
     ): Promise<{ status: 'ok'; results: undefined }> {
         assertRegisteredAccount(req.account);
-        await this.getService().resetLiveSourceModelFile(
+        await this.getLiveSourceService().resetLiveSourceModelFile(
             req.account,
             projectUuid,
             connectionUuid,
@@ -700,13 +706,14 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().getLiveSourceContentUsage(
-                req.account,
-                projectUuid,
-                connectionUuid,
-                exploreName,
-                fieldName ?? null,
-            ),
+            results:
+                await this.getLiveSourceService().getLiveSourceContentUsage(
+                    req.account,
+                    projectUuid,
+                    connectionUuid,
+                    exploreName,
+                    fieldName ?? null,
+                ),
         };
     }
 
@@ -734,7 +741,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().updateLiveSourceFields(
+            results: await this.getLiveSourceService().updateLiveSourceFields(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -1101,7 +1108,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().checkExplorePrefix(
+            results: await this.getLiveSourceService().checkExplorePrefix(
                 req.account,
                 projectUuid,
                 connector,
@@ -1127,11 +1134,12 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().listReattachableLiveSources(
-                req.account,
-                projectUuid,
-                connectionUuid,
-            ),
+            results:
+                await this.getLiveSourceService().listReattachableLiveSources(
+                    req.account,
+                    projectUuid,
+                    connectionUuid,
+                ),
         };
     }
 
@@ -1157,7 +1165,7 @@ export class ExternalConnectionController extends BaseController {
         this.setStatus(200);
         return {
             status: 'ok',
-            results: await this.getService().reattachLiveSource(
+            results: await this.getLiveSourceService().reattachLiveSource(
                 req.account,
                 projectUuid,
                 connectionUuid,
@@ -1168,6 +1176,10 @@ export class ExternalConnectionController extends BaseController {
 
     private getService(): ExternalConnectionService {
         return this.services.getExternalConnectionService<ExternalConnectionService>();
+    }
+
+    private getLiveSourceService(): LiveSourceService {
+        return this.services.getLiveSourceService<LiveSourceService>();
     }
 }
 
@@ -1197,7 +1209,7 @@ export class OrgLiveIntegrationsController extends BaseController {
         return {
             status: 'ok',
             results: await this.services
-                .getExternalConnectionService<ExternalConnectionService>()
+                .getLiveSourceService<LiveSourceService>()
                 .getEnabledLiveIntegrations(req.account),
         };
     }

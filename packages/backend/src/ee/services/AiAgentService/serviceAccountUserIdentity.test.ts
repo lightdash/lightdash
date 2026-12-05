@@ -131,7 +131,7 @@ const buildService = () => {
         projectService: {
             getAiFilterTimezone: vi.fn().mockResolvedValue(null),
         },
-        externalConnectionService: {
+        liveSourceService: {
             listLiveSourcesForExplores: vi.fn().mockResolvedValue([]),
         },
         groupsModel: { findUserGroups: vi.fn().mockResolvedValue([]) },

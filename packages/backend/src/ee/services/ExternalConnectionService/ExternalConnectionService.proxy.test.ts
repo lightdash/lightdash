@@ -18,6 +18,7 @@ import {
     type AllowedPrivateHostCidrs,
 } from '../../../utils/secureFetch/secureFetch';
 import * as secureFetchModule from '../../../utils/secureFetch/secureFetch';
+import { LiveSourceService } from '../LiveSourceService/LiveSourceService';
 import { ExternalConnectionService } from './ExternalConnectionService';
 
 // Keep SecureFetchError real: auto-mocking the class would stub its
@@ -169,7 +170,7 @@ function buildService(opts: {
     };
     const analytics = { track: vi.fn(), trackAccount: vi.fn() };
 
-    const service = new ExternalConnectionService({
+    const serviceArgs = {
         featureFlagModel: {
             get: vi.fn().mockResolvedValue({ id: 'flag', enabled: true }),
         },
@@ -185,7 +186,20 @@ function buildService(opts: {
         analytics,
         googleTokenProvider,
         oauthClientCredentialsTokenProvider,
+    };
+    const liveSourceService = new LiveSourceService(serviceArgs as never);
+    const service = new ExternalConnectionService({
+        ...serviceArgs,
+        liveSourceService,
     } as never);
+    vi.spyOn(
+        liveSourceService as unknown as { createAuditedAbility: () => unknown },
+        'createAuditedAbility',
+    ).mockImplementation(() =>
+        (
+            service as unknown as { createAuditedAbility: () => unknown }
+        ).createAuditedAbility(),
+    );
 
     // Force the CASL view decision deterministically.
     vi.spyOn(

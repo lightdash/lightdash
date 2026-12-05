@@ -50,8 +50,8 @@ import type { AnalyticsProjectService } from '../services/AnalyticsProjectServic
 import { AppGenerateService } from '../services/AppGenerateService/AppGenerateService';
 import type { DataAppAnalysisService } from '../services/DataAppAnalysisService/DataAppAnalysisService';
 import type { EmbedService } from '../services/EmbedService/EmbedService';
-import type { ExternalConnectionService } from '../services/ExternalConnectionService/ExternalConnectionService';
 import type { ExternalSourceService } from '../services/ExternalSourceService/ExternalSourceService';
+import type { LiveSourceService } from '../services/LiveSourceService/LiveSourceService';
 import { ManagedAgentService } from '../services/ManagedAgentService/ManagedAgentService';
 import { type MobilePushNotificationService } from '../services/MobilePushNotificationService/MobilePushNotificationService';
 import { ProjectContextService } from '../services/ProjectContextService/ProjectContextService';
@@ -116,8 +116,8 @@ type CommercialSchedulerWorkerArguments = SchedulerWorkerArguments & {
         'runIngest' | 'markIngestError' | 'maintain'
     >;
     aiThreadFileService: Pick<AiThreadFileService, 'sweepExpiredUnclaimed'>;
-    externalConnectionService: Pick<
-        ExternalConnectionService,
+    liveSourceService: Pick<
+        LiveSourceService,
         'scanApiSourceSchema' | 'rebuildOutdatedApiSourceExplores'
     >;
     mobilePushNotificationService: Pick<
@@ -228,7 +228,7 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
 
     protected readonly aiThreadFileService: CommercialSchedulerWorkerArguments['aiThreadFileService'];
 
-    protected readonly externalConnectionService: CommercialSchedulerWorkerArguments['externalConnectionService'];
+    protected readonly liveSourceService: CommercialSchedulerWorkerArguments['liveSourceService'];
 
     protected readonly mobilePushNotificationService: CommercialSchedulerWorkerArguments['mobilePushNotificationService'];
 
@@ -277,7 +277,7 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
         this.projectHomepageService = args.projectHomepageService;
         this.externalSourceService = args.externalSourceService;
         this.aiThreadFileService = args.aiThreadFileService;
-        this.externalConnectionService = args.externalConnectionService;
+        this.liveSourceService = args.liveSourceService;
         this.mobilePushNotificationService = args.mobilePushNotificationService;
         this.contentReviewRequestModel = args.contentReviewRequestModel;
         this.contentReviewSettingsModel = args.contentReviewSettingsModel;
@@ -1169,7 +1169,7 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
             [EE_SCHEDULER_TASKS.REBUILD_OUTDATED_API_SOURCE_EXPLORES]:
                 async () => {
                     const { rebuilt, failed } =
-                        await this.externalConnectionService.rebuildOutdatedApiSourceExplores();
+                        await this.liveSourceService.rebuildOutdatedApiSourceExplores();
                     if (rebuilt > 0 || failed > 0) {
                         Logger.info(
                             `Rebuilt ${rebuilt} live sources after a code change; ${failed} failed`,
@@ -1189,8 +1189,7 @@ export class CommercialSchedulerWorker extends SchedulerWorker {
                         () =>
                             scanApiSourceSchema({
                                 userService: this.userService,
-                                externalConnectionService:
-                                    this.externalConnectionService,
+                                liveSourceService: this.liveSourceService,
                                 liveSourceModel: this.liveSourceModel,
                             })(payload),
                     ),

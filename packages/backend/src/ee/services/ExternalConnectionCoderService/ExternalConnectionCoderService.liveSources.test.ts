@@ -98,8 +98,10 @@ const buildService = (connections: ExternalConnection[] = [postHogSource]) => {
         list: vi.fn(async () => connections),
     };
     const externalConnectionService = {
-        createDisconnectedLiveSource: vi.fn(async () => postHogSource),
         update: vi.fn(async () => postHogSource),
+    };
+    const liveSourceService = {
+        createDisconnectedLiveSource: vi.fn(async () => postHogSource),
         getLiveSourceModelFiles: vi.fn(async () => [
             {
                 model: 'events',
@@ -118,13 +120,19 @@ const buildService = (connections: ExternalConnection[] = [postHogSource]) => {
     const service = new ExternalConnectionCoderService({
         externalConnectionModel: externalConnectionModel as never,
         externalConnectionService: externalConnectionService as never,
+        liveSourceService: liveSourceService as never,
         lightdashConfig: lightdashConfigMock,
     });
     vi.spyOn(
         service as unknown as { createAuditedAbility: () => unknown },
         'createAuditedAbility',
     ).mockReturnValue(liveSourceAbility);
-    return { service, externalConnectionModel, externalConnectionService };
+    return {
+        service,
+        externalConnectionModel,
+        externalConnectionService,
+        liveSourceService,
+    };
 };
 
 describe('ExternalConnectionCoderService live source downloads', () => {
@@ -201,7 +209,7 @@ describe('ExternalConnectionCoderService live source downloads', () => {
 
 describe('ExternalConnectionCoderService live source uploads', () => {
     it('creates a missing live source disconnected', async () => {
-        const { service, externalConnectionService } = buildService([]);
+        const { service, liveSourceService } = buildService([]);
 
         const result = await service.upsertLiveSource(
             account,
@@ -212,7 +220,7 @@ describe('ExternalConnectionCoderService live source uploads', () => {
 
         expect(result).toEqual({ action: PromotionAction.CREATE });
         expect(
-            externalConnectionService.createDisconnectedLiveSource,
+            liveSourceService.createDisconnectedLiveSource,
         ).toHaveBeenCalledWith(account, projectUuid, {
             name: 'PostHog EU',
             type: 'bearer_token',
@@ -233,7 +241,7 @@ describe('ExternalConnectionCoderService live source uploads', () => {
     });
 
     it("gives a new API key source its integration's key header", async () => {
-        const { service, externalConnectionService } = buildService([]);
+        const { service, liveSourceService } = buildService([]);
 
         await service.upsertLiveSource(account, projectUuid, 'mixpanel', {
             ...postHogAsCode,
@@ -245,7 +253,7 @@ describe('ExternalConnectionCoderService live source uploads', () => {
         });
 
         expect(
-            externalConnectionService.createDisconnectedLiveSource,
+            liveSourceService.createDisconnectedLiveSource,
         ).toHaveBeenCalledWith(
             account,
             projectUuid,
@@ -258,7 +266,7 @@ describe('ExternalConnectionCoderService live source uploads', () => {
     });
 
     it('creates a sign-in source that waits for someone to sign in', async () => {
-        const { service, externalConnectionService } = buildService([]);
+        const { service, liveSourceService } = buildService([]);
 
         await service.upsertLiveSource(account, projectUuid, 'ga4', {
             ...postHogAsCode,
@@ -270,7 +278,7 @@ describe('ExternalConnectionCoderService live source uploads', () => {
         });
 
         expect(
-            externalConnectionService.createDisconnectedLiveSource,
+            liveSourceService.createDisconnectedLiveSource,
         ).toHaveBeenCalledWith(
             account,
             projectUuid,
@@ -284,7 +292,7 @@ describe('ExternalConnectionCoderService live source uploads', () => {
     });
 
     it('refuses an API key for an integration that signs in another way', async () => {
-        const { service, externalConnectionService } = buildService([]);
+        const { service, liveSourceService } = buildService([]);
 
         await expect(
             service.upsertLiveSource(account, projectUuid, 'posthog_eu', {
@@ -293,7 +301,7 @@ describe('ExternalConnectionCoderService live source uploads', () => {
             }),
         ).rejects.toThrow("posthog doesn't sign in with an API key");
         expect(
-            externalConnectionService.createDisconnectedLiveSource,
+            liveSourceService.createDisconnectedLiveSource,
         ).not.toHaveBeenCalled();
     });
 
@@ -380,7 +388,8 @@ describe('ExternalConnectionCoderService live source uploads', () => {
             'needs an auth type',
         ],
     ])('refuses %s', async (_, change, message) => {
-        const { service, externalConnectionService } = buildService();
+        const { service, externalConnectionService, liveSourceService } =
+            buildService();
         // The path follows the file's slug unless the case is a mismatch
         const path =
             'slug' in change && change.slug !== 'other'
@@ -401,14 +410,14 @@ describe('ExternalConnectionCoderService live source uploads', () => {
         ).rejects.toThrow(message);
         expect(externalConnectionService.update).not.toHaveBeenCalled();
         expect(
-            externalConnectionService.createDisconnectedLiveSource,
+            liveSourceService.createDisconnectedLiveSource,
         ).not.toHaveBeenCalled();
     });
 });
 
 describe('ExternalConnectionCoderService live source model files', () => {
     it('downloads the model files of the source with this explore prefix', async () => {
-        const { service, externalConnectionService } = buildService();
+        const { service, liveSourceService } = buildService();
 
         await expect(
             service.downloadLiveSourceModels(
@@ -426,13 +435,15 @@ describe('ExternalConnectionCoderService live source model files', () => {
                 },
             ],
         });
-        expect(
-            externalConnectionService.getLiveSourceModelFiles,
-        ).toHaveBeenCalledWith(account, projectUuid, 'conn-uuid-1');
+        expect(liveSourceService.getLiveSourceModelFiles).toHaveBeenCalledWith(
+            account,
+            projectUuid,
+            'conn-uuid-1',
+        );
     });
 
     it('uploads a model file to the source with this explore prefix', async () => {
-        const { service, externalConnectionService } = buildService();
+        const { service, liveSourceService } = buildService();
 
         await service.upsertLiveSourceModel(
             account,
@@ -443,7 +454,7 @@ describe('ExternalConnectionCoderService live source model files', () => {
         );
 
         expect(
-            externalConnectionService.upsertLiveSourceModelAsCode,
+            liveSourceService.upsertLiveSourceModelAsCode,
         ).toHaveBeenCalledWith(
             account,
             projectUuid,

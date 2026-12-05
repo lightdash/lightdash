@@ -17,6 +17,7 @@ import { lightdashConfigMock } from '../../../config/lightdashConfig.mock';
 import { SecureFetchError } from '../../../utils/secureFetch/secureFetch';
 import { generateExternalConnectionConfigProposal } from '../ai/agents/externalConnectionConfigGenerator';
 import { getModel } from '../ai/models';
+import { LiveSourceService } from '../LiveSourceService/LiveSourceService';
 import { ExternalConnectionService } from './ExternalConnectionService';
 
 vi.mock('../ai/models', () => ({
@@ -176,7 +177,7 @@ function buildService(opts: {
                 providers: {},
             }),
     };
-    const service = new ExternalConnectionService({
+    const serviceArgs = {
         featureFlagModel: {
             get: vi.fn().mockResolvedValue({ id: 'flag', enabled: true }),
             getDisabledLiveIntegrations: vi.fn().mockResolvedValue(new Set()),
@@ -230,7 +231,21 @@ function buildService(opts: {
         lightdashConfig: lightdashConfigMock,
         orgAiCopilotConfigResolver: orgAiCopilotConfigResolver as never,
         schedulerClient: { scanApiSourceSchema: vi.fn() },
-    });
+    };
+    const liveSourceService = new LiveSourceService(serviceArgs as never);
+    const service = new ExternalConnectionService({
+        ...serviceArgs,
+        liveSourceService,
+    } as never);
+    vi.spyOn(
+        liveSourceService as unknown as { createAuditedAbility: () => unknown },
+        'createAuditedAbility',
+    ).mockImplementation(() =>
+        (
+            service as unknown as { createAuditedAbility: () => unknown }
+        ).createAuditedAbility(),
+    );
+
     return { service, model, orgAiCopilotConfigResolver };
 }
 
@@ -668,7 +683,8 @@ describe('ExternalConnectionService.testConnection', () => {
 
         executeSpy = vi
             .spyOn(
-                service as unknown as {
+                (service as unknown as { connectionFetcher: object })
+                    .connectionFetcher as unknown as {
                     executeExternalFetch: (...a: unknown[]) => Promise<unknown>;
                 },
                 'executeExternalFetch',
@@ -707,7 +723,8 @@ describe('ExternalConnectionService.testConnection', () => {
 
         executeSpy = vi
             .spyOn(
-                service as unknown as {
+                (service as unknown as { connectionFetcher: object })
+                    .connectionFetcher as unknown as {
                     executeExternalFetch: (...a: unknown[]) => Promise<unknown>;
                 },
                 'executeExternalFetch',
@@ -751,7 +768,8 @@ describe('ExternalConnectionService.testConnection', () => {
         const { service, model } = buildService({});
         mockAbility(service, true);
         const executeExternalFetchSpy = vi.spyOn(
-            service as unknown as {
+            (service as unknown as { connectionFetcher: object })
+                .connectionFetcher as unknown as {
                 executeExternalFetch: (...a: unknown[]) => Promise<unknown>;
             },
             'executeExternalFetch',
@@ -775,7 +793,8 @@ describe('ExternalConnectionService.testConnection', () => {
 
         executeSpy = vi
             .spyOn(
-                service as unknown as {
+                (service as unknown as { connectionFetcher: object })
+                    .connectionFetcher as unknown as {
                     executeExternalFetch: (...a: unknown[]) => Promise<unknown>;
                 },
                 'executeExternalFetch',
@@ -815,7 +834,8 @@ describe('ExternalConnectionService.testConnection', () => {
 
         executeSpy = vi
             .spyOn(
-                service as unknown as {
+                (service as unknown as { connectionFetcher: object })
+                    .connectionFetcher as unknown as {
                     executeExternalFetch: (...a: unknown[]) => Promise<unknown>;
                 },
                 'executeExternalFetch',
@@ -850,7 +870,8 @@ describe('ExternalConnectionService.testConnection', () => {
         mockAbility(service, true);
 
         const executeExternalFetchSpy = vi.spyOn(
-            service as unknown as {
+            (service as unknown as { connectionFetcher: object })
+                .connectionFetcher as unknown as {
                 executeExternalFetch: (...a: unknown[]) => Promise<unknown>;
             },
             'executeExternalFetch',
@@ -872,7 +893,8 @@ describe('ExternalConnectionService.testConnection', () => {
         mockAbility(service, true);
 
         vi.spyOn(
-            service as unknown as {
+            (service as unknown as { connectionFetcher: object })
+                .connectionFetcher as unknown as {
                 executeExternalFetch: (...a: unknown[]) => Promise<unknown>;
             },
             'executeExternalFetch',

@@ -13,7 +13,7 @@ const sessionUser = defaultSessionUser;
 
 const buildDeps = (getSession: () => Promise<SessionUser>) => ({
     userService: { getSessionByUserUuidAndOrg: vi.fn(getSession) },
-    externalConnectionService: {
+    liveSourceService: {
         scanApiSourceSchema: vi.fn().mockResolvedValue(undefined),
     },
     liveSourceModel: {
@@ -30,9 +30,7 @@ describe('scanApiSourceSchema task', () => {
         expect(
             deps.userService.getSessionByUserUuidAndOrg,
         ).toHaveBeenCalledWith('user-1', 'org-1');
-        expect(
-            deps.externalConnectionService.scanApiSourceSchema,
-        ).toHaveBeenCalledWith(
+        expect(deps.liveSourceService.scanApiSourceSchema).toHaveBeenCalledWith(
             expect.objectContaining({
                 user: expect.objectContaining({
                     id: defaultSessionUser.userUuid,
@@ -60,7 +58,7 @@ describe('scanApiSourceSchema task', () => {
             }),
         );
         expect(
-            deps.externalConnectionService.scanApiSourceSchema,
+            deps.liveSourceService.scanApiSourceSchema,
         ).not.toHaveBeenCalled();
     });
 });

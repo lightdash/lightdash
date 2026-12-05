@@ -9,11 +9,12 @@ import { createHash } from 'node:crypto';
 import { buildAccount } from '../../../auth/account/account.mock';
 import { runLiveRequest } from '../../../services/QuerySourceService/live/query/run';
 import * as secureFetchModule from '../../../utils/secureFetch/secureFetch';
+import { ExternalConnectionService } from '../ExternalConnectionService/ExternalConnectionService';
+import { OAuthAuthorizationCodeTokenClient } from '../ExternalConnectionService/OAuthAuthorizationCodeTokenClient';
 import {
-    ExternalConnectionService,
+    LiveSourceService,
     parseLiveSourceReturnTo,
-} from './ExternalConnectionService';
-import { OAuthAuthorizationCodeTokenClient } from './OAuthAuthorizationCodeTokenClient';
+} from './LiveSourceService';
 
 // No integration declares a flag yet, so the tests declare PostHog's.
 vi.mock('@lightdash/common', async (importOriginal) => ({
@@ -143,7 +144,7 @@ const buildService = ({
         setApiSourceSchema: vi.fn().mockResolvedValue(undefined),
     };
     const fetchToken = vi.fn();
-    const service = new ExternalConnectionService({
+    const serviceArgs = {
         featureFlagModel: {
             get: vi
                 .fn()
@@ -181,13 +182,28 @@ const buildService = ({
                 },
             },
         },
+    };
+    const service = new LiveSourceService(serviceArgs as never);
+    const connectionService = new ExternalConnectionService({
+        ...serviceArgs,
+        liveSourceService: service,
     } as never);
+    vi.spyOn(
+        connectionService as unknown as { createAuditedAbility: () => unknown },
+        'createAuditedAbility',
+    ).mockImplementation(() =>
+        (
+            service as unknown as { createAuditedAbility: () => unknown }
+        ).createAuditedAbility(),
+    );
+
     vi.spyOn(
         service as unknown as { createAuditedAbility: () => unknown },
         'createAuditedAbility',
     ).mockReturnValue({ can: () => true, cannot: () => false });
     return {
         service,
+        connectionService,
         externalConnectionModel,
         liveSourceModel,
         fetchToken,
@@ -195,7 +211,7 @@ const buildService = ({
     };
 };
 
-const runQuery = async (service: ExternalConnectionService) => {
+const runQuery = async (service: LiveSourceService) => {
     const source = await service.getLiveSource(
         account,
         'proj-1',
@@ -491,9 +507,9 @@ describe('PostHog sign-in', () => {
     });
 
     it('keeps signed-in sources out of the create API', async () => {
-        const { service } = buildService();
+        const { service, connectionService } = buildService();
         await expect(
-            service.create(account, 'proj-1', {
+            connectionService.create(account, 'proj-1', {
                 name: 'PostHog',
                 type: 'oauth_authorization_code',
                 origin: 'https://us.posthog.com',
