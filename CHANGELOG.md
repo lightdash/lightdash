@@ -1,3 +1,12 @@
+# [3.538.0](https://github.com/lightdash/lightdash/compare/3.537.0...3.538.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** parse live SQL with DuckDB and govern every live query ([#34246](https://github.com/lightdash/lightdash/issues/34246)) ([59edc18](https://github.com/lightdash/lightdash/commit/59edc189a3ced322e116c43dcd72ecf845518f71))
+* **live-sources:** query Reports live tables in SQL, with GROUP BY setting the grain ([#34249](https://github.com/lightdash/lightdash/issues/34249)) ([4af0290](https://github.com/lightdash/lightdash/commit/4af02905b51ea22062c6cf3f8b40925403c6348f))
+* **live-sources:** translate PostHog YAML fields from LQL to HogQL ([#34251](https://github.com/lightdash/lightdash/issues/34251)) ([07987df](https://github.com/lightdash/lightdash/commit/07987df7fded2284f47065d24e8bdccf07afa541))
+
 # [3.537.0](https://github.com/lightdash/lightdash/compare/3.536.0...3.537.0) (2026-12-05)
 
 
