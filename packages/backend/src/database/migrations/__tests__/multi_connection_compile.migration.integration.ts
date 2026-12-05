@@ -3354,7 +3354,7 @@ Sources in this project: Core models, marketing, finance.`,
                 );
             });
 
-            test.each([false, undefined])(
+            test.runIf(!flagMode.enabled).each([false, undefined])(
                 'keeps merge behaviour with complete %s',
                 async (complete) => {
                     const { fixture, deploy } = await setup();
@@ -3371,6 +3371,27 @@ Sources in this project: Core models, marketing, finance.`,
                         'payments',
                         'retired',
                     ]);
+                },
+            );
+
+            test.runIf(flagMode.enabled).each([false, undefined])(
+                'refuses a partial deploy to a project with other sources with complete %s',
+                async (complete) => {
+                    const { fixture, deploy } = await setup();
+                    const before = Object.keys(
+                        await bindings(fixture.projectUuid),
+                    );
+                    await expect(
+                        deploy({
+                            complete,
+                            explores: [packagedExplore('new_model', 'unknown')],
+                        }),
+                    ).rejects.toThrow(
+                        'A deploy to a project with multiple connections must send every explore of its dbt source',
+                    );
+                    expect(
+                        Object.keys(await bindings(fixture.projectUuid)),
+                    ).toEqual(before);
                 },
             );
 
