@@ -2,7 +2,7 @@ import {
     type CompilationHistoryReport,
     type CompileJobSkippedSource,
 } from '@lightdash/common';
-import { Stack, Text, Tooltip } from '@mantine/core';
+import { ScrollArea, Stack, Text, Tooltip } from '@mantine/core';
 import {
     IconAlertCircleFilled,
     IconAlertTriangleFilled,
@@ -42,46 +42,72 @@ const getExploreErrorLines = (report: CompilationHistoryReport) =>
                 .join(', ')})`,
     );
 
-const SkippedSourcesTooltip: FC<{
-    errorLines: string[];
-    skippedSources: CompileJobSkippedSource[];
-}> = ({ errorLines, skippedSources }) => (
-    <Stack gap="xs">
-        {errorLines.length > 0 && (
-            <Stack gap={0}>
-                {errorLines.map((line) => (
-                    <Text key={line} fz="xs">
-                        {line}
-                    </Text>
-                ))}
-            </Stack>
-        )}
-        <Text fz="xs" fw={600}>
-            {getSkippedCountLabel(skippedSources)}
-        </Text>
-        {skippedSources.map((skipped) => (
-            <Stack key={`${skipped.kind}-${skipped.name}`} gap={0}>
-                {skipped.message.split('\n').map((line) => (
-                    <Text key={line} fz="xs">
-                        {line}
-                    </Text>
-                ))}
-            </Stack>
+const getOtherWarnings = (
+    report: CompilationHistoryReport,
+    skippedSources: CompileJobSkippedSource[],
+) => {
+    const skippedMessages = new Set(
+        skippedSources.map((skipped) => skipped.message),
+    );
+    return (report.connectionWarnings ?? []).filter(
+        (warning) => !skippedMessages.has(warning),
+    );
+};
+
+const withUniqueKeys = (lines: string[]) => {
+    const seen = new Map<string, number>();
+    return lines.map((line) => {
+        const occurrence = seen.get(line) ?? 0;
+        seen.set(line, occurrence + 1);
+        return { key: `${line}-${occurrence}`, line };
+    });
+};
+
+const Lines: FC<{ lines: string[] }> = ({ lines }) => (
+    <Stack gap={0}>
+        {withUniqueKeys(lines).map(({ key, line }) => (
+            <Text key={key} fz="xs">
+                {line}
+            </Text>
         ))}
     </Stack>
+);
+
+const StatusDetails: FC<{
+    errorLines: string[];
+    skippedSources: CompileJobSkippedSource[];
+    otherWarnings: string[];
+}> = ({ errorLines, skippedSources, otherWarnings }) => (
+    <ScrollArea.Autosize mah={320} type="auto">
+        <Stack gap="xs" data-testid="compilation-status-details">
+            {errorLines.length > 0 && <Lines lines={errorLines} />}
+            {skippedSources.length > 0 && (
+                <Text fz="xs" fw={600}>
+                    {getSkippedCountLabel(skippedSources)}
+                </Text>
+            )}
+            {withUniqueKeys(
+                skippedSources.map((skipped) => skipped.message),
+            ).map(({ key, line }) => (
+                <Lines key={key} lines={line.split('\n')} />
+            ))}
+            {otherWarnings.length > 0 && <Lines lines={otherWarnings} />}
+        </Stack>
+    </ScrollArea.Autosize>
 );
 
 export const CompilationStatusCell: FC<CompilationStatusCellProps> = ({
     report,
 }) => {
     const skippedSources = report.skippedSources ?? [];
+    const otherWarnings = getOtherWarnings(report, skippedSources);
     const hasErrors = report.errorExploresCount > 0;
-    const hasSkippedSources = skippedSources.length > 0;
+    const hasWarnings = skippedSources.length > 0 || otherWarnings.length > 0;
     const errorLines = hasErrors ? getExploreErrorLines(report) : [];
 
     const { color, icon, status } = hasErrors
         ? { color: 'red.6', icon: IconAlertTriangleFilled, status: 'error' }
-        : hasSkippedSources
+        : hasWarnings
           ? {
                 color: 'yellow.6',
                 icon: IconAlertCircleFilled,
@@ -93,13 +119,9 @@ export const CompilationStatusCell: FC<CompilationStatusCellProps> = ({
                 status: 'success',
             };
 
-    if (!hasSkippedSources) {
+    if (!hasErrors && !hasWarnings) {
         return (
-            <Tooltip
-                label={
-                    hasErrors ? errorLines.join('\n') : 'Compilation successful'
-                }
-            >
+            <Tooltip label="Compilation successful">
                 <MantineIcon
                     icon={icon}
                     color={color}
@@ -113,12 +135,14 @@ export const CompilationStatusCell: FC<CompilationStatusCellProps> = ({
     return (
         <Tooltip
             label={
-                <SkippedSourcesTooltip
+                <StatusDetails
                     errorLines={errorLines}
                     skippedSources={skippedSources}
+                    otherWarnings={otherWarnings}
                 />
             }
             multiline
+            interactive
             w={360}
         >
             <MantineIcon
