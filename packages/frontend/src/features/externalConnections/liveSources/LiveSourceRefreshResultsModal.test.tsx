@@ -148,20 +148,40 @@ const renderModal = () =>
         </MemoryRouter>,
     );
 
-const tableOf = (label: string) =>
+const pane = () =>
     within(
-        screen.getByText(label).closest<HTMLElement>('.mantine-Paper-root')!,
+        screen
+            .getByText(/^(catalog|models)\/.+\.yml$/)
+            .closest<HTMLElement>('div[class*="fileView"]')!,
+    );
+
+const sidebar = () =>
+    within(
+        screen
+            .getByText('companies.yml')
+            .closest<HTMLElement>('div[class*="fileList"]')!,
     );
 
 describe('LiveSourceRefreshResultsModal', () => {
-    it('leads with the catalog diff, then lists the charts a removed column breaks', () => {
+    it('lists the catalog tables and the models they affect as files', () => {
         renderModal();
 
-        const deals = tableOf('Deals');
+        // Catalog: deals, tickets, companies; models: generated deals and saved tickets
+        const files = sidebar();
+        expect(files.getByText('Catalog')).toBeInTheDocument();
+        expect(files.getByText('Models')).toBeInTheDocument();
+        expect(files.getAllByText('deals.yml')).toHaveLength(2);
+        expect(files.getAllByText('tickets.yml')).toHaveLength(2);
+        expect(files.getByText('saved')).toBeInTheDocument();
+    });
+
+    it('opens on the first table’s catalog diff, then the charts a removed column breaks', () => {
+        renderModal();
+
+        const deals = pane();
+        expect(deals.getByText('catalog/deals.yml')).toBeInTheDocument();
         expect(deals.getByText('Changed')).toBeInTheDocument();
-        const [catalogDiff] = deals.getAllByTestId('diff');
-        expect(catalogDiff).toHaveTextContent('type: string');
-        expect(catalogDiff).toHaveTextContent('type: number');
+        expect(deals.getByTestId('diff')).toHaveTextContent('type: number');
         // Only the column that affects a field is listed again
         const keys = deals
             .getAllByText(/^(priority|source|amount)$/)
@@ -177,35 +197,29 @@ describe('LiveSourceRefreshResultsModal', () => {
             'href',
             '/projects/project-1/dashboards/dash-1',
         );
-
-        expect(tableOf('Companies').getByText('New table')).toBeVisible();
     });
 
-    it('opens a generated model’s YAML only on request', async () => {
+    it('shows a generated model’s YAML diff when its file is picked', async () => {
         renderModal();
 
-        const deals = tableOf('Deals');
-        expect(deals.getAllByTestId('diff')).toHaveLength(1);
-        await userEvent.click(
-            deals.getByRole('button', { name: 'View deals.yml' }),
-        );
-        expect(deals.getAllByTestId('diff')[1]).toHaveTextContent(
-            'name: source',
-        );
+        await userEvent.click(sidebar().getAllByText('deals.yml')[1]);
+
+        expect(pane().getByText('models/deals.yml')).toBeInTheDocument();
+        expect(pane().getByTestId('diff')).toHaveTextContent('name: source');
     });
 
-    it('keeps saved YAML as it is and names its fields missing upstream', () => {
+    it('keeps saved YAML as it is and names its fields missing upstream', async () => {
         renderModal();
 
-        const tickets = tableOf('Tickets');
+        await userEvent.click(sidebar().getAllByText('tickets.yml')[1]);
+
+        const tickets = pane();
         expect(
             tickets.getByText(/missing upstream in saved YAML/),
         ).toBeInTheDocument();
         expect(
             tickets.getByText(/Refresh never edits saved YAML/),
         ).toBeInTheDocument();
-        expect(
-            tickets.queryByRole('button', { name: /tickets\.yml/ }),
-        ).not.toBeInTheDocument();
+        expect(tickets.queryByTestId('diff')).not.toBeInTheDocument();
     });
 });

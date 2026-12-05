@@ -4,11 +4,18 @@ import {
     type LiveSourceCatalogColumnChange,
     type LiveSourceTouchedField,
 } from '@lightdash/common';
-import { Anchor, Badge, Box, Group, Paper, Stack, Text } from '@mantine/core';
-import { useState, type FC } from 'react';
+import { Badge, Box, Flex, Group, NavLink, Stack, Text } from '@mantine/core';
+import { parseDiffFromFile } from '@pierre/diffs';
+import { IconFileDiff } from '@tabler/icons-react';
+import { useMemo, useState, type FC } from 'react';
 import MantineModal from '../../../components/common/MantineModal';
 import { ChangeDiff } from '../../semanticStudio/ChangeDiff';
+import classes from './LiveSourceRefreshResultsModal.module.css';
 import { ContentList } from './LiveSourceSwitchOffModal';
+
+// Only the file list and the diff scroll, so the dialog itself never does.
+const BODY_MAX_HEIGHT = 'calc(80vh - 140px)';
+const VIEWER_HEIGHT = 'calc(80vh - 140px - 32px)';
 
 const TABLE_KINDS: Record<
     LiveSourceCatalogChangeImpact['kind'],
@@ -131,38 +138,78 @@ const ColumnChange: FC<{
     );
 };
 
-/** A generated model's YAML before and after, opened on request. */
-const ModelYaml: FC<{ model: LiveSourceAffectedModel }> = ({ model }) => {
-    const [isOpen, setIsOpen] = useState(false);
+/** A file in the sidebar: a catalog table, or a model that a change touches. */
+type ChangedFile =
+    | { kind: 'catalog'; key: string; change: LiveSourceCatalogChangeImpact }
+    | { kind: 'model'; key: string; model: LiveSourceAffectedModel };
+
+const contentsOf = (file: ChangedFile) =>
+    file.kind === 'catalog' ? file.change : file.model;
+
+/** Lines added and removed, as a file list shows them. */
+const countLines = (file: ChangedFile) => {
+    const { contentBefore, contentAfter } = contentsOf(file);
+    if (contentBefore === contentAfter) return { added: 0, removed: 0 };
+    const { hunks } = parseDiffFromFile(
+        { name: `${file.key}.yml`, contents: contentBefore ?? '' },
+        { name: `${file.key}.yml`, contents: contentAfter ?? '' },
+    );
+    return {
+        added: hunks.reduce((sum, hunk) => sum + hunk.additionLines, 0),
+        removed: hunks.reduce((sum, hunk) => sum + hunk.deletionLines, 0),
+    };
+};
+
+const FileLink: FC<{
+    file: ChangedFile;
+    isActive: boolean;
+    onSelect: () => void;
+}> = ({ file, isActive, onSelect }) => {
+    const { added, removed } = useMemo(() => countLines(file), [file]);
+    const name = file.kind === 'catalog' ? file.change.table : file.model.model;
     return (
-        <Box>
-            <Anchor
-                component="button"
-                type="button"
-                fz="xs"
-                onClick={() => setIsOpen((open) => !open)}
-            >
-                {isOpen ? 'Hide' : 'View'} {model.model}.yml
-            </Anchor>
-            {isOpen ? (
-                <Box mt={4}>
-                    <ChangeDiff
-                        modelName={model.model}
-                        change={model}
-                        variant="full"
-                    />
-                </Box>
-            ) : null}
-        </Box>
+        <NavLink
+            active={isActive}
+            onClick={onSelect}
+            label={
+                <Group gap="xs" wrap="nowrap">
+                    <Text size="xs" truncate="end" flex={1} miw={0}>
+                        {name}.yml
+                    </Text>
+                    <Group gap={4} wrap="nowrap" ff="monospace">
+                        {added > 0 ? (
+                            <Text size="xs" c="green">
+                                +{added}
+                            </Text>
+                        ) : null}
+                        {removed > 0 ? (
+                            <Text size="xs" c="red">
+                                −{removed}
+                            </Text>
+                        ) : null}
+                        {file.kind === 'model' && file.model.saved ? (
+                            <Text size="xs" c="dimmed">
+                                saved
+                            </Text>
+                        ) : null}
+                    </Group>
+                </Group>
+            }
+        />
     );
 };
 
-/** One table changed upstream: its catalog diff, then what each changed column affects. */
-const TableChange: FC<{
+const FileSection: FC<{ title: string }> = ({ title }) => (
+    <Text size="xs" c="dimmed" fw={600} px="xs" pt="xs" pb={4}>
+        {title}
+    </Text>
+);
+
+/** A catalog table's diff, then the fields that read a changed column and the charts using them. */
+const CatalogFile: FC<{
     projectUuid: string;
     change: LiveSourceCatalogChangeImpact;
 }> = ({ projectUuid, change }) => {
-    const status = TABLE_KINDS[change.kind];
     const affected = change.models.flatMap((model) =>
         model.fields.map((field) => ({ model, field })),
     );
@@ -171,105 +218,180 @@ const TableChange: FC<{
     const others = affected.filter(
         ({ field }) => field.column === null || !columnKeys.has(field.column),
     );
-    // The diff shows every column; only those that affect a field are listed again
     const affectingColumns = change.columns.filter((column) =>
         affected.some(({ field }) => field.column === column.key),
     );
-    const yamlModels = change.models.filter(
-        (model) => !model.saved && model.contentBefore !== model.contentAfter,
-    );
     return (
-        <Paper withBorder p="sm">
-            <Stack gap="xs">
-                <Group gap="xs" wrap="nowrap">
-                    <Text fz="sm" fw={500} truncate>
-                        {change.label}
-                    </Text>
-                    {change.label !== change.table ? (
-                        <Text fz="xs" ff="monospace" c="dimmed">
-                            {change.table}
-                        </Text>
-                    ) : null}
-                    <Badge size="xs" variant="light" color={status.color}>
-                        {status.label}
-                    </Badge>
-                </Group>
-                <ChangeDiff
-                    modelName={change.table}
-                    change={change}
-                    variant="full"
-                />
-                {affectingColumns.length > 0 || others.length > 0 ? (
-                    <Stack gap={6}>
-                        <Text fz="xs" fw={500} c="dimmed">
-                            What it affects
-                        </Text>
-                        {affectingColumns.map((column) => (
-                            <ColumnChange
-                                key={column.key}
-                                projectUuid={projectUuid}
-                                column={column}
-                                affected={affected.filter(
-                                    ({ field }) => field.column === column.key,
-                                )}
-                            />
-                        ))}
-                        {others.map((each) => (
-                            <TouchedField
-                                key={`${each.model.model}:${each.field.fieldId}`}
-                                projectUuid={projectUuid}
-                                affected={each}
-                            />
-                        ))}
-                    </Stack>
-                ) : (
+        <Stack gap="md">
+            <ChangeDiff
+                modelName={change.table}
+                change={change}
+                variant="full"
+            />
+            <Stack gap={6} px="xs">
+                <Text size="xs" c="dimmed" fw={600}>
+                    What it affects
+                </Text>
+                {affectingColumns.length === 0 && others.length === 0 ? (
                     <Text fz="xs" c="dimmed">
-                        No saved model or chart reads these columns.
-                    </Text>
-                )}
-                {change.models.some(
-                    ({ saved, fields }) => saved && fields.length > 0,
-                ) ? (
-                    <Text fz="xs" c="dimmed">
-                        Refresh never edits saved YAML. Queries using fields
-                        missing upstream refuse until you edit or reset the
-                        file.
+                        No model or saved chart reads these columns.
                     </Text>
                 ) : null}
-                {yamlModels.map((model) => (
-                    <ModelYaml key={model.model} model={model} />
+                {affectingColumns.map((column) => (
+                    <ColumnChange
+                        key={column.key}
+                        projectUuid={projectUuid}
+                        column={column}
+                        affected={affected.filter(
+                            ({ field }) => field.column === column.key,
+                        )}
+                    />
+                ))}
+                {others.map((each) => (
+                    <TouchedField
+                        key={`${each.model.model}:${each.field.fieldId}`}
+                        projectUuid={projectUuid}
+                        affected={each}
+                    />
                 ))}
             </Stack>
-        </Paper>
+        </Stack>
     );
 };
 
+/** A model's YAML diff; saved YAML has none, so its fields missing upstream show instead. */
+const ModelFile: FC<{
+    projectUuid: string;
+    model: LiveSourceAffectedModel;
+}> = ({ projectUuid, model }) =>
+    model.saved ? (
+        <Stack gap={6} px="xs">
+            <Text fz="xs" c="dimmed">
+                Refresh never edits saved YAML. Queries using fields missing
+                upstream refuse until you edit or reset the file.
+            </Text>
+            {model.fields.map((field) => (
+                <TouchedField
+                    key={field.fieldId}
+                    projectUuid={projectUuid}
+                    affected={{ model, field }}
+                />
+            ))}
+        </Stack>
+    ) : (
+        <ChangeDiff modelName={model.model} change={model} variant="full" />
+    );
+
 /**
- * What a Refresh found changed in the catalog: each table's diff, then
- * the fields that read a changed column and the saved charts and
- * dashboards those fields are used by. A generated model's YAML diff
- * opens on request.
+ * What a Refresh found changed in the catalog, laid out like a code
+ * review: the catalog tables and the models they affect in a file list,
+ * and the selected file's diff beside it. A catalog table also lists the
+ * fields that read a changed column and the saved charts using them.
  */
 export const LiveSourceRefreshResultsModal: FC<{
     projectUuid: string;
     changes: LiveSourceCatalogChangeImpact[];
     onClose: () => void;
-}> = ({ projectUuid, changes, onClose }) => (
-    <MantineModal
-        opened
-        onClose={onClose}
-        title="What changed in the catalog"
-        size="xl"
-        cancelLabel="Close"
-    >
-        <Stack gap="md">
-            {changes.map((change) => (
-                <TableChange
-                    key={change.table}
-                    projectUuid={projectUuid}
-                    change={change}
-                />
-            ))}
-        </Stack>
-    </MantineModal>
-);
+}> = ({ projectUuid, changes, onClose }) => {
+    const catalogFiles = useMemo(
+        () =>
+            changes.map((change): ChangedFile => ({
+                kind: 'catalog',
+                key: `catalog/${change.table}`,
+                change,
+            })),
+        [changes],
+    );
+    const modelFiles = useMemo(
+        () =>
+            changes.flatMap(({ models }) =>
+                models
+                    .filter(
+                        (model) =>
+                            model.saved ||
+                            model.contentBefore !== model.contentAfter,
+                    )
+                    .map((model): ChangedFile => ({
+                        kind: 'model',
+                        key: `models/${model.model}`,
+                        model,
+                    })),
+            ),
+        [changes],
+    );
+    const files = [...catalogFiles, ...modelFiles];
+    const [selectedKey, setSelectedKey] = useState(files[0]?.key);
+    const selected = files.find(({ key }) => key === selectedKey) ?? files[0];
+
+    return (
+        <MantineModal
+            opened
+            onClose={onClose}
+            title="What changed in the catalog"
+            icon={IconFileDiff}
+            size="90%"
+            bodyScrollAreaMaxHeight={BODY_MAX_HEIGHT}
+            cancelLabel={false}
+        >
+            <Flex gap="md" align="stretch" w="100%" h={VIEWER_HEIGHT}>
+                <Box w={260} miw={260} h="100%" className={classes.fileList}>
+                    <FileSection title="Catalog" />
+                    {catalogFiles.map((file) => (
+                        <FileLink
+                            key={file.key}
+                            file={file}
+                            isActive={file.key === selected?.key}
+                            onSelect={() => setSelectedKey(file.key)}
+                        />
+                    ))}
+                    {modelFiles.length > 0 ? (
+                        <>
+                            <FileSection title="Models" />
+                            {modelFiles.map((file) => (
+                                <FileLink
+                                    key={file.key}
+                                    file={file}
+                                    isActive={file.key === selected?.key}
+                                    onSelect={() => setSelectedKey(file.key)}
+                                />
+                            ))}
+                        </>
+                    ) : null}
+                </Box>
+                {selected ? (
+                    <Box flex={1} miw={0} h="100%" className={classes.fileView}>
+                        <Group gap="xs" px="xs" pb="xs" wrap="nowrap">
+                            <Text size="xs" ff="monospace" truncate="end">
+                                {selected.key}.yml
+                            </Text>
+                            {selected.kind === 'catalog' ? (
+                                <Badge
+                                    size="xs"
+                                    variant="light"
+                                    color={
+                                        TABLE_KINDS[selected.change.kind].color
+                                    }
+                                >
+                                    {TABLE_KINDS[selected.change.kind].label}
+                                </Badge>
+                            ) : null}
+                        </Group>
+                        {selected.kind === 'catalog' ? (
+                            <CatalogFile
+                                key={selected.key}
+                                projectUuid={projectUuid}
+                                change={selected.change}
+                            />
+                        ) : (
+                            <ModelFile
+                                key={selected.key}
+                                projectUuid={projectUuid}
+                                model={selected.model}
+                            />
+                        )}
+                    </Box>
+                ) : null}
+            </Flex>
+        </MantineModal>
+    );
+};
