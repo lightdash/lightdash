@@ -484,6 +484,7 @@ import { DbtGitProjectAdapter } from '../../projectAdapters/dbtGitProjectAdapter
 import { DbtManifestProjectAdapter } from '../../projectAdapters/dbtManifestProjectAdapter';
 import { DbtSourceSetProjectAdapter } from '../../projectAdapters/dbtSourceSetProjectAdapter';
 import { assertGithubInstallationResolved } from '../../projectAdapters/githubAuthorization';
+import { NativeGitProjectAdapter } from '../../projectAdapters/nativeGitProjectAdapter';
 import { projectAdapterFromConfig } from '../../projectAdapters/projectAdapter';
 import {
     CompileSecretValues,
@@ -10366,8 +10367,21 @@ export class ProjectService
                 return undefined;
             const identity =
                 await this.projectModel.getDbtSourceIdentity(projectUuid);
+            const standaloneYamlProjectName =
+                primary.adapter instanceof NativeGitProjectAdapter &&
+                (
+                    await this.featureFlagModel.get({
+                        featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
+                        user: { userUuid, organizationUuid },
+                    })
+                ).enabled
+                    ? primary.adapter.yamlProjectName
+                    : undefined;
             return {
                 mode: 'refresh',
+                ...(standaloneYamlProjectName !== undefined
+                    ? { standaloneYamlProjectName }
+                    : {}),
                 warnings: [],
                 refreshedSourceUuids: [identity.dbtSourceUuid],
                 models: null,

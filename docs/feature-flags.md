@@ -1060,13 +1060,16 @@ Mixed projects have these limits:
 - The project name of a Lightdash YAML source comes from its repository and
   folder. Two Lightdash YAML sources can read the same repository and folder:
   the source with the lowest precedence keeps the name, and a later source adds
-  its source UUID to it. When the first of them is removed, the later source
-  goes back to the plain name.
+  its source UUID to it. When the first of them is removed, the later source's
+  project name goes back to the plain name. Its saved explore names stay the
+  same.
 - A Lightdash YAML source next to other sources reads its models from
   `models/`. When `models/` has no Lightdash model files, for example because
   it holds the dbt models of the same folder, the source reads
-  `lightdash/models/`. When both folders have Lightdash model files, the source
-  reads only `models/`, as a project with only a Lightdash YAML source does.
+  `lightdash/models/`. Discovery ignores duplicate keys in dbt schema files
+  in `models/`. Lightdash model files still require unique keys. When both
+  folders have Lightdash model files, the source reads only `models/`, as a
+  project with only a Lightdash YAML source does.
   When neither folder has a Lightdash model file, the source fails, and the
   reason names both folders and says what each one holds. A project with only a
   Lightdash YAML source still reads only the first of the two folders that

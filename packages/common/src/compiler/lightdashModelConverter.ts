@@ -169,6 +169,9 @@ export const getLightdashYamlProjectName = (location: string): string =>
         .replace(/[^a-z0-9]+/g, '_')
         .replace(/^_+|_+$/g, '')}`;
 
+export const getLightdashYamlProjectNameSuffix = (sourceUuid: string): string =>
+    `_${sourceUuid.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+
 export const convertLightdashModelsToDbtManifest = ({
     models,
     adapterType,
@@ -272,9 +275,7 @@ export const withUniqueLightdashYamlProjectNames = <
                     usedProjectNames.add(projectName);
                 return;
             }
-            const uniqueProjectName = `${projectName}_${source.dbtSourceUuid
-                .toLowerCase()
-                .replace(/[^a-z0-9]/g, '')}`;
+            const uniqueProjectName = `${projectName}${getLightdashYamlProjectNameSuffix(source.dbtSourceUuid)}`;
             usedProjectNames.add(uniqueProjectName);
             renamed.set(source, {
                 ...source,

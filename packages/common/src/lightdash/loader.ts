@@ -36,9 +36,12 @@ export const NATIVE_MODEL_DIRECTORIES = ['models', 'lightdash/models'];
 export const isNativeModelType = (type: string): boolean =>
     NATIVE_MODEL_TYPES.includes(type);
 
-async function readYaml(filePath: string): Promise<unknown> {
+async function readYaml(
+    filePath: string,
+    options?: yaml.LoadOptions,
+): Promise<unknown> {
     try {
-        return yaml.load(await fs.readFile(filePath, 'utf8'));
+        return yaml.load(await fs.readFile(filePath, 'utf8'), options);
     } catch (error) {
         throw new ParseError(
             `Failed to read YAML from ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
@@ -94,6 +97,7 @@ async function isExistingDirectory(dir: string): Promise<boolean> {
 async function findModelFilesInDirectory(
     projectDir: string,
     modelsDir: string,
+    allowDuplicateKeysForDiscovery: boolean,
 ): Promise<string[]> {
     const relativeModelsDir = path.relative(
         await fs.realpath(projectDir),
@@ -118,15 +122,19 @@ async function findModelFilesInDirectory(
             if (entry.isDirectory()) {
                 await walk(filePath);
             } else if (entry.isFile() && /\.ya?ml$/.test(entry.name)) {
-                const parsed = await readYaml(filePath);
-                if (
-                    parsed &&
-                    typeof parsed === 'object' &&
-                    'type' in parsed &&
-                    typeof parsed.type === 'string' &&
-                    isNativeModelType(parsed.type)
-                )
-                    files.push(filePath);
+                const parsed = await readYaml(
+                    filePath,
+                    allowDuplicateKeysForDiscovery ? { json: true } : undefined,
+                );
+                if (parsed && typeof parsed === 'object' && 'type' in parsed) {
+                    if (
+                        typeof parsed.type === 'string' &&
+                        isNativeModelType(parsed.type)
+                    )
+                        files.push(filePath);
+                    else if (allowDuplicateKeysForDiscovery)
+                        await readYaml(filePath);
+                }
             }
         }
     }
@@ -138,12 +146,15 @@ export async function findLightdashModelFiles(
     projectDir: string,
     options: FindLightdashModelFilesOptions = {},
 ): Promise<string[]> {
-    const possibleDirs = NATIVE_MODEL_DIRECTORIES.map((dir) =>
-        path.join(projectDir, dir),
-    );
-    for await (const dir of possibleDirs) {
+    for await (const directory of NATIVE_MODEL_DIRECTORIES) {
+        const dir = path.join(projectDir, directory);
         if (await isExistingDirectory(dir)) {
-            const files = await findModelFilesInDirectory(projectDir, dir);
+            const files = await findModelFilesInDirectory(
+                projectDir,
+                dir,
+                options.skipDirectoriesWithoutModels === true &&
+                    directory === 'models',
+            );
             if (files.length > 0 || !options.skipDirectoriesWithoutModels)
                 return files;
         }

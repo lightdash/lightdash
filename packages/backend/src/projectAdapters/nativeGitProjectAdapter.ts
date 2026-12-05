@@ -60,7 +60,7 @@ export class NativeGitProjectAdapter implements ProjectAdapter {
 
     private readonly warehouseClient: WarehouseClient;
 
-    private readonly yamlProjectName: string;
+    readonly yamlProjectName: string;
 
     constructor({
         warehouseClient,
