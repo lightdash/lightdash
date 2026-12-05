@@ -12,6 +12,7 @@ import {
     HUBSPOT_OWNERS_SCOPE,
     isPylonCustomObjectType,
     isSentrySlug,
+    MICROSOFT_ENTRA_ID,
     MIXPANEL_AUTH_HEADER,
     PYLON_MAX_CUSTOM_OBJECT_TYPES,
     SENTRY_MAX_PROJECTS,
@@ -478,6 +479,25 @@ export const LIVE_INTEGRATION_CATALOG: {
         getTarget: ({ bucket, prefix, selection }) =>
             `s3://${bucket}/${prefix ?? ''}: ${describeLiveStorageSelection(selection)}`,
         featureFlag: FeatureFlags.LiveSourceAmazonS3,
+    },
+    [ApiConnectorType.SHAREPOINT]: {
+        id: 'sharepoint',
+        label: 'SharePoint',
+        defaultName: 'SharePoint',
+        messageLabel: 'Microsoft Graph',
+        agentLabel: 'SharePoint',
+        description: 'Excel and CSV files in SharePoint',
+        setup: 'token',
+        scopes: ['Sites.Read.All'],
+        settings: z.object({
+            connector: z.literal(ApiConnectorType.SHAREPOINT),
+            tenantId: z.string().regex(MICROSOFT_ENTRA_ID, {
+                message: 'Use the directory (tenant) id, a GUID',
+            }),
+            selection: liveStorageSelectionSchema,
+        }),
+        getTarget: ({ selection }) => describeLiveStorageSelection(selection),
+        featureFlag: FeatureFlags.LiveSourceSharePoint,
     },
 };
 

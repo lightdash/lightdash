@@ -88,6 +88,7 @@ export enum ApiConnectorType {
     STATSIG = 'statsig',
     GDRIVE = 'gdrive',
     AMAZON_S3 = 'amazon_s3',
+    SHAREPOINT = 'sharepoint',
 }
 
 /** The source name of sources built before names were stored, from their id. */

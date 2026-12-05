@@ -300,6 +300,11 @@ export enum FeatureFlags {
      * integration (CSV, xlsx and Parquet files in a bucket).
      */
     LiveSourceAmazonS3 = 'live-source-amazon_s3',
+    /**
+     * Org-scoped, stored off by a migration: the SharePoint live source
+     * integration (SharePoint files through Microsoft Graph).
+     */
+    LiveSourceSharePoint = 'live-source-sharepoint',
 }
 
 export type FeatureFlag = {

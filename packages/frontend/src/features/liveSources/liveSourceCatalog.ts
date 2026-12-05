@@ -29,6 +29,7 @@ import posthogIcon from './icons/posthog.svg';
 import pylonIcon from './icons/pylon.svg';
 import salesforceIcon from './icons/salesforce.svg';
 import sentryIcon from './icons/sentry.svg';
+import sharepointIcon from './icons/sharepoint.svg';
 import shopifyIcon from './icons/shopify.svg';
 import statsigIcon from './icons/statsig.svg';
 import stripeIcon from './icons/stripe.svg';
@@ -39,6 +40,7 @@ import iconClasses from './LiveSourceIcon.module.css';
 import { META_ADS_TOKEN_FORM } from './metaAdsConnection';
 import { PYLON_TOKEN_FORM } from './pylonConnection';
 import { SENTRY_TOKEN_FORM } from './sentryConnection';
+import { SHAREPOINT_TOKEN_FORM } from './sharepointConnection';
 import { STATSIG_TOKEN_FORM } from './statsigConnection';
 import { STRIPE_TOKEN_FORM } from './stripeConnection';
 import { type TokenLiveSourceForm } from './tokenLiveSource';
@@ -98,6 +100,7 @@ const ICONS: Record<string, string> = {
     [ApiConnectorType.STATSIG]: statsigIcon,
     [ApiConnectorType.GDRIVE]: gdriveIcon,
     [ApiConnectorType.AMAZON_S3]: amazonS3Icon,
+    [ApiConnectorType.SHAREPOINT]: sharepointIcon,
     shopify: shopifyIcon,
     jira: jiraIcon,
 };
@@ -137,6 +140,7 @@ const DISPLAY_ORDER = [
     ApiConnectorType.STATSIG,
     ApiConnectorType.GDRIVE,
     ApiConnectorType.AMAZON_S3,
+    ApiConnectorType.SHAREPOINT,
 ] as const satisfies readonly ApiConnectorType[];
 
 /** The form of each integration connected with an account id and a token. */
@@ -151,6 +155,7 @@ const TOKEN_FORMS: Partial<Record<ApiConnectorType, TokenLiveSourceForm>> = {
     [ApiConnectorType.AIRTABLE]: AIRTABLE_TOKEN_FORM,
     [ApiConnectorType.STATSIG]: STATSIG_TOKEN_FORM,
     [ApiConnectorType.AMAZON_S3]: AMAZON_S3_TOKEN_FORM,
+    [ApiConnectorType.SHAREPOINT]: SHAREPOINT_TOKEN_FORM,
 };
 
 const toSetup = (entry: LiveIntegrationCatalogEntry): LiveSourceSetup => {

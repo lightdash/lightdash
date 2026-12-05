@@ -46,6 +46,7 @@ export const LIVE_SOURCE_DEFAULT_CACHE_TTL_SECONDS: Record<
     [ApiConnectorType.STATSIG]: DEFAULT_CACHE_TTL_SECONDS,
     [ApiConnectorType.GDRIVE]: STORAGE_CACHE_TTL_SECONDS,
     [ApiConnectorType.AMAZON_S3]: STORAGE_CACHE_TTL_SECONDS,
+    [ApiConnectorType.SHAREPOINT]: STORAGE_CACHE_TTL_SECONDS,
     // Like every other source, so cache tests see the default window
 };
 

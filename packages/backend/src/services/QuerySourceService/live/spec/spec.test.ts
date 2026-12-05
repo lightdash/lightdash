@@ -127,6 +127,10 @@ describe('live integration specs', () => {
               "rating": "easy",
               "score": 7,
             },
+            "sharepoint": {
+              "rating": "medium",
+              "score": 4,
+            },
             "statsig": {
               "rating": "easy",
               "score": 7,

@@ -10224,6 +10224,7 @@ const models: TsoaRoute.Models = {
             'statsig',
             'gdrive',
             'amazon_s3',
+            'sharepoint',
         ],
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
@@ -17157,6 +17158,27 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    'ApiConnectorType.SHAREPOINT': {
+        dataType: 'refEnum',
+        enums: ['sharepoint'],
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    SharePointApiSource: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'nestedObjectLiteral',
+            nestedProperties: {
+                selection: { ref: 'LiveStorageSelection', required: true },
+                tenantId: { dataType: 'string', required: true },
+                connector: {
+                    ref: 'ApiConnectorType.SHAREPOINT',
+                    required: true,
+                },
+            },
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     ExternalConnectionApiSource: {
         dataType: 'refAlias',
         type: {
@@ -17183,6 +17205,7 @@ const models: TsoaRoute.Models = {
                 { ref: 'StatsigApiSource' },
                 { ref: 'GdriveApiSource' },
                 { ref: 'AmazonS3ApiSource' },
+                { ref: 'SharePointApiSource' },
             ],
             validators: {},
         },

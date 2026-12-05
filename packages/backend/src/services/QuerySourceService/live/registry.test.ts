@@ -72,6 +72,27 @@ const SAMPLE_METADATA: Partial<Record<ApiConnectorType, unknown>> = {
         ],
         skipped: [],
     },
+    [ApiConnectorType.SHAREPOINT]: {
+        files: [
+            {
+                id: 'item:b!drive1:01ITEM',
+                name: 'forecast.xlsx',
+                parentId: 'drive:b!drive1',
+                version: 'ctag-1',
+                tables: [
+                    {
+                        sheetId: '1',
+                        sheetName: 'Forecast',
+                        columns: [
+                            { name: 'Region', type: 'string' },
+                            { name: 'Forecast', type: 'number' },
+                        ],
+                    },
+                ],
+            },
+        ],
+        skipped: [],
+    },
     [ApiConnectorType.AIRTABLE]: {
         tables: [
             {
@@ -126,6 +147,19 @@ const SAMPLE_SETTINGS: {
         selection: {
             items: [
                 { id: 'exports/orders.csv', kind: 'file', name: 'orders.csv' },
+            ],
+        },
+    },
+    [ApiConnectorType.SHAREPOINT]: {
+        connector: ApiConnectorType.SHAREPOINT,
+        tenantId: '6c1f0bd2-1d4a-4f39-9d4e-0f9a8a3d8b11',
+        selection: {
+            items: [
+                {
+                    id: 'item:b!drive1:01ITEM',
+                    kind: 'file',
+                    name: 'forecast.xlsx',
+                },
             ],
         },
     },

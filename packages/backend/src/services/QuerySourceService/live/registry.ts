@@ -21,6 +21,7 @@ import { pylonIntegration } from './integrations/pylon';
 import { salesforceIntegration } from './integrations/salesforce';
 import { searchConsoleIntegration } from './integrations/searchConsole';
 import { sentryIntegration } from './integrations/sentry';
+import { sharepointIntegration } from './integrations/sharepoint';
 import { statsigIntegration } from './integrations/statsig';
 import { stripeIntegration } from './integrations/stripe';
 import { supabaseIntegration } from './integrations/supabase';
@@ -52,6 +53,7 @@ const LIVE_INTEGRATIONS: {
     [ApiConnectorType.STATSIG]: statsigIntegration,
     [ApiConnectorType.GDRIVE]: gdriveIntegration,
     [ApiConnectorType.AMAZON_S3]: amazonS3Integration,
+    [ApiConnectorType.SHAREPOINT]: sharepointIntegration,
 };
 
 /** Whether the connector is one this server has an integration for. */
