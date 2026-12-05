@@ -22128,11 +22128,61 @@ const models: TsoaRoute.Models = {
         },
     },
     // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
+    ApiSourceMetricAggregation: {
+        dataType: 'refAlias',
+        type: {
+            dataType: 'union',
+            subSchemas: [
+                {
+                    dataType: 'nestedObjectLiteral',
+                    nestedProperties: {
+                        aggregation: {
+                            dataType: 'enum',
+                            enums: ['additive'],
+                            required: true,
+                        },
+                    },
+                },
+                {
+                    dataType: 'nestedObjectLiteral',
+                    nestedProperties: {
+                        denominator: { dataType: 'string', required: true },
+                        numerator: { dataType: 'string', required: true },
+                        aggregation: {
+                            dataType: 'enum',
+                            enums: ['ratio'],
+                            required: true,
+                        },
+                    },
+                },
+                {
+                    dataType: 'nestedObjectLiteral',
+                    nestedProperties: {
+                        aggregation: {
+                            dataType: 'enum',
+                            enums: ['non_additive'],
+                            required: true,
+                        },
+                    },
+                },
+            ],
+            validators: {},
+        },
+    },
+    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
     ApiSourceFieldRule: {
         dataType: 'refAlias',
         type: {
             dataType: 'nestedObjectLiteral',
             nestedProperties: {
+                local: {
+                    dataType: 'nestedObjectLiteral',
+                    nestedProperties: {
+                        sql: { dataType: 'string', required: true },
+                    },
+                },
+                missingUpstream: { dataType: 'string' },
+                regroup: { ref: 'ApiSourceMetricAggregation' },
                 valueLabels: { ref: 'Record_string.string_' },
                 filterOperators: {
                     dataType: 'array',
@@ -22273,48 +22323,6 @@ const models: TsoaRoute.Models = {
                 { dataType: 'enum', enums: ['native'] },
                 { dataType: 'enum', enums: ['refused'] },
                 { dataType: 'enum', enums: ['local'] },
-            ],
-            validators: {},
-        },
-    },
-    // WARNING: This file was auto-generated with tsoa. Please do not modify it. Re-run tsoa to re-generate this file: https://github.com/lukeautry/tsoa
-    ApiSourceMetricAggregation: {
-        dataType: 'refAlias',
-        type: {
-            dataType: 'union',
-            subSchemas: [
-                {
-                    dataType: 'nestedObjectLiteral',
-                    nestedProperties: {
-                        aggregation: {
-                            dataType: 'enum',
-                            enums: ['additive'],
-                            required: true,
-                        },
-                    },
-                },
-                {
-                    dataType: 'nestedObjectLiteral',
-                    nestedProperties: {
-                        denominator: { dataType: 'string', required: true },
-                        numerator: { dataType: 'string', required: true },
-                        aggregation: {
-                            dataType: 'enum',
-                            enums: ['ratio'],
-                            required: true,
-                        },
-                    },
-                },
-                {
-                    dataType: 'nestedObjectLiteral',
-                    nestedProperties: {
-                        aggregation: {
-                            dataType: 'enum',
-                            enums: ['non_additive'],
-                            required: true,
-                        },
-                    },
-                },
             ],
             validators: {},
         },
