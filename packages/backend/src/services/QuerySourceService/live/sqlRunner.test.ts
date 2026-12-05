@@ -74,7 +74,7 @@ const toVendorQuery = (sql: string, explore: Explore, limit?: number) => {
         timezone: 'UTC',
         now: NOW,
     });
-    expect(pipeline.compose.kind).toBe('pass_through');
+    expect(pipeline.local.kind).toBe('pass_through');
     return { metricQuery, compiled: getSingleLiveFetch(pipeline).compiled };
 };
 
