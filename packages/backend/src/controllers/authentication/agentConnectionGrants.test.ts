@@ -17,6 +17,11 @@ import { projectGrantFixture } from '../../auth/agentConnectionGrants/grant.mock
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import { authenticateServiceAccount } from '../../ee/authentication';
 import { AgentConnectionGrantModel } from '../../models/AgentConnectionGrantModel';
+import {
+    flagLookupRow,
+    isFlagLookup,
+    parseFlagLookup,
+} from '../../models/FeatureFlagModel/featureFlagLookup.mock';
 import { FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
 import { OAuth2Model } from '../../models/OAuth2Model';
 import { type UserModel } from '../../models/UserModel';
@@ -214,17 +219,16 @@ it('uses Console-only enablement and rechecks the org switch without a restart',
     const database = knex({ client: MockClient, dialect: 'pg' });
     const tracker = getTracker();
     let organizationEnabled = true;
-    tracker.on.select('feature_flags').response((query) => ({
-        flag_id: query.bindings[0],
-        default_enabled: false,
-    }));
-    tracker.on.select('feature_flag_overrides').response((query) => {
-        if (!query.bindings.includes(FeatureFlags.AgentIdentity))
-            return undefined;
-        if (query.sql.includes('"user_uuid" =')) return { enabled: true };
-        if (query.sql.includes('"user_uuid" is null'))
-            return { enabled: organizationEnabled };
-        return undefined;
+    tracker.on.select(isFlagLookup).response((query) => {
+        const { flagId, userUuid, organizationUuid } = parseFlagLookup(query);
+        if (flagId !== FeatureFlags.AgentIdentity)
+            return flagLookupRow({ default_enabled: false });
+        return flagLookupRow({
+            default_enabled: false,
+            user_enabled: userUuid === null ? null : true,
+            organization_enabled:
+                organizationUuid === null ? null : organizationEnabled,
+        });
     });
     const flags = new FeatureFlagModel({
         database,

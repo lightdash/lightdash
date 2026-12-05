@@ -12,6 +12,11 @@ import { getTracker, MockClient } from 'knex-mock-client';
 import { fromSession } from '../auth/account/account';
 import { defaultSessionUser } from '../auth/account/account.mock';
 import { lightdashConfigMock } from '../config/lightdashConfig.mock';
+import {
+    flagLookupRow,
+    isFlagLookup,
+    parseFlagLookup,
+} from '../models/FeatureFlagModel/featureFlagLookup.mock';
 import { FeatureFlagModel } from '../models/FeatureFlagModel/FeatureFlagModel';
 import { BigqueryWorkloadIdentityResolver } from '../utils/googleIdentity/BigqueryWorkloadIdentityResolver';
 import { tokenFor } from '../utils/googleIdentity/googleIdentityTokenSource.mock';
@@ -179,18 +184,15 @@ describe('organization flag resolution', () => {
 
     test('honors Console enable, disable and re-enable with a cached subject and no ENV enablement', async () => {
         let enabled = false;
-        tracker.on.select('feature_flags').response([
-            {
-                feature_flag_uuid: 'flag-uuid',
-                flag_id: FeatureFlags.BigqueryWorkloadIdentityAuth,
+        tracker.on.select(isFlagLookup).response((query) => [
+            flagLookupRow({
                 default_enabled: false,
-            },
+                organization_enabled:
+                    parseFlagLookup(query).organizationUuid === organizationUuid
+                        ? enabled
+                        : null,
+            }),
         ]);
-        tracker.on
-            .select('feature_flag_overrides')
-            .response((query) =>
-                query.bindings.includes(organizationUuid) ? [{ enabled }] : [],
-            );
         const { dependencies, getIdToken } = build();
         const service = new BigqueryWorkloadIdentityService({
             ...dependencies,
