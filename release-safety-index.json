@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1",
-  "generatedAt": "2026-12-05T01:20:40.774Z",
+  "generatedAt": "2026-12-05T01:34:19.091Z",
   "backfillFloorVersion": "0.1893.0",
   "entries": [
     {
@@ -55379,6 +55379,16 @@
       "version": "3.531.0",
       "previousVersion": "3.530.0",
       "releaseDate": "2026-12-05T01:20:40.759Z",
+      "rollingUpdateSafe": true,
+      "requiredStops": [],
+      "minPreviousVersion": "2.497.1",
+      "backfilled": false,
+      "syntheticRequiredStop": false
+    },
+    {
+      "version": "3.531.1",
+      "previousVersion": "3.531.0",
+      "releaseDate": "2026-12-05T01:34:19.074Z",
       "rollingUpdateSafe": true,
       "requiredStops": [],
       "minPreviousVersion": "2.497.1",
