@@ -85,6 +85,30 @@ const getExploreMetric = (explore: Explore, name: string): Metric => {
 };
 
 /**
+ * How a metric of a live explore combines across rows, from the catalog
+ * column it reads (carried on its field rule), never from its type. A
+ * metric with no tag is non-additive: the vendor's value can't be combined.
+ */
+export const getLiveMetricRegroup = (
+    explore: Explore,
+    metric: Metric,
+): ApiSourceMetricAggregation => {
+    const apiSource = getLiveExplore(explore);
+    const fieldId = getItemId(metric);
+    const rule = Object.hasOwn(apiSource.fields, fieldId)
+        ? apiSource.fields[fieldId]
+        : undefined;
+    // Explores built before field rules carried it keep their tags until rebuilt
+    const tags = getApiSourceCapabilities(apiSource).metrics;
+    return (
+        rule?.regroup ??
+        (Object.hasOwn(tags, metric.name) ? tags[metric.name] : undefined) ?? {
+            aggregation: 'non_additive',
+        }
+    );
+};
+
+/**
  * How each metric regroups, from the catalog column it reads (carried on its
  * field rule), never from its type: additive metrics sum, ratios recompute
  * from their parts, anything else refuses, because the vendor's value can't
@@ -104,23 +128,6 @@ export const toLiveRegroupMetrics = ({
     if (across === null) {
         return metricIds.map((fieldId) => ({ fieldId, combine: 'only' }));
     }
-    const apiSource = getLiveExplore(explore);
-    // Explores built before field rules carried it keep their tags until rebuilt
-    const tags = getApiSourceCapabilities(apiSource).metrics;
-    const getRegroup = (metric: Metric): ApiSourceMetricAggregation => {
-        const fieldId = getItemId(metric);
-        const rule = Object.hasOwn(apiSource.fields, fieldId)
-            ? apiSource.fields[fieldId]
-            : undefined;
-        return (
-            rule?.regroup ??
-            (Object.hasOwn(tags, metric.name)
-                ? tags[metric.name]
-                : undefined) ?? {
-                aggregation: 'non_additive',
-            }
-        );
-    };
     const metrics = Object.values(
         explore.tables[explore.baseTable]?.metrics ?? {},
     );
@@ -130,7 +137,7 @@ export const toLiveRegroupMetrics = ({
             `${metric.label} can't be combined across ${across}; use a built-in grain.`,
         );
     const isAdditive = (metric: Metric) =>
-        getRegroup(metric).aggregation === 'additive';
+        getLiveMetricRegroup(explore, metric).aggregation === 'additive';
     return metricIds.map((fieldId): LiveRegroupMetric => {
         const metric = metrics.find((item) => getItemId(item) === fieldId);
         if (!metric) {
@@ -138,7 +145,7 @@ export const toLiveRegroupMetrics = ({
                 `Live explore "${explore.name}" has no metric "${fieldId}"`,
             );
         }
-        const aggregation = getRegroup(metric);
+        const aggregation = getLiveMetricRegroup(explore, metric);
         switch (aggregation.aggregation) {
             case 'additive':
                 return { fieldId, combine: 'sum' };

@@ -18,6 +18,7 @@ import {
 } from './lql/compile';
 import { LqlSyntaxError, parseLql } from './lql/parse';
 import { LqlUnsupportedError, validateLqlStatement } from './lql/tree';
+import { getLiveMetricRegroup } from './pipeline/regroupPlan';
 import { refuseLiveQuery } from './query/refuse';
 import { getLiveIntegration, isLiveIntegrationRegistered } from './registry';
 
@@ -55,15 +56,19 @@ export const getLiveSqlTables = async (sql: string): Promise<string[]> => {
     }
 };
 
-/**
- * Whether SQL can read a live explore as a table: a SQL or Records source,
- * whose tables are objects. A Reports source's grain comes from the
- * report, so it isn't a free table.
- */
+/** Whether SQL can read a live explore as a table: any registered live source's. */
 export const isSqlLiveExplore = (explore: Explore): boolean =>
     explore.apiSource !== undefined &&
-    isLiveIntegrationRegistered(explore.apiSource.integration) &&
-    getLiveIntegration(explore.apiSource.integration).catalog.kind !==
+    isLiveIntegrationRegistered(explore.apiSource.integration);
+
+/**
+ * Whether a live explore is a Reports table, whose rows are the vendor's
+ * totals: in SQL, GROUP BY sets the grain the vendor is asked for.
+ */
+export const isReportsLiveExplore = (explore: Explore): boolean =>
+    isSqlLiveExplore(explore) &&
+    explore.apiSource !== undefined &&
+    getLiveIntegration(explore.apiSource.integration).catalog.kind ===
         'reports';
 
 /** What SQL compiles `COUNT(*)` to: an ad-hoc count of rows. */
@@ -135,7 +140,8 @@ const refuseSql = (message: string) =>
  * reads, the governance step checks what it reads against what the user
  * may see, and only a metric query's shape compiles: one table, WHERE,
  * GROUP BY, HAVING, ORDER BY and LIMIT. Anything else refuses, naming the
- * part.
+ * part. On a Reports table GROUP BY sets the grain the vendor is asked
+ * for, and only SUM, MIN and MAX over additive columns aggregate.
  */
 export const compileLiveSql = async ({
     sql,
@@ -159,7 +165,17 @@ export const compileLiveSql = async ({
         try {
             const select = validateLqlStatement(await parseLql(sql));
             governLiveQuery({ explore, reads: getLqlReads(select) });
-            return compileLqlToMetricQuery(select, explore);
+            return compileLqlToMetricQuery(
+                select,
+                explore,
+                isReportsLiveExplore(explore)
+                    ? {
+                          isAdditive: (metric) =>
+                              getLiveMetricRegroup(explore, metric)
+                                  .aggregation === 'additive',
+                      }
+                    : undefined,
+            );
         } catch (e) {
             if (e instanceof LqlSyntaxError) {
                 throw refuseSql(

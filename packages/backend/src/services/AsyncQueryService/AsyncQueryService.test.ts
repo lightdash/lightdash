@@ -14959,16 +14959,38 @@ describe('AsyncQueryService', () => {
                 expect(prepareSql).not.toHaveBeenCalled();
             });
 
-            it('refuses a live table whose source has no SQL', async () => {
+            it('runs a Reports table as a live query, with GROUP BY setting the grain', async () => {
+                const { service, executeAsyncMetricQuery, prepareSql } =
+                    setup(ga4);
+
+                await run(
+                    service,
+                    `SELECT ${ga4.name}_date, ${ga4.name}_sessions FROM live.${ga4.name} GROUP BY 1`,
+                );
+
+                expect(prepareSql).not.toHaveBeenCalled();
+                expect(executeAsyncMetricQuery).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        metricQuery: expect.objectContaining({
+                            exploreName: ga4.name,
+                            dimensions: [`${ga4.name}_date`],
+                            metrics: [`${ga4.name}_sessions`],
+                            additionalMetrics: [],
+                        }),
+                    }),
+                );
+            });
+
+            it('refuses SUM over a Reports column that is not additive, naming it', async () => {
                 const { service, executeAsyncMetricQuery } = setup(ga4);
 
                 await expect(
                     run(
                         service,
-                        `SELECT ${ga4.name}_sessions FROM live.${ga4.name}`,
+                        `SELECT ${ga4.name}_date, SUM(${ga4.name}_sessions) FROM live.${ga4.name} GROUP BY 1`,
                     ),
                 ).rejects.toThrow(
-                    `Google Analytics tables can't be queried in SQL yet. Query ${ga4.label} from the explorer.`,
+                    `SUM(${ga4.name}_sessions) combines ${ga4.name}_sessions across rows, and ${ga4.name}_sessions isn't additive.`,
                 );
                 expect(executeAsyncMetricQuery).not.toHaveBeenCalled();
             });
