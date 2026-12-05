@@ -60,6 +60,8 @@ describe('diffLiveSourceModelFiles', () => {
             {
                 model: 'deals',
                 exploreName: 'crm_deals',
+                table: 'deals',
+                saved: false,
                 contentBefore: before.yaml,
                 contentAfter: after.yaml,
                 fields: [],
@@ -80,12 +82,14 @@ describe('diffLiveSourceModelFiles', () => {
                 fieldId: 'crm_deals_closed_at',
                 name: 'closed_at',
                 label: 'Closed at',
+                column: 'closed_at',
                 kind: 'removed',
             },
             {
                 fieldId: 'crm_deals_closed_at_month',
                 name: 'closed_at_month',
                 label: 'Closed at month',
+                column: 'closed_at',
                 kind: 'removed',
             },
         ]);
@@ -111,6 +115,7 @@ describe('diffLiveSourceModelFiles', () => {
         expect(change.fields).toEqual([
             expect.objectContaining({
                 fieldId: 'crm_deals_amount',
+                column: 'amount',
                 kind: 'changed',
             }),
         ]);
@@ -134,6 +139,8 @@ describe('diffLiveSourceModelFiles', () => {
             {
                 model: 'companies',
                 exploreName: 'crm_companies',
+                table: 'companies',
+                saved: false,
                 contentBefore: null,
                 contentAfter: added.yaml,
                 fields: [],
@@ -155,6 +162,7 @@ describe('diffLiveSourceModelFiles', () => {
         );
 
         expect(change.contentBefore).toBe(change.contentAfter);
+        expect(change.saved).toBe(true);
         expect(change.fields).toEqual([
             expect.objectContaining({
                 name: 'closed_at',

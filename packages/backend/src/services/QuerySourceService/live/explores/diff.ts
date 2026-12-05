@@ -15,10 +15,20 @@ export type LiveSourceTouchedFieldId = Omit<LiveSourceTouchedField, 'usage'>;
 export type LiveSourceModelFileDiff = {
     model: string;
     exploreName: string;
+    /** The catalog table the model reads (`sql_from`); null when its YAML doesn't parse. */
+    table: string | null;
+    /** Saved YAML, which a Refresh keeps as it is. */
+    saved: boolean;
     contentBefore: string | null;
     contentAfter: string | null;
     fields: LiveSourceTouchedFieldId[];
 };
+
+const COLUMN_SQL = /^\$\{TABLE\}\.([A-Za-z0-9_]+)$/;
+
+/** The catalog column a field reads, when it reads one: `${TABLE}.<key>`. */
+const readColumn = (sql: unknown): string | null =>
+    typeof sql === 'string' ? (COLUMN_SQL.exec(sql.trim())?.[1] ?? null) : null;
 
 /** What a field shows rather than computes: changing it moves no number. */
 const DESCRIPTIVE = ['label', 'description', 'ai_hint', 'groups'];
@@ -28,6 +38,8 @@ type ModelField = {
     label: string;
     /** Its definition without what it only shows, to tell a redefinition from a relabel. */
     definition: unknown;
+    /** The catalog column it reads, when it reads one. */
+    column: string | null;
     /** The date a time interval's dimension reads. */
     base?: string;
 };
@@ -53,15 +65,17 @@ const getModelFields = (
             ...(model?.dimensions ?? []).flatMap((dimension): ModelField[] => {
                 const label = dimension.label ?? dimension.name;
                 const definition = omit(dimension, DESCRIPTIVE);
+                const column = readColumn(dimension.sql);
                 const intervals = Array.isArray(dimension.time_intervals)
                     ? dimension.time_intervals
                     : [];
                 return [
-                    { name: dimension.name, label, definition },
+                    { name: dimension.name, label, definition, column },
                     ...intervals.map((interval) => ({
                         name: `${dimension.name}_${interval.toLowerCase()}`,
                         label: `${label} ${interval.toLowerCase()}`,
                         definition: { ...definition, interval },
+                        column,
                         base: dimension.name,
                     })),
                 ];
@@ -71,6 +85,7 @@ const getModelFields = (
                     name,
                     label: metric.label ?? name,
                     definition: omit(metric, DESCRIPTIVE),
+                    column: readColumn(metric.sql),
                 }),
             ),
         ].map((field) => [field.name, field]),
@@ -84,6 +99,7 @@ const toTouched = (
     fieldId: getItemId({ table: exploreName, name: field.name }),
     name: field.name,
     label: field.label,
+    column: field.column,
     kind,
 });
 
@@ -147,6 +163,21 @@ export const diffLiveSourceModelFiles = (
         if (contentBefore === contentAfter && fields.length === 0) {
             return [];
         }
-        return [{ model, exploreName, contentBefore, contentAfter, fields }];
+        const saved = Boolean(current?.stored ?? old?.stored);
+        const file = current ?? old;
+        const table = file
+            ? (parseModel(file.yaml, file.model)?.sql_from ?? null)
+            : null;
+        return [
+            {
+                model,
+                exploreName,
+                table,
+                saved,
+                contentBefore,
+                contentAfter,
+                fields,
+            },
+        ];
     });
 };

@@ -12,6 +12,7 @@ import {
     type ExternalConnection,
     type HydraObject,
     type LiveSourceAccessRule,
+    type LiveSourceCatalogChange,
     type PossibleAbilities,
     type UpdateExternalConnection,
 } from '@lightdash/common';
@@ -129,6 +130,10 @@ const buildService = ({
         model: string;
         contentBefore: string | null;
         contentAfter: string | null;
+    }[] = [];
+    const refreshes: {
+        refreshUuid: string;
+        changes: LiveSourceCatalogChange[];
     }[] = [];
     let fieldState: LiveSourceFieldState = {
         scan: null,
@@ -314,6 +319,18 @@ const buildService = ({
                 return written.length > 0 ? 'change-set-1' : null;
             },
         ),
+        recordLiveSourceRefresh: vi
+            .fn()
+            .mockImplementation(
+                async ({ changes }: { changes: LiveSourceCatalogChange[] }) => {
+                    const refreshUuid = `refresh-${refreshes.length + 1}`;
+                    refreshes.push({ refreshUuid, changes });
+                    return refreshUuid;
+                },
+            ),
+        getLiveSourceRefreshes: vi
+            .fn()
+            .mockImplementation(async () => [...refreshes].reverse()),
         getLiveSourceModelHistory: vi
             .fn()
             .mockImplementation(async (_uuid: string, model: string) =>
@@ -2094,6 +2111,9 @@ describe('ExternalConnectionService live source explores', () => {
 
                 expect(summary.changes).toEqual([]);
                 await expect(
+                    service.getLiveSourceRefreshes(account, 'proj-1', 'conn-1'),
+                ).resolves.toEqual([]);
+                await expect(
                     service.getLiveSourceModelHistory(
                         account,
                         'proj-1',
@@ -2103,7 +2123,7 @@ describe('ExternalConnectionService live source explores', () => {
                 ).resolves.toEqual([]);
             });
 
-            it('shows a redefined field in its file, with the old and new lines, and keeps it in history', async () => {
+            it('leads with the column that changed upstream, then the model it redefines, and records both', async () => {
                 const { service } = await createScanned();
                 respondWithProperties([
                     { name: 'plan', property_type: 'Numeric' },
@@ -2114,25 +2134,46 @@ describe('ExternalConnectionService live source explores', () => {
                 expect(changes).toHaveLength(1);
                 const [change] = changes;
                 expect(change).toMatchObject({
+                    table: 'events',
+                    kind: 'changed',
+                    columns: [
+                        {
+                            key: 'properties_plan',
+                            kind: 'changed',
+                            details: ['type: string → number'],
+                        },
+                    ],
+                });
+                expect(change.models).toHaveLength(1);
+                const [model] = change.models;
+                expect(model).toMatchObject({
                     model: 'events',
                     exploreName: 'product_analytics_events',
+                    saved: false,
                 });
                 const plan = (yaml: string | null) =>
                     parse(yaml ?? '').dimensions.find(
                         ({ name }: { name: string }) =>
                             name === 'properties_plan',
                     );
-                expect(plan(change.contentBefore)).toMatchObject({
+                expect(plan(model.contentBefore)).toMatchObject({
                     type: 'string',
                 });
-                expect(plan(change.contentAfter)).toMatchObject({
+                expect(plan(model.contentAfter)).toMatchObject({
                     type: 'number',
                 });
-                expect(change.fields).toEqual([
+                expect(model.fields).toEqual([
                     expect.objectContaining({
                         fieldId: 'product_analytics_events_properties_plan',
+                        column: 'properties_plan',
                         kind: 'changed',
                     }),
+                ]);
+                const { models: _models, ...recorded } = change;
+                await expect(
+                    service.getLiveSourceRefreshes(account, 'proj-1', 'conn-1'),
+                ).resolves.toEqual([
+                    { refreshUuid: 'refresh-1', changes: [recorded] },
                 ]);
                 await expect(
                     service.getLiveSourceModelHistory(
@@ -2144,13 +2185,13 @@ describe('ExternalConnectionService live source explores', () => {
                 ).resolves.toEqual([
                     expect.objectContaining({
                         source: 'refresh',
-                        contentBefore: change.contentBefore,
-                        contentAfter: change.contentAfter,
+                        contentBefore: model.contentBefore,
+                        contentAfter: model.contentAfter,
                     }),
                 ]);
             });
 
-            it('removes a field charts use and lists those charts next to it', async () => {
+            it('removes a column charts use and lists those charts under it', async () => {
                 const { service, savedChartModel } = await createScanned();
                 savedChartModel.getContentOnExplore.mockImplementation(
                     async (_project: string, _explore: string, fieldId) =>
@@ -2179,17 +2220,27 @@ describe('ExternalConnectionService live source explores', () => {
                 expect(removedFields).toEqual({
                     product_analytics_events: ['properties_plan'],
                 });
-                expect(changes[0].contentAfter).not.toContain(
+                expect(changes[0].columns).toEqual([
+                    {
+                        key: 'properties_plan',
+                        label: expect.any(String),
+                        kind: 'removed',
+                        details: [],
+                    },
+                ]);
+                const [model] = changes[0].models;
+                expect(model.contentAfter).not.toContain(
                     '- name: properties_plan',
                 );
-                expect(changes[0].contentBefore).toContain(
+                expect(model.contentBefore).toContain(
                     '- name: properties_plan',
                 );
-                expect(changes[0].fields).toEqual([
+                expect(model.fields).toEqual([
                     {
                         fieldId: 'product_analytics_events_properties_plan',
                         name: 'properties_plan',
                         label: expect.any(String),
+                        column: 'properties_plan',
                         kind: 'removed',
                         usage: {
                             charts: [{ uuid: 'chart-1', name: 'Plans' }],
@@ -2223,11 +2274,24 @@ describe('ExternalConnectionService live source explores', () => {
                 const { changes } = await refresh(service);
 
                 expect(changes).toHaveLength(1);
-                expect(changes[0].contentAfter).toBe(changes[0].contentBefore);
-                expect(changes[0].fields).toEqual([
+                expect(changes[0].columns).toEqual([
                     expect.objectContaining({
-                        name: 'properties_plan',
-                        kind: 'missing_upstream',
+                        key: 'properties_plan',
+                        kind: 'removed',
+                    }),
+                ]);
+                expect(changes[0].models).toEqual([
+                    expect.objectContaining({
+                        saved: true,
+                        contentBefore: null,
+                        contentAfter: null,
+                        fields: [
+                            expect.objectContaining({
+                                name: 'properties_plan',
+                                column: 'properties_plan',
+                                kind: 'missing_upstream',
+                            }),
+                        ],
                     }),
                 ]);
                 const history = await service.getLiveSourceModelHistory(
@@ -2261,8 +2325,11 @@ describe('ExternalConnectionService live source explores', () => {
                 ).toHaveBeenCalled();
             });
 
-            it('shows a model history only to people who manage the source', async () => {
+            it('shows a model history and past Refreshes only to people who manage the source', async () => {
                 const { service } = buildService({ canManage: false });
+                await expect(
+                    service.getLiveSourceRefreshes(account, 'proj-1', 'conn-1'),
+                ).rejects.toThrow(ForbiddenError);
                 await expect(
                     service.getLiveSourceModelHistory(
                         account,

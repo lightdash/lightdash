@@ -16,6 +16,7 @@ import {
     type ApiLiveSourceModelHistoryResponse,
     type ApiLiveSourceModelResponse,
     type ApiLiveSourceModelsResponse,
+    type ApiLiveSourceRefreshesResponse,
     type ApiLiveSourceRefreshResponse,
     type ApiProposeExternalConnectionConfigRequest,
     type ApiProposeExternalConnectionConfigResponse,
@@ -581,6 +582,33 @@ export class ExternalConnectionController extends BaseController {
                 projectUuid,
                 connectionUuid,
                 model,
+            ),
+        };
+    }
+
+    /**
+     * The Refreshes that found the live source's catalog changed upstream,
+     * newest first, with the tables and columns each found new, gone or
+     * different. Needs the same access as editing the source.
+     * @summary List a live source's Refreshes that changed its catalog
+     */
+    @Middlewares([allowApiKeyAuthentication, isAuthenticated])
+    @SuccessResponse('200', 'Success')
+    @Get('external-connections/{connectionUuid}/refreshes')
+    @OperationId('getLiveSourceRefreshes')
+    async getLiveSourceRefreshes(
+        @Request() req: express.Request,
+        @Path() projectUuid: string,
+        @Path() connectionUuid: string,
+    ): Promise<ApiLiveSourceRefreshesResponse> {
+        assertRegisteredAccount(req.account);
+        this.setStatus(200);
+        return {
+            status: 'ok',
+            results: await this.getService().getLiveSourceRefreshes(
+                req.account,
+                projectUuid,
+                connectionUuid,
             ),
         };
     }

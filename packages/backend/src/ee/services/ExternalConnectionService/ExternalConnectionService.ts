@@ -72,6 +72,7 @@ import {
     type LightdashModel,
     type LiveSourceAccess,
     type LiveSourceAccessRule,
+    type LiveSourceCatalogChangeImpact,
     type LiveSourceContentUsage,
     type LiveSourceExploreChange,
     type LiveSourceExploreFields,
@@ -80,7 +81,7 @@ import {
     type LiveSourceFields,
     type LiveSourceModelChange,
     type LiveSourceModelFile,
-    type LiveSourceModelFileChange,
+    type LiveSourceRefresh,
     type LiveSourceRefreshSummary,
     type LiveSourceStoredModelFile,
     type QuerySourceSchemaTable,
@@ -114,6 +115,7 @@ import {
     type LiveTransport,
     type MeteredLiveSource,
 } from '../../../services/QuerySourceService/live/calls';
+import { diffLiveCatalogs } from '../../../services/QuerySourceService/live/catalog/diff';
 import {
     buildLiveExplores,
     describeLiveTarget,
@@ -2290,11 +2292,13 @@ export class ExternalConnectionService extends BaseService {
     }
 
     /**
-     * The model files a Refresh changed, recorded in each model's history,
-     * with the saved content each removed, redefined or newly missing field
-     * is used by. Saved YAML stays as it is; only its missing fields show.
-     * Throws when a state's YAML can't render, as a source stored before
-     * catalogs can't before its first Refresh.
+     * What a Refresh found changed upstream: catalog tables and columns new,
+     * gone or different, each with the models over it and the saved content
+     * its removed, redefined or newly missing fields are used by. Records
+     * the catalog diff, and each generated model's new YAML in its history.
+     * Saved YAML stays as it is; only its missing fields show. Throws when
+     * a state's YAML can't render, as a source stored before catalogs can't
+     * before its first Refresh.
      */
     private async recordLiveRefreshChanges(
         account: RegisteredAccount,
@@ -2308,10 +2312,15 @@ export class ExternalConnectionService extends BaseService {
             previous: LiveSourceFieldState;
             current: LiveSourceFieldState;
         },
-    ): Promise<LiveSourceModelFileChange[]> {
+    ): Promise<LiveSourceCatalogChangeImpact[]> {
         const { externalConnectionUuid, projectUuid } = connection;
         const { connector } =
             ExternalConnectionService.getLiveSourceSettings(connection);
+        const catalogChanges = diffLiveCatalogs(
+            getLiveSourceCatalog(connector, previous),
+            getLiveSourceCatalog(connector, current),
+        );
+        if (catalogChanges.length === 0) return [];
         const stored =
             await this.externalConnectionModel.getLiveSourceStoredModels(
                 externalConnectionUuid,
@@ -2326,17 +2335,24 @@ export class ExternalConnectionService extends BaseService {
                 });
             return generated.map(toFile);
         };
-        const diff = diffLiveSourceModelFiles(
+        const modelDiff = diffLiveSourceModelFiles(
             toFiles(previous),
             toFiles(current),
         );
+        const refreshUuid =
+            await this.externalConnectionModel.recordLiveSourceRefresh({
+                externalConnectionUuid,
+                userUuid: account.user.id,
+                changes: catalogChanges,
+            });
         await this.externalConnectionModel.recordLiveSourceModelChanges({
             externalConnectionUuid,
             source: 'refresh',
             userUuid: account.user.id,
-            changes: diff,
+            changeSetUuid: refreshUuid,
+            changes: modelDiff,
         });
-        const looked = diff
+        const looked = modelDiff
             .flatMap(({ exploreName, fields }) =>
                 fields.map(({ fieldId }) => ({ exploreName, fieldId })),
             )
@@ -2355,13 +2371,42 @@ export class ExternalConnectionService extends BaseService {
         const usageById = new Map(
             looked.map(({ fieldId }, index) => [fieldId, usage[index]]),
         );
-        return diff.map((change) => ({
+        const models = modelDiff.map(
+            ({ table, saved, contentBefore, contentAfter, ...model }) => ({
+                table,
+                model: model.model,
+                exploreName: model.exploreName,
+                saved,
+                // Saved YAML is kept as it is, so there's no YAML to compare
+                contentBefore: saved ? null : contentBefore,
+                contentAfter: saved ? null : contentAfter,
+                fields: model.fields.map((field) => ({
+                    ...field,
+                    usage: usageById.get(field.fieldId) ?? null,
+                })),
+            }),
+        );
+        return catalogChanges.map((change) => ({
             ...change,
-            fields: change.fields.map((field) => ({
-                ...field,
-                usage: usageById.get(field.fieldId) ?? null,
-            })),
+            models: models
+                .filter(({ table }) => table === change.table)
+                .map(({ table, ...model }) => model),
         }));
+    }
+
+    /**
+     * The Refreshes that found a live source's catalog changed upstream,
+     * newest first. Admins only, like its YAML.
+     */
+    async getLiveSourceRefreshes(
+        account: RegisteredAccount,
+        projectUuid: string,
+        connectionUuid: string,
+    ): Promise<LiveSourceRefresh[]> {
+        await this.getOwnedConnection(account, projectUuid, connectionUuid);
+        return this.externalConnectionModel.getLiveSourceRefreshes(
+            connectionUuid,
+        );
     }
 
     /** Every explore name a source has: its declared explores, and the ones its scan adds. */

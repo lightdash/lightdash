@@ -136,27 +136,56 @@ export type ApiLiveSourceContentUsageResponse = {
     results: LiveSourceContentUsage;
 };
 
-/** A field a change removed or redefined, or whose catalog column a Refresh no longer finds. */
+/** A field of a model that a Refresh's catalog change removed, redefined or left missing upstream. */
 export type LiveSourceTouchedField = {
     fieldId: string;
     name: string;
     label: string;
+    /** The catalog column it reads; null for a field that reads no one column, as a ratio does. */
+    column: string | null;
     /** `changed` keeps the field with a different definition; `missing_upstream` keeps it in saved YAML, but queries using it refuse. */
     kind: 'changed' | 'removed' | 'missing_upstream';
     /** The saved content reading it; null when it wasn't looked up, past the first fields of a very large change. */
     usage: LiveSourceContentUsage | null;
 };
 
-/** One model file a change wrote: added when there was none before, deleted when there is none after. */
-export type LiveSourceModelFileChange = {
+/** One column of a catalog table that a Refresh found new, gone or different upstream. */
+export type LiveSourceCatalogColumnChange = {
+    /** The column key, as model YAML reads it: `${TABLE}.<key>`. */
+    key: string;
+    label: string;
+    kind: 'added' | 'removed' | 'changed';
+    /** For a changed column, what differs: `type: string → number`, `options`. */
+    details: string[];
+};
+
+/** A model over a changed table: generated from the catalog, or saved YAML a Refresh never edits. */
+export type LiveSourceAffectedModel = {
     model: string;
     exploreName: string;
-    /** Null when the change added the file. */
+    /** Saved YAML, kept as it is; only its fields missing upstream show. */
+    saved: boolean;
+    /** A generated model's YAML before the Refresh; null when it added the model, or for saved YAML. */
     contentBefore: string | null;
-    /** Null when the change deleted the file. */
+    /** A generated model's YAML after the Refresh; null when it removed the model, or for saved YAML. */
     contentAfter: string | null;
-    /** The same as `contentBefore` for saved YAML a Refresh doesn't rewrite, listed for the fields it no longer finds. */
     fields: LiveSourceTouchedField[];
+};
+
+/** One catalog table a Refresh found new, gone or different upstream. */
+export type LiveSourceCatalogChange = {
+    /** The table key, as model YAML names it in `sql_from`. */
+    table: string;
+    label: string;
+    kind: 'added' | 'removed' | 'changed';
+    /** For a changed table, what differs on the table itself: `label: Deals → Deal`. */
+    details: string[];
+    columns: LiveSourceCatalogColumnChange[];
+};
+
+/** A catalog change with the models it affects. */
+export type LiveSourceCatalogChangeImpact = LiveSourceCatalogChange & {
+    models: LiveSourceAffectedModel[];
 };
 
 /** What a Refresh changed: explores and fields the integration added or removed. */
@@ -169,8 +198,8 @@ export type LiveSourceRefreshSummary = {
     addedFields: Record<string, string[]>;
     /** Fields gone from the source's explores, by explore name. */
     removedFields: Record<string, string[]>;
-    /** The model files the Refresh changed, with the saved content each touched field breaks. Empty when nothing changed. */
-    changes: LiveSourceModelFileChange[];
+    /** The catalog tables the Refresh found changed upstream, with the models and saved content each affects. Empty when nothing changed. */
+    changes: LiveSourceCatalogChangeImpact[];
 };
 
 /** What made a change to a live source's model YAML. */
@@ -194,6 +223,23 @@ export type LiveSourceModelChange = {
     /** Who made the change; null when that person is gone. */
     by: string | null;
     byUserUuid: string | null;
+};
+
+/** One Refresh that found the catalog changed upstream, as a live source keeps them. */
+export type LiveSourceRefresh = {
+    /** Also the change set of the model files it rewrote, in their history. */
+    refreshUuid: string;
+    createdAt: Date;
+    /** Who ran it; null when that person is gone. */
+    by: string | null;
+    byUserUuid: string | null;
+    changes: LiveSourceCatalogChange[];
+};
+
+export type ApiLiveSourceRefreshesResponse = {
+    status: 'ok';
+    /** Newest first. */
+    results: LiveSourceRefresh[];
 };
 
 export type ApiLiveSourceModelHistoryResponse = {

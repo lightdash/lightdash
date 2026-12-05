@@ -21,9 +21,11 @@ import {
     type ExternalConnectionSample,
     type ExternalConnectionSampleRequest,
     type LiveSourceAccessRule,
+    type LiveSourceCatalogChange,
     type LiveSourceModelChange,
     type LiveSourceModelChangeSource,
     type LiveSourceRateLimitSettings,
+    type LiveSourceRefresh,
     type ProjectType,
     type UpdateExternalConnection,
 } from '@lightdash/common';
@@ -80,6 +82,7 @@ import {
     type DbExternalConnectionSample,
 } from '../database/entities/externalConnections';
 import { LiveSourceModelChangesTableName } from '../database/entities/liveSourceModelChanges';
+import { LiveSourceRefreshesTableName } from '../database/entities/liveSourceRefreshes';
 
 type ExternalConnectionModelArguments = {
     database: Knex;
@@ -1587,11 +1590,14 @@ export class ExternalConnectionModel {
         externalConnectionUuid,
         source,
         userUuid,
+        changeSetUuid = randomUUID(),
         changes,
     }: {
         externalConnectionUuid: string;
         source: LiveSourceModelChangeSource;
         userUuid: string | null;
+        /** Groups the files with something else that wrote them, as a Refresh does. */
+        changeSetUuid?: string;
         changes: {
             model: string;
             contentBefore: string | null;
@@ -1602,7 +1608,6 @@ export class ExternalConnectionModel {
             ({ contentBefore, contentAfter }) => contentBefore !== contentAfter,
         );
         if (written.length === 0) return null;
-        const changeSetUuid = randomUUID();
         await this.database(LiveSourceModelChangesTableName).insert(
             written.map(({ model, contentBefore, contentAfter }) => ({
                 external_connection_uuid: externalConnectionUuid,
@@ -1615,6 +1620,60 @@ export class ExternalConnectionModel {
             })),
         );
         return changeSetUuid;
+    }
+
+    /** Records what one Refresh found changed upstream. Returns its uuid. */
+    async recordLiveSourceRefresh({
+        externalConnectionUuid,
+        userUuid,
+        changes,
+    }: {
+        externalConnectionUuid: string;
+        userUuid: string | null;
+        changes: LiveSourceCatalogChange[];
+    }): Promise<string> {
+        const [row] = await this.database(LiveSourceRefreshesTableName)
+            .insert({
+                external_connection_uuid: externalConnectionUuid,
+                changes: JSON.stringify(changes),
+                created_by_user_uuid: userUuid,
+            })
+            .returning('live_source_refresh_uuid');
+        return row.live_source_refresh_uuid;
+    }
+
+    /** The Refreshes that found a live source's catalog changed upstream, newest first. */
+    async getLiveSourceRefreshes(
+        externalConnectionUuid: string,
+    ): Promise<LiveSourceRefresh[]> {
+        const rows = await this.database(LiveSourceRefreshesTableName)
+            .leftJoin(
+                UserTableName,
+                `${UserTableName}.user_uuid`,
+                `${LiveSourceRefreshesTableName}.created_by_user_uuid`,
+            )
+            .select({
+                refreshUuid: `${LiveSourceRefreshesTableName}.live_source_refresh_uuid`,
+                createdAt: `${LiveSourceRefreshesTableName}.created_at`,
+                changes: `${LiveSourceRefreshesTableName}.changes`,
+                byUserUuid: `${UserTableName}.user_uuid`,
+                firstName: `${UserTableName}.first_name`,
+                lastName: `${UserTableName}.last_name`,
+            })
+            .where(
+                `${LiveSourceRefreshesTableName}.external_connection_uuid`,
+                externalConnectionUuid,
+            )
+            .orderBy(`${LiveSourceRefreshesTableName}.created_at`, 'desc');
+        return rows.map((row) => ({
+            refreshUuid: row.refreshUuid,
+            createdAt: row.createdAt,
+            changes: row.changes,
+            by: row.byUserUuid
+                ? `${row.firstName ?? ''} ${row.lastName ?? ''}`.trim()
+                : null,
+            byUserUuid: row.byUserUuid ?? null,
+        }));
     }
 
     /** The changes to one model file of a live source, newest first. */
