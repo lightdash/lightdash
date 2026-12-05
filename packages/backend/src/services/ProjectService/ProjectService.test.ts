@@ -1024,6 +1024,9 @@ type RefreshForTest = <T>(
         exploreStream: AsyncIterable<Explore | ExploreError>;
         lightdashProjectConfig: LightdashProjectConfig;
         projectContext: undefined;
+        connectionWarnings?: string[];
+        skippedSources?: CompileJobSkippedSource[];
+        compiledSources?: CompiledSourceSet;
     }) => Promise<T>,
 ) => Promise<T>;
 
@@ -11163,11 +11166,29 @@ describe('ProjectService', () => {
         });
 
         test.each([
-            [true, true],
-            [false, false],
-        ])(
-            'lists skipped sources in the job results and fails the CLI refresh only with the flag on (flag %s)',
-            async (flagEnabled, expectedFailRefresh) => {
+            {
+                strategy: 'individual_sources',
+                flagAfterCompile: true,
+                expectedFailRefresh: true,
+            },
+            {
+                strategy: 'merged_manifest',
+                flagAfterCompile: false,
+                expectedFailRefresh: false,
+            },
+            {
+                strategy: 'individual_sources',
+                flagAfterCompile: false,
+                expectedFailRefresh: true,
+            },
+            {
+                strategy: 'merged_manifest',
+                flagAfterCompile: true,
+                expectedFailRefresh: false,
+            },
+        ] as const)(
+            'reports skips for $strategy when the flag at save time is $flagAfterCompile',
+            async ({ strategy, flagAfterCompile, expectedFailRefresh }) => {
                 const compileJobUuid = 'compile-job-uuid';
                 const skippedSources = [
                     {
@@ -11191,7 +11212,7 @@ describe('ProjectService', () => {
                     return {
                         id: featureFlagId,
                         enabled:
-                            flagEnabled &&
+                            flagAfterCompile &&
                             featureFlagId ===
                                 FeatureFlags.IndividualDbtSourceCompile,
                     };
@@ -11203,15 +11224,7 @@ describe('ProjectService', () => {
                     'refreshTablesAndProjectConfig',
                 ).mockImplementationOnce(
                     async (_user, _projectUuid, _method, _jobUuid, consume) =>
-                        (
-                            consume as unknown as (prepared: {
-                                exploreStream: AsyncIterable<Explore>;
-                                lightdashProjectConfig: LightdashProjectConfig;
-                                projectContext: undefined;
-                                connectionWarnings: string[];
-                                skippedSources: typeof skippedSources;
-                            }) => ReturnType<typeof consume>
-                        )({
+                        consume({
                             exploreStream: (async function* stream() {
                                 yield validExplore;
                             })(),
@@ -11226,6 +11239,7 @@ describe('ProjectService', () => {
                             projectContext: undefined,
                             connectionWarnings: [skippedSources[0].message],
                             skippedSources,
+                            compiledSources: { strategy, sources: [] },
                         }),
                 );
 

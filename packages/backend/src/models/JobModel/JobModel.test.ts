@@ -22,6 +22,46 @@ import {
 } from '../../scheduler/compileShutdown';
 import { JobModel } from './JobModel';
 
+describe('JobModel.findLatestCompileStatus', () => {
+    const database = knex({ client: MockClient, dialect: 'pg' });
+    const model = new JobModel({ database });
+    let tracker: Tracker;
+
+    beforeAll(() => {
+        tracker = getTracker();
+    });
+
+    afterEach(() => {
+        tracker.reset();
+    });
+
+    test.each([
+        [true, JobStatusType.ERROR],
+        [false, JobStatusType.DONE],
+    ])(
+        'reports a completed compile with skipped sources (fails refresh %s) as %s',
+        async (skippedSourcesFailRefresh, expected) => {
+            tracker.on.select(JobsTableName).responseOnce({
+                job_status: JobStatusType.DONE,
+                results: {
+                    skippedSources: [
+                        {
+                            kind: 'source',
+                            name: 'orders',
+                            message: 'Source "orders" failed to compile.',
+                        },
+                    ],
+                    skippedSourcesFailRefresh,
+                },
+            });
+
+            await expect(
+                model.findLatestCompileStatus('preview-project'),
+            ).resolves.toBe(expected);
+        },
+    );
+});
+
 describe('JobModel.findActiveCreateProjectJob', () => {
     const database = knex({ client: MockClient, dialect: 'pg' });
     const model = new JobModel({ database });

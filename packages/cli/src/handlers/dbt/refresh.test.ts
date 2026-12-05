@@ -123,7 +123,7 @@ describe('getSkippedSourcesReport', () => {
                 'The explores of the sources that compiled are saved.',
             ],
             failure:
-                'Refresh failed because 1 source did not compile. To exit with code 0 when a source fails, add the --ignore-source-errors flag',
+                'Refresh failed because 1 source did not compile. To exit with code 0, add the --ignore-source-errors flag',
         });
     });
 
@@ -148,6 +148,33 @@ describe('getSkippedSourcesReport', () => {
             failure: undefined,
         });
     });
+
+    it.each([
+        { skipped: [failedConnection], label: '1 connection', verb: 'was' },
+        {
+            skipped: [failedSource, failedConnection],
+            label: '1 source and 1 connection',
+            verb: 'were',
+        },
+    ])(
+        'reports $label when the server fails the refresh',
+        ({ skipped, label, verb }) => {
+            const { lines, failure } = report(
+                compileJob({
+                    indexCatalogJobUuid: 'catalog',
+                    skippedSources: skipped,
+                    skippedSourcesFailRefresh: true,
+                }),
+            );
+
+            expect(lines[0]).toBe(
+                `${label} failed to compile and ${verb} skipped:`,
+            );
+            expect(failure).toContain(
+                `Refresh failed because ${label} did not compile.`,
+            );
+        },
+    );
 
     it('ignores the result of a create project job', () => {
         expect(
