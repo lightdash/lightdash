@@ -10,8 +10,8 @@ export type LiveSourceFieldEditor = {
 export type LiveSourceField = {
     /** Stable within the explore; the field id is `<explore name>_<name>`. */
     name: string;
-    /** What the integration calls the field, shown as "Source". */
-    apiName: string;
+    /** The catalog column the field reads, as model YAML names it; shown as "Source". */
+    column: string;
     kind: 'dimension' | 'metric';
     type: string;
     label: string;
