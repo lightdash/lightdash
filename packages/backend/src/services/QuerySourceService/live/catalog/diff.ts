@@ -10,13 +10,11 @@ import {
     type LiveCatalogTable,
 } from './catalog';
 
-/** What a column or table holds that a person reads as one word, with its values shown when they are short. */
+/** What a column or table holds that users see, with its values shown when they are short; the vendor's own names and types stay out. */
 type Compared<T> = { key: keyof T; name: string; showValues?: true };
 
 const COLUMN_PARTS: Compared<LiveCatalogColumn>[] = [
     { key: 'type', name: 'type', showValues: true },
-    { key: 'vendorKey', name: 'vendor key', showValues: true },
-    { key: 'vendorType', name: 'vendor type', showValues: true },
     { key: 'label', name: 'label', showValues: true },
     { key: 'description', name: 'description' },
     { key: 'options', name: 'options' },
@@ -30,7 +28,6 @@ const COLUMN_PARTS: Compared<LiveCatalogColumn>[] = [
 
 const TABLE_PARTS: Compared<LiveCatalogTable>[] = [
     { key: 'label', name: 'label', showValues: true },
-    { key: 'apiName', name: 'vendor id', showValues: true },
     { key: 'description', name: 'description' },
     { key: 'maxDimensions', name: 'max dimensions', showValues: true },
     { key: 'maxMetrics', name: 'max metrics', showValues: true },
