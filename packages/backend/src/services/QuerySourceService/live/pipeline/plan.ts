@@ -971,7 +971,7 @@ const splitReportFilters = (
 /**
  * A Reports query that reads a joined report: each report is fetched at the
  * query's grain plus the join key, with every row, the joined one for the
- * keys the base report's rows hold. The composer step joins them and
+ * keys the base report's rows hold. The local step joins them and
  * regroups by the query's dimensions, each metric by its additivity: one
  * the query doesn't group by the join key for is combined across the key,
  * and refuses when it can't be. Metric filters, sorts and the limit apply
@@ -1070,7 +1070,7 @@ const planReportsJoins = ({
             ),
             across: keyGrouped ? null : labelOf(side.key),
         });
-        // Every row at the query's grain and the key: composer sorts and limits
+        // Every row at the query's grain and the key: the local step sorts and limits
         const fetchQuery: MetricQuery = {
             ...metricQuery,
             exploreName: explore.name,
@@ -1140,9 +1140,9 @@ const planReportsJoins = ({
                 ),
             },
         ],
-        compose: {
+        local: {
             kind: 'regroup',
-            nodeId: COMPOSER_NODE_ID,
+            nodeId: LOCAL_STEP_ID,
             reads: VENDOR_NODE_ID,
             joins: [{ ...join, type }],
             groupBy: metricQuery.dimensions,

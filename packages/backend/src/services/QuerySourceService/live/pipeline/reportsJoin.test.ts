@@ -137,7 +137,7 @@ const SESSION_ROWS = [
     { [SESSIONS_RELEASE]: '2.0', [SESSIONS]: 50, [SESSION_USERS]: 20 },
 ];
 
-/** Plans the query, answers each fetch with the rows `answer` gives and composes them. */
+/** Plans the query, answers each fetch with the rows `answer` gives and runs the local step. */
 const runQuery = async (
     query: MetricQuery,
     answer: (fetch: LiveFetchNode) => Record<string, unknown>[],
@@ -148,7 +148,7 @@ const runQuery = async (
     const runFetch = vi.fn(async (dependent: LiveFetchNode) =>
         toResult(dependent, answer(dependent)),
     );
-    const composed = await runLivePipeline({
+    const joined = await runLivePipeline({
         pipeline,
         resultsByNodeId: {
             [fetch.query.nodeId]: toResult(fetch, answer(fetch)),
@@ -158,7 +158,7 @@ const runQuery = async (
         label: 'Sentry',
         maxRows: 999,
     });
-    return { pipeline, composed, runFetch };
+    return { pipeline, joined, runFetch };
 };
 
 /** Each report's rows at the fetch's grain: summed by the fields it reads. */
@@ -187,7 +187,7 @@ const atGrain =
         return [...groups.values()];
     };
 
-describe('Reports joins in the composer step', () => {
+describe('Reports joins in the local step', () => {
     it("fetches each report at the query's grain and the key, the joined one for the base report's keys", () => {
         const pipeline = plan(metricQuery());
         const [fetch] = pipeline.fetches;
@@ -214,7 +214,7 @@ describe('Reports joins in the composer step', () => {
                 sorts: [],
             }),
         );
-        expect(pipeline.compose).toEqual(
+        expect(pipeline.local).toEqual(
             expect.objectContaining({
                 kind: 'regroup',
                 joins: [
@@ -233,13 +233,13 @@ describe('Reports joins in the composer step', () => {
     });
 
     it('returns the same totals as each report alone at the grain of the key', async () => {
-        const { composed, runFetch } = await runQuery(
+        const { joined, runFetch } = await runQuery(
             metricQuery(),
             atGrain(ERROR_ROWS, SESSION_ROWS),
         );
 
         expect(runFetch).toHaveBeenCalledTimes(1);
-        expect(composed.rows).toEqual([
+        expect(joined.rows).toEqual([
             { [ERRORS_RELEASE]: '1.0', [EVENTS]: 15, [SESSIONS]: 100 },
             { [ERRORS_RELEASE]: '2.0', [EVENTS]: 3, [SESSIONS]: 50 },
             { [ERRORS_RELEASE]: '3.0', [EVENTS]: 1, [SESSIONS]: null },
@@ -261,12 +261,12 @@ describe('Reports joins in the composer step', () => {
             dimensions: [ERRORS_PROJECT],
             sorts: [{ fieldId: ERRORS_PROJECT, descending: false }],
         });
-        const { composed, pipeline } = await runQuery(
+        const { joined, pipeline } = await runQuery(
             query,
             atGrain(ERROR_ROWS, SESSION_ROWS),
         );
 
-        expect(pipeline.compose).toEqual(
+        expect(pipeline.local).toEqual(
             expect.objectContaining({
                 metrics: [
                     { fieldId: EVENTS, combine: 'sum' },
@@ -275,7 +275,7 @@ describe('Reports joins in the composer step', () => {
             }),
         );
         // Each project's errors, and the sessions of the releases it had errors in
-        expect(composed.rows).toEqual([
+        expect(joined.rows).toEqual([
             { [ERRORS_PROJECT]: 'api', [EVENTS]: 5, [SESSIONS]: 100 },
             { [ERRORS_PROJECT]: 'web', [EVENTS]: 14, [SESSIONS]: 150 },
         ]);
@@ -303,7 +303,7 @@ describe('Reports joins in the composer step', () => {
     });
 
     it("keeps a non-additive metric's value when the query groups by the key", async () => {
-        const { composed } = await runQuery(
+        const { joined } = await runQuery(
             metricQuery({
                 metrics: [ISSUES, SESSION_USERS],
                 sorts: [{ fieldId: ERRORS_RELEASE, descending: false }],
@@ -314,7 +314,7 @@ describe('Reports joins in the composer step', () => {
             ),
         );
 
-        expect(composed.rows).toEqual([
+        expect(joined.rows).toEqual([
             { [ERRORS_RELEASE]: '1.0', [ISSUES]: 4, [SESSION_USERS]: 40 },
             { [ERRORS_RELEASE]: '2.0', [ISSUES]: 2, [SESSION_USERS]: 20 },
             { [ERRORS_RELEASE]: '3.0', [ISSUES]: 2, [SESSION_USERS]: null },
@@ -334,7 +334,7 @@ describe('Reports joins in the composer step', () => {
                 [SESSIONS]: 30,
             },
         ];
-        const { composed, pipeline } = await runQuery(
+        const { joined, pipeline } = await runQuery(
             metricQuery({
                 dimensions: [ERRORS_RELEASE, SESSIONS_ENVIRONMENT],
                 sorts: [{ fieldId: SESSIONS, descending: true }],
@@ -346,7 +346,7 @@ describe('Reports joins in the composer step', () => {
             SESSIONS_ENVIRONMENT,
             SESSIONS_RELEASE,
         ]);
-        expect(composed.rows).toEqual([
+        expect(joined.rows).toEqual([
             {
                 [ERRORS_RELEASE]: '1.0',
                 [SESSIONS_ENVIRONMENT]: 'prod',
@@ -394,20 +394,20 @@ describe('Reports joins in the composer step', () => {
             JSON.stringify(pipeline.fetches[0].compiled.query),
         ).not.toContain('prod');
         expect(JSON.stringify(dependent.metricQuery.filters)).toContain('prod');
-        expect(pipeline.compose).toEqual(
+        expect(pipeline.local).toEqual(
             expect.objectContaining({
                 joins: [expect.objectContaining({ type: 'inner' })],
             }),
         );
 
-        const { composed } = await runQuery(
+        const { joined } = await runQuery(
             query,
             atGrain(
                 ERROR_ROWS.filter((row) => row[ERRORS_PROJECT] === 'web'),
                 SESSION_ROWS,
             ),
         );
-        expect(composed.rows.map((row) => row[ERRORS_RELEASE])).toEqual([
+        expect(joined.rows.map((row) => row[ERRORS_RELEASE])).toEqual([
             '1.0',
             '2.0',
         ]);
@@ -444,7 +444,7 @@ describe('Reports joins in the composer step', () => {
             }),
         );
         // The base date filter keeps the join as it was declared
-        expect(pipeline.compose).toEqual(
+        expect(pipeline.local).toEqual(
             expect.objectContaining({
                 joins: [expect.objectContaining({ type: 'left' })],
             }),
@@ -452,7 +452,7 @@ describe('Reports joins in the composer step', () => {
     });
 
     it('applies metric filters, sorts and the limit to the joined rows', async () => {
-        const { composed } = await runQuery(
+        const { joined } = await runQuery(
             metricQuery({
                 metrics: [EVENTS],
                 filters: {
@@ -472,12 +472,12 @@ describe('Reports joins in the composer step', () => {
             atGrain(ERROR_ROWS, SESSION_ROWS),
         );
 
-        expect(composed.rows).toEqual([
+        expect(joined.rows).toEqual([
             { [ERRORS_RELEASE]: '1.0', [EVENTS]: 15 },
         ]);
     });
 
-    describe("refuses joined reports composer can't run", () => {
+    describe("refuses joined reports the local step can't run", () => {
         it('a filter on both reports in an "or" group', () => {
             expect(() =>
                 plan(
@@ -547,6 +547,6 @@ describe('Reports joins in the composer step', () => {
         const pipeline = plan(metricQuery({ metrics: [EVENTS], sorts: [] }));
 
         expect(pipeline.dependentFetches).toBeUndefined();
-        expect(pipeline.compose.kind).toBe('pass_through');
+        expect(pipeline.local.kind).toBe('pass_through');
     });
 });
