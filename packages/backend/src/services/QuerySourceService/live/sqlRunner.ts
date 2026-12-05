@@ -177,9 +177,12 @@ export const compileLiveSql = async ({
         aggregate &&
         explore.apiSource?.capabilities?.pushdown.customMetrics !== 'native'
     ) {
-        const expression = aggregate.baseDimensionName
-            ? `${aggregate.type.toUpperCase()}(${aggregate.baseDimensionName})`
-            : aggregate.name;
+        // eslint-disable-next-line no-nested-ternary
+        const expression = isRowCount(aggregate)
+            ? 'COUNT(*)'
+            : aggregate.baseDimensionName
+              ? `${aggregate.type.toUpperCase()}(${aggregate.baseDimensionName})`
+              : aggregate.name;
         throw refuseSql(
             `Can't run this SQL on ${label}: ${expression} isn't a metric of ${explore.label}, and ${label} can't compute it in SQL. Select one of its metrics, or add ${expression} to its model as a metric.`,
         );

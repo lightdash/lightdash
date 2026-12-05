@@ -376,6 +376,30 @@ describe('SQL on Records live tables', async () => {
         });
     });
 
+    it('refuses COUNT(*) on a table without a Count, naming it', async () => {
+        const withoutCount: Explore = {
+            ...DEALS,
+            tables: {
+                ...DEALS.tables,
+                [DEALS.baseTable]: {
+                    ...DEALS.tables[DEALS.baseTable],
+                    metrics: {},
+                },
+            },
+        };
+        const refusal = await refusalOf(() =>
+            compileLiveSql({
+                sql: 'SELECT hubspot_deals_dealstage, COUNT(*) FROM live.hubspot_deals GROUP BY 1',
+                explore: withoutCount,
+                limit: undefined,
+            }),
+        );
+
+        expect(refusal.message).toBe(
+            "Can't run this SQL on HubSpot: COUNT(*) isn't a metric of Deals, and HubSpot can't compute it in SQL. Select one of its metrics, or add COUNT(*) to its model as a metric.",
+        );
+    });
+
     it('refuses a total HubSpot has no metric for, naming it', async () => {
         const refusal = await refusalOf(() =>
             compileLiveSql({
