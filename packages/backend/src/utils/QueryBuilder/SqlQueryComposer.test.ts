@@ -4,9 +4,11 @@ import {
     PivotConfiguration,
     SortByDirection,
     SupportedDbtAdapter,
+    UnitOfTime,
     VizAggregationOptions,
     VizIndexType,
     type DashboardFilters,
+    type DateRangeParameterValue,
 } from '@lightdash/common';
 import { warehouseClientMock } from './MetricQueryBuilder.mock';
 import {
@@ -38,6 +40,7 @@ const baseArgs = {
     warehouseClient: warehouseClientMock,
     limit: 500,
     parameters: undefined,
+    dateRangeContext: null,
     dashboardFilters: undefined,
     tileUuid: undefined,
     dashboardSorts: undefined,
@@ -239,5 +242,75 @@ describe('SqlQueryComposer Snowflake timestamps', () => {
         const sql = composer.getSql({ columnLimit: 100 });
         expect(sql).toContain('created_at');
         expect(sql).not.toContain('CONVERT_TIMEZONE');
+    });
+});
+
+describe('SqlQueryComposer date_range parameters', () => {
+    beforeEach(() => {
+        vi.useFakeTimers();
+        vi.setSystemTime(new Date('2026-12-04T10:00:00Z'));
+    });
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    const period: DateRangeParameterValue = {
+        operator: FilterOperator.IN_THE_PAST,
+        values: [14],
+        settings: { unitOfTime: UnitOfTime.days, completed: false },
+    };
+    const rangeArgs = {
+        ...baseArgs,
+        userSql:
+            'SELECT * FROM sales WHERE day BETWEEN ${ld.parameters.period.start} AND ${lightdash.parameters.period.end} AND region = ${ld.parameters.region}',
+        pivotConfiguration: undefined,
+        parameters: { period, region: 'EU' },
+    };
+
+    it('substitutes the resolved dates and reports the range as used', () => {
+        const composer = new SqlQueryComposer({
+            ...rangeArgs,
+            dateRangeContext: {
+                parameterDefinitions: {
+                    period: { label: 'Period', type: 'date_range' },
+                    region: { label: 'Region' },
+                },
+                timezone: 'UTC',
+            },
+        });
+        expect(composer.getSql({ columnLimit: 100 })).toContain(
+            "day BETWEEN '2026-11-20' AND '2026-12-04' AND region = 'EU'",
+        );
+        expect(composer.getMissingParameterReferences()).toEqual([]);
+        expect(composer.getUsedParameters()).toEqual({
+            period,
+            region: 'EU',
+        });
+    });
+
+    it('resolves against the given timezone', () => {
+        const composer = new SqlQueryComposer({
+            ...rangeArgs,
+            dateRangeContext: {
+                parameterDefinitions: {
+                    period: { label: 'Period', type: 'date_range' },
+                },
+                timezone: 'Pacific/Kiritimati',
+            },
+        });
+        expect(composer.getSql({ columnLimit: 100 })).toContain(
+            "BETWEEN '2026-11-21' AND '2026-12-05'",
+        );
+    });
+
+    it('leaves .start/.end missing on paths without a date range context', () => {
+        const composer = new SqlQueryComposer({
+            ...rangeArgs,
+            dateRangeContext: null,
+        });
+        expect(composer.getMissingParameterReferences().sort()).toEqual([
+            'period.end',
+            'period.start',
+        ]);
     });
 });

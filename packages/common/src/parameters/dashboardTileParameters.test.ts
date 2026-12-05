@@ -1,3 +1,4 @@
+import { FilterOperator, UnitOfTime } from '../types/filter';
 import { type ParameterDefinitions } from '../types/parameters';
 import {
     canUseChartSavedParameterValue,
@@ -755,5 +756,87 @@ describe('excluded keys', () => {
                 tiles: [tile('Shipped'), tile(null)],
             }),
         ).toEqual(['status']);
+    });
+});
+
+describe('date_range parameters on dashboard tiles', () => {
+    const definitions: ParameterDefinitions = {
+        period: { label: 'Period', type: 'date_range' },
+    };
+    const tile = (
+        dashboardValues: DashboardTileParameterState['dashboardValues'],
+    ): DashboardTileParameterState => ({
+        parameterReferences: ['period.start', 'period.end'],
+        chartSavedValues: {},
+        dashboardValues,
+        excludedKeys: [],
+        virtualViewSavedValues: {},
+    });
+
+    it('flags a range by its name once and clears it when set', () => {
+        expect(
+            getMissingRequiredDashboardParameters({
+                tiles: [tile({})],
+                definitions,
+            }),
+        ).toEqual(['period']);
+        expect(
+            getMissingRequiredDashboardParameters({
+                tiles: [
+                    tile({
+                        period: {
+                            operator: FilterOperator.IN_THE_CURRENT,
+                            values: [1],
+                            settings: { unitOfTime: UnitOfTime.months },
+                        },
+                    }),
+                ],
+                definitions,
+            }),
+        ).toEqual([]);
+    });
+
+    it('resolves a range default through the fallback chain', () => {
+        expect(
+            resolveFallbackParameterValues(
+                fallbackSources({
+                    projectDefinitions: {
+                        period: {
+                            label: 'Period',
+                            type: 'date_range',
+                            default: 'inThePast 14 days',
+                        },
+                    },
+                }),
+            ),
+        ).toEqual({
+            period: {
+                operator: FilterOperator.IN_THE_PAST,
+                values: [14],
+                settings: { unitOfTime: UnitOfTime.days, completed: false },
+            },
+        });
+    });
+});
+
+it('resolves a model-scoped range default through the fallback chain', () => {
+    expect(
+        resolveFallbackParameterValues(
+            fallbackSources({
+                exploreDefinitions: {
+                    'orders.period': {
+                        label: 'Period',
+                        type: 'date_range',
+                        default: 'inTheCurrent quarter',
+                    },
+                },
+            }),
+        ),
+    ).toEqual({
+        'orders.period': {
+            operator: FilterOperator.IN_THE_CURRENT,
+            values: [1],
+            settings: { unitOfTime: UnitOfTime.quarters },
+        },
     });
 });

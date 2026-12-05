@@ -1,6 +1,8 @@
 import {
     getUnreadableDateDefaults,
+    getUnreadableDateRangeDefaults,
     unreadableDateDefaultsMessage,
+    unreadableDateRangeDefaultsMessage,
 } from '../parameters/parameterDefaults';
 import { type DbtRawModelNode, type SupportedDbtAdapter } from '../types/dbt';
 import { CompileError } from '../types/errors';
@@ -583,6 +585,18 @@ export class ExploreCompiler {
             exploreWarnings.push({
                 type: InlineErrorType.INVALID_PARAMETER,
                 message: unreadableDateDefaultsMessage(unreadableDateDefaults),
+            });
+        }
+
+        const unreadableDateRangeDefaults = getUnreadableDateRangeDefaults(
+            meta.parameters,
+        );
+        if (unreadableDateRangeDefaults.length > 0) {
+            exploreWarnings.push({
+                type: InlineErrorType.INVALID_PARAMETER,
+                message: unreadableDateRangeDefaultsMessage(
+                    unreadableDateRangeDefaults,
+                ),
             });
         }
 

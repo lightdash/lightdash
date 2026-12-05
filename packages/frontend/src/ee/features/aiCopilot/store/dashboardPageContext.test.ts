@@ -1,6 +1,8 @@
 import {
     DashboardTileTypes,
     DateGranularity,
+    FilterOperator,
+    UnitOfTime,
     type AiDashboardRuntimeOverrides,
     type DashboardFilters,
     type DashboardParameterControl,
@@ -120,6 +122,29 @@ describe('dashboard page context', () => {
             dashboardParameters: { region: 'EU', tiers: ['gold'] },
             dateZoom: { granularity: 'Week' },
         });
+    });
+
+    it('leaves date range values out of the pinned parameters', () => {
+        expect(
+            getNonDefaultDashboardRuntimeOverrides({
+                defaultFilters: emptyFilters,
+                effectiveFilters: emptyFilters,
+                defaultParameters: { region: 'US' },
+                effectiveParameters: {
+                    region: 'US',
+                    period: {
+                        operator: FilterOperator.IN_THE_PAST,
+                        values: [7],
+                        settings: {
+                            unitOfTime: UnitOfTime.days,
+                            completed: false,
+                        },
+                    },
+                },
+                defaultDateZoom: null,
+                effectiveDateZoom: null,
+            }),
+        ).toBeNull();
     });
 
     it('captures selecting no date zoom when a saved default exists', () => {

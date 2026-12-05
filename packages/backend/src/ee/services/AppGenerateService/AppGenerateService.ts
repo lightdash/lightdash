@@ -56,6 +56,7 @@ import {
     getVisibleDataAppClaudeModels,
     isChartTypeIcon,
     isDashboardChartTileType,
+    isDateRangeParameterValue,
     isExploreError,
     isExploreIncludedInTableSelection,
     isExternalFetchComposerChartContext,
@@ -13223,7 +13224,10 @@ export class AppGenerateService extends BaseService {
                 `${inner}  dimension: ${param.options_from_dimension.dimension}`,
             );
         }
-        if (param.default !== undefined) {
+        if (
+            param.default !== undefined &&
+            !isDateRangeParameterValue(param.default)
+        ) {
             const rendered = Array.isArray(param.default)
                 ? `[${(param.default as Array<string | number>).map(scalar).join(', ')}]`
                 : scalar(param.default);

@@ -1,4 +1,6 @@
+import { FilterOperator, UnitOfTime } from '../types/filter';
 import { type LightdashProjectParameter } from '../types/lightdashProjectConfig';
+import { type DateRangeParameterValue } from '../types/parameters';
 import {
     getAllowedParameterValue,
     isParameterCompatible,
@@ -143,5 +145,33 @@ describe('isParameterCompatible', () => {
         };
         expect(isParameterCompatible(regions, custom)).toBe(true);
         expect(isParameterCompatible(custom, regions)).toBe(false);
+    });
+});
+
+describe('getAllowedParameterValue with date ranges', () => {
+    const range: DateRangeParameterValue = {
+        operator: FilterOperator.IN_THE_PAST,
+        values: [7],
+        settings: { unitOfTime: UnitOfTime.days, completed: false },
+    };
+    const rangeDefinition: LightdashProjectParameter = {
+        label: 'Period',
+        type: 'date_range',
+    };
+
+    it('drops a value of the wrong kind so the next source applies', () => {
+        expect(getAllowedParameterValue(rangeDefinition, range)).toBe(range);
+        expect(
+            getAllowedParameterValue(rangeDefinition, '2026-01-01'),
+        ).toBeNull();
+        expect(
+            getAllowedParameterValue({ label: 'As of', type: 'date' }, range),
+        ).toBeNull();
+        expect(
+            getAllowedParameterValue(
+                { label: 'As of', type: 'date' },
+                '2026-01-01',
+            ),
+        ).toBe('2026-01-01');
     });
 });

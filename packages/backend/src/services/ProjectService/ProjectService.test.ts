@@ -88,6 +88,7 @@ import {
     TableCalculation,
     TableCalculationTemplateType,
     TimeFrames,
+    UnitOfTime,
     UserWarehouseCredentialPurpose,
     VizAggregationOptions,
     VizIndexType,
@@ -110,6 +111,7 @@ import {
     type CreateSnowflakeCredentials,
     type CreateTrinoCredentials,
     type CreateWarehouseCredentials,
+    type DateRangeParameterValue,
     type DbtManifest,
     type DbtRawModelNode,
     type DownloadFile,
@@ -13980,6 +13982,73 @@ describe('ProjectService', () => {
                 );
 
                 expect(result.time_zoom).toBe('quarterly');
+            });
+        });
+
+        describe('date_range parameter', () => {
+            const range: DateRangeParameterValue = {
+                operator: FilterOperator.IN_THE_PAST,
+                values: [7],
+                settings: { unitOfTime: UnitOfTime.days, completed: false },
+            };
+            const mockRangeParameter = () =>
+                (
+                    service as unknown as {
+                        projectParametersModel: {
+                            find: import('vitest').Mock;
+                        };
+                    }
+                ).projectParametersModel.find.mockResolvedValueOnce([
+                    {
+                        name: 'period',
+                        config: {
+                            label: 'Period',
+                            type: 'date_range',
+                            default: 'inThePast 14 days',
+                        },
+                    },
+                ]);
+
+            test('uses the YAML default when no value is supplied', async () => {
+                mockRangeParameter();
+                const result = await service.combineParameters(projectUuid);
+                expect(result.period).toEqual({
+                    ...range,
+                    values: [14],
+                });
+            });
+
+            test('a valid request value wins over a saved one', async () => {
+                mockRangeParameter();
+                const result = await service.combineParameters(
+                    projectUuid,
+                    undefined,
+                    { period: { ...range, values: [3] } },
+                    { period: range },
+                );
+                expect(result.period).toEqual({ ...range, values: [3] });
+            });
+
+            test('a wrong-shaped saved value falls back to the default', async () => {
+                mockRangeParameter();
+                const result = await service.combineParameters(
+                    projectUuid,
+                    undefined,
+                    undefined,
+                    { period: '2026-01-01' },
+                );
+                expect(result.period).toEqual({ ...range, values: [14] });
+            });
+
+            test('rejects a wrong-shaped request value', async () => {
+                mockRangeParameter();
+                await expect(
+                    service.combineParameters(projectUuid, undefined, {
+                        period: '2026-01-01',
+                    }),
+                ).rejects.toThrow(
+                    'Invalid value for date range parameter "period": expected a date range.',
+                );
             });
         });
 

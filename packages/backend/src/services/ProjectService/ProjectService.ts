@@ -89,6 +89,7 @@ import {
     DuckdbConnectionType,
     EnableLearnResults,
     EnsurePlaygroundProjectResults,
+    expandDateRangeParameterDefinitions,
     Explore,
     ExploreError,
     ExploreType,
@@ -297,6 +298,7 @@ import {
     UserWarehouseCredentialsWithSecrets,
     usesAwsWebIdentity,
     usesBigqueryWorkloadIdentity,
+    validateDateRangeParameterValues,
     validateMergeQuery,
     VizAggregationOptions,
     VizColumn,
@@ -10629,7 +10631,9 @@ export class ProjectService
         // As QueryComposer: the reserved parameters, such as date_zoom, are available too
         const availableParameters = Object.keys(
             mergeReservedDefinitions(
-                await this.getAvailableParameters(projectUuid, explore),
+                expandDateRangeParameterDefinitions(
+                    await this.getAvailableParameters(projectUuid, explore),
+                ),
             ),
         );
         return updateExploreWithDateZoom(
@@ -20785,6 +20789,7 @@ export class ProjectService
         );
         // Values outside a parameter's fixed options fall through to the next source
         const definitions = getEffectiveParameterDefinitions(fallbackSources);
+        validateDateRangeParameterValues(requestParameters ?? {}, definitions);
         return {
             ...resolveFallbackParameterValues(fallbackSources),
             ...omitDisallowedParameterValues(
@@ -20816,6 +20821,10 @@ export class ProjectService
             [explore],
             preloadedProjectParameters ?? undefined,
         );
+        validateDateRangeParameterValues(
+            dashboardValues,
+            getEffectiveParameterDefinitions(fallbackSources),
+        );
         return resolveDashboardTileParameters({
             fallbackSources,
             dashboardValues,
@@ -20839,8 +20848,10 @@ export class ProjectService
             projectUuid,
             explores,
         );
+        const definitions = getEffectiveParameterDefinitions(definitionSources);
+        validateDateRangeParameterValues(dashboardValues, definitions);
         return getDashboardTileParameterOverrides({
-            definitions: getEffectiveParameterDefinitions(definitionSources),
+            definitions,
             dashboardValues,
             chartSavedValues,
             excludedKeys,

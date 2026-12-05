@@ -536,3 +536,27 @@ describe('renderLiquidSql with ld.query contains syntax', () => {
         ).toBe("DATE_TRUNC('day', ${TABLE}.event_date)");
     });
 });
+
+describe('model date_range ends in Liquid', () => {
+    it('nests a model range end next to the model parameters', () => {
+        const context = buildLiquidContext({
+            'orders.period.start': '2026-11-20',
+            'orders.period.end': '2026-12-04',
+            'orders.grain': 'day',
+        });
+        expect(context.ld.parameters.orders).toEqual({
+            period: { start: '2026-11-20', end: '2026-12-04' },
+            grain: 'day',
+        });
+        expect(
+            renderLiquidSql(
+                '{% if ld.parameters.orders.period.end == "2026-12-04" and ld.parameters.orders.grain == "day" %}yes{% endif %}',
+                {
+                    'orders.period.start': '2026-11-20',
+                    'orders.period.end': '2026-12-04',
+                    'orders.grain': 'day',
+                },
+            ),
+        ).toBe('yes');
+    });
+});

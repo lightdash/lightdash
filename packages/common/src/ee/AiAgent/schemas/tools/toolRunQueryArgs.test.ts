@@ -1,14 +1,18 @@
+import { z } from 'zod';
 import { DimensionType } from '../../../../types/field';
 import {
     FilterOperator,
     FilterType,
+    UnitOfTime,
     type Filters,
 } from '../../../../types/filter';
 import { getTotalFilterRules } from '../../../../utils/filters';
+import { createMcpCompatibleInputSchema } from '../McpSchemaCompatLayer';
 import {
     isCustomChartTypeSlugChartConfig,
     isRunQueryArgsV1,
     migrateRunQueryArgsV1ToV2,
+    parameterValueSchema,
     parsePersistedRunQueryArgs,
     toolRunQueryArgsSchema,
     toolRunQueryArgsSchemaTransformed,
@@ -571,4 +575,75 @@ it('persists gradient values through the custom chart tool schema', () => {
     });
     expect(result.success).toBe(true);
     if (result.success) expect(result.data.chartConfig).toEqual(config);
+});
+
+describe('parameterValueSchema', () => {
+    const mcpSchema = createMcpCompatibleInputSchema(
+        z.object({
+            parameters: z.record(z.string(), parameterValueSchema).nullable(),
+        }),
+    );
+
+    test.each([
+        ['a string', 'active_users'],
+        ['a list', ['a', 'b']],
+        [
+            'a past range',
+            {
+                operator: FilterOperator.IN_THE_PAST,
+                values: [14],
+                settings: { unitOfTime: UnitOfTime.days, completed: false },
+            },
+        ],
+        [
+            'a current range',
+            {
+                operator: FilterOperator.IN_THE_CURRENT,
+                values: [1],
+                settings: { unitOfTime: UnitOfTime.quarters },
+            },
+        ],
+        [
+            'a custom range',
+            {
+                operator: FilterOperator.IN_BETWEEN,
+                values: ['2026-01-01', '2026-03-31'],
+                settings: null,
+            },
+        ],
+    ])('accepts %s, natively and through MCP', (_label, value) => {
+        expect(parameterValueSchema.parse(value)).toEqual(value);
+        expect(mcpSchema.parse({ parameters: { p: value } })).toEqual({
+            parameters: { p: value },
+        });
+    });
+
+    test.each([
+        [
+            'a range without its unit',
+            {
+                operator: FilterOperator.IN_THE_PAST,
+                values: [14],
+                settings: { completed: false },
+            },
+        ],
+        [
+            'a custom range with settings',
+            {
+                operator: FilterOperator.IN_BETWEEN,
+                values: ['2026-01-01', '2026-03-31'],
+                settings: { unitOfTime: UnitOfTime.days },
+            },
+        ],
+        [
+            'an unsupported operator',
+            {
+                operator: FilterOperator.EQUALS,
+                values: [1],
+                settings: null,
+            },
+        ],
+    ])('rejects %s', (_label, value) => {
+        expect(parameterValueSchema.safeParse(value).success).toBe(false);
+    });
 });

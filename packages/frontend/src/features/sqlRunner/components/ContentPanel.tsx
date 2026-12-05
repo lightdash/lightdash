@@ -8,6 +8,7 @@ import {
     type VizTableHeaderSortConfig,
     formatSql,
     type ApiErrorDetail,
+    type ParameterValue,
 } from '@lightdash/common';
 import {
     Anchor,
@@ -310,7 +311,7 @@ export const ContentPanel: FC<{ toolbarActions?: ReactNode }> = ({
     const parameterValues = useAppSelector(selectParameterValues);
 
     const handleParameterChange = useCallback(
-        (key: string, value: string | number | string[] | number[] | null) => {
+        (key: string, value: ParameterValue | null) => {
             dispatch(updateParameterValue({ key, value }));
         },
         [dispatch],

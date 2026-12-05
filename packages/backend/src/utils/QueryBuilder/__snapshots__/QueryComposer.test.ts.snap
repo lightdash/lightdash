@@ -247,3 +247,21 @@ exports[`QueryComposer > wraps the base query with the pivot query when a pivot 
 group_by_query AS (SELECT "table1_dim1", sum("table1_metric1") AS "table1_metric1_sum" FROM original_query group by "table1_dim1")
 SELECT * FROM group_by_query ORDER BY "table1_dim1" ASC LIMIT 10"
 `;
+
+exports[`QueryComposer date_range parameters > compiles an existing date parameter to the same SQL as before 1`] = `
+"WITH metrics AS (
+SELECT
+  "table1".dim1 AS "table1_dim1",
+  MAX("table1".number_column) AS "table1_metric1"
+FROM "db"."schema"."table1" AS "table1"
+
+WHERE "table1".day >= CAST('2026-01-01' AS DATE)
+GROUP BY 1
+)
+SELECT
+  *,
+  "table1_dim1" + "table1_metric1" AS "calc3"
+FROM metrics
+ORDER BY "table1_metric1" DESC
+LIMIT 10"
+`;

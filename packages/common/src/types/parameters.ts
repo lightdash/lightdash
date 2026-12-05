@@ -9,29 +9,64 @@ export type DateRangeUnit =
     | UnitOfTime.quarters
     | UnitOfTime.years;
 
-/** A `date_range` parameter's value: one date filter rule, without its target. */
+/**
+ * A `date_range` parameter's value: one date filter rule, without its target.
+ * `values` holds one count, `[1]`, or the two custom dates; arrays rather than
+ * tuples because the API schema generator can't read tuples.
+ */
 export type DateRangeParameterValue =
     | {
           operator: FilterOperator.IN_THE_PAST | FilterOperator.IN_THE_NEXT;
-          values: [number];
+          values: number[];
           settings: { unitOfTime: DateRangeUnit; completed: boolean };
       }
     | {
           operator: FilterOperator.IN_THE_CURRENT;
-          values: [1];
+          values: number[];
           settings: { unitOfTime: DateRangeUnit };
       }
     | {
           operator: FilterOperator.IN_BETWEEN;
-          values: [string, string];
+          values: string[];
           settings: null;
       };
 
-export type ParameterValue = string | number | string[] | number[];
+export type PrimitiveParameterValue = string | number | string[] | number[];
+
+// Primitives stay inline so the API schema only gains the range alternative
+export type ParameterValue =
+    | string
+    | number
+    | string[]
+    | number[]
+    | DateRangeParameterValue;
+
+/** Whether a value has a range value's shape; its contents are not checked. */
+export const isDateRangeParameterValue = (
+    value: unknown,
+): value is DateRangeParameterValue =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
 export type EscapedParameterValue = string | number | Array<string | number>;
 
 // Used anywhere we have parameters
 export type ParametersValuesMap = Record<string, ParameterValue>;
+
+/** Values without date ranges: AI pinned context doesn't carry ranges yet. */
+export type PrimitiveParametersValuesMap = Record<
+    string,
+    PrimitiveParameterValue
+>;
+
+export const omitDateRangeParameterValues = (
+    values: ParametersValuesMap,
+): PrimitiveParametersValuesMap =>
+    Object.fromEntries(
+        Object.entries(values).filter(
+            (entry): entry is [string, PrimitiveParameterValue] =>
+                !isDateRangeParameterValue(entry[1]),
+        ),
+    );
 
 type EscapeParameterValueOptions = {
     escapeString?: (value: string) => string;
@@ -50,7 +85,7 @@ export function escapeParameterValue(
 export function escapeParameterValue(
     value: unknown,
     options?: EscapeParameterValueOptions,
-): ParameterValue;
+): PrimitiveParameterValue;
 export function escapeParameterValue(
     value: unknown,
     options:

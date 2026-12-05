@@ -1,6 +1,7 @@
 import { getFieldsFromMetricQuery } from '../index';
 import { CustomFormatType, isField, NumberSeparator } from '../types/field';
 import { FilterOperator, UnitOfTime } from '../types/filter';
+import { type ParametersValuesMap } from '../types/parameters';
 import {
     compareMetricAndCustomMetric,
     getDimensionsWithValidParameters,
@@ -408,5 +409,42 @@ describe('getDimensionsWithValidParameters', () => {
         expect(baseDim1Idx).toBeLessThan(joinedDim2Idx);
         expect(baseDim2Idx).toBeLessThan(joinedDim1Idx);
         expect(baseDim2Idx).toBeLessThan(joinedDim2Idx);
+    });
+});
+
+describe('getDimensionsWithValidParameters with a date range', () => {
+    const base = exploreWithJoinedTables.tables.z_base_table;
+    const withRangeReference = {
+        ...exploreWithJoinedTables,
+        tables: {
+            ...exploreWithJoinedTables.tables,
+            z_base_table: {
+                ...base,
+                dimensions: {
+                    ...base.dimensions,
+                    base_dim1: {
+                        ...base.dimensions.base_dim1,
+                        parameterReferences: ['period.start'],
+                    },
+                },
+            },
+        },
+    };
+    const names = (parameters: ParametersValuesMap) =>
+        getDimensionsWithValidParameters(withRangeReference, parameters).map(
+            (d) => d.name,
+        );
+
+    test('counts a range value as a value for its .start/.end', () => {
+        expect(names({})).not.toContain('base_dim1');
+        expect(
+            names({
+                period: {
+                    operator: FilterOperator.IN_THE_CURRENT,
+                    values: [1],
+                    settings: { unitOfTime: UnitOfTime.weeks },
+                },
+            }),
+        ).toContain('base_dim1');
     });
 });

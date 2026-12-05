@@ -930,6 +930,134 @@ A result holds every row of the terminal node. While it is running, call get_que
                               },
                               "type": "array",
                             },
+                            {
+                              "anyOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "operator": {
+                                      "enum": [
+                                        "inThePast",
+                                        "inTheNext",
+                                      ],
+                                      "type": "string",
+                                    },
+                                    "settings": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "completed": {
+                                          "description": "true: whole periods only, excluding the current one.",
+                                          "type": "boolean",
+                                        },
+                                        "unitOfTime": {
+                                          "enum": [
+                                            "days",
+                                            "weeks",
+                                            "months",
+                                            "quarters",
+                                            "years",
+                                          ],
+                                          "type": "string",
+                                        },
+                                      },
+                                      "required": [
+                                        "unitOfTime",
+                                        "completed",
+                                      ],
+                                      "type": "object",
+                                    },
+                                    "values": {
+                                      "description": "Number of periods.",
+                                      "items": {
+                                        "exclusiveMinimum": 0,
+                                        "maximum": 9007199254740991,
+                                        "type": "integer",
+                                      },
+                                      "maxItems": 1,
+                                      "minItems": 1,
+                                      "type": "array",
+                                    },
+                                  },
+                                  "required": [
+                                    "operator",
+                                    "values",
+                                    "settings",
+                                  ],
+                                  "type": "object",
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "operator": {
+                                      "const": "inTheCurrent",
+                                      "type": "string",
+                                    },
+                                    "settings": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "unitOfTime": {
+                                          "enum": [
+                                            "days",
+                                            "weeks",
+                                            "months",
+                                            "quarters",
+                                            "years",
+                                          ],
+                                          "type": "string",
+                                        },
+                                      },
+                                      "required": [
+                                        "unitOfTime",
+                                      ],
+                                      "type": "object",
+                                    },
+                                    "values": {
+                                      "description": "Always [1].",
+                                      "items": {
+                                        "type": "number",
+                                      },
+                                      "maxItems": 1,
+                                      "minItems": 1,
+                                      "type": "array",
+                                    },
+                                  },
+                                  "required": [
+                                    "operator",
+                                    "values",
+                                    "settings",
+                                  ],
+                                  "type": "object",
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "operator": {
+                                      "const": "inBetween",
+                                      "type": "string",
+                                    },
+                                    "settings": {
+                                      "type": "null",
+                                    },
+                                    "values": {
+                                      "description": "Inclusive start and end, YYYY-MM-DD.",
+                                      "items": {
+                                        "type": "string",
+                                      },
+                                      "maxItems": 2,
+                                      "minItems": 2,
+                                      "type": "array",
+                                    },
+                                  },
+                                  "required": [
+                                    "operator",
+                                    "values",
+                                    "settings",
+                                  ],
+                                  "type": "object",
+                                },
+                              ],
+                              "description": "A date_range value, e.g. {"operator":"inThePast","values":[14],"settings":{"unitOfTime":"days","completed":false}}.",
+                            },
                           ],
                         },
                         "propertyNames": {
@@ -941,7 +1069,7 @@ A result holds every row of the terminal node. While it is running, call get_que
                         "type": "null",
                       },
                     ],
-                    "description": "Parameter values for this node, keyed by parameter name exactly as shown in the explore metadata (e.g. {"orders.metric": "active_users"}). Set them whenever a selected field is marked "requires parameters" and the default does not match what the user asked for: an unset parameter silently resolves to its default, which can return the wrong data. null when the explore has no parameters or the defaults are correct.",
+                    "description": "Parameter values for this node, keyed by parameter name exactly as shown in the explore metadata (e.g. {"orders.metric": "active_users"}). Set them whenever a selected field is marked "requires parameters" and the default does not match what the user asked for: an unset parameter silently resolves to its default, which can return the wrong data. A date_range parameter takes a range object, never a string. null when the explore has no parameters or the defaults are correct.",
                   },
                   "periodComparisons": {
                     "anyOf": [
@@ -8792,6 +8920,134 @@ Example B — "Revenue by month with year-over-year comparison"
                           },
                           "type": "array",
                         },
+                        {
+                          "anyOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "operator": {
+                                  "enum": [
+                                    "inThePast",
+                                    "inTheNext",
+                                  ],
+                                  "type": "string",
+                                },
+                                "settings": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "completed": {
+                                      "description": "true: whole periods only, excluding the current one.",
+                                      "type": "boolean",
+                                    },
+                                    "unitOfTime": {
+                                      "enum": [
+                                        "days",
+                                        "weeks",
+                                        "months",
+                                        "quarters",
+                                        "years",
+                                      ],
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "unitOfTime",
+                                    "completed",
+                                  ],
+                                  "type": "object",
+                                },
+                                "values": {
+                                  "description": "Number of periods.",
+                                  "items": {
+                                    "exclusiveMinimum": 0,
+                                    "maximum": 9007199254740991,
+                                    "type": "integer",
+                                  },
+                                  "maxItems": 1,
+                                  "minItems": 1,
+                                  "type": "array",
+                                },
+                              },
+                              "required": [
+                                "operator",
+                                "values",
+                                "settings",
+                              ],
+                              "type": "object",
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "operator": {
+                                  "const": "inTheCurrent",
+                                  "type": "string",
+                                },
+                                "settings": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "unitOfTime": {
+                                      "enum": [
+                                        "days",
+                                        "weeks",
+                                        "months",
+                                        "quarters",
+                                        "years",
+                                      ],
+                                      "type": "string",
+                                    },
+                                  },
+                                  "required": [
+                                    "unitOfTime",
+                                  ],
+                                  "type": "object",
+                                },
+                                "values": {
+                                  "description": "Always [1].",
+                                  "items": {
+                                    "type": "number",
+                                  },
+                                  "maxItems": 1,
+                                  "minItems": 1,
+                                  "type": "array",
+                                },
+                              },
+                              "required": [
+                                "operator",
+                                "values",
+                                "settings",
+                              ],
+                              "type": "object",
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "operator": {
+                                  "const": "inBetween",
+                                  "type": "string",
+                                },
+                                "settings": {
+                                  "type": "null",
+                                },
+                                "values": {
+                                  "description": "Inclusive start and end, YYYY-MM-DD.",
+                                  "items": {
+                                    "type": "string",
+                                  },
+                                  "maxItems": 2,
+                                  "minItems": 2,
+                                  "type": "array",
+                                },
+                              },
+                              "required": [
+                                "operator",
+                                "values",
+                                "settings",
+                              ],
+                              "type": "object",
+                            },
+                          ],
+                          "description": "A date_range value, e.g. {"operator":"inThePast","values":[14],"settings":{"unitOfTime":"days","completed":false}}.",
+                        },
                       ],
                     },
                     "propertyNames": {
@@ -15275,6 +15531,134 @@ Example B — "Revenue by month with year-over-year comparison"
                         "type": "number",
                       },
                       "type": "array",
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "operator": {
+                              "enum": [
+                                "inThePast",
+                                "inTheNext",
+                              ],
+                              "type": "string",
+                            },
+                            "settings": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "completed": {
+                                  "description": "true: whole periods only, excluding the current one.",
+                                  "type": "boolean",
+                                },
+                                "unitOfTime": {
+                                  "enum": [
+                                    "days",
+                                    "weeks",
+                                    "months",
+                                    "quarters",
+                                    "years",
+                                  ],
+                                  "type": "string",
+                                },
+                              },
+                              "required": [
+                                "unitOfTime",
+                                "completed",
+                              ],
+                              "type": "object",
+                            },
+                            "values": {
+                              "description": "Number of periods.",
+                              "items": {
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991,
+                                "type": "integer",
+                              },
+                              "maxItems": 1,
+                              "minItems": 1,
+                              "type": "array",
+                            },
+                          },
+                          "required": [
+                            "operator",
+                            "values",
+                            "settings",
+                          ],
+                          "type": "object",
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "operator": {
+                              "const": "inTheCurrent",
+                              "type": "string",
+                            },
+                            "settings": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "unitOfTime": {
+                                  "enum": [
+                                    "days",
+                                    "weeks",
+                                    "months",
+                                    "quarters",
+                                    "years",
+                                  ],
+                                  "type": "string",
+                                },
+                              },
+                              "required": [
+                                "unitOfTime",
+                              ],
+                              "type": "object",
+                            },
+                            "values": {
+                              "description": "Always [1].",
+                              "items": {
+                                "type": "number",
+                              },
+                              "maxItems": 1,
+                              "minItems": 1,
+                              "type": "array",
+                            },
+                          },
+                          "required": [
+                            "operator",
+                            "values",
+                            "settings",
+                          ],
+                          "type": "object",
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "operator": {
+                              "const": "inBetween",
+                              "type": "string",
+                            },
+                            "settings": {
+                              "type": "null",
+                            },
+                            "values": {
+                              "description": "Inclusive start and end, YYYY-MM-DD.",
+                              "items": {
+                                "type": "string",
+                              },
+                              "maxItems": 2,
+                              "minItems": 2,
+                              "type": "array",
+                            },
+                          },
+                          "required": [
+                            "operator",
+                            "values",
+                            "settings",
+                          ],
+                          "type": "object",
+                        },
+                      ],
+                      "description": "A date_range value, e.g. {"operator":"inThePast","values":[14],"settings":{"unitOfTime":"days","completed":false}}.",
                     },
                   ],
                 },

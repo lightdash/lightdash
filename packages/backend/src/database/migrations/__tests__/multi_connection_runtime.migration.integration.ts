@@ -353,6 +353,7 @@ describe('Multi runtime identity wiring on the real schema', () => {
         warehouseConnectionCompileModel,
         warehouseConnectionIdentityModel: identityModel,
         userWarehouseCredentialsModel,
+        projectParametersModel: { find: async () => [] },
     });
 
     const runtimeService = () => {

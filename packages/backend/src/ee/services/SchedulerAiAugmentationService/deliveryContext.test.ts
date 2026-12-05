@@ -1,7 +1,10 @@
 import {
     FilterOperator,
+    UnitOfTime,
     type DashboardDAO,
     type DashboardFilterRule,
+    type DateRangeParameterValue,
+    type ParametersValuesMap,
     type SendNowScheduler,
 } from '@lightdash/common';
 import { describe, expect, it } from 'vitest';
@@ -9,6 +12,12 @@ import {
     getChartRuntimeOverrides,
     getDashboardRuntimeOverrides,
 } from './deliveryContext';
+
+const range: DateRangeParameterValue = {
+    operator: FilterOperator.IN_THE_PAST,
+    values: [7],
+    settings: { unitOfTime: UnitOfTime.days, completed: false },
+};
 
 const countryFilter = (values: string[]): DashboardFilterRule => ({
     id: 'country-filter',
@@ -38,7 +47,7 @@ const dashboard = {
 const dashboardScheduler = (
     overrides: Partial<{
         filters: DashboardFilterRule[];
-        parameters: Record<string, string>;
+        parameters: ParametersValuesMap;
         selectedTabs: string[] | null;
     }>,
 ) =>
@@ -85,6 +94,25 @@ describe('getDashboardRuntimeOverrides', () => {
             region: 'APAC',
             currency: 'USD',
         });
+    });
+
+    it('leaves date range values out of the pinned parameters', () => {
+        const overrides = getDashboardRuntimeOverrides(
+            dashboard,
+            dashboardScheduler({ parameters: { period: range } }),
+        );
+
+        expect(overrides.dashboardParameters).toEqual({
+            region: 'EMEA',
+            currency: 'USD',
+        });
+        expect(
+            getChartRuntimeOverrides({
+                savedChartUuid: 'chart-uuid',
+                dashboardUuid: null,
+                parameters: { period: range },
+            } as unknown as SendNowScheduler),
+        ).toBeNull();
     });
 
     it('pins the tab when the schedule delivers a single tab', () => {

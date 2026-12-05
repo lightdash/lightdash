@@ -1,6 +1,10 @@
 import { Liquid } from 'liquidjs';
 import { CompileError } from '../types/errors';
-import { escapeParameterValue, type ParameterValue } from '../types/parameters';
+import {
+    escapeParameterValue,
+    type ParameterValue,
+    type PrimitiveParameterValue,
+} from '../types/parameters';
 
 // `escapeString` strips NUL from values, so `{\0` marks a brace as data that
 // later template passes (Liquid, `${...}`) must not read.
@@ -57,6 +61,15 @@ export type FieldIntrospection = {
  */
 export type FieldsContext = Record<string, Record<string, FieldIntrospection>>;
 
+type LiquidParameterGroup = Record<
+    string,
+    PrimitiveParameterValue | Record<string, PrimitiveParameterValue>
+>;
+type LiquidParameters = Record<
+    string,
+    PrimitiveParameterValue | LiquidParameterGroup
+>;
+
 /**
  * Build a Liquid context from a parameter values map.
  * Maps parameter values into a nested `ld.parameters` structure
@@ -72,24 +85,15 @@ export const buildLiquidContext = (
     escapeString?: (value: string) => string,
 ): {
     ld: {
-        parameters: Record<
-            string,
-            ParameterValue | Record<string, ParameterValue>
-        >;
+        parameters: LiquidParameters;
         query: { fields: string[]; filters: string[] };
     };
     lightdash: {
-        parameters: Record<
-            string,
-            ParameterValue | Record<string, ParameterValue>
-        >;
+        parameters: LiquidParameters;
         query: { fields: string[]; filters: string[] };
     };
 } => {
-    const parameters: Record<
-        string,
-        ParameterValue | Record<string, ParameterValue>
-    > = {};
+    const parameters: LiquidParameters = {};
 
     for (const [key, value] of Object.entries(parameterValuesMap)) {
         if (isSafeParameterKey(key)) {
@@ -103,7 +107,23 @@ export const buildLiquidContext = (
             //   dot access like ld.parameters.model.grain works
             const parts = key.split('.');
             const shortName = parts[parts.length - 1];
-            if (shortName !== key) {
+            if (parts.length === 3) {
+                // A model date range's end: only ld.parameters.model.range.start|end
+                const [tableName, rangeName, end] = parts;
+                const table = parameters[tableName];
+                const tableParameters: LiquidParameterGroup =
+                    typeof table === 'object' && !Array.isArray(table)
+                        ? table
+                        : {};
+                const range = tableParameters[rangeName];
+                tableParameters[rangeName] = {
+                    ...(typeof range === 'object' && !Array.isArray(range)
+                        ? range
+                        : {}),
+                    [end]: escapedValue,
+                };
+                parameters[tableName] = tableParameters;
+            } else if (shortName !== key) {
                 parameters[shortName] = escapedValue;
 
                 const [tableName, paramName] = parts;

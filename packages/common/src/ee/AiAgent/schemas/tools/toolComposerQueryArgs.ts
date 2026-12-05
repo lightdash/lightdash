@@ -414,7 +414,7 @@ export const createToolComposerQueriesArgsSchemaV1 = ({
             .record(z.string(), parameterValueSchema)
             .nullish()
             .describe(
-                'Parameter values for this node, keyed by parameter name exactly as shown in the explore metadata (e.g. {"orders.metric": "active_users"}). Set them whenever a selected field is marked "requires parameters" and the default does not match what the user asked for: an unset parameter silently resolves to its default, which can return the wrong data. null when the explore has no parameters or the defaults are correct.',
+                'Parameter values for this node, keyed by parameter name exactly as shown in the explore metadata (e.g. {"orders.metric": "active_users"}). Set them whenever a selected field is marked "requires parameters" and the default does not match what the user asked for: an unset parameter silently resolves to its default, which can return the wrong data. A date_range parameter takes a range object, never a string. null when the explore has no parameters or the defaults are correct.',
             ),
         limit: limitSchema,
     });

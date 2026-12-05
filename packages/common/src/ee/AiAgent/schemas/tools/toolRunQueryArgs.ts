@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { FilterOperator, UnitOfTime } from '../../../../types/filter';
 import { MergeJoinType } from '../../../../types/mergeQuery';
 import assertUnreachable from '../../../../utils/assertUnreachable';
 import { dataAppVizGradientValueSchema } from '../../../apps/types';
@@ -32,11 +33,68 @@ import {
     mcpAsyncQueryUuidSchema,
 } from './toolQueryResultSchemas';
 
+const dateRangeUnitSchema = z.enum([
+    UnitOfTime.days,
+    UnitOfTime.weeks,
+    UnitOfTime.months,
+    UnitOfTime.quarters,
+    UnitOfTime.years,
+]);
+
+const dateRangeParameterValueSchema = z
+    .union([
+        z
+            .object({
+                operator: z.enum([
+                    FilterOperator.IN_THE_PAST,
+                    FilterOperator.IN_THE_NEXT,
+                ]),
+                values: z
+                    .array(z.number().int().positive())
+                    .length(1)
+                    .describe('Number of periods.'),
+                settings: z
+                    .object({
+                        unitOfTime: dateRangeUnitSchema,
+                        completed: z
+                            .boolean()
+                            .describe(
+                                'true: whole periods only, excluding the current one.',
+                            ),
+                    })
+                    .strict(),
+            })
+            .strict(),
+        z
+            .object({
+                operator: z.literal(FilterOperator.IN_THE_CURRENT),
+                values: z.array(z.number()).length(1).describe('Always [1].'),
+                settings: z
+                    .object({ unitOfTime: dateRangeUnitSchema })
+                    .strict(),
+            })
+            .strict(),
+        z
+            .object({
+                operator: z.literal(FilterOperator.IN_BETWEEN),
+                values: z
+                    .array(z.string())
+                    .length(2)
+                    .describe('Inclusive start and end, YYYY-MM-DD.'),
+                settings: z.null(),
+            })
+            .strict(),
+    ])
+    .describe(
+        `A date_range value, e.g. {"operator":"${FilterOperator.IN_THE_PAST}","values":[14],"settings":{"unitOfTime":"${UnitOfTime.days}","completed":false}}.`,
+    );
+
 export const parameterValueSchema = z.union([
     z.string(),
     z.number(),
     z.array(z.string()),
     z.array(z.number()),
+    dateRangeParameterValueSchema,
 ]);
 
 const queryDimensionsSchema = z

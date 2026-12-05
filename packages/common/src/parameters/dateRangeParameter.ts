@@ -1,10 +1,15 @@
 import moment from 'moment-timezone';
+import { ParameterError } from '../types/errors';
 import { FilterOperator, UnitOfTime } from '../types/filter';
 import { type ParsedFilter } from '../types/filterGrammar';
 import { filterGrammarParser } from '../types/filterGrammar.parser';
+import { type LightdashProjectParameter } from '../types/lightdashProjectConfig';
 import {
+    isDateRangeParameterValue,
     type DateRangeParameterValue,
     type DateRangeUnit,
+    type ParameterDefinitions,
+    type ParametersValuesMap,
 } from '../types/parameters';
 import assertUnreachable from '../utils/assertUnreachable';
 import { getMomentDateWithCustomStartOfWeek } from '../utils/time';
@@ -94,7 +99,7 @@ export const resolveDateRange = (
         now,
         timezone,
         startOfWeek,
-    }: { now: Date; timezone: string; startOfWeek: WeekDay },
+    }: { now: Date; timezone: string; startOfWeek: WeekDay | null | undefined },
 ): { start: string; end: string } => {
     // Date arithmetic runs in UTC on today's calendar date, so DST can't shift a day
     const todayDate = moment.tz(now, timezone).format('YYYY-MM-DD');
@@ -153,3 +158,199 @@ export const resolveDateRange = (
             return assertUnreachable(value, 'Unknown date range operator');
     }
 };
+
+// Keeps resolved dates within a century of today
+const MAX_DATE_RANGE_COUNT: Record<DateRangeUnit, number> = {
+    [UnitOfTime.days]: 36600,
+    [UnitOfTime.weeks]: 5220,
+    [UnitOfTime.months]: 1200,
+    [UnitOfTime.quarters]: 400,
+    [UnitOfTime.years]: 100,
+};
+
+/** Why `value` isn't a valid range value, or null when it is. */
+const getDateRangeValueError = (value: unknown): string | null => {
+    if (!isDateRangeParameterValue(value)) {
+        return 'expected a date range';
+    }
+    const { operator, values, settings } = value as Record<string, unknown>;
+    switch (operator) {
+        case FilterOperator.IN_THE_PAST:
+        case FilterOperator.IN_THE_NEXT:
+        case FilterOperator.IN_THE_CURRENT: {
+            const unit = (settings as Record<string, unknown> | null)
+                ?.unitOfTime;
+            if (!isDateRangeUnit(unit)) {
+                return `unit must be one of ${DATE_RANGE_UNITS.join(', ')}`;
+            }
+            if (operator === FilterOperator.IN_THE_CURRENT) {
+                return Array.isArray(values) &&
+                    values.length === 1 &&
+                    values[0] === 1
+                    ? null
+                    : 'the current period takes the value [1]';
+            }
+            const count: unknown = Array.isArray(values) ? values[0] : null;
+            if (
+                !Array.isArray(values) ||
+                values.length !== 1 ||
+                typeof count !== 'number' ||
+                !Number.isInteger(count) ||
+                count < 1 ||
+                count > MAX_DATE_RANGE_COUNT[unit]
+            ) {
+                return `the count must be a whole number from 1 to ${MAX_DATE_RANGE_COUNT[unit]} ${unit}`;
+            }
+            return typeof (settings as Record<string, unknown>).completed ===
+                'boolean'
+                ? null
+                : 'settings.completed must be true or false';
+        }
+        case FilterOperator.IN_BETWEEN: {
+            const start: unknown = Array.isArray(values) ? values[0] : null;
+            const end: unknown = Array.isArray(values) ? values[1] : null;
+            if (
+                !Array.isArray(values) ||
+                values.length !== 2 ||
+                toIsoDate(start) !== start ||
+                toIsoDate(end) !== end
+            ) {
+                return 'a custom range takes two YYYY-MM-DD dates';
+            }
+            return (start as string) <= (end as string)
+                ? null
+                : 'the start date is after the end date';
+        }
+        default:
+            return 'operator must be inThePast, inTheNext, inTheCurrent or inBetween';
+    }
+};
+
+/**
+ * Throws when a value doesn't fit its parameter: a `date_range` parameter
+ * takes a valid range value, and no other parameter takes a range value.
+ */
+export const validateDateRangeParameterValues = (
+    values: ParametersValuesMap,
+    definitions: ParameterDefinitions,
+): void => {
+    Object.entries(values).forEach(([name, value]) => {
+        const definition = definitions[name];
+        if (definition?.type === 'date_range') {
+            const error = getDateRangeValueError(value);
+            if (error) {
+                throw new ParameterError(
+                    `Invalid value for date range parameter "${name}": ${error}.`,
+                );
+            }
+        } else if (isDateRangeParameterValue(value)) {
+            throw new ParameterError(
+                `Invalid value for parameter "${name}": only date range parameters take a date range.`,
+            );
+        }
+    });
+};
+
+/** Whether `value` is one a parameter with this definition can take. */
+export const isValidParameterValueForDefinition = (
+    definition: LightdashProjectParameter | undefined,
+    value: unknown,
+): boolean =>
+    definition?.type === 'date_range'
+        ? getDateRangeValueError(value) === null
+        : !isDateRangeParameterValue(value);
+
+const dateRangePartNames = (name: string) => [`${name}.start`, `${name}.end`];
+
+/** Definitions as SQL references them: each `date_range` parameter as its `.start` and `.end` dates. */
+export const expandDateRangeParameterDefinitions = (
+    definitions: ParameterDefinitions,
+): ParameterDefinitions =>
+    Object.entries(definitions).reduce<ParameterDefinitions>(
+        (acc, [name, definition]) => {
+            if (definition.type !== 'date_range') {
+                return { ...acc, [name]: definition };
+            }
+            const [start, end] = dateRangePartNames(name);
+            const part = { label: definition.label, type: 'date' as const };
+            return { ...acc, [start]: part, [end]: part };
+        },
+        {},
+    );
+
+/** The parameter a reference reads: `period` for `period.start` when `period` is a `date_range` parameter. */
+export const getReferencedParameterName = (
+    reference: string,
+    definitions: ParameterDefinitions | undefined,
+): string => {
+    const match = /^(.+)\.(start|end)$/.exec(reference);
+    return match && definitions?.[match[1]]?.type === 'date_range'
+        ? match[1]
+        : reference;
+};
+
+/**
+ * Values and definitions as SQL reads them: each range value replaced by its
+ * `.start` and `.end` dates, resolved now in `timezone`. Throws on a value
+ * that doesn't fit its defined parameter. The parts come first so a parameter named like a
+ * part's short name (`start`) keeps its value in Liquid.
+ */
+export const expandDateRangeParameters = ({
+    parameters,
+    definitions,
+    now,
+    timezone,
+    startOfWeek,
+}: {
+    parameters: ParametersValuesMap;
+    definitions: ParameterDefinitions;
+    now: Date;
+    timezone: string;
+    startOfWeek: WeekDay | null | undefined;
+}): { parameters: ParametersValuesMap; definitions: ParameterDefinitions } => {
+    // A value with no definition reaches nothing, so only a range of those is dropped
+    const defined = Object.fromEntries(
+        Object.entries(parameters).filter(([name]) => name in definitions),
+    );
+    validateDateRangeParameterValues(defined, definitions);
+    const parts: ParametersValuesMap = {};
+    const others: ParametersValuesMap = {};
+    Object.entries(parameters).forEach(([name, value]) => {
+        if (!isDateRangeParameterValue(value)) {
+            others[name] = value;
+            return;
+        }
+        if (!(name in definitions)) return;
+        const { start, end } = resolveDateRange(value, {
+            now,
+            timezone,
+            startOfWeek,
+        });
+        const [startName, endName] = dateRangePartNames(name);
+        parts[startName] = start;
+        parts[endName] = end;
+    });
+    return {
+        parameters: { ...parts, ...others },
+        definitions: expandDateRangeParameterDefinitions(definitions),
+    };
+};
+
+/**
+ * Used values as clients see them: a range's resolved `.start`/`.end` dates
+ * reported once, as the range value `parameters` gave the parameter.
+ */
+export const collapseDateRangeParameterValues = (
+    usedParameters: ParametersValuesMap,
+    parameters: ParametersValuesMap,
+): ParametersValuesMap =>
+    Object.entries(usedParameters).reduce<ParametersValuesMap>(
+        (acc, [key, value]) => {
+            const name = /^(.+)\.(?:start|end)$/.exec(key)?.[1];
+            const range = name === undefined ? undefined : parameters[name];
+            return name !== undefined && isDateRangeParameterValue(range)
+                ? { ...acc, [name]: range }
+                : { ...acc, [key]: value };
+        },
+        {},
+    );

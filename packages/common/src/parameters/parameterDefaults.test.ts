@@ -3,6 +3,7 @@ import {
     getUnreadableDateRangeDefaults,
     isRelativeParameterDefault,
     resolveParameterDefault,
+    resolveParameterDefaultAsPrimitive,
 } from './parameterDefaults';
 
 describe('resolveParameterDefault', () => {
@@ -215,5 +216,52 @@ describe('getUnreadableDateRangeDefaults', () => {
                 date: { label: 'Date', type: 'date', default: 'today' },
             }),
         ).toEqual(['today', 'hours', 'list']);
+    });
+});
+
+describe('date_range defaults', () => {
+    const period = (value: string) => ({
+        label: 'Period',
+        type: 'date_range' as const,
+        default: value,
+    });
+
+    it('resolves a filter-grammar default to a range value', () => {
+        expect(resolveParameterDefault(period('inThePast 14 days'))).toEqual({
+            operator: 'inThePast',
+            values: [14],
+            settings: { unitOfTime: 'days', completed: false },
+        });
+        expect(resolveParameterDefault(period('nonsense'))).toBeUndefined();
+    });
+
+    it('counts relative ranges as relative, custom ranges as fixed', () => {
+        expect(isRelativeParameterDefault(period('inTheCurrent month'))).toBe(
+            true,
+        );
+        expect(
+            isRelativeParameterDefault(
+                period('between 2024-01-01 and 2024-03-31'),
+            ),
+        ).toBe(false);
+    });
+
+    it('shows a resolved range as its two dates', () => {
+        expect(
+            resolveParameterDefaultAsPrimitive(
+                period('inThePast 14 days'),
+                new Date('2026-12-04T10:00:00Z'),
+                'UTC',
+                null,
+            ),
+        ).toBe('2026-11-20 to 2026-12-04');
+        expect(
+            resolveParameterDefaultAsPrimitive(
+                { label: 'As of', type: 'date', default: 'today' },
+                new Date('2026-12-04T10:00:00Z'),
+                'UTC',
+                null,
+            ),
+        ).toBe('2026-12-04');
     });
 });

@@ -2,6 +2,7 @@ import {
     applyDimensionOverrides,
     isChartScheduler,
     isDashboardScheduler,
+    omitDateRangeParameterValues,
     serializeDashboardFiltersForAiContext,
     type AiChartRuntimeOverrides,
     type AiDashboardRuntimeOverrides,
@@ -46,7 +47,9 @@ export const getDashboardRuntimeOverrides = (
     dashboard: DashboardDAO,
     scheduler: SchedulerAndTargets | SendNowScheduler,
 ): AiDashboardRuntimeOverrides => {
-    const parameters = getDeliveryDashboardParameters(dashboard, scheduler);
+    const parameters = omitDateRangeParameterValues(
+        getDeliveryDashboardParameters(dashboard, scheduler),
+    );
     const selectedTabs = getDeliverySelectedTabs(scheduler);
     const activeTab =
         selectedTabs?.length === 1
@@ -69,9 +72,11 @@ export const getDashboardRuntimeOverrides = (
 // delivery data the agent receives already has them applied.
 export const getChartRuntimeOverrides = (
     scheduler: SchedulerAndTargets | SendNowScheduler,
-): AiChartRuntimeOverrides | null =>
-    isChartScheduler(scheduler) &&
-    scheduler.parameters &&
-    Object.keys(scheduler.parameters).length > 0
-        ? { dashboardParameters: scheduler.parameters }
+): AiChartRuntimeOverrides | null => {
+    const parameters = omitDateRangeParameterValues(
+        (isChartScheduler(scheduler) && scheduler.parameters) || {},
+    );
+    return Object.keys(parameters).length > 0
+        ? { dashboardParameters: parameters }
         : null;
+};

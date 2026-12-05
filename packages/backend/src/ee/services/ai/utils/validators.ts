@@ -31,6 +31,7 @@ import {
     getItemId,
     getItemLabelWithoutTableName,
     getParameterOptionValues,
+    getReferencedParameterName,
     isAdditionalMetric,
     isDimension,
     isMetric,
@@ -41,6 +42,7 @@ import {
     nullaryWindowFunctions,
     numberFilterSchema,
     ParameterDefinitions,
+    ParameterError,
     ParametersValuesMap,
     renderFilterRuleSql,
     renderFilterRuleSqlFromField,
@@ -56,6 +58,7 @@ import {
     TransformedCustomMetric,
     UnitOfTime,
     unitOfTimeSupportsToDate,
+    validateDateRangeParameterValues,
     WeekDay,
     WindowFunctionType,
     withLeadingEquals,
@@ -1734,7 +1737,11 @@ export function validateQueryParameters(
         ...projectParameterDefinitions,
         ...getExploreParameterDefinitions(explore),
     };
-    const referenced = new Set(getExploreParameterReferences(explore));
+    const referenced = new Set(
+        getExploreParameterReferences(explore).map((reference) =>
+            getReferencedParameterName(reference, definitions),
+        ),
+    );
     const referencedNames = [...referenced].filter((name) => definitions[name]);
     const referencedNamesText =
         referencedNames.length > 0
@@ -1753,6 +1760,16 @@ export function validateQueryParameters(
                 `Error: parameter "${name}" exists but nothing in explore "${explore.name}" references it — setting it would have no effect. Parameters referenced by this explore: ${referencedNamesText}.`,
             ];
         }
+        try {
+            validateDateRangeParameterValues(
+                { [name]: value },
+                { [name]: definition },
+            );
+        } catch (e) {
+            if (e instanceof ParameterError) return [`Error: ${e.message}`];
+            throw e;
+        }
+        if (definition.type === 'date_range') return [];
         const valueErrors: string[] = [];
         if (Array.isArray(value) && !definition.multiple) {
             valueErrors.push(
