@@ -15,6 +15,7 @@ import { googleDriveIntegration } from './integrations/googleDrive';
 import { hubspotIntegration } from './integrations/hubspot';
 import { linkedInAdsIntegration } from './integrations/linkedInAds';
 import { metaAdsIntegration } from './integrations/metaAds';
+import { microsoftIntegration } from './integrations/microsoft';
 import { mixpanelIntegration } from './integrations/mixpanel';
 import { postHogIntegration } from './integrations/postHog';
 import { pylonIntegration } from './integrations/pylon';
@@ -52,6 +53,7 @@ const LIVE_INTEGRATIONS: {
     [ApiConnectorType.STATSIG]: statsigIntegration,
     [ApiConnectorType.GOOGLE_DRIVE]: googleDriveIntegration,
     [ApiConnectorType.AMAZON_S3]: amazonS3Integration,
+    [ApiConnectorType.MICROSOFT]: microsoftIntegration,
 };
 
 /** Whether the connector is one this server has an integration for. */
