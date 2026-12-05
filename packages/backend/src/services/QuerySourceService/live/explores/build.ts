@@ -49,8 +49,8 @@ import {
 import {
     getLiveSourceCatalog,
     getLiveSourceModels,
+    type LiveSourceExplore,
     type LiveSourceFieldState,
-    type LiveSourceModel,
 } from './source';
 import {
     parseLiveSourceStoredModel,
@@ -324,7 +324,7 @@ const getStoredLiveModel = ({
 }: {
     storedModels: LiveSourceStoredModels;
     catalog: LiveCatalog | undefined;
-    model: LiveSourceModel;
+    model: LiveSourceExplore;
 }) => {
     const saved = Object.hasOwn(storedModels, model.name)
         ? storedModels[model.name]
