@@ -509,16 +509,15 @@ const openManualProjectForm = async (
     warehouse: string,
     projectName: string,
 ) => {
-    const activeJob = page.waitForResponse(
-        '**/api/v1/org/jobs/create-project/active',
-    );
     await page.goto(`/createProject`);
 
     await page.locator('[role="button"]', { hasText: warehouse }).click();
     await page.locator('[role="button"]', { hasText: 'Manually' }).click();
-    await page.getByRole('button', { name: 'I’ve defined them!' }).click();
+    await Promise.all([
+        page.waitForResponse('**/api/v1/org/jobs/create-project/active'),
+        page.getByRole('button', { name: 'I’ve defined them!' }).click(),
+    ]);
 
-    await activeJob;
     const name = page.locator('[name="name"]');
     await expect(name).toBeVisible();
     await name.fill(projectName);
