@@ -1,3 +1,10 @@
+# [3.532.0](https://github.com/lightdash/lightdash/compare/3.531.1...3.532.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** build live source explores from stored YAML over the catalog ([#34167](https://github.com/lightdash/lightdash/issues/34167)) ([cbcc250](https://github.com/lightdash/lightdash/commit/cbcc250a99da22d8102c3b756c9dec0ad3bfe058)), closes [#34191](https://github.com/lightdash/lightdash/issues/34191)
+
 ## [3.531.1](https://github.com/lightdash/lightdash/compare/3.531.0...3.531.1) (2026-12-05)
 
 
