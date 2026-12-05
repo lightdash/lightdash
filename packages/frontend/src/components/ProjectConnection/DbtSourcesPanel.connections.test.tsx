@@ -32,6 +32,11 @@ vi.mock('../../providers/ActiveJob/useActiveJob', () => ({
     default: () => activeJobState,
 }));
 
+const individualCompile = vi.hoisted(() => ({ enabled: true }));
+vi.mock('../../hooks/useIndividualDbtSourceCompileEnabled', () => ({
+    useIndividualDbtSourceCompileEnabled: () => individualCompile.enabled,
+}));
+
 vi.mock('../../hooks/useServerOrClientFeatureFlag', () => ({
     useServerFeatureFlag: () => ({ data: { enabled: true } }),
 }));
@@ -98,7 +103,10 @@ const bindings = {
 
 type Call = { url: string; method: string; body?: string };
 
-const routeApi = (bindError?: unknown) => {
+const routeApi = (
+    bindError?: unknown,
+    currentBindings: typeof bindings = bindings,
+) => {
     mockApi.mockImplementation(async ({ url, method }: Call) => {
         if (url === sourcesUrl && method === 'GET') {
             return [
@@ -107,7 +115,7 @@ const routeApi = (bindError?: unknown) => {
                 summary('finance-source-uuid', 'finance', false),
             ];
         }
-        if (url === bindingsUrl && method === 'GET') return bindings;
+        if (url === bindingsUrl && method === 'GET') return currentBindings;
         if (url.startsWith(`${sourcesUrl}/`) && method === 'GET') {
             const uuid = url.slice(sourcesUrl.length + 1);
             return {
@@ -172,7 +180,49 @@ describe('DbtSourcesPanel connections', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         jobObserver.onSuccess = undefined;
+        individualCompile.enabled = true;
         routeApi();
+    });
+
+    describe('a first source bound to an extra connection', () => {
+        const firstSourceOnFinance = {
+            ...bindings,
+            sources: [
+                {
+                    projectDbtSourceUuid: 'primary-uuid',
+                    warehouseConnectionUuid: 'finance-uuid',
+                },
+                ...bindings.sources,
+            ],
+        };
+
+        it('links the first source to the connection it is bound to', async () => {
+            routeApi(undefined, firstSourceOnFinance);
+            renderPanel('multi');
+
+            const panel = await panelFor('Settings for dbt_project');
+            expect(
+                await within(panel).findByRole('link', {
+                    name: 'Open Finance warehouse on Warehouse connections',
+                }),
+            ).toHaveAttribute(
+                'href',
+                '/generalSettings/projectManagement/project-uuid/dataConnections/warehouse?connection=finance-uuid',
+            );
+        });
+
+        it('links the first source to the original connection with the flag off', async () => {
+            individualCompile.enabled = false;
+            routeApi(undefined, firstSourceOnFinance);
+            renderPanel('multi');
+
+            const panel = await panelFor('Settings for dbt_project');
+            expect(
+                await within(panel).findByRole('link', {
+                    name: 'Open Main warehouse on Warehouse connections',
+                }),
+            ).toBeInTheDocument();
+        });
     });
 
     it('renders the single-project panel with no connection controls and no binding request', async () => {

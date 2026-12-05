@@ -21,6 +21,7 @@ import {
     FilterOperator,
     ForbiddenError,
     JobStatusType,
+    JobType,
     mcpFindCustomChartTypesOutputSchema,
     MergeJoinType,
     NotFoundError,
@@ -5954,6 +5955,42 @@ describe('AiAgentToolsService', () => {
                     'The dbt project sync failed: dbt compile failed: model x; ref not found',
             });
         });
+
+        it.each([
+            { failsRefresh: true, expectedStatus: 'error' },
+            { failsRefresh: false, expectedStatus: 'success' },
+        ])(
+            'returns $expectedStatus when a completed refresh skipped a source (fails refresh $failsRefresh)',
+            async ({ failsRefresh, expectedStatus }) => {
+                const message = 'Source "orders" failed to compile.';
+                const service = makeService({
+                    scheduleCompileProject: vi
+                        .fn()
+                        .mockResolvedValue({ jobUuid: 'job-skipped' }),
+                    jobModel: {
+                        get: vi.fn().mockResolvedValue({
+                            jobType: JobType.COMPILE_PROJECT,
+                            jobStatus: JobStatusType.DONE,
+                            steps: [],
+                            jobResults: {
+                                indexCatalogJobUuid: 'index-job',
+                                skippedSources: [
+                                    { kind: 'source', name: 'orders', message },
+                                ],
+                                skippedSourcesFailRefresh: failsRefresh,
+                            },
+                        }),
+                    },
+                });
+
+                const result = await service
+                    .createRuntime(makeRuntimeContext())
+                    .syncDbtProject({ reason: null });
+
+                expect(result.status).toBe(expectedStatus);
+                if (failsRefresh) expect(result.message).toContain(message);
+            },
+        );
 
         it('falls back to a generic error message when there are no step errors', async () => {
             const get = vi.fn().mockResolvedValue({

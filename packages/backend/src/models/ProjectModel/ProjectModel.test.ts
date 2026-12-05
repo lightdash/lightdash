@@ -3,8 +3,10 @@ import {
     ApiConnectorType,
     AthenaAuthenticationType,
     BigqueryAuthenticationType,
+    boundExploreName,
     CompiledDimension,
     CompiledMetric,
+    ConflictError,
     CreateAthenaCredentials,
     CreateBigqueryCredentials,
     CreateDatabricksCredentials,
@@ -32,6 +34,7 @@ import {
     ProjectMemberRole,
     ServiceAccountScope,
     SpaceMemberRole,
+    UpdateProject,
     USER_MANAGED_EXPLORE_TYPES,
     WarehouseConnectionError,
     WarehouseTypes,
@@ -44,8 +47,10 @@ import { FunctionQueryMatcher } from 'knex-mock-client/types/mock-client';
 import { lightdashConfigMock } from '../../config/lightdashConfig.mock';
 import { DashboardsTableName } from '../../database/entities/dashboards';
 import { DashboardSlugMappingsTableName } from '../../database/entities/dashboardSlugMappings';
+import { DbtSourceRefCatalogsTableName } from '../../database/entities/dbtSourceRefCatalogs';
 import { OrganizationMembershipCustomRolesTableName } from '../../database/entities/organizationMembershipCustomRoles';
 import { OrganizationMembershipsTableName } from '../../database/entities/organizationMemberships';
+import { ProjectDbtSourcesTableName } from '../../database/entities/projectDbtSources';
 import { ProjectGroupAccessTableName } from '../../database/entities/projectGroupAccess';
 import { ProjectGroupAccessCustomRolesTableName } from '../../database/entities/projectGroupAccessCustomRoles';
 import { ProjectMembershipCustomRolesTableName } from '../../database/entities/projectMembershipCustomRoles';
@@ -370,6 +375,712 @@ describe('ProjectModel', () => {
             model.getDbtSourceIdentity(projectUuid),
         ).rejects.toBeInstanceOf(NotFoundError);
     });
+    test('copies only project-level CLI explores into a preview', async () => {
+        const previewUuid = 'preview-project';
+        const upstreamSourceUuid = 'upstream-primary-source';
+        const previewSourceUuid = 'preview-primary-source';
+        const pulledSourceUuid = 'pulled-source';
+        const cachedExplore = {
+            ...exploreWithMetricFilters,
+            dbtModelIdentity: {
+                sourceUuid: upstreamSourceUuid,
+                sourceName: 'core',
+                packageName: 'core',
+                uniqueId: 'model.core.payments',
+                modelName: 'payments',
+            },
+        };
+        const { name, baseTable, tables } = cachedExplore;
+        tracker.on
+            .select(queryMatcher(ProjectTableName, [projectUuid, 1]))
+            .responseOnce([
+                {
+                    dbt_connection_type: DbtProjectType.NONE,
+                    dbt_source_uuid: upstreamSourceUuid,
+                },
+            ]);
+        tracker.on
+            .select(queryMatcher(ProjectTableName, [projectUuid, 1]))
+            .responseOnce([{ dbt_source_uuid: upstreamSourceUuid }]);
+        tracker.on
+            .select(queryMatcher(ProjectTableName, [previewUuid]))
+            .responseOnce([
+                {
+                    dbt_source_uuid: previewSourceUuid,
+                    dbt_source_name: 'preview_core',
+                },
+            ]);
+        tracker.on
+            .select(ProjectDbtSourcesTableName)
+            .response([{ project_dbt_source_uuid: pulledSourceUuid }]);
+        tracker.on.select(DbtSourceRefCatalogsTableName).responseOnce([]);
+        tracker.on.select(CachedExploreTableName).responseOnce([
+            { name, sourceUuid: upstreamSourceUuid, packageName: 'core' },
+            {
+                name: 'pulled',
+                sourceUuid: pulledSourceUuid,
+                packageName: 'pulled',
+            },
+        ]);
+        tracker.on.select(CachedExploreTableName).responseOnce([
+            {
+                name,
+                table_names: Object.keys(tables),
+                explore: cachedExplore,
+            },
+        ]);
+        tracker.on.insert(CachedExploreTableName).responseOnce([]);
+
+        await model.copyProjectCliExploresToPreview(projectUuid, previewUuid);
+
+        expect(tracker.history.select.at(-1)?.bindings).toEqual([
+            projectUuid,
+            [name],
+        ]);
+        expect(tracker.history.insert[0].bindings).toEqual([
+            JSON.stringify({
+                ...cachedExplore,
+                dbtModelIdentity: {
+                    ...cachedExplore.dbtModelIdentity,
+                    sourceUuid: previewSourceUuid,
+                    sourceName: 'preview_core',
+                },
+                tables: {
+                    ...tables,
+                    [baseTable]: {
+                        ...tables[baseTable],
+                        dbtSourceUuid: previewSourceUuid,
+                        dbtSourceName: 'preview_core',
+                    },
+                },
+            }),
+            name,
+            previewUuid,
+            Object.keys(tables),
+        ]);
+    });
+    describe('hasPrimaryExploreNameAllocations', () => {
+        test('reads the explore names that the first source owns', async () => {
+            tracker.on
+                .select('explore_name_allocations')
+                .response([{ name: 'customers' }]);
+
+            await expect(
+                model.hasPrimaryExploreNameAllocations(projectUuid),
+            ).resolves.toBe(true);
+            const [query] = tracker.history.select;
+            expect(query.sql).toContain('"source_key" = ');
+            expect(query.sql).toContain('"is_reserved" = ');
+            expect(query.bindings).toEqual(
+                expect.arrayContaining([projectUuid, 'primary', false]),
+            );
+        });
+
+        test('is false when the first source owns no explore names', async () => {
+            tracker.on.select('explore_name_allocations').response([]);
+
+            await expect(
+                model.hasPrimaryExploreNameAllocations(projectUuid),
+            ).resolves.toBe(false);
+        });
+    });
+    describe('getPlainPrimaryExploreModelNames', () => {
+        const savedName = (
+            name: string,
+            overrides: Partial<{
+                source_key: string;
+                model_name: string;
+                is_reserved: boolean;
+            }> = {},
+        ) => ({
+            name,
+            source_key: 'primary',
+            model_name: name,
+            is_reserved: false,
+            ...overrides,
+        });
+
+        test('returns the models when the first source owns every saved name under its model name', async () => {
+            tracker.on
+                .select('explore_name_allocations')
+                .response([savedName('orders'), savedName('customers')]);
+
+            await expect(
+                model.getPlainPrimaryExploreModelNames(projectUuid),
+            ).resolves.toEqual(new Set(['orders', 'customers']));
+            const [query] = tracker.history.select;
+            expect(query.bindings).toEqual([projectUuid]);
+        });
+
+        test('returns a long model name saved under its bounded name', async () => {
+            const longModelName = 'm'.repeat(300);
+            tracker.on.select('explore_name_allocations').response([
+                savedName(boundExploreName(longModelName), {
+                    model_name: longModelName,
+                }),
+            ]);
+
+            await expect(
+                model.getPlainPrimaryExploreModelNames(projectUuid),
+            ).resolves.toEqual(new Set([longModelName]));
+        });
+
+        test.each([
+            [
+                'a name of another source',
+                savedName('orders', { source_key: 'other-source' }),
+            ],
+            [
+                'a name with the source name',
+                savedName('dbt_project__orders', { model_name: 'orders' }),
+            ],
+            [
+                'a reserved name',
+                savedName('orders', {
+                    source_key: '__reserved__',
+                    is_reserved: true,
+                }),
+            ],
+        ])('returns null when the project keeps %s', async (_label, row) => {
+            tracker.on
+                .select('explore_name_allocations')
+                .response([savedName('customers'), row]);
+
+            await expect(
+                model.getPlainPrimaryExploreModelNames(projectUuid),
+            ).resolves.toBeNull();
+        });
+    });
+    describe('getDeploySourcePresence', () => {
+        test.each([
+            ['github', 'first_source_with_dbt_connection'],
+            ['none', 'first_source_without_dbt_connection'],
+        ])(
+            'reads the first source from the project row (%s)',
+            async (dbtConnectionType, presence) => {
+                tracker.on.select(ProjectTableName).response([
+                    {
+                        dbt_source_uuid: 'first',
+                        dbt_connection_type: dbtConnectionType,
+                    },
+                ]);
+
+                await expect(
+                    model.getDeploySourcePresence(projectUuid, 'first'),
+                ).resolves.toBe(presence);
+                expect(tracker.history.select).toHaveLength(1);
+            },
+        );
+
+        test('takes the project uuid as the first source when the project row has no source uuid', async () => {
+            tracker.on
+                .select(ProjectTableName)
+                .response([
+                    { dbt_source_uuid: null, dbt_connection_type: 'github' },
+                ]);
+
+            await expect(
+                model.getDeploySourcePresence(projectUuid, projectUuid),
+            ).resolves.toBe('first_source_with_dbt_connection');
+        });
+
+        test.each([
+            [[{ project_dbt_source_uuid: 'finance' }], 'other_source'],
+            [[], 'missing'],
+        ])('reads another source from its own row', async (rows, presence) => {
+            tracker.on
+                .select(ProjectTableName)
+                .response([
+                    { dbt_source_uuid: 'first', dbt_connection_type: 'github' },
+                ]);
+            tracker.on
+                .select(
+                    queryMatcher('project_dbt_sources', [
+                        projectUuid,
+                        'finance',
+                        false,
+                        1,
+                    ]),
+                )
+                .response(rows);
+
+            await expect(
+                model.getDeploySourcePresence(projectUuid, 'finance'),
+            ).resolves.toBe(presence);
+        });
+
+        test('returns missing when the project is gone', async () => {
+            tracker.on.select(ProjectTableName).response([]);
+
+            await expect(
+                model.getDeploySourcePresence(projectUuid, 'first'),
+            ).resolves.toBe('missing');
+        });
+    });
+
+    describe('primary dbt source binding', () => {
+        test('reads the binding from the primary row when it is a non-original connection', async () => {
+            tracker.on
+                .select(
+                    queryMatcher('project_dbt_sources', [
+                        projectUuid,
+                        true,
+                        false,
+                        1,
+                    ]),
+                )
+                .response([{ warehouse_connection_uuid: 'extra-connection' }]);
+
+            await expect(
+                model.getPrimaryDbtSourceBinding(projectUuid),
+            ).resolves.toBe('extra-connection');
+            const [query] = tracker.history.select;
+            expect(query.sql).toContain(
+                'inner join "warehouse_connections" on "warehouse_connections"."project_uuid" = "project_dbt_sources"."project_uuid" and "warehouse_connections"."warehouse_connection_uuid" = "project_dbt_sources"."warehouse_connection_uuid"',
+            );
+            expect(query.sql).toContain(
+                '"project_dbt_sources"."is_primary" = ',
+            );
+            expect(query.sql).toContain(
+                '"warehouse_connections"."is_original" = ',
+            );
+        });
+
+        test('returns null when the primary row is missing, unbound or on the original connection', async () => {
+            tracker.on.select('project_dbt_sources').response([]);
+
+            await expect(
+                model.getPrimaryDbtSourceBinding(projectUuid),
+            ).resolves.toBeNull();
+        });
+
+        test('renames the primary row with the project', async () => {
+            tracker.on.update(ProjectTableName).response([projectUuid]);
+            tracker.on.update('project_dbt_sources').response(1);
+
+            await model.updateDbtSourceName(projectUuid, 'Core models');
+
+            expect(tracker.history.update).toHaveLength(2);
+            expect(tracker.history.update[1].sql).toContain('"is_primary" = ');
+            expect(tracker.history.update[1].bindings).toEqual([
+                'Core models',
+                expect.any(Date),
+                projectUuid,
+                true,
+            ]);
+        });
+    });
+    describe('runInDbtSourceWriteLock', () => {
+        const sourceWriteLock = (query: RawQuery) =>
+            query.sql.includes('pg_advisory_xact_lock');
+
+        test('waits for the source write lock of the project in one transaction before the writes run', async () => {
+            tracker.on.select(sourceWriteLock).response({ rows: [{}] });
+            const order: string[] = [];
+
+            const result = await model.runInDbtSourceWriteLock(
+                projectUuid,
+                async () => {
+                    order.push(
+                        `writes after ${tracker.history.select.length} lock query`,
+                    );
+                    return 'written';
+                },
+            );
+
+            expect(result).toBe('written');
+            expect(order).toEqual(['writes after 1 lock query']);
+            expect(tracker.history.transactions).toHaveLength(1);
+            expect(tracker.history.select).toHaveLength(1);
+            expect(tracker.history.select[0].sql).toBe(
+                'SELECT pg_advisory_xact_lock(6, project_id) FROM "projects" WHERE project_uuid = $1',
+            );
+            expect(tracker.history.select[0].bindings).toEqual([projectUuid]);
+            expect(tracker.history.select[0].sql).not.toContain('try');
+        });
+
+        test('returns the error of the writes', async () => {
+            tracker.on.select(sourceWriteLock).response({ rows: [{}] });
+
+            await expect(
+                model.runInDbtSourceWriteLock(projectUuid, async () => {
+                    throw new NotFoundError('Cannot find dbt source');
+                }),
+            ).rejects.toThrow(new NotFoundError('Cannot find dbt source'));
+        });
+    });
+    describe("a project update and the copy of the first source's dbt connection", () => {
+        const table = (name: string) => (query: RawQuery) =>
+            query.sql.includes(`"${name}"`);
+        const isProjectSave = (query: RawQuery) =>
+            table(ProjectTableName)(query) && query.sql.includes('"name"');
+        const saved = (
+            dbtConnection: UpdateProject['dbtConnection'],
+            warehouseType: WarehouseTypes,
+        ): UpdateProject => ({
+            name: expectedProject.name,
+            dbtConnection,
+            dbtVersion: expectedProject.dbtVersion,
+            warehouseConnection: {
+                type: warehouseType,
+            } as CreateWarehouseCredentials,
+        });
+        const githubConnection: DbtGithubProjectConfig = {
+            type: DbtProjectType.GITHUB,
+            authorization_method: 'personal_access_token',
+            personal_access_token: 'new-token',
+            repository: 'acme/analytics',
+            branch: 'main',
+            project_sub_path: '/',
+        };
+        const primaryRowWrites = () =>
+            tracker.history.all.filter(
+                (query) =>
+                    table('project_dbt_sources')(query) &&
+                    query.method !== 'select',
+            );
+
+        beforeEach(() => {
+            vi.spyOn(
+                model,
+                'getWarehouseCredentialsForProject',
+            ).mockRejectedValue(new NotFoundError('No warehouse credentials'));
+            tracker.on.update(isProjectSave).response([{ project_id: 1 }]);
+            tracker.on.update(table('project_dbt_sources')).response(1);
+            tracker.on.delete(table('project_dbt_sources')).response(1);
+            tracker.on
+                .select(table('warehouse_connections'))
+                .response({ warehouse_type: WarehouseTypes.SNOWFLAKE });
+            tracker.on
+                .select(table('warehouse_credentials'))
+                .response({ warehouse_type: WarehouseTypes.SNOWFLAKE });
+            tracker.on.insert(table('warehouse_credentials')).response([]);
+        });
+
+        test('deletes the copy and keeps every explore when the update sets the dbt connection to "none"', async () => {
+            await model.update(
+                projectUuid,
+                saved({ type: DbtProjectType.NONE }, WarehouseTypes.SNOWFLAKE),
+                null,
+            );
+
+            expect(tracker.history.transactions).toHaveLength(1);
+            expect(tracker.history.transactions[0].state).toBe('committed');
+            expect(
+                primaryRowWrites().map(({ sql, bindings }) => ({
+                    sql,
+                    bindings,
+                })),
+            ).toEqual([
+                {
+                    sql: 'delete from "project_dbt_sources" where "project_uuid" = $1 and "is_primary" = $2',
+                    bindings: [projectUuid, true],
+                },
+            ]);
+            expect(
+                tracker.history.transactions[0].queries.includes(
+                    primaryRowWrites()[0],
+                ),
+            ).toBe(true);
+            expect(
+                tracker.history.delete.filter(
+                    (query) => !table('project_dbt_sources')(query),
+                ),
+            ).toEqual([]);
+            expect(
+                tracker.history.select.some((query) =>
+                    query.sql.includes('pg_try_advisory_xact_lock'),
+                ),
+            ).toBe(false);
+        });
+
+        test('writes the saved dbt connection into the copy in the same transaction', async () => {
+            await model.update(
+                projectUuid,
+                saved(githubConnection, WarehouseTypes.SNOWFLAKE),
+                null,
+            );
+
+            expect(tracker.history.transactions[0].state).toBe('committed');
+            expect(encryptionUtilMock.encrypt).toHaveBeenCalledWith(
+                JSON.stringify(githubConnection),
+            );
+            expect(
+                primaryRowWrites().map(({ sql, bindings }) => ({
+                    sql,
+                    bindings,
+                })),
+            ).toEqual([
+                {
+                    sql: 'update "project_dbt_sources" set "dbt_connection_type" = $1, "dbt_connection" = $2, "updated_at" = $3 where "project_uuid" = $4 and "is_primary" = $5',
+                    bindings: [
+                        DbtProjectType.GITHUB,
+                        Buffer.from('encrypted'),
+                        expect.any(Date),
+                        projectUuid,
+                        true,
+                    ],
+                },
+            ]);
+            expect(
+                tracker.history.transactions[0].queries.includes(
+                    primaryRowWrites()[0],
+                ),
+            ).toBe(true);
+        });
+
+        test('leaves the copy unchanged when the save is refused', async () => {
+            await expect(
+                model.update(
+                    projectUuid,
+                    saved(githubConnection, WarehouseTypes.POSTGRES),
+                    null,
+                ),
+            ).rejects.toThrow(ConflictError);
+
+            expect(tracker.history.transactions).toHaveLength(1);
+            expect(tracker.history.transactions[0].state).toBe('rolled back');
+            expect(primaryRowWrites()).toHaveLength(1);
+            expect(
+                tracker.history.transactions[0].queries.includes(
+                    primaryRowWrites()[0],
+                ),
+            ).toBe(true);
+        });
+    });
+
+    describe('removeDbtSourceAndItsExplores', () => {
+        const firstSourceUuid = 'first-source';
+        const marketingSourceUuid = 'marketing-source';
+        const table = (name: string) => (query: RawQuery) =>
+            query.sql.includes(`"${name}"`);
+        const cachedRow = (
+            name: string,
+            sourceUuid: string | null,
+            packageName: string | null = null,
+        ) => ({ name, sourceUuid, packageName });
+
+        const compileLock = (query: RawQuery) =>
+            query.sql.includes('pg_try_advisory_xact_lock');
+
+        beforeEach(() => {
+            tracker.on
+                .select(compileLock)
+                .response({ rows: [{ locked: true }] });
+            tracker.on.insert(table('cached_explores')).response([]);
+            tracker.on.select(table('cached_explores')).response([{}]);
+            tracker.on
+                .select(table(ProjectTableName))
+                .response([{ dbt_source_uuid: firstSourceUuid }]);
+            tracker.on
+                .select(table('project_dbt_sources'))
+                .response([{ project_dbt_source_uuid: marketingSourceUuid }]);
+            tracker.on.select(table('dbt_source_ref_catalogs')).response([]);
+            tracker.on
+                .select(table(CachedExploreTableName))
+                .response([
+                    cachedRow('orders', firstSourceUuid, 'core'),
+                    cachedRow('legacy_orders', null),
+                    cachedRow('campaigns', marketingSourceUuid, 'marketing'),
+                ]);
+            tracker.on.update(table(ProjectTableName)).response(1);
+            tracker.on.delete(table('project_dbt_sources')).response(1);
+            tracker.on.delete(table(CachedExploreTableName)).response(2);
+            tracker.on.delete(table('explore_name_allocations')).response(1);
+            tracker.on.delete(table('dbt_source_ref_catalogs')).response(1);
+            tracker.on
+                .delete(table(ProjectMergedManifestsTableName))
+                .response(1);
+        });
+
+        const deleted = (name: string) =>
+            tracker.history.delete.find((query) => table(name)(query));
+
+        test("removes the project's own source, its explores and its names in one transaction", async () => {
+            await model.removeDbtSourceAndItsExplores(
+                projectUuid,
+                firstSourceUuid,
+                'project',
+            );
+
+            expect(tracker.history.transactions).toHaveLength(1);
+            expect(tracker.history.update).toHaveLength(1);
+            expect(tracker.history.update[0].sql).toBe(
+                'update "projects" set "dbt_connection_type" = $1, "dbt_connection" = $2 where "project_uuid" = $3',
+            );
+            expect(tracker.history.update[0].bindings).toEqual([
+                DbtProjectType.NONE,
+                Buffer.from('encrypted'),
+                projectUuid,
+            ]);
+            expect(encryptionUtilMock.encrypt).toHaveBeenCalledWith(
+                JSON.stringify({ type: DbtProjectType.NONE }),
+            );
+            expect(deleted('project_dbt_sources')?.sql).toBe(
+                'delete from "project_dbt_sources" where "project_uuid" = $1 and "is_primary" = $2',
+            );
+            expect(deleted('project_dbt_sources')?.bindings).toEqual([
+                projectUuid,
+                true,
+            ]);
+            expect(deleted(CachedExploreTableName)?.sql).toBe(
+                `delete from "cached_explore" where "project_uuid" = $1 and name = ANY($2) and NOT (COALESCE(explore->>'type', '') = ANY($3))`,
+            );
+            expect(deleted(CachedExploreTableName)?.bindings).toEqual([
+                projectUuid,
+                ['orders', 'legacy_orders'],
+                [...USER_MANAGED_EXPLORE_TYPES],
+            ]);
+            expect(deleted('explore_name_allocations')).toBeUndefined();
+            expect(deleted('dbt_source_ref_catalogs')?.bindings).toEqual([
+                projectUuid,
+                firstSourceUuid,
+            ]);
+            expect(deleted(ProjectMergedManifestsTableName)?.bindings).toEqual([
+                projectUuid,
+            ]);
+        });
+
+        test.each(['project', 'additional'] as const)(
+            'refuses to remove a %s source while a compile of the project is running',
+            async (source) => {
+                tracker.reset();
+                tracker.on
+                    .select(compileLock)
+                    .response({ rows: [{ locked: false }] });
+
+                await expect(
+                    model.removeDbtSourceAndItsExplores(
+                        projectUuid,
+                        source === 'project'
+                            ? firstSourceUuid
+                            : marketingSourceUuid,
+                        source,
+                    ),
+                ).rejects.toThrow(
+                    new ConflictError(
+                        'A compile of this project is running. Try again when it ends.',
+                    ),
+                );
+                expect(tracker.history.select[0].sql).toBe(
+                    'SELECT pg_try_advisory_xact_lock(1, project_id) AS locked FROM "projects" WHERE project_uuid = $1',
+                );
+                expect(tracker.history.select[0].bindings).toEqual([
+                    projectUuid,
+                ]);
+                expect(tracker.history.update).toHaveLength(0);
+                expect(tracker.history.delete).toHaveLength(0);
+            },
+        );
+
+        test('removes an additional source and only its explores', async () => {
+            await model.removeDbtSourceAndItsExplores(
+                projectUuid,
+                marketingSourceUuid,
+                'additional',
+            );
+
+            expect(tracker.history.update).toHaveLength(0);
+            expect(deleted('project_dbt_sources')?.sql).toBe(
+                'delete from "project_dbt_sources" where "project_uuid" = $1 and "project_dbt_source_uuid" = $2 and "is_primary" = $3',
+            );
+            expect(deleted('project_dbt_sources')?.bindings).toEqual([
+                projectUuid,
+                marketingSourceUuid,
+                false,
+            ]);
+            expect(deleted(CachedExploreTableName)?.bindings).toEqual([
+                projectUuid,
+                ['campaigns'],
+                [...USER_MANAGED_EXPLORE_TYPES],
+            ]);
+            expect(deleted('explore_name_allocations')?.bindings).toEqual([
+                projectUuid,
+                marketingSourceUuid,
+            ]);
+            expect(deleted('dbt_source_ref_catalogs')?.bindings).toEqual([
+                projectUuid,
+                marketingSourceUuid,
+            ]);
+        });
+
+        test.each([
+            { requested: firstSourceUuid, count: 2 },
+            { requested: marketingSourceUuid, count: 1 },
+        ])(
+            'counts the explores with no source as the explores of the project itself: $requested',
+            async ({ requested, count }) => {
+                await expect(
+                    model.countCachedExploresForDbtSource(
+                        projectUuid,
+                        requested,
+                    ),
+                ).resolves.toBe(count);
+            },
+        );
+
+        test("does not count an error explore that carries no source as the project's own", async () => {
+            tracker.reset();
+            tracker.on
+                .select(table(ProjectTableName))
+                .response([{ dbt_source_uuid: firstSourceUuid }]);
+            tracker.on
+                .select(table('project_dbt_sources'))
+                .response([{ project_dbt_source_uuid: marketingSourceUuid }]);
+            tracker.on.select(table('dbt_source_ref_catalogs')).response([]);
+            tracker.on
+                .select(table(CachedExploreTableName))
+                .response([
+                    cachedRow('orders', firstSourceUuid, 'core'),
+                    cachedRow('legacy_orders', null),
+                    { ...cachedRow('broken_orders', null), isError: true },
+                ]);
+
+            await expect(
+                model.countCachedExploresForDbtSource(
+                    projectUuid,
+                    firstSourceUuid,
+                ),
+            ).resolves.toBe(2);
+            expect(
+                tracker.history.select.find((query) =>
+                    table(CachedExploreTableName)(query),
+                )?.sql,
+            ).toContain(`explore->'errors' IS NOT NULL AS "isError"`);
+        });
+
+        test('deletes nothing when the additional source is not in the project', async () => {
+            tracker.reset();
+            tracker.on
+                .select(compileLock)
+                .response({ rows: [{ locked: true }] });
+            tracker.on.insert(table('cached_explores')).response([]);
+            tracker.on.select(table('cached_explores')).response([{}]);
+            tracker.on
+                .select(table(ProjectTableName))
+                .response([{ dbt_source_uuid: firstSourceUuid }]);
+            tracker.on.select(table('project_dbt_sources')).response([]);
+            tracker.on.select(table('dbt_source_ref_catalogs')).response([]);
+            tracker.on
+                .select(table(CachedExploreTableName))
+                .response([cachedRow('campaigns', 'other-project-source')]);
+            tracker.on.delete(table('project_dbt_sources')).response(0);
+
+            await expect(
+                model.removeDbtSourceAndItsExplores(
+                    projectUuid,
+                    'other-project-source',
+                    'additional',
+                ),
+            ).rejects.toThrow(NotFoundError);
+            expect(tracker.history.delete).toHaveLength(1);
+            expect(tracker.history.delete[0].bindings).toEqual([
+                projectUuid,
+                'other-project-source',
+                false,
+            ]);
+        });
+    });
     describe('dbt source warehouse bindings', () => {
         const primarySourceUuid = 'primary-source';
         const extraConnectionUuid = 'bigquery-connection';
@@ -389,11 +1100,15 @@ describe('ProjectModel', () => {
         ])(
             'resolves the warehouse type for %s from metadata',
             async (sourceUuid, warehouseConnectionUuid, warehouseType) => {
+                vi.spyOn(model, 'getPrimaryDbtSourceBinding').mockResolvedValue(
+                    null,
+                );
                 tracker.on
                     .select(
                         queryMatcher('project_dbt_sources', [
                             projectUuid,
                             sourceUuid,
+                            false,
                             1,
                         ]),
                     )
@@ -437,6 +1152,7 @@ describe('ProjectModel', () => {
                     queryMatcher('project_dbt_sources', [
                         projectUuid,
                         'unknown-source',
+                        false,
                         1,
                     ]),
                 )
@@ -460,11 +1176,15 @@ describe('ProjectModel', () => {
         ])(
             'keeps deploy start of week bound to the warehouse for %s',
             async (sourceUuid, warehouseConnectionUuid) => {
+                vi.spyOn(model, 'getPrimaryDbtSourceBinding').mockResolvedValue(
+                    null,
+                );
                 tracker.on
                     .select(
                         queryMatcher('project_dbt_sources', [
                             projectUuid,
                             sourceUuid,
+                            false,
                             1,
                         ]),
                     )
@@ -1678,6 +2398,9 @@ describe('ProjectModel', () => {
             .update(({ sql }) => sql.includes('projects'))
             .response([{ project_id: 1 }]);
         tracker.on
+            .update(({ sql }) => sql.includes('project_dbt_sources'))
+            .response(0);
+        tracker.on
             .select(({ sql }) => sql.includes('warehouse_connections'))
             .response(undefined);
         tracker.on.select('warehouse_credentials').response(undefined);
@@ -1712,6 +2435,9 @@ describe('ProjectModel', () => {
         tracker.on
             .update(({ sql }) => sql.includes('projects'))
             .response([{ project_id: 1 }]);
+        tracker.on
+            .update(({ sql }) => sql.includes('project_dbt_sources'))
+            .response(0);
         tracker.on
             .select(({ sql }) => sql.includes('warehouse_connections'))
             .response(undefined);
@@ -2843,6 +3569,25 @@ describe('ProjectModel', () => {
             expect(consumed).toBe(true);
         });
 
+        test('returns the name of every explore of the project after the save', async () => {
+            oneRowChunks();
+            mockStagedCacheQueries({
+                getUserManagedExplores: () => [
+                    { explore: { name: 'custom_view', label: 'view' } },
+                ],
+            });
+
+            const saved = await model.saveExploreStreamToCache(
+                projectUuid,
+                stream([exploreWithMetricFilters]),
+            );
+
+            expect(saved.exploreNames).toEqual([
+                exploreWithMetricFilters.name,
+                'custom_view',
+            ]);
+        });
+
         test('locks the project before the exact staged name set and promotion', async () => {
             oneRowChunks();
             mockStagedCacheQueries();
@@ -2945,6 +3690,11 @@ describe('ProjectModel', () => {
                     stream([incomingOverride, incoming]),
                 ),
             ).resolves.toEqual({
+                exploreNames: [
+                    'managed_override',
+                    'incoming',
+                    'managed_append',
+                ],
                 cachedExploreUuids: [
                     'managed_override-incoming',
                     'incoming-incoming',
@@ -3002,6 +3752,7 @@ describe('ProjectModel', () => {
                     stream([first, second, other, third]),
                 ),
             ).resolves.toEqual({
+                exploreNames: ['duplicate', 'other'],
                 cachedExploreUuids: ['duplicate-second', 'other-other'],
             });
             expect(stagedRows.get('duplicate')?.label).toBe('third');

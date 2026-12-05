@@ -212,6 +212,30 @@ describe('buildRealProject', () => {
         ]);
     });
 
+    it.each([
+        ['model_sources', 'From its model sources'],
+        ['cli_only', 'Deployed from the CLI'],
+    ] as const)(
+        'names where the models of a project with no dbt connection come from (%s)',
+        (compileState, origin) => {
+            const project = buildRealProject({
+                project: {
+                    ...lightdashProject,
+                    dbtConnection: { type: DbtProjectType.NONE },
+                } as LightdashProject,
+                explores: [summary('orders')],
+                externalSources: [],
+                liveConnections: [],
+                compileState,
+                ...exposureSettings,
+            });
+            expect(project.sources[0]).toMatchObject({
+                kind: 'modelled',
+                origin,
+            });
+        },
+    );
+
     it('leaves out pre-aggregates', () => {
         expect(
             everything.explores.some(({ name }) => name === 'orders_rollup'),

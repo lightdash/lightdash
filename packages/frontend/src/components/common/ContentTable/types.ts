@@ -258,6 +258,10 @@ export type ContentTableOptions<TData extends RowData> = {
     renderBottomToolbar?: (props: {
         table: ContentTableInstance<TData>;
     }) => ReactNode;
+    renderDetailPanel?: (props: {
+        row: Row<TData>;
+        table: ContentTableInstance<TData>;
+    }) => ReactNode;
     renderEmptyRowsFallback?: (props: {
         table: ContentTableInstance<TData>;
     }) => ReactNode;

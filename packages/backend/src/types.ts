@@ -17,6 +17,7 @@ export type TrackingParams = {
 
 export type DbtManifestFetchOptions = {
     signal?: AbortSignal;
+    allowLightdashYaml?: boolean;
 };
 
 export type DbtManifestFetchTimings = {
@@ -25,8 +26,14 @@ export type DbtManifestFetchTimings = {
     manifestMs: number;
 };
 
+export type SourceProjectFiles = {
+    lightdashProjectConfig: LightdashProjectConfig;
+    projectContext: ProjectContextEntry[];
+};
+
 export type DbtManifestFetchResult = DbtRpcGetManifestResults & {
     timings: DbtManifestFetchTimings;
+    projectFiles?: SourceProjectFiles;
 };
 
 export type DbtSourcePreparation = {
@@ -69,7 +76,10 @@ export interface ProjectAdapter {
         options?: DbtManifestFetchOptions,
     ): Promise<DbtManifestFetchResult>;
 
-    test(options?: { signal?: AbortSignal }): Promise<void>;
+    test(options?: {
+        signal?: AbortSignal;
+        compilesWithOtherSources?: boolean;
+    }): Promise<void>;
 
     releaseDisk(options?: { keepProject?: boolean }): Promise<void>;
 

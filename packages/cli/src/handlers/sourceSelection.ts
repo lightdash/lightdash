@@ -1,5 +1,6 @@
 import {
     AuthorizationError,
+    DbtProjectType,
     ParameterError,
     type ApiProjectDbtSourcesResponse,
     type ProjectDbtSourceSummary,
@@ -34,6 +35,12 @@ export const getProjectSources = async (
         url: `/api/v1/projects/${projectUuid}/dbt-sources`,
         body: undefined,
     });
+
+export const serverRefreshesSources = (
+    sources: Pick<ProjectDbtSourceSummary, 'isPrimary' | 'type'>[],
+): boolean =>
+    !sources.some((source) => source.isPrimary) &&
+    sources.some((source) => source.type !== DbtProjectType.NONE);
 
 export const resolveProjectSourceUuid = async (
     projectUuid: string,

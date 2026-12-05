@@ -707,6 +707,694 @@ login with `AUTH_GOOGLE_INCLUDE_BIGQUERY_SCOPE` does not request it, because the
 organization is unknown at login. Disabling the flag stops new requests for the
 scope; it does not revoke tokens already granted.
 
+## Individual dbt source compile
+
+`individual-dbt-source-compile` is a proof of concept. It is off by default on
+Cloud and self-hosted; organisation scope; no handler.
+
+It applies only to a project that has more than one dbt source. With the flag
+off, the backend merges the manifests of the sources on a warehouse connection
+and compiles the explores from the merged manifest. With the flag on, the
+backend compiles each source from its own manifest and merges the explores.
+
+A join to a model in another source still resolves. The other source's model
+is read as a join target and is not compiled as an explore of the joining
+source. The warehouse types for all sources on a connection are still looked up
+together, so the catalog cache is unchanged.
+
+With the flag on, a join that names a model without a source name uses one
+model, in this order:
+
+1. The model with that name in the source of the joining model.
+2. Otherwise, the model whose explore has the plain name, without a source
+   name. The saved explore names decide which model that is. The project can
+   still hold the plain name when it has no dbt connection of its own.
+   When no model has the plain name yet and two sources have a model with that
+   name, the join is skipped as ambiguous, because neither explore gets the
+   plain name.
+3. A model that does not have the plain name is reached only by its source
+   name: `<source name>__<model name>`.
+
+When another source also has a model with that name, the explore gets a warning.
+The warning says which source the join uses and which name reaches the other
+model. A source that is added later does not change the join. When the source of
+the joined model fails, the join is skipped with "source ... inventory is
+unavailable". When the source that has the plain name still compiles but no
+longer has the model, the join is skipped with "the model is not available in
+this project". The join never moves to another model with the same name.
+
+That refresh also deletes the saved plain name, and so does the removal of the
+source. After that, no model has the plain name. A bare name never reaches a
+model of another source whose saved explore name has a source name. When a
+model with that name has such a saved name, the join is skipped. The warning
+lists the names to use, such as `erp__customers`. A model always keeps its
+saved name, so it does not get the plain name later, also when it is the only
+model with that name. The bare join stays skipped until you change it to a name
+in the list. A model with no saved name yet and a model in the source of the
+joining model are found as before. With the flag off, nothing changes.
+
+When a join is skipped because the source of the joined model failed in this
+refresh, and the project has a saved explore of the same name that has that
+join, the refresh keeps the saved explore, whole, instead of the new one. This
+is also true when the explore has other joins that still work. The refresh
+result gets a warning that names the explore, the join and the failed source,
+and says that the explore is from the last successful refresh. The kept
+explore and its pre-aggregate explores are saved in the same way as the
+explores of the failed source. The kept explore also gets a warning of its own,
+so the Explore page shows it as out of date. The warning gives the time of the
+first refresh that kept the explore, and later refreshes that keep it again
+keep that time. While the source fails, an edit to the model of the kept
+explore does not show, with two exceptions. First, the refresh keeps the saved
+explore only when the rules that limit who reads it and which rows they read
+are the same in the saved explore and in the new compile. These rules are, for
+each table of both explores: the required attributes and any attributes of the
+table and of each of its dimensions and metrics, the SQL filter, the required
+and default filters, the SQL of the table, and the SQL of a field or a join
+condition that reads a user attribute. Second, the refresh keeps the saved
+explore only when the new compile runs on the warehouse connection of the
+saved explore. In both cases the refresh uses the new explore without the
+join, and a warning on the explore and in the refresh result says which rule
+or the connection changed. The first refresh after the source compiles
+again compiles the explore as usual. When no saved explore has the name, or
+the saved explore does not have the join, the refresh uses the new explore
+without the join. The saved join must have the same alias, the same model and
+the same source as the skipped join. An edited join does not bring back the
+saved explore. When the refresh skips a source because Lightdash cannot read
+its stored connection, that source counts as a source that failed. A saved
+explore keeps the join only when it records the
+source of the joined table, so an explore saved before Lightdash recorded
+sources is not kept. A source that Lightdash does not read, such as a CLI
+source or the project's own source when the project has no dbt connection,
+does not fail: a join to it is skipped and no explore is kept. A connection
+that fails counts as a failure of each of its sources. A saved explore never
+has a join across connections, so no explore is kept for that join. With the
+flag off, no explore is kept for a skipped join.
+
+While a
+source fails or is a CLI source, a bare name with no plain name owner is
+skipped. The warning names the sources whose models Lightdash cannot read and,
+when a source that Lightdash reads has a model with the name, the names to use.
+A join to `<source name>__<model name>` of a source that Lightdash reads but
+that has no such model says that the model is not available. When the
+joined model is on another warehouse connection, the join is skipped with "Joins
+across connections are not supported", also for a join with a source name. With
+the flag off, a model name that two sources use is ambiguous, and the join is
+skipped.
+
+With the flag on, every source gives its source name to its models and seeds,
+including when it is alone on its warehouse connection. A join to a seed in
+the same source still works when another source cannot be read. A model name
+that another source uses then gets the explore name
+`<source name>__<model name>`. An explore name that is already saved does not
+change.
+
+When a refresh cannot give a model its `<source name>__<model name>` name,
+because another source already holds it, the model becomes the error explore
+`<source name>__<model name>__conflict`. A model that joins it also becomes an
+error explore. These error explores belong to the source that has the model. A
+CLI deploy to another source keeps them and does not refuse because of them.
+The removal of the source deletes them. The error tells you to rename the
+source, package or model, then refresh the project. With the flag off, these
+error explores belong to no source and the error tells you to deploy again.
+
+With the flag on, every error explore that a refresh makes carries the source of
+its model, on the single-connection path and the multi-connection path. An
+error explore that was saved with no source belongs to no source. It is not an
+explore of the first source, so a refresh does not keep it for a skipped source
+and does not refuse a model of the same name. The next refresh replaces it.
+
+The "Refresh dbt" and "Test & deploy" compiles read the flag for the requesting
+user and the project's organisation, on the single-connection path and the
+multi-connection path. User and organisation Console overrides apply. A change
+applies to the next compile; it does not rewrite cached explores. Each compile
+logs `dbt.compile.strategy` with the strategy it used.
+
+Both strategies still build the merged manifest. It is saved as the project's
+merged manifest artifact, and it still rejects two sources that define the same
+dbt unique ID. With the flag on, a successful refresh clears the original
+connection's artifact when no source is assigned to that connection. It keeps
+the artifact when the assigned sources fail to compile.
+
+A skipped source gets a warning that names the source on its first line and
+gives the reason on the next line: the git error, the dbt error, or the
+Lightdash YAML file and what is wrong in it. The reason leaves out credentials
+and is cut after 500 characters. Before the reason is saved or shown, every
+secret value that the compile holds (source credentials, source environment
+variable values, warehouse credentials and generated dbt profile variables,
+also in URL-encoded form) is replaced with `*****`. Values shorter than six
+characters are left to the credential patterns. Host names, schemas, branches,
+repositories, warehouse user names and the public fields of a service account
+key file stay. The `dbt.compile.sourceSkipped` log line
+carries the same reason. When no source compiles, the error lists each source
+with its reason. On the multi-connection path, it also lists each connection
+that failed, with its reason. This applies with the flag on and off.
+
+The result of a refresh job lists the skipped sources in `skippedSources`. Each
+entry has a `kind` (`source`, or `connection` when the multi-connection compile
+skips a whole connection), a `name` and a `message`. The message is the same
+text as the warning in the job step. The job still ends DONE. The result also
+has `skippedSourcesFailRefresh`. It is true when the job uses individual
+source compilation and skips at least one source or connection. It is false
+when the job uses the merged manifest. Both fields are absent when no source
+or connection is skipped.
+
+When `skippedSourcesFailRefresh` is true, the AI agent sync tool reports the
+compile failure and gives the reason for each skip. AI remediation stops
+before it verifies the preview. Semantic Studio keeps showing the draft
+for a reused preview if one is available. After a merge, Semantic Studio
+reports that the update failed.
+
+The compile log report of that refresh has the same `skippedSources` list. The
+compilation history page shows that refresh with a yellow warning icon. The
+tooltip of the icon gives the number of skipped sources and the message of each
+one. When an explore also has errors, the icon stays the red error icon and the
+tooltip lists the errors first. This applies with the flag on and off. A report
+with no `skippedSources` shows as before.
+
+The icon is also yellow when the report has connection warnings other than the
+skipped sources, for example a config key conflict. The tooltip lists them. The
+icon is also yellow when the report has `warningExploreCount`, and the tooltip
+gives the number of explores with warnings. The tooltip shows each line of an
+error or a message on its own line. A long word, such as a path or a URL, wraps
+inside the tooltip. It has a maximum height and scrolls.
+
+The compile log report also records what the compile did to each source. Each
+of these fields is optional, so old reports still read:
+
+- `sources`: one entry for each source of the project at this compile. Each
+  entry has `sourceUuid`, `sourceName` and a `status`: `compiled`, `skipped`,
+  or `not_read` for a source that Lightdash does not read, such as a CLI
+  source. `exploreCount` is the number of explores that this compile saved for
+  the source. `keptExploreCount` is the number of explores kept for it from an
+  earlier refresh. `strategy` is `individual_sources` or `merged_manifest`.
+  Both fields are set only when the project has more than one source.
+- `savedExploresCount`: the number of explores that the project holds after a
+  full save.
+- `keptExplores`: the explores kept because they join a skipped source, with
+  the owning source name when available and the alias and source name of each
+  join. The list holds at most 50 explores. `keptJoiningExploresCount` gives
+  the full count.
+- `warningCount`, `warningExploreCount` and `exploresWithWarnings`: the
+  warnings of the explores, such as skipped joins. The list holds at most 50
+  explores.
+- `failsRefresh`: the `skippedSourcesFailRefresh` value of the job, when a
+  source is skipped.
+- `deploy`: for a CLI deploy, `complete`. For a project with more than one
+  source it also gives the source that the deploy filled and `selection`:
+  `named` when `--source` names it, `inferred` when the server chooses it.
+- `cliVersion`: the version of the CLI, when the request gives it.
+
+With the flag off the report gets the same fields when the compile already
+knows them. No field adds a query. `keptExplores` is absent, because a compile
+with the flag off keeps no explore for a join.
+
+The compilation history page reads these fields, with the flag on and off:
+
+- **Explores.** For a report with `sources`, the "Explores" cell gives the
+  explores that the run updated and the explores kept from an earlier refresh,
+  for example "2 updated · 2 kept". The kept part is yellow. It does not count
+  the explores of a source that is not read. A report without `sources` shows
+  the explore count as before.
+- **A row that opens.** A row whose report has `sources` has a button at its
+  start. The button opens one line for each source, under the row: the name,
+  the result ("Updated", "Kept", "Skipped" or "Not read"), the explores and
+  why. A source that compiled but whose explores were all kept for a join shows
+  "Kept" and only the kept count, for example "2 kept". For a skipped source,
+  the why is its message from `skippedSources`, in full; a long word wraps. For a
+  source that keeps explores for a join, the why names them from
+  `keptExplores` and says how many more the list leaves out. When more than
+  one source keeps explores for a join, each source line gives the count and
+  the explore names go in a list below. Where the report names an explore's
+  source, the page shows it next to the explore name. When the report has
+  `warningExploreCount`, the open row also gives the number of explores with
+  warnings and the first three with their messages. A row without `sources`
+  has no button.
+- **Columns.** The table has the columns Timestamp, Source, Triggered by user,
+  Explores, Metrics and Status. It fits a 1280 px window with the settings
+  sidebar open. The log drawer still gives `dimensionsCount`.
+- **CLI deploy.** When the report has `deploy.sourceName`, the row says "to"
+  and the source name next to the "CLI Deploy" badge. Its tooltip says whether
+  the deploy named the source or the server chose it, and gives `cliVersion`.
+
+The `project.compiled` event gives `skippedSourceCount` and
+`keptExploresCount`. The `compile.completed` log line does not count kept
+explores as removed.
+
+`lightdash refresh` prints each skipped entry with its reason, with the flag
+on and off. When `skippedSourcesFailRefresh` is true, it counts skipped sources
+and skipped connections separately. It says that the explores of the sources
+that compiled are saved and exits with code 1. With
+`--ignore-source-errors` it exits with code 0 and still prints the skipped
+sources. With the flag off, a failure of the primary source fails the job, and
+the CLI exits with code 1 as before; a skipped additional source does not change
+the exit code. A CLI that does not read these fields, and a server that does not
+send them, behave as before.
+
+`lightdash refresh` sends the `refresh.completed` event after it decides the
+exit code. The event gives `outcome` (`success`, `skipped_sources` or `failed`)
+and `skippedSourceCount`.
+
+With the flag on, the primary source is no longer special in three places:
+
+- **Project config.** Each source gives its own `lightdash.config.yml` and
+  `lightdash.project_context.yml`. The compile merges them. Spotlight
+  categories, parameters, custom granularities, table groups and defaults are
+  unioned by key. When two sources define a key with different values, the
+  source with the lowest precedence wins and the compile reports a warning. A
+  source without a config file does not take part. An empty section counts as
+  absent. Every source compiles with the config merged from all sources of the
+  compile, on every warehouse connection, and the project saves that same
+  config. A source that fails in a compile, alone or with its whole
+  connection, gives none of its new config and no project context to that
+  compile. Its config from the last successful refresh stays in use: when at
+  least one source is skipped, the compile reads the config that the project
+  saved last (spotlight categories, parameters, table groups and defaults) and
+  uses each key that no source of this compile defines. A source of this
+  compile always wins over a saved key. The compile also reads the saved
+  config in the same way when it keeps a source whose config it cannot read:
+  the project's own source when the project has no dbt connection of its
+  own, a CLI source, or a first source that is an uploaded manifest. The CLI
+  deploy wrote the settings of such a source, so they stay, and the sources
+  of the compile add their own. The saved config does not record which
+  source a key came from, so in such a project the config of a removed
+  source also stays until the next deploy replaces it. When no source is
+  skipped and the compile reads the config of every source, the saved
+  config is not read, so a key that a source removes from its file goes away,
+  and the config of a removed source goes away. This also clears saved
+  parameters or defaults when the last definition is removed. The warning for
+  the skipped source or connection says that its project config from the last
+  successful refresh is still in use. A kept CLI or manifest source gets no
+  warning. The project does not save custom granularities, so a skipped or kept
+  source's custom granularities are not kept. The project context is not kept either:
+  the refresh replaces it with the project context of the sources of the
+  compile. The warning for a skipped source says that the refresh excludes
+  its project context entries. With the flag off, the config comes from the
+  primary source only.
+- **Failure.** A primary source that fails to load is skipped like any other
+  source and keeps its explores from the last successful refresh. On the
+  single-connection path, this includes a primary source whose dbt connection
+  cannot be set up, for example when the token of a GitHub App installation
+  cannot be made, and a primary manifest that fails the checks of the other
+  sources, for example an unsupported adapter. When the project has no other
+  source, the refresh fails with the error of the primary source. An explore
+  of another source that has a join to a model of the failed source also
+  keeps its version from the last successful refresh (see the join rules
+  above). If a source moves to another warehouse connection and that
+  connection fails, its explores stay on the last connection that compiled
+  them. The compile fails only when no source compiles, but
+  `lightdash refresh` exits with code 1 when a source is skipped. With the
+  flag off, a failure of the primary source fails the compile.
+- **Warehouse connection.** On a project with multiple connections, the
+  primary source can be bound to any connection with the existing source
+  binding endpoint. With the flag off, the endpoint refuses the primary
+  source, except a move back to the original connection. The primary source has a row in `project_dbt_sources` with
+  `is_primary` set. The row copies the dbt connection of the `projects` row,
+  and its `warehouse_connection_uuid` stores the binding, as for any other
+  source. A compile, a binding and a project update write the row. A project
+  update that changes the dbt connection writes the new connection into the
+  row, and an update that sets it to "none" deletes the row, so the row never
+  keeps an old token. Reads of the additional
+  sources leave this row out. A connection that the primary source is bound to
+  cannot be removed. A CLI deploy to the primary source checks the dbt
+  target against the connection that the primary source is bound to, and
+  saves the explores on that connection. A deploy with no `--source` deploys
+  to the primary source. The check and the save read the binding in the same
+  way, also with the flag off, so a deploy never checks one connection and
+  saves on another. A preview with no dbt connection of its own, such as the
+  one `lightdash preview` makes, cannot keep this binding. When the primary
+  source of the upstream project is bound to a connection that is not the
+  original, the preview is refused before anything is created: "A preview
+  with no dbt connection of its own cannot keep the binding of the upstream
+  project's first source to another warehouse connection. Bind the first
+  source to the original connection in the upstream project settings, then
+  create the preview again." A binding
+  of the primary source is refused while a "Refresh dbt" compile of the
+  project runs: "A compile of this project is running. Try again when it
+  ends." A "Test & deploy" compile does not take the project lock, so a binding
+  during it is not refused.
+
+The connection test before "Test & deploy" still uses the original connection.
+When the first source is a Lightdash YAML project and the project has other
+sources, this test reads and validates the YAML files but does not compile
+explores. The compile checks the explores and the joins to models of other
+sources.
+
+With the flag on, Explore write-back opens its pull request in the source that
+owns the model of each custom field. It edits that model's YAML file when
+multiple sources use the same model name. Additional Lightdash YAML sources on
+Bitbucket Cloud support custom field previews and write-back. A model of the
+primary source, or a model without a source, uses the project's own dbt
+connection. With the flag off, Explore write-back is refused on a project with
+more than one git-backed dbt source.
+
+With the flag on, a project can mix dbt sources and Lightdash YAML sources. The
+primary source or an additional source can be a Lightdash YAML project. A
+Lightdash YAML source gives its models to the compile without dbt and without a
+warehouse type lookup, and its models can join to dbt models and be joined from
+them on the same warehouse connection. With the flag off, a Lightdash YAML
+source still cannot be combined with dbt sources. A Lightdash YAML primary
+source fails the compile with "Native YAML projects cannot be combined with
+additional dbt sources.", the same text as before the flag. A Lightdash YAML
+additional source is skipped with a warning that gives the same reason, and
+its explores from the last successful refresh are kept. The other sources still
+refresh, as before. The API without the flag accepts a Lightdash YAML source in
+GitHub or Bitbucket, so this is not a state that the flag alone makes.
+
+Mixed projects have these limits:
+
+- Lightdash YAML models are not in the saved merged manifest, so a CLI preview
+  that reads it does not include them.
+- A broken metric or dimension in a Lightdash YAML model becomes a warning on
+  its explore, as for a dbt model. A project with only a Lightdash YAML source
+  still fails the whole compile.
+- A Lightdash YAML source cannot have a dimension named `__proto__`. The
+  compile skips that source, and the reason names the file and tells you to
+  rename the dimension.
+- A model name that another source already uses gets the explore name
+  `<source name>__<model name>`. The existing explore keeps its name.
+- The removal of the first source keeps the record of its explore names. When
+  the project gets its own dbt connection again, the first source gets the same
+  explore names back. The removal of any other source deletes the record of
+  its explore names.
+- The project name of a Lightdash YAML source comes from its repository and
+  folder. Two Lightdash YAML sources can read the same repository and folder:
+  the source with the lowest precedence keeps the name, and a later source adds
+  its source UUID to it. When the first of them is removed, the later source's
+  project name goes back to the plain name. Its saved explore names stay the
+  same.
+- A Lightdash YAML source next to other sources reads its models from
+  `models/`. When `models/` has no Lightdash model files, for example because
+  it holds the dbt models of the same folder, the source reads
+  `lightdash/models/`. Discovery ignores duplicate keys in dbt schema files
+  in `models/`. Lightdash model files still require unique keys. When both
+  folders have Lightdash model files, the source reads only `models/`, as a
+  project with only a Lightdash YAML source does.
+  When neither folder has a Lightdash model file, the source fails, and the
+  reason names both folders and says what each one holds. A project with only a
+  Lightdash YAML source still reads only the first of the two folders that
+  exists.
+
+With the flag on, every source can be removed, including the first source and
+the last source. No other source takes the place of a removed source. The
+removal deletes the explores of that source at once, in one transaction. After
+the removal commits, the server queues chart validation and catalog indexing.
+Validation marks charts on the removed explores as broken. When the first
+source is removed, the project's own dbt connection becomes "none". A project
+with no sources left behaves like a project with no dbt connection: a refresh
+fails, and the CLI can still deploy explores. A refresh of a project with no
+dbt connection of its own compiles its other sources and keeps the explores
+that have no source or that the CLI deployed. A first source of a preview
+project cannot be removed. With the flag off, the first source cannot be
+removed.
+
+A refresh with more than one source saves the explore names of the project, and
+the names of the project's own models stay after the other sources are removed.
+With the flag on, a project with one warehouse connection and no other source
+then still accepts a CLI deploy that does not send every explore: a deploy with
+`--select`, or a deploy from a CLI version that does not say whether the deploy
+is complete. The deploy saves the explores with the project's own source ID.
+Leave out `--source` for a partial deploy. Lightdash accepts it only when
+every saved name is the plain model name
+of the project's own source and the deploy brings no model without a saved
+name. Otherwise the deploy is refused with "A deploy to a project with multiple
+connections must send every explore of its dbt source": deploy every explore
+with a current CLI to add the new model. With the flag off, such a deploy is
+refused in the same way.
+
+A removal is refused while a "Refresh dbt" compile of the project runs. Try
+again when the compile ends. A "Test & deploy" compile does not take the
+project lock, so a removal during it can succeed. When it removes the first
+source, "Test & deploy" refuses to publish the compiled explores.
+
+The sources API adds, renames and removes the sources of one project one at a
+time, with the flag on or off. A second request waits for the first to end,
+then checks the names and the order of the sources again. Two sources added at
+the same time get different precedences. A request that waits does not wait
+for a compile: adding and renaming a source during a compile work as before.
+Each request holds one database connection while it waits or runs. The request
+that runs does all its reads and writes on that connection, so it never waits
+for a second connection while other requests wait for it.
+
+When a source is removed while a CLI deploy to that source runs, the deploy
+is not saved: "The source of this deploy was removed while the deploy ran. The
+deploy was not saved and nothing in the project changed." The removal of the
+first source counts when it sets the project's own dbt connection to "none". A
+project update that sets the dbt connection to "none" while a CLI deploy to the
+first source runs also stops that deploy with this message. Run the deploy
+again.
+
+A project update that sets the dbt connection to "none" (the "CLI" choice in
+the dbt connection form) does not remove the first source. The project keeps
+every explore, as with the flag off. The Model sources page shows them in the
+"Via CLI" row, a refresh keeps them, and the next `lightdash deploy` replaces
+them. The project keeps the record of the explore names of its first source,
+so a source that is added later and has a model with the same name gets a
+prefixed explore name. Only the remove control on the Model sources page
+deletes the explores of a source.
+
+"Test & deploy" chooses its steps like a refresh. When the project has no dbt
+connection of its own and Lightdash compiles one of its other sources, the
+job tests the warehouse and then compiles those sources. When no source is
+left for Lightdash to compile, the job only tests the warehouse. With the flag
+off, a project with no dbt connection of its own only tests the warehouse.
+
+`lightdash refresh` on a project with no dbt connection of its own reads the
+project's sources. It asks Lightdash to refresh when Lightdash compiles one of
+them. Otherwise it stops with "Lightdash project must be connected to a remote
+repository", as with the flag off. The refresh item in the Semantic Studio
+menu follows the same rule.
+
+While the project has no dbt connection of its own and keeps the record of
+the explore names of its removed first source, the name of that source is
+reserved. The sources API refuses to add a source with that name or to rename a
+source to it, with "The name "<name>" belongs to the first source of this
+project, which was removed. Choose another name for this source." A join
+`<name>__<model name>` is skipped with "the model is not available in this
+project" until the first source returns under its own name. A source that
+took the name before this rule keeps it, and an edit that keeps its name is
+still saved.
+
+When the project gets a dbt connection again and another source uses the
+stored name of the first source, the first source takes a free name with a
+number, for example `dbt_project_2`. The project row gets the same name. This
+happens only when a source took the name before the reservation, or when the
+project keeps no record of the explore names of its first source.
+
+The flag is a one-way switch for a project in one of these states:
+
+- the first source is bound to a connection that is not the original;
+- an additional source is in GitLab, Azure DevOps, dbt Cloud or a local dbt
+  folder. The message names the place;
+- an additional source is a source that the Lightdash CLI deploys.
+
+With the flag off, a refresh of such a project fails at the start with a
+message that names the flag. The compile step of "Test & deploy" fails with the
+same message, after the connection test. Nothing is deleted. With the flag off,
+a CLI deploy to a primary source that is bound to another connection still
+checks the dbt target against that connection and saves the explores there,
+where its explores already are. With the flag off, a preview
+with no dbt connection of its own copies the upstream explores when it has no
+sources, when its sources are in GitHub or Bitbucket or are uploaded manifests
+only, or when the CLI deploys every source. When its sources are in
+one of the other states, its refresh fails at the start with the same message
+and copies nothing.
+
+A project with no dbt connection of its own and with sources is not one of
+these states. The stored data cannot tell a project whose first source was
+removed from a project that the CLI created and that got a source later. With
+the flag off, both behave as before: a refresh fails with "Cannot read a dbt
+manifest as this project was created via CLI and has no dbt connection
+configured." and changes nothing. The sources list shows the project's own
+source of type "none" first, and the sources API refuses its name for another
+source. With the flag on, the sources list of such a project shows only the
+stored sources, and the name of the removed first source is free unless the
+project keeps the record of its explore names.
+
+With the flag on, the Model sources page of a project with no dbt connection
+of its own shows a row "Via CLI" when the project's own
+source has explores. These are the explores that the CLI deployed to the
+project and not to a CLI source. The row comes before the sources. It gives the
+number of explores and says that they change each time someone runs
+`lightdash deploy`. It has no edit or remove control, and the sources list does
+not include it. A project whose first source was removed has no such explores,
+so it gets no row. A project whose dbt connection was set to "none" in its
+settings keeps the explores of its first source, so it gets the row. `GET /api/v1/projects/{projectUuid}/dbt-sources/cli-deployed-explores`
+gives the number. It gives null with the flag off, for a project with its own
+dbt connection, and when there are no such explores. The row shows no deploy
+time. The compile log records the source of a deploy in `deploy`, but the row
+does not read it.
+
+An uploaded manifest source is not one of these states. A refresh with the flag
+off compiles a manifest source as before, also when the source was added with
+this flag on.
+
+With the flag on, an additional source can be in GitHub, Bitbucket, GitLab,
+Azure DevOps, dbt Cloud or a local dbt folder. With the flag off, an additional
+source can be in GitHub or Bitbucket only, and the sources API refuses the
+other places with the same message as before. With the flag off, an uploaded
+manifest keeps its own rule: the API accepts it only when the flag
+`mixed-warehouse-connections` is on.
+
+A source in one of the new places has the same checks as a project's own
+connection of that type, and these limits:
+
+- A local dbt folder is allowed only where the server allows it for a
+  project's own connection. Heroku installs and Lightdash Cloud refuse it with
+  "This server does not allow a local dbt project as a source".
+- Lightdash YAML models need a GitHub or Bitbucket source. The API refuses
+  `semanticLayer: 'lightdash'` on the other places.
+- A GitLab or Azure DevOps source needs a personal access token, and a dbt
+  Cloud source needs an API key. A read never returns them. An edit that leaves
+  them out keeps the stored values. An edit that changes the GitLab host or
+  repository, the Azure DevOps organization, project or repository, or the dbt
+  Cloud environment or discovery API endpoint needs them again.
+- The sources list shows the repository, branch and folder of a GitLab or
+  Azure DevOps source, and the folder of a local dbt source. A dbt Cloud source
+  shows only its type.
+- The dbt Cloud job webhook reads only the project's own connection. It does
+  not refresh a dbt Cloud additional source.
+- A dbt Cloud source reads the columns of a model from the dbt Cloud catalog,
+  as a project's own dbt Cloud connection does. A column that is in the
+  model's YAML file and not in the catalog is not read, so its dimensions and
+  metrics are not in the explore.
+- Explore write-back on a model of an Azure DevOps, dbt Cloud or local dbt
+  source is refused with a message, as for a project's own connection of that
+  type.
+
+On the Model sources page with the flag on, the first source has the same
+remove control as the other sources. The page does not compile after the last
+source is removed. A project with no sources shows an empty source list with
+"Add source", not the project's dbt connection form. A project whose own dbt
+connection is "none" shows only its source list.
+
+With the flag on, "Add source" also offers GitLab, Azure DevOps and dbt Cloud
+for a dbt project. It offers "Local dbt project" only when the server allows
+local dbt. A local dbt source has a "Project folder" field, and an empty
+field uses the default folder of the server. A Lightdash YAML project still
+offers GitHub and Bitbucket only.
+Each place uses the form that the project's own connection uses for it. A
+source has no dbt version field, because it uses the project's dbt version. A
+dbt Cloud source has no target name, environment variables or webhook secret,
+because the dbt Cloud webhook checks the secret on the project's own
+connection. When an edit leaves a saved token or key empty, Lightdash keeps
+the saved value. When the API refuses an edit that changes the connection and
+leaves the token or key empty, the page shows the reason under that field.
+With the flag off, "Add source" offers GitHub and Bitbucket only.
+
+With the flag on, a project with no dbt connection of its own and at least one
+source is not a CLI project. The explore page refreshes it like any other
+project. A preview of such a project compiles its own copies of the sources,
+so the explores carry the preview's source IDs. When the preview is created,
+it inherits the upstream project's saved explore names and reservations.
+An app preview also starts with the explores that the CLI deployed directly to
+the upstream project. The preview keeps those explores
+when it refreshes its pulled sources. A preview whose upstream
+project has its own dbt connection, and a preview with no sources, still copy
+the upstream explores. A copy uses the preview's source IDs for matching
+sources and omits explores whose upstream CLI source is missing from the
+preview. A CLI deploy that matches no source is refused, as on a
+CLI project with sources, and the error lists only the sources the project
+has. A deploy that names the first source of such a project is refused
+in the same way when no source provides its dbt project. The Semantic layer page, the source editor and the branch list still read
+only the project's own repository; on such a project they say that the models
+are in the model sources. A project with no sources and no dbt connection of
+its own is a CLI project: the refresh fails with "This project has no model
+sources. Add a source in project settings, or deploy with the Lightdash CLI."
+and deletes nothing. With the flag off, the refresh error and the CLI text do
+not change.
+
+With the flag on, a project can have sources that the Lightdash CLI deploys
+("CLI sources"). A CLI source is a row in `project_dbt_sources` with the dbt
+connection `{ type: 'none' }`. The sources API creates one with
+`POST /api/v1/projects/{projectUuid}/dbt-sources` and the body
+`{ "name": "<source name>", "dbtConnection": { "type": "none" } }`. The source
+stores only its type and its warehouse location: the API drops a target,
+selector, environment variables and `hideRefreshButton`. The sources list and
+the source read return `type: 'none'`. With the flag off, the API refuses a CLI
+source with the same message as for the other places.
+
+- **Deploy.** `lightdash deploy --source <source name>` puts the explores on
+  the CLI source, also the first time, when the source has no explores yet. A
+  later deploy from the same dbt project finds the source from its saved
+  explores, so it needs no `--source`. A deploy keeps the explores of every
+  other source, pulled or deployed by the CLI. When a deploy matches no source,
+  the error says to add a CLI source in project settings and deploy with
+  `--source <source name>`. When a deploy is refused and the project has a CLI
+  source, the error names the CLI sources and says to deploy with
+  `--source <source name>`.
+- **Refresh.** "Refresh dbt" and "Test & deploy" do not fetch a CLI source.
+  They compile the other sources and keep the explores of each CLI source,
+  with no warning. A pulled model that joins a model of a CLI source gets the
+  warning "Join ... was skipped because source "<source name>" inventory is
+  unavailable". When the CLI deploys every source of the project, the refresh
+  fails before it saves: "The Lightdash CLI deploys every source of this
+  project, so there is nothing to refresh. Run "lightdash deploy --source
+  <source name>" to update its explores." Nothing is deleted.
+- **Compile state.** A project with no dbt connection of its own whose only
+  sources are CLI sources is a CLI project for the refresh and for previews: a
+  preview of it copies the upstream explores.
+- **Removal.** The removal of a CLI source deletes its explores and the record
+  of its explore names, as for any source.
+
+- **Settings page.** "Add source" offers "Lightdash CLI" for a dbt project
+  and for a Lightdash YAML project. The form asks for a name and shows the
+  command `lightdash deploy --source <name>`. The page starts no compile when
+  a CLI source is added, renamed or removed, unless a source that Lightdash
+  reads is left after a removal. A CLI source has no "Didn't compile" state.
+  The refresh button of a project whose only sources are CLI sources is
+  disabled and says that Lightdash reads no model sources for the project.
+
+With the flag on, an additional source can be an uploaded dbt manifest,
+without the flag `mixed-warehouse-connections`. The sources API creates one
+with `POST /api/v1/projects/{projectUuid}/dbt-sources` and the body
+`{ "name": "<source name>", "dbtConnection": { "type": "manifest", "manifest": "<manifest.json text>", "hideRefreshButton": false } }`.
+
+- **Save.** The API reads the manifest at save with the check that the compile
+  uses. It refuses an empty manifest, text that is not JSON, and JSON that is
+  not a dbt manifest of a supported adapter and version. The request body limit
+  is `LIGHTDASH_MAX_PAYLOAD`, 5 MB by default.
+- **Read.** The source read and the sources list return `type: 'manifest'` and
+  never the manifest text. An edit that leaves the manifest out keeps the
+  stored manifest. An edit that sends a manifest replaces it.
+- **Refresh.** Each refresh compiles the stored manifest like any other source.
+  A manifest that fails is skipped and keeps its last explores.
+
+Manifest sources have these limits:
+
+- The settings page has no upload form. Only the API adds or replaces a
+  manifest.
+- The manifest is stored in the encrypted dbt connection of the source.
+- A stale manifest stays until someone sends a new one.
+- A manifest brings no `lightdash.config.yml` or project context.
+- Lightdash YAML models have no manifest, so they cannot come from this source
+  type.
+- With the flag off, the source read returns the manifest as before.
+
+CLI sources have these limits:
+
+- After a rename of a CLI source, its explores carry the old source name
+  until the next deploy. The source id on them stays correct, so a refresh, a
+  deploy and a removal still find them.
+- The first deploy to a CLI source needs `--source`, so a person runs it. An
+  agent connection cannot name a source.
+- A pulled model cannot join a model of a CLI source. The server has the
+  explores of a CLI source, not its models.
+- A deploy still replaces the project-wide settings: tags, parameters,
+  defaults, table groups and project context. The last writer wins. A deploy
+  always removes the spotlight categories of the pulled sources. It removes
+  their parameters, defaults and table groups when the deployed config has
+  that section. The next refresh adds them again.
+- A deploy to a pulled source is still accepted. The next refresh replaces
+  those explores.
+- A preview of a project that also has pulled sources has the CLI source and
+  no explores for it, until someone deploys to the preview.
+- A partial deploy that names a source or targets a project with additional
+  sources is refused.
+
+Preview environments turn the flag on by default, like most flags; see
+[Feature flags in preview environments](preview-feature-flags.md). Turn it off
+there to compare the two strategies on the same project.
+
 ## Left navigation
 
 `left-navigation` is off by default. When on, the top navbar is replaced by a

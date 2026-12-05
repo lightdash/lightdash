@@ -6,14 +6,14 @@ import {
     ApiCustomDimensionWriteBackPreview,
     ApiGithubDbtWritePreview,
     CustomDimension,
-    CustomDimensionWriteback,
-    CustomMetricWriteback,
     DbtGithubProjectConfig,
     DbtGitlabProjectConfig,
+    DbtProjectConfig,
     DbtProjectType,
     DbtSchemaEditor,
     DbtVersionOptionLatest,
     Explore,
+    FeatureFlags,
     ForbiddenError,
     friendlyName,
     getCustomDimensionWriteBackError,
@@ -24,6 +24,7 @@ import {
     GitIntegrationConfiguration,
     isCustomBinDimension,
     isExploreError,
+    isGitProjectType,
     isUserWithOrg,
     LightdashModelEditor,
     NotFoundError,
@@ -64,6 +65,7 @@ import * as GithubClient from '../../clients/github/Github';
 import * as GitlabClient from '../../clients/gitlab/Gitlab';
 import { LightdashConfig } from '../../config/parseConfig';
 import Logger from '../../logging/logger';
+import { type FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
 import { GithubAppInstallationsModel } from '../../models/GithubAppInstallations/GithubAppInstallationsModel';
 import { ProjectDbtSourcesModel } from '../../models/ProjectDbtSourcesModel';
 import { ProjectModel } from '../../models/ProjectModel/ProjectModel';
@@ -72,6 +74,7 @@ import { SavedChartModel } from '../../models/SavedChartModel';
 import { SpaceModel } from '../../models/SpaceModel';
 import { BaseService } from '../BaseService';
 import type { GithubAppService } from '../GithubAppService/GithubAppService';
+import { loadModelSourceCompileState } from '../modelSourceCompile';
 
 type GitIntegrationServiceArguments = {
     lightdashConfig: LightdashConfig;
@@ -83,6 +86,28 @@ type GitIntegrationServiceArguments = {
     githubAppService: GithubAppService;
     pullRequestsModel: PullRequestsModel;
     analytics: LightdashAnalytics;
+    featureFlagModel: Pick<FeatureFlagModel, 'get'>;
+};
+
+type ExploreWritebackSource = {
+    name: string;
+    dbtConnection: DbtProjectConfig;
+};
+
+type TableSourceOwner = {
+    table: string;
+    sourceUuid: string | undefined;
+    sourceName: string | undefined;
+};
+
+type GitRepository = {
+    owner: string;
+    repo: string;
+    branch: string;
+    path: string;
+    hostDomain?: string;
+    semanticLayer?: 'dbt' | 'lightdash';
+    type: DbtProjectType.GITHUB | DbtProjectType.GITLAB;
 };
 
 type GitProps = {
@@ -114,14 +139,25 @@ type WritebackFields =
           fields: AdditionalMetric[];
       };
 
+type WritebackTarget =
+    | { kind: 'legacy'; table: string }
+    | {
+          kind: 'compiled';
+          table: string;
+          exploreName: string;
+          ymlPath: string | undefined;
+      };
+
+type ResolvedWriteback<T> = Writeback<T> & { target: WritebackTarget };
+
 type ResolvedWritebacks =
     | {
           fieldType: 'customDimensions';
-          items: CustomDimensionWriteback[];
+          items: ResolvedWriteback<CustomDimension>[];
       }
     | {
           fieldType: 'customMetrics';
-          items: CustomMetricWriteback[];
+          items: ResolvedWriteback<AdditionalMetric>[];
       };
 
 type WriteBackGitArgs = DbtWritebackGitProps & { projectUuid: UUID };
@@ -160,6 +196,8 @@ export class GitIntegrationService extends BaseService {
 
     private readonly analytics: LightdashAnalytics;
 
+    private readonly featureFlagModel: Pick<FeatureFlagModel, 'get'>;
+
     constructor(args: GitIntegrationServiceArguments) {
         super();
         this.lightdashConfig = args.lightdashConfig;
@@ -171,6 +209,7 @@ export class GitIntegrationService extends BaseService {
         this.githubAppService = args.githubAppService;
         this.pullRequestsModel = args.pullRequestsModel;
         this.analytics = args.analytics;
+        this.featureFlagModel = args.featureFlagModel;
     }
 
     /**
@@ -404,26 +443,35 @@ Affected charts:
         };
     }
 
-    private static isNativeProject(project: Project): boolean {
+    private static isNativeConnection(
+        dbtConnection: DbtProjectConfig,
+    ): boolean {
         return (
-            project.dbtConnection.type === DbtProjectType.GITHUB &&
-            project.dbtConnection.semanticLayer === 'lightdash'
+            dbtConnection.type === DbtProjectType.GITHUB &&
+            dbtConnection.semanticLayer === 'lightdash'
         );
     }
 
     private async getModelFileName(
         project: Project,
-        model: string,
+        isNative: boolean,
+        target: WritebackTarget,
         path: string,
     ): Promise<string> {
-        const ymlPath = GitIntegrationService.isNativeProject(project)
-            ? await this.getNativeModelPath(project.projectUuid, model)
-            : (
-                  await this.projectModel.getExploreFromCache(
-                      project.projectUuid,
-                      model,
-                  )
-              ).ymlPath;
+        let ymlPath;
+        if (target.kind === 'compiled') {
+            ymlPath = target.ymlPath;
+        } else if (isNative) {
+            ymlPath = await this.getNativeModelPath(
+                project.projectUuid,
+                target.table,
+            );
+        } else {
+            ({ ymlPath } = await this.projectModel.getExploreFromCache(
+                project.projectUuid,
+                target.table,
+            ));
+        }
         if (!ymlPath) {
             throw new ParameterError(
                 'Your project needs to be compiled before writing back custom fields. Please refresh your project to fix this issue.',
@@ -462,10 +510,11 @@ Affected charts:
 
     private static createEditor(
         project: Project,
+        isNative: boolean,
         content: string,
         fileName: string,
     ): YamlEditor {
-        if (GitIntegrationService.isNativeProject(project)) {
+        if (isNative) {
             return new LightdashModelEditor(content, fileName);
         }
         const dbtVersion =
@@ -483,20 +532,25 @@ Affected charts:
     // written once.
     private async openYamlFiles(
         args: WriteBackGitArgs,
-        models: string[],
+        targets: Map<string, WritebackTarget>,
+        source?: ExploreWritebackSource,
     ): Promise<Map<string, OpenYamlFile>> {
         const project = await this.projectModel.get(args.projectUuid);
+        const isNative = source
+            ? args.semanticLayer === 'lightdash'
+            : GitIntegrationService.isNativeConnection(project.dbtConnection);
         const byFileName = new Map<string, OpenYamlFile>();
-        const byModel = new Map<string, OpenYamlFile>();
-        for (const model of models) {
+        const byTable = new Map<string, OpenYamlFile>();
+        for (const [table, target] of targets) {
             const fileName = await this.getModelFileName(
                 project,
-                model,
+                isNative,
+                target,
                 args.path,
             );
             const open = byFileName.get(fileName);
             if (open) {
-                byModel.set(model, open);
+                byTable.set(table, open);
             } else {
                 const { content, sha } =
                     await GitIntegrationService.readGitFile(args, fileName);
@@ -505,29 +559,30 @@ Affected charts:
                     sha,
                     editor: GitIntegrationService.createEditor(
                         project,
+                        isNative,
                         content,
                         fileName,
                     ),
                 };
                 byFileName.set(fileName, file);
-                byModel.set(model, file);
+                byTable.set(table, file);
             }
         }
-        return byModel;
+        return byTable;
     }
 
     private async getWarehouseSqlBuilder(
         projectUuid: UUID,
         tableName: string,
+        resolvedExploreName?: string,
     ): Promise<WarehouseSqlBuilder> {
-        const explore = await this.getExploreContainingTable(
-            projectUuid,
-            tableName,
-        );
+        const exploreName =
+            resolvedExploreName ??
+            (await this.getExploreContainingTable(projectUuid, tableName)).name;
         const credentials =
             await this.projectModel.getWarehouseConnectionForBinding(
                 projectUuid,
-                { kind: 'explore', exploreName: explore.name },
+                { kind: 'explore', exploreName },
             );
         return warehouseSqlBuilderFromType(
             credentials.type,
@@ -535,46 +590,60 @@ Affected charts:
         );
     }
 
-    private async createWritebackApplier(
+    private async getWritebackSqlBuilders(
         projectUuid: UUID,
-        writebacks: ResolvedWritebacks,
-    ): Promise<(editor: YamlEditor, model: string) => YamlEditor> {
-        const ofModel =
-            (model: string) =>
-            ({ column }: Writeback<unknown>) =>
-                column.model === model;
-        if (writebacks.fieldType === 'customMetrics') {
-            return (editor, model) =>
-                editor.addCustomMetrics(
-                    writebacks.items.filter(ofModel(model)),
-                );
-        }
-        const builders = new Map(
+        targets: Map<string, WritebackTarget>,
+    ): Promise<Map<string, WarehouseSqlBuilder>> {
+        return new Map(
             await Promise.all(
-                [
-                    ...new Set(
-                        writebacks.items.map((item) => item.column.model),
-                    ),
-                ].map(
-                    async (model) =>
+                [...targets].map(
+                    async ([table, target]) =>
                         [
-                            model,
+                            table,
                             await this.getWarehouseSqlBuilder(
                                 projectUuid,
-                                model,
+                                table,
+                                target.kind === 'compiled'
+                                    ? target.exploreName
+                                    : undefined,
                             ),
                         ] as const,
                 ),
             ),
         );
-        return (editor, model) => {
-            const builder = builders.get(model);
+    }
+
+    private static getWritebackTargets(items: ResolvedWriteback<unknown>[]) {
+        return new Map(items.map(({ target }) => [target.table, target]));
+    }
+
+    private async createWritebackApplier(
+        projectUuid: UUID,
+        writebacks: ResolvedWritebacks,
+        targets: Map<string, WritebackTarget>,
+    ): Promise<(editor: YamlEditor, table: string) => YamlEditor> {
+        const ofTable =
+            (table: string) =>
+            ({ target }: ResolvedWriteback<unknown>) =>
+                target.table === table;
+        if (writebacks.fieldType === 'customMetrics') {
+            return (editor, table) =>
+                editor.addCustomMetrics(
+                    writebacks.items.filter(ofTable(table)),
+                );
+        }
+        const builders = await this.getWritebackSqlBuilders(
+            projectUuid,
+            targets,
+        );
+        return (editor, table) => {
+            const builder = builders.get(table);
             if (!builder)
                 throw new ParameterError(
-                    `No warehouse connection found for model "${model}".`,
+                    `No warehouse connection found for model "${table}".`,
                 );
             return editor.addCustomDimensions(
-                writebacks.items.filter(ofModel(model)),
+                writebacks.items.filter(ofTable(table)),
                 builder,
             );
         };
@@ -583,27 +652,29 @@ Affected charts:
     private async prepareFileUpdates(
         args: WriteBackGitArgs,
         writebacks: ResolvedWritebacks,
+        source?: ExploreWritebackSource,
     ) {
-        const models = [
-            ...new Set(writebacks.items.map((item) => item.column.model)),
-        ];
-        const files = await this.openYamlFiles(args, models);
+        const targets = GitIntegrationService.getWritebackTargets(
+            writebacks.items,
+        );
+        const files = await this.openYamlFiles(args, targets, source);
         const apply = await this.createWritebackApplier(
             args.projectUuid,
             writebacks,
+            targets,
         );
-        files.forEach((file, model) => apply(file.editor, model));
+        files.forEach((file, table) => apply(file.editor, table));
         const fieldsType =
             writebacks.fieldType === 'customDimensions'
                 ? 'custom dimension'
                 : 'custom metric';
         return [...new Set(files.values())].map((file) => {
-            const fileModels = models.filter(
-                (model) => files.get(model) === file,
+            const fileItems = writebacks.items.filter(
+                (item) => files.get(item.target.table) === file,
             );
-            const fieldCount = writebacks.items.filter((item) =>
-                fileModels.includes(item.column.model),
-            ).length;
+            const fileModels = [
+                ...new Set(fileItems.map((item) => item.column.model)),
+            ];
             return {
                 type: args.type,
                 owner: args.owner,
@@ -615,7 +686,7 @@ Affected charts:
                 installationId: args.installationId,
                 token: args.token,
                 hostDomain: args.hostDomain,
-                message: `Updated file ${file.fileName} with ${fieldCount} custom ${fieldsType}s from ${fileModels.join(', ')}`,
+                message: `Updated file ${file.fileName} with ${fileItems.length} custom ${fieldsType}s from ${fileModels.join(', ')}`,
             };
         });
     }
@@ -636,37 +707,79 @@ Affected charts:
         return explore;
     }
 
-    private createColumnResolver(projectUuid: UUID) {
+    private createExploreLoader(
+        projectUuid: UUID,
+    ): (table: string) => Promise<Explore> {
         const explores = new Map<string, Promise<Explore>>();
-        const getExplore = (table: string) => {
+        return (table: string) => {
             const cached = explores.get(table);
             if (cached) return cached;
             const explore = this.getExploreContainingTable(projectUuid, table);
             explores.set(table, explore);
             return explore;
         };
+    }
+
+    private createColumnResolver(
+        projectUuid: UUID,
+        getExplore: (
+            table: string,
+        ) => Promise<Explore> = this.createExploreLoader(projectUuid),
+        useCompiledTargets = false,
+    ) {
         return <T extends { table: string }>(
             fields: T[],
             resolveColumn: (explore: Explore, field: T) => WritebackColumn,
-        ): Promise<Writeback<T>[]> =>
+        ): Promise<ResolvedWriteback<T>[]> =>
             Promise.all(
-                fields.map(async (field) => ({
-                    field,
-                    column: resolveColumn(await getExplore(field.table), field),
-                })),
+                fields.map(async (field) => {
+                    const explore = await getExplore(field.table);
+                    const column = resolveColumn(explore, field);
+                    if (!useCompiledTargets) {
+                        return {
+                            field,
+                            column,
+                            target: { kind: 'legacy', table: column.model },
+                        };
+                    }
+                    const rootTable = GitIntegrationService.getRootTableName(
+                        explore,
+                        field.table,
+                    );
+                    return {
+                        field,
+                        column,
+                        target: {
+                            kind: 'compiled',
+                            table: field.table,
+                            exploreName: explore.name,
+                            ymlPath:
+                                explore.tables[rootTable].ymlPath ??
+                                (rootTable === explore.baseTable
+                                    ? explore.ymlPath
+                                    : undefined),
+                        },
+                    };
+                }),
             );
     }
 
     private async resolveWritebacks(
         projectUuid: UUID,
         fields: WritebackFields,
+        getExplore?: (table: string) => Promise<Explore>,
+        useCompiledTargets = false,
     ): Promise<ResolvedWritebacks> {
         if (fields.fields.length === 0) {
             throw new ParameterError(
                 `No custom ${fields.fieldType === 'customDimensions' ? 'dimension' : 'metric'}s found`,
             );
         }
-        const resolve = this.createColumnResolver(projectUuid);
+        const resolve = this.createColumnResolver(
+            projectUuid,
+            getExplore,
+            useCompiledTargets,
+        );
         return fields.fieldType === 'customDimensions'
             ? {
                   fieldType: 'customDimensions',
@@ -682,6 +795,12 @@ Affected charts:
                       resolveCustomMetricWritebackColumn,
                   ),
               };
+    }
+
+    private static getFieldTables(
+        fields: ReadonlyArray<{ table: string }>,
+    ): string[] {
+        return fields.map((field) => field.table);
     }
 
     private static toWritebackFields(
@@ -761,38 +880,198 @@ Affected charts:
         return [...paths][0];
     }
 
-    async getProjectRepo(projectUuid: string) {
-        const project = await this.projectModel.get(projectUuid);
-
+    private static getGitRepository(
+        connection: DbtProjectConfig,
+        connectionOwnerLabel: string,
+    ): GitRepository {
         if (
-            ![DbtProjectType.GITHUB, DbtProjectType.GITLAB].includes(
-                project.dbtConnection.type,
-            )
+            connection.type !== DbtProjectType.GITHUB &&
+            connection.type !== DbtProjectType.GITLAB
         )
             throw new ParameterError(
-                `invalid dbt connection type ${project.dbtConnection.type} for project ${project.name}`,
+                `invalid dbt connection type ${connection.type} for ${connectionOwnerLabel}`,
             );
-        const connection = project.dbtConnection as
-            | DbtGithubProjectConfig
-            | DbtGitlabProjectConfig;
         const [owner, repo] = connection.repository.split('/');
-        const { branch } = connection;
-        const path = connection.project_sub_path;
-        const hostDomain = connection.host_domain;
         return {
-            organizationUuid: project.organizationUuid,
             owner,
             repo,
-            branch,
-            path,
-            hostDomain,
+            branch: connection.branch,
+            path: connection.project_sub_path,
+            hostDomain: connection.host_domain,
             semanticLayer:
                 connection.type === DbtProjectType.GITHUB
                     ? connection.semanticLayer
                     : undefined,
-            type: project.dbtConnection.type as
-                | DbtProjectType.GITHUB
-                | DbtProjectType.GITLAB,
+            type: connection.type,
+        };
+    }
+
+    async getProjectRepo(
+        projectUuid: string,
+        user?: Pick<SessionUser, 'userUuid'>,
+    ) {
+        const project = await this.projectModel.get(projectUuid);
+        if (
+            user &&
+            (await loadModelSourceCompileState(
+                {
+                    featureFlagModel: this.featureFlagModel,
+                    projectDbtSourcesModel: this.projectDbtSourcesModel,
+                },
+                {
+                    projectUuid,
+                    dbtConnectionType: project.dbtConnection.type,
+                    userUuid: user.userUuid,
+                    organizationUuid: project.organizationUuid,
+                },
+            )) === 'model_sources'
+        ) {
+            throw new ParameterError(
+                "This project has no git repository of its own. Its models are in its model sources, and this feature can use only a project's own repository for now.",
+            );
+        }
+        return {
+            organizationUuid: project.organizationUuid,
+            ...GitIntegrationService.getGitRepository(
+                project.dbtConnection,
+                `project ${project.name}`,
+            ),
+        };
+    }
+
+    private static getRootTableName(
+        explore: Explore,
+        tableName: string,
+    ): string {
+        const visited = new Set<string>();
+        let rootName = tableName;
+        let parentName = explore.tables[rootName]?.nestedFrom?.parentTable;
+        while (parentName !== undefined && !visited.has(parentName)) {
+            visited.add(rootName);
+            rootName = parentName;
+            parentName = explore.tables[rootName]?.nestedFrom?.parentTable;
+        }
+        return rootName;
+    }
+
+    private static getTableSourceOwner(
+        explore: Explore,
+        tableName: string,
+    ): TableSourceOwner {
+        const rootName = GitIntegrationService.getRootTableName(
+            explore,
+            tableName,
+        );
+        const rootTable = explore.tables[rootName];
+        const modelIdentity =
+            rootName === explore.baseTable
+                ? explore.dbtModelIdentity
+                : undefined;
+        return {
+            table: rootName,
+            sourceUuid:
+                rootTable?.dbtSourceUuid ??
+                modelIdentity?.sourceUuid ??
+                undefined,
+            sourceName:
+                rootTable?.dbtSourceName ??
+                modelIdentity?.sourceName ??
+                undefined,
+        };
+    }
+
+    private static describeSourceOwner(owner: TableSourceOwner): string {
+        return owner.sourceName !== undefined
+            ? `source "${owner.sourceName}"`
+            : `source of model "${owner.table}"`;
+    }
+
+    private async resolveExploreWritebackSource(
+        projectUuid: string,
+        tables: string[],
+        getExplore: (table: string) => Promise<Explore>,
+    ): Promise<ExploreWritebackSource | undefined> {
+        const owners = await Promise.all(
+            [...new Set(tables)].map(async (table) =>
+                GitIntegrationService.getTableSourceOwner(
+                    await getExplore(table),
+                    table,
+                ),
+            ),
+        );
+        if (owners.every((owner) => owner.sourceUuid === undefined)) {
+            return undefined;
+        }
+        const { dbtSourceUuid: primarySourceUuid } =
+            await this.projectModel.getDbtSourceIdentity(projectUuid);
+        const getAdditionalSourceUuid = ({ sourceUuid }: TableSourceOwner) =>
+            sourceUuid === primarySourceUuid ? undefined : sourceUuid;
+        if (new Set(owners.map(getAdditionalSourceUuid)).size > 1) {
+            const sourceNames = [
+                ...new Set(
+                    owners.map((candidate) =>
+                        getAdditionalSourceUuid(candidate) === undefined
+                            ? '"Project dbt connection"'
+                            : GitIntegrationService.describeSourceOwner(
+                                  candidate,
+                              ),
+                    ),
+                ),
+            ].join(', ');
+            throw new ParameterError(
+                `Custom fields from more than one source cannot be written back in one pull request: ${sourceNames}. Write back the fields of each source separately.`,
+            );
+        }
+        const owner = owners.find(
+            (candidate) => getAdditionalSourceUuid(candidate) !== undefined,
+        );
+        if (owner === undefined) {
+            return undefined;
+        }
+        const source = (
+            await this.projectDbtSourcesModel.getSources(projectUuid)
+        ).find(
+            (candidate) => candidate.projectDbtSourceUuid === owner.sourceUuid,
+        );
+        if (!source) {
+            throw new ParameterError(
+                `The ${GitIntegrationService.describeSourceOwner(owner)} is no longer connected to this project. Refresh the project before writing back.`,
+            );
+        }
+        if (source.hasCredentialError) {
+            throw new ParameterError(
+                `Lightdash cannot read the connection of dbt source "${source.name}". Update the connection of this source before writing back.`,
+            );
+        }
+        if (!source.dbtConnection || !isGitProjectType(source.dbtConnection)) {
+            throw new ParameterError(
+                `Explore write-back needs a GitHub, GitLab or Bitbucket repository. The dbt source "${source.name}" is not connected to one.`,
+            );
+        }
+        return { name: source.name, dbtConnection: source.dbtConnection };
+    }
+
+    private async getExploreWritebackSourceContext(
+        user: SessionUser,
+        organizationUuid: string,
+        projectUuid: string,
+        tables: string[],
+        getExplore: (table: string) => Promise<Explore>,
+    ): Promise<{ source: ExploreWritebackSource | undefined } | undefined> {
+        const { enabled } = await this.featureFlagModel.get({
+            featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
+            user: { userUuid: user.userUuid, organizationUuid },
+        });
+        if (!enabled) {
+            await this.assertExploreWritebackSourceIsUnambiguous(projectUuid);
+            return undefined;
+        }
+        return {
+            source: await this.resolveExploreWritebackSource(
+                projectUuid,
+                tables,
+                getExplore,
+            ),
         };
     }
 
@@ -890,13 +1169,19 @@ Affected charts:
         user: SessionUser,
         projectUuid: string,
         quoteChar: `"` | `'`,
+        source?: ExploreWritebackSource,
     ) {
-        const { branch, path, semanticLayer } =
-            await this.getProjectRepo(projectUuid);
-        const { owner, repo, hostDomain, type, token, installationId } =
-            await this.getGitCredentials(user, projectUuid, {
-                preferUserToken: true,
-            });
+        const { branch, path, semanticLayer } = source
+            ? GitIntegrationService.getGitRepository(
+                  source.dbtConnection,
+                  `dbt source "${source.name}"`,
+              )
+            : await this.getProjectRepo(projectUuid, user);
+        const { owner, repo, hostDomain, type, token, installationId } = source
+            ? await this.getSourceGitCredentials(user, projectUuid, source)
+            : await this.getGitCredentials(user, projectUuid, {
+                  preferUserToken: true,
+              });
 
         const userName = `${snakeCaseName(
             user.firstName[0] || '',
@@ -931,18 +1216,23 @@ Affected charts:
         user: SessionUser,
         projectUuid: string,
         quoteChar: `"` | `'`,
+        source?: ExploreWritebackSource,
     ): Promise<DbtWritebackGitProps> {
         const project = await this.projectModel.get(projectUuid);
-        const connection = project.dbtConnection;
+        const connection = source?.dbtConnection ?? project.dbtConnection;
         if (
             connection.type === DbtProjectType.GITHUB ||
             connection.type === DbtProjectType.GITLAB
         ) {
-            return this.getGitProps(user, projectUuid, quoteChar);
+            return this.getGitProps(user, projectUuid, quoteChar, source);
         }
         if (connection.type !== DbtProjectType.BITBUCKET) {
             throw new ParameterError(
-                `invalid dbt connection type ${connection.type} for project ${project.name}`,
+                `invalid dbt connection type ${connection.type} for ${
+                    source
+                        ? `dbt source "${source.name}"`
+                        : `project ${project.name}`
+                }`,
             );
         }
         const { organizationUuid } =
@@ -964,10 +1254,13 @@ Affected charts:
         }
         const repository =
             BitbucketClient.resolveBitbucketRepository(connection);
-        const credentials = await this.getBitbucketCredentials(
-            user,
-            projectUuid,
-        );
+        const credentials = source
+            ? await this.getSourceBitbucketCredentials(
+                  user,
+                  projectUuid,
+                  connection,
+              )
+            : await this.getBitbucketCredentials(user, projectUuid);
         if (
             repository.owner !== credentials.owner ||
             repository.repo !== credentials.repo
@@ -994,6 +1287,7 @@ Affected charts:
                 project.dbtVersion === DbtVersionOptionLatest.LATEST
                     ? getLatestSupportDbtVersion()
                     : project.dbtVersion,
+            ...(source && { semanticLayer: connection.semanticLayer }),
         };
     }
 
@@ -1044,44 +1338,46 @@ Affected charts:
         }
 
         GitIntegrationService.assertCustomDimensionsSupported(customDimensions);
-        await this.assertExploreWritebackSourceIsUnambiguous(projectUuid);
+        const getExplore = this.createExploreLoader(projectUuid);
+        const sourceContext = await this.getExploreWritebackSourceContext(
+            user,
+            organizationUuid,
+            projectUuid,
+            customDimensions.map((dimension) => dimension.table),
+            getExplore,
+        );
+        const source = sourceContext?.source;
 
         const gitProps = await this.getDbtWritebackGitProps(
             user,
             projectUuid,
             yamlQuoteChar,
+            source,
         );
-        const writebacks = await this.createColumnResolver(projectUuid)(
-            customDimensions,
-            resolveCustomDimensionWritebackColumn,
-        );
+        const writebacks = await this.createColumnResolver(
+            projectUuid,
+            getExplore,
+            sourceContext !== undefined,
+        )(customDimensions, resolveCustomDimensionWritebackColumn);
+        const targets = GitIntegrationService.getWritebackTargets(writebacks);
         const files = await this.openYamlFiles(
             { ...gitProps, projectUuid, branch: gitProps.mainBranch },
-            [...new Set(writebacks.map((item) => item.column.model))],
+            targets,
+            source,
         );
         const definitions: Record<string, unknown> = {};
-        const builders = new Map(
-            await Promise.all(
-                [...files.keys()].map(
-                    async (model) =>
-                        [
-                            model,
-                            await this.getWarehouseSqlBuilder(
-                                projectUuid,
-                                model,
-                            ),
-                        ] as const,
-                ),
-            ),
+        const builders = await this.getWritebackSqlBuilders(
+            projectUuid,
+            targets,
         );
-        files.forEach((file, model) => {
-            const warehouseSqlBuilder = builders.get(model);
+        files.forEach((file, table) => {
+            const warehouseSqlBuilder = builders.get(table);
             if (!warehouseSqlBuilder)
                 throw new ParameterError(
-                    `No warehouse connection found for model "${model}".`,
+                    `No warehouse connection found for model "${table}".`,
                 );
             writebacks
-                .filter((item) => item.column.model === model)
+                .filter((item) => item.target.table === table)
                 .forEach((item) => {
                     definitions[item.field.id] =
                         file.editor.getCustomDimensionDefinition(
@@ -1142,24 +1438,37 @@ Affected charts:
         if (args.type === 'customDimensions') {
             GitIntegrationService.assertCustomDimensionsSupported(args.fields);
         }
-        await this.assertExploreWritebackSourceIsUnambiguous(projectUuid);
+        const getExplore = this.createExploreLoader(projectUuid);
+        const writebackFields = GitIntegrationService.toWritebackFields(args);
+        const sourceContext = await this.getExploreWritebackSourceContext(
+            user,
+            organizationUuid,
+            projectUuid,
+            GitIntegrationService.getFieldTables(writebackFields.fields),
+            getExplore,
+        );
+        const source = sourceContext?.source;
         const gitProps = await this.getDbtWritebackGitProps(
             user,
             projectUuid,
             quoteChar,
+            source,
         );
 
         // Every file is rendered against the base branch before a branch
         // exists, so a refused field leaves nothing behind on Git.
         const writebacks = await this.resolveWritebacks(
             projectUuid,
-            GitIntegrationService.toWritebackFields(args),
+            writebackFields,
+            getExplore,
+            sourceContext !== undefined,
         );
         const baseCommitSha =
             await GitIntegrationService.getBaseCommitSha(gitProps);
         const updates = await this.prepareFileUpdates(
             { ...gitProps, projectUuid, branch: gitProps.mainBranch },
             writebacks,
+            source,
         );
         await GitIntegrationService.createBranchFrom(gitProps, baseCommitSha);
         await GitIntegrationService.updatePreparedFiles(
@@ -1648,14 +1957,10 @@ Triggered by user ${user.firstName} ${user.lastName} (${user.email})
         return branches.map((branch) => branch.name);
     }
 
-    async getBitbucketCredentials(
+    private async assertCanViewProjectSourceCode(
         user: SessionUser,
         projectUuid: string,
-    ): Promise<
-        BitbucketClient.BitbucketCredentials & {
-            type: DbtProjectType.BITBUCKET;
-        }
-    > {
+    ): Promise<void> {
         const { organizationUuid } = await this.getProjectInOrganization(
             user,
             projectUuid,
@@ -1671,12 +1976,39 @@ Triggered by user ${user.firstName} ${user.lastName} (${user.email})
         ) {
             throw new ForbiddenError();
         }
+    }
+
+    async getBitbucketCredentials(
+        user: SessionUser,
+        projectUuid: string,
+    ): Promise<
+        BitbucketClient.BitbucketCredentials & {
+            type: DbtProjectType.BITBUCKET;
+        }
+    > {
+        await this.assertCanViewProjectSourceCode(user, projectUuid);
         const project =
             await this.projectModel.getWithSensitiveFields(projectUuid);
         return {
             ...BitbucketClient.resolveBitbucketCredentials(
                 project.dbtConnection,
             ),
+            type: DbtProjectType.BITBUCKET,
+        };
+    }
+
+    private async getSourceBitbucketCredentials(
+        user: SessionUser,
+        projectUuid: string,
+        sourceConnection: DbtProjectConfig,
+    ): Promise<
+        BitbucketClient.BitbucketCredentials & {
+            type: DbtProjectType.BITBUCKET;
+        }
+    > {
+        await this.assertCanViewProjectSourceCode(user, projectUuid);
+        return {
+            ...BitbucketClient.resolveBitbucketCredentials(sourceConnection),
             type: DbtProjectType.BITBUCKET,
         };
     }
@@ -1697,8 +2029,63 @@ Triggered by user ${user.firstName} ${user.lastName} (${user.email})
         hostDomain?: string;
         type: DbtProjectType.GITHUB | DbtProjectType.GITLAB;
     }> {
-        const { owner, repo, hostDomain, type, organizationUuid } =
-            await this.getProjectRepo(projectUuid);
+        const { organizationUuid, ...repository } = await this.getProjectRepo(
+            projectUuid,
+            user,
+        );
+        return this.getGitCredentialsForRepository(
+            user,
+            organizationUuid,
+            repository,
+            async () => {
+                const project =
+                    await this.projectModel.getWithSensitiveFields(projectUuid);
+                return (
+                    project.dbtConnection as
+                        | DbtGithubProjectConfig
+                        | DbtGitlabProjectConfig
+                ).personal_access_token;
+            },
+            options,
+        );
+    }
+
+    private async getSourceGitCredentials(
+        user: SessionUser,
+        projectUuid: string,
+        source: ExploreWritebackSource,
+    ) {
+        const { organizationUuid } =
+            await this.projectModel.getSummary(projectUuid);
+        const sourceConnection = source.dbtConnection as
+            | DbtGithubProjectConfig
+            | DbtGitlabProjectConfig;
+        return this.getGitCredentialsForRepository(
+            user,
+            organizationUuid,
+            GitIntegrationService.getGitRepository(
+                sourceConnection,
+                `dbt source "${source.name}"`,
+            ),
+            async () => sourceConnection.personal_access_token,
+            { preferUserToken: true },
+        );
+    }
+
+    private async getGitCredentialsForRepository(
+        user: SessionUser,
+        organizationUuid: string,
+        { owner, repo, hostDomain, type }: GitRepository,
+        getPersonalAccessToken: () => Promise<string | undefined>,
+        options?: { preferUserToken?: boolean },
+    ): Promise<{
+        owner: string;
+        repo: string;
+        token: string;
+        installationId?: string;
+        hostDomain?: string;
+        type: DbtProjectType.GITHUB | DbtProjectType.GITLAB;
+    }> {
         if (organizationUuid !== user.organizationUuid) {
             throw new ForbiddenError();
         }
@@ -1738,11 +2125,7 @@ Triggered by user ${user.firstName} ${user.lastName} (${user.email})
                 installationId = await this.getInstallationId(user);
                 token = await this.getOrUpdateToken(organizationUuid);
             } catch {
-                const project =
-                    await this.projectModel.getWithSensitiveFields(projectUuid);
-                const connection =
-                    project.dbtConnection as DbtGithubProjectConfig;
-                token = connection.personal_access_token || '';
+                token = (await getPersonalAccessToken()) || '';
                 if (!token) {
                     throw new ParameterError(
                         'Invalid personal access token for GitHub project',
@@ -1750,10 +2133,7 @@ Triggered by user ${user.firstName} ${user.lastName} (${user.email})
                 }
             }
         } else if (type === DbtProjectType.GITLAB) {
-            const project =
-                await this.projectModel.getWithSensitiveFields(projectUuid);
-            const connection = project.dbtConnection as DbtGitlabProjectConfig;
-            token = connection.personal_access_token || '';
+            token = (await getPersonalAccessToken()) || '';
             if (!token) {
                 throw new ParameterError(
                     'Invalid personal access token for GitLab project',

@@ -3,13 +3,11 @@ import { TextInput, Anchor, PasswordInput } from '@mantine/core';
 import { type FC } from 'react';
 import { useFormContext } from '../formContext';
 import DbtVersionSelect from '../Inputs/DbtVersion';
-import { useProjectFormContext } from '../useProjectFormContext';
 import { azureDevopsDefaultValues } from './defaultValues';
+import { useRequireSecrets } from './useRequireSecrets';
 
 const AzureDevOpsForm: FC<{ disabled: boolean }> = ({ disabled }) => {
-    const { savedProject } = useProjectFormContext();
-    const requireSecrets: boolean =
-        savedProject?.dbtConnection.type !== DbtProjectType.AZURE_DEVOPS;
+    const requireSecrets = useRequireSecrets(DbtProjectType.AZURE_DEVOPS);
     const form = useFormContext();
     return (
         <>

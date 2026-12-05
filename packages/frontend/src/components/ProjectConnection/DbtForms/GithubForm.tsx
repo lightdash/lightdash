@@ -17,6 +17,7 @@ import { useInterval } from '@mantine/hooks';
 import { IconCheck, IconRefresh } from '@tabler/icons-react';
 import React, { useEffect, type FC } from 'react';
 import useToaster from '../../../hooks/toaster/useToaster';
+import { useIndividualDbtSourceCompileEnabled } from '../../../hooks/useIndividualDbtSourceCompileEnabled';
 import githubIcon from '../../../svgs/github-icon.svg';
 import {
     useGithubConfig,
@@ -246,9 +247,11 @@ const GithubPersonalAccessTokenForm: FC<{ disabled: boolean }> = ({
 };
 
 const GithubForm: FC<{ disabled: boolean }> = ({ disabled }) => {
-    const { savedProject, isDbtSource, progressive } = useProjectFormContext();
+    const { savedProject, isDbtSource, progressive, hideSemanticLayerFormat } =
+        useProjectFormContext();
     const form = useFormContext();
     const { data: githubConfig } = useGithubConfig();
+    const sourcesCanBeLightdashYaml = useIndividualDbtSourceCompileEnabled();
 
     if (form.values.dbt.type !== DbtProjectType.GITHUB) {
         throw new Error('GithubForm can only be used for Github projects');
@@ -357,39 +360,44 @@ const GithubForm: FC<{ disabled: boolean }> = ({ disabled }) => {
     return (
         <>
             <Stack mt="xs">
-                {!isDbtSource && !awaitingSignIn && (
-                    <Select
-                        label="Semantic layer format"
-                        name="dbt.semanticLayer"
-                        value={form.values.dbt.semanticLayer ?? 'dbt'}
-                        allowDeselect={false}
-                        disabled={disabled}
-                        data={[
-                            { value: 'dbt', label: 'dbt' },
-                            {
-                                value: 'lightdash',
-                                label: 'Native Lightdash YAML',
-                            },
-                        ]}
-                        onChange={(value) => {
-                            if (value !== 'dbt' && value !== 'lightdash')
-                                return;
-                            if (form.values.dbt.type !== DbtProjectType.GITHUB)
-                                return;
-                            form.setFieldValue('dbt', {
-                                ...form.values.dbt,
-                                semanticLayer: value,
-                                ...(value === 'lightdash'
-                                    ? {
-                                          target: undefined,
-                                          selector: undefined,
-                                          environment: undefined,
-                                      }
-                                    : {}),
-                            });
-                        }}
-                    />
-                )}
+                {(!isDbtSource || sourcesCanBeLightdashYaml) &&
+                    !hideSemanticLayerFormat &&
+                    !awaitingSignIn && (
+                        <Select
+                            label="Semantic layer format"
+                            name="dbt.semanticLayer"
+                            value={form.values.dbt.semanticLayer ?? 'dbt'}
+                            allowDeselect={false}
+                            disabled={disabled}
+                            data={[
+                                { value: 'dbt', label: 'dbt' },
+                                {
+                                    value: 'lightdash',
+                                    label: 'Native Lightdash YAML',
+                                },
+                            ]}
+                            onChange={(value) => {
+                                if (value !== 'dbt' && value !== 'lightdash')
+                                    return;
+                                if (
+                                    form.values.dbt.type !==
+                                    DbtProjectType.GITHUB
+                                )
+                                    return;
+                                form.setFieldValue('dbt', {
+                                    ...form.values.dbt,
+                                    semanticLayer: value,
+                                    ...(value === 'lightdash'
+                                        ? {
+                                              target: undefined,
+                                              selector: undefined,
+                                              environment: undefined,
+                                          }
+                                        : {}),
+                                });
+                            }}
+                        />
+                    )}
                 {progressive ? null : (
                     <Group gap="sm">
                         <Select

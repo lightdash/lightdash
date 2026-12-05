@@ -1,6 +1,7 @@
 import { subject } from '@casl/ability';
 import {
     assertRegisteredAccount,
+    FeatureFlags,
     ForbiddenError,
     ParameterError,
     type Account,
@@ -9,6 +10,7 @@ import {
 } from '@lightdash/common';
 import { type LightdashAnalytics } from '../../analytics/LightdashAnalytics';
 import { trackSafely } from '../../analytics/trackSafely';
+import { type FeatureFlagModel } from '../../models/FeatureFlagModel/FeatureFlagModel';
 import { type ProjectModel } from '../../models/ProjectModel/ProjectModel';
 import { type WarehouseConnectionCompileModel } from '../../models/WarehouseConnectionCompileModel/WarehouseConnectionCompileModel';
 import { type WarehouseConnectionModel } from '../../models/WarehouseConnectionModel/WarehouseConnectionModel';
@@ -24,6 +26,7 @@ type WarehouseConnectionBindingServiceArguments = {
         'assertCanWriteWarehouseConnection'
     >;
     analytics: Pick<LightdashAnalytics, 'track'>;
+    featureFlagModel: Pick<FeatureFlagModel, 'get'>;
 };
 
 export class WarehouseConnectionBindingService extends BaseService {
@@ -46,6 +49,8 @@ export class WarehouseConnectionBindingService extends BaseService {
 
     private readonly analytics: Pick<LightdashAnalytics, 'track'>;
 
+    private readonly featureFlagModel: Pick<FeatureFlagModel, 'get'>;
+
     constructor(args: WarehouseConnectionBindingServiceArguments) {
         super({ serviceName: 'WarehouseConnectionBindingService' });
         this.projectModel = args.projectModel;
@@ -54,6 +59,7 @@ export class WarehouseConnectionBindingService extends BaseService {
         this.warehouseConnectionModel = args.warehouseConnectionModel;
         this.credentialPolicy = args.credentialPolicy;
         this.analytics = args.analytics;
+        this.featureFlagModel = args.featureFlagModel;
     }
 
     private async getBindingsForAnalytics(
@@ -139,6 +145,23 @@ export class WarehouseConnectionBindingService extends BaseService {
         const identity =
             await this.projectModel.getDbtSourceIdentity(projectUuid);
         if (projectDbtSourceUuid === identity.dbtSourceUuid) {
+            const { enabled: primaryCanMove } = await this.featureFlagModel.get(
+                {
+                    featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
+                    user: {
+                        userUuid: account.user.userUuid,
+                        organizationUuid: summary.organizationUuid,
+                    },
+                },
+            );
+            if (primaryCanMove) {
+                await this.warehouseConnectionCompileModel.bindPrimaryDbtSource(
+                    projectUuid,
+                    warehouseConnectionUuid,
+                    { refuseDuringCompile: true },
+                );
+                return;
+            }
             const [bindings, warehouseType] = await Promise.all([
                 this.getBindingsForAnalytics(projectUuid),
                 this.getWarehouseTypeForAnalytics(projectUuid),
@@ -150,6 +173,17 @@ export class WarehouseConnectionBindingService extends BaseService {
                         : connection.warehouseConnectionUuid ===
                           warehouseConnectionUuid,
                 );
+                const primaryIsOnAnotherConnection = bindings.sources.some(
+                    (source) =>
+                        source.projectDbtSourceUuid === projectDbtSourceUuid,
+                );
+                if (primaryIsOnAnotherConnection && target?.isOriginal) {
+                    await this.warehouseConnectionCompileModel.bindPrimaryDbtSource(
+                        projectUuid,
+                        null,
+                    );
+                    return;
+                }
                 trackSafely(() =>
                     this.analytics.track({
                         event: 'warehouse_connection.action_refused',

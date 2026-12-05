@@ -1,4 +1,4 @@
-import { JobStatusType } from '@lightdash/common';
+import { getSkippedSourcesFailure, JobStatusType } from '@lightdash/common';
 import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { useJob } from '../../hooks/useRefreshServer';
 
@@ -35,7 +35,11 @@ export const useGoingLive = (
         () => {},
     );
     if (!jobUuid) return 'unknown';
-    if (job?.jobStatus === JobStatusType.DONE) return 'done';
+    if (job?.jobStatus === JobStatusType.DONE) {
+        return getSkippedSourcesFailure(job.jobResults) === null
+            ? 'done'
+            : 'failed';
+    }
     if (job?.jobStatus === JobStatusType.ERROR) return 'failed';
     return 'running';
 };

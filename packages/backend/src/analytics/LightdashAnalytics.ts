@@ -1690,6 +1690,8 @@ type ProjectCompiledEvent = BaseTrack & {
         levelOfDetailMetricsCount: number;
         hasProjectContext: boolean;
         dbtSourceCount: number;
+        skippedSourceCount: number;
+        keptExploresCount: number;
     };
 };
 
@@ -1700,6 +1702,8 @@ type DbtSourceEvent = BaseTrack & {
         organizationId: string;
         projectId: string;
         dbtSourceCount: number;
+        dbtSourceId?: string;
+        isFirstSource?: boolean;
     };
 };
 

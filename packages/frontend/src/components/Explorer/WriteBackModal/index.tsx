@@ -27,6 +27,7 @@ import {
     useExplorerDispatch,
     useExplorerSelector,
 } from '../../../features/explorer/store';
+import { selectTableName } from '../../../features/explorer/store/selectors';
 import { useProjectUuid } from '../../../hooks/useProjectUuid';
 import Callout from '../../common/Callout';
 import CodeBlock from '../../common/CodeBlock/CodeBlock';
@@ -35,11 +36,13 @@ import MantineModal from '../../common/MantineModal';
 import { PolymorphicGroupButton } from '../../common/PolymorphicGroupButton';
 import { CreatedPullRequestModalContent } from './CreatedPullRequestModalContent';
 import {
+    describeWriteBackSource,
     useCustomDimensionsWriteBackPreview,
-    useSupportsCustomFieldWriteBack,
-    useIsNativeGitProject,
+    useCustomFieldWriteBackTarget,
     useWriteBackCustomDimensions,
     useWriteBackCustomMetrics,
+    MIXED_SOURCES_MESSAGE,
+    type CustomFieldWriteBackTarget,
 } from './hooks';
 import { convertToDbt, getItemId, getItemLabel, match } from './utils';
 import classes from './WriteBackModal.module.css';
@@ -47,6 +50,22 @@ import { BIN_ORDERING_WRITE_BACK_WARNING } from './writeBackSupport';
 
 const prDisabledMessage =
     'Pull requests can only be opened for GitHub, GitLab or Bitbucket Cloud connected projects';
+const sourcePrDisabledMessage =
+    'Pull requests can only be opened for sources in GitHub, GitLab or Bitbucket Cloud';
+
+const getPrDisabledMessage = (target: CustomFieldWriteBackTarget) =>
+    target.mixesSources
+        ? MIXED_SOURCES_MESSAGE
+        : target.source
+          ? sourcePrDisabledMessage
+          : prDisabledMessage;
+
+const getRepositoryLabel = (target: CustomFieldWriteBackTarget) => {
+    if (target.mixesSources) return 'the repository of one source';
+    return target.source
+        ? describeWriteBackSource(target.source)
+        : "your project's git repository";
+};
 const texts = {
     customDimension: {
         name: 'custom dimension',
@@ -76,10 +95,12 @@ export const SingleItemModalContent = ({
     handleClose,
     item,
     projectUuid,
+    exploreName,
 }: {
     handleClose: () => void;
     projectUuid: string;
     item: CustomDimension | AdditionalMetric;
+    exploreName?: string;
 }) => {
     const type = match(
         item,
@@ -111,9 +132,13 @@ export const SingleItemModalContent = ({
     );
 
     const [showDiff, setShowDiff] = useState(true);
-    const supportsCustomFieldWriteBack =
-        useSupportsCustomFieldWriteBack(projectUuid);
-    const isNative = useIsNativeGitProject(projectUuid);
+    const writeBackTarget = useCustomFieldWriteBackTarget(
+        projectUuid,
+        exploreName,
+        [item.table],
+    );
+    const supportsCustomFieldWriteBack = writeBackTarget.supportsWriteBack;
+    const { isNative } = writeBackTarget;
     const writeBackError = isCustomDimension(item)
         ? getCustomDimensionWriteBackError(item)
         : null;
@@ -160,10 +185,14 @@ export const SingleItemModalContent = ({
 
     const disableErrorTooltip = supportsCustomFieldWriteBack && !previewError;
 
-    const errorTooltipLabel = previewError || prDisabledMessage;
+    const errorTooltipLabel =
+        previewError || getPrDisabledMessage(writeBackTarget);
 
     const buttonDisabled =
-        isLoading || previewQuery.isInitialLoading || !disableErrorTooltip;
+        isLoading ||
+        previewQuery.isInitialLoading ||
+        writeBackTarget.isLoading ||
+        !disableErrorTooltip;
 
     const itemLabel = getItemLabel(item);
 
@@ -207,8 +236,9 @@ export const SingleItemModalContent = ({
         >
             <Stack>
                 <Text fz="sm">
-                    Create a pull request in your project's git repository for
-                    the following {texts[type].name}:
+                    Create a pull request in{' '}
+                    {getRepositoryLabel(writeBackTarget)} for the following{' '}
+                    {texts[type].name}:
                 </Text>
                 <List spacing="xs" pl="xs">
                     <List.Item fz="xs" ff="monospace">
@@ -220,24 +250,28 @@ export const SingleItemModalContent = ({
                         {BIN_ORDERING_WRITE_BACK_WARNING}
                     </Callout>
                 ) : null}
-                <CollapsableCard
-                    isOpen={showDiff}
-                    title={`Show ${texts[type].baseName} code`}
-                    onToggle={() => setShowDiff(!showDiff)}
-                >
-                    <Stack ml={36}>
-                        <CodeBlock
-                            code={
-                                previewError ||
-                                (previewQuery.isInitialLoading
-                                    ? 'Generating warehouse-aware preview...'
-                                    : previewCode)
-                            }
-                            language="yaml"
-                            withLineNumbers
-                        />
-                    </Stack>
-                </CollapsableCard>
+                {writeBackTarget.source && previewError ? (
+                    <Callout variant="danger">{previewError}</Callout>
+                ) : (
+                    <CollapsableCard
+                        isOpen={showDiff}
+                        title={`Show ${texts[type].baseName} code`}
+                        onToggle={() => setShowDiff(!showDiff)}
+                    >
+                        <Stack ml={36}>
+                            <CodeBlock
+                                code={
+                                    previewError ||
+                                    (previewQuery.isInitialLoading
+                                        ? 'Generating warehouse-aware preview...'
+                                        : previewCode)
+                                }
+                                language="yaml"
+                                withLineNumbers
+                            />
+                        </Stack>
+                    </CollapsableCard>
+                )}
             </Stack>
         </MantineModal>
     );
@@ -247,10 +281,12 @@ const MultipleItemsModalContent = ({
     handleClose,
     items,
     projectUuid,
+    exploreName,
 }: {
     handleClose: () => void;
     projectUuid: string;
     items: CustomDimension[] | AdditionalMetric[];
+    exploreName?: string;
 }) => {
     const type = match(
         items[0]!,
@@ -281,16 +317,22 @@ const MultipleItemsModalContent = ({
         () => writeBackCustomMetricsIsLoading,
     );
 
-    const supportsCustomFieldWriteBack =
-        useSupportsCustomFieldWriteBack(projectUuid);
-    const isNative = useIsNativeGitProject(projectUuid);
-
     const [selectedItemIds, setSelectedItemIds] = useState<string[]>([]);
 
     const selectedItems = useMemo(
         () => items.filter((item) => selectedItemIds.includes(getItemId(item))),
         [items, selectedItemIds],
     );
+
+    const writeBackTarget = useCustomFieldWriteBackTarget(
+        projectUuid,
+        exploreName,
+        (selectedItems.length > 0 ? selectedItems : items).map(
+            (item) => item.table,
+        ),
+    );
+    const supportsCustomFieldWriteBack = writeBackTarget.supportsWriteBack;
+    const { isNative } = writeBackTarget;
 
     const selectedCustomDimensions = useMemo(
         () => selectedItems.filter(isCustomDimension) as CustomDimension[],
@@ -342,15 +384,19 @@ const MultipleItemsModalContent = ({
         selectedItemIds.length > 0 &&
         !previewError;
 
+    const selectMessage = `Select ${texts[type].baseName}s to open a pull request`;
     const errorTooltipLabel = previewError
         ? previewError
-        : !supportsCustomFieldWriteBack
-          ? prDisabledMessage
-          : `Select ${texts[type].baseName}s to open a pull request`;
+        : selectedItemIds.length === 0 && writeBackTarget.mixesSources
+          ? selectMessage
+          : !supportsCustomFieldWriteBack
+            ? getPrDisabledMessage(writeBackTarget)
+            : selectMessage;
 
     const buttonDisabled =
         isLoading ||
         previewQuery.isInitialLoading ||
+        writeBackTarget.isLoading ||
         !disableErrorTooltip ||
         selectedItemIds.length === 0;
     return (
@@ -360,7 +406,7 @@ const MultipleItemsModalContent = ({
             onClose={handleClose}
             title="Write back to project"
             icon={IconGitBranch}
-            description={`Create a pull request in your project's git repository for the following ${texts[type].baseName}s`}
+            description={`Create a pull request in ${getRepositoryLabel(writeBackTarget)} for the following ${texts[type].baseName}s`}
             actions={
                 <Tooltip
                     label={errorTooltipLabel}
@@ -459,18 +505,22 @@ const MultipleItemsModalContent = ({
                             {BIN_ORDERING_WRITE_BACK_WARNING}
                         </Callout>
                     ) : null}
-                    <Paper h="100%" className={classes.previewPane}>
-                        <CodeBlock
-                            code={
-                                previewError ||
-                                (previewQuery.isInitialLoading
-                                    ? 'Generating warehouse-aware preview...'
-                                    : previewCode)
-                            }
-                            language="yaml"
-                            withCopyButton={previewCode !== ''}
-                        />
-                    </Paper>
+                    {writeBackTarget.source && previewError ? (
+                        <Callout variant="danger">{previewError}</Callout>
+                    ) : (
+                        <Paper h="100%" className={classes.previewPane}>
+                            <CodeBlock
+                                code={
+                                    previewError ||
+                                    (previewQuery.isInitialLoading
+                                        ? 'Generating warehouse-aware preview...'
+                                        : previewCode)
+                                }
+                                language="yaml"
+                                withCopyButton={previewCode !== ''}
+                            />
+                        </Paper>
+                    )}
                 </Stack>
             </Group>
         </MantineModal>
@@ -484,6 +534,7 @@ export const WriteBackModal = memo(() => {
     const dispatch = useExplorerDispatch();
 
     const projectUuid = useProjectUuid();
+    const exploreName = useExplorerSelector(selectTableName);
 
     const toggleModal = () => dispatch(explorerActions.toggleWriteBackModal());
 
@@ -502,6 +553,7 @@ export const WriteBackModal = memo(() => {
                 handleClose={toggleModal}
                 item={items[0]}
                 projectUuid={projectUuid!}
+                exploreName={exploreName}
             />
         );
     }
@@ -511,6 +563,7 @@ export const WriteBackModal = memo(() => {
             handleClose={toggleModal}
             projectUuid={projectUuid!}
             items={items}
+            exploreName={exploreName}
         />
     );
 });

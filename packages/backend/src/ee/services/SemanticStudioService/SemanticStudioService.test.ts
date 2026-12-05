@@ -4,6 +4,7 @@ import {
     DbtProjectType,
     DimensionType,
     ExploreType,
+    FeatureFlags,
     FieldImpactSeverity,
     ForbiddenError,
     isExploreError,
@@ -199,6 +200,8 @@ const setup = ({
         type,
     })),
     liveContext = [],
+    individualDbtSourceCompile = false,
+    hasModelSources = false,
 }: {
     stored?: { name: string; content: string; version?: number }[];
     otherDrafters?: OtherDrafter[];
@@ -236,6 +239,8 @@ const setup = ({
     }[];
     /** The project context agents read now. */
     liveContext?: ProjectContextEntry[];
+    individualDbtSourceCompile?: boolean;
+    hasModelSources?: boolean;
 } = {}) => {
     let projectContext = liveContext;
     const upsertEntries = vi.fn(
@@ -535,7 +540,14 @@ const setup = ({
             deleteFinishedBranchCompiles: async () => undefined,
         },
         featureFlagModel: {
-            get: async () => ({ id: 'semantic-studio-editing', enabled }),
+            get: async ({ featureFlagId }) =>
+                featureFlagId === FeatureFlags.IndividualDbtSourceCompile
+                    ? { id: featureFlagId, enabled: individualDbtSourceCompile }
+                    : { id: 'semantic-studio-editing', enabled },
+        },
+        projectDbtSourcesModel: {
+            hasSources: async () => hasModelSources,
+            hasServerCompiledSources: async () => hasModelSources,
         },
         projectModel: {
             get: async () => ({
@@ -2876,6 +2888,29 @@ dimensions:
                 exploreTypes: [ExploreType.DEFAULT],
             }).service.getStatus(deployer, PROJECT_UUID),
         ).toMatchObject({ enabled: true, blocker: null });
+    });
+
+    it('says the models are in the model sources when the project compiles only its sources', async () => {
+        expect(
+            await setup({
+                stored: [],
+                exploreTypes: [ExploreType.DEFAULT],
+                individualDbtSourceCompile: true,
+                hasModelSources: true,
+            }).service.getPageStatus(deployer, PROJECT_UUID),
+        ).toEqual({
+            enabled: false,
+            blocker: 'models_in_sources',
+            appliesAs: 'live',
+        });
+        expect(
+            await setup({
+                stored: [],
+                exploreTypes: [ExploreType.DEFAULT],
+                individualDbtSourceCompile: false,
+                hasModelSources: true,
+            }).service.getPageStatus(deployer, PROJECT_UUID),
+        ).toMatchObject({ enabled: false, blocker: 'models_from_outside' });
     });
 
     describe('concurrent writes', () => {

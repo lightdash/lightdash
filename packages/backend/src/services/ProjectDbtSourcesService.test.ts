@@ -5,14 +5,18 @@ import {
     EMPTY_WAREHOUSE_LOCATION,
     FeatureFlags,
     ForbiddenError,
+    LightdashMode,
+    NotFoundError,
     ParameterError,
     PossibleAbilities,
     SessionUser,
     UnexpectedServerError,
     WarehouseTypes,
+    type DbtProjectConfig,
 } from '@lightdash/common';
 import { fromSession } from '../auth/account/account';
 import { buildAccount, defaultSessionUser } from '../auth/account/account.mock';
+import { type LightdashConfig } from '../config/parseConfig';
 import { GITHUB_APP_NOT_INSTALLED_MESSAGE } from '../projectAdapters/githubAuthorization';
 import { ProjectDbtSourcesService } from './ProjectDbtSourcesService';
 import { warehouseConnectionCredentials } from './WarehouseConnectionService/warehouseConnectionFixtures.mock';
@@ -61,6 +65,8 @@ const primaryDbtConnection = {
     installation_id: '456',
 } as const;
 
+const sourceWriteTransaction = { isTransaction: true } as const;
+
 const projectModel = {
     getSummary: vi.fn(async (uuid: string) => ({
         organizationUuid: 'org-uuid',
@@ -77,10 +83,24 @@ const projectModel = {
         dbtSourceName: 'dbt_project',
     })),
     updateDbtSourceName: vi.fn(async () => undefined),
+    removeDbtSourceAndItsExplores: vi.fn(async () => undefined),
+    hasPrimaryExploreNameAllocations: vi.fn(async () => false),
+    countCachedExploresForDbtSource: vi.fn(async () => 0),
+    getDbtConnectionType: vi.fn(
+        async (uuid: string) =>
+            (await projectModel.get(uuid)).dbtConnection.type,
+    ),
+    runInDbtSourceWriteLock: vi.fn(
+        async (
+            _projectUuid: string,
+            writes: (trx: typeof sourceWriteTransaction) => Promise<unknown>,
+        ) => writes(sourceWriteTransaction),
+    ),
 };
 
 const projectDbtSourcesModel = {
     getSources: vi.fn(async () => []),
+    hasSources: vi.fn(async () => false),
     getSourcesWithBindings: vi.fn(),
     getSource: vi.fn(),
     createSource: vi.fn(),
@@ -95,29 +115,40 @@ const githubAppInstallationsModel = {
 };
 
 const mixedWarehouseConnections = { enabled: false };
+const individualDbtSourceCompile = { enabled: false };
 const featureFlagService = {
     get: vi.fn(async ({ featureFlagId }: { featureFlagId: string }) => ({
         id: featureFlagId,
         enabled:
-            featureFlagId === FeatureFlags.MixedWarehouseConnections &&
-            mixedWarehouseConnections.enabled,
+            (featureFlagId === FeatureFlags.MixedWarehouseConnections &&
+                mixedWarehouseConnections.enabled) ||
+            (featureFlagId === FeatureFlags.IndividualDbtSourceCompile &&
+                individualDbtSourceCompile.enabled),
     })),
 };
+const analytics = { track: vi.fn() };
+const schedulerClient = {
+    generateValidation: vi.fn(async () => 'validation-job'),
+    indexCatalog: vi.fn(async () => 'catalog-job'),
+};
+const getSchedulerClient = vi.fn(() => schedulerClient);
 
-const getService = () =>
+const getService = (lightdashConfig: Partial<LightdashConfig> = {}) =>
     new ProjectDbtSourcesService({
-        lightdashConfig: {} as never,
-        analytics: { track: vi.fn() } as never,
+        lightdashConfig: lightdashConfig as LightdashConfig,
+        analytics: analytics as never,
         projectModel: projectModel as never,
         projectDbtSourcesModel: projectDbtSourcesModel as never,
         githubAppInstallationsModel: githubAppInstallationsModel as never,
         featureFlagService,
+        getSchedulerClient,
     });
 
 describe('ProjectDbtSourcesService', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mixedWarehouseConnections.enabled = false;
+        individualDbtSourceCompile.enabled = false;
         projectModel.getSummary.mockResolvedValue({
             organizationUuid: 'org-uuid',
             projectUuid,
@@ -131,7 +162,9 @@ describe('ProjectDbtSourcesService', () => {
             dbtSourceUuid: primarySourceUuid,
             dbtSourceName: 'dbt_project',
         });
+        projectModel.hasPrimaryExploreNameAllocations.mockResolvedValue(false);
         projectDbtSourcesModel.getSources.mockResolvedValue([]);
+        projectDbtSourcesModel.hasSources.mockResolvedValue(false);
         projectDbtSourcesModel.getSourcesWithBindings.mockResolvedValue([]);
         projectModel.getWarehouseConnectionForBinding.mockResolvedValue(
             warehouseConnectionCredentials[WarehouseTypes.BIGQUERY],
@@ -230,6 +263,44 @@ describe('ProjectDbtSourcesService', () => {
                 hasCredentialError: false,
                 repository: 'acme/jaffle',
             });
+        });
+
+        it('reports the format of each git source', async () => {
+            projectDbtSourcesModel.getSources.mockResolvedValue([
+                {
+                    projectDbtSourceUuid: sourceUuid,
+                    projectUuid,
+                    name: 'yaml-source',
+                    isPrimary: false,
+                    precedence: 1,
+                    dbtConnection: {
+                        ...githubConnection,
+                        semanticLayer: 'lightdash',
+                    },
+                    hasCredentialError: false,
+                } as never,
+                {
+                    projectDbtSourceUuid: 'broken-uuid',
+                    projectUuid,
+                    name: 'broken-source',
+                    isPrimary: false,
+                    precedence: 2,
+                    dbtConnection: null,
+                    hasCredentialError: true,
+                } as never,
+            ]);
+            const service = getService();
+
+            const sources = await service.getProjectDbtSources(
+                adminAccount,
+                projectUuid,
+            );
+
+            expect(sources.map((source) => source.semanticLayer)).toEqual([
+                'dbt',
+                'lightdash',
+                undefined,
+            ]);
         });
     });
 
@@ -398,6 +469,7 @@ describe('ProjectDbtSourcesService', () => {
             expect(projectDbtSourcesModel.createSource).toHaveBeenCalledWith(
                 projectUuid,
                 expect.objectContaining({ isPrimary: false, precedence: 4 }),
+                sourceWriteTransaction,
             );
             expect(created.precedence).toBe(4);
             expect(created.name).toBe('Analytics_2');
@@ -426,7 +498,7 @@ describe('ProjectDbtSourcesService', () => {
 
             expect(
                 githubAppInstallationsModel.findInstallationId,
-            ).toHaveBeenCalledWith('org-uuid');
+            ).toHaveBeenCalledWith('org-uuid', undefined);
             expect(projectDbtSourcesModel.createSource).toHaveBeenCalledWith(
                 projectUuid,
                 expect.objectContaining({
@@ -434,6 +506,7 @@ describe('ProjectDbtSourcesService', () => {
                         installation_id: '999',
                     }),
                 }),
+                sourceWriteTransaction,
             );
         });
 
@@ -479,6 +552,7 @@ describe('ProjectDbtSourcesService', () => {
                         installation_id: '999',
                     }),
                 }),
+                sourceWriteTransaction,
             );
         });
 
@@ -511,6 +585,7 @@ describe('ProjectDbtSourcesService', () => {
             expect(projectDbtSourcesModel.createSource).toHaveBeenCalledWith(
                 projectUuid,
                 expect.objectContaining({ dbtConnection: patConnection }),
+                sourceWriteTransaction,
             );
         });
 
@@ -545,6 +620,7 @@ describe('ProjectDbtSourcesService', () => {
                         schema: 'source_dataset',
                     },
                 }),
+                sourceWriteTransaction,
             );
         });
 
@@ -569,6 +645,7 @@ describe('ProjectDbtSourcesService', () => {
                 expect.objectContaining({
                     warehouseLocation: EMPTY_WAREHOUSE_LOCATION,
                 }),
+                sourceWriteTransaction,
             );
         });
 
@@ -594,6 +671,7 @@ describe('ProjectDbtSourcesService', () => {
                 expect.objectContaining({
                     warehouseLocation: EMPTY_WAREHOUSE_LOCATION,
                 }),
+                sourceWriteTransaction,
             );
         });
 
@@ -659,6 +737,7 @@ describe('ProjectDbtSourcesService', () => {
             expect(projectModel.updateDbtSourceName).toHaveBeenCalledWith(
                 projectUuid,
                 'core_analytics',
+                sourceWriteTransaction,
             );
             expect(projectDbtSourcesModel.getSource).not.toHaveBeenCalled();
         });
@@ -818,6 +897,7 @@ describe('ProjectDbtSourcesService', () => {
                         schema: 'source_dataset',
                     },
                 }),
+                sourceWriteTransaction,
             );
         });
 
@@ -962,6 +1042,7 @@ describe('ProjectDbtSourcesService', () => {
                         installation_id: '999',
                     }),
                 }),
+                sourceWriteTransaction,
             );
             // The stored PAT is not carried into the OAuth connection.
             expect(projectDbtSourcesModel.updateSource).toHaveBeenCalledWith(
@@ -971,6 +1052,57 @@ describe('ProjectDbtSourcesService', () => {
                         personal_access_token: expect.anything(),
                     }),
                 }),
+                sourceWriteTransaction,
+            );
+        });
+
+        it('keeps the empty token of a public repository when the edit form sends the connection without it', async () => {
+            const publicRepositorySource = {
+                type: DbtProjectType.GITHUB,
+                authorization_method: 'personal_access_token',
+                personal_access_token: '',
+                repository: 'acme/jaffle',
+                branch: 'main',
+                project_sub_path: '/dbt',
+            } as const;
+            projectDbtSourcesModel.getSource.mockResolvedValue({
+                projectDbtSourceUuid: sourceUuid,
+                projectUuid,
+                dbtConnection: publicRepositorySource,
+            } as never);
+            projectDbtSourcesModel.updateSource.mockResolvedValue({
+                projectDbtSourceUuid: sourceUuid,
+                name: 'jaffle',
+                isPrimary: false,
+                precedence: 1,
+                dbtConnection: publicRepositorySource,
+            } as never);
+            const { personal_access_token: _token, ...strippedConnection } =
+                publicRepositorySource;
+
+            await getService().updateProjectDbtSource(
+                adminAccount,
+                projectUuid,
+                sourceUuid,
+                {
+                    dbtConnection: {
+                        ...strippedConnection,
+                        semanticLayer: 'lightdash',
+                        project_sub_path: '/lightdash-yaml',
+                    } as never,
+                },
+            );
+
+            expect(projectDbtSourcesModel.updateSource).toHaveBeenCalledWith(
+                sourceUuid,
+                expect.objectContaining({
+                    dbtConnection: expect.objectContaining({
+                        semanticLayer: 'lightdash',
+                        project_sub_path: '/lightdash-yaml',
+                        personal_access_token: '',
+                    }),
+                }),
+                sourceWriteTransaction,
             );
         });
 
@@ -1152,6 +1284,7 @@ describe('ProjectDbtSourcesService', () => {
                     precedence: 1,
                     dbtConnection: bitbucketConnection,
                 }),
+                sourceWriteTransaction,
             );
             expect(
                 githubAppInstallationsModel.findInstallationId,
@@ -1259,6 +1392,7 @@ describe('ProjectDbtSourcesService', () => {
                         branch: 'release',
                     },
                 }),
+                sourceWriteTransaction,
             );
         });
 
@@ -1310,6 +1444,7 @@ describe('ProjectDbtSourcesService', () => {
             expect(projectDbtSourcesModel.updateSource).toHaveBeenCalledWith(
                 sourceUuid,
                 expect.objectContaining({ dbtConnection: moved }),
+                sourceWriteTransaction,
             );
         });
 
@@ -1335,6 +1470,7 @@ describe('ProjectDbtSourcesService', () => {
                 expect.objectContaining({
                     dbtConnection: bitbucketConnection,
                 }),
+                sourceWriteTransaction,
             );
         });
     });
@@ -1373,7 +1509,1833 @@ describe('ProjectDbtSourcesService', () => {
 
             expect(projectDbtSourcesModel.deleteSource).toHaveBeenCalledWith(
                 sourceUuid,
+                sourceWriteTransaction,
             );
+            expect(getSchedulerClient).not.toHaveBeenCalled();
+            expect(schedulerClient.generateValidation).not.toHaveBeenCalled();
+            expect(schedulerClient.indexCatalog).not.toHaveBeenCalled();
+        });
+
+        it("refuses the project's own source with today's message when individual compile is off", async () => {
+            projectDbtSourcesModel.getSource.mockRejectedValue(
+                new NotFoundError(
+                    `Cannot find dbt source with id: ${primarySourceUuid}`,
+                ),
+            );
+            const service = getService();
+
+            await expect(
+                service.deleteProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    primarySourceUuid,
+                ),
+            ).rejects.toThrow(
+                `Cannot find dbt source with id: ${primarySourceUuid}`,
+            );
+            expect(projectDbtSourcesModel.deleteSource).not.toHaveBeenCalled();
+            expect(
+                projectModel.removeDbtSourceAndItsExplores,
+            ).not.toHaveBeenCalled();
+        });
+    });
+
+    describe('with individual dbt source compile on', () => {
+        const additionalSource = {
+            projectDbtSourceUuid: sourceUuid,
+            projectUuid,
+            name: 'jaffle-2',
+            isPrimary: false,
+            precedence: 1,
+            dbtConnection: githubConnection,
+            warehouseLocation: EMPTY_WAREHOUSE_LOCATION,
+            hasCredentialError: false,
+        };
+        const withoutProjectDbtConnection = () =>
+            projectModel.get.mockResolvedValue({
+                projectUuid,
+                dbtConnection: { type: DbtProjectType.NONE },
+            } as never);
+        const removedCount = () =>
+            analytics.track.mock.calls.find(
+                ([event]) => event.event === 'dbt_source_removed',
+            )?.[0].properties.dbtSourceCount;
+
+        beforeEach(() => {
+            individualDbtSourceCompile.enabled = true;
+            projectDbtSourcesModel.getSource.mockReset();
+        });
+
+        describe('deleteProjectDbtSource', () => {
+            it('schedules validation and catalog indexing after the source removal commits', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    additionalSource,
+                );
+                const { promise: removalFinished, resolve: finishRemoval } =
+                    Promise.withResolvers<void>();
+                const { promise: commit, resolve: finishCommit } =
+                    Promise.withResolvers<void>();
+                projectModel.runInDbtSourceWriteLock.mockImplementationOnce(
+                    async (_projectUuid, writes) => {
+                        await writes(sourceWriteTransaction);
+                        finishRemoval();
+                        await commit;
+                    },
+                );
+
+                const deletion = getService().deleteProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                );
+                await Promise.race([removalFinished, deletion]);
+
+                expect(getSchedulerClient).not.toHaveBeenCalled();
+                expect(
+                    schedulerClient.generateValidation,
+                ).not.toHaveBeenCalled();
+                expect(schedulerClient.indexCatalog).not.toHaveBeenCalled();
+                finishCommit();
+                await deletion;
+
+                const job = {
+                    projectUuid,
+                    organizationUuid: 'org-uuid',
+                    userUuid: adminAccount.user.id,
+                };
+                expect(
+                    schedulerClient.generateValidation,
+                ).toHaveBeenCalledExactlyOnceWith({
+                    ...job,
+                    context: 'lightdash_app',
+                });
+                expect(
+                    schedulerClient.indexCatalog,
+                ).toHaveBeenCalledExactlyOnceWith(
+                    expect.objectContaining({
+                        ...job,
+                        refreshMetadataBeforeIndex: true,
+                    }),
+                );
+            });
+
+            it('does not schedule jobs when the source removal rolls back', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    additionalSource,
+                );
+                projectModel.runInDbtSourceWriteLock.mockImplementationOnce(
+                    async (_projectUuid, writes) => {
+                        await writes(sourceWriteTransaction);
+                        throw new Error('Source removal commit failed');
+                    },
+                );
+
+                await expect(
+                    getService().deleteProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        sourceUuid,
+                    ),
+                ).rejects.toThrow('Source removal commit failed');
+                expect(getSchedulerClient).not.toHaveBeenCalled();
+                expect(
+                    schedulerClient.generateValidation,
+                ).not.toHaveBeenCalled();
+                expect(schedulerClient.indexCatalog).not.toHaveBeenCalled();
+            });
+
+            it("removes the project's own source and keeps the others", async () => {
+                projectDbtSourcesModel.getSources.mockResolvedValue([
+                    additionalSource,
+                ] as never);
+                const service = getService();
+
+                await service.deleteProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    primarySourceUuid,
+                );
+
+                expect(
+                    projectModel.removeDbtSourceAndItsExplores,
+                ).toHaveBeenCalledWith(
+                    projectUuid,
+                    primarySourceUuid,
+                    'project',
+                    sourceWriteTransaction,
+                );
+                expect(projectDbtSourcesModel.getSource).not.toHaveBeenCalled();
+                expect(
+                    projectDbtSourcesModel.deleteSource,
+                ).not.toHaveBeenCalled();
+                expect(removedCount()).toBe(1);
+                expect(
+                    analytics.track.mock.calls.find(
+                        ([event]) => event.event === 'dbt_source_removed',
+                    )?.[0].properties,
+                ).toEqual({
+                    organizationId: 'org-uuid',
+                    projectId: projectUuid,
+                    dbtSourceCount: 1,
+                    dbtSourceId: primarySourceUuid,
+                    isFirstSource: true,
+                });
+            });
+
+            it('removes an additional source with its explores', async () => {
+                projectDbtSourcesModel.getSources.mockResolvedValue([
+                    additionalSource,
+                ] as never);
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    additionalSource,
+                );
+                const service = getService();
+
+                await service.deleteProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                );
+
+                expect(
+                    projectModel.removeDbtSourceAndItsExplores,
+                ).toHaveBeenCalledWith(
+                    projectUuid,
+                    sourceUuid,
+                    'additional',
+                    sourceWriteTransaction,
+                );
+                expect(
+                    projectDbtSourcesModel.deleteSource,
+                ).not.toHaveBeenCalled();
+                expect(removedCount()).toBe(1);
+                expect(
+                    analytics.track.mock.calls.find(
+                        ([event]) => event.event === 'dbt_source_removed',
+                    )?.[0].properties,
+                ).toMatchObject({
+                    dbtSourceId: sourceUuid,
+                    isFirstSource: false,
+                });
+            });
+
+            it("removes the project's own source when it is the last one", async () => {
+                const service = getService();
+
+                await service.deleteProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    primarySourceUuid,
+                );
+
+                expect(
+                    projectModel.removeDbtSourceAndItsExplores,
+                ).toHaveBeenCalledWith(
+                    projectUuid,
+                    primarySourceUuid,
+                    'project',
+                    sourceWriteTransaction,
+                );
+                expect(removedCount()).toBe(0);
+            });
+
+            it('removes the last additional source of a project with no dbt connection of its own', async () => {
+                withoutProjectDbtConnection();
+                projectDbtSourcesModel.getSources.mockResolvedValue([
+                    additionalSource,
+                ] as never);
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    additionalSource,
+                );
+                const service = getService();
+
+                await service.deleteProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                );
+
+                expect(
+                    projectModel.removeDbtSourceAndItsExplores,
+                ).toHaveBeenCalledWith(
+                    projectUuid,
+                    sourceUuid,
+                    'additional',
+                    sourceWriteTransaction,
+                );
+                expect(removedCount()).toBe(0);
+            });
+
+            it('refuses a source of another project before anything is deleted', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue({
+                    ...additionalSource,
+                    projectUuid: otherProjectUuid,
+                });
+                const service = getService();
+
+                await expect(
+                    service.deleteProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        sourceUuid,
+                    ),
+                ).rejects.toThrow(ForbiddenError);
+                expect(
+                    projectModel.removeDbtSourceAndItsExplores,
+                ).not.toHaveBeenCalled();
+                expect(analytics.track).not.toHaveBeenCalled();
+            });
+
+            it('refuses a developer without manage permission before anything is read', async () => {
+                const service = getService();
+
+                await expect(
+                    service.deleteProjectDbtSource(
+                        developerAccount,
+                        projectUuid,
+                        primarySourceUuid,
+                    ),
+                ).rejects.toThrow(ForbiddenError);
+                expect(
+                    projectModel.removeDbtSourceAndItsExplores,
+                ).not.toHaveBeenCalled();
+            });
+
+            it("refuses the project's own source of a preview project", async () => {
+                projectModel.get.mockResolvedValue({
+                    projectUuid,
+                    dbtConnection: primaryDbtConnection,
+                    upstreamProjectUuid: otherProjectUuid,
+                } as never);
+                const service = getService();
+
+                await expect(
+                    service.deleteProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        primarySourceUuid,
+                    ),
+                ).rejects.toThrow(
+                    'The first dbt source of a preview project cannot be removed',
+                );
+                expect(
+                    projectModel.removeDbtSourceAndItsExplores,
+                ).not.toHaveBeenCalled();
+            });
+
+            it("cannot find the project's own source when the project has no dbt connection of its own", async () => {
+                withoutProjectDbtConnection();
+                projectDbtSourcesModel.getSource.mockRejectedValue(
+                    new NotFoundError(
+                        `Cannot find dbt source with id: ${primarySourceUuid}`,
+                    ),
+                );
+                const service = getService();
+
+                await expect(
+                    service.deleteProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        primarySourceUuid,
+                    ),
+                ).rejects.toThrow(NotFoundError);
+                expect(
+                    projectModel.removeDbtSourceAndItsExplores,
+                ).not.toHaveBeenCalled();
+            });
+        });
+
+        describe('a project with no dbt connection of its own', () => {
+            beforeEach(() => {
+                withoutProjectDbtConnection();
+            });
+
+            it('lists only the stored sources', async () => {
+                projectDbtSourcesModel.getSources.mockResolvedValue([
+                    additionalSource,
+                ] as never);
+                const service = getService();
+
+                const sources = await service.getProjectDbtSources(
+                    adminAccount,
+                    projectUuid,
+                );
+
+                expect(sources).toEqual([
+                    expect.objectContaining({
+                        projectDbtSourceUuid: sourceUuid,
+                        isPrimary: false,
+                    }),
+                ]);
+            });
+
+            it('lists nothing when every source is removed', async () => {
+                const service = getService();
+
+                await expect(
+                    service.getProjectDbtSources(adminAccount, projectUuid),
+                ).resolves.toEqual([]);
+            });
+
+            describe('when individual compile is off and the project has an added source', () => {
+                beforeEach(() => {
+                    individualDbtSourceCompile.enabled = false;
+                    projectDbtSourcesModel.getSources.mockResolvedValue([
+                        additionalSource,
+                    ] as never);
+                    projectDbtSourcesModel.hasSources.mockResolvedValue(true);
+                    projectModel.hasPrimaryExploreNameAllocations.mockResolvedValue(
+                        true,
+                    );
+                });
+
+                it("lists the project's own source of type none and the stored sources, as before", async () => {
+                    const sources = await getService().getProjectDbtSources(
+                        adminAccount,
+                        projectUuid,
+                    );
+
+                    expect(sources).toEqual([
+                        expect.objectContaining({
+                            projectDbtSourceUuid: primarySourceUuid,
+                            name: 'dbt_project',
+                            isPrimary: true,
+                            type: DbtProjectType.NONE,
+                        }),
+                        expect.objectContaining({
+                            projectDbtSourceUuid: sourceUuid,
+                            isPrimary: false,
+                        }),
+                    ]);
+                });
+
+                it("refuses a new source with the name of the project's own source, as before", async () => {
+                    githubAppInstallationsModel.findInstallationId.mockResolvedValue(
+                        '123',
+                    );
+
+                    await expect(
+                        getService().createProjectDbtSource(
+                            adminAccount,
+                            projectUuid,
+                            {
+                                name: 'dbt_project',
+                                dbtConnection: githubConnection,
+                            },
+                        ),
+                    ).rejects.toThrow(
+                        new AlreadyExistsError(
+                            'A dbt source named "dbt_project" already exists on this project',
+                        ),
+                    );
+                    expect(
+                        projectDbtSourcesModel.createSource,
+                    ).not.toHaveBeenCalled();
+                    expect(
+                        projectModel.hasPrimaryExploreNameAllocations,
+                    ).not.toHaveBeenCalled();
+                });
+
+                it("refuses to rename an additional source to the name of the project's own source, as before", async () => {
+                    projectDbtSourcesModel.getSource.mockResolvedValue(
+                        additionalSource,
+                    );
+
+                    await expect(
+                        getService().updateProjectDbtSource(
+                            adminAccount,
+                            projectUuid,
+                            sourceUuid,
+                            { name: 'dbt_project' },
+                        ),
+                    ).rejects.toThrow(
+                        new AlreadyExistsError(
+                            'A dbt source named "dbt_project" already exists on this project',
+                        ),
+                    );
+                    expect(
+                        projectDbtSourcesModel.updateSource,
+                    ).not.toHaveBeenCalled();
+                });
+
+                it("renames the project's own source, as before", async () => {
+                    await getService().updateProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        primarySourceUuid,
+                        { name: 'renamed' },
+                    );
+
+                    expect(
+                        projectModel.updateDbtSourceName,
+                    ).toHaveBeenCalledWith(
+                        projectUuid,
+                        'renamed',
+                        sourceWriteTransaction,
+                    );
+                });
+            });
+
+            it("still lists the project's own source of type none when individual compile is off", async () => {
+                individualDbtSourceCompile.enabled = false;
+                const service = getService();
+
+                const sources = await service.getProjectDbtSources(
+                    adminAccount,
+                    projectUuid,
+                );
+
+                expect(sources).toEqual([
+                    expect.objectContaining({
+                        projectDbtSourceUuid: primarySourceUuid,
+                        isPrimary: true,
+                        type: DbtProjectType.NONE,
+                    }),
+                ]);
+            });
+
+            it('frees the stored name when the project keeps no record of a first source', async () => {
+                githubAppInstallationsModel.findInstallationId.mockResolvedValue(
+                    '123',
+                );
+                projectDbtSourcesModel.createSource.mockResolvedValue({
+                    ...additionalSource,
+                    name: 'dbt_project',
+                });
+                const service = getService();
+
+                await service.createProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    { name: 'dbt_project', dbtConnection: githubConnection },
+                );
+
+                expect(
+                    projectDbtSourcesModel.createSource,
+                ).toHaveBeenCalledWith(
+                    projectUuid,
+                    expect.objectContaining({
+                        name: 'dbt_project',
+                        isPrimary: false,
+                        precedence: 1,
+                    }),
+                    sourceWriteTransaction,
+                );
+                expect(
+                    analytics.track.mock.calls.find(
+                        ([event]) => event.event === 'dbt_source_added',
+                    )?.[0].properties.dbtSourceCount,
+                ).toBe(1);
+            });
+
+            it("cannot get the project's own source", async () => {
+                projectDbtSourcesModel.getSource.mockRejectedValue(
+                    new NotFoundError(
+                        `Cannot find dbt source with id: ${primarySourceUuid}`,
+                    ),
+                );
+                const service = getService();
+
+                await expect(
+                    service.getProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        primarySourceUuid,
+                    ),
+                ).rejects.toThrow(NotFoundError);
+            });
+
+            it("cannot rename the project's own source", async () => {
+                projectDbtSourcesModel.getSource.mockRejectedValue(
+                    new NotFoundError(
+                        `Cannot find dbt source with id: ${primarySourceUuid}`,
+                    ),
+                );
+                const service = getService();
+
+                await expect(
+                    service.updateProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        primarySourceUuid,
+                        { name: 'renamed' },
+                    ),
+                ).rejects.toThrow(NotFoundError);
+                expect(projectModel.updateDbtSourceName).not.toHaveBeenCalled();
+            });
+
+            it('lets an additional source take the stored name when the project keeps no record of a first source', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    additionalSource,
+                );
+                projectDbtSourcesModel.updateSource.mockResolvedValue({
+                    ...additionalSource,
+                    name: 'dbt_project',
+                });
+                const service = getService();
+
+                await service.updateProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                    { name: 'dbt_project' },
+                );
+
+                expect(
+                    projectDbtSourcesModel.updateSource,
+                ).toHaveBeenCalledWith(
+                    sourceUuid,
+                    {
+                        name: 'dbt_project',
+                        dbtConnection: undefined,
+                        warehouseLocation: undefined,
+                    },
+                    sourceWriteTransaction,
+                );
+            });
+
+            describe('when the project keeps the record of its removed first source', () => {
+                const reservedNameMessage =
+                    'The name "dbt_project" belongs to the first source of this project, which was removed. Choose another name for this source.';
+
+                beforeEach(() => {
+                    projectModel.hasPrimaryExploreNameAllocations.mockResolvedValue(
+                        true,
+                    );
+                    projectDbtSourcesModel.getSources.mockResolvedValue([
+                        additionalSource,
+                    ] as never);
+                    projectDbtSourcesModel.hasSources.mockResolvedValue(true);
+                    githubAppInstallationsModel.findInstallationId.mockResolvedValue(
+                        '123',
+                    );
+                });
+
+                it('refuses a new source with the name of the removed first source', async () => {
+                    const create = getService().createProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        {
+                            name: 'dbt_project',
+                            dbtConnection: githubConnection,
+                        },
+                    );
+
+                    await expect(create).rejects.toThrow(AlreadyExistsError);
+                    await expect(create).rejects.toThrow(reservedNameMessage);
+                    expect(
+                        projectModel.hasPrimaryExploreNameAllocations,
+                    ).toHaveBeenCalledWith(projectUuid, sourceWriteTransaction);
+                    expect(
+                        projectDbtSourcesModel.createSource,
+                    ).not.toHaveBeenCalled();
+                });
+
+                it('refuses a Lightdash CLI source with the name of the removed first source', async () => {
+                    await expect(
+                        getService().createProjectDbtSource(
+                            adminAccount,
+                            projectUuid,
+                            {
+                                name: 'dbt_project',
+                                dbtConnection: { type: DbtProjectType.NONE },
+                            },
+                        ),
+                    ).rejects.toThrow(reservedNameMessage);
+                    expect(
+                        projectDbtSourcesModel.createSource,
+                    ).not.toHaveBeenCalled();
+                });
+
+                it('refuses to rename a source to the name of the removed first source', async () => {
+                    projectDbtSourcesModel.getSource.mockResolvedValue(
+                        additionalSource,
+                    );
+
+                    const update = getService().updateProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        sourceUuid,
+                        { name: 'dbt_project' },
+                    );
+
+                    await expect(update).rejects.toThrow(AlreadyExistsError);
+                    await expect(update).rejects.toThrow(reservedNameMessage);
+                    expect(
+                        projectDbtSourcesModel.updateSource,
+                    ).not.toHaveBeenCalled();
+                });
+
+                it('accepts another name', async () => {
+                    projectDbtSourcesModel.createSource.mockResolvedValue({
+                        ...additionalSource,
+                        name: 'dbt_project_copy',
+                    });
+
+                    await getService().createProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        {
+                            name: 'dbt_project_copy',
+                            dbtConnection: githubConnection,
+                        },
+                    );
+
+                    expect(
+                        projectDbtSourcesModel.createSource,
+                    ).toHaveBeenCalledWith(
+                        projectUuid,
+                        expect.objectContaining({ name: 'dbt_project_copy' }),
+                        sourceWriteTransaction,
+                    );
+                });
+
+                it('still saves a source that already holds the name when the name does not change', async () => {
+                    const holder = { ...additionalSource, name: 'dbt_project' };
+                    projectDbtSourcesModel.getSource.mockResolvedValue(holder);
+                    projectDbtSourcesModel.updateSource.mockResolvedValue(
+                        holder,
+                    );
+
+                    await getService().updateProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        sourceUuid,
+                        { name: 'dbt_project' },
+                    );
+
+                    expect(
+                        projectDbtSourcesModel.updateSource,
+                    ).toHaveBeenCalledWith(
+                        sourceUuid,
+                        {
+                            name: 'dbt_project',
+                            dbtConnection: undefined,
+                            warehouseLocation: undefined,
+                        },
+                        sourceWriteTransaction,
+                    );
+                });
+            });
+        });
+    });
+
+    describe('sources in GitLab, Azure DevOps, dbt Cloud or a local dbt folder', () => {
+        const gitlabConnection = {
+            type: DbtProjectType.GITLAB,
+            personal_access_token: 'synthetic-gitlab-token',
+            repository: 'acme/finance-dbt',
+            branch: 'main',
+            project_sub_path: '/finance',
+            host_domain: 'gitlab.example.com',
+        } as const;
+        const azureConnection = {
+            type: DbtProjectType.AZURE_DEVOPS,
+            personal_access_token: 'synthetic-azure-token',
+            organization: 'acme',
+            project: 'analytics',
+            repository: 'finance-dbt',
+            branch: 'main',
+            project_sub_path: '/finance',
+        } as const;
+        const dbtCloudConnection = {
+            type: DbtProjectType.DBT_CLOUD_IDE,
+            api_key: 'synthetic-dbt-cloud-key',
+            environment_id: '1234',
+            discovery_api_endpoint: 'https://metadata.example.com/graphql',
+            webhook_hmac_secret: 'synthetic-webhook-secret',
+        } as const;
+        const localConnection = {
+            type: DbtProjectType.DBT,
+            project_dir: '/usr/app/finance',
+            target: 'prod',
+        } as const;
+        const connections: Array<[string, DbtProjectConfig]> = [
+            ['GitLab', gitlabConnection],
+            ['Azure DevOps', azureConnection],
+            ['dbt Cloud', dbtCloudConnection],
+            ['local dbt', localConnection],
+        ];
+        const storedSource = (dbtConnection: DbtProjectConfig) => ({
+            projectDbtSourceUuid: sourceUuid,
+            projectUuid,
+            name: 'finance_dbt',
+            isPrimary: false,
+            precedence: 1,
+            dbtConnection,
+            warehouseLocation: EMPTY_WAREHOUSE_LOCATION,
+            hasCredentialError: false,
+        });
+        const withoutSecrets = (
+            dbtConnection: DbtProjectConfig,
+        ): Record<string, unknown> =>
+            Object.fromEntries(
+                Object.entries(dbtConnection).filter(
+                    ([key]) =>
+                        ![
+                            'personal_access_token',
+                            'api_key',
+                            'webhook_hmac_secret',
+                        ].includes(key),
+                ),
+            );
+        const update = (dbtConnection: object) =>
+            getService().updateProjectDbtSource(
+                adminAccount,
+                projectUuid,
+                sourceUuid,
+                { dbtConnection: dbtConnection as never },
+            );
+
+        describe('with individual dbt source compile off', () => {
+            it.each(connections)(
+                'refuses a %s source with the same message as today',
+                async (_place, dbtConnection) => {
+                    await expect(
+                        getService().createProjectDbtSource(
+                            adminAccount,
+                            projectUuid,
+                            { name: 'finance_dbt', dbtConnection },
+                        ),
+                    ).rejects.toThrow(
+                        new ParameterError(
+                            'Additional dbt sources currently support GitHub and Bitbucket connections only',
+                        ),
+                    );
+                    expect(
+                        projectDbtSourcesModel.createSource,
+                    ).not.toHaveBeenCalled();
+                },
+            );
+
+            it.each(connections)(
+                'refuses to move a source to %s with the same message as today',
+                async (_place, dbtConnection) => {
+                    projectDbtSourcesModel.getSource.mockResolvedValue(
+                        storedSource(githubConnection) as never,
+                    );
+
+                    await expect(update(dbtConnection)).rejects.toThrow(
+                        new ParameterError(
+                            'Additional dbt sources currently support GitHub and Bitbucket connections only',
+                        ),
+                    );
+                    expect(
+                        projectDbtSourcesModel.updateSource,
+                    ).not.toHaveBeenCalled();
+                },
+            );
+        });
+
+        describe('with individual dbt source compile on', () => {
+            beforeEach(() => {
+                individualDbtSourceCompile.enabled = true;
+                projectDbtSourcesModel.getSource.mockReset();
+            });
+
+            it.each(connections)(
+                'adds a %s source with its connection',
+                async (_place, dbtConnection) => {
+                    projectDbtSourcesModel.createSource.mockResolvedValue(
+                        storedSource(dbtConnection) as never,
+                    );
+
+                    const created = await getService().createProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        { name: 'finance_dbt', dbtConnection },
+                    );
+
+                    expect(
+                        projectDbtSourcesModel.createSource,
+                    ).toHaveBeenCalledWith(
+                        projectUuid,
+                        expect.objectContaining({ dbtConnection }),
+                        sourceWriteTransaction,
+                    );
+                    expect(created.type).toBe(dbtConnection.type);
+                    expect(JSON.stringify(created)).not.toMatch(/synthetic/);
+                },
+            );
+
+            it.each(connections)(
+                'moves a GitHub source to %s',
+                async (_place, dbtConnection) => {
+                    projectDbtSourcesModel.getSource.mockResolvedValue(
+                        storedSource(githubConnection) as never,
+                    );
+                    projectDbtSourcesModel.updateSource.mockResolvedValue(
+                        storedSource(dbtConnection) as never,
+                    );
+
+                    await update(dbtConnection);
+
+                    expect(
+                        projectDbtSourcesModel.updateSource,
+                    ).toHaveBeenCalledWith(
+                        sourceUuid,
+                        expect.objectContaining({ dbtConnection }),
+                        sourceWriteTransaction,
+                    );
+                },
+            );
+
+            it('refuses a local dbt source where the server does not allow local dbt projects', async () => {
+                await expect(
+                    getService({
+                        mode: LightdashMode.CLOUD_BETA,
+                    }).createProjectDbtSource(adminAccount, projectUuid, {
+                        name: 'finance_dbt',
+                        dbtConnection: localConnection,
+                    }),
+                ).rejects.toThrow(
+                    new ParameterError(
+                        'This server does not allow a local dbt project as a source',
+                    ),
+                );
+                expect(
+                    projectDbtSourcesModel.createSource,
+                ).not.toHaveBeenCalled();
+            });
+
+            it.each(connections)(
+                'refuses Lightdash YAML models in a %s source',
+                async (_place, dbtConnection) => {
+                    await expect(
+                        getService().createProjectDbtSource(
+                            adminAccount,
+                            projectUuid,
+                            {
+                                name: 'finance_dbt',
+                                dbtConnection: {
+                                    ...dbtConnection,
+                                    semanticLayer: 'lightdash',
+                                } as never,
+                            },
+                        ),
+                    ).rejects.toThrow(
+                        new ParameterError(
+                            'Lightdash YAML models need a GitHub or Bitbucket source',
+                        ),
+                    );
+                    expect(
+                        projectDbtSourcesModel.createSource,
+                    ).not.toHaveBeenCalled();
+                },
+            );
+
+            it.each(connections)(
+                'refuses Lightdash YAML models when a source moves to %s',
+                async (_place, dbtConnection) => {
+                    projectDbtSourcesModel.getSource.mockResolvedValue(
+                        storedSource(dbtConnection) as never,
+                    );
+
+                    await expect(
+                        update({
+                            ...dbtConnection,
+                            semanticLayer: 'lightdash',
+                        }),
+                    ).rejects.toThrow(
+                        'Lightdash YAML models need a GitHub or Bitbucket source',
+                    );
+                    expect(
+                        projectDbtSourcesModel.updateSource,
+                    ).not.toHaveBeenCalled();
+                },
+            );
+
+            it.each(connections)(
+                'rejects unsafe dbt environment variables on a %s source',
+                async (_place, dbtConnection) => {
+                    await expect(
+                        getService().createProjectDbtSource(
+                            adminAccount,
+                            projectUuid,
+                            {
+                                name: 'finance_dbt',
+                                dbtConnection: {
+                                    ...dbtConnection,
+                                    environment: [
+                                        {
+                                            key: 'GIT_SSH_COMMAND',
+                                            value: 'echo unsafe',
+                                        },
+                                    ],
+                                } as never,
+                            },
+                        ),
+                    ).rejects.toThrow(/GIT_SSH_COMMAND/);
+                },
+            );
+
+            it.each([
+                [
+                    'GitLab',
+                    gitlabConnection,
+                    'A GitLab source needs a personal access token. Enter the token again when you change the host or repository.',
+                ],
+                [
+                    'Azure DevOps',
+                    azureConnection,
+                    'An Azure DevOps source needs a personal access token. Enter the token again when you change the organization, project or repository.',
+                ],
+                [
+                    'dbt Cloud',
+                    dbtCloudConnection,
+                    'A dbt Cloud source needs an API key. Enter the key again when you change the environment or the discovery API endpoint.',
+                ],
+            ])(
+                'refuses a %s source without its credential',
+                async (_place, dbtConnection, message) => {
+                    await expect(
+                        getService().createProjectDbtSource(
+                            adminAccount,
+                            projectUuid,
+                            {
+                                name: 'finance_dbt',
+                                dbtConnection: withoutSecrets(
+                                    dbtConnection,
+                                ) as never,
+                            },
+                        ),
+                    ).rejects.toThrow(new ParameterError(message));
+                    expect(
+                        projectDbtSourcesModel.createSource,
+                    ).not.toHaveBeenCalled();
+                },
+            );
+
+            it.each(connections)(
+                'never returns the credentials of a %s source',
+                async (_place, dbtConnection) => {
+                    projectDbtSourcesModel.getSource.mockResolvedValue(
+                        storedSource(dbtConnection) as never,
+                    );
+                    projectDbtSourcesModel.getSources.mockResolvedValue([
+                        storedSource(dbtConnection) as never,
+                    ]);
+                    const service = getService();
+
+                    const [read, listed] = await Promise.all([
+                        service.getProjectDbtSource(
+                            adminAccount,
+                            projectUuid,
+                            sourceUuid,
+                        ),
+                        service.getProjectDbtSources(adminAccount, projectUuid),
+                    ]);
+
+                    expect(read.dbtConnection).toEqual(
+                        withoutSecrets(dbtConnection),
+                    );
+                    expect(JSON.stringify([read, listed])).not.toMatch(
+                        /synthetic/,
+                    );
+                },
+            );
+
+            it.each([
+                ['GitLab', gitlabConnection, { branch: 'release' }],
+                ['Azure DevOps', azureConnection, { branch: 'release' }],
+                ['dbt Cloud', dbtCloudConnection, { tags: ['finance'] }],
+            ])(
+                'keeps the stored credentials of a %s source when an edit leaves them out',
+                async (_place, dbtConnection, change) => {
+                    projectDbtSourcesModel.getSource.mockResolvedValue(
+                        storedSource(dbtConnection) as never,
+                    );
+                    projectDbtSourcesModel.updateSource.mockResolvedValue(
+                        storedSource(dbtConnection) as never,
+                    );
+
+                    await update({
+                        ...withoutSecrets(dbtConnection),
+                        ...change,
+                    });
+
+                    expect(
+                        projectDbtSourcesModel.updateSource,
+                    ).toHaveBeenCalledWith(
+                        sourceUuid,
+                        expect.objectContaining({
+                            dbtConnection: { ...dbtConnection, ...change },
+                        }),
+                        sourceWriteTransaction,
+                    );
+                },
+            );
+
+            it.each([
+                [
+                    'GitLab host',
+                    gitlabConnection,
+                    { host_domain: 'gitlab.other.example.com' },
+                    /GitLab source needs a personal access token/,
+                ],
+                [
+                    'GitLab repository',
+                    gitlabConnection,
+                    { repository: 'other-group/other-dbt' },
+                    /GitLab source needs a personal access token/,
+                ],
+                [
+                    'Azure DevOps organization',
+                    azureConnection,
+                    { organization: 'other-org' },
+                    /Azure DevOps source needs a personal access token/,
+                ],
+                [
+                    'Azure DevOps project',
+                    azureConnection,
+                    { project: 'other-project' },
+                    /Azure DevOps source needs a personal access token/,
+                ],
+                [
+                    'Azure DevOps repository',
+                    azureConnection,
+                    { repository: 'other-dbt' },
+                    /Azure DevOps source needs a personal access token/,
+                ],
+                [
+                    'dbt Cloud environment',
+                    dbtCloudConnection,
+                    { environment_id: '5678' },
+                    /dbt Cloud source needs an API key/,
+                ],
+                [
+                    'dbt Cloud discovery API endpoint',
+                    dbtCloudConnection,
+                    {
+                        discovery_api_endpoint:
+                            'https://metadata.other.example.com/graphql',
+                    },
+                    /dbt Cloud source needs an API key/,
+                ],
+            ])(
+                'does not carry the stored credentials to a new %s',
+                async (_place, dbtConnection, change, message) => {
+                    projectDbtSourcesModel.getSource.mockResolvedValue(
+                        storedSource(dbtConnection) as never,
+                    );
+
+                    await expect(
+                        update({ ...withoutSecrets(dbtConnection), ...change }),
+                    ).rejects.toThrow(message);
+                    expect(
+                        projectDbtSourcesModel.updateSource,
+                    ).not.toHaveBeenCalled();
+                },
+            );
+
+            it('does not carry the stored webhook secret to a new dbt Cloud environment', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    storedSource(dbtCloudConnection) as never,
+                );
+                projectDbtSourcesModel.updateSource.mockResolvedValue(
+                    storedSource(dbtCloudConnection) as never,
+                );
+                const { webhook_hmac_secret: _secret, ...moved } = {
+                    ...dbtCloudConnection,
+                    environment_id: '5678',
+                    api_key: 'synthetic-new-dbt-cloud-key',
+                };
+
+                await update(moved);
+
+                expect(
+                    projectDbtSourcesModel.updateSource,
+                ).toHaveBeenCalledWith(
+                    sourceUuid,
+                    expect.objectContaining({ dbtConnection: moved }),
+                    sourceWriteTransaction,
+                );
+            });
+
+            it('saves a new token when an edit moves a GitLab source to another repository', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    storedSource(gitlabConnection) as never,
+                );
+                projectDbtSourcesModel.updateSource.mockResolvedValue(
+                    storedSource(gitlabConnection) as never,
+                );
+                const moved = {
+                    ...gitlabConnection,
+                    repository: 'other-group/other-dbt',
+                    personal_access_token: 'synthetic-new-gitlab-token',
+                };
+
+                await update(moved);
+
+                expect(
+                    projectDbtSourcesModel.updateSource,
+                ).toHaveBeenCalledWith(
+                    sourceUuid,
+                    expect.objectContaining({ dbtConnection: moved }),
+                    sourceWriteTransaction,
+                );
+            });
+
+            it('lists where each source reads its models from', async () => {
+                projectDbtSourcesModel.getSources.mockResolvedValue(
+                    connections.map(([, dbtConnection], index) => ({
+                        ...storedSource(dbtConnection),
+                        projectDbtSourceUuid: `source-${index}`,
+                        name: `source_${index}`,
+                        precedence: index + 1,
+                    })) as never,
+                );
+
+                const sources = await getService().getProjectDbtSources(
+                    adminAccount,
+                    projectUuid,
+                );
+
+                expect(
+                    sources
+                        .slice(1)
+                        .map(
+                            ({
+                                type,
+                                repository,
+                                branch,
+                                projectSubPath,
+                                semanticLayer,
+                            }) => ({
+                                type,
+                                repository,
+                                branch,
+                                projectSubPath,
+                                semanticLayer,
+                            }),
+                        ),
+                ).toEqual([
+                    {
+                        type: DbtProjectType.GITLAB,
+                        repository: 'acme/finance-dbt',
+                        branch: 'main',
+                        projectSubPath: '/finance',
+                        semanticLayer: 'dbt',
+                    },
+                    {
+                        type: DbtProjectType.AZURE_DEVOPS,
+                        repository: 'finance-dbt',
+                        branch: 'main',
+                        projectSubPath: '/finance',
+                        semanticLayer: 'dbt',
+                    },
+                    {
+                        type: DbtProjectType.DBT_CLOUD_IDE,
+                        repository: null,
+                        branch: null,
+                        projectSubPath: null,
+                        semanticLayer: 'dbt',
+                    },
+                    {
+                        type: DbtProjectType.DBT,
+                        repository: null,
+                        branch: null,
+                        projectSubPath: '/usr/app/finance',
+                        semanticLayer: 'dbt',
+                    },
+                ]);
+            });
+
+            it("keeps the summary of a project's own dbt Cloud connection as it is", async () => {
+                projectModel.get.mockResolvedValue({
+                    projectUuid,
+                    dbtConnection: dbtCloudConnection,
+                } as never);
+
+                const [primary] = await getService().getProjectDbtSources(
+                    adminAccount,
+                    projectUuid,
+                );
+
+                expect(primary).not.toHaveProperty('semanticLayer');
+                expect(primary).toMatchObject({
+                    repository: null,
+                    branch: null,
+                    projectSubPath: null,
+                });
+            });
+        });
+    });
+    describe('a source that the Lightdash CLI deploys', () => {
+        const cliConnection = { type: DbtProjectType.NONE } as const;
+        const storedCliSource = {
+            projectDbtSourceUuid: sourceUuid,
+            projectUuid,
+            name: 'marketing_cli',
+            isPrimary: false,
+            precedence: 1,
+            dbtConnection: cliConnection,
+            warehouseLocation: EMPTY_WAREHOUSE_LOCATION,
+            hasCredentialError: false,
+        };
+
+        describe('with individual dbt source compile off', () => {
+            it('refuses a CLI source with the same message as today', async () => {
+                await expect(
+                    getService().createProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        { name: 'marketing_cli', dbtConnection: cliConnection },
+                    ),
+                ).rejects.toThrow(
+                    new ParameterError(
+                        'Additional dbt sources currently support GitHub and Bitbucket connections only',
+                    ),
+                );
+                expect(
+                    projectDbtSourcesModel.createSource,
+                ).not.toHaveBeenCalled();
+            });
+
+            it('refuses to move a source to the CLI with the same message as today', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue({
+                    ...storedCliSource,
+                    dbtConnection: githubConnection,
+                } as never);
+
+                await expect(
+                    getService().updateProjectDbtSource(
+                        adminAccount,
+                        projectUuid,
+                        sourceUuid,
+                        { dbtConnection: cliConnection },
+                    ),
+                ).rejects.toThrow(
+                    new ParameterError(
+                        'Additional dbt sources currently support GitHub and Bitbucket connections only',
+                    ),
+                );
+                expect(
+                    projectDbtSourcesModel.updateSource,
+                ).not.toHaveBeenCalled();
+            });
+        });
+
+        describe('with individual dbt source compile on', () => {
+            beforeEach(() => {
+                individualDbtSourceCompile.enabled = true;
+                projectDbtSourcesModel.getSource.mockReset();
+            });
+
+            it('adds a CLI source that stores only its type', async () => {
+                projectDbtSourcesModel.createSource.mockResolvedValue(
+                    storedCliSource as never,
+                );
+
+                const created = await getService().createProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    {
+                        name: 'marketing_cli',
+                        dbtConnection: {
+                            type: DbtProjectType.NONE,
+                            target: 'prod',
+                            selector: 'tag:daily',
+                            environment: [{ key: 'DBT_ENV', value: 'prod' }],
+                            hideRefreshButton: true,
+                        },
+                    },
+                );
+
+                expect(
+                    projectDbtSourcesModel.createSource,
+                ).toHaveBeenCalledWith(
+                    projectUuid,
+                    expect.objectContaining({
+                        name: 'marketing_cli',
+                        dbtConnection: { type: DbtProjectType.NONE },
+                    }),
+                    sourceWriteTransaction,
+                );
+                expect(created.type).toBe(DbtProjectType.NONE);
+            });
+
+            it('moves a GitHub source to the CLI', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue({
+                    ...storedCliSource,
+                    dbtConnection: githubConnection,
+                } as never);
+                projectDbtSourcesModel.updateSource.mockResolvedValue(
+                    storedCliSource as never,
+                );
+
+                await getService().updateProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                    {
+                        dbtConnection: {
+                            type: DbtProjectType.NONE,
+                            target: 'prod',
+                        },
+                    },
+                );
+
+                expect(
+                    projectDbtSourcesModel.updateSource,
+                ).toHaveBeenCalledWith(
+                    sourceUuid,
+                    expect.objectContaining({
+                        dbtConnection: { type: DbtProjectType.NONE },
+                    }),
+                    sourceWriteTransaction,
+                );
+            });
+
+            it('lists a CLI source with type none', async () => {
+                projectDbtSourcesModel.getSources.mockResolvedValue([
+                    storedCliSource,
+                ] as never);
+
+                const sources = await getService().getProjectDbtSources(
+                    adminAccount,
+                    projectUuid,
+                );
+
+                expect(
+                    sources.find(
+                        (source) => source.projectDbtSourceUuid === sourceUuid,
+                    ),
+                ).toEqual(
+                    expect.objectContaining({
+                        name: 'marketing_cli',
+                        type: DbtProjectType.NONE,
+                        repository: null,
+                    }),
+                );
+            });
+
+            it('removes a CLI source with its explores and names', async () => {
+                projectModel.get.mockResolvedValue({
+                    projectUuid,
+                    dbtConnection: { type: DbtProjectType.NONE },
+                } as never);
+                projectDbtSourcesModel.getSources.mockResolvedValue([
+                    storedCliSource,
+                ] as never);
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    storedCliSource as never,
+                );
+
+                await getService().deleteProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                );
+
+                expect(
+                    projectModel.removeDbtSourceAndItsExplores,
+                ).toHaveBeenCalledWith(
+                    projectUuid,
+                    sourceUuid,
+                    'additional',
+                    sourceWriteTransaction,
+                );
+            });
+
+            it('reads a CLI source with its type', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    storedCliSource as never,
+                );
+
+                const source = await getService().getProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                );
+
+                expect(source.type).toBe(DbtProjectType.NONE);
+                expect(source.dbtConnection).toEqual({
+                    type: DbtProjectType.NONE,
+                });
+            });
+        });
+    });
+
+    describe('a source from an uploaded dbt manifest', () => {
+        const manifestJson = JSON.stringify({
+            metadata: {
+                dbt_schema_version:
+                    'https://schemas.getdbt.com/dbt/manifest/v12.json',
+                generated_at: '2026-12-01T00:00:00Z',
+                adapter_type: 'postgres',
+            },
+            nodes: {},
+            metrics: {},
+        });
+        const newManifestJson = manifestJson.replace(
+            '2026-12-01',
+            '2026-12-02',
+        );
+        const manifestConnection = {
+            type: DbtProjectType.MANIFEST,
+            manifest: manifestJson,
+            hideRefreshButton: false,
+        } as const;
+        const storedManifestSource = {
+            projectDbtSourceUuid: sourceUuid,
+            projectUuid,
+            name: 'uploaded_models',
+            isPrimary: false,
+            precedence: 1,
+            dbtConnection: manifestConnection,
+            warehouseLocation: EMPTY_WAREHOUSE_LOCATION,
+            hasCredentialError: false,
+        };
+        const create = (dbtConnection: object) =>
+            getService().createProjectDbtSource(adminAccount, projectUuid, {
+                name: 'uploaded_models',
+                dbtConnection: dbtConnection as never,
+            });
+        const update = (dbtConnection: object) =>
+            getService().updateProjectDbtSource(
+                adminAccount,
+                projectUuid,
+                sourceUuid,
+                { dbtConnection: dbtConnection as never },
+            );
+
+        describe('with individual dbt source compile off', () => {
+            it('returns the manifest of a source read as today', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    storedManifestSource as never,
+                );
+
+                const source = await getService().getProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                );
+
+                expect(source.dbtConnection).toEqual(manifestConnection);
+            });
+
+            it('refuses an update that leaves the manifest out', async () => {
+                mixedWarehouseConnections.enabled = true;
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    storedManifestSource as never,
+                );
+
+                await expect(
+                    update({
+                        type: DbtProjectType.MANIFEST,
+                        hideRefreshButton: false,
+                    }),
+                ).rejects.toThrow(
+                    new ParameterError(
+                        'A manifest source needs the manifest JSON',
+                    ),
+                );
+                expect(
+                    projectDbtSourcesModel.updateSource,
+                ).not.toHaveBeenCalled();
+            });
+        });
+
+        describe('with individual dbt source compile on', () => {
+            beforeEach(() => {
+                individualDbtSourceCompile.enabled = true;
+                projectDbtSourcesModel.getSource.mockReset();
+            });
+
+            it('adds a manifest source without mixed warehouse connections', async () => {
+                projectDbtSourcesModel.createSource.mockResolvedValue(
+                    storedManifestSource as never,
+                );
+
+                const created = await create(manifestConnection);
+
+                expect(
+                    projectDbtSourcesModel.createSource,
+                ).toHaveBeenCalledWith(
+                    projectUuid,
+                    expect.objectContaining({
+                        name: 'uploaded_models',
+                        dbtConnection: manifestConnection,
+                    }),
+                    sourceWriteTransaction,
+                );
+                expect(created).toEqual(
+                    expect.objectContaining({
+                        type: DbtProjectType.MANIFEST,
+                        repository: null,
+                        branch: null,
+                        projectSubPath: null,
+                    }),
+                );
+                expect(JSON.stringify(created)).not.toContain('2026-12-01');
+            });
+
+            it.each([
+                [
+                    'an empty manifest',
+                    '',
+                    'A manifest source needs the manifest JSON',
+                ],
+                [
+                    'a blank manifest',
+                    '   ',
+                    'A manifest source needs the manifest JSON',
+                ],
+                [
+                    'text that is not JSON',
+                    'not json',
+                    'The manifest is not valid JSON',
+                ],
+                [
+                    'JSON that is not a dbt manifest',
+                    '{}',
+                    'The dbt manifest is invalid or uses an unsupported adapter.',
+                ],
+                [
+                    'a manifest from an unsupported adapter',
+                    manifestJson.replace('postgres', 'not_a_warehouse'),
+                    'The dbt manifest is invalid or uses an unsupported adapter.',
+                ],
+                [
+                    'a manifest of an unsupported version',
+                    manifestJson.replace('v12.json', 'v1.json'),
+                    'Unsupported dbt manifest version: v1',
+                ],
+            ])('refuses %s at save', async (_case, manifest, message) => {
+                await expect(
+                    create({ ...manifestConnection, manifest }),
+                ).rejects.toThrow(new ParameterError(message));
+                expect(
+                    projectDbtSourcesModel.createSource,
+                ).not.toHaveBeenCalled();
+            });
+
+            it('refuses a bad manifest on update', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    storedManifestSource as never,
+                );
+
+                await expect(
+                    update({ ...manifestConnection, manifest: '{}' }),
+                ).rejects.toThrow(
+                    new ParameterError(
+                        'The dbt manifest is invalid or uses an unsupported adapter.',
+                    ),
+                );
+                expect(
+                    projectDbtSourcesModel.updateSource,
+                ).not.toHaveBeenCalled();
+            });
+
+            it('reads a manifest source without its manifest', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    storedManifestSource as never,
+                );
+
+                const source = await getService().getProjectDbtSource(
+                    adminAccount,
+                    projectUuid,
+                    sourceUuid,
+                );
+
+                expect(source.type).toBe(DbtProjectType.MANIFEST);
+                expect(source.dbtConnection).toEqual({
+                    type: DbtProjectType.MANIFEST,
+                    hideRefreshButton: false,
+                });
+            });
+
+            it('lists a manifest source with its type and without its manifest', async () => {
+                projectDbtSourcesModel.getSources.mockResolvedValue([
+                    storedManifestSource,
+                ] as never);
+
+                const sources = await getService().getProjectDbtSources(
+                    adminAccount,
+                    projectUuid,
+                );
+
+                expect(
+                    sources.find(
+                        (source) => source.projectDbtSourceUuid === sourceUuid,
+                    ),
+                ).toEqual(
+                    expect.objectContaining({
+                        name: 'uploaded_models',
+                        type: DbtProjectType.MANIFEST,
+                        repository: null,
+                    }),
+                );
+                expect(JSON.stringify(sources)).not.toContain('2026-12-01');
+            });
+
+            it('keeps the stored manifest when an update leaves it out', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    storedManifestSource as never,
+                );
+                projectDbtSourcesModel.updateSource.mockResolvedValue(
+                    storedManifestSource as never,
+                );
+
+                const updated = await update({
+                    type: DbtProjectType.MANIFEST,
+                    hideRefreshButton: true,
+                });
+
+                expect(
+                    projectDbtSourcesModel.updateSource,
+                ).toHaveBeenCalledWith(
+                    sourceUuid,
+                    expect.objectContaining({
+                        dbtConnection: {
+                            type: DbtProjectType.MANIFEST,
+                            manifest: manifestJson,
+                            hideRefreshButton: true,
+                        },
+                    }),
+                    sourceWriteTransaction,
+                );
+                expect(JSON.stringify(updated)).not.toContain('2026-12-01');
+            });
+
+            it('replaces the stored manifest when an update sends a new one', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue(
+                    storedManifestSource as never,
+                );
+                projectDbtSourcesModel.updateSource.mockResolvedValue(
+                    storedManifestSource as never,
+                );
+
+                await update({
+                    ...manifestConnection,
+                    manifest: newManifestJson,
+                });
+
+                expect(
+                    projectDbtSourcesModel.updateSource,
+                ).toHaveBeenCalledWith(
+                    sourceUuid,
+                    expect.objectContaining({
+                        dbtConnection: {
+                            ...manifestConnection,
+                            manifest: newManifestJson,
+                        },
+                    }),
+                    sourceWriteTransaction,
+                );
+            });
+
+            it('refuses to move a GitHub source to a manifest without one', async () => {
+                projectDbtSourcesModel.getSource.mockResolvedValue({
+                    ...storedManifestSource,
+                    dbtConnection: githubConnection,
+                } as never);
+
+                await expect(
+                    update({
+                        type: DbtProjectType.MANIFEST,
+                        hideRefreshButton: false,
+                    }),
+                ).rejects.toThrow(
+                    new ParameterError(
+                        'A manifest source needs the manifest JSON',
+                    ),
+                );
+                expect(
+                    projectDbtSourcesModel.updateSource,
+                ).not.toHaveBeenCalled();
+            });
+        });
+    });
+
+    describe('explores that the Lightdash CLI deployed to the project itself', () => {
+        const withoutProjectDbtConnection = () =>
+            projectModel.get.mockResolvedValue({
+                projectUuid,
+                dbtConnection: { type: DbtProjectType.NONE },
+            } as never);
+        const noAccessAccount = fromSession(
+            {
+                ...adminSessionUser,
+                ability: new Ability<PossibleAbilities>([]),
+            },
+            'session-cookie',
+        );
+
+        beforeEach(() => {
+            projectModel.countCachedExploresForDbtSource.mockResolvedValue(3);
+        });
+
+        describe('with individual dbt source compile on', () => {
+            beforeEach(() => {
+                individualDbtSourceCompile.enabled = true;
+            });
+
+            it('counts the explores of the project own source when the project has no dbt connection', async () => {
+                withoutProjectDbtConnection();
+
+                await expect(
+                    getService().getCliDeployedExplores(
+                        viewerAccount,
+                        projectUuid,
+                    ),
+                ).resolves.toEqual({ exploreCount: 3 });
+                expect(
+                    projectModel.countCachedExploresForDbtSource,
+                ).toHaveBeenCalledWith(projectUuid, primarySourceUuid);
+            });
+
+            it('gives nothing when the project own source has no explores', async () => {
+                withoutProjectDbtConnection();
+                projectModel.countCachedExploresForDbtSource.mockResolvedValue(
+                    0,
+                );
+
+                await expect(
+                    getService().getCliDeployedExplores(
+                        adminAccount,
+                        projectUuid,
+                    ),
+                ).resolves.toBeNull();
+            });
+
+            it('gives nothing when the project has its own dbt connection', async () => {
+                await expect(
+                    getService().getCliDeployedExplores(
+                        adminAccount,
+                        projectUuid,
+                    ),
+                ).resolves.toBeNull();
+                expect(
+                    projectModel.countCachedExploresForDbtSource,
+                ).not.toHaveBeenCalled();
+            });
+
+            it('refuses an account that cannot view the project', async () => {
+                withoutProjectDbtConnection();
+
+                await expect(
+                    getService().getCliDeployedExplores(
+                        noAccessAccount,
+                        projectUuid,
+                    ),
+                ).rejects.toThrow(ForbiddenError);
+                expect(
+                    projectModel.countCachedExploresForDbtSource,
+                ).not.toHaveBeenCalled();
+            });
+        });
+
+        it('gives nothing with individual dbt source compile off', async () => {
+            withoutProjectDbtConnection();
+
+            await expect(
+                getService().getCliDeployedExplores(adminAccount, projectUuid),
+            ).resolves.toBeNull();
+            expect(
+                projectModel.countCachedExploresForDbtSource,
+            ).not.toHaveBeenCalled();
         });
     });
 });

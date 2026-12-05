@@ -3,9 +3,11 @@ import {
     ConflictError,
     ExploreType,
     getDeferredExploreName,
+    getLightdashYamlProjectNameSuffix,
     getPreAggregateExploreName,
     InlineErrorType,
     isExploreError,
+    isLightdashYamlModelNode,
     isUserManagedExplore,
     type DbtExploreIdentity,
     type DbtModelNode,
@@ -26,14 +28,24 @@ import {
     CachedExploreTableName,
 } from '../../database/entities/projects';
 import { rewriteAllocatedExplore } from './allocatedExploreReferences';
+import { type PublishedSave } from './carriedExplores';
 import { planExploreNameClaims } from './exploreNameReservationPolicy';
+import { type FailedDbtSource } from './exploresJoiningFailedSources';
+
+type ExploreNamingModel = DbtExploreIdentity & { isLightdashYaml?: true };
 
 export type ExploreNaming = {
     mode: 'refresh' | 'deploy';
-    models: DbtExploreIdentity[];
+    compileSourcesIndividually?: boolean;
+    standaloneYamlProjectName?: string;
+    models: ExploreNamingModel[];
     refreshedSourceUuids: string[];
+    failedSources?: readonly FailedDbtSource[];
     warnings: string[];
-    onPublished?: (explores: (Explore | ExploreError)[]) => void;
+    onPublished?: (
+        explores: (Explore | ExploreError)[],
+        save?: PublishedSave,
+    ) => void;
     cachedExploreSources?: ReadonlyMap<string, string>;
     // Last compile position of each staged explore name, set by the save.
     stagedPositions?: ReadonlyMap<string, number>;
@@ -48,13 +60,14 @@ export const getExploreIdentities = (
         DbtModelNode,
         | 'lightdash_source_uuid'
         | 'lightdash_source_name'
+        | 'lightdash_yaml_model'
         | 'package_name'
         | 'unique_id'
         | 'version'
         | 'latest_version'
         | 'name'
     >[],
-): DbtExploreIdentity[] =>
+): ExploreNamingModel[] =>
     models.map((model) => ({
         sourceUuid: model.lightdash_source_uuid ?? null,
         sourceName: model.lightdash_source_name ?? null,
@@ -63,9 +76,17 @@ export const getExploreIdentities = (
         version: model.version,
         latestVersion: model.latest_version,
         modelName: model.name,
+        ...(isLightdashYamlModelNode(model) ? { isLightdashYaml: true } : {}),
     }));
 
 type Candidate = { identity: DbtExploreIdentity; references: Set<string> };
+
+const withoutNamingMarker = (
+    identity: ExploreNamingModel,
+): DbtExploreIdentity => {
+    const { isLightdashYaml, ...saved } = identity;
+    return saved;
+};
 
 const mapLineageNames = (
     table: Explore['tables'][string],
@@ -133,7 +154,8 @@ export const allocateStagedExploreNames = async (
     const primaryUuid = project?.dbt_source_uuid ?? projectUuid;
     const sources = await trx('project_dbt_sources')
         .select('project_dbt_source_uuid', 'name')
-        .where('project_uuid', projectUuid);
+        .where('project_uuid', projectUuid)
+        .where('is_primary', false);
     const sourceNames = new Map([
         [primaryUuid, project?.dbt_source_name ?? 'primary'],
         ...sources.map(
@@ -274,6 +296,27 @@ export const allocateStagedExploreNames = async (
     const selectedModels = naming.models.filter(
         (identity) => selectedIdentity(identity).uniqueId === identity.uniqueId,
     );
+    const yamlModelsByPreviousOwner = new Map<string, DbtExploreIdentity>();
+    if (naming.mode === 'refresh' && naming.compileSourcesIndividually) {
+        const selectedKeys = new Set(selectedModels.map(ownerKey));
+        selectedModels.forEach((model) => {
+            if (!model.isLightdashYaml || model.sourceUuid === null) return;
+            const suffix = getLightdashYamlProjectNameSuffix(model.sourceUuid);
+            const packageName = model.packageName.endsWith(suffix)
+                ? model.packageName.slice(0, -suffix.length)
+                : model.packageName + suffix;
+            const previousKey = ownerKey({
+                ...model,
+                packageName,
+                uniqueId: `model.${packageName}.${model.modelName}`,
+            });
+            if (!selectedKeys.has(previousKey))
+                yamlModelsByPreviousOwner.set(previousKey, model);
+        });
+    }
+    const resolveSavedIdentity = (identity: DbtExploreIdentity) =>
+        yamlModelsByPreviousOwner.get(ownerKey(identity)) ??
+        selectedIdentity(identity);
     const stagedByName = new Map<string, Explore | ExploreError>(
         stagedRows.map(({ explore }) => [explore.name, explore]),
     );
@@ -461,33 +504,36 @@ export const allocateStagedExploreNames = async (
         });
         return selectedStaged.map((row) => results.get(row.name)!);
     };
-    const versionOwnerKeys = new Set(
+    const savedOwnerKeys = new Set(
         existingOwners.map((allocation) =>
             ownerKey(allocationIdentity(allocation)),
         ),
     );
-    const versionUpdates = existingOwners.flatMap((allocation) => {
+    const identityUpdates = existingOwners.flatMap((allocation) => {
         const identity = allocationIdentity(allocation);
-        const selected = selectedIdentity(identity);
-        if (
-            selected.uniqueId === identity.uniqueId ||
-            versionOwnerKeys.has(ownerKey(selected))
-        )
-            return [];
-        versionOwnerKeys.add(ownerKey(selected));
+        const selected = resolveSavedIdentity(identity);
+        const selectedKey = ownerKey(selected);
+        if (savedOwnerKeys.has(selectedKey)) return [];
+        savedOwnerKeys.add(selectedKey);
         return [{ allocation, selected }];
     });
-    await versionUpdates.reduce(async (previous, { allocation, selected }) => {
+    await identityUpdates.reduce(async (previous, { allocation, selected }) => {
         await previous;
+        const identityColumns = {
+            model_unique_id: selected.uniqueId,
+            ...(selected.packageName !== allocation.package_name
+                ? { package_name: selected.packageName }
+                : {}),
+        };
         await trx(ExploreNameAllocationsTableName)
             .where(
                 'explore_name_allocation_uuid',
                 allocation.explore_name_allocation_uuid,
             )
-            .update({ model_unique_id: selected.uniqueId });
-        Object.assign(allocation, { model_unique_id: selected.uniqueId });
+            .update(identityColumns);
+        Object.assign(allocation, identityColumns);
     }, Promise.resolve());
-    const modelsBySourceAndName = new Map<string, DbtExploreIdentity[]>();
+    const modelsBySourceAndName = new Map<string, ExploreNamingModel[]>();
     [...selectedModels, ...existingOwners.map(allocationIdentity)].forEach(
         (model) => {
             const key = JSON.stringify([sourceKey(model), model.modelName]);
@@ -515,12 +561,44 @@ export const allocateStagedExploreNames = async (
     naming.models.forEach((identity) =>
         add(selectedIdentity(identity), deferredNameOf(identity)),
     );
+    const standaloneYamlPackageNames =
+        naming.standaloneYamlProjectName === undefined
+            ? undefined
+            : new Set([
+                  naming.standaloneYamlProjectName,
+                  naming.standaloneYamlProjectName +
+                      getLightdashYamlProjectNameSuffix(primaryUuid),
+              ]);
+    const legacyYamlIdentity = (
+        table: Explore['tables'][string] | undefined,
+        sourceUuid: string,
+        modelName: string,
+    ): DbtExploreIdentity | undefined => {
+        if (
+            naming.mode !== 'refresh' ||
+            sourceUuid !== primaryUuid ||
+            table?.dbtPackageName !== 'lightdash' ||
+            table.sqlPath === undefined ||
+            table.sqlPath !== table.ymlPath
+        )
+            return undefined;
+        return modelsBySourceAndName
+            .get(JSON.stringify(['primary', modelName]))
+            ?.find(
+                (model) =>
+                    (naming.compileSourcesIndividually &&
+                        model.isLightdashYaml) ||
+                    (standaloneYamlPackageNames?.has(model.packageName) &&
+                        model.uniqueId ===
+                            `model.${model.packageName}.${modelName}`),
+            );
+    };
     const identityOf = (
         explore: Explore | ExploreError,
     ): DbtExploreIdentity => {
         const carriedSourceUuid = carriedSources.get(explore);
         if (explore.dbtModelIdentity)
-            return selectedIdentity(
+            return resolveSavedIdentity(
                 carriedSourceUuid
                     ? {
                           ...explore.dbtModelIdentity,
@@ -547,6 +625,8 @@ export const allocateStagedExploreNames = async (
                   explore.name.startsWith(`${namespace}__`)
                       ? explore.name.slice(namespace.length + 2)
                       : explore.name));
+        const yamlModel = legacyYamlIdentity(table, sourceUuid, modelName);
+        if (yamlModel) return yamlModel;
         const matching = modelsBySourceAndName
             .get(JSON.stringify([keyForSource(sourceUuid), modelName]))
             ?.find(
@@ -556,7 +636,7 @@ export const allocateStagedExploreNames = async (
             );
         const packageName =
             table?.dbtPackageName ?? matching?.packageName ?? '';
-        return selectedIdentity({
+        return resolveSavedIdentity({
             sourceUuid,
             sourceName: namespace,
             packageName,
@@ -641,7 +721,13 @@ export const allocateStagedExploreNames = async (
             naming.mode !== 'deploy' ||
             (sources.length === 0 && existingOwners.length === 0)
         )
-            return selectedIdentity(fallback);
+            return (
+                legacyYamlIdentity(
+                    table,
+                    fallback.sourceUuid ?? primaryUuid,
+                    fallback.modelName,
+                ) ?? selectedIdentity(fallback)
+            );
         const reference = table.canonicalName ?? table.originalName ?? name;
         const unresolved = () =>
             new ConflictError(
@@ -766,7 +852,7 @@ export const allocateStagedExploreNames = async (
             const collision: ExploreError & { dbtSourceUuid: string } = {
                 name,
                 label: explore.label,
-                dbtModelIdentity: identity,
+                dbtModelIdentity: withoutNamingMarker(identity),
                 dbtSourceUuid: identity.sourceUuid ?? primaryUuid,
                 errors: [
                     {
@@ -996,8 +1082,16 @@ export const allocateStagedExploreNames = async (
     plan.plainClaims.forEach(({ ownerKey: key, name }) => {
         claim(candidates.get(key)!.identity, name);
     });
-    const ownerDescription = (allocation: DbOwnedExploreNameAllocation) =>
-        `model "${allocation.model_name}" from ${allocation.source_name === null ? 'package' : 'source'} "${allocation.source_name ?? allocation.package_name}" (${allocation.model_unique_id})`;
+    const currentSourceName = (allocation: DbOwnedExploreNameAllocation) =>
+        allocation.source_name === null
+            ? null
+            : (sourceNames.get(
+                  allocationIdentity(allocation).sourceUuid ?? primaryUuid,
+              ) ?? allocation.source_name);
+    const ownerDescription = (allocation: DbOwnedExploreNameAllocation) => {
+        const sourceName = currentSourceName(allocation);
+        return `model "${allocation.model_name}" from ${sourceName === null ? 'package' : 'source'} "${sourceName ?? allocation.package_name}" (${allocation.model_unique_id})`;
+    };
     for (const [key, { identity }] of candidates) {
         if (!byOwner.has(key)) {
             const namespace = identity.sourceName ?? identity.packageName;
@@ -1009,7 +1103,12 @@ export const allocateStagedExploreNames = async (
                 const reason = isOwnedExploreNameAllocation(qualifiedOwner)
                     ? `it is owned by ${ownerDescription(qualifiedOwner)}`
                     : 'the plain name is reserved because of an unresolved collision';
-                const message = `Model "${identity.modelName}" (${identity.uniqueId}) cannot use explore name "${qualified}" because ${reason}. Rename the source, package or model and deploy again.`;
+                const advice =
+                    naming.mode === 'refresh' &&
+                    naming.compileSourcesIndividually
+                        ? 'Rename the source, package or model, then refresh the project.'
+                        : 'Rename the source, package or model and deploy again.';
+                const message = `Model "${identity.modelName}" (${identity.uniqueId}) cannot use explore name "${qualified}" because ${reason}. ${advice}`;
                 if (naming.mode === 'deploy') throw new ConflictError(message);
                 blocked.set(key, message);
             } else {
@@ -1119,7 +1218,10 @@ export const allocateStagedExploreNames = async (
             ? {
                   name: assigned,
                   label: explore.label,
-                  dbtModelIdentity: identity,
+                  dbtModelIdentity: withoutNamingMarker(identity),
+                  ...(naming.compileSourcesIndividually
+                      ? { dbtSourceUuid: identity.sourceUuid ?? primaryUuid }
+                      : {}),
                   errors: [
                       {
                           type: InlineErrorType.EXPLORE_NAME_COLLISION,

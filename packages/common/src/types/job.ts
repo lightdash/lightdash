@@ -55,6 +55,12 @@ export type BaseJob = {
     steps: JobStep[];
 };
 
+export type CompileJobSkippedSource = {
+    kind: 'source' | 'connection';
+    name: string;
+    message: string;
+};
+
 type CompileJob = BaseJob & {
     jobType: JobType.COMPILE_PROJECT;
     jobResults?: {
@@ -62,6 +68,8 @@ type CompileJob = BaseJob & {
         errorCount?: number;
         total?: number;
         connectionWarnings?: string[];
+        skippedSources?: CompileJobSkippedSource[];
+        skippedSourcesFailRefresh?: boolean;
     };
 };
 
@@ -73,6 +81,22 @@ type CreateProjectJob = BaseJob & {
 };
 
 export type Job = CompileJob | CreateProjectJob;
+
+export function getSkippedSourcesFailure(
+    results: Job['jobResults'],
+): string | null {
+    if (
+        !results ||
+        !('skippedSourcesFailRefresh' in results) ||
+        results.skippedSourcesFailRefresh !== true
+    ) {
+        return null;
+    }
+    return (
+        results.skippedSources?.map(({ message }) => message).join('\n') ||
+        'One or more sources or connections were skipped.'
+    );
+}
 
 export function isCompileJob(value: unknown): value is CompileJob {
     return (

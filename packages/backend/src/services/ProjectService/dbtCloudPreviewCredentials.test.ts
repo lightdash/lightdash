@@ -103,6 +103,7 @@ const setup = (
         ...singleRouteProjectModelMethods,
         getWithSensitiveFields: vi.fn(async () => project),
         getSummary: vi.fn(async () => project),
+        getPrimaryDbtSourceBinding: vi.fn(async () => null),
         get: vi.fn(async (projectUuid: string) => ({
             ...project,
             projectUuid,

@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { deploysWithCli, showsBlockedNotice } from './studioBlocker';
+import {
+    describeBlocker,
+    deploysWithCli,
+    showsBlockedNotice,
+} from './studioBlocker';
 
 describe('deploysWithCli', () => {
     it('offers the CLI only where a deploy would land for this person', () => {
@@ -10,6 +14,15 @@ describe('deploysWithCli', () => {
         expect(deploysWithCli('unsupported_connection')).toBe(false);
         expect(deploysWithCli('no_repository_access')).toBe(false);
         expect(deploysWithCli('github_app_missing')).toBe(false);
+        expect(deploysWithCli('models_in_sources')).toBe(false);
+    });
+});
+
+describe('describeBlocker', () => {
+    it('says a project with model sources keeps its models in those sources', () => {
+        expect(describeBlocker('models_in_sources')).toBe(
+            "Read-only. This page can edit only a project's own repository for now. This project's models are in its model sources.",
+        );
     });
 });
 

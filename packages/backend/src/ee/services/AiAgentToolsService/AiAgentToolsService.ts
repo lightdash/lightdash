@@ -42,6 +42,7 @@ import {
     getErrorMessage,
     getItemMap,
     getLtreePathFromContentAsCodePath,
+    getSkippedSourcesFailure,
     getSqlApprovalNodes,
     getTileControl,
     getValidAiQueryLimit,
@@ -1963,13 +1964,24 @@ export class AiAgentToolsService extends BaseService {
                 }
 
                 switch (job.jobStatus) {
-                    case JobStatusType.DONE:
+                    case JobStatusType.DONE: {
+                        const skippedSourcesFailure = getSkippedSourcesFailure(
+                            job.jobResults,
+                        );
+                        if (skippedSourcesFailure !== null) {
+                            return {
+                                status: 'error',
+                                jobUuid,
+                                message: `The dbt project sync failed: ${skippedSourcesFailure}`,
+                            };
+                        }
                         return {
                             status: 'success',
                             jobUuid,
                             message:
                                 'The dbt project compiled successfully and is now up to date.',
                         };
+                    }
                     case JobStatusType.ERROR: {
                         const stepError = job.steps
                             .map((step) => step.stepError)

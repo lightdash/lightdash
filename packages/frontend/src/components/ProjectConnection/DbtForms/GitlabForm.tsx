@@ -3,13 +3,11 @@ import { TextInput, Anchor, PasswordInput } from '@mantine/core';
 import { type FC } from 'react';
 import { useFormContext } from '../formContext';
 import DbtVersionSelect from '../Inputs/DbtVersion';
-import { useProjectFormContext } from '../useProjectFormContext';
 import { gitlabDefaultValues } from './defaultValues';
+import { useRequireSecrets } from './useRequireSecrets';
 
 const GitlabForm: FC<{ disabled: boolean }> = ({ disabled }) => {
-    const { savedProject } = useProjectFormContext();
-    const requireSecrets: boolean =
-        savedProject?.dbtConnection.type !== DbtProjectType.GITLAB;
+    const requireSecrets = useRequireSecrets(DbtProjectType.GITLAB);
     const form = useFormContext();
     return (
         <>

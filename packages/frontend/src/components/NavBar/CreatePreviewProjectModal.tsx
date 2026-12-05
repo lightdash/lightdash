@@ -44,6 +44,7 @@ import React, {
 import { animals, colors, uniqueNamesGenerator } from 'unique-names-generator';
 import { type LightdashApi } from '../../api';
 import { useActiveProjectUuid } from '../../hooks/useActiveProject';
+import { useModelSourceCompileState } from '../../hooks/useModelSourceCompileState';
 import { useProject } from '../../hooks/useProject';
 import { useCreatePreviewMutation } from '../../hooks/useProjectPreview';
 import { useProjects } from '../../hooks/useProjects';
@@ -288,6 +289,9 @@ const CreatePreviewModal: FC<Props> = ({
     }, [projectItems]);
 
     const { data: projectDetails } = useProject(
+        selectedProjectUuid ?? undefined,
+    );
+    const compileState = useModelSourceCompileState(
         selectedProjectUuid ?? undefined,
     );
     const hasGitIntegration = useMemo(() => {
@@ -615,6 +619,12 @@ const CreatePreviewModal: FC<Props> = ({
                             Advanced configuration options
                         </FormCollapseButton>
                     </>
+                ) : compileState === 'model_sources' ? (
+                    <Text c="dimmed" fz="sm">
+                        This preview copies the model sources of its upstream
+                        project. To change the branch of a source, edit the
+                        source in the preview's project settings.
+                    </Text>
                 ) : (
                     <>
                         <Text c="dimmed" fz="sm">

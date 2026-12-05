@@ -145,6 +145,7 @@ const setup = (
         getWithSensitiveFields: vi.fn(async () => project),
         getSummary: vi.fn(async () => project),
         getWarehouseCredentialsForBinding: vi.fn(async () => credentials),
+        getPrimaryDbtSourceBinding: vi.fn(async () => null),
         getWarehouseCredentialsForProject: vi.fn(
             async () => project.warehouseConnection,
         ),

@@ -1,14 +1,11 @@
-import { Group, Text, Tooltip } from '@mantine/core';
+import { Group } from '@mantine/core';
 import {
-    IconAlertTriangleFilled,
-    IconCircleCheckFilled,
     IconClock,
     IconHash,
     IconProgress,
     IconRadar,
     IconUser,
 } from '@tabler/icons-react';
-import { format } from 'date-fns';
 import { useCallback, useMemo, useRef, useState, type FC } from 'react';
 import { useInfiniteScroll } from '../../hooks/useInfiniteScroll';
 import { useProject } from '../../hooks/useProject';
@@ -24,9 +21,15 @@ import {
     type ContentTableVirtualizer,
 } from '../common/ContentTable';
 import MantineIcon from '../common/MantineIcon';
+import { CompilationExploresCell } from './CompilationExploresCell';
 import { CompilationHistoryTopToolbar } from './CompilationHistoryTopToolbar';
 import { CompilationLogDrawer } from './CompilationLogDrawer';
-import { CompilationSourceBadge } from './CompilationSourceBadge';
+import { CompilationRowsContext } from './compilationRowsContext';
+import { CompilationSourceCell } from './CompilationSourceCell';
+import { getSourcesPanelId, hasReportSources } from './compilationSources';
+import { CompilationSourcesPanel } from './CompilationSourcesPanel';
+import { CompilationStatusCell } from './CompilationStatusCell';
+import { CompilationTimestampCell } from './CompilationTimestampCell';
 import { type CompilationSource } from './types';
 
 type CompilationHistoryTableProps = {
@@ -56,6 +59,19 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
     const [selectedLog, setSelectedLog] = useState<ProjectCompileLog | null>(
         null,
     );
+
+    const [openedLogIds, setOpenedLogIds] = useState<ReadonlySet<string>>(
+        () => new Set(),
+    );
+
+    const toggleLog = useCallback((logId: string) => {
+        setOpenedLogIds((previous) => {
+            const next = new Set(previous);
+            if (next.has(logId)) next.delete(logId);
+            else next.add(logId);
+            return next;
+        });
+    }, []);
 
     const handleRowClick = useCallback((log: ProjectCompileLog) => {
         setSelectedLog(log);
@@ -92,6 +108,11 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
         return data.pages.flatMap((page) => page.data || []);
     }, [data]);
 
+    const hasRowsWithSources = useMemo(
+        () => compileLogs.some((log) => hasReportSources(log.report)),
+        [compileLogs],
+    );
+
     const totalDBRowCount = data?.pages?.[0]?.pagination?.totalResults ?? 0;
     const totalFetched = compileLogs.length;
 
@@ -108,7 +129,7 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
                 accessorKey: 'createdAt',
                 header: 'Timestamp',
                 enableSorting: true,
-                size: 180,
+                size: 150,
                 Header: ({ column }) => (
                     <Group gap="two" align="flex-start">
                         <MantineIcon icon={IconClock} color="dimmed" />
@@ -116,16 +137,14 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
                     </Group>
                 ),
                 Cell: ({ row }) => (
-                    <Text c="dimmed" size="xs">
-                        {format(row.original.createdAt, 'yyyy/MM/dd hh:mm a')}
-                    </Text>
+                    <CompilationTimestampCell log={row.original} />
                 ),
             },
             {
                 accessorKey: 'compilationSource',
                 header: 'Source',
                 enableSorting: false,
-                size: 140,
+                size: 180,
                 Header: ({ column }) => (
                     <Group gap="two" align="flex-start">
                         <MantineIcon icon={IconRadar} color="dimmed" />
@@ -133,8 +152,9 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
                     </Group>
                 ),
                 Cell: ({ row }) => (
-                    <CompilationSourceBadge
+                    <CompilationSourceCell
                         source={row.original.compilationSource}
+                        report={row.original.report}
                     />
                 ),
             },
@@ -142,7 +162,7 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
                 accessorKey: 'userName',
                 header: 'Triggered by user',
                 enableSorting: false,
-                size: 200,
+                size: 150,
                 Header: ({ column }) => (
                     <Group gap="two" align="flex-start">
                         <MantineIcon icon={IconUser} color="dimmed" />
@@ -155,21 +175,22 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
                 accessorKey: 'report',
                 header: 'Explores',
                 enableSorting: false,
-                size: 100,
+                size: 140,
                 Header: ({ column }) => (
                     <Group gap="two" align="flex-start">
                         <MantineIcon icon={IconHash} color="dimmed" />
                         {column.columnDef.header}
                     </Group>
                 ),
-                Cell: ({ row }) =>
-                    row.original.report.successfulExploresCount ?? 0,
+                Cell: ({ row }) => (
+                    <CompilationExploresCell report={row.original.report} />
+                ),
             },
             {
                 accessorKey: 'report.metricsCount',
                 header: 'Metrics',
                 enableSorting: false,
-                size: 100,
+                size: 95,
                 Header: ({ column }) => (
                     <Group gap="two" align="flex-start">
                         <MantineIcon icon={IconHash} color="dimmed" />
@@ -179,58 +200,27 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
                 Cell: ({ row }) => row.original.report.metricsCount ?? 0,
             },
             {
-                accessorKey: 'report.dimensionsCount',
-                header: 'Dimensions',
-                enableSorting: false,
-                size: 120,
-                Header: ({ column }) => (
-                    <Group gap="two" align="flex-start">
-                        <MantineIcon icon={IconHash} color="dimmed" />
-                        {column.columnDef.header}
-                    </Group>
-                ),
-                Cell: ({ row }) => row.original.report.dimensionsCount ?? 0,
-            },
-            {
                 accessorKey: 'compilationStatus',
                 header: 'Status',
                 enableSorting: false,
-                size: 100,
+                size: 90,
                 Header: ({ column }) => (
                     <Group gap="two" align="flex-start">
                         <MantineIcon icon={IconProgress} color="dimmed" />
                         {column.columnDef.header}
                     </Group>
                 ),
-                Cell: ({ row }) => {
-                    const { report } = row.original;
-                    const { label, color, icon } = report.errorExploresCount
-                        ? {
-                              label: report.exploresWithErrors
-                                  .map(
-                                      (explore) =>
-                                          `${explore.name} (${explore.errors
-                                              .map((e) => e.message)
-                                              .join(', ')})`,
-                                  )
-                                  .join('\n'),
-                              color: 'red.6',
-                              icon: IconAlertTriangleFilled,
-                          }
-                        : {
-                              label: 'Compilation successful',
-                              color: 'green.6',
-                              icon: IconCircleCheckFilled,
-                          };
-                    return (
-                        <Tooltip label={label}>
-                            <MantineIcon icon={icon} color={color} />
-                        </Tooltip>
-                    );
-                },
+                Cell: ({ row }) => (
+                    <CompilationStatusCell report={row.original.report} />
+                ),
             },
         ],
         [],
+    );
+
+    const rowsContext = useMemo(
+        () => ({ openedLogIds, toggleLog, hasRowsWithSources }),
+        [openedLogIds, toggleLog, hasRowsWithSources],
     );
 
     const table = useContentTable({
@@ -245,6 +235,14 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
         enableTopToolbar: true,
         enableBottomToolbar: false,
         enableRowActions: false,
+        renderDetailPanel: ({ row }) =>
+            openedLogIds.has(row.original.projectCompileLogId) &&
+            hasReportSources(row.original.report) ? (
+                <CompilationSourcesPanel
+                    id={getSourcesPanelId(row.original)}
+                    report={row.original.report}
+                />
+            ) : null,
         renderTopToolbar: () => (
             <CompilationHistoryTopToolbar
                 selectedSource={selectedSource}
@@ -282,14 +280,14 @@ const CompilationHistoryTable: FC<CompilationHistoryTableProps> = ({
     }
 
     return (
-        <>
+        <CompilationRowsContext.Provider value={rowsContext}>
             <ContentTable table={table} />
             <CompilationLogDrawer
                 opened={drawerOpened}
                 onClose={handleDrawerClose}
                 log={selectedLog}
             />
-        </>
+        </CompilationRowsContext.Provider>
     );
 };
 

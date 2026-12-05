@@ -1,14 +1,39 @@
 import {
     calculateCompilationReport,
+    calculateExploreWarningReport,
     getDimensions,
+    getExploreSourceUuid,
     getFields,
     getMetrics,
     isExploreError,
+    limitCompilationList,
+    type CompilationDeployReport,
     type CompilationHistoryReport,
+    type CompilationStrategy,
+    type CompiledSource,
+    type CompileJobSkippedSource,
     type Explore,
     type ExploreError,
+    type ExploreWarningSummary,
 } from '@lightdash/common';
 import Logger from '../logging/logger';
+import { type SavedExplores } from '../models/ProjectModel/carriedExplores';
+
+export type CompiledSourceSet = {
+    strategy: CompilationStrategy;
+    sources: CompiledSource[];
+};
+
+export type SavedExploreSet = Omit<SavedExplores, 'cachedExploreUuids'>;
+
+export type CompilationHistoryContext = {
+    connectionWarnings: string[];
+    skippedSources: CompileJobSkippedSource[];
+    compiledSources?: CompiledSourceSet;
+    deploy?: CompilationDeployReport;
+    failsRefresh?: boolean;
+    cliVersion?: string | null;
+};
 
 export type ExploreCompilationAnalytics = {
     modelsCount: number;
@@ -68,6 +93,17 @@ export class ExploreCompilationSummary {
 
     private readonly baseTableNames: string[] = [];
 
+    private readonly exploreSources = new Map<string, string | null>();
+
+    private readonly exploresWithWarnings = new Map<
+        string,
+        ExploreWarningSummary
+    >();
+
+    private savedExplores: SavedExploreSet = {};
+
+    constructor(private readonly skippedSourceCount = 0) {}
+
     public add(
         explore: Explore | ExploreError,
         collectAnalytics = false,
@@ -82,6 +118,13 @@ export class ExploreCompilationSummary {
         this.dimensionsCount += report.dimensionsCount;
         this.exploresWithErrors.push(...report.exploresWithErrors);
         this.baseTableNames.push(...report.baseTableNames);
+        this.exploreSources.set(explore.name, getExploreSourceUuid(explore));
+        this.exploresWithWarnings.delete(explore.name);
+        calculateExploreWarningReport({
+            explores: [explore],
+        }).exploresWithWarnings.forEach((summary) =>
+            this.exploresWithWarnings.set(summary.name, summary),
+        );
 
         if (explore.caseSensitive !== undefined) {
             this.caseSensitiveExplores.push({
@@ -164,6 +207,114 @@ export class ExploreCompilationSummary {
                     Object.keys(table.metrics).length,
                 0,
             );
+    }
+
+    public recordSave(saved: SavedExploreSet): void {
+        this.savedExplores = { ...this.savedExplores, ...saved };
+    }
+
+    public get keptExploreCount(): number {
+        return this.savedExplores.carriedExplores?.length ?? 0;
+    }
+
+    public get sourceAnalytics(): {
+        skippedSourceCount: number;
+        keptExploresCount: number;
+    } {
+        return {
+            skippedSourceCount: this.skippedSourceCount,
+            keptExploresCount: this.keptExploreCount,
+        };
+    }
+
+    public historyReport({
+        connectionWarnings,
+        skippedSources,
+        compiledSources,
+        deploy,
+        failsRefresh,
+        cliVersion,
+    }: CompilationHistoryContext): CompilationHistoryReport {
+        const {
+            exploreNames,
+            carriedExplores = [],
+            keptJoiningExplores = [],
+        } = this.savedExplores;
+        const countBySource = (
+            sources: Iterable<string | null>,
+            sourceUuid: string,
+        ) => [...sources].filter((owner) => owner === sourceUuid).length;
+        const sourceUuidByExplore = new Map(
+            carriedExplores.map(({ name, sourceUuid }) => [name, sourceUuid]),
+        );
+        const warnings = [...this.exploresWithWarnings.values()];
+        return {
+            ...this.report,
+            ...(connectionWarnings.length > 0 ? { connectionWarnings } : {}),
+            ...(skippedSources.length > 0 ? { skippedSources } : {}),
+            ...(exploreNames !== undefined
+                ? { savedExploresCount: new Set(exploreNames).size }
+                : {}),
+            ...(compiledSources
+                ? {
+                      strategy: compiledSources.strategy,
+                      sources: compiledSources.sources.map((source) => ({
+                          ...source,
+                          exploreCount: countBySource(
+                              this.exploreSources.values(),
+                              source.sourceUuid,
+                          ),
+                          keptExploreCount: countBySource(
+                              carriedExplores.map(
+                                  (carried) => carried.sourceUuid,
+                              ),
+                              source.sourceUuid,
+                          ),
+                      })),
+                  }
+                : {}),
+            ...(keptJoiningExplores.length > 0
+                ? {
+                      keptExplores: limitCompilationList(
+                          keptJoiningExplores,
+                      ).map(({ name, joins }) => {
+                          const sourceUuid = sourceUuidByExplore.get(name);
+                          const owner = compiledSources?.sources.find(
+                              (source) => source.sourceUuid === sourceUuid,
+                          );
+                          return {
+                              name,
+                              ...(owner
+                                  ? { sourceName: owner.sourceName }
+                                  : {}),
+                              joins: joins.map(({ joinName, sourceName }) => ({
+                                  alias: joinName,
+                                  sourceName,
+                              })),
+                          };
+                      }),
+                      keptJoiningExploresCount: keptJoiningExplores.length,
+                  }
+                : {}),
+            ...(warnings.length > 0
+                ? {
+                      warningCount: warnings.reduce(
+                          (count, summary) => count + summary.warnings.length,
+                          0,
+                      ),
+                      warningExploreCount: warnings.length,
+                      exploresWithWarnings: limitCompilationList(warnings).map(
+                          (summary) => ({
+                              ...summary,
+                              warnings: limitCompilationList(summary.warnings),
+                          }),
+                      ),
+                  }
+                : {}),
+            ...(deploy ? { deploy } : {}),
+            ...(failsRefresh !== undefined ? { failsRefresh } : {}),
+            ...(cliVersion ? { cliVersion } : {}),
+        };
     }
 
     public get report(): CompilationHistoryReport {
