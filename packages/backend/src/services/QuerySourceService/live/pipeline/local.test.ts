@@ -486,3 +486,139 @@ describe('custom fields from stored YAML on a Reports source', async () => {
         ).rejects.toThrow(/^Region can't be computed/);
     });
 });
+
+describe('custom fields from stored YAML on a SQL source', async () => {
+    const source = LIVE_SOURCES.find(({ name }) => name === 'PostHog');
+    if (!source) throw new Error('No PostHog fixture');
+    const { connector } = source.apiSource;
+    const sourceName = getDefaultExplorePrefix(connector, source.name);
+    const state = { scan: null, fields: {}, explores: {}, aiHint: null };
+    const [file] = renderLiveSourceModels({ connector, sourceName, state });
+    const [EVENTS] = buildLiveExplores({
+        connectionUuid: CONNECTION_UUID,
+        sourceName,
+        name: source.name,
+        apiSource: source.apiSource,
+        state,
+        storedModels: {
+            [file.model]: {
+                lastEdit: null,
+                yaml: addFields(file.yaml, {
+                    dimensions: [
+                        '  - name: section',
+                        '    type: string',
+                        "    sql: splitByChar('/', ${TABLE}.properties_pathname)[2]",
+                        '',
+                    ].join('\n'),
+                    metrics: [
+                        '  people:',
+                        '    type: count_distinct',
+                        '    sql: ${TABLE}.person_id',
+                        '  events_per_user:',
+                        '    type: number',
+                        '    sql: ${event_count} / NULLIF(${unique_users}, 0)',
+                        '',
+                    ].join('\n'),
+                }),
+            },
+        },
+    });
+    const field = (name: string) => `${EVENTS.name}_${name}`;
+
+    it('compiles them into the vendor query, with no local step', () => {
+        const metricQuery = query(EVENTS, {
+            dimensions: [field('section')],
+            metrics: [field('people'), field('events_per_user')],
+            filters: {
+                dimensions: {
+                    id: 'root',
+                    and: [
+                        {
+                            id: 'section',
+                            target: { fieldId: field('section') },
+                            operator: FilterOperator.EQUALS,
+                            values: ['docs'],
+                        },
+                    ],
+                },
+                metrics: {
+                    id: 'metrics',
+                    and: [
+                        {
+                            id: 'per-user',
+                            target: { fieldId: field('events_per_user') },
+                            operator: FilterOperator.GREATER_THAN,
+                            values: [2],
+                        },
+                    ],
+                },
+            },
+            sorts: [{ fieldId: field('events_per_user'), descending: true }],
+        });
+        assertLiveQuery(EVENTS, metricQuery);
+
+        const pipeline = plan(EVENTS, metricQuery);
+        const { compiled } = getSingleLiveFetch(pipeline);
+
+        expect(pipeline.local.kind).toBe('pass_through');
+        expect(Object.values(compiled.fieldIdsByColumn)).toEqual([
+            field('section'),
+            field('people'),
+            field('events_per_user'),
+        ]);
+        const hogql = String(compiled.query);
+        expect(hogql).toContain(
+            `splitByChar('/', ("posthog_events".properties.$pathname))[2] AS "posthog_events_section"`,
+        );
+        expect(hogql).toContain(
+            'COUNT(DISTINCT (toString("posthog_events".person_id))) AS "posthog_events_people"',
+        );
+        expect(hogql).toContain(
+            '(COUNT("posthog_events".uuid)) / NULLIF((COUNT(DISTINCT "posthog_events".person_id)), 0) AS "posthog_events_events_per_user"',
+        );
+        expect(hogql).toContain(
+            `(splitByChar('/', ("posthog_events".properties.$pathname))[2]) IN ('docs')`,
+        );
+        expect(hogql).toContain('("posthog_events_events_per_user") > (2)');
+        expect(hogql).toContain('ORDER BY c2 DESC');
+    });
+
+    it('marks the fields filterable with the operators of their type', () => {
+        const rule = (name: string) => EVENTS.apiSource?.fields[field(name)];
+        expect(rule('section')?.local).toBeUndefined();
+        expect(rule('section')?.filterOperators).toContain(
+            FilterOperator.EQUALS,
+        );
+        expect(rule('events_per_user')?.filterOperators).toContain(
+            FilterOperator.GREATER_THAN,
+        );
+    });
+
+    it("leaves a field the vendor SQL can't compile to the local step, keeping the explore", () => {
+        const [explore] = buildLiveExplores({
+            connectionUuid: CONNECTION_UUID,
+            sourceName,
+            name: source.name,
+            apiSource: source.apiSource,
+            state,
+            storedModels: {
+                [file.model]: {
+                    lastEdit: null,
+                    // A dimension can't read a metric; the save check refuses it
+                    yaml: addFields(file.yaml, {
+                        dimensions: [
+                            '  - name: events_plus_one',
+                            '    type: number',
+                            '    sql: ${event_count} + 1',
+                            '',
+                        ].join('\n'),
+                    }),
+                },
+            },
+        });
+
+        expect(
+            explore.apiSource?.fields[`${explore.name}_events_plus_one`]?.local,
+        ).toEqual({ sql: '${event_count} + 1' });
+    });
+});

@@ -1,4 +1,5 @@
 import {
+    CompileError,
     ExploreCompiler,
     ExploreType,
     FieldType,
@@ -57,8 +58,9 @@ type ApiSourceFieldDefinition = {
     /** Stored YAML reads this catalog column, which the catalog no longer has. */
     missingUpstream?: string;
     /**
-     * Stored YAML computes the field from other fields, in the local
-     * step: `sql` references them as `${field name}`. The vendor never sees it.
+     * Stored YAML computes the field from other fields: `sql` references
+     * them as `${field name}`. The local step computes it, unless the vendor
+     * runs Lightdash SQL, whose query then computes it.
      */
     local?: { sql: string };
 };
@@ -123,8 +125,59 @@ export type LiveExploreDefinition = {
     }[];
 };
 
-/** Builds a live source explore whose field ids are `<exploreName>_<field name>`. */
-export const buildLiveExplore = ({
+/**
+ * A vendor whose query language runs Lightdash SQL (`native` custom fields)
+ * computes stored YAML's composed fields itself: their SQL, reading other
+ * fields as `${name}`, compiles into the vendor query like any field's, and
+ * filters on them take the operators of their type.
+ */
+const toVendorComposedFields = (
+    definition: LiveExploreDefinition,
+    { pushdown, filters }: LiveCapabilities,
+): LiveExploreDefinition => {
+    const isNative =
+        pushdown.customDimensions === 'native' ||
+        pushdown.customMetrics === 'native';
+    const hasComposed = [...definition.dimensions, ...definition.metrics].some(
+        ({ local }) => local,
+    );
+    if (!isNative || !hasComposed) return definition;
+    const toVendorField = <F extends ApiSourceFieldDefinition>(
+        field: F,
+        operators: FilterOperator[] | undefined,
+    ): F => {
+        if (!field.local) return field;
+        return {
+            ...field,
+            local: undefined,
+            sql: field.local.sql,
+            filterOperators:
+                field.filterOperators.length > 0
+                    ? field.filterOperators
+                    : (operators ?? []),
+        };
+    };
+    return {
+        ...definition,
+        dimensions:
+            pushdown.customDimensions === 'native'
+                ? definition.dimensions.map((dimension) =>
+                      toVendorField(
+                          dimension,
+                          filters.operators[dimension.type],
+                      ),
+                  )
+                : definition.dimensions,
+        metrics:
+            pushdown.customMetrics === 'native'
+                ? definition.metrics.map((metric) =>
+                      toVendorField(metric, filters.operators.metric),
+                  )
+                : definition.metrics,
+    };
+};
+
+const buildExplore = ({
     definition,
     exploreName,
     label,
@@ -311,6 +364,28 @@ export const buildLiveExplore = ({
             },
         },
     };
+};
+
+/**
+ * Builds a live source explore whose field ids are `<exploreName>_<field name>`.
+ * When a composed field won't compile into the vendor's SQL (a reference
+ * the compiler can't resolve), every composed field stays with the local
+ * step, so one field never breaks the whole explore.
+ */
+export const buildLiveExplore = (
+    args: Parameters<typeof buildExplore>[0],
+): Explore => {
+    const definition = toVendorComposedFields(
+        args.definition,
+        args.capabilities,
+    );
+    if (definition === args.definition) return buildExplore(args);
+    try {
+        return buildExplore({ ...args, definition });
+    } catch (error) {
+        if (!(error instanceof CompileError)) throw error;
+        return buildExplore(args);
+    }
 };
 
 /** What an integration's `compile` writes; `compileLiveMetricQuery` adds the rest. */
