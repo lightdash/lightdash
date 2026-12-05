@@ -1,5 +1,7 @@
 import {
+    PromotionAction,
     type ApiError,
+    type ApiLiveSourceModelAsCodeUpsertResponse,
     type LiveSourceContentUsage,
     type LiveSourceExploreChange,
     type LiveSourceFieldChange,
@@ -59,6 +61,65 @@ export const useLiveSourceModelFiles = ({
                 method: 'GET',
                 body: undefined,
             }),
+    });
+};
+
+/**
+ * Uploads a model's YAML through the same route as `lightdash upload`: it is
+ * checked against the catalog, stored and kept in history as an upload.
+ */
+export const useUploadLiveSourceModel = ({
+    slug,
+    ...params
+}: LiveSourceParams & { slug: string }) => {
+    const lightdashApi = useLightdashApi();
+    const queryClient = useQueryClient();
+    const { showToastSuccess, showToastWarning, showToastApiError } =
+        useToaster();
+    return useMutation<
+        ApiLiveSourceModelAsCodeUpsertResponse['results'],
+        ApiError,
+        { model: string; yaml: string }
+    >({
+        mutationFn: ({ model, yaml }) =>
+            lightdashApi<ApiLiveSourceModelAsCodeUpsertResponse['results']>({
+                url: `/projects/${params.projectUuid}/code/liveSources/${encodeURIComponent(slug)}/models/${encodeURIComponent(model)}`,
+                method: 'POST',
+                body: JSON.stringify({ yaml }),
+            }),
+        onSuccess: async ({ action, warnings }, { model }) => {
+            if (action === PromotionAction.NO_CHANGES) {
+                showToastSuccess({
+                    title: `${model}.yml is the same as the saved YAML`,
+                });
+                return;
+            }
+            const title = `Uploaded ${model}.yml`;
+            if (warnings.length > 0) {
+                showToastWarning({
+                    title,
+                    // The subtitle renders as Markdown
+                    subtitle: warnings.map((w) => `- ${w}`).join('\n'),
+                });
+            } else {
+                showToastSuccess({ title });
+            }
+            await Promise.all([
+                queryClient.invalidateQueries({
+                    queryKey: getModelsQueryKey(params),
+                }),
+                queryClient.invalidateQueries({
+                    queryKey: getFieldsQueryKey(params),
+                }),
+                queryClient.invalidateQueries({ queryKey: ['tables'] }),
+            ]);
+        },
+        onError: ({ error }) => {
+            showToastApiError({
+                title: 'Failed to upload YAML',
+                apiError: error,
+            });
+        },
     });
 };
 

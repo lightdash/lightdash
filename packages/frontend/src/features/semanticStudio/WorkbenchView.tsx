@@ -610,6 +610,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
             ? {
                   exploreName: explore.name,
                   connectionUuid: source.connectionUuid,
+                  slug: source.liveSourceSlug ?? null,
               }
             : null;
     }, [view.project, requestedFile]);
@@ -1054,6 +1055,7 @@ export const WorkbenchView: FC<SemanticStudioProps> = (props) => {
                         projectUuid={view.project.id}
                         connectionUuid={liveCode.connectionUuid}
                         exploreName={liveCode.exploreName}
+                        slug={liveCode.slug}
                         fieldName={searchParams.get(FIELD_PARAM)}
                         canManage={view.permissions.live}
                     />
