@@ -6,15 +6,18 @@ import {
     type StorageCopySource,
     type StorageCopyTable,
 } from './copy';
+import { isStorageFileColumn } from './model';
 import { queryStorageParquet, type StorageCopyColumn } from './parquet';
 import { type StorageClient } from './system';
 
 const toCopyColumns = (table: LiveCatalogTable): StorageCopyColumn[] =>
-    table.columns.map(({ key, vendorKey, type }) => ({
-        key,
-        header: vendorKey,
-        type,
-    }));
+    table.columns
+        .filter(isStorageFileColumn)
+        .map(({ key, vendorKey, type }) => ({
+            key,
+            header: vendorKey,
+            type,
+        }));
 
 /**
  * The tables a query reads, by their keys in its SQL. Keys are long and

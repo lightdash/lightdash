@@ -193,6 +193,7 @@ describe('storage runtime', () => {
             'region',
             'amount',
             'amount_2',
+            'rows',
         ]);
     });
 });

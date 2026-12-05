@@ -240,6 +240,14 @@ export type LiveModels = {
      * columns, and the ones a scan adds to a declared table.
      */
     describeColumn?: LiveColumnDescriber;
+    /**
+     * A scanned table's model from its default, for an integration whose
+     * tables all share one shape of model, as storage tables do.
+     */
+    modelTable?: (
+        model: LiveDefaultModel,
+        table: LiveCatalogTable,
+    ) => LiveDefaultModel;
 };
 
 /**
