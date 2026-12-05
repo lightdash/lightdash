@@ -26,12 +26,15 @@ import {
     type PgWireColumn,
     type PgWireField,
 } from '../../../../ee/postgresWire/types';
-import { getLiveExploreName } from '../explores/build';
 import { getLiveExplore } from '../explores/definition';
 import { refuseLiveQuery } from '../query/refuse';
 
-/** The one table a SELECT reads by name, as the SQL writes it. */
-export type LiveSqlTableRef = { schema: string | null; name: string };
+/**
+ * The schema SQL names a live source table in: `live.<explore name>`, such
+ * as `live.posthog_events`. Reserved, so a warehouse table never runs live
+ * because its name happens to match a live source's.
+ */
+export const LIVE_SQL_SCHEMA = 'live';
 
 const parseOrNull = (sql: string): Statement[] | null => {
     try {
@@ -42,26 +45,21 @@ const parseOrNull = (sql: string): Statement[] | null => {
 };
 
 /**
- * The table a single SELECT reads first, by name. Null when the SQL isn't
- * one statement Postgres's grammar parses, so the warehouse gets it as it
- * was written.
+ * The live explore a single SELECT reads first, when it names one as
+ * `live.<explore name>`. Null sends the SQL to the warehouse as written,
+ * as it does SQL that isn't one statement Postgres's grammar parses.
  */
-export const getLiveSqlTableRef = (sql: string): LiveSqlTableRef | null => {
+export const getLiveSqlExploreName = (sql: string): string | null => {
     const statements = parseOrNull(sql);
     if (!statements || statements.length !== 1) return null;
     const [statement] = statements;
     if (statement.type !== 'select') return null;
     const [from] = statement.from ?? [];
     if (!from || from.type !== 'table') return null;
-    return { schema: from.name.schema ?? null, name: from.name.name };
+    return from.name.schema?.toLowerCase() === LIVE_SQL_SCHEMA
+        ? from.name.name
+        : null;
 };
-
-/**
- * The explore a table names: `<live source>.<table>`, or the explore's own
- * name, `<live source>_<table>`.
- */
-export const getLiveSqlExploreName = ({ schema, name }: LiveSqlTableRef) =>
-    schema ? getLiveExploreName(schema, name) : name;
 
 const SUPPORTED =
     'SQL on a live source reads one table with SELECT, WHERE, GROUP BY, HAVING, ORDER BY and LIMIT';
@@ -289,6 +287,28 @@ export const compileLiveSql = ({
         }),
     );
     const rename = (fieldId: string) => renamed.get(fieldId) ?? fieldId;
+    const keyByFieldId = new Map(
+        fields.map(({ fieldId, aliases }) => [
+            fieldId,
+            aliases?.[0] ?? fieldId,
+        ]),
+    );
+    const columns = compiled.columns.map(({ name, source }, index) => ({
+        name:
+            toColumnName(select, compiled.columns.length, index) ??
+            (name === source ? (keyByFieldId.get(source) ?? name) : name),
+        source: rename(source),
+    }));
+    const duplicate = columns.find(
+        ({ name }, index) =>
+            columns.findIndex((column) => column.name === name) !== index,
+    );
+    if (duplicate) {
+        throw refuseLiveQuery(
+            'live_source.refused.sql',
+            `Two columns are named "${duplicate.name}": give each column its own name with AS.`,
+        );
+    }
     const sqlLimit = select.limit?.limit ? rest.limit : undefined;
     return {
         metricQuery: {
@@ -310,10 +330,7 @@ export const compileLiveSql = ({
                 limit ?? Number.MAX_SAFE_INTEGER,
             ),
         },
-        columns: compiled.columns.map(({ name, source }, index) => ({
-            name: toColumnName(select, compiled.columns.length, index) ?? name,
-            source: rename(source),
-        })),
+        columns,
     };
 };
 

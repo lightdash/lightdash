@@ -449,7 +449,6 @@ import { getLiveIntegration } from '../QuerySourceService/live/registry';
 import {
     compileLiveSql,
     getLiveSqlExploreName,
-    getLiveSqlTableRef,
     toLiveSqlRows,
     type CompiledLiveSql,
 } from '../QuerySourceService/live/sql/sql';
@@ -11834,18 +11833,18 @@ export class AsyncQueryService extends ProjectService {
     }
 
     /**
-     * The live explore a SQL statement reads, when it reads one table of a
-     * live source whose integration runs SQL. Null sends the SQL to the
-     * warehouse as it was written.
+     * The live explore SQL reads, when it names one as
+     * `live.<explore name>`. Null sends the SQL to the warehouse as written,
+     * including a table the live schema doesn't have. A table of a live
+     * source whose integration doesn't run SQL refuses.
      */
     private async findLiveSqlExplore(
         projectUuid: string,
         sql: string,
     ): Promise<Explore | null> {
         if (!this.getLiveSourceForExplore) return null;
-        const ref = getLiveSqlTableRef(sql);
-        if (!ref) return null;
-        const exploreName = getLiveSqlExploreName(ref);
+        const exploreName = getLiveSqlExploreName(sql);
+        if (!exploreName) return null;
         const explore = (
             await this.projectModel.findExploresFromCache(projectUuid, 'name', [
                 exploreName,
@@ -11861,7 +11860,26 @@ export class AsyncQueryService extends ProjectService {
         }
         const { kind } = getLiveIntegration(explore.apiSource.integration).model
             .catalog;
-        return kind === 'sql' ? explore : null;
+        if (kind !== 'sql') {
+            throw refuseLiveQuery(
+                'live_source.refused.sql',
+                `"${explore.label}" can't be queried in SQL yet: SQL runs on PostHog and Salesforce live sources.`,
+            );
+        }
+        return explore;
+    }
+
+    /** Saved SQL charts pivot their rows, which a live query can't do yet. */
+    private async assertSqlChartReadsNoLiveSource(
+        projectUuid: string,
+        sql: string,
+    ): Promise<void> {
+        if (await this.findLiveSqlExplore(projectUuid, sql)) {
+            throw refuseLiveQuery(
+                'live_source.refused.sql',
+                "Saved SQL charts can't read live source tables yet: run the SQL in the SQL runner to see its results.",
+            );
+        }
     }
 
     /**
@@ -11899,7 +11917,7 @@ export class AsyncQueryService extends ProjectService {
         if (pivotConfiguration) {
             throw refuseLiveQuery(
                 'live_source.refused.pivot',
-                "SQL on a live source can't be pivoted yet: chart it without pivoting.",
+                "SQL on a live source shows its results as a table: charting it isn't supported yet.",
             );
         }
         const { explore } = await this.getExploreForMetricQueryExecution({
@@ -17578,6 +17596,7 @@ export class AsyncQueryService extends ProjectService {
         } = args;
 
         await this.assertSavedChartAccess(account, 'view', sqlChart);
+        await this.assertSqlChartReadsNoLiveSource(projectUuid, sqlChart.sql);
 
         // Combine default parameter values with request parameters first
         const combinedParameters = await this.combineParameters(
@@ -17798,6 +17817,7 @@ export class AsyncQueryService extends ProjectService {
             tileParameterLayer.dashboardValues,
             projectParameters,
         );
+        await this.assertSqlChartReadsNoLiveSource(projectUuid, savedChart.sql);
 
         const {
             warehouseCredentials,

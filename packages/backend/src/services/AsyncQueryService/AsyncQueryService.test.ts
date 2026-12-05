@@ -2784,32 +2784,129 @@ describe('AsyncQueryService', () => {
                 (service as AnyType).findLiveSqlExplore(projectUuid, sql);
         };
 
-        test('runs a table of a SQL live source as its live query', async () => {
+        test('runs a table the SQL names in the live schema as its live query', async () => {
             const find = serviceWith({ [postHogExplore.name]: postHogExplore });
 
             await expect(
-                find('SELECT event, COUNT(*) FROM posthog.events GROUP BY 1'),
-            ).resolves.toBe(postHogExplore);
-            await expect(
-                find(`SELECT event FROM ${postHogExplore.name}`),
+                find(
+                    `SELECT event, COUNT(*) FROM live.${postHogExplore.name} GROUP BY 1`,
+                ),
             ).resolves.toBe(postHogExplore);
         });
 
-        test('sends anything else to the warehouse as written', async () => {
-            const find = serviceWith({ [ga4Explore.name]: ga4Explore });
+        test('sends a warehouse table to the warehouse, even when a live source shares its name', async () => {
+            const find = serviceWith({ [postHogExplore.name]: postHogExplore });
 
-            // A Reports live source doesn't run SQL
             await expect(
-                find(`SELECT * FROM ${ga4Explore.name}`),
+                find('SELECT event FROM posthog.events'),
             ).resolves.toBeNull();
-            // A warehouse table
             await expect(
-                find('SELECT * FROM public.orders'),
+                find(`SELECT event FROM ${postHogExplore.name}`),
             ).resolves.toBeNull();
+            // A table the live schema doesn't have
+            await expect(find('SELECT * FROM live.orders')).resolves.toBeNull();
             // SQL Postgres's grammar can't parse
             await expect(
                 find('SELECT * FROM `project.dataset.orders`'),
             ).resolves.toBeNull();
+        });
+
+        test('refuses a table of a live source that doesn’t run SQL', async () => {
+            const find = serviceWith({ [ga4Explore.name]: ga4Explore });
+
+            await expect(
+                find(`SELECT * FROM live.${ga4Explore.name}`),
+            ).rejects.toThrow("can't be queried in SQL yet");
+        });
+
+        test('runs SQL from the SQL runner as a live query, end to end', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                getLiveSourceForExplore: vi.fn(),
+            } as never);
+            const anyService = service as AnyType;
+            vi.spyOn(
+                anyService.projectModel,
+                'findExploresFromCache',
+            ).mockResolvedValueOnce({ [postHogExplore.name]: postHogExplore });
+            anyService.getExploreForMetricQueryExecution = vi.fn(async () => ({
+                explore: postHogExplore,
+            }));
+            anyService.getWarehouseCredentialsWithConnection = vi.fn(
+                async () => ({
+                    warehouseCredentials: { type: 'postgres' },
+                    warehouseConnectionUuid: null,
+                    connectionRoute: null,
+                    aiPlan: null,
+                }),
+            );
+            anyService.prepareMetricQueryAsyncQueryArgs = vi.fn(
+                async ({ metricQuery }: { metricQuery: MetricQuery }) =>
+                    createQueryComposerMock({
+                        explore: postHogExplore,
+                        metricQuery,
+                        fields: getItemMap(postHogExplore),
+                        timezone: 'UTC',
+                    }),
+            );
+            const executeAsyncQuery = vi.fn(async () => ({
+                queryUuid: 'live-sql-uuid',
+                cacheMetadata: { cacheHit: false },
+            }));
+            anyService.executeAsyncQuery = executeAsyncQuery;
+            const sql = `SELECT properties_browser, COUNT(*) AS events FROM live.${postHogExplore.name} GROUP BY 1 ORDER BY events DESC LIMIT 20`;
+
+            await expect(
+                service.executeAsyncSqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    sql,
+                    limit: 500,
+                    context: QueryExecutionContext.SQL_RUNNER,
+                }),
+            ).resolves.toMatchObject({ queryUuid: 'live-sql-uuid' });
+
+            const [[prepared, requestParameters]] = executeAsyncQuery.mock
+                .calls as AnyType;
+            expect(prepared.queryComposer.getMetricQuery()).toMatchObject({
+                exploreName: postHogExplore.name,
+                dimensions: [browser],
+                metrics: [eventCount],
+                sorts: [{ fieldId: eventCount, descending: true }],
+                limit: 20,
+            });
+            expect(prepared.liveSql).toEqual({
+                sql,
+                columns: [
+                    { name: 'properties_browser', source: browser },
+                    { name: 'events', source: eventCount },
+                ],
+            });
+            expect(requestParameters).toMatchObject({ sql, limit: 500 });
+        });
+
+        test('refuses a pivoted chart of live SQL', async () => {
+            const service = getMockedAsyncQueryService(lightdashConfigMock, {
+                getLiveSourceForExplore: vi.fn(),
+            } as never);
+            vi.spyOn(
+                (service as AnyType).projectModel,
+                'findExploresFromCache',
+            ).mockResolvedValueOnce({ [postHogExplore.name]: postHogExplore });
+
+            await expect(
+                service.executeAsyncSqlQuery({
+                    account: sessionAccount,
+                    projectUuid,
+                    sql: `SELECT event FROM live.${postHogExplore.name}`,
+                    pivotConfiguration: {
+                        indexColumn: undefined,
+                        valuesColumns: [],
+                        groupByColumns: [],
+                        sortBy: undefined,
+                    },
+                    context: QueryExecutionContext.SQL_RUNNER,
+                }),
+            ).rejects.toThrow("charting it isn't supported yet");
         });
 
         test('names rows and columns as the SQL does, keyed apart in the cache', async () => {
