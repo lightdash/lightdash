@@ -26,7 +26,10 @@ import type {
     UpdateSlackMessageFn,
     WaitForSqlApprovalFn,
 } from '../types/aiAgentDependencies';
-import { getExecutionStatsNote } from '../utils/queryResultSummary';
+import {
+    getExecutionStatsNote,
+    getLiveResultNoticesNote,
+} from '../utils/queryResultSummary';
 import { serializeData } from '../utils/serializeData';
 import {
     findSqlScopeViolations,
@@ -253,17 +256,25 @@ export const getRunSql = ({
                 }
 
                 const effectiveLimit = Math.min(limit, maxQueryLimit);
-                const [{ rows, columns, rowCount, executionStats }, review] =
-                    await Promise.all([
-                        runSqlJob({ sql, limit: effectiveLimit }),
-                        enableDataAccess
-                            ? (reviewQuery?.({
-                                  kind: 'sql',
-                                  sql,
-                                  limit: effectiveLimit,
-                              }) ?? '')
-                            : '',
-                    ]);
+                const [
+                    {
+                        rows,
+                        columns,
+                        rowCount,
+                        executionStats,
+                        liveResultNotices,
+                    },
+                    review,
+                ] = await Promise.all([
+                    runSqlJob({ sql, limit: effectiveLimit }),
+                    enableDataAccess
+                        ? (reviewQuery?.({
+                              kind: 'sql',
+                              sql,
+                              limit: effectiveLimit,
+                          }) ?? '')
+                        : '',
+                ]);
 
                 if (!isSlack) {
                     await createOrUpdateArtifact({
@@ -279,8 +290,10 @@ export const getRunSql = ({
                     });
                 }
 
-                const executionStatsNote =
-                    getExecutionStatsNote(executionStats);
+                // A live source's notes, such as the dates it read, ride with the stats
+                const executionStatsNote = `${getExecutionStatsNote(
+                    executionStats,
+                )}${getLiveResultNoticesNote(liveResultNotices)}`;
 
                 if (rowCount === 0) {
                     await renderState({

@@ -129,6 +129,7 @@ export const executeSqlQuery = async (
         results,
         columns: Object.values(query.columns),
         durationMs: query.metadata.performance.initialQueryExecutionMs,
+        liveResultNotices: query.metadata.liveResultNotices,
     };
 };
 

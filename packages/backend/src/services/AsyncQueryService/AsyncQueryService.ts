@@ -433,8 +433,13 @@ import {
 import {
     getSingleLiveFetch,
     planLiveQuery,
+    readEveryLiveRow,
 } from '../QuerySourceService/live/pipeline/plan';
-import { getTruncatedNotice } from '../QuerySourceService/live/query/notices';
+import { runLiveSqlLocalStep } from '../QuerySourceService/live/pipeline/sqlQuery';
+import {
+    getLiveSqlNotices,
+    getTruncatedNotice,
+} from '../QuerySourceService/live/query/notices';
 import {
     getLiveQueryFailure,
     getLiveQueryOutcome,
@@ -454,6 +459,7 @@ import {
     compileLiveSql,
     getLiveSqlTables,
     LIVE_SQL_SCHEMA,
+    type LiveSqlRun,
 } from '../QuerySourceService/live/sqlRunner';
 import type { QuerySourceService } from '../QuerySourceService/QuerySourceService';
 import type { LiveSourceResolver } from '../QuerySourceService/sources/ApiQuerySource';
@@ -823,6 +829,8 @@ type ExecuteAsyncQueryArgs = Pick<
     organizationUuid?: string;
     // A live field value search's rows, matched to the search on our side
     liveFieldValuesMatch?: LiveFieldValuesMatch | null;
+    // SQL on a live table: what runs over the live query's rows
+    liveSql?: LiveSqlRun;
 };
 
 type ApiShapedResult = {
@@ -8436,6 +8444,7 @@ export class AsyncQueryService extends ProjectService {
             dashboardFilters,
             totalConfiguration,
             authority = REQUEST_AUTHORITY,
+            liveSql,
         }: ExecuteAsyncMetricQueryArgs,
         organizationUuid: string,
         sourceQueryHistory?: QueryHistory,
@@ -8738,6 +8747,7 @@ export class AsyncQueryService extends ProjectService {
                 routingTarget: routingDecision.target,
                 composerChartSource: getComposerChartSource(authority),
                 identityEnabled,
+                ...(liveSql ? { liveSql } : {}),
                 ...(routingDecision.target === 'pre_aggregate' && {
                     preAggregationRoute: routingDecision.route,
                 }),
@@ -11731,6 +11741,21 @@ export class AsyncQueryService extends ProjectService {
                     "Charts in the SQL runner can't pivot live tables yet. Pivot it from the explorer.",
                 );
             }
+            const { metricQuery, ...liveSql } = await compileLiveSql({
+                sql,
+                // Compiled against what this user can see, so a refusal names no hidden field
+                explore: (
+                    await this.getExploreWithUserAccessControls(
+                        account,
+                        projectUuid,
+                        liveExploreName,
+                        organizationUuid,
+                        true,
+                        userAttributeOverrides,
+                    )
+                ).explore,
+                limit,
+            });
             const result = await this.executeAsyncMetricQuery({
                 account,
                 projectUuid,
@@ -11740,21 +11765,8 @@ export class AsyncQueryService extends ProjectService {
                 parameters,
                 userAttributeOverrides,
                 intrinsicUserAttributeOverrides,
-                metricQuery: await compileLiveSql({
-                    sql,
-                    // Compiled against what this user can see, so a refusal names no hidden field
-                    explore: (
-                        await this.getExploreWithUserAccessControls(
-                            account,
-                            projectUuid,
-                            liveExploreName,
-                            organizationUuid,
-                            true,
-                            userAttributeOverrides,
-                        )
-                    ).explore,
-                    limit,
-                }),
+                metricQuery,
+                liveSql,
             });
             return {
                 queryUuid: result.queryUuid,
@@ -13429,6 +13441,7 @@ export class AsyncQueryService extends ProjectService {
             queryComposer,
             querySurface,
             liveFieldValuesMatch,
+            liveSql,
         } = args;
         const explore = queryComposer.getExplore();
         const { apiSource } = explore;
@@ -13489,13 +13502,26 @@ export class AsyncQueryService extends ProjectService {
         // The planner splits the query into vendor fetches and a composer
         // step. One fetch is the recorded call; fetches that depend on its
         // rows, such as a joined table's, run as it is shaped
-        const pipeline = planLiveQuery({
+        const plan = planLiveQuery({
             explore,
             metricQuery,
             timezone: queryComposer.getTimezone() ?? 'UTC',
             now: new Date(),
         });
+        // SQL reading the rows itself gets all of them, or a refusal
+        const pipeline = liveSql?.readsEveryRow
+            ? readEveryLiveRow(explore, plan)
+            : plan;
         const fetch = getSingleLiveFetch(pipeline);
+        const sqlLocal = liveSql?.local ?? null;
+        // SQL shows no default date filter, so its result says which dates a source read
+        const notices = liveSql
+            ? getLiveSqlNotices({
+                  explore,
+                  metricQuery,
+                  label: source.integration.label,
+              })
+            : [];
         const { compiled } = fetch;
         const { queryUuid, reusable } = await this.submitLiveQuery({
             account,
@@ -13527,6 +13553,7 @@ export class AsyncQueryService extends ProjectService {
                       }
                     : {}),
                 ...(liveFieldValuesMatch ? { liveFieldValuesMatch } : {}),
+                ...(sqlLocal ? { sql: sqlLocal } : {}),
             }),
             context,
             querySurface,
@@ -13534,7 +13561,14 @@ export class AsyncQueryService extends ProjectService {
                 requestParameters.invalidateCache ??
                 args.invalidateCache ??
                 false,
-            history: { fields, requestParameters, metricQuery, explore },
+            // The SQL's own columns, derived from its result
+            history: {
+                fields: sqlLocal ? null : fields,
+                requestParameters,
+                metricQuery,
+                explore,
+            },
+            notices,
             toResult: async (result) => {
                 const {
                     label,
@@ -13556,6 +13590,14 @@ export class AsyncQueryService extends ProjectService {
                     label,
                     maxRows,
                 });
+                if (sqlLocal) {
+                    return runLiveSqlLocalStep({
+                        local: sqlLocal,
+                        rows: shaped,
+                        limit: sqlLocal.limit,
+                        label,
+                    });
+                }
                 return liveFieldValuesMatch
                     ? {
                           ...shaped,
@@ -13596,6 +13638,7 @@ export class AsyncQueryService extends ProjectService {
         querySurface,
         invalidateCache,
         history,
+        notices = [],
         toResult,
         toError,
     }: {
@@ -13616,6 +13659,11 @@ export class AsyncQueryService extends ProjectService {
             /** The live explore a metric query reads; null for a raw api query. */
             explore: Explore | null;
         };
+        /**
+         * What the result says besides its rows, such as the dates a source
+         * read by default; the truncated notice is added when rows were left out.
+         */
+        notices?: LiveResultNotice[];
         toResult: ApiResultShaper;
         /** Rewrites an error the request fails with, such as a refusal. */
         toError?: (error: unknown) => unknown;
@@ -13744,6 +13792,7 @@ export class AsyncQueryService extends ProjectService {
                 queryCreatedAt,
                 fields: history.fields,
                 exploreName: history.explore?.name ?? null,
+                notices,
                 toResult,
                 toError,
             });
@@ -13928,6 +13977,7 @@ export class AsyncQueryService extends ProjectService {
         queryCreatedAt,
         fields,
         exploreName,
+        notices: resultNotices = [],
         toResult,
         toError,
     }: {
@@ -13944,6 +13994,7 @@ export class AsyncQueryService extends ProjectService {
         fields: ItemsMap | null;
         /** The live explore a compiled metric query reads; null for a raw api query. */
         exploreName: string | null;
+        notices?: LiveResultNotice[];
         toResult: ApiResultShaper;
         toError?: (error: unknown) => unknown;
     }): Promise<void> {
@@ -14046,7 +14097,7 @@ export class AsyncQueryService extends ProjectService {
 
                     const { columns } = shaped;
                     // Rows past the ones read are never dropped silently
-                    const notices = result.hasMoreRows
+                    const truncated = result.hasMoreRows
                         ? [
                               getTruncatedNotice({
                                   label: source.integration.label,
@@ -14061,7 +14112,8 @@ export class AsyncQueryService extends ProjectService {
                                   ),
                               }),
                           ]
-                        : null;
+                        : [];
+                    const notices = [...resultNotices, ...truncated];
                     await this.queryHistoryModel.update(
                         queryUuid,
                         projectUuid,
@@ -14080,7 +14132,8 @@ export class AsyncQueryService extends ProjectService {
                             ),
                             columns,
                             fields: fields ?? pythonColumnsToFields(columns),
-                            live_result_notices: notices,
+                            live_result_notices:
+                                notices.length > 0 ? notices : null,
                         },
                         account,
                     );

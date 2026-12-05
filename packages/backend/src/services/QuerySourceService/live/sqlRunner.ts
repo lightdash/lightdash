@@ -1,23 +1,25 @@
 import {
+    getDimensions,
     getItemId,
     getLiveIntegrationCatalogEntry,
-    isAndFilterGroup,
-    isFilterRule,
-    MetricType,
-    type AdditionalMetric,
     type Explore,
-    type FilterGroup,
-    type FilterGroupItem,
     type MetricQuery,
 } from '@lightdash/common';
-import { getLqlReads, governLiveQuery } from './governance';
 import {
-    compileLqlToMetricQuery,
+    getLqlReads,
+    getMetricQueryReads,
+    governLiveQuery,
+} from './governance';
+import {
+    compileLqlSelect,
+    getLqlLocalAggregate,
     LIVE_SQL_SCHEMA,
-    LQL_ROW_COUNT_METRIC,
+    toLqlTableCount,
 } from './lql/compile';
 import { LqlSyntaxError, parseLql } from './lql/parse';
+import { splitLiveSql, type LiveSqlSplit } from './lql/split';
 import { LqlUnsupportedError, validateLqlStatement } from './lql/tree';
+import { getNarrowingFields } from './pipeline/plan';
 import { getLiveMetricRegroup } from './pipeline/regroupPlan';
 import { refuseLiveQuery } from './query/refuse';
 import { getLiveIntegration, isLiveIntegrationRegistered } from './registry';
@@ -71,77 +73,36 @@ export const isReportsLiveExplore = (explore: Explore): boolean =>
     getLiveIntegration(explore.apiSource.integration).catalog.kind ===
         'reports';
 
-/** What SQL compiles `COUNT(*)` to: an ad-hoc count of rows. */
-const isRowCount = (metric: AdditionalMetric) =>
-    metric.name === LQL_ROW_COUNT_METRIC &&
-    metric.type === MetricType.COUNT &&
-    metric.sql === '*';
-
-const renameFilterTargets = (
-    group: FilterGroup,
-    rename: (fieldId: string) => string,
-): FilterGroup => {
-    const renameItem = (item: FilterGroupItem): FilterGroupItem =>
-        isFilterRule(item)
-            ? { ...item, target: { fieldId: rename(item.target.fieldId) } }
-            : renameFilterTargets(item, rename);
-    return isAndFilterGroup(group)
-        ? { ...group, and: group.and.map(renameItem) }
-        : { ...group, or: group.or.map(renameItem) };
-};
-
-/**
- * `COUNT(*)` reads as the table's own Count, which every live source
- * answers, rather than an ad-hoc metric most can't run. Tables without a
- * Count keep the ad-hoc one.
- */
-const toTableCount = (
-    explore: Explore,
-    metricQuery: MetricQuery,
-): MetricQuery => {
-    const rowCount = metricQuery.additionalMetrics?.find(isRowCount);
-    const count = Object.values(
-        explore.tables[explore.baseTable]?.metrics ?? {},
-    ).find(({ name, type }) => name === 'count' && type === MetricType.COUNT);
-    if (!rowCount || !count) return metricQuery;
-    const from = getItemId(rowCount);
-    const to = getItemId(count);
-    const rename = (fieldId: string) => (fieldId === from ? to : fieldId);
-    return {
-        ...metricQuery,
-        metrics: [...new Set(metricQuery.metrics.map(rename))],
-        sorts: metricQuery.sorts.map((sort) => ({
-            ...sort,
-            fieldId: rename(sort.fieldId),
-        })),
-        filters: {
-            ...metricQuery.filters,
-            ...(metricQuery.filters.metrics
-                ? {
-                      metrics: renameFilterTargets(
-                          metricQuery.filters.metrics,
-                          rename,
-                      ),
-                  }
-                : {}),
-        },
-        additionalMetrics: metricQuery.additionalMetrics?.filter(
-            (metric) => metric !== rowCount,
-        ),
-    };
-};
-
 const refuseSql = (message: string) =>
     refuseLiveQuery('live_source.refused.sql', message);
 
+/** SQL on a live table as what runs: the live query, and the SQL DuckDB runs over its rows. */
+export type LiveSqlQuery = {
+    /** The live query the vendor answers, with permissions applied by the governance step. */
+    metricQuery: MetricQuery;
+    /**
+     * The SQL the local step runs over the live query's rows; null when the
+     * whole SQL is the live query, whose rows are the result.
+     */
+    local: (LiveSqlSplit['local'] & { limit: number | undefined }) | null;
+    /** See `LiveSqlSplit.readsEveryRow`. */
+    readsEveryRow: boolean;
+};
+
+/** What a live query answering SQL also does: the SQL's local step, if any. */
+export type LiveSqlRun = Pick<LiveSqlQuery, 'local' | 'readsEveryRow'>;
+
 /**
- * A SQL query on one live table as the live query its source runs. DuckDB
- * parses it (LQL), the validator keeps the tree to the shapes Lightdash
- * reads, the governance step checks what it reads against what the user
- * may see, and only a metric query's shape compiles: one table, WHERE,
- * GROUP BY, HAVING, ORDER BY and LIMIT. Anything else refuses, naming the
- * part. On a Reports table GROUP BY sets the grain the vendor is asked
- * for, and only SUM, MIN and MAX over additive columns aggregate.
+ * A SQL query on one live table as what runs. DuckDB parses it (LQL).
+ * When the whole query is a metric query's shape (one table, WHERE,
+ * GROUP BY, HAVING, ORDER BY and LIMIT over its fields and metrics) the
+ * vendor answers it as it is. Otherwise `splitLiveSql` gives the vendor the
+ * part it can answer and DuckDB the rest: CTEs, subqueries, window
+ * functions, CASE, arithmetic and renames. Either way the governance step
+ * checks what the live query reads against what the user may see. A
+ * Reports table's rows are the vendor's totals at the GROUP BY grain, so
+ * there only the metric query's shape runs, with SUM, MIN and MAX over
+ * additive columns; DuckDB never recombines the vendor's values.
  */
 export const compileLiveSql = async ({
     sql,
@@ -151,63 +112,117 @@ export const compileLiveSql = async ({
     sql: string;
     explore: Explore;
     limit: number | undefined;
-}): Promise<MetricQuery> => {
+}): Promise<LiveSqlQuery> => {
     const label = explore.apiSource
         ? getLiveIntegrationCatalogEntry(explore.apiSource.integration)
               .messageLabel
         : explore.label;
-    if (!isSqlLiveExplore(explore)) {
+    if (!isSqlLiveExplore(explore) || !explore.apiSource) {
         throw refuseSql(
             `${label} tables can't be queried in SQL yet. Query ${explore.label} from the explorer.`,
         );
     }
-    const compiled = await (async () => {
-        try {
-            const select = validateLqlStatement(await parseLql(sql));
-            governLiveQuery({ explore, reads: getLqlReads(select) });
-            return compileLqlToMetricQuery(
-                select,
-                explore,
-                isReportsLiveExplore(explore)
-                    ? {
-                          isAdditive: (metric) =>
-                              getLiveMetricRegroup(explore, metric)
-                                  .aggregation === 'additive',
-                      }
-                    : undefined,
+    const tree = await parseLql(sql).catch((e) => {
+        if (e instanceof LqlSyntaxError) {
+            throw refuseSql(
+                `Can't run this SQL on ${label}: it doesn't parse: ${e.message}.`,
             );
+        }
+        throw e;
+    });
+    const reports = isReportsLiveExplore(explore);
+    const whole = (() => {
+        try {
+            const select = validateLqlStatement(tree);
+            governLiveQuery({ explore, reads: getLqlReads(select) });
+            const { metricQuery } = toLqlTableCount(
+                explore,
+                compileLqlSelect(
+                    select,
+                    explore,
+                    reports
+                        ? {
+                              isAdditive: (metric) =>
+                                  getLiveMetricRegroup(explore, metric)
+                                      .aggregation === 'additive',
+                          }
+                        : undefined,
+                ),
+            );
+            return getLqlLocalAggregate(explore, metricQuery) === null
+                ? metricQuery
+                : null;
         } catch (e) {
-            if (e instanceof LqlSyntaxError) {
-                throw refuseSql(
-                    `Can't run this SQL on ${label}: it doesn't parse: ${e.message}.`,
-                );
-            }
             if (e instanceof LqlUnsupportedError) {
-                throw refuseSql(
-                    `Can't run this SQL on ${label}: ${e.message}.`,
-                );
+                if (reports) {
+                    throw refuseSql(
+                        `Can't run this SQL on ${label}: ${e.message}.`,
+                    );
+                }
+                return null;
             }
             throw e;
         }
     })();
-    const metricQuery = toTableCount(explore, compiled);
-    const [aggregate] = metricQuery.additionalMetrics ?? [];
-    if (
-        aggregate &&
-        explore.apiSource?.capabilities?.pushdown.customMetrics !== 'native'
-    ) {
-        // eslint-disable-next-line no-nested-ternary
-        const expression = isRowCount(aggregate)
-            ? 'COUNT(*)'
-            : aggregate.baseDimensionName
-              ? `${aggregate.type.toUpperCase()}(${aggregate.baseDimensionName})`
-              : aggregate.name;
+    if (!whole && reports) {
         throw refuseSql(
-            `Can't run this SQL on ${label}: ${expression} isn't a metric of ${explore.label}, and ${label} can't compute it in SQL. Select one of its metrics, or add ${expression} to its model as a metric.`,
+            `Can't run this SQL on ${label}: ${explore.label} is a Reports table, so SQL on it is one SELECT of its columns and metrics, grouped by the grain to read.`,
         );
     }
-    return {
-        ...metricQuery,
-        limit: Math.min(metricQuery.limit, limit ?? metricQuery.limit),
-    };
+    if (whole) {
+        return {
+            metricQuery: {
+                ...whole,
+                limit: Math.min(whole.limit, limit ?? whole.limit),
+            },
+            local: null,
+            readsEveryRow: false,
+        };
+    }
+    const split = await splitLiveSql({
+        tree,
+        explore,
+        label,
+        maxRows: getLiveIntegration(explore.apiSource.integration).query.limits
+            .maxRows,
+    });
+    governLiveQuery({
+        explore,
+        reads: getMetricQueryReads(split.metricQuery),
+    });
+    return { ...split, local: { ...split.local, limit } };
+};
+
+/**
+ * What an agent writing SQL on a live table needs to know of its limits:
+ * the most rows its live query reads, the fields that narrow it, and the
+ * dates it reads when SQL names none.
+ */
+export const getLiveSqlLimits = (explore: Explore): string[] => {
+    const { apiSource } = explore;
+    if (!apiSource || !isSqlLiveExplore(explore)) return [];
+    const { maxRows } = getLiveIntegration(apiSource.integration).query.limits;
+    const narrowBy = getNarrowingFields(explore, explore.baseTable, []);
+    const dateField = apiSource.dateRange
+        ? getDimensions(explore).find(
+              (dimension) =>
+                  getItemId(dimension) === apiSource.dateRange?.fieldId,
+          )
+        : undefined;
+    return [
+        `row cap: ${maxRows.toLocaleString('en-US')} rows per live query; past it the query refuses, never samples${
+            narrowBy.length > 0
+                ? `. Narrow with WHERE on ${narrowBy.join(', ')}`
+                : ''
+        }`,
+        ...(apiSource.dateRange
+            ? [
+                  `default dates: without a WHERE on ${
+                      dateField
+                          ? getItemId(dateField)
+                          : apiSource.dateRange.fieldId
+                  } it reads the last ${apiSource.dateRange.defaultDays} days`,
+              ]
+            : []),
+    ];
 };

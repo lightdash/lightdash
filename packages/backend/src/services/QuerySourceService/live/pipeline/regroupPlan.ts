@@ -2,6 +2,7 @@ import {
     DimensionType,
     getApiSourceCapabilities,
     getItemId,
+    MetricType,
     UnexpectedServerError,
     type ApiSourceMetricAggregation,
     type CustomBinDimension,
@@ -107,6 +108,19 @@ export const getLiveMetricRegroup = (
         }
     );
 };
+
+/**
+ * Whether summing a metric's values across rows gives the metric over all
+ * of them: it is a sum or a count, or its catalog column says it adds up.
+ * A count of distinct values, an average or a vendor's ratio doesn't.
+ */
+export const isLiveMetricAdditive = (
+    explore: Explore,
+    metric: Metric,
+): boolean =>
+    metric.type === MetricType.SUM ||
+    metric.type === MetricType.COUNT ||
+    getLiveMetricRegroup(explore, metric).aggregation === 'additive';
 
 /**
  * How each metric regroups, from the catalog column it reads (carried on its
