@@ -93,6 +93,7 @@ export const refreshFixture = async (database: Knex) => {
             projectDbtSourcesModel: {
                 hasSources: vi.fn().mockResolvedValue(false),
                 getSources: vi.fn().mockResolvedValue([]),
+                getAllSourcesWithBindings: vi.fn().mockResolvedValue([]),
             },
             featureFlagModel: {
                 get: vi.fn(async ({ featureFlagId }) => ({

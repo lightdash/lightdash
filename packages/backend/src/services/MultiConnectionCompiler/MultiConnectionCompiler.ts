@@ -1,17 +1,22 @@
 import {
     assertValidDbtManifestIdentifiers,
+    compilationSourceStatuses,
     getDeferredExploreName,
     getErrorMessage,
     getModelsFromManifest,
     InlineErrorType,
     isExploreError,
-    NotFoundError,
     ParameterError,
+    withUniqueLightdashYamlProjectNames,
     type CompilationHistoryReport,
+    type CompileJobSkippedSource,
     type CreateWarehouseCredentials,
     type DbtManifest,
     type Explore,
     type ExploreError,
+    type LightdashProjectConfig,
+    type PlainExploreNameOwners,
+    type PrefixedExploreNames,
     type SupportedDbtVersions,
     type WarehouseCatalog,
 } from '@lightdash/common';
@@ -20,7 +25,10 @@ import { gzip } from 'node:zlib';
 import { LightdashAnalytics } from '../../analytics/LightdashAnalytics';
 import { DbtSourceError } from '../../dbt/DbtSourceError';
 import Logger from '../../logging/logger';
-import { type ProjectDbtSourcesModel } from '../../models/ProjectDbtSourcesModel';
+import {
+    type BoundProjectDbtSource,
+    type ProjectDbtSourcesModel,
+} from '../../models/ProjectDbtSourcesModel';
 import {
     getExploreIdentities,
     type ExploreNaming,
@@ -37,24 +45,36 @@ import {
     ManifestCollisionError,
     mergeCompileGroupManifests,
     planCompileGroups,
+    withSingleSourceName,
     type CompilableDbtSource,
     type CompileGroupPlan,
     type SourceManifest,
 } from '../../projectAdapters/CompileGroup';
+import { type DbtBaseProjectAdapter } from '../../projectAdapters/dbtBaseProjectAdapter';
 import { DbtManifestProjectAdapter } from '../../projectAdapters/dbtManifestProjectAdapter';
+import { DbtSourceSetProjectAdapter } from '../../projectAdapters/dbtSourceSetProjectAdapter';
 import {
+    CompileSecretValues,
     isFatalSourceFailure,
     SourceFailureIsolation,
     validateDbtSourceManifest,
 } from '../../projectAdapters/sourceFailureIsolation';
+import { SourceProjectFilesRegistry } from '../../projectAdapters/sourceProjectFiles';
 import { markCompilePublished } from '../../scheduler/compileShutdown';
 import {
     type CachedWarehouse,
     type DbtManifestFetchResult,
     type TrackingParams,
 } from '../../types';
+import { type CompiledSourceSet } from '../../utils/ExploreCompilationSummary';
 import { runWithConcurrency } from '../../utils/runWithConcurrency';
+import {
+    getCliDeployDestinations,
+    resolveCliDeployDestination,
+} from '../cliDeploy';
+import { splitCliDeployedSources } from '../cliDeployedSource';
 import { projectMergedManifest } from '../ProjectService/projectMergedManifest';
+import { keepsSourceWithUnreadProjectConfig } from '../unreadSourceProjectConfig';
 import { type ConnectionContext } from '../WarehouseClientFactory/ConnectionContext';
 import {
     type ScopedWarehouseConnection,
@@ -101,11 +121,14 @@ export type MultiConnectionSave = {
     carry: MultiConnectionCarry;
     persistArtifacts: (options?: { exploresCommitted: true }) => Promise<void>;
     naming?: ExploreNaming;
+    deployedSource?: { sourceUuid: string; sourceName: string };
 };
 
 export type MultiConnectionCompilation = MultiConnectionSave & {
-    originalAdapter: DbtManifestProjectAdapter;
+    originalAdapter: DbtBaseProjectAdapter;
     warnings: string[];
+    skippedSources: CompileJobSkippedSource[];
+    compiledSources?: CompiledSourceSet;
 };
 
 type CompiledExtraGroup = {
@@ -115,6 +138,10 @@ type CompiledExtraGroup = {
     catalog: WarehouseCatalog | null;
     modelNames: string[];
     sourceManifests: SourceManifest[];
+};
+
+type PreparedExtraGroup = Omit<CompiledExtraGroup, 'explores'> & {
+    compileExplores: () => Promise<(Explore | ExploreError)[]>;
 };
 
 type MultiConnectionCompilerArguments = {
@@ -149,6 +176,13 @@ const modelSources = (manifest: DbtManifest): ReadonlyMap<string, string> =>
         ),
     );
 
+const qualifiedModelNames = (sources: SourceManifest[]): string[] =>
+    sources.flatMap((source) =>
+        getModelsFromManifest(source.manifest).map(
+            (model) => `${source.name}__${model.name}`,
+        ),
+    );
+
 const withErrorSource = (
     explore: Explore | ExploreError,
     sources: ReadonlyMap<string, string>,
@@ -167,12 +201,16 @@ class ExtraConnectionCheckError extends Error {
 
 type MultiConnectionCompileInput = SourceDiskLifecycle & {
     onSourceWarning?: (warning: string) => Promise<void>;
+    secretValues?: CompileSecretValues;
+    loadLastSavedProjectConfig?: () => Promise<LightdashProjectConfig>;
     projectUuid: string;
     context: ConnectionContext;
     primary: PrimaryCompileInput;
     dbtVersion: SupportedDbtVersions;
     fetchSourceManifest: FetchSourceManifest;
     mixedWarehouseConnectionsEnabled: boolean;
+    compileSourcesIndividually?: boolean;
+    dbtSources?: BoundProjectDbtSource[];
     concurrency: number;
     loadExtraCredentials: LoadExtraConnectionCredentials;
     beforeLoadExtraCredentials?: () => Promise<void>;
@@ -197,17 +235,18 @@ export class MultiConnectionCompiler {
             args.warehouseConnectionCompileModel;
     }
 
-    async planGroups(projectUuid: string): Promise<CompileGroupPlan[]> {
+    async planGroups(
+        projectUuid: string,
+        dbtSources?: BoundProjectDbtSource[],
+    ): Promise<CompileGroupPlan[]> {
         const [connections, sources] = await Promise.all([
             this.warehouseConnectionCompileModel.getCompileConnections(
                 projectUuid,
             ),
-            this.projectDbtSourcesModel.getSourcesWithBindings(projectUuid),
+            dbtSources ??
+                this.projectDbtSourcesModel.getSourcesWithBindings(projectUuid),
         ]);
-        return planCompileGroups({
-            connections,
-            sources,
-        });
+        return planCompileGroups({ connections, sources });
     }
 
     private static async fetchSourceManifests(
@@ -217,9 +256,13 @@ export class MultiConnectionCompiler {
         fetchSourceManifest: FetchSourceManifest,
         concurrency: number,
         primaryTask?: {
-            context: Omit<SourceManifest, 'manifest' | 'selectedModelIds'>;
+            context: Omit<
+                SourceManifest,
+                'manifest' | 'selectedModelIds' | 'projectFiles'
+            >;
             fetch: () => Promise<DbtManifestFetchResult>;
             releaseDisk?: () => Promise<void>;
+            canBeSkipped?: boolean;
         },
         lifecycle: SourceDiskLifecycle & {
             isolation?: SourceFailureIsolation;
@@ -259,28 +302,48 @@ export class MultiConnectionCompiler {
                     await lifecycle.releaseSourceDisk?.(source);
                     return result;
                 } catch (error) {
-                    throw new DbtSourceError(
-                        `Failed to load dbt source "${source.name}"${repoSuffix}: ${getErrorMessage(error)}`,
-                        error,
-                    );
+                    const message = `Failed to load dbt source "${source.name}"${repoSuffix}: ${getErrorMessage(error)}`;
+                    throw lifecycle.isolation
+                        ? lifecycle.isolation.sourceError(message, error)
+                        : new DbtSourceError(message, error);
                 }
             },
         }));
         const primarySources: SourceManifest[] = [];
-        if (primaryTask) {
-            const result = await primaryTask.fetch();
+        const fetchPrimary = async (
+            task: NonNullable<typeof primaryTask>,
+        ): Promise<SourceManifest> => {
+            const result = await task.fetch();
             assertValidDbtManifestIdentifiers(
                 result.manifest,
-                primaryTask.context.name,
+                task.context.name,
             );
-            await primaryTask.releaseDisk?.();
-            primarySources.push({
-                ...primaryTask.context,
+            await task.releaseDisk?.();
+            return {
+                ...task.context,
                 manifest: result.manifest,
                 selectedModelIds: result.selectedModelIds,
-            });
+                projectFiles: result.projectFiles,
+            };
+        };
+        if (primaryTask?.canBeSkipped) {
+            try {
+                primarySources.push(await fetchPrimary(primaryTask));
+            } catch (error) {
+                if (
+                    !(await lifecycle.isolation?.skip(
+                        primaryTask.context.dbtSourceUuid,
+                        primaryTask.context.name,
+                        error,
+                        'manifest',
+                    ))
+                )
+                    throw error;
+            }
+        } else if (primaryTask) {
+            primarySources.push(await fetchPrimary(primaryTask));
         }
-        return [
+        return withUniqueLightdashYamlProjectNames([
             ...primarySources,
             ...(
                 await runWithConcurrency(
@@ -310,11 +373,12 @@ export class MultiConnectionCompiler {
                             ...task.context,
                             manifest: result.manifest,
                             selectedModelIds: result.selectedModelIds,
+                            projectFiles: result.projectFiles,
                         };
                     },
                 ).catch(releaseFailed)
             ).filter((entry) => entry !== null),
-        ];
+        ]);
     }
 
     private async compileExtraGroup({
@@ -329,12 +393,22 @@ export class MultiConnectionCompiler {
         trackingParams,
         warnings,
         lifecycle,
+        compileSourcesIndividually,
+        projectFiles,
+        plainExploreNameOwners,
+        prefixedExploreNames,
+        cliDeployedSources,
     }: {
         projectUuid: string;
         context: ConnectionContext;
+        projectFiles: SourceProjectFilesRegistry;
+        plainExploreNameOwners?: PlainExploreNameOwners;
+        prefixedExploreNames?: PrefixedExploreNames;
+        cliDeployedSources: readonly BoundProjectDbtSource[];
         plan: CompileGroupPlan & { warehouseConnectionUuid: string };
         dbtVersion: SupportedDbtVersions;
         fetchSourceManifest: FetchSourceManifest;
+        compileSourcesIndividually: boolean;
         concurrency: number;
         loadExtraCredentials: LoadExtraConnectionCredentials;
         beforeAcquireClient?: () => Promise<void>;
@@ -343,7 +417,7 @@ export class MultiConnectionCompiler {
         lifecycle?: Parameters<
             typeof MultiConnectionCompiler.fetchSourceManifests
         >[6];
-    }): Promise<CompiledExtraGroup | null> {
+    }): Promise<PreparedExtraGroup | null> {
         const credentials = await loadExtraCredentials(
             plan.warehouseConnectionUuid,
         );
@@ -386,11 +460,11 @@ export class MultiConnectionCompiler {
                 const { manifest, selectedModelIds } =
                     mergeCompileGroupManifests(sourceManifests);
                 let catalog: WarehouseCatalog | null = null;
-                const adapter = new DbtManifestProjectAdapter({
-                    parsedManifest: manifest,
+                const adapterArgs = {
                     joinAvailability: compileGroupAvailability(
                         plan.sources,
                         lifecycle?.isolation?.failedSourceUuids ?? [],
+                        cliDeployedSources,
                     ),
                     warehouseClient,
                     cachedWarehouse: {
@@ -399,29 +473,67 @@ export class MultiConnectionCompiler {
                                 projectUuid,
                                 plan.warehouseConnectionUuid,
                             ),
-                        onWarehouseCatalogChange: async (changed) => {
+                        onWarehouseCatalogChange: async (
+                            changed: WarehouseCatalog,
+                        ) => {
                             catalog = changed;
                         },
                     },
                     dbtVersion,
-                    selectedModelIds,
-                });
+                };
+                const adapter = compileSourcesIndividually
+                    ? new DbtSourceSetProjectAdapter({
+                          ...adapterArgs,
+                          sources: sourceManifests,
+                          projectFiles,
+                          plainExploreNameOwners,
+                          prefixedExploreNames,
+                          nameSingleSource: true,
+                      })
+                    : new DbtManifestProjectAdapter({
+                          ...adapterArgs,
+                          parsedManifest: manifest,
+                          selectedModelIds,
+                      });
                 const sources = modelSources(manifest);
-                const explores = (
-                    await adapter.compileAllExplores(
+                let compileExplores: PreparedExtraGroup['compileExplores'];
+                if (adapter instanceof DbtSourceSetProjectAdapter) {
+                    const exploreStream = await adapter.prepareExploreStream(
                         trackingParams,
                         false,
                         true,
                         true,
-                    )
-                ).map((explore) => withErrorSource(explore, sources));
+                    );
+                    compileExplores = async () => {
+                        const explores: (Explore | ExploreError)[] = [];
+                        for await (const explore of exploreStream) {
+                            explores.push(withErrorSource(explore, sources));
+                        }
+                        return explores;
+                    };
+                } else {
+                    const explores = (
+                        await adapter.compileAllExplores(
+                            trackingParams,
+                            false,
+                            true,
+                            true,
+                        )
+                    ).map((explore) => withErrorSource(explore, sources));
+                    compileExplores = async () => explores;
+                }
                 return {
                     plan,
                     sourceManifests,
-                    explores,
-                    modelNames: getModelsFromManifest(manifest).map(
-                        (model) => model.name,
-                    ),
+                    compileExplores,
+                    modelNames: [
+                        ...getModelsFromManifest(manifest).map(
+                            (model) => model.name,
+                        ),
+                        ...(compileSourcesIndividually
+                            ? qualifiedModelNames(sourceManifests)
+                            : []),
+                    ],
                     manifest: await gzipAsync(
                         JSON.stringify(projectMergedManifest(manifest)),
                     ),
@@ -438,6 +550,10 @@ export class MultiConnectionCompiler {
         extraGroups: CompiledExtraGroup[],
         originalModelNames: string[],
         mixedWarehouseConnectionsEnabled: boolean,
+        failedSources: readonly {
+            sourceUuid: string;
+            sourceName: string;
+        }[] = [],
     ): AsyncIterable<Explore | ExploreError> {
         const groups = [
             {
@@ -454,7 +570,8 @@ export class MultiConnectionCompiler {
             connectionName: string,
         ): Explore | ExploreError => {
             if (
-                !mixedWarehouseConnectionsEnabled ||
+                (!mixedWarehouseConnectionsEnabled &&
+                    failedSources.length === 0) ||
                 isExploreError(explore) ||
                 !explore.warnings
             )
@@ -470,6 +587,27 @@ export class MultiConnectionCompiler {
                         );
                     if (!match) return warning;
                     const [, joinName, table] = match;
+                    const failedSource = failedSources.find(({ sourceName }) =>
+                        table.startsWith(`${sourceName}__`),
+                    );
+                    if (failedSource !== undefined)
+                        return {
+                            ...warning,
+                            message: `Join "${joinName}" to table "${table}" was skipped because source "${failedSource.sourceName}" inventory is unavailable.`,
+                            skippedJoin: {
+                                alias: joinName,
+                                modelName: table.slice(
+                                    failedSource.sourceName.length + 2,
+                                ),
+                                sources: [
+                                    {
+                                        sourceUuid: failedSource.sourceUuid,
+                                        sourceName: failedSource.sourceName,
+                                    },
+                                ],
+                            },
+                        };
+                    if (!mixedWarehouseConnectionsEnabled) return warning;
                     const otherGroup = groups.find(
                         (group) =>
                             group.connectionName !== connectionName &&
@@ -537,20 +675,53 @@ export class MultiConnectionCompiler {
         trackingParams,
         analytics,
         releaseSourceDisk,
+        compileSourcesIndividually = false,
+        dbtSources,
         onSourceWarning = async () => {},
+        secretValues = new CompileSecretValues(),
+        loadLastSavedProjectConfig,
     }: MultiConnectionCompileInput): Promise<MultiConnectionCompilation> {
-        const [originalPlan, ...extraPlans] =
-            await this.planGroups(projectUuid);
+        const listedDbtSources = compileSourcesIndividually
+            ? dbtSources
+            : undefined;
+        const { compiledSources: plannedDbtSources, cliDeployedSources } =
+            listedDbtSources
+                ? splitCliDeployedSources(listedDbtSources)
+                : { compiledSources: undefined, cliDeployedSources: [] };
+        const [originalPlan, ...extraPlans] = await this.planGroups(
+            projectUuid,
+            plannedDbtSources,
+        );
         const identity =
             await this.projectModel.getDbtSourceIdentity(projectUuid);
         const warnings: string[] = [];
         const isolation = new SourceFailureIsolation(
             this.projectModel,
             projectUuid,
-            identity.dbtSourceUuid,
+            compileSourcesIndividually ? null : identity.dbtSourceUuid,
             onSourceWarning,
+            secretValues,
+            loadLastSavedProjectConfig !== undefined,
         );
         const lifecycle = { isolation, releaseSourceDisk };
+        const projectFiles = new SourceProjectFilesRegistry();
+        const namedSources =
+            listedDbtSources ??
+            [originalPlan, ...extraPlans].flatMap((plan) => plan.sources);
+        const plainExploreNameOwners = compileSourcesIndividually
+            ? await this.projectModel.getPlainExploreNameOwners(
+                  projectUuid,
+                  identity.dbtSourceUuid,
+                  namedSources,
+              )
+            : undefined;
+        const prefixedExploreNames = compileSourcesIndividually
+            ? await this.projectModel.getPrefixedExploreNames(
+                  projectUuid,
+                  identity.dbtSourceUuid,
+                  namedSources,
+              )
+            : undefined;
         const originalSources =
             await MultiConnectionCompiler.fetchSourceManifests(
                 originalPlan.sources,
@@ -558,23 +729,29 @@ export class MultiConnectionCompiler {
                 primary.connection,
                 fetchSourceManifest,
                 concurrency,
-                {
-                    releaseDisk: primary.releaseDisk,
-                    context: {
-                        name: identity.dbtSourceName,
-                        precedence: 0,
-                        dbtSourceUuid: identity.dbtSourceUuid,
-                    },
-                    fetch: () => primary.fetchManifest(),
-                },
+                plannedDbtSources
+                    ? undefined
+                    : {
+                          releaseDisk: primary.releaseDisk,
+                          context: {
+                              name: identity.dbtSourceName,
+                              precedence: 0,
+                              dbtSourceUuid: identity.dbtSourceUuid,
+                          },
+                          fetch: () => primary.fetchManifest(),
+                          canBeSkipped: compileSourcesIndividually,
+                      },
                 lifecycle,
             );
-        const originalMerged = mergeCompileGroupManifests(originalSources);
-        const originalAdapter = new DbtManifestProjectAdapter({
-            parsedManifest: originalMerged.manifest,
+        const originalMerged =
+            originalSources.length > 0
+                ? mergeCompileGroupManifests(originalSources)
+                : null;
+        const originalAdapterArgs = {
             joinAvailability: compileGroupAvailability(
                 originalPlan.sources,
                 isolation.failedSourceUuids,
+                cliDeployedSources,
             ),
             warehouseClient: primary.connection.deriveClient(
                 primary.warehouseCredentials,
@@ -593,8 +770,22 @@ export class MultiConnectionCompiler {
             dbtVersion,
             analytics,
             dbtProjectDir: primary.dbtProjectDir,
-            selectedModelIds: originalMerged.selectedModelIds,
-        });
+        };
+        const originalAdapter = compileSourcesIndividually
+            ? new DbtSourceSetProjectAdapter({
+                  ...originalAdapterArgs,
+                  sources: originalSources,
+                  projectFiles,
+                  allowNoSources: true,
+                  plainExploreNameOwners,
+                  prefixedExploreNames,
+                  nameSingleSource: true,
+              })
+            : new DbtManifestProjectAdapter({
+                  ...originalAdapterArgs,
+                  parsedManifest: originalMerged!.manifest,
+                  selectedModelIds: originalMerged!.selectedModelIds,
+              });
         const originalStream = await originalAdapter.prepareExploreStream(
             trackingParams,
             false,
@@ -604,6 +795,92 @@ export class MultiConnectionCompiler {
 
         const compiledExtraGroups: CompiledExtraGroup[] = [];
         const failedConnectionUuids: string[] = [];
+        const skippedConnections: CompileJobSkippedSource[] = [];
+        const keepPreviousExplores = async (
+            extraPlan: CompileGroupPlan & { warehouseConnectionUuid: string },
+            error: unknown,
+            loadedWarehouseType: CreateWarehouseCredentials['type'] | null,
+        ) => {
+            let extraWarehouseType = loadedWarehouseType;
+            if (error instanceof ExtraConnectionCheckError) throw error.refusal;
+            if (
+                error instanceof ManifestCollisionError ||
+                isFatalSourceFailure(error)
+            )
+                throw error;
+            failedConnectionUuids.push(extraPlan.warehouseConnectionUuid);
+            if (analytics) {
+                if (extraWarehouseType === null) {
+                    try {
+                        extraWarehouseType =
+                            (
+                                await this.projectModel.getWarehouseConnectionsMetadata(
+                                    projectUuid,
+                                )
+                            ).find(
+                                (connection) =>
+                                    connection.warehouseConnectionUuid ===
+                                    extraPlan.warehouseConnectionUuid,
+                            )?.warehouseType ?? null;
+                    } catch (metadataError) {
+                        Logger.warn(
+                            'Failed to resolve the extra connection warehouse type',
+                            metadataError,
+                        );
+                    }
+                }
+                try {
+                    const organizationId =
+                        trackingParams?.organizationUuid ??
+                        (await this.projectModel.getSummary(projectUuid))
+                            .organizationUuid;
+                    analytics.track({
+                        event: 'warehouse_connection.compile_warning',
+                        ...(trackingParams?.userUuid
+                            ? { userId: trackingParams.userUuid }
+                            : {
+                                  anonymousId: LightdashAnalytics.anonymousId,
+                              }),
+                        properties: {
+                            organizationId,
+                            projectId: projectUuid,
+                            warehouseConnectionId:
+                                extraPlan.warehouseConnectionUuid,
+                            connectionKind: 'extra',
+                            warehouseType: extraWarehouseType,
+                            connectionCount: 1 + extraPlans.length,
+                            credentialSource: null,
+                            reason: 'extra_connection_failed',
+                            outcome: 'previous_explores_kept',
+                        },
+                    });
+                } catch {
+                    Logger.warn(
+                        'Failed to track extra connection compile warning',
+                    );
+                }
+            }
+            const warning = `Connection "${
+                extraPlan.connectionName
+            }" failed to compile, so its previous explores are kept${
+                loadLastSavedProjectConfig
+                    ? ' and the project config of its sources from the last successful refresh is still in use'
+                    : ''
+            }: ${secretValues.mask(getErrorMessage(error))}`;
+            warnings.push(warning);
+            skippedConnections.push({
+                kind: 'connection',
+                name: extraPlan.connectionName,
+                message: warning,
+            });
+            Logger.warn(
+                `dbt.compile.connectionCarriedForward projectUuid=${projectUuid} warehouseConnectionUuid=${extraPlan.warehouseConnectionUuid}: ${warning}`,
+            );
+        };
+        const preparedExtraGroups: {
+            group: PreparedExtraGroup;
+            warehouseType: CreateWarehouseCredentials['type'] | null;
+        }[] = [];
         await extraPlans.reduce(async (previous, plan) => {
             await previous;
             const extraPlan = plan as CompileGroupPlan & {
@@ -613,7 +890,7 @@ export class MultiConnectionCompiler {
             let extraWarehouseType: CreateWarehouseCredentials['type'] | null =
                 null;
             try {
-                const compiledGroup = await this.compileExtraGroup({
+                const preparedGroup = await this.compileExtraGroup({
                     projectUuid,
                     context,
                     plan: extraPlan,
@@ -629,80 +906,74 @@ export class MultiConnectionCompiler {
                     trackingParams,
                     warnings,
                     lifecycle,
+                    compileSourcesIndividually,
+                    projectFiles,
+                    plainExploreNameOwners,
+                    prefixedExploreNames,
+                    cliDeployedSources,
                 });
-                if (compiledGroup) compiledExtraGroups.push(compiledGroup);
+                if (preparedGroup)
+                    preparedExtraGroups.push({
+                        group: preparedGroup,
+                        warehouseType: extraWarehouseType,
+                    });
             } catch (error) {
-                if (error instanceof ExtraConnectionCheckError)
-                    throw error.refusal;
-                if (
-                    error instanceof ManifestCollisionError ||
-                    isFatalSourceFailure(error)
-                )
-                    throw error;
-                failedConnectionUuids.push(extraPlan.warehouseConnectionUuid);
-                if (analytics) {
-                    if (extraWarehouseType === null) {
-                        try {
-                            extraWarehouseType =
-                                (
-                                    await this.projectModel.getWarehouseConnectionsMetadata(
-                                        projectUuid,
-                                    )
-                                ).find(
-                                    (connection) =>
-                                        connection.warehouseConnectionUuid ===
-                                        extraPlan.warehouseConnectionUuid,
-                                )?.warehouseType ?? null;
-                        } catch (metadataError) {
-                            Logger.warn(
-                                'Failed to resolve the extra connection warehouse type',
-                                metadataError,
-                            );
-                        }
-                    }
-                    try {
-                        const organizationId =
-                            trackingParams?.organizationUuid ??
-                            (await this.projectModel.getSummary(projectUuid))
-                                .organizationUuid;
-                        analytics.track({
-                            event: 'warehouse_connection.compile_warning',
-                            ...(trackingParams?.userUuid
-                                ? { userId: trackingParams.userUuid }
-                                : {
-                                      anonymousId:
-                                          LightdashAnalytics.anonymousId,
-                                  }),
-                            properties: {
-                                organizationId,
-                                projectId: projectUuid,
-                                warehouseConnectionId:
-                                    extraPlan.warehouseConnectionUuid,
-                                connectionKind: 'extra',
-                                warehouseType: extraWarehouseType,
-                                connectionCount: 1 + extraPlans.length,
-                                credentialSource: null,
-                                reason: 'extra_connection_failed',
-                                outcome: 'previous_explores_kept',
-                            },
-                        });
-                    } catch {
-                        Logger.warn(
-                            'Failed to track extra connection compile warning',
-                        );
-                    }
-                }
-                const warning = `Connection "${
-                    extraPlan.connectionName
-                }" failed to compile, so its previous explores are kept: ${getErrorMessage(
+                projectFiles.unregister(
+                    extraPlan.sources.map(
+                        (source) => source.projectDbtSourceUuid,
+                    ),
+                );
+                await keepPreviousExplores(
+                    extraPlan,
                     error,
-                )}`;
-                warnings.push(warning);
-                Logger.warn(
-                    `dbt.compile.connectionCarriedForward projectUuid=${projectUuid} warehouseConnectionUuid=${extraPlan.warehouseConnectionUuid}: ${warning}`,
+                    extraWarehouseType,
                 );
             }
         }, Promise.resolve());
+        let lastSavedConfigKept = false;
+        const keepsUnreadSourceConfig = keepsSourceWithUnreadProjectConfig(
+            listedDbtSources ?? [],
+        );
+        const keepLastSavedConfigOfSkippedSources = async () => {
+            if (
+                lastSavedConfigKept ||
+                !loadLastSavedProjectConfig ||
+                (isolation.failedSourceUuids.length === 0 &&
+                    failedConnectionUuids.length === 0 &&
+                    !keepsUnreadSourceConfig)
+            )
+                return;
+            lastSavedConfigKept = true;
+            projectFiles.keepLastSavedConfig(
+                await loadLastSavedProjectConfig(),
+            );
+        };
+        await keepLastSavedConfigOfSkippedSources();
+        await preparedExtraGroups.reduce(
+            async (previous, { group, warehouseType }) => {
+                await previous;
+                const { compileExplores, ...compiledGroup } = group;
+                try {
+                    compiledExtraGroups.push({
+                        ...compiledGroup,
+                        explores: await compileExplores(),
+                    });
+                } catch (error) {
+                    projectFiles.unregister(
+                        group.plan.sources.map(
+                            (source) => source.projectDbtSourceUuid,
+                        ),
+                    );
+                    await keepPreviousExplores(
+                        group.plan,
+                        error,
+                        warehouseType,
+                    );
+                    await keepLastSavedConfigOfSkippedSources();
+                }
+            },
+            Promise.resolve(),
+        );
 
         const extraBindings = new Map(
             compiledExtraGroups.flatMap((group) =>
@@ -715,8 +986,17 @@ export class MultiConnectionCompiler {
                 ),
             ),
         );
+        if (originalMerged === null && compiledExtraGroups.length === 0) {
+            throw isolation.failedSourceUuids.length > 0
+                ? isolation.everySourceFailedError(
+                      skippedConnections.map(({ message }) => message),
+                  )
+                : new ParameterError(
+                      `No dbt source could be compiled. ${warnings.join(' ')}`,
+                  );
+        }
         const originalManifest =
-            originalPlan.sources.length > 0
+            originalMerged !== null && originalPlan.sources.length > 0
                 ? await gzipAsync(
                       JSON.stringify(
                           projectMergedManifest(originalMerged.manifest),
@@ -724,55 +1004,149 @@ export class MultiConnectionCompiler {
                   )
                 : null;
 
+        const carriedDbtSourceUuids = [
+            ...isolation.failedSourceUuids,
+            ...(plannedDbtSources &&
+            !plannedDbtSources.some((source) => source.isPrimary)
+                ? [identity.dbtSourceUuid]
+                : []),
+            ...cliDeployedSources.map((source) => source.projectDbtSourceUuid),
+        ];
         warnings.push(...isolation.warnings);
+        if (originalAdapter instanceof DbtSourceSetProjectAdapter) {
+            const projectConfigWarnings =
+                originalAdapter.getProjectConfigWarnings();
+            await projectConfigWarnings.reduce(async (previous, warning) => {
+                await previous;
+                await onSourceWarning(warning);
+            }, Promise.resolve());
+            warnings.push(...projectConfigWarnings);
+        }
+        const skippedPlanSources = [originalPlan, ...extraPlans].flatMap(
+            (plan) =>
+                plan.sources
+                    .filter(
+                        (source) =>
+                            isolation.failedSourceUuids.includes(
+                                source.projectDbtSourceUuid,
+                            ) ||
+                            (plan.warehouseConnectionUuid !== null &&
+                                failedConnectionUuids.includes(
+                                    plan.warehouseConnectionUuid,
+                                )),
+                    )
+                    .map((source) => ({
+                        sourceUuid: source.projectDbtSourceUuid,
+                        sourceName: source.name,
+                    })),
+        );
+        const failedSources = compileSourcesIndividually
+            ? skippedPlanSources
+            : [];
+        const refreshedSourceUuids = [
+            ...(compileSourcesIndividually ? [] : [identity.dbtSourceUuid]),
+            ...originalSources.map((source) => source.dbtSourceUuid),
+            ...compiledExtraGroups.flatMap((group) =>
+                group.sourceManifests.map((source) => source.dbtSourceUuid),
+            ),
+        ];
+        const compiledSources: CompiledSourceSet = {
+            strategy: compileSourcesIndividually
+                ? 'individual_sources'
+                : 'merged_manifest',
+            sources: compilationSourceStatuses({
+                sources: [
+                    ...(listedDbtSources
+                        ? []
+                        : [
+                              {
+                                  projectDbtSourceUuid: identity.dbtSourceUuid,
+                                  name: identity.dbtSourceName,
+                              },
+                          ]),
+                    ...namedSources,
+                ].map((source) => ({
+                    sourceUuid: source.projectDbtSourceUuid,
+                    sourceName: source.name,
+                })),
+                compiledSourceUuids: refreshedSourceUuids,
+                skippedSourceUuids: [
+                    ...isolation.failedSourceUuids,
+                    ...skippedPlanSources.map((source) => source.sourceUuid),
+                ],
+            }),
+        };
         return {
             originalAdapter,
             exploreStream: MultiConnectionCompiler.groupExplores(
                 originalStream,
-                modelSources(originalMerged.manifest),
+                originalMerged === null
+                    ? new Map()
+                    : modelSources(originalMerged.manifest),
                 originalPlan.connectionName,
                 compiledExtraGroups,
-                getModelsFromManifest(originalMerged.manifest).map(
-                    (model) => model.name,
-                ),
+                originalMerged === null
+                    ? []
+                    : [
+                          ...getModelsFromManifest(originalMerged.manifest).map(
+                              (model) => model.name,
+                          ),
+                          ...(compileSourcesIndividually
+                              ? qualifiedModelNames(originalSources)
+                              : []),
+                      ],
                 mixedWarehouseConnectionsEnabled,
+                failedSources,
             ),
             bindingOf: (exploreName) => extraBindings.get(exploreName) ?? null,
             carry: {
                 kind: 'connections',
                 warehouseConnectionUuids: failedConnectionUuids,
-                ...(isolation.failedSourceUuids.length > 0
-                    ? { dbtSourceUuids: isolation.failedSourceUuids }
+                ...(carriedDbtSourceUuids.length > 0
+                    ? { dbtSourceUuids: carriedDbtSourceUuids }
                     : {}),
             },
             warnings,
+            skippedSources: [
+                ...isolation.skippedSources,
+                ...skippedConnections,
+            ],
+            compiledSources,
             naming: {
                 mode: 'refresh',
+                compileSourcesIndividually,
                 warnings,
-                refreshedSourceUuids: [
-                    identity.dbtSourceUuid,
-                    ...originalSources.map((source) => source.dbtSourceUuid),
-                    ...compiledExtraGroups.flatMap((group) =>
-                        group.sourceManifests.map(
-                            (source) => source.dbtSourceUuid,
+                ...(failedSources.length > 0 ? { failedSources } : {}),
+                refreshedSourceUuids,
+                models: [
+                    ...(originalMerged === null
+                        ? []
+                        : [
+                              {
+                                  manifest: originalMerged.manifest,
+                                  sources: originalSources,
+                              },
+                          ]),
+                    ...compiledExtraGroups.map((group) => ({
+                        manifest: mergeCompileGroupManifests(
+                            group.sourceManifests,
+                        ).manifest,
+                        sources: group.sourceManifests,
+                    })),
+                ].flatMap(({ manifest, sources }) =>
+                    getExploreIdentities(
+                        getModelsFromManifest(
+                            compileSourcesIndividually
+                                ? withSingleSourceName(manifest, sources)
+                                : manifest,
                         ),
                     ),
-                ],
-                models: [
-                    originalMerged.manifest,
-                    ...compiledExtraGroups.map(
-                        (group) =>
-                            mergeCompileGroupManifests(group.sourceManifests)
-                                .manifest,
-                    ),
-                ].flatMap((manifest) =>
-                    getExploreIdentities(getModelsFromManifest(manifest)),
                 ),
             },
             persistArtifacts: async () => {
-                if (originalManifest === null) {
+                if (originalMerged !== null && originalManifest === null) {
                     await this.projectModel.deleteMergedManifest(projectUuid);
-                } else {
+                } else if (originalManifest !== null) {
                     await this.projectModel.upsertMergedManifest(
                         projectUuid,
                         originalManifest,
@@ -831,22 +1205,19 @@ export class MultiConnectionCompiler {
         sourcesByPackage: ReadonlyMap<string, string>;
         sourceAliases: ReadonlyMap<string, string>;
     }): Promise<MultiConnectionSave> {
-        const identity =
-            await this.projectModel.getDbtSourceIdentity(projectUuid);
-        const sources =
-            await this.projectDbtSourcesModel.getSourcesWithBindings(
-                projectUuid,
-            );
-        const bindings = new Map<string, string | null>([
-            [identity.dbtSourceUuid, null],
-            ...sources.map(
-                (source) =>
-                    [
-                        source.projectDbtSourceUuid,
-                        source.warehouseConnectionUuid,
-                    ] as const,
-            ),
-        ]);
+        const { destinations } = await getCliDeployDestinations(
+            {
+                projectModel: this.projectModel,
+                projectDbtSourcesModel: this.projectDbtSourcesModel,
+            },
+            projectUuid,
+        );
+        const bindings = new Map(
+            [...destinations].map(([sourceUuid, destination]) => [
+                sourceUuid,
+                destination.warehouseConnectionUuid,
+            ]),
+        );
         const sourceOf = (explore: Explore | ExploreError): string => {
             const packageName =
                 explore.tables?.[explore.baseTable ?? explore.name]
@@ -864,12 +1235,12 @@ export class MultiConnectionCompiler {
         const sourceByName = new Map(
             explores.map((explore) => [explore.name, sourceOf(explore)]),
         );
-        const sourceNames = new Map([
-            [identity.dbtSourceUuid, identity.dbtSourceName],
-            ...sources.map(
-                (source) => [source.projectDbtSourceUuid, source.name] as const,
-            ),
-        ]);
+        const sourceNames = new Map(
+            [...destinations].map(([sourceUuid, destination]) => [
+                sourceUuid,
+                destination.dbtSourceName,
+            ]),
+        );
         const warnings: string[] = [];
         return {
             naming: {
@@ -947,27 +1318,18 @@ export class MultiConnectionCompiler {
         projectDbtSourceUuid: string | null;
         explores: (Explore | ExploreError)[];
     }): Promise<MultiConnectionSave> {
-        const identity =
-            await this.projectModel.getDbtSourceIdentity(projectUuid);
-        const dbtSourceUuid = projectDbtSourceUuid ?? identity.dbtSourceUuid;
-        let warehouseConnectionUuid: string | null = null;
-        let { dbtSourceName } = identity;
-        if (dbtSourceUuid !== identity.dbtSourceUuid) {
-            const source = (
-                await this.projectDbtSourcesModel.getSourcesWithBindings(
-                    projectUuid,
-                )
-            ).find(
-                (candidate) => candidate.projectDbtSourceUuid === dbtSourceUuid,
-            );
-            if (!source) {
-                throw new NotFoundError(
-                    `Cannot find dbt source with id: ${dbtSourceUuid}`,
-                );
-            }
-            warehouseConnectionUuid = source.warehouseConnectionUuid;
-            dbtSourceName = source.name;
-        }
+        const {
+            projectDbtSourceUuid: dbtSourceUuid,
+            dbtSourceName,
+            warehouseConnectionUuid,
+        } = await resolveCliDeployDestination(
+            {
+                projectModel: this.projectModel,
+                projectDbtSourcesModel: this.projectDbtSourcesModel,
+            },
+            projectUuid,
+            projectDbtSourceUuid,
+        );
         const withSourceIdentity = (
             explore: Explore | ExploreError,
         ): Explore | ExploreError =>
@@ -1005,6 +1367,10 @@ export class MultiConnectionCompiler {
                 : stamped;
         });
         return {
+            deployedSource: {
+                sourceUuid: dbtSourceUuid,
+                sourceName: dbtSourceName,
+            },
             naming: {
                 mode: 'deploy',
                 models: [],

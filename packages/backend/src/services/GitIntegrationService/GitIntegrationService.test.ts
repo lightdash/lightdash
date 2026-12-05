@@ -40,6 +40,7 @@ import {
     EXPECTED_SCHEMA_YML_WITH_CUSTOM_DIMENSION,
     EXPECTED_SCHEMA_YML_WITH_CUSTOM_METRIC,
     EXPLORE,
+    FEATURE_FLAG_MODEL,
     GITHUB_APP_MODEL,
     PROJECT_DBT_SOURCES_MODEL,
     PROJECT_MODEL,
@@ -101,6 +102,7 @@ describe('GitIntegrationService', () => {
         pullRequestsModel: {
             create: vi.fn(),
         } as unknown as PullRequestsModel,
+        featureFlagModel: FEATURE_FLAG_MODEL,
     });
 
     beforeEach(() => {
@@ -243,6 +245,97 @@ describe('GitIntegrationService', () => {
                 service.getBranches(previewUser, 'projectUuid'),
             ).resolves.toEqual(['main']);
             expect(getBranches).toHaveBeenCalledTimes(1);
+        });
+
+        describe('a project whose models are only in its sources', () => {
+            const modelSourcesMessage =
+                "This project has no git repository of its own. Its models are in its model sources, and this feature can use only a project's own repository for now.";
+
+            const withNoneProject = async (
+                individualDbtSourceCompile: boolean,
+                hasSources: boolean,
+            ) => {
+                const project = await PROJECT_MODEL.get();
+                PROJECT_MODEL.get.mockResolvedValue({
+                    ...project,
+                    dbtConnection: { type: DbtProjectType.NONE },
+                } as unknown as typeof project);
+                FEATURE_FLAG_MODEL.get.mockResolvedValue({
+                    id: 'individual-dbt-source-compile',
+                    enabled: individualDbtSourceCompile,
+                });
+                const restoreSources = Object.assign(
+                    PROJECT_DBT_SOURCES_MODEL,
+                    {
+                        hasServerCompiledSources: vi
+                            .fn()
+                            .mockResolvedValue(hasSources),
+                    },
+                );
+                return () => {
+                    PROJECT_MODEL.get.mockResolvedValue(project);
+                    FEATURE_FLAG_MODEL.get.mockResolvedValue({
+                        id: 'individual-dbt-source-compile',
+                        enabled: false,
+                    });
+                    Reflect.deleteProperty(
+                        restoreSources,
+                        'hasServerCompiledSources',
+                    );
+                };
+            };
+
+            it.each([
+                [
+                    'git-integration branches',
+                    () => service.getBranches(sourceCodeUser, 'projectUuid'),
+                ],
+                [
+                    'git branches',
+                    () =>
+                        service.listBranchesForProject(
+                            sourceCodeUser,
+                            'projectUuid',
+                        ),
+                ],
+            ])(
+                'explains in plain words why %s cannot open the sources',
+                async (_label, call) => {
+                    const restore = await withNoneProject(true, true);
+                    try {
+                        await expect(call()).rejects.toThrow(
+                            expect.objectContaining({
+                                name: 'ParameterError',
+                                message: modelSourcesMessage,
+                            }),
+                        );
+                    } finally {
+                        restore();
+                    }
+                },
+            );
+
+            it.each([
+                ['the flag is off', false, true],
+                ['the project has no sources', true, false],
+            ])(
+                'keeps the old error when %s',
+                async (_label, individualDbtSourceCompile, hasSources) => {
+                    const restore = await withNoneProject(
+                        individualDbtSourceCompile,
+                        hasSources,
+                    );
+                    try {
+                        await expect(
+                            service.getBranches(sourceCodeUser, 'projectUuid'),
+                        ).rejects.toThrow(
+                            'invalid dbt connection type none for project',
+                        );
+                    } finally {
+                        restore();
+                    }
+                },
+            );
         });
     });
 
@@ -868,6 +961,393 @@ models:
             expect(createPullRequest).not.toHaveBeenCalled();
         });
     });
+
+    describe('Explore write-back source with individual dbt source compile', () => {
+        const writebackUser = {
+            ...user,
+            organizationUuid: 'organizationUuid',
+        };
+
+        const marketingSource = {
+            projectDbtSourceUuid: 'marketing-source-uuid',
+            projectUuid: 'projectUuid',
+            name: 'Marketing',
+            isPrimary: false,
+            precedence: 1,
+            dbtConnection: {
+                type: DbtProjectType.GITHUB,
+                authorization_method: 'installation_id',
+                installation_id: 'stale-installation-id',
+                repository: 'acme/marketing',
+                branch: 'develop',
+                project_sub_path: 'dbt/marketing',
+            },
+            warehouseLocation: { database: null, schema: null },
+            hasCredentialError: false,
+        };
+
+        const financeSource = {
+            ...marketingSource,
+            projectDbtSourceUuid: 'finance-source-uuid',
+            name: 'Finance',
+            dbtConnection: {
+                ...marketingSource.dbtConnection,
+                repository: 'acme/finance',
+            },
+        };
+
+        const owned = (
+            tableName: 'table_a' | 'table_b',
+            sourceUuid: string,
+            sourceName: string,
+        ) => ({
+            ...EXPLORE.tables[tableName],
+            dbtSourceUuid: sourceUuid,
+            dbtSourceName: sourceName,
+        });
+
+        const exploreOwnedBy = (
+            tableA: { uuid: string; name: string },
+            tableB: { uuid: string; name: string } = {
+                uuid: 'primary-source-uuid',
+                name: 'Primary',
+            },
+        ) => ({
+            ...EXPLORE,
+            dbtModelIdentity: {
+                sourceUuid: tableA.uuid,
+                sourceName: tableA.name,
+                packageName: 'package',
+                uniqueId: 'model.package.table_a',
+                modelName: 'table_a',
+            },
+            tables: {
+                table_a: owned('table_a', tableA.uuid, tableA.name),
+                table_b: owned('table_b', tableB.uuid, tableB.name),
+            },
+        });
+
+        const marketing = { uuid: 'marketing-source-uuid', name: 'Marketing' };
+        const primary = { uuid: 'primary-source-uuid', name: 'Primary' };
+
+        const writeBackMetric = (table: 'table_a' | 'table_b' = 'table_a') =>
+            service.createPullRequest(writebackUser, 'projectUuid', "'", {
+                type: 'customMetrics',
+                fields: [{ ...CUSTOM_METRIC, table }],
+            });
+
+        const expectNoGitWrites = () => {
+            expect(createBranch).not.toHaveBeenCalled();
+            expect(updateFile).not.toHaveBeenCalled();
+            expect(createPullRequest).not.toHaveBeenCalled();
+        };
+
+        const expectNoGitCalls = () => {
+            expectNoGitWrites();
+            expect(getLastCommit).not.toHaveBeenCalled();
+            expect(getFileContent).not.toHaveBeenCalled();
+        };
+
+        const setFlag = (enabled: boolean) =>
+            FEATURE_FLAG_MODEL.get.mockResolvedValue({
+                id: 'individual-dbt-source-compile',
+                enabled,
+            });
+
+        beforeEach(() => {
+            setFlag(true);
+            PROJECT_DBT_SOURCES_MODEL.getSources.mockResolvedValue([
+                marketingSource,
+                financeSource,
+            ]);
+        });
+
+        afterEach(() => {
+            setFlag(false);
+            PROJECT_DBT_SOURCES_MODEL.getSources.mockResolvedValue([]);
+            PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(EXPLORE);
+        });
+
+        it('writes a model of an additional source to that source repository, branch and sub path', async () => {
+            PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
+                exploreOwnedBy(marketing),
+            );
+
+            await expect(writeBackMetric()).resolves.toEqual({
+                prTitle: 'Adds custom metric',
+                prUrl: 'https://example.com/pull/1',
+            });
+
+            expect(FEATURE_FLAG_MODEL.get).toHaveBeenCalledWith({
+                featureFlagId: 'individual-dbt-source-compile',
+                user: {
+                    userUuid: writebackUser.userUuid,
+                    organizationUuid: 'organizationUuid',
+                },
+            });
+            expect(PROJECT_DBT_SOURCES_MODEL.getSources).toHaveBeenCalledWith(
+                'projectUuid',
+            );
+            expect(getLastCommit).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    owner: 'acme',
+                    repo: 'marketing',
+                    branch: 'develop',
+                    installationId: 'installation-id',
+                }),
+            );
+            expect(createBranch).toHaveBeenCalledWith(
+                expect.objectContaining({ owner: 'acme', repo: 'marketing' }),
+            );
+            expect(getFileContent).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    owner: 'acme',
+                    repo: 'marketing',
+                    branch: 'develop',
+                    fileName: 'dbt/marketing/path/to/schema.yml',
+                }),
+            );
+            expect(updateFile).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    owner: 'acme',
+                    repo: 'marketing',
+                    fileName: 'dbt/marketing/path/to/schema.yml',
+                    content: EXPECTED_SCHEMA_YML_WITH_CUSTOM_METRIC,
+                }),
+            );
+            expect(createPullRequest).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    owner: 'acme',
+                    repo: 'marketing',
+                    base: 'develop',
+                    installationId: 'installation-id',
+                }),
+            );
+        });
+
+        it('previews custom dimensions from the repository of the owning source', async () => {
+            PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
+                exploreOwnedBy(marketing),
+            );
+
+            await service.previewCustomDimensions(
+                fromSession(writebackUser, 'session-cookie'),
+                'projectUuid',
+                [CUSTOM_DIMENSION],
+                "'",
+            );
+
+            expect(getFileContent).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    owner: 'acme',
+                    repo: 'marketing',
+                    branch: 'develop',
+                    fileName: 'dbt/marketing/path/to/schema.yml',
+                }),
+            );
+            expectNoGitWrites();
+        });
+
+        it('uses the source of a joined table rather than the source of the explore', async () => {
+            PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
+                exploreOwnedBy(primary, marketing),
+            );
+
+            await writeBackMetric('table_b');
+
+            expect(createPullRequest).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    owner: 'acme',
+                    repo: 'marketing',
+                    base: 'develop',
+                }),
+            );
+        });
+
+        it('uses the project connection for a model of the primary source', async () => {
+            PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
+                exploreOwnedBy(primary),
+            );
+
+            await writeBackMetric();
+
+            expect(PROJECT_DBT_SOURCES_MODEL.getSources).not.toHaveBeenCalled();
+            expect(getFileContent).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    owner: 'owner',
+                    repo: 'repo',
+                    branch: 'main',
+                    fileName: 'path/path/to/schema.yml',
+                }),
+            );
+            expect(createPullRequest).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    owner: 'owner',
+                    repo: 'repo',
+                    base: 'main',
+                }),
+            );
+        });
+
+        it('uses the project connection for an explore without a source', async () => {
+            await writeBackMetric();
+
+            expect(PROJECT_MODEL.getDbtSourceIdentity).not.toHaveBeenCalled();
+            expect(PROJECT_DBT_SOURCES_MODEL.getSources).not.toHaveBeenCalled();
+            expect(createPullRequest).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    owner: 'owner',
+                    repo: 'repo',
+                    base: 'main',
+                }),
+            );
+        });
+
+        it.each([
+            {
+                case: 'is no longer connected',
+                sources: [financeSource],
+                message:
+                    'The source "Marketing" is no longer connected to this project',
+            },
+            {
+                case: 'has a credential error',
+                sources: [
+                    {
+                        ...marketingSource,
+                        dbtConnection: null,
+                        hasCredentialError: true,
+                    },
+                ],
+                message:
+                    'Lightdash cannot read the connection of dbt source "Marketing"',
+            },
+            {
+                case: 'is not git-backed',
+                sources: [
+                    {
+                        ...marketingSource,
+                        dbtConnection: {
+                            type: DbtProjectType.DBT,
+                            project_dir: '/dbt',
+                        },
+                    },
+                ],
+                message:
+                    'Explore write-back needs a GitHub, GitLab or Bitbucket repository. The dbt source "Marketing" is not connected to one.',
+            },
+        ])(
+            'refuses a source that $case and names it',
+            async ({ sources, message }) => {
+                PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
+                    exploreOwnedBy(marketing),
+                );
+                PROJECT_DBT_SOURCES_MODEL.getSources.mockResolvedValue(sources);
+
+                const request = writeBackMetric();
+                await expect(request).rejects.toBeInstanceOf(ParameterError);
+                await expect(request).rejects.toThrow(message);
+                expectNoGitCalls();
+            },
+        );
+
+        it('refuses a source of another project', async () => {
+            PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
+                exploreOwnedBy({
+                    uuid: 'other-project-source-uuid',
+                    name: 'Other',
+                }),
+            );
+
+            await expect(writeBackMetric()).rejects.toThrow(
+                'The source "Other" is no longer connected to this project',
+            );
+            expect(PROJECT_DBT_SOURCES_MODEL.getSources).toHaveBeenCalledWith(
+                'projectUuid',
+            );
+            expectNoGitCalls();
+        });
+
+        it('refuses custom fields from more than one source in one pull request', async () => {
+            PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
+                exploreOwnedBy(marketing),
+            );
+
+            await expect(
+                service.createPullRequest(writebackUser, 'projectUuid', "'", {
+                    type: 'customMetrics',
+                    fields: [
+                        CUSTOM_METRIC,
+                        { ...CUSTOM_METRIC, name: 'other', table: 'table_b' },
+                    ],
+                }),
+            ).rejects.toThrow(
+                'Custom fields from more than one source cannot be written back in one pull request: source "Marketing", "Project dbt connection"',
+            );
+            expectNoGitCalls();
+        });
+
+        it('keeps the refusal on a project with several git-backed sources when the flag is off', async () => {
+            setFlag(false);
+            PROJECT_DBT_SOURCES_MODEL.getSources.mockResolvedValue([
+                marketingSource,
+            ]);
+            PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
+                exploreOwnedBy(marketing),
+            );
+
+            await expect(writeBackMetric()).rejects.toThrow(
+                'Explore write-back cannot determine which dbt source owns this model on a project with multiple git-backed dbt sources: "Project dbt connection", "Marketing"',
+            );
+            expectNoGitCalls();
+        });
+
+        it('writes native Lightdash YAML to a Lightdash YAML additional source', async () => {
+            PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
+                exploreOwnedBy(marketing),
+            );
+            PROJECT_DBT_SOURCES_MODEL.getSources.mockResolvedValue([
+                {
+                    ...marketingSource,
+                    dbtConnection: {
+                        ...marketingSource.dbtConnection,
+                        semanticLayer: 'lightdash',
+                    },
+                },
+            ]);
+            vi.mocked(getFileContent).mockResolvedValue({
+                content: `type: model
+name: table_a
+sql_from: public.table_a
+dimensions:
+  - name: dim_a
+    type: number
+    sql: dim_a
+`,
+                sha: 'native-sha',
+            });
+
+            await writeBackMetric();
+
+            expect(getFileContent).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    repo: 'marketing',
+                    fileName: 'dbt/marketing/models/nested/original.yaml',
+                }),
+            );
+            expect(updateFile).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    repo: 'marketing',
+                    content: expect.stringContaining('new_metric:'),
+                }),
+            );
+            expect(createPullRequest).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    body: expect.stringContaining('native Lightdash model'),
+                }),
+            );
+        });
+    });
 });
 
 describe('Bitbucket project credentials', () => {
@@ -917,6 +1397,7 @@ describe('Bitbucket project credentials', () => {
                 GITHUB_APP_MODEL as unknown as GithubAppInstallationsModel,
             githubAppService: {} as GithubAppService,
             pullRequestsModel: {} as PullRequestsModel,
+            featureFlagModel: FEATURE_FLAG_MODEL,
         });
         return { service, projectModel };
     };

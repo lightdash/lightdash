@@ -42,6 +42,9 @@ vi.mock('../../hooks/useRefreshServer', () => ({
     useJob: () => undefined,
 }));
 
+vi.mock('../../hooks/useIndividualDbtSourceCompileEnabled', () => ({
+    useIndividualDbtSourceCompileEnabled: () => false,
+}));
 vi.mock('../../hooks/useServerOrClientFeatureFlag', () => ({
     useServerFeatureFlag: () => ({ data: { enabled: true } }),
 }));
@@ -380,6 +383,64 @@ describe('DbtSourcesPanel', () => {
         );
     });
 
+    it('offers no remove control on the first source', async () => {
+        routeApi(source.name);
+        renderInRouter(
+            <DbtSourcesPanel
+                project={singleProject}
+                primaryEditor={<div>Project dbt form</div>}
+                primarySaveLabel="Save and compile"
+            />,
+        );
+        const region = await panelFor('Settings for dbt_project');
+        expect(within(region).getByText('Project dbt form')).toBeVisible();
+        expect(
+            screen.queryByRole('button', { name: 'Remove source' }),
+        ).not.toBeInTheDocument();
+    });
+
+    it('shows the project form when the project has no sources', async () => {
+        const routed = mockApi.getMockImplementation()!;
+        mockApi.mockImplementation((request: { url: string }) =>
+            request.url === '/projects/project-uuid/dbt-sources'
+                ? Promise.resolve([])
+                : routed(request),
+        );
+        renderInRouter(
+            <DbtSourcesPanel
+                project={singleProject}
+                primaryEditor={<div>Project dbt form</div>}
+            />,
+        );
+
+        expect(await screen.findByText('Project dbt form')).toBeVisible();
+        expect(
+            screen.queryByText('This project has no model sources yet.'),
+        ).not.toBeInTheDocument();
+        expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    });
+
+    it('does not ask for the explores that the CLI deployed', async () => {
+        renderInRouter(
+            <DbtSourcesPanel
+                project={singleProject}
+                primaryEditor={<div>Project dbt form</div>}
+            />,
+        );
+
+        await panelFor('Settings for dbt_project');
+        expect(
+            mockApi.mock.calls.filter(([request]) =>
+                request.url.endsWith('/cli-deployed-explores'),
+            ),
+        ).toHaveLength(0);
+        expect(
+            screen.queryByRole('tab', {
+                name: 'Via CLI',
+            }),
+        ).not.toBeInTheDocument();
+    });
+
     it('rejects the same legacy value when it is an actual rename', async () => {
         routeApi('analytics');
         const { dialog, user } = await openEditSourceModal('analytics');
@@ -442,6 +503,17 @@ describe('DbtSourcesPanel', () => {
         expect(
             within(dialog).getByRole('button', { name: /^Azure DevOps/ }),
         ).toBeDisabled();
+        expect(
+            within(dialog).getByRole('button', { name: /^dbt Cloud/ }),
+        ).toBeDisabled();
+        expect(
+            within(dialog).queryByRole('button', {
+                name: /^Local dbt project/,
+            }),
+        ).not.toBeInTheDocument();
+        expect(
+            within(dialog).queryByRole('button', { name: /^Lightdash CLI/ }),
+        ).not.toBeInTheDocument();
         expect(
             within(dialog).getByRole('button', { name: /^Bitbucket/ }),
         ).toBeEnabled();

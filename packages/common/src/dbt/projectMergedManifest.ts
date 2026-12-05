@@ -1,5 +1,5 @@
 import { merge } from 'es-toolkit/compat';
-import { type DbtManifest } from '../types/dbt';
+import { isLightdashYamlModelNode, type DbtManifest } from '../types/dbt';
 
 const MODEL_FIELDS = [
     'unique_id',
@@ -128,11 +128,15 @@ export const projectMergedManifest = (manifest: DbtManifest): DbtManifest => ({
     macros: manifest.macros,
     semantic_models: manifest.semantic_models,
     nodes: Object.fromEntries(
-        Object.entries(manifest.nodes).map(([uniqueId, node]) => [
-            uniqueId,
-            ['model', 'seed'].includes(node.resource_type)
-                ? projectModelNode(node as unknown as Record<string, unknown>)
-                : node,
-        ]),
+        Object.entries(manifest.nodes)
+            .filter(([, node]) => !isLightdashYamlModelNode(node))
+            .map(([uniqueId, node]) => [
+                uniqueId,
+                ['model', 'seed'].includes(node.resource_type)
+                    ? projectModelNode(
+                          node as unknown as Record<string, unknown>,
+                      )
+                    : node,
+            ]),
     ) as DbtManifest['nodes'],
 });

@@ -171,6 +171,192 @@ describe('native GitHub server compilation', () => {
         },
     );
 
+    it('refuses to hand over its models unless the caller allows Lightdash YAML', async () => {
+        const adapter = await createAdapter();
+        adapters.push(adapter);
+
+        await expect(adapter.getDbtManifest()).rejects.toThrow(
+            'Native YAML projects cannot be combined with additional dbt sources.',
+        );
+        expect(clone).not.toHaveBeenCalled();
+    });
+
+    it('leaves joins to models of other sources to the full compile when it compiles with other sources', async () => {
+        clone.mockImplementation(async (_url: string, directory: string) => {
+            const modelDir = path.join(directory, 'analytics/models');
+            await fs.mkdir(modelDir, { recursive: true });
+            await fs.writeFile(
+                path.join(modelDir, 'orders.yml'),
+                `${modelYaml}joins:\n  - join: customers\n    sql_on: \${orders.id} = \${customers.id}\n`,
+            );
+        });
+        const adapter = await createAdapter();
+        adapters.push(adapter);
+
+        await expect(adapter.test()).rejects.toThrow(
+            'cannot find table with name "customers"',
+        );
+        await expect(
+            adapter.test({ compilesWithOtherSources: true }),
+        ).resolves.toBeUndefined();
+    });
+
+    it('still fails the test for an invalid file when it compiles with other sources', async () => {
+        clone.mockImplementation(async (_url: string, directory: string) => {
+            const modelDir = path.join(directory, 'analytics/models');
+            await fs.mkdir(modelDir, { recursive: true });
+            await fs.writeFile(
+                path.join(modelDir, 'orders.yml'),
+                'type: model\nname: orders\n',
+            );
+        });
+        const adapter = await createAdapter();
+        adapters.push(adapter);
+
+        await expect(
+            adapter.test({ compilesWithOtherSources: true }),
+        ).rejects.toThrow('Invalid Lightdash model');
+    });
+
+    it('hands over its models as Lightdash YAML model nodes without dbt or catalog access', async () => {
+        const catalog = vi.spyOn(warehouseClientMock, 'getCatalog');
+        const adapter = await createAdapter();
+        adapters.push(adapter);
+
+        const { manifest, selectedModelIds } = await adapter.getDbtManifest({
+            allowLightdashYaml: true,
+        });
+
+        expect(selectedModelIds).toBeUndefined();
+        expect(manifest.metadata).toMatchObject({
+            adapter_type: warehouseClientMock.getAdapterType(),
+            project_name: 'lightdash_yaml_org_native_analytics',
+        });
+        expect(manifest.nodes).toEqual({
+            'model.lightdash_yaml_org_native_analytics.orders':
+                expect.objectContaining({
+                    name: 'orders',
+                    package_name: 'lightdash_yaml_org_native_analytics',
+                    lightdash_yaml_model: true,
+                    original_file_path: 'models/nested/sales.yaml',
+                    meta: expect.objectContaining({
+                        sql_from: 'public.orders',
+                    }),
+                }),
+        });
+        expect(catalog).not.toHaveBeenCalled();
+        expect(DbtCliClient).not.toHaveBeenCalled();
+        catalog.mockRestore();
+    });
+
+    describe('in a folder that also holds a dbt project', () => {
+        const writeDbtProject = async (projectDir: string) => {
+            await fs.mkdir(path.join(projectDir, 'models'), {
+                recursive: true,
+            });
+            await fs.writeFile(
+                path.join(projectDir, 'dbt_project.yml'),
+                'name: shop\nversion: 1.0\n',
+            );
+            await fs.writeFile(
+                path.join(projectDir, 'models/orders.sql'),
+                'select 1 as id',
+            );
+            await fs.writeFile(
+                path.join(projectDir, 'models/schema.yml'),
+                'version: 2\nmodels:\n  - name: orders\n',
+            );
+        };
+        const oldMessage =
+            'No native Lightdash models found. Add model YAML files under models/ or lightdash/models/ in the configured project subdirectory.';
+
+        it('reads lightdash/models/ when it compiles with other sources and models/ only has dbt files', async () => {
+            clone.mockImplementation(
+                async (_url: string, directory: string) => {
+                    const projectDir = path.join(directory, 'analytics');
+                    await writeDbtProject(projectDir);
+                    await fs.mkdir(path.join(projectDir, 'lightdash/models'), {
+                        recursive: true,
+                    });
+                    await fs.writeFile(
+                        path.join(projectDir, 'lightdash/models/orders.yml'),
+                        modelYaml,
+                    );
+                },
+            );
+            const adapter = await createAdapter();
+            adapters.push(adapter);
+
+            const { manifest } = await adapter.getDbtManifest({
+                allowLightdashYaml: true,
+            });
+
+            expect(Object.values(manifest.nodes)).toEqual([
+                expect.objectContaining({
+                    name: 'orders',
+                    original_file_path: 'lightdash/models/orders.yml',
+                }),
+            ]);
+            await expect(
+                adapter.test({ compilesWithOtherSources: true }),
+            ).resolves.toBeUndefined();
+        });
+
+        it('keeps the compile of a project with only this source unchanged', async () => {
+            clone.mockImplementation(
+                async (_url: string, directory: string) => {
+                    const projectDir = path.join(directory, 'analytics');
+                    await writeDbtProject(projectDir);
+                    await fs.mkdir(path.join(projectDir, 'lightdash/models'), {
+                        recursive: true,
+                    });
+                    await fs.writeFile(
+                        path.join(projectDir, 'lightdash/models/orders.yml'),
+                        modelYaml,
+                    );
+                },
+            );
+            const adapter = await createAdapter();
+            adapters.push(adapter);
+
+            await expect(adapter.compileAllExplores(undefined)).rejects.toThrow(
+                oldMessage,
+            );
+            await expect(adapter.test()).rejects.toThrow(oldMessage);
+        });
+
+        it('names the folders it looked in when neither has a Lightdash model', async () => {
+            clone.mockImplementation(
+                async (_url: string, directory: string) => {
+                    await writeDbtProject(path.join(directory, 'analytics'));
+                },
+            );
+            const adapter = await createAdapter();
+            adapters.push(adapter);
+
+            const message =
+                'No Lightdash models found. Looked in models/ and lightdash/models/ in the configured project subdirectory. models/ has no Lightdash model files, and lightdash/models/ does not exist. A Lightdash model file is a YAML file with "type: model".';
+            await expect(
+                adapter.getDbtManifest({ allowLightdashYaml: true }),
+            ).rejects.toThrow(message);
+            await expect(
+                adapter.test({ compilesWithOtherSources: true }),
+            ).rejects.toThrow(message);
+        });
+    });
+
+    it('keeps the checkout when the compile still needs the project files', async () => {
+        const adapter = await createAdapter();
+        adapters.push(adapter);
+        await adapter.getDbtManifest({ allowLightdashYaml: true });
+
+        await adapter.releaseDisk({ keepProject: true });
+        await expect(fs.stat(adapter.dbtProjectDir!)).resolves.toBeDefined();
+
+        await adapter.releaseDisk();
+        await expect(fs.stat(adapter.dbtProjectDir!)).rejects.toThrow();
+    });
+
     it('keeps omitted format settings on the existing dbt adapter', async () => {
         const adapter = await createAdapter({
             ...connection,

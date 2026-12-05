@@ -26,14 +26,21 @@ import {
     CachedExploreTableName,
 } from '../../database/entities/projects';
 import { rewriteAllocatedExplore } from './allocatedExploreReferences';
+import { type PublishedSave } from './carriedExplores';
 import { planExploreNameClaims } from './exploreNameReservationPolicy';
+import { type FailedDbtSource } from './exploresJoiningFailedSources';
 
 export type ExploreNaming = {
     mode: 'refresh' | 'deploy';
+    compileSourcesIndividually?: boolean;
     models: DbtExploreIdentity[];
     refreshedSourceUuids: string[];
+    failedSources?: readonly FailedDbtSource[];
     warnings: string[];
-    onPublished?: (explores: (Explore | ExploreError)[]) => void;
+    onPublished?: (
+        explores: (Explore | ExploreError)[],
+        save?: PublishedSave,
+    ) => void;
     cachedExploreSources?: ReadonlyMap<string, string>;
     // Last compile position of each staged explore name, set by the save.
     stagedPositions?: ReadonlyMap<string, number>;
@@ -133,7 +140,8 @@ export const allocateStagedExploreNames = async (
     const primaryUuid = project?.dbt_source_uuid ?? projectUuid;
     const sources = await trx('project_dbt_sources')
         .select('project_dbt_source_uuid', 'name')
-        .where('project_uuid', projectUuid);
+        .where('project_uuid', projectUuid)
+        .where('is_primary', false);
     const sourceNames = new Map([
         [primaryUuid, project?.dbt_source_name ?? 'primary'],
         ...sources.map(
@@ -996,8 +1004,16 @@ export const allocateStagedExploreNames = async (
     plan.plainClaims.forEach(({ ownerKey: key, name }) => {
         claim(candidates.get(key)!.identity, name);
     });
-    const ownerDescription = (allocation: DbOwnedExploreNameAllocation) =>
-        `model "${allocation.model_name}" from ${allocation.source_name === null ? 'package' : 'source'} "${allocation.source_name ?? allocation.package_name}" (${allocation.model_unique_id})`;
+    const currentSourceName = (allocation: DbOwnedExploreNameAllocation) =>
+        allocation.source_name === null
+            ? null
+            : (sourceNames.get(
+                  allocationIdentity(allocation).sourceUuid ?? primaryUuid,
+              ) ?? allocation.source_name);
+    const ownerDescription = (allocation: DbOwnedExploreNameAllocation) => {
+        const sourceName = currentSourceName(allocation);
+        return `model "${allocation.model_name}" from ${sourceName === null ? 'package' : 'source'} "${sourceName ?? allocation.package_name}" (${allocation.model_unique_id})`;
+    };
     for (const [key, { identity }] of candidates) {
         if (!byOwner.has(key)) {
             const namespace = identity.sourceName ?? identity.packageName;
@@ -1009,7 +1025,12 @@ export const allocateStagedExploreNames = async (
                 const reason = isOwnedExploreNameAllocation(qualifiedOwner)
                     ? `it is owned by ${ownerDescription(qualifiedOwner)}`
                     : 'the plain name is reserved because of an unresolved collision';
-                const message = `Model "${identity.modelName}" (${identity.uniqueId}) cannot use explore name "${qualified}" because ${reason}. Rename the source, package or model and deploy again.`;
+                const advice =
+                    naming.mode === 'refresh' &&
+                    naming.compileSourcesIndividually
+                        ? 'Rename the source, package or model, then refresh the project.'
+                        : 'Rename the source, package or model and deploy again.';
+                const message = `Model "${identity.modelName}" (${identity.uniqueId}) cannot use explore name "${qualified}" because ${reason}. ${advice}`;
                 if (naming.mode === 'deploy') throw new ConflictError(message);
                 blocked.set(key, message);
             } else {
@@ -1120,6 +1141,9 @@ export const allocateStagedExploreNames = async (
                   name: assigned,
                   label: explore.label,
                   dbtModelIdentity: identity,
+                  ...(naming.compileSourcesIndividually
+                      ? { dbtSourceUuid: identity.sourceUuid ?? primaryUuid }
+                      : {}),
                   errors: [
                       {
                           type: InlineErrorType.EXPLORE_NAME_COLLISION,

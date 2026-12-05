@@ -76,6 +76,7 @@ export * from './compiler/exploreCompiler';
 export * from './compiler/filtersCompiler';
 export * from './compiler/joinInflation';
 export * from './compiler/lightdashModelConverter';
+export * from './compiler/mergeLightdashProjectConfigs';
 export * from './compiler/parameters';
 export * from './compiler/queryParameterReferences';
 export * from './compiler/referenceLookup';
@@ -355,10 +356,12 @@ export type {
     PreviewContentMapping,
     Project,
     ApiCreateProjectDbtSource,
+    ApiProjectCliDeployedExploresResponse,
     ApiProjectDbtSourceResponse,
     ApiProjectDbtSourcesResponse,
     ApiProjectDbtSourceWithConnectionResponse,
     ApiUpdateProjectDbtSource,
+    ProjectCliDeployedExplores,
     ProjectDbtSource,
     ProjectDbtSourceSummary,
     ProjectDbtSourceWithConnection,

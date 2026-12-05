@@ -619,6 +619,7 @@ export class ServiceRepository
                     githubAppService: this.getGithubAppService(),
                     pullRequestsModel: this.models.getPullRequestsModel(),
                     analytics: this.context.lightdashAnalytics,
+                    featureFlagModel: this.models.getFeatureFlagModel(),
                 }),
         );
     }
@@ -2682,6 +2683,7 @@ export class ServiceRepository
                         this.models.getWarehouseConnectionModel(),
                     credentialPolicy: this.getProjectService(),
                     analytics: this.context.lightdashAnalytics,
+                    featureFlagModel: this.models.getFeatureFlagModel(),
                 }),
         );
     }

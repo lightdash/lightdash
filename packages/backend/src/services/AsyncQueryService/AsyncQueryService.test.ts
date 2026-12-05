@@ -24758,6 +24758,8 @@ describe('fresh stored result read boundary', () => {
                 .response(() => [row()]);
             tracker.on.select('warehouse_connections').response([]);
             tracker.on.update('projects').response([{ project_id: 1 }]);
+            tracker.on.update('project_dbt_sources').response(0);
+            tracker.on.delete('project_dbt_sources').response(0);
             tracker.on
                 .insert('warehouse_credentials')
                 .response(({ bindings }) => {
@@ -29807,6 +29809,8 @@ describe('fresh execution producer to result reader', () => {
             const credentialProjectUuid = `round22-primary-${persisted}`;
             tracker.on.select('warehouse_connections').response([]);
             tracker.on.update('projects').response([{ project_id: 1 }]);
+            tracker.on.update('project_dbt_sources').response(0);
+            tracker.on.delete('project_dbt_sources').response(0);
             let cachedExplore = structuredClone(validExplore);
             tracker.on.select(/from "cached_explore"/).response(() => [
                 {

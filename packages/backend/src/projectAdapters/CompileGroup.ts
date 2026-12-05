@@ -13,6 +13,7 @@ import {
 import { type WarehouseListedDatabases } from '@lightdash/warehouses';
 import { type BoundProjectDbtSource } from '../models/ProjectDbtSourcesModel';
 import { type CompileConnection } from '../models/WarehouseConnectionCompileModel/WarehouseConnectionCompileModel';
+import { type SourceProjectFiles } from '../types';
 
 export type CompilableDbtSource = BoundProjectDbtSource & {
     dbtConnection: DbtProjectConfig;
@@ -31,18 +32,25 @@ export type SourceManifest = {
     dbtSourceUuid: string;
     manifest: DbtManifest;
     selectedModelIds?: string[];
+    projectFiles?: SourceProjectFiles;
 };
 
 export const compileGroupAvailability = (
     sources: readonly { projectDbtSourceUuid: string; name: string }[],
     failedSourceUuids: readonly string[],
+    cliDeployedSources: readonly {
+        projectDbtSourceUuid: string;
+        name: string;
+    }[] = [],
 ): DbtJoinAvailability =>
     Object.freeze({
         unavailableSources: Object.freeze(
-            sources
-                .filter((source) =>
+            [
+                ...sources.filter((source) =>
                     failedSourceUuids.includes(source.projectDbtSourceUuid),
-                )
+                ),
+                ...cliDeployedSources,
+            ]
                 .map((source) =>
                     Object.freeze({
                         sourceUuid: source.projectDbtSourceUuid,
@@ -183,6 +191,73 @@ const combineSelectedModelIds = (
         ),
     );
 };
+
+const withSourceName = (
+    manifest: DbtManifest,
+    sourceName: string,
+): DbtManifest => ({
+    ...manifest,
+    nodes: Object.fromEntries(
+        Object.entries(manifest.nodes).map(([uniqueId, node]) => [
+            uniqueId,
+            node.resource_type === 'model'
+                ? { ...node, lightdash_source_name: sourceName }
+                : node,
+        ]),
+    ) as DbtManifest['nodes'],
+    metrics: Object.fromEntries(
+        Object.entries(manifest.metrics).map(([uniqueId, metric]) => [
+            uniqueId,
+            { ...metric, lightdash_source_name: sourceName },
+        ]),
+    ),
+    ...(manifest.disabled === undefined
+        ? {}
+        : {
+              disabled: Object.fromEntries(
+                  Object.entries(manifest.disabled).map(([uniqueId, nodes]) => [
+                      uniqueId,
+                      nodes.map((node) => ({
+                          ...node,
+                          lightdash_source_name: sourceName,
+                      })),
+                  ]),
+              ),
+          }),
+});
+
+export const withSingleSourceName = (
+    manifest: DbtManifest,
+    sources: readonly { name: string }[],
+): DbtManifest =>
+    sources.length === 1 ? withSourceName(manifest, sources[0].name) : manifest;
+
+export const prepareIndividualSourceManifests = (
+    sources: SourceManifest[],
+    { nameSingleSource = false }: { nameSingleSource?: boolean } = {},
+): SourceManifest[] =>
+    [...sources]
+        .sort(
+            (a, b) =>
+                a.precedence - b.precedence || a.name.localeCompare(b.name),
+        )
+        .map((source) => {
+            const stripped = stripExternalDbtNodes(source.manifest);
+            const identified = withSourceIdentity(
+                stripped,
+                source.dbtSourceUuid,
+            );
+            return {
+                ...source,
+                selectedModelIds: source.selectedModelIds?.filter(
+                    (id) => id in stripped.nodes,
+                ),
+                manifest:
+                    sources.length > 1 || nameSingleSource
+                        ? withSourceName(identified, source.name)
+                        : identified,
+            };
+        });
 
 export const mergeCompileGroupManifests = (
     sources: SourceManifest[],

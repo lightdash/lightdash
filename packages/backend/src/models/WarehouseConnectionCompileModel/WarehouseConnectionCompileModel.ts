@@ -1,10 +1,13 @@
 import {
+    ConflictError,
     NotFoundError,
     SingleConnectionProjectError,
     type DbtSourceBindings,
     type WarehouseCatalog,
 } from '@lightdash/common';
 import { type Knex } from 'knex';
+import { ProjectDbtSourcesModel } from '../ProjectDbtSourcesModel';
+import { CACHED_EXPLORES_PG_LOCK_NAMESPACE } from '../ProjectModel/ProjectModel';
 
 const WAREHOUSE_CONNECTIONS_TABLE = 'warehouse_connections';
 const MANIFESTS_TABLE = 'warehouse_connection_manifests';
@@ -23,6 +26,7 @@ type DbCompileConnection = {
 type DbDbtSourceBinding = {
     project_uuid: string;
     project_dbt_source_uuid: string;
+    is_primary: boolean;
     warehouse_connection_uuid: string | null;
     updated_at: Date;
 };
@@ -91,10 +95,15 @@ export class WarehouseConnectionCompileModel {
         const [connections, sources] = await Promise.all([
             this.getCompileConnections(projectUuid),
             this.database<DbDbtSourceBinding>(DBT_SOURCES_TABLE)
-                .select('project_dbt_source_uuid', 'warehouse_connection_uuid')
+                .select(
+                    'project_dbt_source_uuid',
+                    'is_primary',
+                    'warehouse_connection_uuid',
+                )
                 .where('project_uuid', projectUuid)
                 .orderBy('precedence'),
         ]);
+        const primarySource = sources.find((source) => source.is_primary);
         return {
             connections: connections.map(
                 ({ warehouseConnectionUuid, name, isOriginal }) => ({
@@ -103,11 +112,91 @@ export class WarehouseConnectionCompileModel {
                     isOriginal,
                 }),
             ),
-            sources: sources.map((source) => ({
-                projectDbtSourceUuid: source.project_dbt_source_uuid,
-                warehouseConnectionUuid: source.warehouse_connection_uuid,
-            })),
+            sources: [
+                ...(primarySource !== undefined &&
+                connections.some(
+                    (connection) =>
+                        !connection.isOriginal &&
+                        connection.warehouseConnectionUuid ===
+                            primarySource.warehouse_connection_uuid,
+                )
+                    ? [
+                          {
+                              projectDbtSourceUuid:
+                                  primarySource.project_dbt_source_uuid,
+                              warehouseConnectionUuid:
+                                  primarySource.warehouse_connection_uuid,
+                          },
+                      ]
+                    : []),
+                ...sources
+                    .filter((source) => !source.is_primary)
+                    .map((source) => ({
+                        projectDbtSourceUuid: source.project_dbt_source_uuid,
+                        warehouseConnectionUuid:
+                            source.warehouse_connection_uuid,
+                    })),
+            ],
         };
+    }
+
+    async bindPrimaryDbtSource(
+        projectUuid: string,
+        warehouseConnectionUuid: string | null,
+        { refuseDuringCompile = false }: { refuseDuringCompile?: boolean } = {},
+    ): Promise<void> {
+        await this.database.transaction(async (trx) => {
+            const project = await trx('projects')
+                .select<{ connection_mode: string }[]>('connection_mode')
+                .where('project_uuid', projectUuid)
+                .forUpdate()
+                .first();
+            if (!project) {
+                throw new NotFoundError(
+                    `Cannot find project with id: ${projectUuid}`,
+                );
+            }
+            if (project.connection_mode !== 'multi') {
+                throw new SingleConnectionProjectError();
+            }
+            if (refuseDuringCompile) {
+                const compileLock = await trx.raw<{
+                    rows: { locked: boolean }[];
+                }>(
+                    `SELECT pg_try_advisory_xact_lock(${CACHED_EXPLORES_PG_LOCK_NAMESPACE}, project_id) AS locked FROM ?? WHERE project_uuid = ?`,
+                    ['projects', projectUuid],
+                );
+                if (compileLock.rows[0]?.locked === false) {
+                    throw new ConflictError(
+                        'A compile of this project is running. Try again when it ends.',
+                    );
+                }
+            }
+            const binding =
+                warehouseConnectionUuid === null ||
+                (
+                    await this.assertConnectionInProject(
+                        trx,
+                        projectUuid,
+                        warehouseConnectionUuid,
+                    )
+                ).isOriginal
+                    ? null
+                    : warehouseConnectionUuid;
+            await ProjectDbtSourcesModel.upsertPrimarySource(trx, projectUuid);
+            const updated = await trx<DbDbtSourceBinding>(DBT_SOURCES_TABLE)
+                .where('project_uuid', projectUuid)
+                .where('is_primary', true)
+                .update({
+                    warehouse_connection_uuid: binding,
+                    updated_at: new Date(),
+                });
+            if (updated === 0) {
+                throw new NotFoundError(
+                    `Cannot find the primary dbt source of project: ${projectUuid}`,
+                );
+            }
+        });
     }
 
     async getCatalogCache(
@@ -222,6 +311,7 @@ export class WarehouseConnectionCompileModel {
             const updated = await trx<DbDbtSourceBinding>(DBT_SOURCES_TABLE)
                 .where('project_uuid', projectUuid)
                 .where('project_dbt_source_uuid', projectDbtSourceUuid)
+                .where('is_primary', false)
                 .update({
                     warehouse_connection_uuid: binding,
                     updated_at: new Date(),

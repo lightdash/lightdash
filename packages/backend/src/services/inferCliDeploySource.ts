@@ -10,8 +10,15 @@ import { type DbtSourceRefCatalogModel } from '../models/DbtSourceRefCatalogMode
 import { type ProjectDbtSourcesModel } from '../models/ProjectDbtSourcesModel';
 import { type ProjectModel } from '../models/ProjectModel/ProjectModel';
 import { type WarehouseConnectionModel } from '../models/WarehouseConnectionModel/WarehouseConnectionModel';
-import { cliDeployConflictError } from '../utils/cliDeployError';
+import {
+    cliDeployConflictError,
+    defaultDeployAdvice,
+    modelSourcesDeployAdvice,
+    withCliSourcesDeployAdvice,
+} from '../utils/cliDeployError';
 import { type CliDeploySelection } from './cliDeploy';
+import { isCliDeployedSource } from './cliDeployedSource';
+import { type ModelSourceCompileState } from './modelSourceCompile';
 
 type InferenceModels = {
     projectModel: Pick<
@@ -20,6 +27,7 @@ type InferenceModels = {
         | 'getAllExploresFromCache'
         | 'getLegacyPrimaryExploreNames'
         | 'getWarehouseCredentialsForBinding'
+        | 'getPrimaryDbtSourceBinding'
     >;
     projectDbtSourcesModel: Pick<
         ProjectDbtSourcesModel,
@@ -30,6 +38,8 @@ type InferenceModels = {
         WarehouseConnectionModel,
         'getProject' | 'getCredentials'
     >;
+    loadCompileState?: () => Promise<ModelSourceCompileState>;
+    isIndividualDbtSourceCompileEnabled?: () => Promise<boolean>;
 };
 
 export type ResolvedCliDeploySource = {
@@ -74,12 +84,42 @@ export const inferCliDeploySource = async (
         identity.dbtSourceUuid,
         ...sources.map((source) => source.projectDbtSourceUuid),
     ]);
+    const cliSourceNamesToAdvise = async (): Promise<string[]> => {
+        const cliSourceNames = sources
+            .filter(isCliDeployedSource)
+            .map((source) => source.name);
+        return cliSourceNames.length > 0 &&
+            (await models.isIndividualDbtSourceCompileEnabled?.())
+            ? cliSourceNames
+            : [];
+    };
+    const conflictError = async (reason: string) => {
+        const modelSources =
+            (await models.loadCompileState?.()) === 'model_sources';
+        const advice = withCliSourcesDeployAdvice(
+            modelSources ? modelSourcesDeployAdvice : defaultDeployAdvice,
+            await cliSourceNamesToAdvise(),
+        );
+        return cliDeployConflictError(
+            reason,
+            modelSources ? sources.map((source) => source.name) : sourceNames,
+            advice,
+        );
+    };
     const explicitSourceUuid = cliDeploy.sourceUuid;
     if (explicitSourceUuid !== null && !sourceUuids.has(explicitSourceUuid)) {
         throw new ParameterError(
             'The selected dbt source does not belong to this project.',
         );
     }
+    const firstSourceBinding = async (): Promise<string | null> => {
+        const binding =
+            await models.projectModel.getPrimaryDbtSourceBinding(projectUuid);
+        return binding !== null &&
+            (await models.isIndividualDbtSourceCompileEnabled?.())
+            ? binding
+            : null;
+    };
     const sourceName = (sourceUuid: string): string =>
         sourceUuid === identity.dbtSourceUuid
             ? identity.dbtSourceName
@@ -111,9 +151,8 @@ export const inferCliDeploySource = async (
                 !sourceUuids.has(sourceOf(explore) ?? ''),
         )
     ) {
-        throw cliDeployConflictError(
+        throw await conflictError(
             'the saved explores do not identify their dbt source; refresh the project in Lightdash',
-            sourceNames,
         );
     }
     const packages = new Map<string, Set<string>>();
@@ -262,12 +301,16 @@ export const inferCliDeploySource = async (
                     );
                     let sourceDatabase = source?.warehouseLocation.database;
                     if (!sourceDatabase) {
-                        const credentials = source?.warehouseConnectionUuid
+                        const warehouseConnectionUuid =
+                            sourceUuid === identity.dbtSourceUuid
+                                ? await firstSourceBinding()
+                                : source?.warehouseConnectionUuid;
+                        const credentials = warehouseConnectionUuid
                             ? await models.warehouseConnectionModel.getCredentials(
                                   await models.warehouseConnectionModel.getProject(
                                       projectUuid,
                                   ),
-                                  source.warehouseConnectionUuid,
+                                  warehouseConnectionUuid,
                               )
                             : await models.projectModel.getWarehouseCredentialsForBinding(
                                   projectUuid,
@@ -288,17 +331,21 @@ export const inferCliDeploySource = async (
         return { sourceUuid: candidates[0], method };
     };
     const inferred = await infer();
-    if ('reason' in inferred && explicitSourceUuid === null) {
-        throw cliDeployConflictError(inferred.reason, sourceNames);
+    if (
+        'reason' in inferred &&
+        (explicitSourceUuid === null ||
+            (explicitSourceUuid === identity.dbtSourceUuid &&
+                (await models.loadCompileState?.()) === 'model_sources'))
+    ) {
+        throw await conflictError(inferred.reason);
     }
     if (
         !('reason' in inferred) &&
         explicitSourceUuid !== null &&
         explicitSourceUuid !== inferred.sourceUuid
     ) {
-        throw cliDeployConflictError(
+        throw await conflictError(
             `the deploy named source ${sourceName(explicitSourceUuid)}, but the uploaded explores belong to source ${sourceName(inferred.sourceUuid)}`,
-            sourceNames,
         );
     }
     const { sourceUuid, method } =
@@ -321,9 +368,8 @@ export const inferCliDeploySource = async (
         );
     });
     if (explores.length > 0 && kept.length === 0) {
-        throw cliDeployConflictError(
+        throw await conflictError(
             `the upload contains no models for source ${sourceName(sourceUuid)}`,
-            sourceNames,
         );
     }
     return {

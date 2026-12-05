@@ -15,6 +15,7 @@ import { LightdashAnalytics } from '../../analytics/analytics';
 import { getConfig } from '../../config';
 import GlobalState from '../../globalState';
 import * as styles from '../../styles';
+import { getProjectSources, serverRefreshesSources } from '../sourceSelection';
 import { checkLightdashVersion, lightdashApi } from './apiClient';
 
 export const getProject = async (projectUuid: string) =>
@@ -89,8 +90,47 @@ export const getFinalJobState = async (
     );
 };
 
+const pluralSources = (count: number) =>
+    count === 1 ? '1 source' : `${count} sources`;
+
+export const getSkippedSourcesReport = (
+    job: Job,
+    options: { ignoreSourceErrors: boolean },
+): { lines: string[]; failure: string | undefined } => {
+    const results = job.jobResults;
+    if (!results || !('skippedSources' in results))
+        return { lines: [], failure: undefined };
+    const skippedSources = results.skippedSources ?? [];
+    if (skippedSources.length === 0) return { lines: [], failure: undefined };
+    const failsRefresh = results.skippedSourcesFailRefresh === true;
+    const lines = [
+        styles.warning(
+            `${pluralSources(skippedSources.length)} failed to compile and ${
+                skippedSources.length === 1 ? 'was' : 'were'
+            } skipped:`,
+        ),
+        ...skippedSources.flatMap((skipped) =>
+            skipped.message.split('\n').map((line) => `  ${line}`),
+        ),
+        '',
+        ...(failsRefresh
+            ? ['The explores of the sources that compiled are saved.']
+            : []),
+    ];
+    return {
+        lines,
+        failure:
+            failsRefresh && !options.ignoreSourceErrors
+                ? `Refresh failed because ${pluralSources(
+                      skippedSources.length,
+                  )} did not compile. To exit with code 0 when a source fails, add the --ignore-source-errors flag`
+                : undefined,
+    };
+};
+
 type RefreshHandlerOptions = {
     verbose: boolean;
+    ignoreSourceErrors?: boolean;
 };
 
 export const refreshHandler = async (options: RefreshHandlerOptions) => {
@@ -111,14 +151,18 @@ export const refreshHandler = async (options: RefreshHandlerOptions) => {
 
     const project = await getProject(projectUuid);
 
-    if (project.dbtConnection.type === DbtProjectType.NONE) {
+    if (
+        project.dbtConnection.type === DbtProjectType.NONE &&
+        !serverRefreshesSources(await getProjectSources(projectUuid))
+    ) {
         throw new ParameterError(
             'Lightdash project must be connected to a remote repository. eg: GitHub, Gitlab, etc',
         );
     }
     const spinner = GlobalState.startSpinner(`  Refreshing dbt project`);
+    let finalJob: Job;
+    const refreshStartTime = Date.now();
     try {
-        const refreshStartTime = Date.now();
         await LightdashAnalytics.track({
             event: 'refresh.started',
             properties: {
@@ -128,16 +172,7 @@ export const refreshHandler = async (options: RefreshHandlerOptions) => {
         });
 
         const refreshResults = await refreshProject(projectUuid);
-        await getFinalJobState(refreshResults.jobUuid);
-
-        await LightdashAnalytics.track({
-            event: 'refresh.completed',
-            properties: {
-                executionId,
-                projectId: projectUuid,
-                durationMs: Date.now() - refreshStartTime,
-            },
-        });
+        finalJob = await getFinalJobState(refreshResults.jobUuid);
         spinner.stop();
     } catch (e) {
         await LightdashAnalytics.track({
@@ -150,6 +185,32 @@ export const refreshHandler = async (options: RefreshHandlerOptions) => {
         });
         spinner.fail();
         throw e;
+    }
+
+    const skippedSourcesReport = getSkippedSourcesReport(finalJob, {
+        ignoreSourceErrors: options.ignoreSourceErrors ?? false,
+    });
+    const skippedSourceCount =
+        finalJob.jobResults && 'skippedSources' in finalJob.jobResults
+            ? (finalJob.jobResults.skippedSources?.length ?? 0)
+            : 0;
+    let outcome: 'success' | 'skipped_sources' | 'failed' = 'success';
+    if (skippedSourcesReport.failure !== undefined) outcome = 'failed';
+    else if (skippedSourceCount > 0) outcome = 'skipped_sources';
+    await LightdashAnalytics.track({
+        event: 'refresh.completed',
+        properties: {
+            executionId,
+            projectId: projectUuid,
+            durationMs: Date.now() - refreshStartTime,
+            outcome,
+            skippedSourceCount,
+        },
+    });
+    skippedSourcesReport.lines.forEach((line) => console.error(line));
+    if (skippedSourcesReport.failure !== undefined) {
+        console.error(styles.error(skippedSourcesReport.failure));
+        process.exit(1);
     }
 
     const displayUrl = `${config.context?.serverUrl}/projects/${projectUuid}/home`;

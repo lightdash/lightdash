@@ -24,8 +24,9 @@ export class GithubAppInstallationsModel {
 
     async findInstallationId(
         organizationUuid: string,
+        database: Knex = this.database,
     ): Promise<string | undefined> {
-        const installation = await this.database(GithubAppInstallationTableName)
+        const installation = await database(GithubAppInstallationTableName)
             .where({ organization_uuid: organizationUuid })
             .first();
 

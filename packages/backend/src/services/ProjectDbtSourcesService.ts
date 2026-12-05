@@ -10,9 +10,11 @@ import {
     FeatureFlags,
     ForbiddenError,
     getDbtEnvironmentVariableKeyError,
+    getErrorMessage,
     getWarehouseLocation,
     normalizeWarehouseLocation,
     ParameterError,
+    ProjectCliDeployedExplores,
     ProjectDbtSource,
     ProjectDbtSourceSummary,
     ProjectDbtSourceWithConnection,
@@ -22,17 +24,25 @@ import {
     validateProjectDbtSourceName,
     validateWarehouseLocation,
     type Account,
+    type DbtManifest,
+    type Project,
     type WarehouseLocation,
 } from '@lightdash/common';
+import { isEqual } from 'es-toolkit/compat';
+import { type Knex } from 'knex';
 import { LightdashAnalytics } from '../analytics/LightdashAnalytics';
+import { isLocalDbtEnabled } from '../config/localDbtAvailability';
 import { LightdashConfig } from '../config/parseConfig';
 import { GithubAppInstallationsModel } from '../models/GithubAppInstallations/GithubAppInstallationsModel';
 import { ProjectDbtSourcesModel } from '../models/ProjectDbtSourcesModel';
 import { ProjectModel } from '../models/ProjectModel/ProjectModel';
 import { assertGithubInstallationResolved } from '../projectAdapters/githubAuthorization';
+import { validateDbtSourceManifest } from '../projectAdapters/sourceFailureIsolation';
+import { hasSameDbtCredentialDestination } from '../utils/credentialDestination';
 import { omitDbtEnvironment } from '../utils/dbtProjectConfig';
 import { BaseService } from './BaseService';
 import { type FeatureFlagService } from './FeatureFlag/FeatureFlagService';
+import { isPerSourceCompileSourceType } from './perSourceCompileState';
 import { applyCurrentGithubInstallationId } from './ProjectService/resolveGithubInstallationId';
 
 type ProjectDbtSourcesServiceArguments = {
@@ -42,6 +52,30 @@ type ProjectDbtSourcesServiceArguments = {
     projectDbtSourcesModel: ProjectDbtSourcesModel;
     githubAppInstallationsModel: GithubAppInstallationsModel;
     featureFlagService: Pick<FeatureFlagService, 'get'>;
+};
+
+type SourceWriteContext = {
+    trx: Knex;
+    individualDbtSourceCompile: boolean;
+};
+
+type Settled<T> = { ok: true; value: T } | { ok: false; error: unknown };
+
+const settle = <T>(run: Promise<T>): Promise<Settled<T>> =>
+    run.then(
+        (value): Settled<T> => ({ ok: true, value }),
+        (error: unknown): Settled<T> => ({ ok: false, error }),
+    );
+
+const settledValue = <T>(settled: Settled<T>): T => {
+    if (!settled.ok) throw settled.error;
+    return settled.value;
+};
+
+type SourceUpdateChecks = {
+    project: Project;
+    sourceType: Settled<void> | null;
+    warehouseLocation: Settled<WarehouseLocation | undefined>;
 };
 
 const assertProjectDbtSourceName = (name: string): void => {
@@ -84,6 +118,24 @@ export class ProjectDbtSourcesService extends BaseService {
     ): Promise<void> {
         if (type === DbtProjectType.GITHUB || type === DbtProjectType.BITBUCKET)
             return;
+        if (
+            (isPerSourceCompileSourceType(type) ||
+                type === DbtProjectType.NONE ||
+                type === DbtProjectType.MANIFEST) &&
+            (await this.isIndividualDbtSourceCompileEnabled(
+                account,
+                organizationUuid,
+            ))
+        ) {
+            if (
+                type === DbtProjectType.DBT &&
+                !isLocalDbtEnabled(this.lightdashConfig)
+            )
+                throw new ParameterError(
+                    'This server does not allow a local dbt project as a source',
+                );
+            return;
+        }
         if (type === DbtProjectType.MANIFEST) {
             const { enabled } = await this.featureFlagService.get({
                 user: { userUuid: account.user.id, organizationUuid },
@@ -96,22 +148,160 @@ export class ProjectDbtSourcesService extends BaseService {
         );
     }
 
-    private static requireBitbucketCredentials(
+    private static assertLightdashYamlSupported(
+        dbtConnection: DbtProjectConfigWithOptionalSecrets,
+    ): void {
+        if (
+            isPerSourceCompileSourceType(dbtConnection.type) &&
+            (dbtConnection as { semanticLayer?: string }).semanticLayer ===
+                'lightdash'
+        )
+            throw new ParameterError(
+                'Lightdash YAML models need a GitHub or Bitbucket source',
+            );
+    }
+
+    private static requireSourceCredentials(
         dbtConnection: DbtProjectConfigWithOptionalSecrets,
     ): DbtProjectConfig {
-        if (dbtConnection.type !== DbtProjectType.BITBUCKET) {
-            return dbtConnection;
+        switch (dbtConnection.type) {
+            case DbtProjectType.BITBUCKET: {
+                if (!dbtConnection.username?.trim()) {
+                    throw new ParameterError(
+                        'A Bitbucket dbt source needs a username',
+                    );
+                }
+                const { personal_access_token: personalAccessToken } =
+                    dbtConnection;
+                if (!personalAccessToken) {
+                    throw new ParameterError(
+                        'A Bitbucket dbt source needs an API token. Enter the token again when you change the repository, username or host.',
+                    );
+                }
+                return {
+                    ...dbtConnection,
+                    personal_access_token: personalAccessToken,
+                };
+            }
+            case DbtProjectType.GITLAB: {
+                const { personal_access_token: personalAccessToken } =
+                    dbtConnection;
+                if (!personalAccessToken)
+                    throw new ParameterError(
+                        'A GitLab source needs a personal access token. Enter the token again when you change the host or repository.',
+                    );
+                return {
+                    ...dbtConnection,
+                    personal_access_token: personalAccessToken,
+                };
+            }
+            case DbtProjectType.AZURE_DEVOPS: {
+                const { personal_access_token: personalAccessToken } =
+                    dbtConnection;
+                if (!personalAccessToken)
+                    throw new ParameterError(
+                        'An Azure DevOps source needs a personal access token. Enter the token again when you change the organization, project or repository.',
+                    );
+                return {
+                    ...dbtConnection,
+                    personal_access_token: personalAccessToken,
+                };
+            }
+            case DbtProjectType.DBT_CLOUD_IDE: {
+                const { api_key: apiKey } = dbtConnection;
+                if (!apiKey)
+                    throw new ParameterError(
+                        'A dbt Cloud source needs an API key. Enter the key again when you change the environment or the discovery API endpoint.',
+                    );
+                return { ...dbtConnection, api_key: apiKey };
+            }
+            case DbtProjectType.NONE:
+                return { type: DbtProjectType.NONE };
+            case DbtProjectType.MANIFEST: {
+                const { manifest } = dbtConnection;
+                if (manifest === undefined)
+                    throw new ParameterError(
+                        'A manifest source needs the manifest JSON',
+                    );
+                return { ...dbtConnection, manifest };
+            }
+            default:
+                return dbtConnection;
         }
-        if (!dbtConnection.username?.trim()) {
-            throw new ParameterError('A Bitbucket dbt source needs a username');
-        }
-        const { personal_access_token: personalAccessToken } = dbtConnection;
-        if (!personalAccessToken) {
+    }
+
+    private static assertValidManifest(
+        dbtConnection: DbtProjectConfigWithOptionalSecrets,
+    ): void {
+        if (dbtConnection.type !== DbtProjectType.MANIFEST) return;
+        if (!dbtConnection.manifest?.trim())
             throw new ParameterError(
-                'A Bitbucket dbt source needs an API token. Enter the token again when you change the repository, username or host.',
+                'A manifest source needs the manifest JSON',
             );
+        let manifest: unknown;
+        try {
+            manifest = JSON.parse(dbtConnection.manifest);
+        } catch {
+            throw new ParameterError('The manifest is not valid JSON');
         }
-        return { ...dbtConnection, personal_access_token: personalAccessToken };
+        try {
+            validateDbtSourceManifest(manifest as DbtManifest);
+        } catch (error) {
+            throw new ParameterError(getErrorMessage(error));
+        }
+    }
+
+    private static keepStoredManifest(
+        incoming: DbtProjectConfigWithOptionalSecrets,
+        stored: DbtProjectConfig,
+    ): DbtProjectConfigWithOptionalSecrets {
+        if (
+            incoming.type !== DbtProjectType.MANIFEST ||
+            incoming.manifest !== undefined ||
+            stored.type !== DbtProjectType.MANIFEST
+        )
+            return incoming;
+        return { ...incoming, manifest: stored.manifest };
+    }
+
+    private static withoutManifest(
+        config: DbtProjectConfig | null,
+    ): DbtProjectConfig | null {
+        if (config?.type !== DbtProjectType.MANIFEST) return config;
+        const { manifest, ...withoutManifestText } = config;
+        return withoutManifestText as DbtProjectConfig;
+    }
+
+    private static sourceCredentialScope(
+        config: DbtProjectConfigWithOptionalSecrets,
+    ): unknown[] {
+        switch (config.type) {
+            case DbtProjectType.GITLAB:
+                return [config.repository];
+            case DbtProjectType.AZURE_DEVOPS:
+                return [config.organization, config.project, config.repository];
+            case DbtProjectType.DBT_CLOUD_IDE:
+                return [String(config.environment_id)];
+            default:
+                return [];
+        }
+    }
+
+    private static mergeStoredSourceSecrets(
+        incoming: DbtProjectConfigWithOptionalSecrets,
+        stored: DbtProjectConfig,
+    ): DbtProjectConfigWithOptionalSecrets {
+        if (
+            !isEqual(
+                ProjectDbtSourcesService.sourceCredentialScope(incoming),
+                ProjectDbtSourcesService.sourceCredentialScope(stored),
+            )
+        )
+            return incoming;
+        return ProjectDbtSourcesService.keepEmptyGithubToken(
+            ProjectModel.mergeMissingDbtConfigSecrets(incoming, stored),
+            stored,
+        );
     }
 
     /**
@@ -123,21 +313,50 @@ export class ProjectDbtSourcesService extends BaseService {
         repository: string | null;
         branch: string | null;
         projectSubPath: string | null;
+        semanticLayer?: 'dbt' | 'lightdash';
     } {
         if (
             config &&
             (config.type === DbtProjectType.GITHUB ||
-                config.type === DbtProjectType.GITLAB ||
-                config.type === DbtProjectType.BITBUCKET ||
+                config.type === DbtProjectType.BITBUCKET)
+        ) {
+            return {
+                repository: config.repository,
+                branch: config.branch,
+                projectSubPath: config.project_sub_path,
+                semanticLayer:
+                    config.semanticLayer === 'lightdash' ? 'lightdash' : 'dbt',
+            };
+        }
+        if (
+            config &&
+            (config.type === DbtProjectType.GITLAB ||
                 config.type === DbtProjectType.AZURE_DEVOPS)
         ) {
             return {
                 repository: config.repository,
                 branch: config.branch,
                 projectSubPath: config.project_sub_path,
+                semanticLayer: 'dbt',
             };
         }
         return { repository: null, branch: null, projectSubPath: null };
+    }
+
+    private static keepEmptyGithubToken(
+        merged: DbtProjectConfigWithOptionalSecrets,
+        stored: DbtProjectConfig,
+    ): DbtProjectConfigWithOptionalSecrets {
+        if (
+            merged.type !== DbtProjectType.GITHUB ||
+            stored.type !== DbtProjectType.GITHUB ||
+            merged.authorization_method === 'installation_id' ||
+            merged.personal_access_token !== undefined ||
+            stored.personal_access_token !== '' ||
+            !hasSameDbtCredentialDestination(merged, stored)
+        )
+            return merged;
+        return { ...merged, personal_access_token: '' };
     }
 
     /**
@@ -158,6 +377,26 @@ export class ProjectDbtSourcesService extends BaseService {
         return stripped as unknown as DbtProjectConfig;
     }
 
+    private static sourceIdentity(
+        config: DbtProjectConfig | null,
+    ): ReturnType<typeof ProjectDbtSourcesService.gitIdentity> {
+        if (config?.type === DbtProjectType.DBT_CLOUD_IDE)
+            return {
+                repository: null,
+                branch: null,
+                projectSubPath: null,
+                semanticLayer: 'dbt',
+            };
+        if (config?.type === DbtProjectType.DBT)
+            return {
+                repository: null,
+                branch: null,
+                projectSubPath: config.project_dir ?? null,
+                semanticLayer: 'dbt',
+            };
+        return ProjectDbtSourcesService.gitIdentity(config);
+    }
+
     private static toSummary(
         source: ProjectDbtSource,
     ): ProjectDbtSourceSummary {
@@ -169,7 +408,7 @@ export class ProjectDbtSourcesService extends BaseService {
             type: source.dbtConnection?.type ?? null,
             warehouseLocation: source.warehouseLocation,
             hasCredentialError: source.hasCredentialError,
-            ...ProjectDbtSourcesService.gitIdentity(source.dbtConnection),
+            ...ProjectDbtSourcesService.sourceIdentity(source.dbtConnection),
         };
     }
 
@@ -238,6 +477,7 @@ export class ProjectDbtSourcesService extends BaseService {
     private async resolveGithubInstallationForSave(
         dbtConnection: DbtProjectConfig,
         organizationUuid: string,
+        database?: Knex,
     ): Promise<DbtProjectConfig> {
         if (
             dbtConnection.type !== DbtProjectType.GITHUB ||
@@ -249,10 +489,64 @@ export class ProjectDbtSourcesService extends BaseService {
             dbtConnection,
             await this.githubAppInstallationsModel.findInstallationId(
                 organizationUuid,
+                database,
             ),
         );
         assertGithubInstallationResolved(resolved);
         return resolved;
+    }
+
+    private async isIndividualDbtSourceCompileEnabled(
+        account: Account,
+        organizationUuid: string,
+    ): Promise<boolean> {
+        const { enabled } = await this.featureFlagService.get({
+            user: { userUuid: account.user.id, organizationUuid },
+            featureFlagId: FeatureFlags.IndividualDbtSourceCompile,
+        });
+        return enabled;
+    }
+
+    private async isManifestSourceUnderIndividualCompile(
+        account: Account,
+        organizationUuid: string,
+        dbtConnection: DbtProjectConfigWithOptionalSecrets | undefined,
+    ): Promise<boolean> {
+        return (
+            dbtConnection?.type === DbtProjectType.MANIFEST &&
+            this.isIndividualDbtSourceCompileEnabled(account, organizationUuid)
+        );
+    }
+
+    private async hasNoProjectDbtSource(
+        projectUuid: string,
+        { trx, individualDbtSourceCompile }: SourceWriteContext,
+    ): Promise<boolean> {
+        if (!individualDbtSourceCompile) return false;
+        return (
+            (await this.projectModel.getDbtConnectionType(projectUuid, trx)) ===
+            DbtProjectType.NONE
+        );
+    }
+
+    private async assertNotRemovedFirstSourceName(
+        projectUuid: string,
+        name: string,
+        removedFirstSourceName: string,
+        { trx, individualDbtSourceCompile }: SourceWriteContext,
+    ): Promise<void> {
+        if (name !== removedFirstSourceName) return;
+        if (!individualDbtSourceCompile) return;
+        if (
+            !(await this.projectModel.hasPrimaryExploreNameAllocations(
+                projectUuid,
+                trx,
+            ))
+        )
+            return;
+        throw new AlreadyExistsError(
+            `The name "${name}" belongs to the first source of this project, which was removed. Choose another name for this source.`,
+        );
     }
 
     private async checkProjectAccess(
@@ -282,12 +576,25 @@ export class ProjectDbtSourcesService extends BaseService {
         account: Account,
         projectUuid: string,
     ): Promise<ProjectDbtSourceSummary[]> {
-        await this.checkProjectAccess(account, projectUuid, 'view');
+        const organizationUuid = await this.checkProjectAccess(
+            account,
+            projectUuid,
+            'view',
+        );
         const [project, identity, sources] = await Promise.all([
             this.projectModel.get(projectUuid),
             this.projectModel.getDbtSourceIdentity(projectUuid),
             this.projectDbtSourcesModel.getSources(projectUuid),
         ]);
+        if (
+            project.dbtConnection.type === DbtProjectType.NONE &&
+            (await this.isIndividualDbtSourceCompileEnabled(
+                account,
+                organizationUuid,
+            ))
+        ) {
+            return sources.map(ProjectDbtSourcesService.toSummary);
+        }
         // The primary source is the project's own dbt_connection (precedence 0),
         // synthesised here rather than stored as a row.
         const primary: ProjectDbtSourceSummary = {
@@ -303,6 +610,34 @@ export class ProjectDbtSourcesService extends BaseService {
             ...ProjectDbtSourcesService.gitIdentity(project.dbtConnection),
         };
         return [primary, ...sources.map(ProjectDbtSourcesService.toSummary)];
+    }
+
+    async getCliDeployedExplores(
+        account: Account,
+        projectUuid: string,
+    ): Promise<ProjectCliDeployedExplores | null> {
+        const organizationUuid = await this.checkProjectAccess(
+            account,
+            projectUuid,
+            'view',
+        );
+        if (
+            !(await this.isIndividualDbtSourceCompileEnabled(
+                account,
+                organizationUuid,
+            ))
+        )
+            return null;
+        const project = await this.projectModel.get(projectUuid);
+        if (project.dbtConnection.type !== DbtProjectType.NONE) return null;
+        const identity =
+            await this.projectModel.getDbtSourceIdentity(projectUuid);
+        const exploreCount =
+            await this.projectModel.countCachedExploresForDbtSource(
+                projectUuid,
+                identity.dbtSourceUuid,
+            );
+        return exploreCount > 0 ? { exploreCount } : null;
     }
 
     async createProjectDbtSource(
@@ -321,6 +656,17 @@ export class ProjectDbtSourcesService extends BaseService {
             organizationUuid,
             data.dbtConnection.type,
         );
+        if (
+            await this.isManifestSourceUnderIndividualCompile(
+                account,
+                organizationUuid,
+                data.dbtConnection,
+            )
+        )
+            ProjectDbtSourcesService.assertValidManifest(data.dbtConnection);
+        ProjectDbtSourcesService.assertLightdashYamlSupported(
+            data.dbtConnection,
+        );
         ProjectDbtSourcesService.validateGithubPersonalAccessToken(
             data.dbtConnection,
         );
@@ -328,7 +674,7 @@ export class ProjectDbtSourcesService extends BaseService {
             data.dbtConnection,
         );
         const dbtConnection = await this.resolveGithubInstallationForSave(
-            ProjectDbtSourcesService.requireBitbucketCredentials(
+            ProjectDbtSourcesService.requireSourceCredentials(
                 data.dbtConnection,
             ),
             organizationUuid,
@@ -338,15 +684,57 @@ export class ProjectDbtSourcesService extends BaseService {
             data.warehouseLocation,
             null,
         );
-        const identity =
-            await this.projectModel.getDbtSourceIdentity(projectUuid);
-        if (data.name === identity.dbtSourceName) {
+        const individualDbtSourceCompile =
+            await this.isIndividualDbtSourceCompileEnabled(
+                account,
+                organizationUuid,
+            );
+        return this.projectModel.runInDbtSourceWriteLock(projectUuid, (trx) =>
+            this.addSourceInWriteOrder(
+                account,
+                organizationUuid,
+                projectUuid,
+                data.name,
+                dbtConnection,
+                warehouseLocation,
+                { trx, individualDbtSourceCompile },
+            ),
+        );
+    }
+
+    private async addSourceInWriteOrder(
+        account: Account,
+        organizationUuid: string,
+        projectUuid: string,
+        name: string,
+        dbtConnection: DbtProjectConfig,
+        warehouseLocation: WarehouseLocation | undefined,
+        writeContext: SourceWriteContext,
+    ): Promise<ProjectDbtSourceSummary> {
+        const hasNoProjectDbtSource = await this.hasNoProjectDbtSource(
+            projectUuid,
+            writeContext,
+        );
+        const identity = await this.projectModel.getDbtSourceIdentity(
+            projectUuid,
+            writeContext.trx,
+        );
+        if (!hasNoProjectDbtSource && name === identity.dbtSourceName) {
             throw new AlreadyExistsError(
                 `A dbt source named "${identity.dbtSourceName}" already exists on this project`,
             );
         }
-        const existing =
-            await this.projectDbtSourcesModel.getSources(projectUuid);
+        if (hasNoProjectDbtSource)
+            await this.assertNotRemovedFirstSourceName(
+                projectUuid,
+                name,
+                identity.dbtSourceName,
+                writeContext,
+            );
+        const existing = await this.projectDbtSourcesModel.getSources(
+            projectUuid,
+            writeContext.trx,
+        );
         // Append after the highest existing precedence (primary is 0).
         const precedence =
             existing.reduce(
@@ -356,13 +744,14 @@ export class ProjectDbtSourcesService extends BaseService {
         const created = await this.projectDbtSourcesModel.createSource(
             projectUuid,
             {
-                name: data.name,
+                name,
                 isPrimary: false,
                 precedence,
                 dbtConnection,
                 warehouseLocation:
                     warehouseLocation ?? EMPTY_WAREHOUSE_LOCATION,
             },
+            writeContext.trx,
         );
         this.analytics.track({
             event: 'dbt_source_added',
@@ -370,7 +759,8 @@ export class ProjectDbtSourcesService extends BaseService {
             properties: {
                 organizationId: organizationUuid,
                 projectId: projectUuid,
-                dbtSourceCount: existing.length + 2,
+                dbtSourceCount:
+                    existing.length + (hasNoProjectDbtSource ? 1 : 2),
             },
         });
         return ProjectDbtSourcesService.toSummary(created);
@@ -406,9 +796,17 @@ export class ProjectDbtSourcesService extends BaseService {
                 `Could not load credentials for dbt source "${source.name}" — remove it and add it again with a fresh connection.`,
             );
         }
-        const dbtConnection = ProjectDbtSourcesService.stripDbtSecrets(
+        const strippedConnection = ProjectDbtSourcesService.stripDbtSecrets(
             source.dbtConnection,
         );
+        const dbtConnection =
+            strippedConnection?.type === DbtProjectType.MANIFEST &&
+            (await this.isIndividualDbtSourceCompileEnabled(
+                account,
+                organizationUuid,
+            ))
+                ? ProjectDbtSourcesService.withoutManifest(strippedConnection)
+                : strippedConnection;
         return {
             ...ProjectDbtSourcesService.toSummary(source),
             dbtConnection:
@@ -429,9 +827,85 @@ export class ProjectDbtSourcesService extends BaseService {
             projectUuid,
             'manage',
         );
-        const identity =
-            await this.projectModel.getDbtSourceIdentity(projectUuid);
-        if (projectDbtSourceUuid === identity.dbtSourceUuid) {
+        const individualDbtSourceCompile =
+            await this.isIndividualDbtSourceCompileEnabled(
+                account,
+                organizationUuid,
+            );
+        const checks: SourceUpdateChecks = {
+            project: await this.projectModel.get(projectUuid),
+            sourceType: data.dbtConnection
+                ? await settle(
+                      this.assertSupportedSourceType(
+                          account,
+                          organizationUuid,
+                          data.dbtConnection.type,
+                      ),
+                  )
+                : null,
+            warehouseLocation: await settle(
+                this.resolveUpdatedWarehouseLocation(
+                    projectUuid,
+                    projectDbtSourceUuid,
+                    data.warehouseLocation,
+                ),
+            ),
+        };
+        return this.projectModel.runInDbtSourceWriteLock(projectUuid, (trx) =>
+            this.updateSourceInWriteOrder(
+                organizationUuid,
+                projectUuid,
+                projectDbtSourceUuid,
+                data,
+                checks,
+                { trx, individualDbtSourceCompile },
+            ),
+        );
+    }
+
+    private async resolveUpdatedWarehouseLocation(
+        projectUuid: string,
+        projectDbtSourceUuid: string,
+        warehouseLocation: WarehouseLocation | undefined,
+    ): Promise<WarehouseLocation | undefined> {
+        const boundSource = warehouseLocation
+            ? (
+                  await this.projectDbtSourcesModel.getSourcesWithBindings(
+                      projectUuid,
+                  )
+              ).find(
+                  (source) =>
+                      source.projectDbtSourceUuid === projectDbtSourceUuid,
+              )
+            : null;
+        return this.resolveWarehouseLocation(
+            projectUuid,
+            warehouseLocation,
+            boundSource?.warehouseConnectionUuid ?? null,
+        );
+    }
+
+    private async updateSourceInWriteOrder(
+        organizationUuid: string,
+        projectUuid: string,
+        projectDbtSourceUuid: string,
+        data: ApiUpdateProjectDbtSource,
+        checks: SourceUpdateChecks,
+        writeContext: SourceWriteContext,
+    ): Promise<ProjectDbtSourceSummary> {
+        const { trx } = writeContext;
+        const identity = await this.projectModel.getDbtSourceIdentity(
+            projectUuid,
+            trx,
+        );
+        const hasNoProjectDbtSource = await this.hasNoProjectDbtSource(
+            projectUuid,
+            writeContext,
+        );
+        if (
+            !hasNoProjectDbtSource &&
+            projectDbtSourceUuid === identity.dbtSourceUuid
+        ) {
             if (
                 data.name === undefined ||
                 data.dbtConnection !== undefined ||
@@ -442,16 +916,19 @@ export class ProjectDbtSourcesService extends BaseService {
                 );
             }
             assertProjectDbtSourceName(data.name);
-            const [project, additionalSources] = await Promise.all([
-                this.projectModel.get(projectUuid),
-                this.projectDbtSourcesModel.getSources(projectUuid),
-            ]);
+            const { project } = checks;
+            const additionalSources =
+                await this.projectDbtSourcesModel.getSources(projectUuid, trx);
             if (additionalSources.some((source) => source.name === data.name)) {
                 throw new AlreadyExistsError(
                     `A dbt source named "${data.name}" already exists on this project`,
                 );
             }
-            await this.projectModel.updateDbtSourceName(projectUuid, data.name);
+            await this.projectModel.updateDbtSourceName(
+                projectUuid,
+                data.name,
+                trx,
+            );
             return {
                 projectDbtSourceUuid: identity.dbtSourceUuid,
                 name: data.name,
@@ -465,8 +942,10 @@ export class ProjectDbtSourcesService extends BaseService {
                 ...ProjectDbtSourcesService.gitIdentity(project.dbtConnection),
             };
         }
-        const existing =
-            await this.projectDbtSourcesModel.getSource(projectDbtSourceUuid);
+        const existing = await this.projectDbtSourcesModel.getSource(
+            projectDbtSourceUuid,
+            trx,
+        );
         if (existing.projectUuid !== projectUuid) {
             throw new ForbiddenError(
                 'This dbt source does not belong to the project',
@@ -474,20 +953,37 @@ export class ProjectDbtSourcesService extends BaseService {
         }
         if (data.name !== undefined) {
             assertProjectDbtSourceName(data.name);
-            if (data.name === identity.dbtSourceName) {
+            if (
+                !hasNoProjectDbtSource &&
+                data.name === identity.dbtSourceName
+            ) {
                 throw new AlreadyExistsError(
                     `A dbt source named "${identity.dbtSourceName}" already exists on this project`,
                 );
             }
+            if (hasNoProjectDbtSource && data.name !== existing.name)
+                await this.assertNotRemovedFirstSourceName(
+                    projectUuid,
+                    data.name,
+                    identity.dbtSourceName,
+                    writeContext,
+                );
         }
+        if (checks.sourceType) settledValue(checks.sourceType);
+        const isManifestSourceUnderIndividualCompile =
+            data.dbtConnection?.type === DbtProjectType.MANIFEST &&
+            writeContext.individualDbtSourceCompile;
+        if (
+            data.dbtConnection &&
+            isManifestSourceUnderIndividualCompile &&
+            'manifest' in data.dbtConnection &&
+            data.dbtConnection.manifest !== undefined
+        )
+            ProjectDbtSourcesService.assertValidManifest(data.dbtConnection);
         if (data.dbtConnection) {
-            await this.assertSupportedSourceType(
-                account,
-                organizationUuid,
-                data.dbtConnection.type,
+            ProjectDbtSourcesService.assertLightdashYamlSupported(
+                data.dbtConnection,
             );
-        }
-        if (data.dbtConnection) {
             ProjectDbtSourcesService.validateGithubPersonalAccessToken(
                 data.dbtConnection,
             );
@@ -495,36 +991,32 @@ export class ProjectDbtSourcesService extends BaseService {
                 data.dbtConnection,
             );
         }
-        const boundSource = data.warehouseLocation
-            ? (
-                  await this.projectDbtSourcesModel.getSourcesWithBindings(
-                      projectUuid,
-                  )
-              ).find(
-                  (source) =>
-                      source.projectDbtSourceUuid === projectDbtSourceUuid,
-              )
-            : null;
-        const warehouseLocation = await this.resolveWarehouseLocation(
-            projectUuid,
-            data.warehouseLocation,
-            boundSource?.warehouseConnectionUuid ?? null,
-        );
+        const warehouseLocation = settledValue(checks.warehouseLocation);
         // The edit form receives the connection with secrets stripped; restore
         // any the user did not re-enter from the stored connection.
-        const mergedDbtConnection =
+        const mergedSecretsConnection =
             data.dbtConnection && existing.dbtConnection
-                ? ProjectModel.mergeMissingDbtConfigSecrets(
+                ? ProjectDbtSourcesService.mergeStoredSourceSecrets(
                       data.dbtConnection,
                       existing.dbtConnection,
                   )
                 : data.dbtConnection;
+        const mergedDbtConnection =
+            mergedSecretsConnection &&
+            existing.dbtConnection &&
+            isManifestSourceUnderIndividualCompile
+                ? ProjectDbtSourcesService.keepStoredManifest(
+                      mergedSecretsConnection,
+                      existing.dbtConnection,
+                  )
+                : mergedSecretsConnection;
         const dbtConnection = mergedDbtConnection
             ? await this.resolveGithubInstallationForSave(
-                  ProjectDbtSourcesService.requireBitbucketCredentials(
+                  ProjectDbtSourcesService.requireSourceCredentials(
                       mergedDbtConnection,
                   ),
                   organizationUuid,
+                  trx,
               )
             : undefined;
         const updated = await this.projectDbtSourcesModel.updateSource(
@@ -534,6 +1026,7 @@ export class ProjectDbtSourcesService extends BaseService {
                 dbtConnection,
                 warehouseLocation,
             },
+            trx,
         );
         return ProjectDbtSourcesService.toSummary(updated);
     }
@@ -548,16 +1041,61 @@ export class ProjectDbtSourcesService extends BaseService {
             projectUuid,
             'manage',
         );
-        const source =
-            await this.projectDbtSourcesModel.getSource(projectDbtSourceUuid);
+        if (
+            await this.isIndividualDbtSourceCompileEnabled(
+                account,
+                organizationUuid,
+            )
+        ) {
+            const project = await this.projectModel.get(projectUuid);
+            await this.projectModel.runInDbtSourceWriteLock(
+                projectUuid,
+                (trx) =>
+                    this.removeDbtSource(
+                        account,
+                        organizationUuid,
+                        project,
+                        projectDbtSourceUuid,
+                        trx,
+                    ),
+            );
+            return;
+        }
+        await this.projectModel.runInDbtSourceWriteLock(projectUuid, (trx) =>
+            this.deleteSourceInWriteOrder(
+                account,
+                organizationUuid,
+                projectUuid,
+                projectDbtSourceUuid,
+                trx,
+            ),
+        );
+    }
+
+    private async deleteSourceInWriteOrder(
+        account: Account,
+        organizationUuid: string,
+        projectUuid: string,
+        projectDbtSourceUuid: string,
+        trx: Knex,
+    ): Promise<void> {
+        const source = await this.projectDbtSourcesModel.getSource(
+            projectDbtSourceUuid,
+            trx,
+        );
         if (source.projectUuid !== projectUuid) {
             throw new ForbiddenError(
                 'This dbt source does not belong to the project',
             );
         }
-        const sources =
-            await this.projectDbtSourcesModel.getSources(projectUuid);
-        await this.projectDbtSourcesModel.deleteSource(projectDbtSourceUuid);
+        const sources = await this.projectDbtSourcesModel.getSources(
+            projectUuid,
+            trx,
+        );
+        await this.projectDbtSourcesModel.deleteSource(
+            projectDbtSourceUuid,
+            trx,
+        );
         this.analytics.track({
             event: 'dbt_source_removed',
             userId: account.user?.id,
@@ -565,6 +1103,69 @@ export class ProjectDbtSourcesService extends BaseService {
                 organizationId: organizationUuid,
                 projectId: projectUuid,
                 dbtSourceCount: sources.length,
+                dbtSourceId: projectDbtSourceUuid,
+                isFirstSource: false,
+            },
+        });
+    }
+
+    private async removeDbtSource(
+        account: Account,
+        organizationUuid: string,
+        project: Project,
+        projectDbtSourceUuid: string,
+        trx: Knex,
+    ): Promise<void> {
+        const { projectUuid } = project;
+        const dbtConnectionType = await this.projectModel.getDbtConnectionType(
+            projectUuid,
+            trx,
+        );
+        const identity = await this.projectModel.getDbtSourceIdentity(
+            projectUuid,
+            trx,
+        );
+        const sources = await this.projectDbtSourcesModel.getSources(
+            projectUuid,
+            trx,
+        );
+        const hasProjectDbtSource = dbtConnectionType !== DbtProjectType.NONE;
+        const isProjectDbtSource =
+            hasProjectDbtSource &&
+            projectDbtSourceUuid === identity.dbtSourceUuid;
+        if (isProjectDbtSource) {
+            if (project.upstreamProjectUuid) {
+                throw new ParameterError(
+                    'The first dbt source of a preview project cannot be removed',
+                );
+            }
+        } else {
+            const source = await this.projectDbtSourcesModel.getSource(
+                projectDbtSourceUuid,
+                trx,
+            );
+            if (source.projectUuid !== projectUuid) {
+                throw new ForbiddenError(
+                    'This dbt source does not belong to the project',
+                );
+            }
+        }
+        await this.projectModel.removeDbtSourceAndItsExplores(
+            projectUuid,
+            projectDbtSourceUuid,
+            isProjectDbtSource ? 'project' : 'additional',
+            trx,
+        );
+        this.analytics.track({
+            event: 'dbt_source_removed',
+            userId: account.user?.id,
+            properties: {
+                organizationId: organizationUuid,
+                projectId: projectUuid,
+                dbtSourceCount:
+                    sources.length + (hasProjectDbtSource ? 1 : 0) - 1,
+                dbtSourceId: projectDbtSourceUuid,
+                isFirstSource: isProjectDbtSource,
             },
         });
     }

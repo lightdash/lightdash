@@ -22,6 +22,12 @@ vi.mock('../common/GithubIntegration/hooks/useGithubIntegration', () => ({
     useGitHubRepositories: () => ({ data: [{ fullName: 'org/native' }] }),
 }));
 
+const individualDbtSourceCompileEnabled = vi.hoisted(() => vi.fn(() => false));
+
+vi.mock('../../hooks/useIndividualDbtSourceCompileEnabled', () => ({
+    useIndividualDbtSourceCompileEnabled: individualDbtSourceCompileEnabled,
+}));
+
 const submit = vi.fn();
 const warehouse = {
     type: WarehouseTypes.POSTGRES as const,
@@ -37,10 +43,12 @@ const FormHarness = ({
     disabled = false,
     isDbtSource = false,
     bitbucket = false,
+    hideSemanticLayerFormat = false,
 }: {
     disabled?: boolean;
     isDbtSource?: boolean;
     bitbucket?: boolean;
+    hideSemanticLayerFormat?: boolean;
 }) => {
     const form = useForm({
         initialValues: {
@@ -65,7 +73,10 @@ const FormHarness = ({
     });
     return (
         <MemoryRouter>
-            <ProjectFormProvider isDbtSource={isDbtSource}>
+            <ProjectFormProvider
+                isDbtSource={isDbtSource}
+                hideSemanticLayerFormat={hideSemanticLayerFormat}
+            >
                 <FormProvider form={form}>
                     <form onSubmit={form.onSubmit(submit)}>
                         <DbtSettingsForm disabled={disabled} />
@@ -78,7 +89,10 @@ const FormHarness = ({
 };
 
 describe('native GitHub connection form', () => {
-    beforeEach(() => vi.clearAllMocks());
+    beforeEach(() => {
+        vi.clearAllMocks();
+        individualDbtSourceCompileEnabled.mockReturnValue(false);
+    });
 
     it.each([false, true])(
         'switches the build format while preserving Git and warehouse values (Bitbucket: %s)',
@@ -149,6 +163,55 @@ describe('native GitHub connection form', () => {
         },
     );
 
+    it.each([false, true])(
+        'lets an additional source be Lightdash YAML when sources compile individually (Bitbucket: %s)',
+        async (bitbucket) => {
+            individualDbtSourceCompileEnabled.mockReturnValue(true);
+            const user = userEvent.setup();
+            renderWithProviders(
+                <FormHarness isDbtSource bitbucket={bitbucket} />,
+            );
+            await user.click(
+                screen.getByLabelText('Semantic layer format', {
+                    selector: 'input',
+                }),
+            );
+            await user.click(
+                screen.getByRole('option', { name: 'Native Lightdash YAML' }),
+            );
+            expect(
+                screen.queryByLabelText('Target name'),
+            ).not.toBeInTheDocument();
+            await user.click(screen.getByRole('button', { name: 'Submit' }));
+            expect(submit).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    dbt: expect.objectContaining({
+                        semanticLayer: 'lightdash',
+                        repository: 'org/native',
+                    }),
+                }),
+                expect.anything(),
+            );
+        },
+    );
+
+    it.each([false, true])(
+        'hides the format when it was chosen before the form (Bitbucket: %s)',
+        (bitbucket) => {
+            individualDbtSourceCompileEnabled.mockReturnValue(true);
+            renderWithProviders(
+                <FormHarness
+                    isDbtSource
+                    hideSemanticLayerFormat
+                    bitbucket={bitbucket}
+                />,
+            );
+            expect(
+                screen.queryByLabelText('Semantic layer format'),
+            ).not.toBeInTheDocument();
+        },
+    );
+
     it('does not fetch the GitHub install outside the onboarding repo step', () => {
         renderWithProviders(<FormHarness bitbucket />);
         expect(useGithubConfig).toHaveBeenCalled();
@@ -159,7 +222,10 @@ describe('native GitHub connection form', () => {
 });
 
 describe('additional dbt source type', () => {
-    beforeEach(() => vi.clearAllMocks());
+    beforeEach(() => {
+        vi.clearAllMocks();
+        individualDbtSourceCompileEnabled.mockReturnValue(false);
+    });
 
     const apiTokenInput = () =>
         screen.getByLabelText(/^API Token/, { selector: 'input' });
@@ -172,6 +238,35 @@ describe('additional dbt source type', () => {
             screen.getAllByRole('option').map((option) => option.textContent),
         ).toEqual(['Github', 'BitBucket']);
     });
+
+    it.each([
+        { localDbtEnabled: true, local: ['dbt local server'] },
+        { localDbtEnabled: false, local: [] },
+    ])(
+        'offers every place when sources compile individually (local dbt allowed: $localDbtEnabled)',
+        async ({ localDbtEnabled, local }) => {
+            individualDbtSourceCompileEnabled.mockReturnValue(true);
+            const user = userEvent.setup();
+            renderWithProviders(<FormHarness isDbtSource />, {
+                health: { localDbtEnabled },
+            });
+            await user.click(
+                screen.getByLabelText(/^Type/, { selector: 'input' }),
+            );
+            expect(
+                screen
+                    .getAllByRole('option')
+                    .map((option) => option.textContent),
+            ).toEqual([
+                'Github',
+                'BitBucket',
+                'GitLab',
+                'Azure DevOps',
+                'dbt cloud',
+                ...local,
+            ]);
+        },
+    );
 
     it('asks for an API token when a new source switches to Bitbucket', async () => {
         const user = userEvent.setup();

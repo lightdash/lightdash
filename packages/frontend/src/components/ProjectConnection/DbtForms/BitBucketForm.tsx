@@ -1,19 +1,20 @@
 import { DbtProjectType } from '@lightdash/common';
 import { TextInput, Text, Anchor, PasswordInput, Select } from '@mantine/core';
 import React, { type FC } from 'react';
+import { useIndividualDbtSourceCompileEnabled } from '../../../hooks/useIndividualDbtSourceCompileEnabled';
 import { CollapsibleFields, GitLocationSummary } from '../CollapsibleFields';
 import { useFormContext } from '../formContext';
 import DbtVersionSelect from '../Inputs/DbtVersion';
 import { useProjectFormContext } from '../useProjectFormContext';
 import { bitbucketDefaultValues } from './defaultValues';
+import { useRequireSecrets } from './useRequireSecrets';
 
 const BitBucketForm: FC<{ disabled: boolean }> = ({ disabled }) => {
-    const { savedProject, isDbtSource, progressive } = useProjectFormContext();
+    const { isDbtSource, progressive, hideSemanticLayerFormat } =
+        useProjectFormContext();
     const form = useFormContext();
-    const savedType = isDbtSource
-        ? form.getInitialValues().dbt.type
-        : savedProject?.dbtConnection.type;
-    const requireSecrets: boolean = savedType !== DbtProjectType.BITBUCKET;
+    const sourcesCanBeLightdashYaml = useIndividualDbtSourceCompileEnabled();
+    const requireSecrets = useRequireSecrets(DbtProjectType.BITBUCKET);
     const isNative =
         form.values.dbt.type === DbtProjectType.BITBUCKET &&
         form.values.dbt.semanticLayer === 'lightdash';
@@ -125,40 +126,45 @@ const BitBucketForm: FC<{ disabled: boolean }> = ({ disabled }) => {
     );
     return (
         <>
-            {!isDbtSource && (
-                <Select
-                    label="Semantic layer format"
-                    description="Native Lightdash YAML uses Bitbucket Cloud (bitbucket.org)."
-                    name="dbt.semanticLayer"
-                    value={isNative ? 'lightdash' : 'dbt'}
-                    allowDeselect={false}
-                    disabled={disabled}
-                    data={[
-                        { value: 'dbt', label: 'dbt' },
-                        { value: 'lightdash', label: 'Native Lightdash YAML' },
-                    ]}
-                    onChange={(value) => {
-                        if (
-                            (value !== 'dbt' && value !== 'lightdash') ||
-                            form.values.dbt.type !== DbtProjectType.BITBUCKET
-                        ) {
-                            return;
-                        }
-                        form.setFieldValue('dbt', {
-                            ...form.values.dbt,
-                            semanticLayer: value,
-                            ...(value === 'lightdash'
-                                ? {
-                                      target: undefined,
-                                      selector: undefined,
-                                      environment: undefined,
-                                      host_domain: 'bitbucket.org',
-                                  }
-                                : {}),
-                        });
-                    }}
-                />
-            )}
+            {(!isDbtSource || sourcesCanBeLightdashYaml) &&
+                !hideSemanticLayerFormat && (
+                    <Select
+                        label="Semantic layer format"
+                        description="Native Lightdash YAML uses Bitbucket Cloud (bitbucket.org)."
+                        name="dbt.semanticLayer"
+                        value={isNative ? 'lightdash' : 'dbt'}
+                        allowDeselect={false}
+                        disabled={disabled}
+                        data={[
+                            { value: 'dbt', label: 'dbt' },
+                            {
+                                value: 'lightdash',
+                                label: 'Native Lightdash YAML',
+                            },
+                        ]}
+                        onChange={(value) => {
+                            if (
+                                (value !== 'dbt' && value !== 'lightdash') ||
+                                form.values.dbt.type !==
+                                    DbtProjectType.BITBUCKET
+                            ) {
+                                return;
+                            }
+                            form.setFieldValue('dbt', {
+                                ...form.values.dbt,
+                                semanticLayer: value,
+                                ...(value === 'lightdash'
+                                    ? {
+                                          target: undefined,
+                                          selector: undefined,
+                                          environment: undefined,
+                                          host_domain: 'bitbucket.org',
+                                      }
+                                    : {}),
+                            });
+                        }}
+                    />
+                )}
             <TextInput
                 name="dbt.username"
                 {...form.getInputProps('dbt.username')}

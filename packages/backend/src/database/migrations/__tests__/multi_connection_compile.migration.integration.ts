@@ -8,6 +8,7 @@ import {
     DeploySessionStatus,
     DimensionType,
     ExploreType,
+    FeatureFlags,
     FieldType,
     getCatalogMissingEntries,
     getDeferredExploreName,
@@ -49,6 +50,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { type LightdashAnalytics } from '../../../analytics/LightdashAnalytics';
 import { fromSession } from '../../../auth/account/account';
 import { defaultSessionUser } from '../../../auth/account/account.mock';
 import { lightdashConfig } from '../../../config/lightdashConfig';
@@ -826,7 +828,12 @@ describe('Multi-connection compile on the real schema', () => {
         },
     );
 
-    describe('entry points', () => {
+    const flagModes = [
+        { flag: 'individual-dbt-source-compile off', enabled: false },
+        { flag: 'individual-dbt-source-compile on', enabled: true },
+    ];
+
+    describe.each(flagModes)('entry points, $flag', (flagMode) => {
         type PrimaryBuild = {
             adapter: DbtManifestProjectAdapter;
             connection: ScopedWarehouseConnection;
@@ -874,6 +881,7 @@ describe('Multi-connection compile on the real schema', () => {
             projectUuid: string,
             dbtProjectDir: string | undefined,
             manifest: DbtManifest,
+            analytics?: LightdashAnalytics,
         ): Promise<PrimaryBuild> => {
             const warehouseCredentials = postgresWarehouse(ORIGINAL_DB);
             const connection: ScopedWarehouseConnection = {
@@ -906,6 +914,7 @@ describe('Multi-connection compile on the real schema', () => {
                     cachedWarehouse: cachedWarehouse as never,
                     dbtVersion: SupportedDbtVersions.V1_8,
                     dbtProjectDir,
+                    analytics,
                 }),
                 connection,
                 lease: { ...connection, release: async () => {} },
@@ -944,9 +953,16 @@ describe('Multi-connection compile on the real schema', () => {
                     database,
                 }),
                 featureFlagModel: {
-                    get: async () => ({
+                    get: async ({
+                        featureFlagId,
+                    }: {
+                        featureFlagId: string;
+                    }) => ({
                         id: 'flag',
-                        enabled: true,
+                        enabled:
+                            featureFlagId !==
+                                FeatureFlags.IndividualDbtSourceCompile ||
+                            flagMode.enabled,
                     }),
                 },
                 catalogModel: {
@@ -963,6 +979,7 @@ describe('Multi-connection compile on the real schema', () => {
                     replaceYamlTags: async () => ({
                         yamlTagsToCreateOrUpdate: [],
                     }),
+                    getYamlTags: async () => [],
                 },
                 projectParametersModel: {
                     replace: async () => {},
@@ -976,6 +993,7 @@ describe('Multi-connection compile on the real schema', () => {
                         projectUuid,
                         options.dbtProjectDir,
                         primaryManifestOf(options),
+                        analytics as unknown as LightdashAnalytics,
                     );
                     try {
                         return await fn(primary);
@@ -1016,6 +1034,10 @@ describe('Multi-connection compile on the real schema', () => {
                                 },
                             };
                         },
+                        getLightdashProjectConfig: async () => ({
+                            spotlight: { default_visibility: 'show' },
+                        }),
+                        getProjectContext: async () => [],
                         releaseDisk: async () => {},
                         destroy: async () => {},
                     };
@@ -5257,6 +5279,7 @@ Sources in this project: Core models, marketing, finance.`,
                     'warehouse_connection_uuid',
                 )
                 .where('project_uuid', projectUuid)
+                .where('is_primary', false)
                 .orderBy('precedence');
 
         test('the preview source copy of a single upstream writes the rows of the main copy', async () => {
@@ -8919,6 +8942,9 @@ Sources in this project: Core models, marketing, finance.`,
                         get: async () => ({ id: 'flag', enabled: false }),
                     },
                 } as never),
+                featureFlagModel: {
+                    get: async () => ({ id: 'flag', enabled: false }),
+                },
                 analytics: bindingAnalytics,
             });
 

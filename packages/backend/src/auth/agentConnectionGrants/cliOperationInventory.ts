@@ -175,13 +175,13 @@ export const CLI_GRANT_OPERATION_INVENTORY: readonly CliGrantOperationInventoryE
             'UserController.getAuthenticatedUser',
         ]),
         external(
-            'analytics/analytics.ts:637',
+            'analytics/analytics.ts:639',
             'POST',
             "'https://analytics.lightdash.com/v1/track'",
             'External fetch or API transport delegates authorization to the inventoried Lightdash caller.',
         ),
         external(
-            'analytics/analytics.ts:666',
+            'analytics/analytics.ts:668',
             'POST',
             "'https://analytics.lightdash.com/v1/identify'",
             'External fetch or API transport delegates authorization to the inventoried Lightdash caller.',
@@ -298,19 +298,19 @@ export const CLI_GRANT_OPERATION_INVENTORY: readonly CliGrantOperationInventoryE
             ['SqlRunnerController.getTableFields'],
         ),
         allowed(
-            'handlers/dbt/refresh.ts:21',
+            'handlers/dbt/refresh.ts:22',
             'GET',
             '`/api/v1/projects/${projectUuid}`',
             ['ProjectController.getProject'],
         ),
         allowed(
-            'handlers/dbt/refresh.ts:28',
+            'handlers/dbt/refresh.ts:29',
             'POST',
             '`/api/v1/projects/${projectUuid}/refresh`',
             ['ProjectController.refresh'],
         ),
         refused(
-            'handlers/dbt/refresh.ts:35',
+            'handlers/dbt/refresh.ts:36',
             'GET',
             '`/api/v1/jobs/${jobUuid}`',
             ['jobsRouter GET /:jobUuid'],
@@ -931,7 +931,7 @@ export const CLI_GRANT_OPERATION_INVENTORY: readonly CliGrantOperationInventoryE
             'Slug renaming needs reviewed selectors for every supported content type; v1 refuses it.',
         ),
         allowed(
-            'handlers/sourceSelection.ts:32',
+            'handlers/sourceSelection.ts:33',
             'GET',
             '`/api/v1/projects/${projectUuid}/dbt-sources`',
             ['ProjectDbtSourcesController.listProjectDbtSources'],

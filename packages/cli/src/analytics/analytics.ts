@@ -183,6 +183,8 @@ type CliRefreshCompleted = BaseTrack & {
         executionId: string;
         projectId: string;
         durationMs: number;
+        outcome: 'success' | 'skipped_sources' | 'failed';
+        skippedSourceCount: number;
     };
 };
 type CliRefreshError = BaseTrack & {

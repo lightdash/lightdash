@@ -6,6 +6,7 @@ import {
     assertUnreachable,
     AthenaAuthenticationType,
     BigqueryAuthenticationType,
+    boundExploreName,
     CompiledTable,
     ConflictError,
     convertOrganizationRoleToProjectRole,
@@ -35,6 +36,7 @@ import {
     getPersonSignIn,
     GroupType,
     IdContentMapping,
+    InlineErrorType,
     isExploreError,
     isUserManagedExplore,
     LiveExploreSwitchedOffError,
@@ -81,6 +83,8 @@ import {
     type ConnectionRoute,
     type CreateBigqueryCredentials,
     type PersonSignIn,
+    type PlainExploreNameOwners,
+    type PrefixedExploreNames,
     type SignInSubject,
     type StoredSignInSubject,
     type SummaryExplore,
@@ -277,6 +281,7 @@ import {
     type CachedExploreSource,
     type CachedSourceCatalog,
 } from './cachedExploreSource';
+import { carriedExploreSources, type SavedExplores } from './carriedExplores';
 import { copyComposerChartsToPreview } from './copyComposerChartsToPreview';
 import {
     allocateStagedExploreNames,
@@ -284,7 +289,15 @@ import {
     type ExploreNaming,
 } from './exploreNameAllocation';
 import { validateExplorePublication } from './explorePublication';
+import {
+    keepExploresJoiningFailedSources,
+    writeKeptExploreWarnings,
+} from './exploresJoiningFailedSources';
 import { normalizeStoredDbtConnection } from './normalizeStoredDbtConnection';
+import {
+    planPlainExploreNameOwners,
+    planPrefixedExploreNames,
+} from './plainExploreNameOwners';
 import { omitProjectUuid, replaceProjectUuid } from './previewContent';
 import Transaction = Knex.Transaction;
 
@@ -332,6 +345,12 @@ export type StagedExploreWriteCheck = (
     saveUuid: string,
 ) => Promise<void>;
 
+export type DeploySourcePresence =
+    | 'first_source_with_dbt_connection'
+    | 'first_source_without_dbt_connection'
+    | 'other_source'
+    | 'missing';
+
 export type ProjectModelArguments = {
     database: Knex;
     lightdashConfig: LightdashConfig;
@@ -340,7 +359,8 @@ export type ProjectModelArguments = {
     boltSearchService?: BoltSearchService;
 };
 
-const CACHED_EXPLORES_PG_LOCK_NAMESPACE = 1;
+export const CACHED_EXPLORES_PG_LOCK_NAMESPACE = 1;
+const DBT_SOURCE_WRITES_PG_LOCK_NAMESPACE = 6;
 
 type CachedWarehouseCredentials = {
     credentials: CreateWarehouseCredentials;
@@ -601,6 +621,27 @@ export class ProjectModel {
                 organization.organization_id,
             ]);
             return callback();
+        });
+    }
+
+    private static async inTransaction<T>(
+        database: Knex,
+        work: (trx: Knex.Transaction) => Promise<T>,
+    ): Promise<T> {
+        if (database.isTransaction) return work(database as Knex.Transaction);
+        return database.transaction(work);
+    }
+
+    async runInDbtSourceWriteLock<T>(
+        projectUuid: string,
+        callback: (trx: Knex.Transaction) => Promise<T>,
+    ): Promise<T> {
+        return this.database.transaction(async (trx) => {
+            await trx.raw(
+                `SELECT pg_advisory_xact_lock(${DBT_SOURCE_WRITES_PG_LOCK_NAMESPACE}, project_id) FROM ?? WHERE project_uuid = ?`,
+                [ProjectTableName, projectUuid],
+            );
+            return callback(trx);
         });
     }
 
@@ -908,11 +949,111 @@ export class ProjectModel {
         );
     }
 
-    async getDbtSourceIdentity(projectUuid: string): Promise<{
+    async getPlainPrimaryExploreModelNames(
+        projectUuid: string,
+    ): Promise<ReadonlySet<string> | null> {
+        const allocations = await this.database('explore_name_allocations')
+            .where('project_uuid', projectUuid)
+            .select('name', 'source_key', 'model_name', 'is_reserved');
+        const isPlainPrimaryName = allocations.every(
+            (allocation) =>
+                !allocation.is_reserved &&
+                allocation.source_key === 'primary' &&
+                allocation.name === boundExploreName(allocation.model_name),
+        );
+        return isPlainPrimaryName
+            ? new Set(allocations.map(({ model_name }) => model_name))
+            : null;
+    }
+
+    async hasPrimaryExploreNameAllocations(
+        projectUuid: string,
+        database: Knex = this.database,
+    ): Promise<boolean> {
+        return (
+            (await database('explore_name_allocations')
+                .where('project_uuid', projectUuid)
+                .where('source_key', 'primary')
+                .where('is_reserved', false)
+                .select('name')
+                .first()) !== undefined
+        );
+    }
+
+    async getPrefixedExploreNames(
+        projectUuid: string,
+        primarySourceUuid: string,
+        sources: readonly { projectDbtSourceUuid: string; name: string }[],
+    ): Promise<PrefixedExploreNames> {
+        const allocations = await this.database('explore_name_allocations')
+            .where('project_uuid', projectUuid)
+            .where('is_reserved', false)
+            .select('name', 'source_key', 'model_name', 'is_reserved');
+        return planPrefixedExploreNames({
+            primarySourceUuid,
+            sources,
+            allocations,
+        });
+    }
+
+    async getPlainExploreNameOwners(
+        projectUuid: string,
+        primarySourceUuid: string,
+        sources: readonly { projectDbtSourceUuid: string; name: string }[],
+    ): Promise<PlainExploreNameOwners> {
+        const allocations = await this.database('explore_name_allocations')
+            .where('project_uuid', projectUuid)
+            .select('name', 'source_key', 'model_name', 'is_reserved');
+        const cachedExplores = await this.database(CachedExploreTableName)
+            .where('project_uuid', projectUuid)
+            .select<
+                {
+                    name: string;
+                    source_uuid: string | null;
+                    model_name: string | null;
+                    type: string | null;
+                    is_name_collision: boolean;
+                }[]
+            >(
+                'name',
+                this.database.raw(
+                    `COALESCE(explore->'dbtModelIdentity'->>'sourceUuid', explore->'tables'->(explore->>'baseTable')->>'dbtSourceUuid', explore->>'dbtSourceUuid') AS source_uuid`,
+                ),
+                this.database.raw(
+                    `COALESCE(explore->'dbtModelIdentity'->>'modelName', explore->'tables'->(explore->>'baseTable')->>'originalName') AS model_name`,
+                ),
+                this.database.raw(`explore->>'type' AS type`),
+                this.database.raw(
+                    `COALESCE(explore->'errors' @> ?::jsonb, FALSE) AS is_name_collision`,
+                    [
+                        JSON.stringify([
+                            { type: InlineErrorType.EXPLORE_NAME_COLLISION },
+                        ]),
+                    ],
+                ),
+            );
+        return planPlainExploreNameOwners({
+            primarySourceUuid,
+            sources,
+            allocations,
+            cachedExplores: cachedExplores.map((row) => ({
+                name: row.name,
+                sourceUuid: row.source_uuid,
+                modelName: row.model_name,
+                type: row.type,
+                isNameCollision: row.is_name_collision,
+            })),
+        });
+    }
+
+    async getDbtSourceIdentity(
+        projectUuid: string,
+        database: Knex = this.database,
+    ): Promise<{
         dbtSourceUuid: string;
         dbtSourceName: string;
     }> {
-        const [project] = await this.database(ProjectTableName)
+        const [project] = await database(ProjectTableName)
             .select('project_uuid', 'dbt_source_uuid', 'dbt_source_name')
             .where('project_uuid', projectUuid);
 
@@ -928,18 +1069,64 @@ export class ProjectModel {
         };
     }
 
+    async getDbtConnectionType(
+        projectUuid: string,
+        database: Knex = this.database,
+    ): Promise<DbtProjectType | null> {
+        const project = await database(ProjectTableName)
+            .select('dbt_connection_type')
+            .where('project_uuid', projectUuid)
+            .first();
+        if (!project) {
+            throw new NotFoundError(
+                `Cannot find project with id: ${projectUuid}`,
+            );
+        }
+        return project.dbt_connection_type;
+    }
+
+    async getPrimaryDbtSourceBinding(
+        projectUuid: string,
+    ): Promise<string | null> {
+        const row = await this.database(ProjectDbtSourcesTableName)
+            .innerJoin('warehouse_connections', function onBoundConnection() {
+                this.on(
+                    'warehouse_connections.project_uuid',
+                    `${ProjectDbtSourcesTableName}.project_uuid`,
+                ).andOn(
+                    'warehouse_connections.warehouse_connection_uuid',
+                    `${ProjectDbtSourcesTableName}.warehouse_connection_uuid`,
+                );
+            })
+            .select<{ warehouse_connection_uuid: string }[]>(
+                'warehouse_connections.warehouse_connection_uuid',
+            )
+            .where(`${ProjectDbtSourcesTableName}.project_uuid`, projectUuid)
+            .where(`${ProjectDbtSourcesTableName}.is_primary`, true)
+            .where('warehouse_connections.is_original', false)
+            .first();
+        return row?.warehouse_connection_uuid ?? null;
+    }
+
     async updateDbtSourceName(
         projectUuid: string,
         dbtSourceName: string,
+        database: Knex = this.database,
     ): Promise<void> {
-        const updatedProjects = await this.database(ProjectTableName)
-            .where('project_uuid', projectUuid)
-            .update({ dbt_source_name: dbtSourceName })
-            .returning('project_uuid');
+        await ProjectModel.inTransaction(database, async (trx) => {
+            const updatedProjects = await trx(ProjectTableName)
+                .where('project_uuid', projectUuid)
+                .update({ dbt_source_name: dbtSourceName })
+                .returning('project_uuid');
 
-        if (updatedProjects.length === 0) {
-            throw new NotFoundError('Project not found');
-        }
+            if (updatedProjects.length === 0) {
+                throw new NotFoundError('Project not found');
+            }
+            await trx(ProjectDbtSourcesTableName)
+                .where('project_uuid', projectUuid)
+                .where('is_primary', true)
+                .update({ name: dbtSourceName, updated_at: new Date() });
+        });
     }
 
     async getAllByOrganizationUuid(
@@ -2015,6 +2202,12 @@ export class ProjectModel {
                 throw new UnexpectedServerError('Could not update project.');
             }
             const [project] = projects;
+            await ProjectModel.syncPrimaryDbtSourceConnection(
+                trx,
+                projectUuid,
+                data.dbtConnection.type,
+                encryptedCredentials,
+            );
 
             const extra = await trx('warehouse_connections')
                 .where('project_uuid', projectUuid)
@@ -4157,7 +4350,8 @@ export class ProjectModel {
                 .first(),
             database(ProjectDbtSourcesTableName)
                 .select('project_dbt_source_uuid')
-                .where('project_uuid', projectUuid),
+                .where('project_uuid', projectUuid)
+                .where('is_primary', false),
             database(DbtSourceRefCatalogsTableName)
                 .select<CachedSourceCatalog[]>(
                     {
@@ -4181,20 +4375,25 @@ export class ProjectModel {
                         "explore->'tables'->COALESCE(explore->>'baseTable', name)->>'dbtPackageName' AS ??",
                         ['packageName'],
                     ),
+                    database.raw("explore->'errors' IS NOT NULL AS ??", [
+                        'isError',
+                    ]),
                 )
                 .where('project_uuid', projectUuid)
                 .whereRaw("NOT (COALESCE(explore->>'type', '') = ANY(?))", [
                     [...USER_MANAGED_EXPLORE_TYPES],
                 ]),
         ]);
+        const projectDbtSourceUuid = project?.dbt_source_uuid ?? projectUuid;
         return cachedExploreSourcesForSources(
             explores,
             packages,
             [
-                project?.dbt_source_uuid ?? projectUuid,
+                projectDbtSourceUuid,
                 ...sources.map((source) => source.project_dbt_source_uuid),
             ],
             dbtSourceUuids,
+            projectDbtSourceUuid,
         );
     }
 
@@ -4227,13 +4426,136 @@ export class ProjectModel {
         ).length;
     }
 
+    async removeDbtSourceAndItsExplores(
+        projectUuid: string,
+        dbtSourceUuid: string,
+        source: 'project' | 'additional',
+        database: Knex = this.database,
+    ): Promise<void> {
+        const noDbtConnection =
+            source === 'project' ? this.encryptNoDbtConnection() : null;
+        await ProjectModel.inTransaction(database, (trx) =>
+            ProjectModel.removeDbtSourceInTransaction(
+                trx,
+                projectUuid,
+                dbtSourceUuid,
+                noDbtConnection,
+            ),
+        );
+    }
+
+    private static async syncPrimaryDbtSourceConnection(
+        trx: Transaction,
+        projectUuid: string,
+        dbtConnectionType: DbtProjectType,
+        encryptedDbtConnection: Buffer,
+    ): Promise<void> {
+        const primarySource = trx(ProjectDbtSourcesTableName)
+            .where('project_uuid', projectUuid)
+            .where('is_primary', true);
+        if (dbtConnectionType === DbtProjectType.NONE) {
+            await primarySource.delete();
+            return;
+        }
+        await primarySource.update({
+            dbt_connection_type: dbtConnectionType,
+            dbt_connection: encryptedDbtConnection,
+            updated_at: new Date(),
+        });
+    }
+
+    private encryptNoDbtConnection(): Buffer {
+        try {
+            return this.encryptionUtil.encrypt(
+                JSON.stringify({ type: DbtProjectType.NONE }),
+            );
+        } catch (e) {
+            throw new UnexpectedServerError('Could not save credentials.');
+        }
+    }
+
+    private static async removeDbtSourceInTransaction(
+        trx: Transaction,
+        projectUuid: string,
+        dbtSourceUuid: string,
+        noDbtConnection: Buffer | null,
+    ): Promise<void> {
+        const compileLock = await trx.raw<{
+            rows: { locked: boolean }[];
+        }>(
+            `SELECT pg_try_advisory_xact_lock(${CACHED_EXPLORES_PG_LOCK_NAMESPACE}, project_id) AS locked FROM ?? WHERE project_uuid = ?`,
+            [ProjectTableName, projectUuid],
+        );
+        if (compileLock.rows[0]?.locked === false) {
+            throw new ConflictError(
+                'A compile of this project is running. Try again when it ends.',
+            );
+        }
+        await ProjectModel.lockAndEnsureCachedExplores(trx, projectUuid);
+        const exploreNames = await ProjectModel.cachedExploreNamesForDbtSources(
+            trx,
+            projectUuid,
+            [dbtSourceUuid],
+        );
+        if (noDbtConnection !== null) {
+            const updated = await trx(ProjectTableName)
+                .where('project_uuid', projectUuid)
+                .update({
+                    dbt_connection_type: DbtProjectType.NONE,
+                    dbt_connection: noDbtConnection,
+                });
+            if (updated === 0) {
+                throw new NotFoundError(
+                    `Cannot find project with id: ${projectUuid}`,
+                );
+            }
+            await trx(ProjectDbtSourcesTableName)
+                .where('project_uuid', projectUuid)
+                .where('is_primary', true)
+                .delete();
+        } else {
+            const deleted = await trx(ProjectDbtSourcesTableName)
+                .where('project_uuid', projectUuid)
+                .where('project_dbt_source_uuid', dbtSourceUuid)
+                .where('is_primary', false)
+                .delete();
+            if (deleted === 0) {
+                throw new NotFoundError(
+                    `Cannot find dbt source with id: ${dbtSourceUuid}`,
+                );
+            }
+        }
+        if (exploreNames.length > 0) {
+            await trx(CachedExploreTableName)
+                .where('project_uuid', projectUuid)
+                .whereRaw('name = ANY(?)', [exploreNames])
+                .whereRaw("NOT (COALESCE(explore->>'type', '') = ANY(?))", [
+                    [...USER_MANAGED_EXPLORE_TYPES],
+                ])
+                .delete();
+        }
+        if (noDbtConnection === null) {
+            await trx('explore_name_allocations')
+                .where('project_uuid', projectUuid)
+                .where('source_key', dbtSourceUuid)
+                .delete();
+        }
+        await trx(DbtSourceRefCatalogsTableName)
+            .where('project_uuid', projectUuid)
+            .where('dbt_source_uuid', dbtSourceUuid)
+            .delete();
+        await ProjectMergedManifestsTable(trx)
+            .where('project_uuid', projectUuid)
+            .delete();
+    }
+
     async saveExploreStreamToCache(
         projectUuid: string,
         explores: AsyncIterable<Explore | ExploreError>,
         // Use only statements on the given transaction; no other I/O or connection.
         beforeWrite?: StagedExploreWriteCheck,
         failedDbtSourceUuids: string[] = [],
-    ): Promise<{ cachedExploreUuids: string[] }> {
+    ): Promise<SavedExplores> {
         async function* boundExplores() {
             for await (const explore of explores)
                 yield { explore, warehouseConnectionUuid: null };
@@ -4449,6 +4771,7 @@ export class ProjectModel {
                         },
                     );
                     return {
+                        exploreNames: resultNames,
                         cachedExploreUuids: resultNames.map((name) => {
                             const cachedExploreUuid =
                                 cachedExploreUuidsByName.get(name);
@@ -4513,6 +4836,30 @@ export class ProjectModel {
 
     async getLegacyPrimaryExploreNames(projectUuid: string): Promise<string[]> {
         return getLegacyPrimaryExploreNames(this.database, projectUuid);
+    }
+
+    async getDeploySourcePresence(
+        projectUuid: string,
+        sourceUuid: string,
+        database: Knex = this.database,
+    ): Promise<DeploySourcePresence> {
+        const project = await database(ProjectTableName)
+            .select('dbt_source_uuid', 'dbt_connection_type')
+            .where('project_uuid', projectUuid)
+            .first();
+        if (!project) return 'missing';
+        if (sourceUuid === (project.dbt_source_uuid ?? projectUuid)) {
+            return project.dbt_connection_type === DbtProjectType.NONE
+                ? 'first_source_without_dbt_connection'
+                : 'first_source_with_dbt_connection';
+        }
+        const source = await database(ProjectDbtSourcesTableName)
+            .select('project_dbt_source_uuid')
+            .where('project_uuid', projectUuid)
+            .where('project_dbt_source_uuid', sourceUuid)
+            .where('is_primary', false)
+            .first();
+        return source ? 'other_source' : 'missing';
     }
 
     async assertSourceDeployOwnership(
@@ -4610,6 +4957,7 @@ export class ProjectModel {
             const extraSources = await trx(ProjectDbtSourcesTableName)
                 .select('name', 'project_dbt_source_uuid')
                 .where('project_uuid', projectUuid)
+                .where('is_primary', false)
                 .orderBy('precedence', 'asc')
                 .orderBy('name', 'asc');
             const sourceNames = new Map([
@@ -4654,7 +5002,7 @@ export class ProjectModel {
         // Use only statements on the given transaction; no other I/O or connection.
         beforeWrite?: StagedExploreWriteCheck,
         naming?: ExploreNaming,
-    ): Promise<{ cachedExploreUuids: string[] }> {
+    ): Promise<SavedExplores> {
         return wrapSentryTransaction(
             'ProjectModel.saveMultiConnectionExplores',
             {},
@@ -4729,6 +5077,8 @@ export class ProjectModel {
                         promotedRows,
                         managedNames,
                         carriedNames,
+                        carriedExplores,
+                        keptJoiningExplores,
                         namedExplores,
                         namingWarnings,
                     } = await this.database.transaction(async (trx) => {
@@ -4784,6 +5134,56 @@ export class ProjectModel {
                                 ),
                             );
                         }
+                        const keptJoining =
+                            named && naming?.failedSources?.length
+                                ? await keepExploresJoiningFailedSources(
+                                      trx,
+                                      projectUuid,
+                                      saveUuid,
+                                      named.explores,
+                                      naming.failedSources,
+                                      stagedBindings,
+                                      new Date(),
+                                  )
+                                : null;
+                        if (named && keptJoining?.refusedExplores.length) {
+                            const refusedByName = new Map(
+                                keptJoining.refusedExplores.map((explore) => [
+                                    explore.name,
+                                    explore,
+                                ]),
+                            );
+                            named.explores.splice(
+                                0,
+                                named.explores.length,
+                                ...named.explores.map(
+                                    (explore) =>
+                                        refusedByName.get(explore.name) ??
+                                        explore,
+                                ),
+                            );
+                        }
+                        if (named && keptJoining?.stagedNames.length) {
+                            const dropped = new Set(keptJoining.stagedNames);
+                            const remaining = named.explores.filter(
+                                (explore) => !dropped.has(explore.name),
+                            );
+                            named.explores.splice(
+                                0,
+                                named.explores.length,
+                                ...remaining,
+                            );
+                            stagedNameOrder.splice(
+                                0,
+                                stagedNameOrder.length,
+                                ...stagedNameOrder.filter(
+                                    (name) => !dropped.has(name),
+                                ),
+                            );
+                            dropped.forEach((name) =>
+                                stagedBindings.delete(name),
+                            );
+                        }
                         const carriedResult =
                             await ProjectModel.stageCarriedExplores(
                                 trx,
@@ -4792,6 +5192,15 @@ export class ProjectModel {
                                 carry,
                                 named?.activeSourceUuids,
                                 [...carriedSources.keys()],
+                                keptJoining?.carriedNames,
+                            );
+                        if (keptJoining?.keptExplores.length)
+                            await writeKeptExploreWarnings(
+                                trx,
+                                projectUuid,
+                                saveUuid,
+                                keptJoining.keptExplores,
+                                carriedResult,
                             );
                         const managedResult = await trx.raw<{
                             rows: { name: string }[];
@@ -4920,13 +5329,24 @@ export class ProjectModel {
                                 ({ name }) => name,
                             ),
                             carriedNames: carriedResult,
+                            carriedExplores: carriedExploreSources(
+                                carriedResult,
+                                lockedStagedRows,
+                            ),
+                            keptJoiningExplores: keptJoining?.kept ?? [],
                             namedExplores: named?.explores ?? [],
-                            namingWarnings: named?.warnings ?? [],
+                            namingWarnings: [
+                                ...(named?.warnings ?? []),
+                                ...(keptJoining?.warnings ?? []),
+                            ],
                         };
                     });
                     if (naming) {
                         naming.warnings.push(...namingWarnings);
-                        naming.onPublished?.(namedExplores);
+                        naming.onPublished?.(namedExplores, {
+                            carriedExplores,
+                            keptJoiningExplores,
+                        });
                     }
                     markCompilePublished();
 
@@ -4953,6 +5373,9 @@ export class ProjectModel {
                         `dbt.compile.saveMultiConnectionExplores projectUuid=${projectUuid} explores=${cachedExploreUuidsByName.size} carried=${carriedNames.length}`,
                     );
                     return {
+                        exploreNames: resultNames,
+                        carriedExplores,
+                        keptJoiningExplores,
                         cachedExploreUuids: resultNames.map((name) => {
                             const cachedExploreUuid =
                                 cachedExploreUuidsByName.get(name);
@@ -4987,6 +5410,7 @@ export class ProjectModel {
         carry: MultiConnectionCarry,
         activeSourceUuids?: string[],
         failedSourceNames: string[] = [],
+        keptExploreNames: string[] = [],
     ): Promise<string[]> {
         const carriedQuery = trx(CachedExploreTableName)
             .select(
@@ -5015,7 +5439,8 @@ export class ProjectModel {
             case 'connections':
                 if (
                     carry.warehouseConnectionUuids.length === 0 &&
-                    !carry.dbtSourceUuids?.length
+                    !carry.dbtSourceUuids?.length &&
+                    keptExploreNames.length === 0
                 )
                     return [];
                 void carriedQuery.where((query) => {
@@ -5025,6 +5450,8 @@ export class ProjectModel {
                     );
                     if (carry.dbtSourceUuids?.length)
                         query.orWhereIn('name', failedSourceNames);
+                    if (keptExploreNames.length > 0)
+                        query.orWhereIn('name', keptExploreNames);
                 });
                 break;
             case 'dbtSources':
@@ -6396,7 +6823,7 @@ export class ProjectModel {
             sourceUuid ===
             (await this.getDbtSourceIdentity(projectUuid)).dbtSourceUuid
         ) {
-            return null;
+            return this.getPrimaryDbtSourceBinding(projectUuid);
         }
         const source = await this.database('project_dbt_sources')
             .select<{
@@ -6404,6 +6831,7 @@ export class ProjectModel {
             }>('warehouse_connection_uuid')
             .where('project_uuid', projectUuid)
             .where('project_dbt_source_uuid', sourceUuid)
+            .where('is_primary', false)
             .first();
         if (!source)
             throw new ParameterError(

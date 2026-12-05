@@ -63,6 +63,7 @@ export type DbtNode = {
     lightdash_source_name?: string;
     lightdash_model_inventory_complete?: boolean;
     lightdash_source_uuid?: string;
+    lightdash_yaml_model?: boolean;
 };
 export type DbtRawModelNode = Omit<
     CompiledModelNode,
@@ -85,7 +86,11 @@ export type DbtRawModelNode = Omit<
     lightdash_source_name?: string;
     lightdash_model_inventory_complete?: boolean;
     lightdash_source_uuid?: string;
+    lightdash_yaml_model?: boolean;
 };
+export const isLightdashYamlModelNode = (
+    node: Pick<DbtNode, 'lightdash_yaml_model'>,
+): boolean => node.lightdash_yaml_model === true;
 export type DbtModelNode = DbtRawModelNode & {
     database: string;
     /** Why the warehouse would not report nested column shapes for this model's table; set only when the model documents dotted columns. */

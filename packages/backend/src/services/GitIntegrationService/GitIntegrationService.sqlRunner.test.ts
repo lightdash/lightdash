@@ -135,6 +135,7 @@ const setup = (dbtConnection: DbtProjectConfig = connection) => {
         githubAppService: {
             getValidUserToken: vi.fn().mockResolvedValue(undefined),
         } as unknown as GithubAppService,
+        featureFlagModel: { get: vi.fn() },
     });
     const create = () =>
         service.createPullRequestFromSql(
