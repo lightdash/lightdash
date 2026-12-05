@@ -1319,6 +1319,31 @@ describe('DbtSourcesPanel with a source that the Lightdash CLI deploys', () => {
         },
     );
 
+    it('keeps an invalid name out of the deploy command of a new CLI source', async () => {
+        routeApi(() => []);
+        const user = userEvent.setup();
+        renderPanel();
+
+        const newRow = await startAddingCli(user, 'dbt');
+        const name = within(newRow).getByLabelText(/^Name/);
+        await typeInto(user, name, 'scout-qa-cli');
+        await user.tab();
+
+        expect(
+            await within(newRow).findByText(
+                'Use only letters, numbers, and underscores',
+            ),
+        ).toBeInTheDocument();
+        expect(deployCommandIn(newRow)).toBe(
+            'lightdash deploy --source <name>',
+        );
+
+        await typeInto(user, name, 'cli_models');
+        expect(deployCommandIn(newRow)).toBe(
+            'lightdash deploy --source cli_models',
+        );
+    });
+
     it('shows a terminal icon and no compile status on a CLI source row', async () => {
         routeApi(() => [cliSummary('cli-uuid', 'cli_models')]);
         activeJobState.activeJob = {
