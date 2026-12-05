@@ -55,6 +55,14 @@ describe('getLiveSqlTables', () => {
         ['SELECT a FROM analytics.events', []],
         ['SELECT a FROM events', []],
         ['SELECT a FROM {{ not sql }}', []],
+        [
+            'SELECT a FROM live.events WHERE b = ${lightdash.parameters.b}',
+            ['events'],
+        ],
+        [
+            'SELECT a FROM live.events WHERE b IN (${ld.attributes.team})',
+            ['events'],
+        ],
     ])('%s reads %j', async (sql, tables) => {
         expect(await getLiveSqlTables(sql)).toEqual(tables);
     });

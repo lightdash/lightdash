@@ -11802,6 +11802,13 @@ export class AsyncQueryService extends ProjectService {
             }
         }
 
+        // Combine default parameter values with request parameters first
+        const combinedParameters = await this.combineParameters(
+            projectUuid,
+            undefined,
+            parameters,
+        );
+
         // `FROM live.<table>` on a live source runs as that source's live query, not on the warehouse
         const liveExploreName =
             authority.kind === 'request'
@@ -11822,14 +11829,22 @@ export class AsyncQueryService extends ProjectService {
                         querySurface,
                         invalidateCache,
                         limit,
-                        parameters: parameters ?? {},
+                        parameters: combinedParameters,
                         userAttributeOverrides,
                         intrinsicUserAttributeOverrides,
                     });
                 return liveResult;
             }
+            const { resolvedSql, parameterReferences } =
+                await this.resolveLiveSqlReferences({
+                    account,
+                    sql,
+                    parameters: combinedParameters,
+                    userAttributeOverrides,
+                    intrinsicUserAttributeOverrides,
+                });
             const { metricQuery, ...liveSql } = await compileLiveSql({
-                sql,
+                sql: resolvedSql,
                 // Compiled against what this user can see, so a refusal names no hidden field
                 explore: (
                     await this.getExploreWithUserAccessControls(
@@ -11858,8 +11873,14 @@ export class AsyncQueryService extends ProjectService {
             return {
                 queryUuid: result.queryUuid,
                 cacheMetadata: result.cacheMetadata,
-                parameterReferences: [],
-                usedParametersValues: {},
+                parameterReferences,
+                usedParametersValues: Object.fromEntries(
+                    parameterReferences.flatMap((name) =>
+                        Object.hasOwn(combinedParameters, name)
+                            ? [[name, combinedParameters[name]]]
+                            : [],
+                    ),
+                ),
                 resolvedTimezone: null,
             };
         }
@@ -11876,13 +11897,6 @@ export class AsyncQueryService extends ProjectService {
                 'A SQL query can name a connection only in a project with multiple connections',
             );
         }
-
-        // Combine default parameter values with request parameters first
-        const combinedParameters = await this.combineParameters(
-            projectUuid,
-            undefined,
-            parameters,
-        );
 
         const {
             warehouseCredentials,
@@ -13471,6 +13485,63 @@ export class AsyncQueryService extends ProjectService {
      * filters, parameters) runs over the user's SQL as its CTE, and the whole
      * runs as SQL on a live table does. Callers authorize the chart first.
      */
+    /**
+     * SQL on a live table with its user attribute and parameter references
+     * replaced by their values, as DuckDB quotes them. `userSql` replaces
+     * only the user attributes, for a chart's composer to replace the
+     * parameters itself. Refuses when a parameter has no value.
+     */
+    private async resolveLiveSqlReferences({
+        account,
+        sql,
+        parameters,
+        userAttributeOverrides,
+        intrinsicUserAttributeOverrides,
+    }: {
+        account: Account;
+        sql: string;
+        parameters: ParametersValuesMap;
+        userAttributeOverrides?: UserAttributeValueMap;
+        intrinsicUserAttributeOverrides?: IntrinsicUserAttributes | null;
+    }) {
+        const { userAttributes, intrinsicUserAttributes } =
+            applyUserAccessControlOverrides(
+                await this.getUserAttributes({ account }),
+                { userAttributeOverrides, intrinsicUserAttributeOverrides },
+            );
+        const sqlBuilder = warehouseSqlBuilderFromType(
+            SupportedDbtAdapter.DUCKDB,
+        );
+        const userSql = replaceUserAttributesAsStrings(
+            sql,
+            intrinsicUserAttributes,
+            userAttributes,
+            withValuesMarkedAsData(sqlBuilder),
+            { noWrap: true },
+        );
+        const { replacedSql, references, missingReferences } =
+            safeReplaceParametersWithSqlBuilder(
+                userSql,
+                parameters,
+                sqlBuilder,
+            );
+        if (missingReferences.size > 0) {
+            const missing = Array.from(missingReferences);
+            throw new ParameterError(
+                `Missing values for SQL parameter(s): ${missing.join(', ')}`,
+                { missingReferences: missing },
+            );
+        }
+        return {
+            sqlBuilder,
+            userSql,
+            resolvedSql: unmarkBraces(replacedSql),
+            parameterReferences: Array.from(references),
+            userAttributes,
+            intrinsicUserAttributes,
+        };
+    }
+
     private async executeLiveSqlChartQuery({
         account,
         projectUuid,
@@ -13513,7 +13584,7 @@ export class AsyncQueryService extends ProjectService {
             appliedDashboardFilters: DashboardFilters | undefined;
         }
     > {
-        const [{ explore }, accountUserAttributes] = await Promise.all([
+        const [{ explore }, references] = await Promise.all([
             // Compiled against what this user can see, so a refusal names no hidden field
             this.getExploreWithUserAccessControls(
                 account,
@@ -13523,38 +13594,23 @@ export class AsyncQueryService extends ProjectService {
                 true,
                 userAttributeOverrides,
             ),
-            this.getUserAttributes({ account }),
-        ]);
-        const { userAttributes, intrinsicUserAttributes } =
-            applyUserAccessControlOverrides(accountUserAttributes, {
+            this.resolveLiveSqlReferences({
+                account,
+                sql,
+                parameters,
                 userAttributeOverrides,
                 intrinsicUserAttributeOverrides,
-            });
-        const sqlBuilder = warehouseSqlBuilderFromType(
-            SupportedDbtAdapter.DUCKDB,
-        );
-        const userSql = replaceUserAttributesAsStrings(
-            sql,
-            intrinsicUserAttributes,
+            }),
+        ]);
+        const {
+            sqlBuilder,
+            userSql,
+            resolvedSql,
             userAttributes,
-            withValuesMarkedAsData(sqlBuilder),
-            { noWrap: true },
-        );
-        const { replacedSql, missingReferences } =
-            safeReplaceParametersWithSqlBuilder(
-                userSql,
-                parameters,
-                sqlBuilder,
-            );
-        if (missingReferences.size > 0) {
-            const missing = Array.from(missingReferences);
-            throw new ParameterError(
-                `Missing values for SQL parameter(s): ${missing.join(', ')}`,
-                { missingReferences: missing },
-            );
-        }
+            intrinsicUserAttributes,
+        } = references;
         const columns = await describeLiveSql({
-            sql: unmarkBraces(replacedSql),
+            sql: resolvedSql,
             explore,
         });
         const composer = new SqlQueryComposer(

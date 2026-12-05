@@ -57,7 +57,9 @@ const findLiveTables = (node: unknown): string[] => {
 export const getLiveSqlTables = async (sql: string): Promise<string[]> => {
     if (!LIVE_SCHEMA_PATTERN.test(sql)) return [];
     try {
-        return [...new Set(findLiveTables(await parseLql(sql)))];
+        // Parameter and user attribute references are values, which change no table it reads
+        const tree = await parseLql(sql.replace(/\$\{[^}]*\}/g, 'NULL'));
+        return [...new Set(findLiveTables(tree))];
     } catch (e) {
         if (e instanceof LqlSyntaxError) return [];
         throw e;

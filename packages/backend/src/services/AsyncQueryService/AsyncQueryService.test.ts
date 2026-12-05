@@ -15108,6 +15108,42 @@ describe('AsyncQueryService', () => {
                     ...extra,
                 });
 
+            it('replaces a parameter with its project default, and still reads the live table', async () => {
+                const { service, executeAsyncMetricQuery, prepareSql } =
+                    setup(events);
+                vi.spyOn(service, 'combineParameters').mockResolvedValue({
+                    browser: 'Chrome',
+                });
+                vi.spyOn(service, 'getUserAttributes').mockResolvedValue({
+                    userAttributes: {},
+                    intrinsicUserAttributes: {},
+                });
+
+                const result = await run(
+                    service,
+                    `SELECT ${events.name}_event, ${events.name}_event_count FROM live.${events.name} WHERE ${events.name}_browser = \${lightdash.parameters.browser} GROUP BY ${events.name}_event`,
+                );
+
+                expect(prepareSql).not.toHaveBeenCalled();
+                expect(result).toMatchObject({
+                    parameterReferences: ['browser'],
+                    usedParametersValues: { browser: 'Chrome' },
+                });
+                expect(
+                    executeAsyncMetricQuery.mock.calls[0][0].metricQuery
+                        .filters,
+                ).toMatchObject({
+                    dimensions: {
+                        and: [
+                            {
+                                target: { fieldId: `${events.name}_browser` },
+                                values: ['Chrome'],
+                            },
+                        ],
+                    },
+                });
+            });
+
             it('runs FROM live.<table> as a live query, not on the warehouse', async () => {
                 const { service, executeAsyncMetricQuery, prepareSql } =
                     setup(events);
