@@ -1,6 +1,7 @@
 import {
     assertUnreachable,
     FilterOperator,
+    getItemMap,
     ParameterError,
     QuerySourceType,
     UnexpectedServerError,
@@ -333,26 +334,43 @@ const toDependentFetchNode = (
               ]
             : [];
     const existing = metricQuery.filters.dimensions;
+    const compiled = compileLiveMetricQuery({
+        explore: dependent.explore,
+        metricQuery: {
+            ...metricQuery,
+            filters: {
+                ...metricQuery.filters,
+                dimensions: {
+                    id: `${dependent.nodeId}_filters`,
+                    and: existing ? [existing, ...keyRules] : keyRules,
+                },
+            },
+        },
+        timezone: dependent.timezone,
+        now: dependent.now,
+        readsEveryRow: true,
+    });
+    // The local step filters only the rows it regroups, not a joined table's
+    if (compiled.localFilters.length > 0) {
+        throw refuseLiveQuery(
+            'live_source.refused.join',
+            `"${dependent.title}" can't be filtered on ${compiled.localFilters
+                .map(({ target }) => {
+                    const item = getItemMap(dependent.explore)[target.fieldId];
+                    return item && 'label' in item
+                        ? item.label
+                        : target.fieldId;
+                })
+                .join(
+                    ', ',
+                )} when it's joined. Remove the filter or query it on its own.`,
+        );
+    }
     return toLiveFetchNode({
         nodeId: dependent.nodeId,
         title: dependent.title,
         connectionUuid: dependent.connectionUuid,
-        compiled: compileLiveMetricQuery({
-            explore: dependent.explore,
-            metricQuery: {
-                ...metricQuery,
-                filters: {
-                    ...metricQuery.filters,
-                    dimensions: {
-                        id: `${dependent.nodeId}_filters`,
-                        and: existing ? [existing, ...keyRules] : keyRules,
-                    },
-                },
-            },
-            timezone: dependent.timezone,
-            now: dependent.now,
-            readsEveryRow: true,
-        }),
+        compiled,
         needsEveryRow: true,
         narrowBy: dependent.narrowBy,
     });

@@ -523,15 +523,32 @@ export const compilePylonQuery = ({
             ),
     ];
     const { localSorts, ...sort } = toSort(kind, metricQuery.sorts, apiName);
+    // The rows also carry the fields the local step filters on
+    const readFieldIds = [
+        ...new Set([
+            ...metricQuery.dimensions,
+            ...localFilters.map(({ target }) => target.fieldId),
+        ]),
+    ];
     const request: PylonRequest = {
         kind,
         ...(type !== undefined ? { type } : {}),
         filters,
-        columns: metricQuery.dimensions.map(apiName),
+        columns: readFieldIds.map(apiName),
         ...(Object.keys(customFieldTypes).length > 0
             ? { customFieldTypes }
             : {}),
         ...sort,
     };
-    return { query: JSON.stringify(request), localSorts, localFilters };
+    return {
+        query: JSON.stringify(request),
+        localSorts,
+        localFilters,
+        fieldIdsByColumn: Object.fromEntries(
+            [...readFieldIds, ...metricQuery.metrics].map((fieldId) => [
+                apiName(fieldId),
+                fieldId,
+            ]),
+        ),
+    };
 };
