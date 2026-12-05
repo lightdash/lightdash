@@ -169,11 +169,18 @@ import { runLiveRequest } from '../../../services/QuerySourceService/live/query/
 import { LIVE_RATE_LIMIT_DEADLINES_MS } from '../../../services/QuerySourceService/live/rateLimitDeadlines';
 import { getLiveIntegration } from '../../../services/QuerySourceService/live/registry';
 import { type LiveRateLimits } from '../../../services/QuerySourceService/live/spec/types';
+import { type StorageCopies } from '../../../services/QuerySourceService/live/storage/copy';
+import { createStorageRuntime } from '../../../services/QuerySourceService/live/storage/runtime';
 import {
     getLiveSourceTestCheck,
     getLiveSourceTestRequest,
 } from '../../../services/QuerySourceService/live/testCheck';
-import { type LiveAccessRule } from '../../../services/QuerySourceService/live/types';
+import {
+    type LiveAccessRule,
+    type LiveIntegration,
+    type LiveRuntime,
+    type LiveStorageRuntime,
+} from '../../../services/QuerySourceService/live/types';
 import type { SpacePermissionService } from '../../../services/SpaceService/SpacePermissionService';
 import { checkUserAttributesAccess } from '../../../services/UserAttributesService/UserAttributeUtils';
 import type { EncryptionUtil } from '../../../utils/EncryptionUtil/EncryptionUtil';
@@ -307,6 +314,8 @@ export type LiveSourceServiceArguments = {
         FeatureFlagModel,
         'get' | 'getDisabledLiveIntegrations'
     >;
+    /** Copies of storage sources' files; absent, storage sources can't query. */
+    storageCopies?: StorageCopies;
 };
 
 export type PostHogRegion = keyof typeof POSTHOG_REGION_ORIGINS;
@@ -456,6 +465,8 @@ export class LiveSourceService extends BaseService {
 
     private readonly featureFlagModel: LiveSourceServiceArguments['featureFlagModel'];
 
+    private readonly storageCopies: StorageCopies | undefined;
+
     constructor(args: LiveSourceServiceArguments) {
         super();
         this.allowedPrivateHostCidrs = args.allowedPrivateHostCidrs;
@@ -489,6 +500,7 @@ export class LiveSourceService extends BaseService {
         this.userAttributesModel = args.userAttributesModel;
         this.savedChartModel = args.savedChartModel;
         this.featureFlagModel = args.featureFlagModel;
+        this.storageCopies = args.storageCopies;
     }
 
     private assertCanManage(
@@ -840,7 +852,11 @@ export class LiveSourceService extends BaseService {
             connectionUuid,
         );
         await this.externalConnectionModel.softDelete(connectionUuid);
-        await this.deleteLiveSourceExplores(projectUuid, connectionUuid);
+        await this.deleteLiveSourceExplores(
+            projectUuid,
+            connectionUuid,
+            existing.apiSource,
+        );
         this.trackLiveSourceLifecycle(account, 'deleted', existing);
     }
 
@@ -1130,15 +1146,27 @@ export class LiveSourceService extends BaseService {
         );
     }
 
-    /** Drops a deleted source's explores. */
+    /** Drops a deleted source's explores, and its file copies if it reads files. */
     async deleteLiveSourceExplores(
         projectUuid: string,
         connectionUuid: string,
+        apiSource: ExternalConnectionApiSource | null | undefined,
     ): Promise<void> {
         await this.projectModel.deleteApiSourceExplores(
             projectUuid,
             connectionUuid,
         );
+        if (apiSource && getLiveIntegration(apiSource.connector).storage) {
+            // The source is gone either way: copies left behind are
+            // pending delete, so cleanup retries them
+            await this.storageCopies
+                ?.deleteSource({ projectUuid, sourceUuid: connectionUuid })
+                .catch((error) =>
+                    this.logger.warn(
+                        `Failed to delete the file copies of live source ${connectionUuid}: ${getErrorMessage(error)}`,
+                    ),
+                );
+        }
     }
 
     /**
@@ -4129,12 +4157,60 @@ export class LiveSourceService extends BaseService {
                 },
             );
         };
+        const runtime = createLiveRuntime(integration, apiSource, send);
         return {
             integration,
             settings: apiSource,
-            runtime: createLiveRuntime(integration, apiSource, send),
+            runtime: integration.storage
+                ? {
+                      ...runtime,
+                      storage: this.createStorageRuntime(
+                          connection,
+                          integration,
+                          apiSource,
+                          runtime,
+                      ),
+                  }
+                : runtime,
             usage,
         };
+    }
+
+    /**
+     * A storage source's runtime: SQL over its tables, read from copies of
+     * its files at their current versions, each version checked at most
+     * once per the source's cache window.
+     */
+    private createStorageRuntime(
+        connection: ExternalConnection,
+        integration: LiveIntegration,
+        apiSource: ExternalConnectionApiSource,
+        runtime: LiveRuntime,
+    ): LiveStorageRuntime | undefined {
+        const { storage } = integration;
+        const copies = this.storageCopies;
+        if (!storage || !copies) return undefined;
+        return createStorageRuntime({
+            storage,
+            client: storage.system.connect({ settings: apiSource, runtime }),
+            copies,
+            source: {
+                organizationUuid: connection.organizationUuid,
+                projectUuid: connection.projectUuid,
+                sourceUuid: connection.externalConnectionUuid,
+                versionTtlSeconds: getLiveSourceCacheTtlSeconds(
+                    apiSource.connector,
+                    connection.cacheTtlSeconds,
+                ),
+            },
+            loadTables: async () =>
+                getLiveSourceCatalog(
+                    apiSource.connector,
+                    await this.liveSourceModel.getLiveSourceFieldState(
+                        connection.externalConnectionUuid,
+                    ),
+                ).tables,
+        });
     }
 
     private static isPostHogRegion(region: string): region is PostHogRegion {

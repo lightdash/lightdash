@@ -63,6 +63,7 @@ import { ExternalConnectionModel } from './models/ExternalConnectionModel';
 import { ExternalSourceModel } from './models/ExternalSourceModel';
 import { HomepageRecommendedActionSkipsModel } from './models/HomepageRecommendedActionSkipsModel';
 import { LiveSourceModel } from './models/LiveSourceModel';
+import { LiveSourceStorageCopyModel } from './models/LiveSourceStorageCopyModel';
 import { ManagedAgentModel } from './models/ManagedAgentModel';
 import { McpToolCallModel } from './models/McpToolCallModel';
 import { MobilePushNotificationModel } from './models/MobilePushNotificationModel';
@@ -131,6 +132,7 @@ import { EnterpriseInstanceBrandService } from './services/InstanceBrandService/
 import { EnterpriseLicenseService } from './services/LicenseService/LicenseService';
 import { LiveSourceCoderService } from './services/LiveSourceCoderService/LiveSourceCoderService';
 import { LiveSourceService } from './services/LiveSourceService/LiveSourceService';
+import { createLiveStorageCopies } from './services/LiveSourceService/liveStorageCopies';
 import { ManagedAgentService } from './services/ManagedAgentService/ManagedAgentService';
 import { McpService } from './services/McpService/McpService';
 import { MobilePushNotificationReconciler } from './services/MobilePushNotificationService/MobilePushNotificationReconciler';
@@ -1315,6 +1317,10 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                         }),
                     lightdashConfig: context.lightdashConfig,
                     prometheusMetrics,
+                    storageCopies: createLiveStorageCopies({
+                        model: models.getLiveSourceStorageCopyModel<LiveSourceStorageCopyModel>(),
+                        lightdashConfig: context.lightdashConfig,
+                    }),
                 }),
             externalConnectionService: ({ models, context, repository }) =>
                 new ExternalConnectionService({
@@ -1924,6 +1930,8 @@ export async function getEnterpriseAppArguments(): Promise<EnterpriseAppArgument
                     database,
                     encryptionUtil: utils.getEncryptionUtil(),
                 }),
+            liveSourceStorageCopyModel: ({ database }) =>
+                new LiveSourceStorageCopyModel({ database }),
             projectHomepageModel: ({ database }) =>
                 new ProjectHomepageModel({ database }),
             homepageRecommendedActionSkipsModel: ({ database }) =>
