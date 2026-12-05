@@ -232,6 +232,54 @@ const compiled = (
 describe('DbtSourceSetProjectAdapter', () => {
     const sources = [finance, shared, jaffle];
 
+    it('groups a large source without copying its growing model list', async () => {
+        const names = Array.from(
+            { length: 128 },
+            (_, index) => `orders_${index}`,
+        );
+        const largeSource: SourceManifest = {
+            name: 'large',
+            precedence: 0,
+            dbtSourceUuid: 'large-source-uuid',
+            manifest: manifest(
+                'large',
+                names.map((name) => model('large', name)),
+            ),
+        };
+        const { args } = adapterArgs([largeSource]);
+        const adapter = new DbtSourceSetProjectAdapter({
+            ...args,
+            sources: [largeSource],
+        });
+        const mapSet = vi.spyOn(Map.prototype, 'set');
+        const assemble = async () => {
+            try {
+                const stream = await adapter.prepareExploreStream();
+                const modelLists = new Set(
+                    mapSet.mock.calls.flatMap(([key, value]) =>
+                        key === largeSource.dbtSourceUuid &&
+                        Array.isArray(value)
+                            ? [value]
+                            : [],
+                    ),
+                );
+                const copiedReferences = [...modelLists]
+                    .slice(0, -1)
+                    .reduce((count, list) => count + list.length, 0);
+                return { stream, copiedReferences };
+            } finally {
+                mapSet.mockRestore();
+            }
+        };
+        const { stream, copiedReferences } = await assemble();
+        const explores: (Explore | ExploreError)[] = [];
+        for await (const explore of stream) explores.push(explore);
+
+        expect(explores.filter(isExploreError)).toEqual([]);
+        expect(explores.map(({ name }) => name)).toEqual(names);
+        expect(copiedReferences).toBe(0);
+    });
+
     it.each([true, false])(
         'compiles the same explores as the merged manifest with deferred naming %s',
         async (deferExploreNaming) => {

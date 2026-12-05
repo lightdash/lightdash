@@ -1,4 +1,7 @@
-import { type LightdashProjectConfig } from '@lightdash/common';
+import {
+    loadLightdashProjectConfig,
+    type LightdashProjectConfig,
+} from '@lightdash/common';
 import { type SourceProjectFiles } from '../types';
 import { SourceProjectFilesRegistry } from './sourceProjectFiles';
 
@@ -91,6 +94,43 @@ describe('SourceProjectFilesRegistry with the last saved config', () => {
                 },
             },
             parameters: { shared_param: { label: 'New shared param' } },
+        });
+    });
+
+    it('keeps saved Spotlight categories when the pulled config has an empty Spotlight section', async () => {
+        const registry = new SourceProjectFilesRegistry();
+        registry.register([
+            {
+                name: 'pulled',
+                precedence: 0,
+                dbtSourceUuid: 'pulled-uuid',
+                projectFiles: {
+                    lightdashProjectConfig: await loadLightdashProjectConfig(
+                        'spotlight:\nparameters:\n  region:\n    label: Region\n    allow_custom_values: true\n',
+                    ),
+                    projectContext: [],
+                },
+            },
+        ]);
+        registry.keepLastSavedConfig(lastSavedConfig);
+
+        expect(registry.lightdashProjectConfig().config).toMatchObject({
+            spotlight: lastSavedConfig.spotlight,
+            parameters: { region: { label: 'Region' } },
+        });
+    });
+
+    it('keeps saved parameter names that the current config does not define', () => {
+        const registry = registryWithHealthySource();
+        const parameters = Object.fromEntries([
+            ['constructor', { label: 'Constructor' }],
+            ['toString', { label: 'Display name' }],
+        ]);
+        registry.keepLastSavedConfig({ ...lastSavedConfig, parameters });
+
+        expect(registry.lightdashProjectConfig().config.parameters).toEqual({
+            shared_param: { label: 'New shared param' },
+            ...parameters,
         });
     });
 });

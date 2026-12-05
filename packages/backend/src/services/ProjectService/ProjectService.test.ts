@@ -245,6 +245,7 @@ import { GITHUB_APP_NOT_INSTALLED_MESSAGE } from '../../projectAdapters/githubAu
 import { NativeGitProjectAdapter } from '../../projectAdapters/nativeGitProjectAdapter';
 import * as projectAdapterModule from '../../projectAdapters/projectAdapter';
 import { CompileSecretValues } from '../../projectAdapters/sourceFailureIsolation';
+import { SourceProjectFilesRegistry } from '../../projectAdapters/sourceProjectFiles';
 import { UnbuiltProjectAdapter } from '../../projectAdapters/unbuiltProjectAdapter';
 import {
     CompileInterruptedError,
@@ -11723,6 +11724,140 @@ describe('ProjectService', () => {
             }
         });
     });
+
+    describe.each(['compileProject', 'testAndCompileProject'] as const)(
+        '%s settings from individually compiled sources',
+        (method) => {
+            it.each([false, true])(
+                'replaces empty settings only when all source config was read (saved settings kept: %s)',
+                async (keepsSavedSettings) => {
+                    const saved = {
+                        spotlight: DEFAULT_SPOTLIGHT_CONFIG,
+                        parameters: { region: { label: 'Region' } },
+                        defaults: { pre_aggregate_execution_fallback: false },
+                    };
+                    const projectFiles = new SourceProjectFilesRegistry();
+                    projectFiles.register(
+                        ['orders', 'inventory'].map((name, precedence) => ({
+                            name,
+                            precedence,
+                            dbtSourceUuid: `${name}-uuid`,
+                            projectFiles: {
+                                lightdashProjectConfig: {
+                                    spotlight: DEFAULT_SPOTLIGHT_CONFIG,
+                                },
+                                projectContext: [],
+                            },
+                        })),
+                    );
+                    const adapter = new DbtSourceSetProjectAdapter({
+                        sources: [],
+                        allowNoSources: true,
+                        projectFiles,
+                        warehouseClient: warehouseClientMock,
+                        cachedWarehouse: {
+                            warehouseCatalog: undefined,
+                            onWarehouseCatalogChange: vi.fn(),
+                        },
+                        dbtVersion: SupportedDbtVersions.V1_12,
+                        lastSavedProjectConfig: keepsSavedSettings
+                            ? saved
+                            : undefined,
+                    });
+                    const updateProjectDefaults = vi.fn(async () => undefined);
+                    const configured = getMockedProjectService(
+                        lightdashConfigWithGoogleOAuthMock,
+                        {
+                            projectModel: {
+                                ...projectModel,
+                                getWithSensitiveFields: vi.fn(async () => ({
+                                    ...projectWithSensitiveFields,
+                                    warehouseConnection:
+                                        warehouseClientMock.credentials,
+                                })),
+                                updateProjectDefaults,
+                            } as unknown as ProjectModel,
+                        },
+                    );
+                    const replaceParameters = vi
+                        .spyOn(configured, 'replaceProjectParameters')
+                        .mockResolvedValue();
+                    const internals = configured as unknown as Pick<
+                        ProjectServiceInternals,
+                        'resolveCompileAdapter'
+                    > & {
+                        testProjectAdapter: () => Promise<unknown>;
+                        withCompileAdapter: <T>(
+                            project: string,
+                            caller: SessionUser,
+                            consume: (built: {
+                                adapter: ProjectAdapter;
+                            }) => Promise<T>,
+                        ) => Promise<T>;
+                    };
+                    vi.spyOn(
+                        internals,
+                        'resolveCompileAdapter',
+                    ).mockResolvedValue({ adapter });
+                    vi.spyOn(
+                        internals,
+                        'withCompileAdapter',
+                    ).mockImplementation(async (_project, _caller, consume) =>
+                        consume({ adapter }),
+                    );
+                    vi.spyOn(internals, 'testProjectAdapter').mockResolvedValue(
+                        {
+                            adapter,
+                            lease: { release: vi.fn(async () => undefined) },
+                        },
+                    );
+                    vi.spyOn(
+                        adapter,
+                        'prepareExploreStream',
+                    ).mockImplementation(async () =>
+                        (async function* stream() {
+                            yield validExplore;
+                        })(),
+                    );
+                    const caller = {
+                        ...user,
+                        organizationUuid: 'organizationUuid',
+                        organizationName: 'Organization',
+                        organizationCreatedAt: new Date(),
+                        ability: new Ability<PossibleAbilities>([
+                            { subject: 'Project', action: ['update', 'view'] },
+                            { subject: 'Job', action: ['create'] },
+                            { subject: 'CompileProject', action: ['manage'] },
+                        ]),
+                    };
+                    try {
+                        await configured[method](
+                            caller,
+                            projectUuid,
+                            RequestMethod.WEB_APP,
+                            'project-settings-job',
+                        );
+                        expect.soft(replaceParameters).toHaveBeenCalledWith({
+                            user: caller,
+                            projectUuid,
+                            parameters: keepsSavedSettings
+                                ? saved.parameters
+                                : {},
+                        });
+                        expect
+                            .soft(updateProjectDefaults)
+                            .toHaveBeenCalledWith(
+                                projectUuid,
+                                keepsSavedSettings ? saved.defaults : {},
+                            );
+                    } finally {
+                        vi.restoreAllMocks();
+                        vi.clearAllMocks();
+                    }
+                },
+            );
+        },
+    );
 
     describe.each(['_create', 'testAndCompileProject'] as const)(
         '%s compile lease bookkeeping',

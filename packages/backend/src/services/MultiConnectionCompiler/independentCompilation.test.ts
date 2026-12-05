@@ -1879,6 +1879,43 @@ describe('generation-local source availability', () => {
         });
     });
 
+    it.each(['unassigned', 'failed', 'CLI'])(
+        'publishes the extra manifest when the original connection is %s',
+        async (originalConnection) => {
+            const h = harness({ extraCredentials: postgres });
+            h.plans[0].sources =
+                originalConnection === 'failed'
+                    ? [source('unavailable', 1)]
+                    : [];
+            h.plans[1].sources = [];
+            const { input } = compileInputWithPrimarySource(
+                h,
+                primaryDbtSource('extra'),
+            );
+
+            if (originalConnection === 'CLI') {
+                input.dbtSources.push({
+                    ...source('deployed', 1),
+                    dbtConnection: { type: DbtProjectType.NONE },
+                });
+            }
+            const compilation = await h.compiler.compile(input);
+            const explores = await collect(compilation.exploreStream);
+            await compilation.persistArtifacts();
+
+            expectExploreIdentities(explores, [primaryOrdersIdentity]);
+            expect(h.saveCompileArtifacts).toHaveBeenCalledWith(
+                'project',
+                'extra',
+                expect.objectContaining({ manifest: expect.any(Buffer) }),
+            );
+            expect(h.projectModel.upsertMergedManifest).not.toHaveBeenCalled();
+            expect(h.projectModel.deleteMergedManifest).toHaveBeenCalledTimes(
+                originalConnection === 'unassigned' ? 1 : 0,
+            );
+        },
+    );
+
     it('compiles a rebound primary source in the group of its connection', async () => {
         const h = harness({ extraCredentials: postgres });
         h.plans[1].sources = [];

@@ -90,6 +90,26 @@ describe('mergeLightdashProjectConfigs', () => {
     });
 
     describe('a section that is empty in a config file', () => {
+        it('uses default Spotlight settings when the only contributor has an empty Spotlight section', async () => {
+            const config = await loadLightdashProjectConfig(
+                'spotlight:\nparameters:\n  region:\n    label: Region\n    allow_custom_values: true\n',
+            );
+
+            expect(
+                mergeLightdashProjectConfigs([
+                    { sourceName: 'pulled', config },
+                ]),
+            ).toEqual({
+                config: {
+                    spotlight: DEFAULT_SPOTLIGHT_CONFIG,
+                    parameters: {
+                        region: { label: 'Region', allow_custom_values: true },
+                    },
+                },
+                warnings: [],
+            });
+        });
+
         it.each([
             'spotlight',
             'parameters',
