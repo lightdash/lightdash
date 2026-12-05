@@ -1918,7 +1918,8 @@
                                                         "enum": [
                                                             "string",
                                                             "number",
-                                                            "date"
+                                                            "date",
+                                                            "date_range"
                                                         ],
                                                         "type": "string"
                                                     }

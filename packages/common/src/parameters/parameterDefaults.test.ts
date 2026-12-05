@@ -1,5 +1,6 @@
 import {
     getUnreadableDateDefaults,
+    getUnreadableDateRangeDefaults,
     isRelativeParameterDefault,
     resolveParameterDefault,
 } from './parameterDefaults';
@@ -182,5 +183,37 @@ describe('getUnreadableDateDefaults', () => {
                 },
             }),
         ).toEqual(['d']);
+    });
+});
+
+describe('getUnreadableDateRangeDefaults', () => {
+    it('lists date_range parameters whose default is not a supported date filter', () => {
+        expect(
+            getUnreadableDateRangeDefaults({
+                past: {
+                    label: 'Past',
+                    type: 'date_range',
+                    default: 'inThePast 14 days',
+                },
+                quarter: {
+                    label: 'Quarter',
+                    type: 'date_range',
+                    default: 'inTheCurrent quarter',
+                },
+                noDefault: { label: 'No default', type: 'date_range' },
+                today: { label: 'Today', type: 'date_range', default: 'today' },
+                hours: {
+                    label: 'Hours',
+                    type: 'date_range',
+                    default: 'inThePast 3 hours',
+                },
+                list: {
+                    label: 'List',
+                    type: 'date_range',
+                    default: ['inThePast 14 days'],
+                },
+                date: { label: 'Date', type: 'date', default: 'today' },
+            }),
+        ).toEqual(['today', 'hours', 'list']);
     });
 });

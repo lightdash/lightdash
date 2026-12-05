@@ -5,7 +5,9 @@ import * as yaml from 'js-yaml';
 import { validateParameterNames } from '../compiler/parameters';
 import {
     getUnreadableDateDefaults,
+    getUnreadableDateRangeDefaults,
     unreadableDateDefaultsMessage,
+    unreadableDateRangeDefaultsMessage,
 } from '../parameters/parameterDefaults';
 import lightdashProjectConfigSchema from '../schemas/json/lightdash-project-config-1.0.json';
 import { LightdashProjectConfigError, ParseError } from '../types/errors';
@@ -95,6 +97,16 @@ export const loadLightdashProjectConfig = async (
         // eslint-disable-next-line no-console
         console.warn(
             `lightdash.config.yml: ${unreadableDateDefaultsMessage(unreadableDateDefaults)}`,
+        );
+    }
+
+    const unreadableDateRangeDefaults = getUnreadableDateRangeDefaults(
+        configFile.parameters,
+    );
+    if (unreadableDateRangeDefaults.length > 0) {
+        // eslint-disable-next-line no-console
+        console.warn(
+            `lightdash.config.yml: ${unreadableDateRangeDefaultsMessage(unreadableDateRangeDefaults)}`,
         );
     }
 

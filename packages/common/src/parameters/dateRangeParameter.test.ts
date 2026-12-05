@@ -1,0 +1,198 @@
+import { FilterOperator, UnitOfTime } from '../types/filter';
+import { type DateRangeParameterValue } from '../types/parameters';
+import { WeekDay } from '../utils/timeFrames';
+import { parseDateRangeDefault, resolveDateRange } from './dateRangeParameter';
+
+const resolve = (
+    input: string,
+    now: string,
+    {
+        timezone = 'UTC',
+        startOfWeek = WeekDay.MONDAY,
+    }: { timezone?: string; startOfWeek?: WeekDay } = {},
+) => {
+    const value = parseDateRangeDefault(input);
+    if (!value) throw new Error(`Unparsed: ${input}`);
+    return resolveDateRange(value, {
+        now: new Date(now),
+        timezone,
+        startOfWeek,
+    });
+};
+
+describe('parseDateRangeDefault', () => {
+    it.each<[string, DateRangeParameterValue]>([
+        [
+            'inThePast 14 days',
+            {
+                operator: FilterOperator.IN_THE_PAST,
+                values: [14],
+                settings: { unitOfTime: UnitOfTime.days, completed: false },
+            },
+        ],
+        [
+            'inThePast 3 completed months',
+            {
+                operator: FilterOperator.IN_THE_PAST,
+                values: [3],
+                settings: { unitOfTime: UnitOfTime.months, completed: true },
+            },
+        ],
+        [
+            'inTheNext 2 completed weeks',
+            {
+                operator: FilterOperator.IN_THE_NEXT,
+                values: [2],
+                settings: { unitOfTime: UnitOfTime.weeks, completed: true },
+            },
+        ],
+        [
+            'inTheCurrent quarter',
+            {
+                operator: FilterOperator.IN_THE_CURRENT,
+                values: [1],
+                settings: { unitOfTime: UnitOfTime.quarters },
+            },
+        ],
+        [
+            'between 2024-01-01 and 2024-03-31',
+            {
+                operator: FilterOperator.IN_BETWEEN,
+                values: ['2024-01-01', '2024-03-31'],
+                settings: null,
+            },
+        ],
+        [
+            'between 2024-01-01T00:00:00Z and 2024-03-31T23:59:59Z',
+            {
+                operator: FilterOperator.IN_BETWEEN,
+                values: ['2024-01-01', '2024-03-31'],
+                settings: null,
+            },
+        ],
+    ])('parses "%s"', (input, expected) => {
+        expect(parseDateRangeDefault(input)).toEqual(expected);
+    });
+
+    it.each([
+        'today',
+        '7 days ago',
+        '2024-01-01',
+        '',
+        'inThePast 0 days',
+        'inThePast 1.5 days',
+        'inThePast 3 hours',
+        'inTheCurrent month to date',
+        'notInTheCurrent month',
+        'between 1 and 5',
+        'between 2024-03-01 and 2024-01-01',
+        'between 2023-02-29 and 2023-03-01',
+    ])('rejects "%s"', (input) => {
+        expect(parseDateRangeDefault(input)).toBeNull();
+    });
+});
+
+describe('resolveDateRange', () => {
+    // A Wednesday
+    const now = '2024-05-15T12:00:00Z';
+
+    it.each([
+        ['inThePast 14 days', '2024-05-01', '2024-05-15'],
+        ['inThePast 14 completed days', '2024-05-01', '2024-05-14'],
+        ['inThePast 2 weeks', '2024-05-01', '2024-05-15'],
+        ['inThePast 2 completed weeks', '2024-04-29', '2024-05-12'],
+        ['inThePast 3 months', '2024-02-15', '2024-05-15'],
+        ['inThePast 3 completed months', '2024-02-01', '2024-04-30'],
+        ['inThePast 1 completed quarters', '2024-01-01', '2024-03-31'],
+        ['inThePast 1 completed years', '2023-01-01', '2023-12-31'],
+        ['inTheNext 7 days', '2024-05-15', '2024-05-22'],
+        ['inTheNext 7 completed days', '2024-05-16', '2024-05-22'],
+        ['inTheNext 2 completed weeks', '2024-05-20', '2024-06-02'],
+        ['inTheNext 1 months', '2024-05-15', '2024-06-15'],
+        ['inTheNext 1 completed months', '2024-06-01', '2024-06-30'],
+        ['inTheNext 2 completed quarters', '2024-07-01', '2024-12-31'],
+        ['inTheCurrent week', '2024-05-13', '2024-05-19'],
+        ['inTheCurrent month', '2024-05-01', '2024-05-31'],
+        ['inTheCurrent quarter', '2024-04-01', '2024-06-30'],
+        ['inTheCurrent year', '2024-01-01', '2024-12-31'],
+        ['between 2024-01-01 and 2024-03-31', '2024-01-01', '2024-03-31'],
+    ])('"%s" covers %s to %s', (input, start, end) => {
+        expect(resolve(input, now)).toEqual({ start, end });
+    });
+
+    it('starts weeks on the given day', () => {
+        const options = { startOfWeek: WeekDay.SUNDAY };
+        expect(resolve('inTheCurrent week', now, options)).toEqual({
+            start: '2024-05-12',
+            end: '2024-05-18',
+        });
+        expect(resolve('inThePast 2 completed weeks', now, options)).toEqual({
+            start: '2024-04-28',
+            end: '2024-05-11',
+        });
+    });
+
+    it('crosses year boundaries', () => {
+        // 2024-01-01 is a Monday
+        const newYear = '2024-01-01T08:00:00Z';
+        expect(resolve('inThePast 1 completed months', newYear)).toEqual({
+            start: '2023-12-01',
+            end: '2023-12-31',
+        });
+        expect(resolve('inThePast 1 completed weeks', newYear)).toEqual({
+            start: '2023-12-25',
+            end: '2023-12-31',
+        });
+        expect(
+            resolve('inTheNext 1 completed quarters', '2024-11-20T00:00:00Z'),
+        ).toEqual({ start: '2025-01-01', end: '2025-03-31' });
+    });
+
+    it('clamps to the month end around a leap day', () => {
+        const leapDay = '2024-02-29T12:00:00Z';
+        expect(resolve('inThePast 1 years', leapDay)).toEqual({
+            start: '2023-02-28',
+            end: '2024-02-29',
+        });
+        expect(resolve('inTheCurrent month', leapDay)).toEqual({
+            start: '2024-02-01',
+            end: '2024-02-29',
+        });
+        expect(resolve('inThePast 1 months', '2024-03-31T12:00:00Z')).toEqual({
+            start: '2024-02-29',
+            end: '2024-03-31',
+        });
+    });
+
+    it('takes today in the timezone, not UTC, near midnight', () => {
+        // 23:30 UTC on 15 May is 08:30 on 16 May in Tokyo
+        expect(
+            resolve('inThePast 1 completed days', '2024-05-15T23:30:00Z', {
+                timezone: 'Asia/Tokyo',
+            }),
+        ).toEqual({ start: '2024-05-15', end: '2024-05-15' });
+        // 03:00 UTC on 1 June is still 31 May in Los Angeles
+        expect(
+            resolve('inTheCurrent month', '2024-06-01T03:00:00Z', {
+                timezone: 'America/Los_Angeles',
+            }),
+        ).toEqual({ start: '2024-05-01', end: '2024-05-31' });
+    });
+
+    it('keeps whole days across a DST change', () => {
+        // New York springs forward on 10 March 2024
+        const springForward = { timezone: 'America/New_York' };
+        expect(
+            resolve('inThePast 7 days', '2024-03-10T12:00:00Z', springForward),
+        ).toEqual({ start: '2024-03-03', end: '2024-03-10' });
+        expect(
+            resolve('inTheCurrent week', '2024-03-10T12:00:00Z', springForward),
+        ).toEqual({ start: '2024-03-04', end: '2024-03-10' });
+        // London falls back at 01:00 UTC on 27 October 2024
+        expect(
+            resolve('inTheNext 1 completed days', '2024-10-27T00:30:00Z', {
+                timezone: 'Europe/London',
+            }),
+        ).toEqual({ start: '2024-10-28', end: '2024-10-28' });
+    });
+});
