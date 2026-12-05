@@ -18514,7 +18514,7 @@ const models: TsoaRoute.Models = {
                     ],
                     required: true,
                 },
-                apiName: { dataType: 'string', required: true },
+                column: { dataType: 'string', required: true },
                 name: { dataType: 'string', required: true },
             },
             validators: {},

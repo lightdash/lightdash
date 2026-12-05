@@ -110,7 +110,7 @@ describe('field source', () => {
         const columns = Object.fromEntries(
             listLiveSourceFields({
                 definition: {
-                    ...HYDRA_USERS_EXPLORE,
+                    ...SENTRY_ISSUES_EXPLORE,
                     dimensions: [
                         {
                             name: 'url',
