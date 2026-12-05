@@ -472,6 +472,7 @@ describe('Bitbucket Explorer writeback', () => {
                     ...EXPLORE.tables.table_a,
                     dbtSourceUuid: 'marketing',
                     dbtSourceName: 'Marketing',
+                    ymlPath: 'models/schema.yml',
                 },
             },
         });
@@ -520,6 +521,103 @@ describe('Bitbucket Explorer writeback', () => {
             expect.objectContaining({ repo: 'marketing', base: 'main' }),
         );
     });
+
+    it.each(['preview', 'create'] as const)(
+        'uses native YAML to %s a custom dimension for a Bitbucket source',
+        async (action) => {
+            const { service, sources, projectModel, featureFlagModel } =
+                setup();
+            featureFlagModel.get.mockResolvedValue({
+                id: FeatureFlags.IndividualDbtSourceCompile,
+                enabled: true,
+            });
+            projectModel.findExploreContainingTable.mockResolvedValue({
+                ...EXPLORE,
+                tables: {
+                    ...EXPLORE.tables,
+                    table_a: {
+                        ...EXPLORE.tables.table_a,
+                        dbtSourceUuid: 'marketing',
+                        dbtSourceName: 'Marketing',
+                        ymlPath: 'models/orders.yaml',
+                    },
+                },
+            });
+            sources.getSources.mockResolvedValue([
+                {
+                    name: 'Marketing',
+                    projectDbtSourceUuid: 'marketing',
+                    hasCredentialError: false,
+                    dbtConnection: {
+                        ...config,
+                        repository: 'workspace/marketing',
+                        project_sub_path: 'dbt',
+                        semanticLayer: 'lightdash',
+                    },
+                },
+            ]);
+            projectModel.getExploreFromCache.mockResolvedValue({
+                ymlPath: 'models/orders.yaml',
+            });
+            vi.mocked(BitbucketClient.getFileContent).mockResolvedValue({
+                content: `type: model
+name: table_a
+sql_from: public.table_a
+dimensions:
+  - name: dim_a
+    type: number
+    sql: dim_a
+`,
+                sha: 'base-sha',
+            });
+
+            if (action === 'preview') {
+                const { yaml } = await service.previewCustomDimensions(
+                    fromSession(writebackUser, 'session-cookie'),
+                    'project',
+                    [CUSTOM_DIMENSION],
+                    "'",
+                );
+                expect(yaml).toMatch(/^dimensions:\n\s+- name: amount_size/m);
+                expect(BitbucketClient.createBranch).not.toHaveBeenCalled();
+                expect(
+                    BitbucketClient.createPullRequest,
+                ).not.toHaveBeenCalled();
+            } else {
+                await service.createPullRequest(writebackUser, 'project', "'", {
+                    type: 'customDimensions',
+                    fields: [CUSTOM_DIMENSION],
+                });
+                expect(BitbucketClient.commitFiles).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        repo: 'marketing',
+                        changes: [
+                            {
+                                action: 'upsert',
+                                path: 'dbt/models/orders.yaml',
+                                content:
+                                    expect.stringContaining(
+                                        'name: amount_size',
+                                    ),
+                            },
+                        ],
+                    }),
+                );
+                expect(BitbucketClient.createPullRequest).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                        repo: 'marketing',
+                        body: expect.stringContaining('native Lightdash model'),
+                    }),
+                );
+            }
+            expect(BitbucketClient.getFileContent).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    repo: 'marketing',
+                    fileName: 'dbt/models/orders.yaml',
+                }),
+            );
+        },
+    );
 
     it.each([
         [undefined, 'Only metrics based on a dimension'],

@@ -1004,6 +1004,7 @@ models:
             ...EXPLORE.tables[tableName],
             dbtSourceUuid: sourceUuid,
             dbtSourceName: sourceName,
+            ymlPath: 'path/to/schema.yml',
         });
 
         const exploreOwnedBy = (
@@ -1029,6 +1030,22 @@ models:
 
         const marketing = { uuid: 'marketing-source-uuid', name: 'Marketing' };
         const primary = { uuid: 'primary-source-uuid', name: 'Primary' };
+        const qualifiedTable = 'marketing__table_a';
+        const qualifiedPath = 'models/marketing.yml';
+        const qualifiedExplore = {
+            ...exploreOwnedBy(marketing),
+            name: qualifiedTable,
+            baseTable: qualifiedTable,
+            ymlPath: qualifiedPath,
+            tables: {
+                [qualifiedTable]: {
+                    ...owned('table_a', marketing.uuid, marketing.name),
+                    name: qualifiedTable,
+                    originalName: 'table_a',
+                    ymlPath: qualifiedPath,
+                },
+            },
+        };
 
         const writeBackMetric = (table: 'table_a' | 'table_b' = 'table_a') =>
             service.createPullRequest(writebackUser, 'projectUuid', "'", {
@@ -1148,6 +1165,80 @@ models:
             expectNoGitWrites();
         });
 
+        it('writes a qualified model to its own schema when both sources use the same model name', async () => {
+            PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
+                qualifiedExplore,
+            );
+            await PROJECT_MODEL.getExploreFromCache.withImplementation(
+                () => ({ ymlPath: 'models/primary.yml' }),
+                () =>
+                    service.createPullRequest(
+                        writebackUser,
+                        'projectUuid',
+                        "'",
+                        {
+                            type: 'customMetrics',
+                            fields: [
+                                { ...CUSTOM_METRIC, table: qualifiedTable },
+                            ],
+                        },
+                    ),
+            );
+
+            expect(getFileContent).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    repo: 'marketing',
+                    fileName: `dbt/marketing/${qualifiedPath}`,
+                }),
+            );
+            expect(updateFile).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    repo: 'marketing',
+                    fileName: `dbt/marketing/${qualifiedPath}`,
+                    content: EXPECTED_SCHEMA_YML_WITH_CUSTOM_METRIC,
+                }),
+            );
+        });
+
+        it('previews a qualified model when no explore owns its original model name', async () => {
+            PROJECT_MODEL.findExploreContainingTable.mockResolvedValueOnce(
+                qualifiedExplore,
+            );
+            await PROJECT_MODEL.getExploreFromCache.withImplementation(
+                () => {
+                    throw new NotFoundError('Select a qualified explore');
+                },
+                async () => {
+                    await expect(
+                        service.previewCustomDimensions(
+                            fromSession(writebackUser, 'session-cookie'),
+                            'projectUuid',
+                            [
+                                {
+                                    ...CUSTOM_DIMENSION,
+                                    table: qualifiedTable,
+                                    sql: '${marketing__table_a.dim_a}',
+                                },
+                            ],
+                            "'",
+                        ),
+                    ).resolves.toEqual({
+                        yaml: expect.stringContaining('amount_size:'),
+                    });
+                },
+            );
+            expect(
+                PROJECT_MODEL.findExploreContainingTable,
+            ).toHaveBeenCalledExactlyOnceWith('projectUuid', qualifiedTable);
+            expect(getFileContent).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    repo: 'marketing',
+                    fileName: `dbt/marketing/${qualifiedPath}`,
+                }),
+            );
+            expectNoGitWrites();
+        });
+
         it('uses the source of a joined table rather than the source of the explore', async () => {
             PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
                 exploreOwnedBy(primary, marketing),
@@ -1190,6 +1281,10 @@ models:
         });
 
         it('uses the project connection for an explore without a source', async () => {
+            PROJECT_MODEL.findExploreContainingTable.mockResolvedValueOnce({
+                ...EXPLORE,
+                ymlPath: 'path/to/schema.yml',
+            });
             await writeBackMetric();
 
             expect(PROJECT_MODEL.getDbtSourceIdentity).not.toHaveBeenCalled();
@@ -1303,9 +1398,17 @@ models:
         });
 
         it('writes native Lightdash YAML to a Lightdash YAML additional source', async () => {
-            PROJECT_MODEL.findExploreContainingTable.mockResolvedValue(
-                exploreOwnedBy(marketing),
-            );
+            const explore = exploreOwnedBy(marketing);
+            PROJECT_MODEL.findExploreContainingTable.mockResolvedValue({
+                ...explore,
+                tables: {
+                    ...explore.tables,
+                    table_a: {
+                        ...explore.tables.table_a,
+                        ymlPath: 'models/nested/original.yaml',
+                    },
+                },
+            });
             PROJECT_DBT_SOURCES_MODEL.getSources.mockResolvedValue([
                 {
                     ...marketingSource,

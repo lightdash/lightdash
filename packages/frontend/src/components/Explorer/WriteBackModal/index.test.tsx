@@ -308,6 +308,22 @@ describe('custom field writeback modal for a source that owns the explore', () =
         ).not.toBeInTheDocument();
     });
 
+    it('shows native metric YAML for an additional Bitbucket source', () => {
+        sourceState.sources = [
+            {
+                ...pgOrders,
+                type: DbtProjectType.BITBUCKET,
+                semanticLayer: 'lightdash',
+            },
+        ];
+        renderModal(metric, 'orders');
+
+        expect(screen.getByText(/sql: \$\{TABLE\}\.amount/)).toBeVisible();
+        expect(
+            screen.getByRole('button', { name: 'Open Pull Request' }),
+        ).toBeEnabled();
+    });
+
     it('opens a pull request for a dimension in a git source and shows a preview error as an error', async () => {
         mockedLightdashApi.mockRejectedValue({
             status: 'error',
