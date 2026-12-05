@@ -153,7 +153,7 @@ describe('live source explores built from stored YAML', () => {
         });
     });
 
-    it('leaves out a field that reads no catalog column, for now', async () => {
+    it('composes a field that reads no catalog column from the fields it reads', async () => {
         const source = findSource('Google Analytics');
         const { sourceName, state } = await refreshed(source);
         const stored = storeGenerated(source, sourceName, state);
@@ -168,11 +168,16 @@ describe('live source explores built from stored YAML', () => {
 
         const [explore] = build(source, sourceName, state, stored);
 
-        expect(getField(explore, 'doubled')).toBeUndefined();
-        expect(getField(explore, 'sessions')).toBeDefined();
+        expect(getField(explore, 'doubled')).toBeDefined();
+        expect(explore.apiSource?.fields[`${explore.name}_doubled`]).toEqual({
+            apiName: 'doubled',
+            filterOperators: [],
+            regroup: { aggregation: 'non_additive' },
+            local: { sql: '${sessions} * 2' },
+        });
     });
 
-    it('leaves out a second field over a column another field reads, for now', async () => {
+    it('composes a second field over a column another field reads, through that field', async () => {
         const source = findSource('Google Analytics');
         const { sourceName, state } = await refreshed(source);
         const stored = storeGenerated(source, sourceName, state);
@@ -187,8 +192,35 @@ describe('live source explores built from stored YAML', () => {
 
         const [explore] = build(source, sourceName, state, stored);
 
-        expect(getField(explore, 'events_again')).toBeUndefined();
-        expect(getField(explore, 'event_count')).toBeDefined();
+        expect(
+            explore.apiSource?.fields[`${explore.name}_events_again`]?.local,
+        ).toEqual({ sql: '${event_count}' });
+        expect(
+            explore.apiSource?.fields[`${explore.name}_event_count`]?.local,
+        ).toBeUndefined();
+    });
+
+    it('reads a column no field of the YAML reads through its generated field, hidden', async () => {
+        const source = findSource('Google Analytics');
+        const { sourceName, state } = await refreshed(source);
+        const stored = storeGenerated(source, sourceName, state);
+        const [model] = Object.keys(stored);
+        stored[model] = {
+            ...stored[model],
+            yaml: stored[model].yaml
+                .replace(/ {2}- name: city\n(?: {4}.*\n)*/, '')
+                .replace(
+                    /\ndimensions:\n/,
+                    '\ndimensions:\n  - name: city_upper\n    type: string\n    sql: UPPER(${TABLE}.city)\n',
+                ),
+        };
+
+        const [explore] = build(source, sourceName, state, stored);
+
+        expect(getField(explore, 'city')).toMatchObject({ hidden: true });
+        expect(
+            explore.apiSource?.fields[`${explore.name}_city_upper`]?.local,
+        ).toEqual({ sql: 'UPPER(${city})' });
     });
 
     it('keeps a field whose column the catalog dropped, refused as missing upstream', async () => {

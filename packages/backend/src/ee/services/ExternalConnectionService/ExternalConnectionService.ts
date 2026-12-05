@@ -2595,9 +2595,10 @@ export class ExternalConnectionService extends BaseService {
 
     /**
      * Saves YAML for one explore in use of a live source, checked against
-     * its catalog: names stay, fields read the table's columns, and on a
-     * Reports table metrics agree with how their columns regroup. Refresh
-     * never changes it.
+     * its catalog: names stay, fields read the table's columns or other
+     * fields, metrics over a Reports column agree with how it regroups,
+     * and joins name other models of this live source. Refresh never
+     * changes it.
      */
     async saveLiveSourceModelFile(
         account: RegisteredAccount,
@@ -2631,6 +2632,10 @@ export class ExternalConnectionService extends BaseService {
             current:
                 parseLiveSourceStoredModel(current.yaml, model) ??
                 parseLightdashModel(parse(file.yaml), `${model}.yml`),
+            // Joins name the source's other explores in use
+            joinable: generated
+                .filter((each) => each.model !== model)
+                .map(({ exploreName }) => exploreName),
         });
         const lastEdit: LiveSourceFieldEditor = {
             userUuid: account.user.id,

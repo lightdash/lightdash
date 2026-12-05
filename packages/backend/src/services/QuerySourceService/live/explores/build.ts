@@ -10,6 +10,8 @@ import {
     mergeApiSourceDateRules,
     SupportedDbtAdapter,
     UnexpectedServerError,
+    type CompiledExploreJoin,
+    type DbtModelJoin,
     type Explore,
     type ExternalConnectionApiSource,
     type ItemsMap,
@@ -326,14 +328,71 @@ const getStoredLiveModel = ({
     const table = catalog?.tables.find(
         ({ name }) => name === model.definition.table,
     );
-    if (!parsed || !table || parsed.sql_from !== table.name) return undefined;
+    if (!parsed || !catalog || !table || parsed.sql_from !== table.name) {
+        return undefined;
+    }
     return {
         definition: buildStoredLiveExploreDefinition({
             model: parsed,
+            kind: catalog.kind,
             table,
             generated: model.definition,
         }),
         aiHints: getStoredLiveModelHints(parsed),
+        joins: parsed.joins ?? [],
+    };
+};
+
+/**
+ * An explore with the tables its stored YAML joins: each another explore
+ * of the same live source, whose table and field rules it takes on. A join
+ * naming an explore the source doesn't build is left out.
+ */
+const withLiveJoins = (
+    explore: Explore,
+    joins: DbtModelJoin[],
+    explores: Explore[],
+): Explore => {
+    const joined = joins.flatMap((join) => {
+        const other = explores.find(({ name }) => name === join.join);
+        return other && other.name !== explore.name ? [{ join, other }] : [];
+    });
+    if (joined.length === 0 || !explore.apiSource) return explore;
+    return {
+        ...explore,
+        tables: {
+            ...explore.tables,
+            ...Object.fromEntries(
+                joined.map(({ other }) => [
+                    other.baseTable,
+                    other.tables[other.baseTable],
+                ]),
+            ),
+        },
+        joinedTables: [
+            ...explore.joinedTables,
+            ...joined.map(({ join, other }): CompiledExploreJoin => ({
+                table: other.baseTable,
+                sqlOn: join.sql_on,
+                compiledSqlOn: '',
+                ...(join.type ? { type: join.type } : {}),
+                ...(join.relationship
+                    ? { relationship: join.relationship }
+                    : {}),
+                ...(join.always ? { always: join.always } : {}),
+                ...(join.hidden ? { hidden: join.hidden } : {}),
+            })),
+        ],
+        apiSource: {
+            ...explore.apiSource,
+            fields: {
+                ...explore.apiSource.fields,
+                ...Object.assign(
+                    {},
+                    ...joined.map(({ other }) => other.apiSource?.fields ?? {}),
+                ),
+            },
+        },
     };
 };
 
@@ -378,7 +437,8 @@ export const buildLiveExplores = ({
     const catalog = models.some(({ name }) => Object.hasOwn(storedModels, name))
         ? getLiveSourceCatalog(connector, state)
         : undefined;
-    return models.map((model) => {
+    const joinsByExplore = new Map<string, DbtModelJoin[]>();
+    const explores = models.map((model) => {
         // A deploy rebuilds a source whose code output changed
         const definitionHash = getLiveDefinitionHash(
             connector,
@@ -390,6 +450,12 @@ export const buildLiveExplores = ({
             model,
         });
         if (stored) {
+            if (stored.joins.length > 0) {
+                joinsByExplore.set(
+                    getLiveExploreName(sourceName, model.name),
+                    stored.joins,
+                );
+            }
             return withAccessRule(
                 buildDefinitionExplore(connector, {
                     definition: stored.definition,
@@ -439,6 +505,14 @@ export const buildLiveExplores = ({
             accessRule,
         );
     });
+    // Joined tables are other explores of the source, as built
+    return explores.map((explore) =>
+        withLiveJoins(
+            explore,
+            joinsByExplore.get(explore.name) ?? [],
+            explores,
+        ),
+    );
 };
 
 /**

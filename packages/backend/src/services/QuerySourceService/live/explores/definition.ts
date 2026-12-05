@@ -56,6 +56,11 @@ type ApiSourceFieldDefinition = {
     hidden?: boolean;
     /** Stored YAML reads this catalog column, which the catalog no longer has. */
     missingUpstream?: string;
+    /**
+     * Stored YAML computes the field from other fields, in the composer
+     * step: `sql` references them as `${field name}`. The vendor never sees it.
+     */
+    local?: { sql: string };
 };
 
 export type LiveDimensionDefinition = ApiSourceFieldDefinition & {
@@ -217,6 +222,7 @@ export const buildLiveExplore = ({
         ...(field.missingUpstream !== undefined
             ? { missingUpstream: field.missingUpstream }
             : {}),
+        ...(field.local ? { local: field.local } : {}),
     });
 
     const explore = new ExploreCompiler(warehouseSqlBuilder).compileExplore({
