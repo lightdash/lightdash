@@ -302,6 +302,68 @@ describe('native GitHub server compilation', () => {
             ).resolves.toBeUndefined();
         });
 
+        it('reads lightdash/models/ when a dbt schema in models/ has a duplicate key', async () => {
+            clone.mockImplementation(
+                async (_url: string, directory: string) => {
+                    const projectDir = path.join(directory, 'analytics');
+                    await writeDbtProject(projectDir);
+                    await fs.writeFile(
+                        path.join(projectDir, 'models/schema.yml'),
+                        'version: 2\nmodels:\n  - name: orders\n    description: Old\n    description: New\n',
+                    );
+                    const modelDir = path.join(projectDir, 'lightdash/models');
+                    await fs.mkdir(modelDir, { recursive: true });
+                    await fs.writeFile(
+                        path.join(modelDir, 'orders.yml'),
+                        modelYaml,
+                    );
+                },
+            );
+            const adapter = await createAdapter();
+            adapters.push(adapter);
+
+            await expect(
+                adapter.test({ compilesWithOtherSources: true }),
+            ).resolves.toBeUndefined();
+            const { manifest } = await adapter.getDbtManifest({
+                allowLightdashYaml: true,
+            });
+            expect(Object.values(manifest.nodes)).toEqual([
+                expect.objectContaining({
+                    name: 'orders',
+                    original_file_path: 'lightdash/models/orders.yml',
+                }),
+            ]);
+            await expect(adapter.test()).rejects.toThrow(
+                'duplicated mapping key',
+            );
+        });
+
+        it.each(['sql_from: public.other_orders', 'type: chart'])(
+            'rejects duplicate keys in Lightdash model files when compiling with other sources (%s)',
+            async (duplicate) => {
+                clone.mockImplementation(
+                    async (_url: string, directory: string) => {
+                        const modelDir = path.join(
+                            directory,
+                            'analytics/models',
+                        );
+                        await fs.mkdir(modelDir, { recursive: true });
+                        await fs.writeFile(
+                            path.join(modelDir, 'orders.yml'),
+                            `${modelYaml}${duplicate}\n`,
+                        );
+                    },
+                );
+                const adapter = await createAdapter();
+                adapters.push(adapter);
+
+                await expect(
+                    adapter.getDbtManifest({ allowLightdashYaml: true }),
+                ).rejects.toThrow('duplicated mapping key');
+            },
+        );
+
         it('keeps the compile of a project with only this source unchanged', async () => {
             clone.mockImplementation(
                 async (_url: string, directory: string) => {

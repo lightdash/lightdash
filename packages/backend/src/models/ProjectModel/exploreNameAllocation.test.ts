@@ -1,5 +1,7 @@
 import {
+    convertLightdashModelsToDbtManifest,
     getDeferredExploreName,
+    getModelsFromManifest,
     InlineErrorType,
     isExploreError,
     SupportedDbtAdapter,
@@ -11,6 +13,7 @@ import knex from 'knex';
 import { getTracker, MockClient, RawQuery, Tracker } from 'knex-mock-client';
 import {
     allocateStagedExploreNames,
+    getExploreIdentities,
     type ExploreNaming,
 } from './exploreNameAllocation';
 import {
@@ -103,11 +106,13 @@ describe('allocateStagedExploreNames', () => {
 
     const respond = ({
         allocations,
+        cached = [],
         staged,
         sourceName = 'jaffle_core',
         sources = [{ project_dbt_source_uuid: yamlUuid, name: 'lyo' }],
     }: {
         allocations: object[];
+        cached?: Explore[];
         staged: Explore[];
         sourceName?: string;
         sources?: { project_dbt_source_uuid: string; name: string }[];
@@ -118,7 +123,16 @@ describe('allocateStagedExploreNames', () => {
                 { dbt_source_uuid: primaryUuid, dbt_source_name: sourceName },
             ]);
         tracker.on.select(table('project_dbt_sources')).response(sources);
-        tracker.on.select(table('cached_explore')).response([]);
+        tracker.on.select(table('cached_explore')).response(
+            cached.map((explore) => ({
+                name: explore.name,
+                explore,
+                warehouse_connection_uuid: null,
+            })),
+        );
+        tracker.on
+            .update((query) => query.sql.startsWith('update "cached_explore"'))
+            .response(1);
         tracker.on
             .select(table('explore_name_allocations'))
             .response(allocations);
@@ -133,6 +147,11 @@ describe('allocateStagedExploreNames', () => {
         );
         tracker.on.delete(table('explore_name_allocations')).response(1);
         tracker.on.insert(table('explore_name_allocations')).response([]);
+        tracker.on
+            .update((query) =>
+                query.sql.startsWith('update "explore_name_allocations"'),
+            )
+            .response(1);
         tracker.on.delete(table('cached_explore_staging')).response(1);
         tracker.on.insert(table('cached_explore_staging')).response([]);
     };
@@ -164,6 +183,176 @@ describe('allocateStagedExploreNames', () => {
 
     afterEach(() => {
         tracker.reset();
+    });
+
+    describe('a YAML model whose generated package name changes', () => {
+        const yamlIdentity = (
+            sourceUuid: string,
+            sourceName: string,
+            projectName: string,
+        ) =>
+            getExploreIdentities(
+                getModelsFromManifest(
+                    convertLightdashModelsToDbtManifest({
+                        models: [
+                            {
+                                type: 'model',
+                                name: 'customers',
+                                sql_from: 'public.customers',
+                                sourcePath: 'models/customers.yml',
+                                dimensions: [],
+                            },
+                        ],
+                        projectName,
+                        adapterType: SupportedDbtAdapter.POSTGRES,
+                    }),
+                ).map((model) => ({
+                    ...model,
+                    lightdash_source_name: sourceName,
+                    lightdash_source_uuid: sourceUuid,
+                })),
+            )[0];
+        const deferred = (model: DbtExploreIdentity) =>
+            stagedExplore(
+                getDeferredExploreName({
+                    unique_id: model.uniqueId,
+                    lightdash_source_uuid: model.sourceUuid ?? undefined,
+                }),
+                model,
+            );
+        const packageName = 'lightdash_yaml_org_repo_models';
+        const standalone = () => {
+            const explore = stagedExplore(
+                'customers',
+                identity(primaryUuid, 'core', 'lightdash'),
+            );
+            explore.dbtModelIdentity = undefined;
+            Object.assign(explore.tables.customers, {
+                dbtSourceUuid: undefined,
+                dbtSourceName: undefined,
+                dbtModelUniqueId: undefined,
+                sqlPath: 'models/customers.yml',
+                ymlPath: 'models/customers.yml',
+            });
+            return explore;
+        };
+
+        test('keeps the first YAML explore name when a dbt source adds a model with the same name', async () => {
+            const primaryYaml = yamlIdentity(primaryUuid, 'core', packageName);
+            const additionalDbt = identity(yamlUuid, 'reporting', 'dbt_models');
+            respond({
+                sourceName: 'core',
+                sources: [
+                    { project_dbt_source_uuid: yamlUuid, name: 'reporting' },
+                ],
+                allocations: [],
+                cached: [standalone()],
+                staged: [primaryYaml, additionalDbt].map(deferred),
+            });
+
+            const result = await allocate([primaryYaml, additionalDbt], {
+                compileSourcesIndividually: true,
+            });
+
+            expect(result.names).toEqual(['customers', 'reporting__customers']);
+            expect(insertedNames()).toEqual([
+                'customers',
+                'reporting__customers',
+            ]);
+        });
+
+        test('keeps the qualified explore name of the remaining YAML source after the owner is removed', async () => {
+            const before = yamlIdentity(
+                yamlUuid,
+                'lyo',
+                `${packageName}_yamlsource`,
+            );
+            const remaining = yamlIdentity(yamlUuid, 'lyo', packageName);
+            respond({
+                allocations: [
+                    ownedAllocation('lyo__customers', yamlUuid, 'lyo', before),
+                ],
+                cached: [stagedExplore('lyo__customers', before)],
+                staged: [deferred(remaining)],
+            });
+
+            const result = await allocate([remaining], {
+                compileSourcesIndividually: true,
+                refreshedSourceUuids: [yamlUuid],
+            });
+
+            expect(result.names).toEqual(['lyo__customers']);
+            expect(insertedNames()).toEqual([]);
+            expect(
+                tracker.history.update.map((query) => query.bindings),
+            ).toEqual([
+                [remaining.uniqueId, packageName, 'lyo__customers-uuid'],
+            ]);
+        });
+
+        test('keeps the saved plain name of the YAML source that compiled before the first source recovered', async () => {
+            const first = yamlIdentity(primaryUuid, 'core', packageName);
+            const before = yamlIdentity(yamlUuid, 'lyo', packageName);
+            const after = yamlIdentity(
+                yamlUuid,
+                'lyo',
+                `${packageName}_yamlsource`,
+            );
+            respond({
+                sourceName: 'core',
+                allocations: [
+                    ownedAllocation('customers', yamlUuid, 'lyo', before),
+                ],
+                cached: [stagedExplore('customers', before)],
+                staged: [first, after].map(deferred),
+            });
+
+            const result = await allocate([first, after], {
+                compileSourcesIndividually: true,
+            });
+
+            expect(result.names).toEqual(['core__customers', 'customers']);
+            expect(insertedNames()).toEqual(['core__customers']);
+        });
+
+        test.each([
+            {
+                flag: 'on',
+                options: { standaloneYamlProjectName: packageName },
+                name: 'core__customers',
+            },
+            { flag: 'off', options: {}, name: 'customers' },
+        ])(
+            'uses $name when only the first YAML source remains with the flag $flag',
+            async ({ options, name }) => {
+                const primaryYaml = yamlIdentity(
+                    primaryUuid,
+                    'core',
+                    packageName,
+                );
+                respond({
+                    sourceName: 'core',
+                    sources: [],
+                    allocations: [
+                        ownedAllocation(
+                            'core__customers',
+                            'primary',
+                            'core',
+                            primaryYaml,
+                        ),
+                    ],
+                    cached: [stagedExplore('core__customers', primaryYaml)],
+                    staged: [standalone()],
+                });
+
+                const result = await allocate([], {
+                    refreshedSourceUuids: [primaryUuid],
+                    ...options,
+                });
+
+                expect(result.names).toEqual([name]);
+            },
+        );
     });
 
     test('gives the plain name back to a first source that is added back when its name record was kept', async () => {
