@@ -16,7 +16,11 @@ import {
     SALESFORCE_NUMBER_FILTERS,
     SALESFORCE_TEXT_FILTERS,
 } from './catalog';
-import { compileSalesforceQuery } from './compile';
+import {
+    compileSalesforceQuery,
+    getSalesforceTotalField,
+    salesforceExpresses,
+} from './compile';
 import { runSalesforceQuery } from './run';
 import { salesforceRequestSchema, type SalesforceRequest } from './soql';
 
@@ -25,16 +29,20 @@ export const salesforceQuery: LiveQuery<
     SalesforceRequest
 > = {
     request: salesforceRequestSchema,
-    compile: ({ explore, metricQuery, now }) =>
+    compile: ({ explore, metricQuery, now, listsRecords }) =>
         compileSalesforceQuery({
             explore,
             metricQuery,
             today: getIsoDateInTimeZone(now, 'UTC'),
+            listsRecords,
         }),
     run: runSalesforceQuery,
     toError: toSalesforceError,
-    // SOQL answers the whole query or it refuses: no local step
-    wholeQuery: true,
+    // SOQL answers what it can say; the local step computes the rest
+    totalsRecords: {
+        expresses: salesforceExpresses,
+        reads: getSalesforceTotalField,
+    },
     // SOQL takes any AND/OR tree in WHERE and HAVING. Dates group by UTC
     // calendar periods.
     capabilities: {

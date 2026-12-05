@@ -16,6 +16,7 @@ import {
 import { answerBy, LIVE_SOURCES } from '../explores/liveSources.fixtures';
 import { getLiveSourceModels } from '../explores/source';
 import { renderLiveSourceModels } from '../explores/yaml';
+import { SALESFORCE_MAX_RECORD_ROWS } from '../integrations/salesforce/api';
 import {
     salesforceRequestSchema,
     toSoql,
@@ -627,7 +628,7 @@ describe('custom fields from stored YAML on a SQL source', async () => {
     });
 });
 
-describe('custom fields from stored YAML on a source with no local step', async () => {
+describe('custom fields from stored YAML on a source that totals records itself', async () => {
     const source = LIVE_SOURCES.find(({ name }) => name === 'Salesforce');
     if (!source) throw new Error('No Salesforce fixture');
     const { connector } = source.apiSource;
@@ -701,7 +702,7 @@ describe('custom fields from stored YAML on a source with no local step', async 
         };
     };
 
-    it('runs fields SOQL can express in one SOQL request, with no local step', () => {
+    it('runs fields SOQL can express in one SOQL request, passed through', () => {
         const { pipeline, compiled, request } = compileRequest(
             query(DEALS, {
                 dimensions: [field('deal_stage')],
@@ -734,32 +735,185 @@ describe('custom fields from stored YAML on a source with no local step', async 
         );
     });
 
-    it.each([
-        [
-            'stage_band',
-            'dimensions',
-            "Stage band can't run on Salesforce: SOQL can't compute CASE WHEN ${stage_name} LIKE 'Closed%' THEN 'closed' ELSE 'open' END. SOQL runs a field, a date grain, or a total of one field.",
-        ],
-        [
-            'deal_size',
-            'metrics',
-            "Deal size can't run on Salesforce: SOQL can't compute ${sum_amount} / NULLIF(${count}, 0). SOQL runs a field, a date grain, or a total of one field.",
-        ],
-    ] as const)(
-        "refuses %s, naming the part SOQL can't run",
-        (name, kind, message) => {
-            expect(() =>
-                compileRequest(
-                    query(DEALS, {
-                        [kind]: [field(name)],
-                        ...(kind === 'dimensions'
-                            ? { metrics: [field('count')] }
-                            : {}),
+    /** Runs the plan's one fetch against SOQL answering `body`. */
+    const runOn = async (metricQuery: MetricQuery, body: unknown) => {
+        const { pipeline, compiled, request } = compileRequest(metricQuery);
+        const send = vi.fn().mockResolvedValue({
+            status: 200,
+            headers: {},
+            body,
+        });
+        const fetch = getSingleLiveFetch(pipeline);
+        const rows = async () =>
+            runLivePipeline({
+                pipeline,
+                resultsByNodeId: {
+                    [fetch.query.nodeId]: await connectLiveSource(
+                        getLiveIntegration(connector),
+                        source.apiSource,
+                        send,
+                    ).run({
+                        query: fetch.query.payload.query,
+                        limit: fetch.query.limit!,
                     }),
+                },
+                runFetch: () => {
+                    throw new Error('No dependent fetch');
+                },
+                fields: getItemMap(DEALS),
+                label: 'Salesforce',
+                maxRows: SALESFORCE_MAX_RECORD_ROWS,
+            });
+        return { pipeline, compiled, request, send, rows };
+    };
+    const soqlOf = (send: ReturnType<typeof vi.fn>) =>
+        send.mock.calls[0][0].query.q;
+    const deal = (stage: string, amount: number | null) => ({
+        attributes: { type: 'Opportunity' },
+        Id: `006${stage}${amount}`,
+        StageName: stage,
+        Amount: amount,
+    });
+
+    it('groups by a CASE dimension in the local step, over the records SOQL lists', async () => {
+        const { pipeline, request, send, rows } = await runOn(
+            query(DEALS, {
+                dimensions: [field('stage_band')],
+                metrics: [field('count'), field('deal_size')],
+                sorts: [{ fieldId: field('count'), descending: true }],
+            }),
+            {
+                totalSize: 4,
+                done: true,
+                records: [
+                    deal('Closed Won', 500),
+                    deal('Closed Lost', 100),
+                    deal('Prospecting', 50),
+                    deal('Qualification', null),
+                ],
+            },
+        );
+
+        expect(pipeline.local.kind).toBe('regroup');
+        expect(request.kind).toBe('records');
+        expect(await rows()).toMatchObject({
+            rows: [
+                {
+                    [field('stage_band')]: 'closed',
+                    [field('count')]: 2,
+                    [field('deal_size')]: 300,
+                },
+                {
+                    [field('stage_band')]: 'open',
+                    [field('count')]: 2,
+                    [field('deal_size')]: 25,
+                },
+            ],
+        });
+        // Every record, each total read as the field it totals
+        expect(soqlOf(send)).toBe(
+            'SELECT StageName, Id, Amount FROM Opportunity LIMIT 10000',
+        );
+    });
+
+    it('computes a ratio from the totals SOQL returns, without listing records', async () => {
+        const { pipeline, request, send, rows } = await runOn(
+            query(DEALS, {
+                dimensions: [field('stage_name')],
+                metrics: [field('deal_size'), field('accounts')],
+                sorts: [{ fieldId: field('deal_size'), descending: true }],
+            }),
+            {
+                totalSize: 2,
+                done: true,
+                records: [
+                    { c0: 'Closed Won', c1: 900, c2: 3, c3: 2 },
+                    { c0: 'Prospecting', c1: 50, c2: 2, c3: 1 },
+                ],
+            },
+        );
+
+        expect(pipeline.local.kind).toBe('regroup');
+        expect(request.kind).toBe('aggregate');
+        const { rows: result } = await rows();
+        expect(soqlOf(send)).toBe(
+            'SELECT StageName c0, SUM(Amount) c1, COUNT(Id) c2, COUNT_DISTINCT(AccountId) c3 FROM Opportunity GROUP BY StageName LIMIT 2000',
+        );
+        expect(result).toEqual([
+            {
+                [field('stage_name')]: 'Closed Won',
+                [field('deal_size')]: 300,
+                [field('accounts')]: 2,
+            },
+            {
+                [field('stage_name')]: 'Prospecting',
+                [field('deal_size')]: 25,
+                [field('accounts')]: 1,
+            },
+        ]);
+    });
+
+    it('lists a field once for every total of it, and computes each', async () => {
+        const { send, rows } = await runOn(
+            query(DEALS, {
+                dimensions: [field('stage_band')],
+                metrics: [
+                    field('sum_amount'),
+                    field('avg_amount'),
+                    field('max_amount'),
+                    field('accounts'),
+                ],
+            }),
+            {
+                totalSize: 3,
+                done: true,
+                records: [
+                    { ...deal('Closed Won', 500), AccountId: '001a' },
+                    { ...deal('Closed Lost', 100), AccountId: '001a' },
+                    { ...deal('Prospecting', 50), AccountId: '001b' },
+                ],
+            },
+        );
+
+        expect((await rows()).rows).toEqual([
+            {
+                [field('stage_band')]: 'closed',
+                [field('sum_amount')]: 600,
+                [field('avg_amount')]: 300,
+                [field('max_amount')]: 500,
+                [field('accounts')]: 1,
+            },
+            {
+                [field('stage_band')]: 'open',
+                [field('sum_amount')]: 50,
+                [field('avg_amount')]: 50,
+                [field('max_amount')]: 50,
+                [field('accounts')]: 1,
+            },
+        ]);
+        expect(soqlOf(send)).toBe(
+            'SELECT StageName, AccountId, Amount FROM Opportunity LIMIT 10000',
+        );
+    });
+
+    it('refuses past the record cap, naming the fields to narrow by', async () => {
+        const { rows } = await runOn(
+            query(DEALS, {
+                dimensions: [field('stage_band')],
+                metrics: [field('count')],
+            }),
+            {
+                totalSize: SALESFORCE_MAX_RECORD_ROWS + 1,
+                done: true,
+                records: Array.from(
+                    { length: SALESFORCE_MAX_RECORD_ROWS + 1 },
+                    (_, index) => deal('Prospecting', index),
                 ),
-            ).toThrow(message);
-        },
-    );
+            },
+        );
+
+        await expect(rows()).rejects.toThrow(/Filter by .+ to narrow it\.$/);
+    });
 
     it('refuses two fields that read the same SOQL column', () => {
         expect(() =>
