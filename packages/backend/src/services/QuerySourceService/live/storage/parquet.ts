@@ -85,7 +85,7 @@ const openDuckDb = async (directories: string[]) => {
     };
 };
 
-const withDuckDb = async <T>(
+export const withDuckDb = async <T>(
     directories: string[],
     use: (connection: DuckDBConnection) => Promise<T>,
 ): Promise<T> => {
