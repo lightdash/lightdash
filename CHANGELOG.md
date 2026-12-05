@@ -1,3 +1,10 @@
+# [3.536.0](https://github.com/lightdash/lightdash/compare/3.535.1...3.536.0) (2026-12-05)
+
+
+### Features
+
+* **live-sources:** Salesforce computes fields SOQL can't express in the local step ([#34243](https://github.com/lightdash/lightdash/issues/34243)) ([bef096e](https://github.com/lightdash/lightdash/commit/bef096ec535f6c899de2d561774b8972ed5dc9ed))
+
 ## [3.535.1](https://github.com/lightdash/lightdash/compare/3.535.0...3.535.1) (2026-12-05)
 
 
